@@ -942,7 +942,19 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     for (const dir of [hostDataDir, setupDataDir]) {
       for (const file of readdirSync(dir, { recursive: true, withFileTypes: true })) {
         if (!file.isFile()) continue;
-        const bytes = readFileSync(path.join(file.parentPath, file.name));
+        const filePath = path.join(file.parentPath, file.name);
+        let bytes: Buffer;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            bytes = readFileSync(filePath);
+            break;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EBUSY" || attempt >= 19) {
+              throw new Error(`Unable to scan ${file.name} for credential exposure`, { cause: error });
+            }
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        }
         assert.ok(secrets.every((secret) => !bytes.includes(Buffer.from(secret))), `credential leaked in ${file.name}`);
       }
     }
