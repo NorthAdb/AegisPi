@@ -5,20 +5,24 @@ import {
   type PersonalTodoView,
   type ProposalView,
   type RuleItem,
+  type RoutineDraftView,
 } from "../client/api";
 import { InlineApprovalCard } from "../components/InlineApprovalCard";
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
+import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 
 interface ApprovalsViewProps {
   onJumpToConversation: (conversationId: string) => void;
   onGlobalRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
+  onCreateConversation: (draft?: string) => Promise<void>;
 }
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onJumpToConversation,
   onGlobalRefresh,
   onToast,
+  onCreateConversation,
 }) => {
   const [approvals, setApprovals] = useState<ProposalView[]>([]);
   const [decisions, setDecisions] = useState<BusinessDecisionView[]>([]);
@@ -27,6 +31,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [history, setHistory] = useState(false);
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDue, setNewTodoDue] = useState("");
+  const [editingTodo, setEditingTodo] = useState<PersonalTodoView | null>(null);
+  const [routineDraft, setRoutineDraft] = useState<RoutineDraftView | null>(null);
+  const [savingTodo, setSavingTodo] = useState(false);
   const pending = approvals.filter((item) => item.approvalState === "PENDING" && !item.expired);
   const pendingDecisions = decisions.filter((d) => d.state === "PENDING");
   const displayed = history ? approvals.filter((item) => item.approvalState !== "PENDING" || item.expired) : pending;
@@ -47,6 +54,12 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   useEffect(() => {
     void loadAll();
   }, []);
+
+  const resetTodoForm = () => {
+    setEditingTodo(null);
+    setNewTodoTitle("");
+    setNewTodoDue("");
+  };
 
   return (
     <section
@@ -161,19 +174,22 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!newTodoTitle.trim()) return;
-              const dueMs = newTodoDue ? Date.parse(newTodoDue) : null;
-              const res = await api.createTodo({
-                title: newTodoTitle.trim(),
-                dueAt: dueMs && Number.isFinite(dueMs) ? dueMs : null,
-              });
-              if (res.data.ok) {
-                setNewTodoTitle("");
-                setNewTodoDue("");
-                onToast("已添加个人待办");
-                await loadAll();
-              } else {
-                onToast(res.data.error ?? "添加待办失败");
+              if (!newTodoTitle.trim() || savingTodo) return;
+              setSavingTodo(true);
+              try {
+                const params = { title: newTodoTitle.trim(), dueAt: newTodoDue ? Date.parse(`${newTodoDue}T00:00:00`) : null };
+                const res = editingTodo
+                  ? await api.updateTodo(editingTodo.todoId, { ...params, expectedVersion: editingTodo.version })
+                  : await api.createTodo(params);
+                if (res.data.ok) {
+                  resetTodoForm();
+                  onToast(editingTodo ? "已保存待办" : "已添加个人待办");
+                  await loadAll();
+                } else {
+                  onToast(res.data.error ?? "保存待办失败");
+                }
+              } finally {
+                setSavingTodo(false);
               }
             }}
             className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
@@ -195,11 +211,21 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
             <button
               type="submit"
               data-action="add-todo"
+              disabled={savingTodo}
               className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
             >
-              添加待办
+              {editingTodo ? "保存待办" : "添加待办"}
             </button>
+            {editingTodo && <button type="button" onClick={resetTodoForm}>取消编辑</button>}
           </form>
+          {routineDraft && (
+            <InlineRoutineDraftCard key={`${routineDraft.draftId}:${routineDraft.version}`} draft={routineDraft} onToast={onToast}
+              onUpdated={async () => {
+                const res = await api.listRoutineDrafts(routineDraft.conversationId);
+                const updated = res.data.drafts?.find((item) => item.draftId === routineDraft.draftId);
+                if (res.data.ok) setRoutineDraft(updated ?? null);
+              }} />
+          )}
           <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
             {todos.length === 0 ? (
               <div className="p-4 text-xs text-slate-400">暂无个人待办</div>
@@ -220,7 +246,23 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       {t.sourceLabel && <span>来源：{t.sourceLabel}</span>}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button type="button" className="text-blue-700" data-action="edit-todo" onClick={() => {
+                      setEditingTodo(t);
+                      setNewTodoTitle(t.title);
+                      setNewTodoDue(t.dueAt === null ? "" : new Date(t.dueAt).toLocaleDateString("sv-SE"));
+                    }}>编辑</button>
+                    <button type="button" className="text-blue-700" onClick={() => void onCreateConversation(t.title)}>
+                      在聊天中处理
+                    </button>
+                    <button type="button" className="text-blue-700" onClick={async () => {
+                      const res = await api.upsertRoutineDraft({
+                        conversationId: "workspace", scopeId: t.scopeId, sourceKind: "todo", sourceTodoId: t.todoId,
+                        name: t.title, text: t.title, prompt: t.notes || t.title,
+                      });
+                      if (res.data.ok && res.data.draft) setRoutineDraft(res.data.draft);
+                      else onToast(res.data.error ?? "无法起草例程");
+                    }}>起草例程</button>
                     {t.canOpenSourceConversation && t.sourceConversationId && (
                       <button
                         type="button"

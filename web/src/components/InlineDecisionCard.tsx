@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { api, type BusinessDecisionView } from "../client/api";
 
 interface InlineDecisionCardProps {
@@ -30,6 +30,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
   const [answerText, setAnswerText] = useState<string>(decision.answerText ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastAttempt = useRef<{ content: string; key: string } | undefined>(undefined);
 
   const badge = DELIVERY_LABELS[decision.deliveryStatus] ?? DELIVERY_LABELS.WAITING;
   const isPending = decision.state === "PENDING";
@@ -40,12 +41,14 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
     setBusy(true);
     setError(null);
     try {
+      const content = JSON.stringify([decision.version, selectedOption, answerText.trim()]);
+      if (lastAttempt.current?.content !== content) lastAttempt.current = { content, key: crypto.randomUUID() };
       const res = await api.answerDecision(decision.decisionId, {
         expectedVersion: decision.version,
         selectedOption: selectedOption || null,
         answerText: answerText.trim() || null,
         answerSource,
-        idempotencyKey: `ui:${decision.decisionId}:v${decision.version}:${selectedOption}:${answerText.trim().slice(0, 24)}`,
+        idempotencyKey: lastAttempt.current.key,
       });
       if (!res.data.ok) {
         setError(res.data.error ?? res.data.code ?? "提交失败，请刷新后重试");

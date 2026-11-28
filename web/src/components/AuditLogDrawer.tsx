@@ -3,7 +3,8 @@ import { api, formatMicroUsd, type AuthorizedAuditLogItem } from "../client/api"
 
 interface AuditLogDrawerProps {
   onClose: () => void;
-  onJumpToConversation: (conversationId: string) => void;
+  target?: { runId?: string; triggerId?: string };
+  onJumpToConversation: (conversationId: string, runId: string) => void;
 }
 
 const CATEGORIES = [
@@ -18,7 +19,7 @@ const CATEGORIES = [
   { id: "persona", label: "人设" },
 ] as const;
 
-export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, onJumpToConversation }) => {
+export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target, onJumpToConversation }) => {
   const [date, setDate] = useState("");
   const [category, setCategory] = useState("");
   const [includeAll, setIncludeAll] = useState(false);
@@ -35,6 +36,7 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, onJumpT
         includeAll,
         beforeSeq,
         limit: 40,
+        ...target,
       });
       if (res.data.ok) {
         setItems((prev) => (append ? [...prev, ...res.data.items] : res.data.items));
@@ -47,7 +49,7 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, onJumpT
 
   useEffect(() => {
     void load(false);
-  }, [date, category, includeAll]);
+  }, [date, category, includeAll, target]);
 
   // Group items by dateKey
   const grouped = items.reduce<Record<string, AuthorizedAuditLogItem[]>>((acc, item) => {
@@ -158,13 +160,13 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, onJumpT
                           <span className="font-mono text-slate-700">{formatMicroUsd(ev.deltaMu)}</span>
                         )}
                       </div>
-                      {ev.canViewRun && ev.conversationId && (
+                      {ev.canViewRun && ev.conversationId && ev.runId && (
                         <div>
                           <button
                             type="button"
                             data-action="audit-view-run"
                             onClick={() => {
-                              onJumpToConversation(ev.conversationId!);
+                              onJumpToConversation(ev.conversationId!, ev.runId!);
                               onClose();
                             }}
                             className="text-[11px] font-semibold text-blue-700 hover:underline"

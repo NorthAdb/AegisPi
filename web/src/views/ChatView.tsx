@@ -5,12 +5,21 @@ import {
   formatMicroUsd,
   type ConversationItem,
   type ConversationSnapshot,
+  type ConversationRunSummaryView,
   type MemoryModelContext,
 } from "../client/api";
 import { InlineApprovalCard, statusBadgeTone } from "../components/InlineApprovalCard";
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
+
+const TOOL_LABELS: Record<string, string> = {
+  ask_user_decision: "询问用户", routine_draft_propose: "编辑例程草稿", send_email: "准备邮件",
+  run_worker: "委派子任务", memory_recall: "查找记忆", mail_read_latest: "读取邮件",
+  github_read_file: "读取仓库文件", workspace_write_managed: "保存工作区文件",
+};
+
+const STEP_LABELS: Record<string, string> = { DONE: "已完成", FAILED: "失败", UNKNOWN: "待核对" };
 
 interface ChatViewProps {
   principalId: string;
@@ -23,7 +32,8 @@ interface ChatViewProps {
   onCreateConversation: (draft?: string) => Promise<void>;
   onOpenMemory: () => void;
   onOpenConnectors?: () => void;
-  onOpenAuditLog?: () => void;
+  onOpenAuditLog?: (target: { runId: string }) => void;
+  runTarget?: { runId?: string; triggerId?: string };
   onGlobalRefresh: () => Promise<void>;
 }
 
@@ -39,6 +49,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenMemory,
   onOpenConnectors,
   onOpenAuditLog,
+  runTarget,
   onGlobalRefresh,
 }) => {
   const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
@@ -68,6 +79,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
+  const [inspectorRunId, setInspectorRunId] = useState<string>();
+  const runs = snapshot?.runs ?? [];
+  const focusedRunId = runTarget?.runId ?? (runTarget?.triggerId
+    ? runs.filter((run) => run.triggerId === runTarget.triggerId).at(-1)?.runId : undefined);
+  const inspectedRun = runs.find((run) => run.runId === (inspectorRunId ?? focusedRunId)) ?? runs[0];
+  const focusedReceipt = useRef<HTMLDetailsElement>(null);
+  useLayoutEffect(() => {
+    if (!focusedRunId || !focusedReceipt.current) return;
+    focusedReceipt.current.open = true;
+    focusedReceipt.current.scrollIntoView({ block: "nearest" });
+  }, [focusedRunId, runs.some((run) => run.runId === focusedRunId)]);
 
   const selectionGenRef = useRef(0);
   const esRef = useRef<EventSource | null>(null);
@@ -340,6 +362,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
     </div>
   );
 
+  const renderRunDetails = (run: ConversationRunSummaryView) => (
+    <div className="space-y-1">
+      <div>模型请求 {run.cost.attributed ? run.modelRequestsCount : "待核对"} · 工具调用 {run.toolCallsCount}</div>
+      {run.waitMs > 0 && <div>等待答复 {(run.waitMs / 1000).toFixed(1)} 秒</div>}
+      {run.steps.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">本次工具步骤</summary>
+          <ul className="mt-1 space-y-1">{run.steps.map((step) => (
+            <li key={step.callId}>{TOOL_LABELS[step.name] ?? step.name} · {STEP_LABELS[step.status]}</li>
+          ))}</ul>
+        </details>
+      )}
+      {run.artifacts.length > 0 && <div>产物 {run.artifacts.join("、")}</div>}
+      {run.actions.map((action) => {
+        const approval = snapshot?.proposals.find((item) => item.proposalId === action.proposalId);
+        return <div key={action.proposalId}>审批 {action.approvalState} · {approval?.uiStatusLabel ?? action.effectState ?? "等待提交"}</div>;
+      })}
+    </div>
+  );
+
   const renderInspectorContent = () => (
     <div className="flex flex-col h-full">
       <div className="h-12 px-4 border-b border-slate-200 flex items-center justify-between shrink-0">
@@ -347,6 +389,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">commit(tx)</span>
       </div>
       <div data-inspector-body className="flex-1 overflow-y-auto custom-scroll p-4 space-y-4 text-xs">
+        {inspectedRun && (
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2" data-inspected-run={inspectedRun.runId}>
+            <label className="flex flex-wrap gap-2 items-center">
+              本轮运行
+              <select className="max-w-full rounded border border-slate-300 bg-white" value={inspectedRun.runId}
+                onChange={(event) => setInspectorRunId(event.target.value)}>
+                {runs.map((run) => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()} · {run.status}</option>)}
+              </select>
+            </label>
+            {renderRunDetails(inspectedRun)}
+          </div>
+        )}
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
           <div className="flex justify-between">
             <span className="text-slate-500">宿主状态</span>
@@ -663,19 +717,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ))}
 
           {/* Work Receipt (§3.5): shown for multi-step, failed, or proposal/decision runs; ordinary Q&A stays lightweight */}
-          {(() => {
-            const latestRun = snapshot?.runs?.[0];
-            if (!latestRun) return null;
+          {(focusedRunId ? runs.filter((run) => run.runId === focusedRunId) : runs.slice(0, 1)).map((latestRun) => {
             const showReceipt =
               latestRun.toolCallsCount > 0 ||
               latestRun.status === "FAILED" ||
               latestRun.status === "NEEDS_REVIEW" ||
-              (snapshot?.proposals?.length ?? 0) > 0 ||
-              (snapshot?.businessDecisions?.length ?? 0) > 0 ||
+              latestRun.status === "WAITING" || latestRun.status === "ABORTED" ||
+              latestRun.runId === focusedRunId ||
               Boolean(latestRun.routineId);
             if (!showReceipt) return null;
             return (
               <details
+                key={latestRun.runId}
+                ref={latestRun.runId === focusedRunId ? focusedReceipt : undefined}
                 data-work-receipt={latestRun.runId}
                 className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700"
               >
@@ -685,23 +739,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     {latestRun.durationMs !== null ? ` · ${(latestRun.durationMs / 1000).toFixed(1)}s` : ""}
                   </span>
                   <span className="font-mono text-[11px] text-slate-500">
-                    已结算 {formatMicroUsd(latestRun.cost.settledMu)}
+                    {latestRun.cost.attributed ? `已归属结算 ${formatMicroUsd(latestRun.cost.settledMu)}` : "费用待核对"}
                     {latestRun.cost.heldMu > 0 ? ` · 冻结 ${formatMicroUsd(latestRun.cost.heldMu)}` : ""}
                     {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${formatMicroUsd(latestRun.cost.conservativeMu)}` : ""}
                   </span>
                 </summary>
                 <div className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-[11px]">
-                  <div>
-                    模型请求：{latestRun.modelRequestsCount} 次 · 工具调用：{latestRun.toolCallsCount} 次
-                  </div>
-                  {latestRun.artifacts.length > 0 && (
-                    <div>产物：{latestRun.artifacts.join(", ")}</div>
-                  )}
+                  {renderRunDetails(latestRun)}
                   {onOpenAuditLog && (
                     <button
                       type="button"
                       data-action="receipt-open-audit"
-                      onClick={onOpenAuditLog}
+                      onClick={() => onOpenAuditLog({ runId: latestRun.runId })}
                       className="text-blue-700 font-semibold hover:underline"
                     >
                       在操作记录中核对
@@ -710,7 +759,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </div>
               </details>
             );
-          })()}
+          })}
         </div>
 
         {/* Composer */}

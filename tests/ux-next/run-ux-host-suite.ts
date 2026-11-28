@@ -740,6 +740,40 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       );
       assert.equal(snapP2.status, 200);
       assert.ok(snapP2.data.runs.length >= 1, "Snapshot must include run summary");
+      assert.equal(snapP2.data.runs[0]?.cost.requestCount, 2, "Routine receipt must include both physical model requests");
+
+      const beforeQueued = (await fakeModel.stats()).totalPhysicalRequests;
+      await fakeModel.queue({ clear: true, scripts: [
+        { kind: "hold_then_text", holdBarrierKey: "ux-first-run", text: "First queued result" },
+        { kind: "hold_then_text", holdBarrierKey: "ux-next-run", text: "Second queued result" },
+      ] });
+      const queuedConv = await apiJson<{ conversationId: string }>(web.baseUrl, ownerCookie, "POST", "/api/conversations", {});
+      assert.equal(queuedConv.status, 200);
+      const chatPath = `/api/conversations/${queuedConv.data.conversationId}/chat`;
+      const submitQueued = (key: string) => apiJson(web.baseUrl, ownerCookie, "POST", chatPath, {
+        runtimeEpoch: host.runtimeEpoch, chatKey: key, content: key,
+      });
+      assert.equal((await submitQueued("ux-first")).status, 200);
+      assert.equal((await fakeModel.waitBarrier("ux-first-run")).arrived, true);
+      assert.equal((await submitQueued("ux-second")).status, 200);
+      await fakeModel.releaseBarrier("ux-first-run");
+      assert.equal((await fakeModel.waitBarrier("ux-next-run")).arrived, true);
+      const readRuns = () => apiJson<{ runs: Array<{ status: string; cost: { requestCount: number } }> }>(
+        web.baseUrl, ownerCookie, "GET", `/api/conversations/${queuedConv.data.conversationId}/snapshot`,
+      );
+      const duringSecond = await waitFor(async () => {
+        const read = await readRuns();
+        return read.data.runs.length === 2 ? read.data.runs : null;
+      });
+      assert.deepEqual(duringSecond.map((r) => [r.status, r.cost.requestCount]), [["RUNNING", 1], ["DONE", 1]]);
+      await fakeModel.releaseBarrier("ux-next-run");
+      const completedRuns = await waitFor(async () => {
+        const read = await readRuns();
+        return read.data.runs.length === 2 && read.data.runs.every((r) => r.status === "DONE") ? read.data.runs : null;
+      });
+      const receiptRequests = completedRuns.reduce((sum, r) => sum + r.cost.requestCount, 0);
+      assert.equal(receiptRequests, 2);
+      assert.equal((await fakeModel.stats()).totalPhysicalRequests - beforeQueued, receiptRequests);
 
       const ownerAudit = await apiJson<{ items: Array<{ seq: number; eventType: string; canViewRun: boolean }> }>(
         web.baseUrl,
@@ -848,7 +882,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         principalId: "owner",
         scopeId: "scope:default",
         sourceType: "memory",
-        resourceId: "memory:domain:default",
+        resourceId: "memory:default",
         operations: ["read"],
         now: fakeNow,
       });

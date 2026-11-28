@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,7 +12,8 @@ async function spawnStage2Formal(opts: {
   modelBaseUrl: string;
   smtpPort: number;
   consoleToken: string;
-}): Promise<{ pid: number; baseUrl: string; runtimeEpoch: string; stop: () => Promise<void> }> {
+  port?: number;
+}): Promise<{ pid: number; baseUrl: string; runtimeEpoch: string; stop: () => Promise<void>; forceStop: () => Promise<void> }> {
   const env = { ...process.env };
   for (const k of Object.keys(env)) {
     if (k.startsWith("AEGISPI_")) delete env[k];
@@ -27,7 +29,7 @@ async function spawnStage2Formal(opts: {
       "--data-dir",
       opts.dataDir,
       "--port",
-      "0",
+      String(opts.port ?? 0),
       "--model-base-url",
       opts.modelBaseUrl,
       "--allow-synthetic-fake-model",
@@ -80,6 +82,11 @@ async function spawnStage2Formal(opts: {
     pid: ready.pid,
     baseUrl: ready.baseUrl,
     runtimeEpoch: ready.runtimeEpoch,
+    forceStop: async () => {
+      const exited = once(child, "exit");
+      assert.ok(child.kill("SIGKILL"));
+      await exited;
+    },
     stop: async () => {
       if (child.exitCode === null) {
         child.kill();
@@ -114,12 +121,12 @@ async function main(): Promise<void> {
   mkdirSync(evidenceDir, { recursive: true });
 
   const fakeModel = await startFakeModelServer(path.join(workDir, "fake-model"));
-  const fakeSmtp = await startFakeSmtpServer(path.join(workDir, "fake-smtp"));
+  const fakeSmtp = await startFakeSmtpServer(path.join(workDir, "fake-smtp"), { mode: "hold_after_receive" });
   const hostDataDir = path.join(workDir, "host-data");
   mkdirSync(hostDataDir, { recursive: true });
   const consoleToken = "ux-browser-e2e-tok-001";
 
-  const host = await spawnStage2Formal({
+  let host = await spawnStage2Formal({
     dataDir: hostDataDir,
     modelBaseUrl: fakeModel.baseUrl,
     smtpPort: fakeSmtp.smtpPort,
@@ -184,7 +191,10 @@ async function main(): Promise<void> {
             },
           },
         },
-        { kind: "text", text: "Completed browser decision flow!" },
+        { kind: "tool_call", toolCall: { id: "ui_mail", name: "send_email", arguments: {
+          to: ["reviewer@local.test"], subject: "Synthetic UX review", body: "Initial draft for the decision flow.",
+        } } },
+        { kind: "text", text: "Synthetic workflow result." },
       ],
     });
 
@@ -216,6 +226,33 @@ async function main(): Promise<void> {
       "decision card RESUMED",
     );
     await waitForExpr(evalJs, `document.querySelector('[data-work-receipt]')`, 10_000, "work receipt");
+    await waitForExpr(evalJs, `document.querySelector('[data-approval-card] [data-field="draft-body"]')`, 10_000, "mail approval after decision");
+    const smtpBeforeApproval = (await fakeSmtp.stats()).totalReceived;
+    assert.equal(smtpBeforeApproval, 0);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    const finalDraft = "Browser-approved final draft for the synthetic workflow.";
+    await evalJs(`(() => {
+      const ta = document.querySelector('[data-field="draft-body"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(finalDraft)});
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await waitForExpr(evalJs, `document.querySelector('[data-action="approve"]')?.disabled`, 5_000, "unsaved approval blocked");
+    await evalJs(`document.querySelector('[data-action="save-draft"]').click()`);
+    await waitForExpr(evalJs, `document.querySelector('[data-action="approve"]:not(:disabled)')`, 10_000, "saved revision can be approved");
+    await evalJs(`document.querySelector('[data-action="approve"]').click()`);
+    const received = await fakeSmtp.waitArrival(1, 15_000);
+    assert.equal(received.totalReceived, 1);
+    assert.ok(received.record?.rawData.includes(finalDraft));
+    const restartPort = Number(new URL(host.baseUrl).port);
+    const priorEpoch = host.runtimeEpoch;
+    await host.forceStop();
+    host = await spawnStage2Formal({ dataDir: hostDataDir, modelBaseUrl: fakeModel.baseUrl,
+      smtpPort: fakeSmtp.smtpPort, consoleToken, port: restartPort });
+    assert.equal(host.runtimeEpoch, priorEpoch);
+    await cdp.send("Page.navigate", { url: host.baseUrl });
+    await waitForExpr(evalJs, `Array.from(document.querySelectorAll('[data-ui-status-label]')).some(el => el.textContent === '结果待核对')`, 15_000, "SMTP outcome remains uncertain after force kill");
+    assert.equal((await fakeSmtp.stats()).totalReceived, 1);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 
     // 4. Switch to Approvals view -> verify Personal To-Dos add + complete
     await evalJs(`document.querySelector('[data-nav-view="approvals"]').click()`);
@@ -276,7 +313,7 @@ async function main(): Promise<void> {
 
     const smtpStats = await fakeSmtp.stats();
     const modelStats = await fakeModel.stats();
-    assert.equal(smtpStats.totalReceived, 0);
+    assert.equal(smtpStats.totalReceived, 1);
 
     const report = {
       suite: "ux-next-browser-e2e",
@@ -294,6 +331,9 @@ async function main(): Promise<void> {
         personaSavedInSettings: true,
         fakeModelTotalPhysicalRequests: modelStats.totalPhysicalRequests,
         fakeSmtpTotalReceived: smtpStats.totalReceived,
+        fakeSmtpBeforeApproval: smtpBeforeApproval,
+        editedDraftReceived: true,
+        receiptLossRecoveredAsUnknown: true,
       },
     };
     const outPath = path.join(evidenceDir, "ux-browser-e2e-evidence.json");

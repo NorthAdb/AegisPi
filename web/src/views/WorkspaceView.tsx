@@ -4,17 +4,19 @@ import {
   type ConnectorsStatus,
   type McpPinsResponse,
   type RoutineItem,
-  type RoutinePreview,
+  type RoutineDraftView,
   type SkillBodyDetail,
   type SkillIndexItem,
 } from "../client/api";
+import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 
 interface WorkspaceViewProps {
   onToast: (msg: string) => void;
-  onJumpToConversation?: (conversationId: string) => void;
+  onJumpToConversation?: (conversationId: string, target?: { triggerId: string }) => void;
+  onOpenAuditLog?: (target: { triggerId: string }) => void;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToConversation }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToConversation, onOpenAuditLog }) => {
   const [connectors, setConnectors] = useState<ConnectorsStatus | null>(null);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [testing, setTesting] = useState(false);
@@ -26,8 +28,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
 
   const [routines, setRoutines] = useState<RoutineItem[]>([]);
   const [routineInput, setRoutineInput] = useState("");
-  const [routinePreview, setRoutinePreview] = useState<RoutinePreview | null>(null);
-  const [rememberRule, setRememberRule] = useState(false);
+  const [routinePreview, setRoutinePreview] = useState<RoutineDraftView | null>(null);
   const [busy, setBusy] = useState(false);
 
   const loadAll = async () => {
@@ -66,39 +67,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
     if (!routineInput.trim()) return;
     setBusy(true);
     try {
-      const res = await api.previewRoutine(routineInput.trim());
-      if (res.data.ok && res.data.preview) {
-        setRoutinePreview(res.data.preview);
-      } else {
-        onToast(`解析失败: ${res.data.error ?? "error"}`);
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConfirmRoutine = async () => {
-    if (!routinePreview) return;
-    setBusy(true);
-    try {
-      const res = await api.createRoutine({
-        name: routinePreview.name,
-        prompt: routinePreview.prompt,
-        timezone: routinePreview.timezone,
-        scheduleSpec: routinePreview.scheduleSpec,
-        skipCondition: routinePreview.skipCondition,
-        nextRunUtcMs: routinePreview.nextRunUtcMs,
-        confirmed: true,
-        rememberRule,
+      const res = await api.upsertRoutineDraft({
+        draftId: routinePreview?.draftId,
+        expectedVersion: routinePreview?.version,
+        conversationId: "workspace",
+        sourceKind: "workspace",
+        text: routineInput.trim(),
       });
-      if (res.data.ok) {
-        onToast(`例程已创建 (${res.data.routineId})`);
-        setRoutinePreview(null);
-        setRoutineInput("");
-        setRememberRule(false);
-        await loadAll();
+      if (res.data.ok && res.data.draft) {
+        setRoutinePreview(res.data.draft);
       } else {
-        onToast(`创建受阻: ${res.data.error ?? res.data.code}`);
+        onToast(res.data.error ?? "无法生成例程预览");
       }
     } finally {
       setBusy(false);
@@ -459,46 +438,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
             </div>
 
             {routinePreview && (
-              <div data-routine-preview className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2 text-xs">
-                <div className="font-bold text-amber-900">例程预览（Tier 1 确认后启用）</div>
-                <div>名称：{routinePreview.name}</div>
-                <div>时区：{routinePreview.timezone} · 类型：{routinePreview.scheduleKind}</div>
-                <div>下次运行：{routinePreview.nextRunLocalText}</div>
-                <div>跳过条件：{routinePreview.skipCondition?.label ?? "无"}</div>
-                <div>权限与范围：{routinePreview.scopeSummary}</div>
-                <div>
-                  规则状态：
-                  {routinePreview.matchedRuleId
-                    ? `命中已记住规则 (${routinePreview.matchedRuleId})`
-                    : "需人工确认（未命中规则或规则已撤销）"}
-                </div>
-                <label className="flex items-center gap-2 pt-1">
-                  <input
-                    type="checkbox"
-                    data-checkbox="remember-routine-rule"
-                    checked={rememberRule}
-                    onChange={(e) => setRememberRule(e.target.checked)}
-                  />
-                  <span>记住 Tier 1 例程创建规则（30 天有效，可在视图③随时撤销）</span>
-                </label>
-                <div className="flex gap-2 pt-1">
-                  <button
-                    type="button"
-                    data-action="confirm-routine"
-                    disabled={busy}
-                    onClick={() => void handleConfirmRoutine()}
-                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
-                  >
-                    确认并启用例程
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRoutinePreview(null)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700"
-                  >
-                    取消
-                  </button>
-                </div>
+              <div data-routine-preview>
+                <InlineRoutineDraftCard key={routinePreview.draftId + ":" + routinePreview.version}
+                  draft={routinePreview} onToast={onToast} confirmAction="confirm-routine"
+                  onUpdated={async () => {
+                    const res = await api.listRoutineDrafts(routinePreview.conversationId);
+                    if (!res.data.ok) return;
+                    const updated = res.data.drafts.find((item) => item.draftId === routinePreview.draftId);
+                    if (updated?.state === "CONFIRMED") {
+                      setRoutinePreview(null);
+                      setRoutineInput("");
+                      await loadAll();
+                    } else if (updated) {
+                      setRoutinePreview(updated);
+                    }
+                  }} />
+                <button type="button" className="mt-2 text-xs text-slate-600 underline" onClick={() => setRoutinePreview(null)}>关闭草稿</button>
               </div>
             )}
           </div>
@@ -525,7 +480,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                             : "bg-slate-100 text-slate-600 border-slate-200"
                         }`}
                       >
-                        {r.enabled ? "运行中" : "已暂停"}
+                        {r.enabled ? "计划已启用" : r.lastStatus === "PAUSED" ? "已暂停" : "计划已结束"}
                       </span>
                       {r.lastStatus && (
                         <span className="font-mono text-[10px] text-slate-500">最近状态: {r.lastStatus}</span>
@@ -553,15 +508,21 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           >
                             <span className="font-mono font-semibold">#{trig.runNumber ?? 1}</span>
                             <span>{trig.state}</span>
-                            <span>计划 {new Date(trig.scheduledInstantUtc).toLocaleString()}</span>
+                            <span>计划 {new Date(trig.scheduledInstantUtc).toLocaleString(undefined, { timeZone: r.timezone })}</span>
+                            {trig.actualFiredAt != null && <span>触发 {new Date(trig.actualFiredAt).toLocaleString(undefined, { timeZone: r.timezone })}</span>}
                             {trig.resultSummary && <span className="truncate max-w-[220px]">{trig.resultSummary}</span>}
                             {trig.conversationId && onJumpToConversation && (
                               <button
                                 type="button"
-                                onClick={() => onJumpToConversation(trig.conversationId!)}
+                                onClick={() => onJumpToConversation(trig.conversationId!, { triggerId: trig.triggerId })}
                                 className="ml-auto text-blue-700 hover:underline font-medium"
                               >
-                                会话 #{trig.conversationId}
+                                本次运行
+                              </button>
+                            )}
+                            {onOpenAuditLog && (
+                              <button type="button" onClick={() => onOpenAuditLog({ triggerId: trig.triggerId })} className="text-blue-700 hover:underline">
+                                本次记录
                               </button>
                             )}
                           </div>

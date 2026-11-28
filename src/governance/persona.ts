@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
-import { listDestinationDisclosureGrants } from "./policy.ts";
+import { listDestinationDisclosureGrants, matchesPersonaDisclosureGrant } from "./policy.ts";
 
 export const DEFAULT_PERSONA_ID = "default";
 
@@ -43,6 +43,18 @@ export function getAgentPersona(db: DatabaseSync, principalId: string): AgentPer
     updatedBy: row.updated_by,
     updatedAt: row.updated_at,
   };
+}
+
+export function bindPersonaToRun(db: DatabaseSync, runId: string, principalId: string): {
+  version: number; content_text: string; content_sha256: string;
+} {
+  db.prepare(
+    `INSERT OR IGNORE INTO persona_run_bindings(run_id, version, content_text, content_sha256)
+     SELECT ?, COALESCE(p.version, 0), COALESCE(p.content_text, ''), COALESCE(p.content_sha256, '')
+       FROM (SELECT 1) LEFT JOIN agent_personas p ON p.persona_id = ? AND p.principal_id = ?`,
+  ).run(runId, DEFAULT_PERSONA_ID, principalId);
+  return db.prepare("SELECT version, content_text, content_sha256 FROM persona_run_bindings WHERE run_id = ?")
+    .get(runId) as { version: number; content_text: string; content_sha256: string };
 }
 
 export function saveAgentPersona(
@@ -108,9 +120,5 @@ export function isPersonaAuthorizedForDestination(
 ): boolean {
   const grants = listDestinationDisclosureGrants(db, params);
   const srcId = personaSourceId(DEFAULT_PERSONA_ID);
-  return grants.some(
-    (g) =>
-      (g.source_type === "persona" && (g.source_id === srcId || g.source_id === "*")) ||
-      (g.source_type === "*" && g.source_id === "*"),
-  );
+  return grants.some((grant) => matchesPersonaDisclosureGrant(grant, srcId, params));
 }

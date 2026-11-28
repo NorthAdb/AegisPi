@@ -38,6 +38,7 @@ import {
   type ScopeRow,
 } from "../governance/approvals.ts";
 import { sha256Hex } from "../governance/canonical.ts";
+import { hasActiveScopeAccess } from "../governance/access.ts";
 import {
   availableMu,
   DEFAULT_TIME_ZONE,
@@ -276,6 +277,7 @@ function projectEffectForAuthorization(effect: EffectRow | undefined, redacted: 
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
   const uiMode = config.uiMode ?? "stage1";
+  const workflowEnabled = uiMode === "stage2" && config.host.config.egressPolicy?.stage === 2;
   const webDistDir = path.resolve(config.webDistDir ?? "web/dist");
   const mobileHttps = validateMobileHttpsConfig(config.mobileHttps);
   const cookieName = sessionCookieNameFor(mobileHttps.enabled);
@@ -578,19 +580,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       updatedAt: f.updated_at,
     }));
 
-    const rawDecisions = listBusinessDecisionsForPrincipal(config.host.govDb, {
+    const businessDecisions = workflowEnabled ? listBusinessDecisionsForPrincipal(config.host.govDb, {
       principalId,
       runtimeEpoch: targetEpoch,
       conversationId: convIdStr,
-    });
-    const businessDecisions =
-      revokedSourceCount > 0
-        ? rawDecisions.map((d) => ({
-            ...d,
-            question: "[redacted_after_source_revocation]",
-            answerText: d.answerText ? "[redacted_after_source_revocation]" : null,
-          }))
-        : rawDecisions;
+    }) : [];
 
     const routineDrafts = listRoutineDraftsForConversation(config.host.govDb, {
       runtimeEpoch: targetEpoch,
@@ -790,6 +784,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ error: "unauthorized" }, 401);
     }
     c.set("authSession", session);
+    if (!workflowEnabled && /^\/api\/(?:decisions|routine-drafts|todos|audit-log|persona|memory\/export)(?:\/|$)/.test(c.req.path)) {
+      return c.json({ error: "stage2_required" }, 404);
+    }
     await next();
   });
 
@@ -894,8 +891,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     };
     // §3.2.2: Targeted chat answer explicitly identifying a pending decision card
     if (typeof body.targetDecisionId === "string" && body.targetDecisionId.trim().length > 0) {
+      if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
+      if (body.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(convIdStr, session.principalId)) {
+        return c.json({ error: "forbidden" }, 403);
+      }
       const decRes = answerBusinessDecision(config.host.govDb, {
         decisionId: body.targetDecisionId.trim(),
+        targetConversation: { runtimeEpoch: body.runtimeEpoch, conversationId: convIdStr },
         expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
         actorPrincipalId: session.principalId,
         selectedOption: body.selectedOption ?? null,
@@ -2444,6 +2446,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       category,
       includeAll,
       beforeSeq,
+      runId: c.req.query("runId"),
+      triggerId: c.req.query("triggerId"),
       limit,
     });
     return c.json({ ok: true, ...result });
@@ -2489,7 +2493,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   app.put("/api/persona", bodyLimit({ maxSize: 32_768 }), async (c) => {
     const session = c.get("authSession");
-    if (!canManageSettings(session.principalId) && session.principalId !== "owner") {
+    if (session.principalId !== defaultPrincipalId) {
       return c.json({ ok: false, code: "forbidden", error: "Only the owner can update persona" }, 403);
     }
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -2498,6 +2502,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       scopeId?: string;
     };
     const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
+    if (!hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
+      return c.json({ ok: false, code: "scope_revoked", error: "Scope is unavailable" }, 403);
+    }
     const now = nowFn();
     const persona = saveAgentPersona(config.host.govDb, {
       principalId: session.principalId,

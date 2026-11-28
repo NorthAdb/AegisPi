@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
+import { hasConversationAccess } from "./access.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
+import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 import type { DuplicateCheckOutcome, OutboxState, SdkSignalOutcome } from "./signal-outbox.ts";
 
 export const DEFAULT_BUSINESS_DECISION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -104,6 +105,12 @@ export interface BusinessDecisionView {
 
 export function buildDecisionSignalKey(runtimeEpoch: string, toolTaskId: string, waitNonce: string): string {
   return `bd:${runtimeEpoch}:t${toolTaskId}:${waitNonce}`;
+}
+
+function canAccessDecision(db: DatabaseSync, row: BusinessDecisionRow, principalId: string): boolean {
+  const target = { runtimeEpoch: row.runtime_epoch, conversationId: row.conversation_id, scopeId: row.scope_id, principalId };
+  return row.principal_id === principalId && hasConversationAccess(db, target) &&
+    verifyProposalSourcesReadAuthorized(db, target).ok;
 }
 
 function deriveDeliveryStatus(
@@ -279,6 +286,7 @@ export function answerBusinessDecision(
   params: {
     decisionId: string;
     expectedVersion?: number;
+    targetConversation?: { runtimeEpoch: string; conversationId: string };
     actorPrincipalId: string;
     selectedOption?: string | null;
     answerText?: string | null;
@@ -308,22 +316,15 @@ export function answerBusinessDecision(
       };
     }
 
-    // Verify scope is active and actor is authorized
-    const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
-    if (!scope || scope.cancelled !== 0) {
-      return {
-        ok: false,
-        httpStatus: 403,
-        code: "scope_revoked",
-        message: "Scope is no longer active",
-      };
-    }
-    if (!isPrincipalAuthorizedForScope(scope, params.actorPrincipalId)) {
+    if (!canAccessDecision(db, row, params.actorPrincipalId) ||
+        (params.targetConversation &&
+          (params.targetConversation.runtimeEpoch !== row.runtime_epoch ||
+           params.targetConversation.conversationId !== row.conversation_id))) {
       return {
         ok: false,
         httpStatus: 403,
         code: "forbidden",
-        message: "Actor is not authorized for this decision scope",
+        message: "Actor is not authorized for this decision",
       };
     }
 
@@ -334,6 +335,10 @@ export function answerBusinessDecision(
       row.answer_idempotency_key === params.idempotencyKey &&
       row.answered_by === params.actorPrincipalId
     ) {
+      if ((params.selectedOption?.trim() || null) !== row.selected_option ||
+          (params.answerText?.trim() || null) !== row.answer_text) {
+        return { ok: false, httpStatus: 409, code: "decision_key_conflict", message: "Answer differs from the recorded decision" };
+      }
       const outbox = db
         .prepare("SELECT state, reason FROM decision_signal_outbox WHERE decision_id = ?")
         .get(row.decision_id) as { state: OutboxState; reason: string | null } | undefined;
@@ -626,8 +631,8 @@ export function recordDecisionOutboxOutcome(
           nextState = "ISOLATED";
           reason = "sdk_duplicate_value_conflict";
         } else {
-          nextState = "ISOLATED";
-          reason = "sdk_duplicate_unverifiable_pending_review";
+          // Only a durable observation by the waiting task can acknowledge an opaque duplicate.
+          return { outboxState: "PENDING" };
         }
         break;
       case "invalid":
@@ -687,11 +692,12 @@ export function markBusinessDecisionConsumed(
     const row = db
       .prepare("SELECT * FROM business_decisions WHERE decision_id = ?")
       .get(params.decisionId) as unknown as BusinessDecisionRow | undefined;
-    if (!row || row.state !== "ANSWERED") return null;
+    if (!row || row.state !== "ANSWERED" || !canAccessDecision(db, row, row.principal_id)) return null;
+    if (row.consumed_count >= 1) return row;
 
     db.prepare(
       `UPDATE business_decisions
-          SET consumed_count = consumed_count + 1,
+          SET consumed_count = 1,
               consumed_at = COALESCE(consumed_at, ?),
               updated_at = ?
         WHERE decision_id = ?`,
@@ -733,11 +739,7 @@ export function getAuthorizedBusinessDecision(
   const row = db
     .prepare("SELECT * FROM business_decisions WHERE decision_id = ?")
     .get(params.decisionId) as unknown as BusinessDecisionRow | undefined;
-  if (!row) return null;
-  const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
-  if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
-    return null;
-  }
+  if (!row || !canAccessDecision(db, row, params.principalId)) return null;
   const outbox = db
     .prepare("SELECT state, reason FROM decision_signal_outbox WHERE decision_id = ?")
     .get(row.decision_id) as { state: OutboxState; reason: string | null } | undefined;
@@ -753,8 +755,8 @@ export function listBusinessDecisionsForPrincipal(
     onlyPending?: boolean;
   },
 ): BusinessDecisionView[] {
-  const clauses = ["d.runtime_epoch = ?"];
-  const args: Array<string | number> = [params.runtimeEpoch];
+  const clauses = ["d.runtime_epoch = ?", "d.principal_id = ?"];
+  const args: Array<string | number> = [params.runtimeEpoch, params.principalId];
   if (params.conversationId) {
     clauses.push("d.conversation_id = ?");
     args.push(params.conversationId);
@@ -773,10 +775,7 @@ export function listBusinessDecisionsForPrincipal(
 
   const result: BusinessDecisionView[] = [];
   for (const row of rows) {
-    const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
-    if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
-      continue;
-    }
+    if (!canAccessDecision(db, row, params.principalId)) continue;
     const outbox = db
       .prepare("SELECT state, reason FROM decision_signal_outbox WHERE decision_id = ?")
       .get(row.decision_id) as { state: OutboxState; reason: string | null } | undefined;

@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { hasConversationAccess } from "./access.ts";
+import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx } from "./db.ts";
@@ -10,6 +12,8 @@ export type ConversationRunStatus =
   | "FAILED"
   | "ABORTED"
   | "NEEDS_REVIEW";
+
+type WorkStep = { callId: string; name: string; status: "DONE" | "FAILED" | "UNKNOWN" };
 
 export interface ConversationRunRow {
   run_id: string;
@@ -39,6 +43,7 @@ export interface RunCostLedgerBreakdown {
   heldMu: number;
   conservativeMu: number;
   requestCount: number;
+  attributed: boolean;
 }
 
 export interface ConversationRunSummaryView {
@@ -61,6 +66,8 @@ export interface ConversationRunSummaryView {
   triggerId: string | null;
   artifacts: string[];
   toolsUsed: string[];
+  steps: WorkStep[];
+  actions: Array<{ proposalId: string; toolName: string; approvalState: string; effectState: string | null }>;
   cost: RunCostLedgerBreakdown;
   updatedAt: number;
 }
@@ -130,11 +137,10 @@ export function startOrUpdateConversationRun(
   });
 }
 
-export function finishLatestConversationRun(
+export function finishConversationRun(
   db: DatabaseSync,
   params: {
-    runtimeEpoch: string;
-    conversationId: string;
+    runId: string;
     status: ConversationRunStatus;
     firstEntryId?: number | null;
     lastEntryId?: number | null;
@@ -143,6 +149,7 @@ export function finishLatestConversationRun(
     toolCallsCount?: number;
     artifacts?: string[];
     toolsUsed?: string[];
+    steps?: WorkStep[];
     waitMs?: number;
     now: number;
   },
@@ -150,11 +157,9 @@ export function finishLatestConversationRun(
   return withImmediateTx(db, () => {
     const latest = db
       .prepare(
-        `SELECT * FROM conversation_runs
-          WHERE runtime_epoch = ? AND conversation_id = ?
-          ORDER BY started_at DESC LIMIT 1`,
+        "SELECT * FROM conversation_runs WHERE run_id = ?",
       )
-      .get(params.runtimeEpoch, params.conversationId) as unknown as ConversationRunRow | undefined;
+      .get(params.runId) as unknown as ConversationRunRow | undefined;
     if (!latest) return null;
 
     let prevSummary: Record<string, unknown> = {};
@@ -167,6 +172,7 @@ export function finishLatestConversationRun(
       ...prevSummary,
       ...(params.artifacts ? { artifacts: params.artifacts } : {}),
       ...(params.toolsUsed ? { toolsUsed: params.toolsUsed } : {}),
+      ...(params.steps ? { steps: params.steps } : {}),
     };
 
     db.prepare(
@@ -201,21 +207,41 @@ export function finishLatestConversationRun(
   });
 }
 
-function computeRunLedgerCost(
-  db: DatabaseSync,
-  runtimeEpoch: string,
-  conversationId: string,
-  startedAt: number,
-  endedAt: number | null,
-): RunCostLedgerBreakdown {
-  const upperBound = endedAt !== null ? endedAt + 5_000 : Date.now() + 60_000;
+export function conversationRunId(runtimeEpoch: string, conversationId: string, firstEntryId: number): string {
+  return `run:${runtimeEpoch}:${conversationId}:${firstEntryId}`;
+}
+
+export function getConversationRunForTask(db: DatabaseSync, runtimeEpoch: string, piTaskId: string): string | undefined {
+  return (db.prepare("SELECT run_id FROM conversation_run_tasks WHERE runtime_epoch = ? AND pi_task_id = ?")
+    .get(runtimeEpoch, piTaskId) as { run_id: string } | undefined)?.run_id;
+}
+
+export function bindConversationRunTask(db: DatabaseSync, runtimeEpoch: string, piTaskId: string, runId: string): void {
+  db.prepare("INSERT OR IGNORE INTO conversation_run_tasks(runtime_epoch, pi_task_id, run_id) VALUES (?, ?, ?)")
+    .run(runtimeEpoch, piTaskId, runId);
+}
+
+export function bindWorkerConversationToRun(db: DatabaseSync, runtimeEpoch: string, conversationId: string, runId: string): void {
+  db.prepare("INSERT OR IGNORE INTO conversation_run_workers(runtime_epoch, conversation_id, run_id) VALUES (?, ?, ?)")
+    .run(runtimeEpoch, conversationId, runId);
+}
+
+export function getWorkerConversationRun(db: DatabaseSync, runtimeEpoch: string, conversationId: string): string | undefined {
+  return (db.prepare("SELECT run_id FROM conversation_run_workers WHERE runtime_epoch = ? AND conversation_id = ?")
+    .get(runtimeEpoch, conversationId) as { run_id: string } | undefined)?.run_id;
+}
+
+function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCostLedgerBreakdown {
+  // The Pi task ID in the reservation comes from the trusted budget wrapper.
   const rows = db
     .prepare(
-      `SELECT state, upper_mu, actual_mu
-         FROM budget_reservations
-        WHERE runtime_epoch = ? AND conversation_id = ? AND reserved_at >= ? AND reserved_at <= ?`,
+      `SELECT b.state, b.upper_mu, b.actual_mu
+         FROM budget_reservations b
+         JOIN conversation_run_tasks t ON t.runtime_epoch = b.runtime_epoch
+          AND t.pi_task_id = CAST(json_extract(b.binding_json, '$.piTaskId') AS TEXT)
+        WHERE t.run_id = ? AND b.state <> 'RELEASED'`,
     )
-    .all(runtimeEpoch, conversationId, startedAt - 2_000, upperBound) as Array<{
+    .all(run.run_id) as Array<{
     state: string;
     upper_mu: number;
     actual_mu: number | null;
@@ -233,7 +259,7 @@ function computeRunLedgerCost(
       conservativeMu += Number(r.actual_mu ?? r.upper_mu ?? 0);
     }
   }
-  return { settledMu, heldMu, conservativeMu, requestCount: rows.length };
+  return { settledMu, heldMu, conservativeMu, requestCount: rows.length, attributed: rows.length > 0 };
 }
 
 export function listConversationRunsForPrincipal(
@@ -244,29 +270,53 @@ export function listConversationRunsForPrincipal(
     .prepare(
       `SELECT * FROM conversation_runs
         WHERE runtime_epoch = ? AND conversation_id = ?
-        ORDER BY started_at DESC
+        ORDER BY started_at DESC, first_entry_id DESC, run_id DESC
         LIMIT ?`,
     )
     .all(params.runtimeEpoch, params.conversationId, params.limit ?? 20) as unknown as ConversationRunRow[];
 
   const out: ConversationRunSummaryView[] = [];
   for (const row of rows) {
-    const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
-    if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
-      continue;
-    }
-    let summary: { artifacts?: string[]; toolsUsed?: string[] } = {};
+    const access = { ...params, scopeId: row.scope_id };
+    if (row.principal_id !== params.principalId || !hasConversationAccess(db, access) ||
+        !verifyProposalSourcesReadAuthorized(db, access).ok) continue;
+    let summary: { artifacts?: string[]; toolsUsed?: string[]; steps?: WorkStep[] } = {};
     try {
-      summary = JSON.parse(row.summary_json) as { artifacts?: string[]; toolsUsed?: string[] };
+      summary = JSON.parse(row.summary_json) as typeof summary;
     } catch {
       summary = {};
     }
-    const cost = computeRunLedgerCost(db, row.runtime_epoch, row.conversation_id, row.started_at, row.ended_at);
+    const cost = computeRunLedgerCost(db, row);
+    const waits = db.prepare(
+      `SELECT COUNT(*) AS count, SUM(CASE WHEN d.state = 'PENDING' THEN 1 ELSE 0 END) AS pending,
+              SUM(MAX(0, COALESCE(d.answered_at, d.updated_at) - d.created_at)) AS total
+         FROM business_decisions d JOIN conversation_run_tasks t
+           ON t.runtime_epoch = d.runtime_epoch AND t.pi_task_id = d.tool_task_id
+        WHERE t.run_id = ?`,
+    ).get(row.run_id) as { count: number; pending: number | null; total: number | null };
+    const actions = db.prepare(
+      `SELECT p.proposal_id AS proposalId, p.tool_name AS toolName, a.state AS approvalState, e.state AS effectState
+         FROM proposals p JOIN conversation_run_tasks t
+           ON t.runtime_epoch = p.runtime_epoch AND t.pi_task_id = p.tool_task_id
+         JOIN approvals a ON a.proposal_id = p.proposal_id AND a.revision = p.head_rev
+         LEFT JOIN effects e ON e.approval_id = a.approval_id
+        WHERE t.run_id = ? AND p.scope_id = ? ORDER BY p.created_at`,
+    ).all(row.run_id, row.scope_id) as ConversationRunSummaryView["actions"];
+    const hasPendingApproval = actions.some((action) => action.approvalState === "PENDING");
+    const needsReview = actions.some((action) => action.effectState === "UNKNOWN" || action.effectState === "QUARANTINED");
+    const files = db.prepare(
+      `SELECT DISTINCT f.target_rel_path FROM managed_file_imports f JOIN conversation_run_tasks t
+         ON t.runtime_epoch = f.runtime_epoch AND instr(f.logical_key,
+            'wimp:' || f.runtime_epoch || ':' || f.conversation_id || ':' || t.pi_task_id || ':') = 1
+        WHERE t.run_id = ? AND f.principal_id = ? AND f.scope_id = ? AND f.state = 'INSTALLED'
+        ORDER BY f.target_rel_path`,
+    ).all(row.run_id, row.principal_id, row.scope_id) as Array<{ target_rel_path: string }>;
     out.push({
       runId: row.run_id,
       runtimeEpoch: row.runtime_epoch,
       conversationId: row.conversation_id,
-      status: row.status,
+      status: needsReview ? "NEEDS_REVIEW" : row.status === "RUNNING" && (waits.pending || hasPendingApproval)
+        ? "WAITING" : row.status,
       failureReason: row.failure_reason,
       piGenerationTaskId: row.pi_generation_task_id,
       firstEntryId: row.first_entry_id,
@@ -275,13 +325,15 @@ export function listConversationRunsForPrincipal(
       startedAt: row.started_at,
       endedAt: row.ended_at,
       durationMs: row.ended_at !== null ? Math.max(0, row.ended_at - row.started_at) : null,
-      waitMs: row.wait_ms,
-      toolCallsCount: row.tool_calls_count,
+      waitMs: Math.max(row.wait_ms, waits.total ?? 0),
+      toolCallsCount: Math.max(row.tool_calls_count, actions.length + waits.count),
       modelRequestsCount: cost.requestCount,
       routineId: row.routine_id,
       triggerId: row.trigger_id,
-      artifacts: Array.isArray(summary.artifacts) ? summary.artifacts : [],
+      artifacts: [...new Set([...files.map((f) => f.target_rel_path), ...(Array.isArray(summary.artifacts) ? summary.artifacts : [])])],
       toolsUsed: Array.isArray(summary.toolsUsed) ? summary.toolsUsed : [],
+      steps: Array.isArray(summary.steps) ? summary.steps : [],
+      actions,
       cost,
       updatedAt: row.updated_at,
     });
@@ -304,6 +356,7 @@ export interface AuthorizedAuditLogItem {
   reason: string | null;
   conversationId: string | null;
   canViewRun: boolean;
+  runId: string | null;
   routineId: string | null;
   triggerId: string | null;
   deltaMu: number | null;
@@ -395,6 +448,8 @@ export function listAuthorizedAuditLog(
     category?: AuditLogCategory;
     includeAll?: boolean;
     beforeSeq?: number;
+    runId?: string;
+    triggerId?: string;
     limit?: number;
     timeZone?: string;
   },
@@ -414,17 +469,6 @@ export function listAuthorizedAuditLog(
     }
   }
 
-  // Preload authorized conversations in active epoch
-  const convRows = db
-    .prepare("SELECT conversation_id, scope_id FROM conversation_scopes WHERE runtime_epoch = ?")
-    .all(params.activeRuntimeEpoch) as Array<{ conversation_id: string; scope_id: string }>;
-  const authorizedConvs = new Set<string>();
-  for (const c of convRows) {
-    if (authorizedScopes.has(c.scope_id)) {
-      authorizedConvs.add(c.conversation_id);
-    }
-  }
-
   // Scan audit_events in stable descending seq order
   const rawRows = (
     params.beforeSeq !== undefined
@@ -434,7 +478,7 @@ export function listAuthorizedAuditLog(
                FROM audit_events
               WHERE seq < ?
               ORDER BY seq DESC
-              LIMIT 500`,
+              LIMIT 501`,
           )
           .all(params.beforeSeq)
       : db
@@ -442,7 +486,7 @@ export function listAuthorizedAuditLog(
             `SELECT seq, entity_type, entity_id, event_type, occurred_at, delta_mu, details_json
                FROM audit_events
               ORDER BY seq DESC
-              LIMIT 500`,
+              LIMIT 501`,
           )
           .all()
   ) as Array<{
@@ -458,7 +502,7 @@ export function listAuthorizedAuditLog(
   const items: AuthorizedAuditLogItem[] = [];
   let lastScannedSeq: number | null = null;
 
-  for (const row of rawRows) {
+  for (const row of rawRows.slice(0, 500)) {
     lastScannedSeq = row.seq;
     if (!params.includeAll && !IMPORTANT_EVENT_TYPES.has(row.event_type)) {
       continue;
@@ -485,31 +529,62 @@ export function listAuthorizedAuditLog(
 
     let authorized = false;
     let resolvedConvId: string | null = detailConv;
+    let resolvedEpoch = detailEpoch;
+    let resolvedScopeId = detailScope;
+    let taskId: string | null = null;
     let resolvedRoutineId: string | null =
       typeof details?.["routineId"] === "string" ? details["routineId"] : null;
     let resolvedTriggerId: string | null =
       typeof details?.["triggerId"] === "string" ? details["triggerId"] : null;
 
-    if (detailScope) {
-      authorized = authorizedScopes.has(detailScope) && (detailPrincipal === null || detailPrincipal === params.principalId);
-    } else if (detailPrincipal === params.principalId) {
-      authorized = true;
-    } else if (row.entity_type === "approval" || row.entity_type === "effect") {
+    if (detailPrincipal !== null && detailPrincipal !== params.principalId) continue;
+    if (row.entity_type === "approval" || row.entity_type === "effect") {
       // Resolve via authoritative approvals/proposals table
       const linked = db
         .prepare(
           row.entity_type === "approval"
-            ? `SELECT p.scope_id, p.conversation_id, p.runtime_epoch FROM approvals a JOIN proposals p ON p.proposal_id = a.proposal_id WHERE a.approval_id = ?`
-            : `SELECT p.scope_id, p.conversation_id, p.runtime_epoch FROM effects e JOIN approvals a ON a.approval_id = e.approval_id JOIN proposals p ON p.proposal_id = a.proposal_id WHERE e.effect_id = ?`,
+            ? `SELECT p.scope_id, p.conversation_id, p.runtime_epoch, p.tool_task_id FROM approvals a JOIN proposals p ON p.proposal_id = a.proposal_id WHERE a.approval_id = ?`
+            : `SELECT p.scope_id, p.conversation_id, p.runtime_epoch, p.tool_task_id FROM effects e JOIN approvals a ON a.approval_id = e.approval_id JOIN proposals p ON p.proposal_id = a.proposal_id WHERE e.effect_id = ?`,
         )
-        .get(row.entity_id) as { scope_id: string; conversation_id: string; runtime_epoch: string } | undefined;
-      if (linked && authorizedScopes.has(linked.scope_id)) {
+        .get(row.entity_id) as { scope_id: string; conversation_id: string; runtime_epoch: string; tool_task_id: string } | undefined;
+      if (linked) {
         authorized = true;
         resolvedConvId = linked.conversation_id;
-        if (linked.runtime_epoch !== params.activeRuntimeEpoch) {
-          resolvedConvId = null;
-        }
+        resolvedEpoch = linked.runtime_epoch;
+        resolvedScopeId = linked.scope_id;
+        taskId = linked.tool_task_id;
       }
+    }
+    if (row.entity_type === "business_decision" || row.entity_type === "decision_signal_outbox") {
+      const linked = db.prepare("SELECT tool_task_id, trigger_id FROM business_decisions WHERE decision_id = ?")
+        .get(row.entity_id) as { tool_task_id: string; trigger_id: string | null } | undefined;
+      taskId = linked?.tool_task_id ?? null;
+      resolvedTriggerId = linked?.trigger_id ?? resolvedTriggerId;
+    }
+    if (row.entity_type === "routine_trigger") {
+      const linked = db.prepare(
+        `SELECT r.principal_id, r.scope_id, t.routine_id, t.conversation_id, c.runtime_epoch
+           FROM routine_triggers t JOIN routines r ON r.routine_id = t.routine_id
+           LEFT JOIN chat_commands c ON c.chat_key = t.correlation_key AND c.conversation_id = t.conversation_id
+          WHERE t.trigger_id = ?`,
+      ).get(row.entity_id) as {
+        principal_id: string; scope_id: string; routine_id: string; conversation_id: string | null; runtime_epoch: string | null;
+      } | undefined;
+      if (!linked || linked.principal_id !== params.principalId || !authorizedScopes.has(linked.scope_id)) continue;
+      authorized = true;
+      resolvedConvId = linked.runtime_epoch ? linked.conversation_id : null;
+      resolvedEpoch = linked.runtime_epoch;
+      resolvedScopeId = linked.scope_id;
+      resolvedRoutineId = linked.routine_id;
+      resolvedTriggerId = row.entity_id;
+    }
+    if (resolvedConvId) {
+      authorized = resolvedEpoch !== null && hasConversationAccess(db, {
+        runtimeEpoch: resolvedEpoch,
+        conversationId: resolvedConvId,
+        principalId: params.principalId,
+        scopeId: resolvedScopeId ?? undefined,
+      });
     } else if (row.entity_type === "routine") {
       const r = db.prepare("SELECT principal_id, scope_id FROM routines WHERE routine_id = ?").get(row.entity_id) as
         | { principal_id: string; scope_id: string }
@@ -518,16 +593,28 @@ export function listAuthorizedAuditLog(
         authorized = true;
         resolvedRoutineId = row.entity_id;
       }
+    } else {
+      authorized = authorized || (detailPrincipal === params.principalId && (!detailScope || authorizedScopes.has(detailScope)));
     }
 
     if (!authorized) continue;
 
     // If epoch is recorded and differs from active epoch, do not link to active conversation
-    const canViewRun = Boolean(
-      resolvedConvId &&
-        (detailEpoch === null || detailEpoch === params.activeRuntimeEpoch) &&
-        authorizedConvs.has(resolvedConvId),
-    );
+    const runId = taskId && resolvedEpoch ? getConversationRunForTask(db, resolvedEpoch, taskId) : undefined;
+    const linkedRun = runId
+      ? db.prepare("SELECT * FROM conversation_runs WHERE run_id = ?").get(runId) as ConversationRunRow | undefined
+      : resolvedTriggerId && resolvedEpoch
+        ? db.prepare("SELECT * FROM conversation_runs WHERE runtime_epoch = ? AND trigger_id = ? ORDER BY first_entry_id LIMIT 1")
+          .get(resolvedEpoch, resolvedTriggerId) as ConversationRunRow | undefined
+        : undefined;
+    const runTarget = linkedRun && {
+      runtimeEpoch: linkedRun.runtime_epoch, conversationId: linkedRun.conversation_id,
+      scopeId: linkedRun.scope_id, principalId: params.principalId,
+    };
+    const canViewRun = Boolean(linkedRun && runTarget && runTarget.runtimeEpoch === params.activeRuntimeEpoch &&
+      hasConversationAccess(db, runTarget) && verifyProposalSourcesReadAuthorized(db, runTarget).ok);
+    if (params.runId && (!canViewRun || params.runId !== linkedRun?.run_id)) continue;
+    if (params.triggerId && params.triggerId !== (linkedRun?.trigger_id ?? resolvedTriggerId)) continue;
 
     const dateKey = formatDateKeyLocal(row.occurred_at, tz);
     if (params.date && dateKey !== params.date) {
@@ -543,8 +630,9 @@ export function listAuthorizedAuditLog(
       entityId: row.entity_id,
       eventType: row.event_type,
       reason: sanitizeAuditReason(details),
-      conversationId: canViewRun ? resolvedConvId : null,
+      conversationId: canViewRun ? linkedRun!.conversation_id : null,
       canViewRun,
+      runId: canViewRun ? linkedRun!.run_id : null,
       routineId: resolvedRoutineId,
       triggerId: resolvedTriggerId,
       deltaMu: row.delta_mu,
@@ -555,6 +643,6 @@ export function listAuthorizedAuditLog(
 
   return {
     items,
-    nextBeforeSeq: items.length >= limit && lastScannedSeq !== null ? lastScannedSeq : null,
+    nextBeforeSeq: items.length >= limit || rawRows.length > 500 ? lastScannedSeq : null,
   };
 }

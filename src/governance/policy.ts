@@ -772,6 +772,16 @@ export function matchesMemoryDisclosureGrant(
     (grant.source_id === sourceId || grant.source_id === `${sourceId}@${versionRef}` || grant.source_id === "*");
 }
 
+export function matchesPersonaDisclosureGrant(
+  grant: ModelDisclosureGrantRow,
+  sourceId: string,
+  destination: { provider: string; modelId: string; baseUrl: string },
+): boolean {
+  return grant.source_type === "persona" && grant.source_id === sourceId &&
+    grant.provider === destination.provider && grant.model_id === destination.modelId &&
+    grant.base_url === destination.baseUrl.replace(/\/+$/, "");
+}
+
 export function checkConversationModelDisclosure(
   db: DatabaseSync,
   params: {
@@ -823,6 +833,7 @@ export function checkConversationModelDisclosure(
             AND scope_id = ? AND 'v' || version = ? AND content_digest = ? AND deleted_at IS NULL
         `).get(src.source_id.slice("memory:".length), params.principalId, params.scopeId, src.version_ref, src.content_digest));
       }
+      if (src.source_type === "persona") return matchesPersonaDisclosureGrant(g, src.source_id, params);
       return (g.source_type === src.source_type || g.source_type === "*") &&
         (g.source_id === src.source_id || g.source_id === "*");
     });

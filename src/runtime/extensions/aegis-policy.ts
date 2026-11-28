@@ -31,6 +31,7 @@ import {
   proposeOrGetApproval,
   readProposalGovernanceState,
 } from "../../governance/approvals.ts";
+import { hasConversationAccess } from "../../governance/access.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import type { HostCredentialVault, StageEgressPolicy } from "../../governance/credentials.ts";
 import {
@@ -219,11 +220,9 @@ const ALLOWED_TIER0_OR_DELEGATE_TOOLS = new Set([
   "skill_read_body",
   "skill_run_script",
   "routine_create",
-  "ask_user_decision",
-  "routine_draft_propose",
-  "todo_create",
-  "todo_complete",
 ]);
+
+const WORKFLOW_TOOLS = new Set(["ask_user_decision", "routine_draft_propose", "todo_create", "todo_complete"]);
 
 export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
@@ -858,6 +857,14 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         now,
       });
       if (preview.requiresConfirmation) {
+        if (options.egressPolicy?.stage === 2) {
+          const draft = createOrUpdateRoutineDraft(options.govDb, {
+            ...auth, conversationId, runtimeEpoch: options.getRuntimeEpoch(),
+            text: typed.text, timezone: typed.timezone, sourceKind: "chat", now,
+          });
+          if (draft.ok) options.onGovernanceMutated?.(conversationId, "routine_draft_updated");
+          return { isError: !draft.ok, output: [{ type: "text", text: JSON.stringify(draft) }] };
+        }
         return {
           isError: true,
           output: [
@@ -984,7 +991,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       });
 
       const sigState = await api.readSignal(AegisDecisionSignal, signalKey, ctx);
-      if (sigState === undefined) {
+      if (sigState === undefined && decision.state !== "ANSWERED") {
         if (decision.state === "EXPIRED" || now >= decision.expires_at) {
           expireOverdueBusinessDecisions(options.govDb, now);
           options.onGovernanceMutated?.(conversationId, "business_decision_expired");
@@ -1015,27 +1022,6 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             ],
           };
         }
-        if (decision.state === "ANSWERED") {
-          const consumed = markBusinessDecisionConsumed(options.govDb, {
-            decisionId: decision.decision_id,
-            now,
-          });
-          options.onGovernanceMutated?.(conversationId, "business_decision_resumed");
-          return {
-            output: [
-              {
-                type: "text",
-                text: JSON.stringify({
-                  status: "answered",
-                  decisionId: decision.decision_id,
-                  selectedOption: consumed?.selected_option ?? decision.selected_option,
-                  answerText: consumed?.answer_text ?? decision.answer_text,
-                }),
-              },
-            ],
-          };
-        }
-
         options.onGovernanceMutated?.(conversationId, "business_decision_pending");
         return {
           sleep: {
@@ -1046,7 +1032,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         };
       }
 
-      if ("expired" in sigState) {
+      if (sigState && "expired" in sigState) {
         expireOverdueBusinessDecisions(options.govDb, Math.max(now, until));
         options.onGovernanceMutated?.(conversationId, "business_decision_expired");
         return {
@@ -1063,10 +1049,19 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         };
       }
 
+      const signalValue = sigState && "value" in sigState
+        ? sigState.value as { decisionId?: string; version?: number } : undefined;
+      if (signalValue &&
+          (signalValue.decisionId !== decision.decision_id || signalValue.version !== decision.version)) {
+        return { isError: true, output: [{ type: "text", text: "Decision signal does not match the recorded answer." }] };
+      }
       const consumed = markBusinessDecisionConsumed(options.govDb, {
         decisionId: decision.decision_id,
         now,
       });
+      if (!consumed) {
+        return { isError: true, output: [{ type: "text", text: "The recorded answer is unavailable or its access was revoked." }] };
+      }
       options.onGovernanceMutated?.(conversationId, "business_decision_resumed");
       return {
         output: [
@@ -1075,8 +1070,8 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             text: JSON.stringify({
               status: "answered",
               decisionId: decision.decision_id,
-              selectedOption: consumed?.selected_option ?? decision.selected_option,
-              answerText: consumed?.answer_text ?? decision.answer_text,
+              selectedOption: consumed.selected_option,
+              answerText: consumed.answer_text,
             }),
           },
         ],
@@ -1102,6 +1097,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       type: "object",
       properties: {
         draftId: { type: "string" },
+        expectedVersion: { type: "number" },
         text: { type: "string" },
         name: { type: "string" },
         prompt: { type: "string" },
@@ -1113,6 +1109,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     async execute(args, api): Promise<ToolExecutionResult> {
       const typed = args as {
         draftId?: string;
+        expectedVersion?: number;
         text?: string;
         name?: string;
         prompt?: string;
@@ -1124,6 +1121,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const auth = resolveAuth(conversationId);
       const res = createOrUpdateRoutineDraft(options.govDb, {
         draftId: typed.draftId,
+        expectedVersion: typed.expectedVersion,
         runtimeEpoch: options.getRuntimeEpoch(),
         conversationId,
         principalId: auth.principalId,
@@ -1241,14 +1239,18 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       skillReadBodyTool,
       skillRunScriptTool,
       routineCreateTool,
-      askUserDecisionTool,
-      routineDraftProposeTool,
-      todoCreateTool,
-      todoCompleteTool,
+      ...(options.egressPolicy?.stage === 2
+        ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoCompleteTool] : []),
     ],
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, api) => {
+          if (WORKFLOW_TOOLS.has(call.name)) {
+            const conversationId = String(api.conversationId);
+            const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
+            return options.egressPolicy?.stage === 2 && hasConversationAccess(options.govDb, target)
+              ? undefined : { block: "Workflow tool is unavailable for this conversation" };
+          }
           if (ALLOWED_TIER0_OR_DELEGATE_TOOLS.has(call.name)) {
             return undefined;
           }

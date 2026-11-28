@@ -151,11 +151,14 @@ export interface ConversationRunSummaryView {
   triggerId: string | null;
   artifacts: string[];
   toolsUsed: string[];
+  steps: Array<{ callId: string; name: string; status: "DONE" | "FAILED" | "UNKNOWN" }>;
+  actions: Array<{ proposalId: string; toolName: string; approvalState: string; effectState: string | null }>;
   cost: {
     settledMu: number;
     heldMu: number;
     conservativeMu: number;
     requestCount: number;
+    attributed: boolean;
   };
   updatedAt: number;
 }
@@ -171,6 +174,7 @@ export interface AuthorizedAuditLogItem {
   reason: string | null;
   conversationId: string | null;
   canViewRun: boolean;
+  runId: string | null;
   routineId: string | null;
   triggerId: string | null;
   deltaMu: number | null;
@@ -847,6 +851,7 @@ export const api = {
     draftId?: string;
     expectedVersion?: number;
     conversationId?: string;
+    scopeId?: string;
     text?: string;
     name?: string;
     prompt?: string;
@@ -908,6 +913,8 @@ export const api = {
     includeAll?: boolean;
     beforeSeq?: number;
     limit?: number;
+    runId?: string;
+    triggerId?: string;
   }) => {
     const q = new URLSearchParams();
     if (params?.date) q.set("date", params.date);
@@ -915,6 +922,8 @@ export const api = {
     if (params?.includeAll) q.set("includeAll", "1");
     if (params?.beforeSeq !== undefined) q.set("beforeSeq", String(params.beforeSeq));
     if (params?.limit !== undefined) q.set("limit", String(params.limit));
+    if (params?.runId) q.set("runId", params.runId);
+    if (params?.triggerId) q.set("triggerId", params.triggerId);
     const qs = q.toString();
     return reqJson<{ ok: boolean; items: AuthorizedAuditLogItem[]; nextBeforeSeq: number | null }>(
       `/api/audit-log${qs ? `?${qs}` : ""}`,

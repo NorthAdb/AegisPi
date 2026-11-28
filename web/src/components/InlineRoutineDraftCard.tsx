@@ -5,17 +5,20 @@ interface InlineRoutineDraftCardProps {
   draft: RoutineDraftView;
   onUpdated: () => Promise<void>;
   onToast?: (msg: string) => void;
+  confirmAction?: string;
 }
 
 export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
   draft,
   onUpdated,
   onToast,
+  confirmAction = "confirm-routine-draft",
 }) => {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(draft.name);
   const [prompt, setPrompt] = useState(draft.prompt);
   const [timezone, setTimezone] = useState(draft.timezone);
+  const [scheduleText, setScheduleText] = useState("");
   const [rememberRule, setRememberRule] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,9 +33,11 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
         draftId: draft.draftId,
         expectedVersion: draft.version,
         conversationId: draft.conversationId,
+        scopeId: draft.scopeId,
         name,
         prompt,
         timezone,
+        text: scheduleText.trim() || undefined,
       });
       if (!res.data.ok) {
         setError(res.data.error ?? "更新草稿失败");
@@ -116,6 +121,9 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
             className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
             placeholder="时区（如 Asia/Hong_Kong）"
           />
+          <input type="text" value={scheduleText} onChange={(e) => setScheduleText(e.target.value)}
+            aria-label="修改计划" placeholder="修改计划，例如每周五 16:30"
+            className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -157,6 +165,7 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
           <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
             <input
               type="checkbox"
+              data-checkbox="remember-routine-rule"
               checked={rememberRule}
               onChange={(e) => setRememberRule(e.target.checked)}
             />
@@ -173,7 +182,7 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
             </button>
             <button
               type="button"
-              data-action="confirm-routine-draft"
+              data-action={confirmAction}
               disabled={busy}
               onClick={() => void handleConfirm()}
               className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-40"

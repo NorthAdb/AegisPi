@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
+import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
 import { checkSourceReadAuthorized } from "../../governance/policy.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
@@ -497,13 +498,13 @@ export function exportAuthorizedMemoryMarkdown(
   noteIds: string[];
   generatedAt: number;
 } {
-  const rows = db
+  const rows = hasActiveScopeAccess(db, params.scopeId, params.principalId) ? db
     .prepare(
       `SELECT * FROM memory_notes
         WHERE principal_id = ? AND scope_id = ? AND deleted_at IS NULL AND quarantined = 0
         ORDER BY domain ASC, tier ASC, created_at DESC`,
     )
-    .all(params.principalId, params.scopeId) as unknown as MemoryNoteRow[];
+    .all(params.principalId, params.scopeId) as unknown as MemoryNoteRow[] : [];
 
   const accessible: MemoryNoteRow[] = [];
   for (const row of rows) {
@@ -512,7 +513,7 @@ export function exportAuthorizedMemoryMarkdown(
       principalId: params.principalId,
       scopeId: params.scopeId,
       sourceType: "memory",
-      resourceId: `memory:domain:${row.domain}`,
+      resourceId: `memory:${row.domain}`,
       operation: "read",
     });
     if (!readCheck.ok) continue;

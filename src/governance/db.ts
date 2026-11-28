@@ -980,6 +980,40 @@ function migrateGovernanceSchema(db: DatabaseSync): void {
   if (rtCols.length > 0 && !rtCols.includes("completed_at")) {
     db.exec(`ALTER TABLE routine_triggers ADD COLUMN completed_at INTEGER;`);
   }
+
+  // Normalize historical trigger ordinals in schedules migrated with the old default.
+  // The complete ordered set is available in the host DB, so this is repeatable after interruption.
+  db.exec(`
+    WITH ordered AS (
+      SELECT trigger_id, row_number() OVER (PARTITION BY routine_id ORDER BY scheduled_instant_utc) AS ordinal
+        FROM routine_triggers
+    )
+    UPDATE routine_triggers
+       SET run_number = (SELECT ordinal FROM ordered WHERE ordered.trigger_id = routine_triggers.trigger_id)
+     WHERE run_number <> (SELECT ordinal FROM ordered WHERE ordered.trigger_id = routine_triggers.trigger_id);
+
+    CREATE TABLE IF NOT EXISTS conversation_run_tasks (
+      runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+      pi_task_id TEXT NOT NULL,
+      run_id TEXT NOT NULL REFERENCES conversation_runs(run_id),
+      PRIMARY KEY (runtime_epoch, pi_task_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_conversation_run_tasks_run ON conversation_run_tasks(run_id);
+
+    CREATE TABLE IF NOT EXISTS conversation_run_workers (
+      runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+      conversation_id TEXT NOT NULL,
+      run_id TEXT NOT NULL REFERENCES conversation_runs(run_id),
+      PRIMARY KEY (runtime_epoch, conversation_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS persona_run_bindings (
+      run_id TEXT PRIMARY KEY REFERENCES conversation_runs(run_id),
+      version INTEGER NOT NULL,
+      content_text TEXT NOT NULL,
+      content_sha256 TEXT NOT NULL
+    );
+  `);
 }
 
 export function withImmediateTx<T>(db: DatabaseSync, fn: () => T): T {

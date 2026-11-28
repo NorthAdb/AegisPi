@@ -11,6 +11,7 @@ import {
   type Cursor,
   type Harness as HarnessInstance,
   type HarnessInspection,
+  type SubmissionId,
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -59,7 +60,7 @@ import {
   recordDecisionOutboxOutcome,
 } from "../governance/decisions.ts";
 import { openGovernanceDb, type GovDbPragmas } from "../governance/db.ts";
-import { startOrUpdateConversationRun } from "../governance/runs.ts";
+import { bindConversationRunTask, bindWorkerConversationToRun, conversationRunId, finishConversationRun, getConversationRunForTask } from "../governance/runs.ts";
 import {
   quarantineReadyEffect,
   recoverSubmittingEffectsToUnknown,
@@ -711,6 +712,18 @@ export class AegisHostRuntime {
       >();
       const conversationBudgetOwner = new Map<number, { ownerTaskId: string; purpose: BudgetPurpose }>();
       const knownTaskConversation = new Map<number, number>();
+      const knownTaskParents = new Map<number, number>();
+      const findWorkflowRun = (taskId: number): string | undefined => {
+        let current: number | undefined = taskId;
+        const visited = new Set<number>();
+        while (current !== undefined && !visited.has(current)) {
+          visited.add(current);
+          const runId = getConversationRunForTask(govDb!, epochBox.current, String(current));
+          if (runId) return runId;
+          current = knownTaskParents.get(current);
+        }
+        return undefined;
+      };
       const workerTasksByParent = new Map<
         string,
         Array<{
@@ -957,7 +970,21 @@ export class AegisHostRuntime {
         onTransportDispatch: config.onTransportDispatch,
         fetchImpl: config.fetchImpl,
         onHttpFetchAttempt: config.onHttpFetchAttempt,
-        onReservationRecorded: config.onReservationRecorded,
+        onReservationRecorded: (info) => {
+          if (egressPolicy.stage === 2) {
+            try {
+              const reservation = govDb!.prepare(
+                "SELECT json_extract(binding_json, '$.piTaskId') AS task_id FROM budget_reservations WHERE request_id = ?",
+              ).get(info.requestId) as { task_id: number } | undefined;
+              const taskId = reservation?.task_id;
+              const runId = taskId !== undefined ? findWorkflowRun(taskId) : undefined;
+              if (runId) bindConversationRunTask(govDb!, epochBox.current, String(taskId), runId);
+            } catch {
+              // Missing presentation attribution leaves the budget ledger authoritative.
+            }
+          }
+          config.onReservationRecorded?.(info);
+        },
         onStreamTextDelta: (info) => {
           liveStreamOverlay.set(info.conversationId, {
             text: info.accumulatedText,
@@ -1157,6 +1184,10 @@ export class AegisHostRuntime {
               now: nowFn(),
             });
             workerExecutionRootByConv.set(String(workerConv.id), parentExecRoot);
+            if (egressPolicy.stage === 2) {
+              const runId = findWorkflowRun(parentTidNum);
+              if (runId) bindWorkerConversationToRun(govDb!, activeEpoch, String(workerConv.id), runId);
+            }
             emitChange({
               conversationId: parentConversationId,
               kind: "pi_task_graph",
@@ -1230,6 +1261,7 @@ export class AegisHostRuntime {
             };
           },
           skillsEnabled: config.skillsEnabled,
+          workflowEnabled: egressPolicy.stage === 2,
           l0RequiresDisclosure: config.l0RequiresDisclosure,
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
@@ -1291,6 +1323,17 @@ export class AegisHostRuntime {
             const touchedConvs = new Set<string>();
             for (const node of Object.values(call.value.tasks)) {
               knownTaskConversation.set(node.id, node.conversationId);
+              if (egressPolicy.stage === 2 && node.owner !== undefined) {
+                knownTaskParents.set(node.id, node.owner);
+                if (node.kind !== "pi.generation") {
+                  try {
+                    const runId = findWorkflowRun(node.owner);
+                    if (runId) bindConversationRunTask(govDb!, epochBox.current, String(node.id), runId);
+                  } catch {
+                    // The observer must remain attached when presentation storage is unavailable.
+                  }
+                }
+              }
               touchedConvs.add(String(node.conversationId));
               if (node.owner !== undefined && !taskBudgetOwner.has(node.id)) {
                 const ownerBinding = taskBudgetOwner.get(node.owner);
@@ -1329,6 +1372,7 @@ export class AegisHostRuntime {
       );
       for (const node of Object.values(taskGraphObs.value.tasks)) {
         knownTaskConversation.set(node.id, node.conversationId);
+        if (node.owner !== undefined) knownTaskParents.set(node.id, node.owner);
       }
 
       const inspBeforeRelease: HarnessInspection = await harness.inspect(BACKGROUND_CONTEXT);
@@ -1719,6 +1763,34 @@ export class AegisHostRuntime {
         now: nowFn,
       });
 
+      const watchRoutineResult = (target: {
+        triggerId: string; routineId: string; conversationId: string; submissionId: number;
+      }): void => {
+        void (async () => {
+          try {
+            const submission = await host.harness.submission(target.submissionId as SubmissionId, BACKGROUND_CONTEXT);
+            if (!submission) return;
+            const result = await submission.wait(BACKGROUND_CONTEXT);
+            if (String(result.conversationId) !== target.conversationId) return;
+            let summary = lastStreamMetrics.get(target.conversationId)?.errorCode ?? "routine_run_error";
+            if (result.status === "done") {
+              const conv = await host.harness.conversation(result.conversationId, BACKGROUND_CONTEXT);
+              const page = await conv?.entries({ minEntryId: result.answer, maxEntryId: result.answer }, 1, undefined, BACKGROUND_CONTEXT);
+              summary = page?.items.flatMap((entry) => entry.model ?? []).flatMap((message) =>
+                message.role === "assistant" ? message.content.flatMap((block) => block.type === "text" ? [block.text] : []) : [],
+              ).join(" ").trim() || "completed";
+            }
+            const status = result.status === "done" ? "SUCCEEDED" : "FAILED";
+            recordRoutineTriggerCompletion(govDb!, { ...target, status, summary, now: nowFn() });
+            emitChange({
+              conversationId: target.conversationId, kind: "governance",
+              detail: { routineId: target.routineId, triggerId: target.triggerId, status },
+            });
+          } catch {
+            // Closing the host leaves the exact admitted submission available for a future watcher.
+          }
+        })();
+      };
       if (config.routinesEnabled) {
         const poller = new RoutinePoller({
           govDb,
@@ -1739,51 +1811,13 @@ export class AegisHostRuntime {
               content: `[例程触发 #${trigger.run_number ?? 1} · ${routine.name}] ${routine.prompt}`,
             });
             if (res.ok && res.status === "ADMITTED") {
-              // S2-P1-3: Observe routine conversation completion asynchronously and flow actual result back to View ②!
-              void (async () => {
-                try {
-                  await conv.waitForIdle(BACKGROUND_CONTEXT);
-                  const ctxView = await conv.context(BACKGROUND_CONTEXT);
-                  const lastAssistant = [...ctxView.messages].reverse().find((m) => m.role === "assistant");
-                  const text =
-                    lastAssistant && Array.isArray(lastAssistant.content)
-                      ? lastAssistant.content
-                          .map((b) => (b.type === "text" ? b.text : ""))
-                          .join(" ")
-                          .trim()
-                      : "";
-                  const streamMeta = lastStreamMetrics.get(convIdStr);
-                  const failed =
-                    lastAssistant?.stopReason === "error" ||
-                    streamMeta?.stopReason === "error" ||
-                    streamMeta?.stopReason === "aborted" ||
-                    !lastAssistant;
-                  const rawErrCode =
-                    lastAssistant?.stopReason === "error" && typeof lastAssistant.errorMessage === "string"
-                      ? lastAssistant.errorMessage.trim()
-                      : typeof streamMeta?.errorCode === "string"
-                        ? streamMeta.errorCode.trim()
-                        : "";
-                  const safeErrCode = /^[A-Za-z0-9_.:-]{1,64}$/.test(rawErrCode)
-                    ? rawErrCode
-                    : "routine_run_error";
-                  recordRoutineTriggerCompletion(govDb!, {
-                    triggerId: trigger.trigger_id,
-                    routineId: routine.routine_id,
-                    conversationId: convIdStr,
-                    status: failed ? "FAILED" : "SUCCEEDED",
-                    summary: failed ? safeErrCode : (text || "completed"),
-                    now: nowFn(),
-                  });
-                  emitChange({
-                    conversationId: convIdStr,
-                    kind: "governance",
-                    detail: { routineId: routine.routine_id, triggerId: trigger.trigger_id, status: failed ? "FAILED" : "SUCCEEDED" },
-                  });
-                } catch {
-                  // Ignore if host closes before routine finishes
-                }
-              })();
+              const submissionId = res.submissionId;
+              if (submissionId !== null && submissionId !== undefined) {
+                setImmediate(() => watchRoutineResult({
+                  triggerId: trigger.trigger_id, routineId: routine.routine_id,
+                  conversationId: convIdStr, submissionId,
+                }));
+              }
               return {
                 outcome: "ADMITTED",
                 conversationId: convIdStr,
@@ -1823,6 +1857,20 @@ export class AegisHostRuntime {
         await host.deliverPendingOutbox();
       }
       if (host.#routinePoller) {
+        const admitted = govDb.prepare([
+          "SELECT t.trigger_id, t.routine_id, t.conversation_id, t.submission_id",
+          "FROM routine_triggers t JOIN chat_commands c ON c.chat_key = t.correlation_key",
+          "AND c.conversation_id = t.conversation_id AND c.submission_id = t.submission_id",
+          "WHERE t.state = 'ADMITTED' AND c.runtime_epoch = ?",
+        ].join(" ")).all(epochBox.current) as Array<{
+          trigger_id: string; routine_id: string; conversation_id: string; submission_id: number;
+        }>;
+        for (const trigger of admitted) {
+          watchRoutineResult({
+            triggerId: trigger.trigger_id, routineId: trigger.routine_id,
+            conversationId: trigger.conversation_id, submissionId: trigger.submission_id,
+          });
+        }
         host.#routinePoller.start();
       }
 
@@ -2118,19 +2166,14 @@ export class AegisHostRuntime {
         now: this.#now(),
       });
 
-      const triggerRow = this.govDb
-        .prepare("SELECT routine_id, trigger_id FROM routine_triggers WHERE conversation_id = ? LIMIT 1")
-        .get(params.conversationId) as { routine_id: string; trigger_id: string } | undefined;
-      startOrUpdateConversationRun(this.govDb, {
-        runtimeEpoch: activeEpoch,
-        conversationId: params.conversationId,
-        principalId: params.principalId,
-        scopeId: convScope.scope_id,
-        status: "RUNNING",
-        routineId: triggerRow?.routine_id ?? null,
-        triggerId: triggerRow?.trigger_id ?? null,
-        now: this.#now(),
-      });
+      if (this.config.egressPolicy?.stage === 2) {
+        void sub.wait(BACKGROUND_CONTEXT).then((result) => {
+          if (this.#closed || result.status !== "unanswered" || result.entry === undefined ||
+              this.#epochBox.current !== activeEpoch) return;
+          const runId = conversationRunId(activeEpoch, params.conversationId, Number(result.entry));
+          this.finishFailedWorkflowRun(params.conversationId, runId, result.reason);
+        }).catch(() => {});
+      }
 
       this.emitConversationChange({
         conversationId: params.conversationId,
@@ -2248,6 +2291,17 @@ export class AegisHostRuntime {
     }
   }
 
+  private finishFailedWorkflowRun(conversationId: string, runId: string, reason: string): void {
+    const knownReasons = new Set(["model_error", "no_model", "aborted", "reset", "faulted", "orphaned", "interrupted", "restart_limit", "nothing_to_answer", "turn_limit"]);
+    const row = this.govDb.prepare("SELECT status FROM conversation_runs WHERE run_id = ?").get(runId) as { status: string } | undefined;
+    if (!row || !["RUNNING", "WAITING"].includes(row.status)) return;
+    finishConversationRun(this.govDb, {
+      runId, status: reason === "aborted" ? "ABORTED" : "FAILED",
+      failureReason: knownReasons.has(reason) ? reason : "run_failed", now: this.#now(),
+    });
+    this.emitConversationChange({ conversationId, kind: "governance", detail: { event: "run_failed" } });
+  }
+
   async readConversationLiveState(conversationId: string): Promise<ConversationLiveSummary> {
     const messages = await this.readConversationMessages(conversationId);
     const workerTasks = (this.#workerTasksByParent.get(conversationId) ?? []).map((w) => ({ ...w }));
@@ -2273,8 +2327,17 @@ export class AegisHostRuntime {
                   message?: { content?: Array<{ type?: string; text?: string }> };
                 };
                 tools?: Array<{ callId: string; name: string; status: string }>;
+                runFailure?: { first?: number; taskId: number; reason: string };
               }
             | undefined;
+          const failure = liveDoc?.runFailure;
+          if (failure && this.config.egressPolicy?.stage === 2) {
+            const epoch = this.#epochBox.current;
+            const runId = failure.first !== undefined
+              ? conversationRunId(epoch, conversationId, failure.first)
+              : getConversationRunForTask(this.govDb, epoch, String(failure.taskId));
+            if (runId) this.finishFailedWorkflowRun(conversationId, runId, failure.reason);
+          }
           if (liveDoc?.generation?.message?.content) {
             const text = liveDoc.generation.message.content
               .map((c) => (c.type === "text" && typeof c.text === "string" ? c.text : ""))
@@ -2579,8 +2642,8 @@ export class AegisHostRuntime {
         });
       }
 
-      // §3.2: Drain pending business decision signal outbox with identical duplicate/closed reconciliation
-      const decisionItems = listPendingDecisionOutboxItems(this.govDb, this.#epochBox.current);
+      const decisionItems = this.config.egressPolicy?.stage === 2
+        ? listPendingDecisionOutboxItems(this.govDb, this.#epochBox.current) : [];
       for (const item of decisionItems) {
         if (this.#closed) break;
         const tid = Number(item.tool_task_id) as TaskId;
@@ -2619,33 +2682,18 @@ export class AegisHostRuntime {
           continue;
         }
 
-        const awaitedSignal =
-          taskRec.state.status === "sleeping"
-            ? taskRec.state.signals?.find(
-                (s) => s.signal === AegisDecisionSignal.name && s.key === item.signal_key,
-              )
-            : undefined;
-        const deliveryKey = awaitedSignal?.key ?? item.signal_key;
-        const existingMemo =
-          "memos" in taskRec && taskRec.memos
-            ? taskRec.memos[`pi.signal.${AegisDecisionSignal.name}/${deliveryKey}`]
-            : undefined;
-
-        if (taskRec.state.status !== "sleeping" && existingMemo === undefined) {
+        if (String(taskRec.conversationId) !== item.conversation_id) {
+          recordDecisionOutboxOutcome(this.govDb, {
+            decisionId: item.decision_id, sdkOutcome: "invalid", reason: "decision_task_lineage_mismatch", now: this.#now(),
+          });
           continue;
         }
 
-        const payload: Record<string, unknown> = {
-          decisionId: item.decision_id,
-          version: item.version,
-          ...(item.selected_option !== null ? { selectedOption: item.selected_option } : {}),
-          ...(item.answer_text !== null ? { answerText: item.answer_text } : {}),
-        };
         const sdkResult = await this.harness.signal(
           tid,
           AegisDecisionSignal,
-          deliveryKey,
-          payload,
+          item.signal_key,
+          { decisionId: item.decision_id, version: item.version },
           BACKGROUND_CONTEXT,
         );
 
@@ -2656,17 +2704,9 @@ export class AegisHostRuntime {
           });
         }
 
-        let duplicateCheck: DuplicateCheckOutcome | undefined = undefined;
-        if (sdkResult === "duplicate") {
-          const latestTask = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
-          const memos = latestTask && "memos" in latestTask ? latestTask.memos : undefined;
-          duplicateCheck = verifyDuplicateSignalValue(memos, AegisDecisionSignal.name, deliveryKey, payload);
-        }
-
         recordDecisionOutboxOutcome(this.govDb, {
           decisionId: item.decision_id,
           sdkOutcome: sdkResult,
-          duplicateCheck,
           taskObservedAnswer: alreadyConsumed,
           now: this.#now(),
         });

@@ -32,6 +32,8 @@ export const App: React.FC = () => {
   const [canManageSettings, setCanManageSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
+  const [auditTarget, setAuditTarget] = useState<{ runId?: string; triggerId?: string }>();
+  const [runTarget, setRunTarget] = useState<{ runId?: string; triggerId?: string }>();
 
   const [activeView, setActiveView] = useState<ViewId>("chat");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -95,10 +97,16 @@ export const App: React.FC = () => {
     void refreshGlobalData().catch(() => showToast("连接未恢复，稍后可重试。"));
   };
 
-  const openConversation = (id: string) => {
+  const openConversation = (id: string, target?: { runId?: string; triggerId?: string }) => {
+    setRunTarget(target);
     setSelectedConversationId(id);
     setActiveView("chat");
     rememberNavigation("chat", id);
+  };
+
+  const openAuditLog = (target?: { runId?: string; triggerId?: string }) => {
+    setAuditTarget(target);
+    setAuditLogOpen(true);
   };
 
   useEffect(() => {
@@ -149,6 +157,9 @@ export const App: React.FC = () => {
     setPrincipalId(null);
     setCanManageSettings(false);
     setSettingsSection(null);
+    setAuditLogOpen(false);
+    setAuditTarget(undefined);
+    setRunTarget(undefined);
     setConversations([]);
     setSelectedConversationId(null);
     setDrafts({});
@@ -281,7 +292,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             data-action="open-audit-log"
-            onClick={() => setAuditLogOpen(true)}
+            onClick={() => openAuditLog()}
             className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400 hover:bg-slate-50"
           >
             <span>操作记录</span>
@@ -338,7 +349,8 @@ export const App: React.FC = () => {
             onCreateConversation={handleCreateConversation}
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
-            onOpenAuditLog={() => setAuditLogOpen(true)}
+            onOpenAuditLog={openAuditLog}
+            runTarget={runTarget}
             onGlobalRefresh={refreshGlobalData}
           />
         )}
@@ -346,11 +358,13 @@ export const App: React.FC = () => {
           <WorkspaceView
             onToast={showToast}
             onJumpToConversation={openConversation}
+            onOpenAuditLog={openAuditLog}
           />
         )}
         {activeView === "approvals" && (
           <ApprovalsView
             onJumpToConversation={openConversation}
+            onCreateConversation={handleCreateConversation}
             onGlobalRefresh={refreshGlobalData}
             onToast={showToast}
           />
@@ -359,10 +373,11 @@ export const App: React.FC = () => {
       </div>
       {auditLogOpen && (
         <AuditLogDrawer
+          target={auditTarget}
           onClose={() => setAuditLogOpen(false)}
-          onJumpToConversation={(id) => {
+          onJumpToConversation={(id, runId) => {
             setAuditLogOpen(false);
-            openConversation(id);
+            openConversation(id, { runId });
           }}
         />
       )}

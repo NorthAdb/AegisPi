@@ -4,15 +4,17 @@ import {
   defineExtension,
   GenerationTask,
   hook,
+  LiveDoc,
   section,
   type Extension,
+  type LiveRun,
   type RunSummary,
 } from "@earendil-works/pi-durable";
 import { freezeDomainL0Snapshot } from "../../capabilities/memory/store.ts";
 import { getOrLockConversationSkillSet } from "../../capabilities/skills/store.ts";
 import { writeAuditEvent } from "../../governance/db.ts";
 import {
-  getAgentPersona,
+  bindPersonaToRun,
   isPersonaAuthorizedForDestination,
   personaSourceId,
 } from "../../governance/persona.ts";
@@ -22,7 +24,14 @@ import {
   matchesMemoryDisclosureGrant,
   recordConversationSource,
 } from "../../governance/policy.ts";
-import { finishLatestConversationRun } from "../../governance/runs.ts";
+import { hasConversationAccess } from "../../governance/access.ts";
+import {
+  bindConversationRunTask,
+  conversationRunId,
+  finishConversationRun,
+  getWorkerConversationRun,
+  startOrUpdateConversationRun,
+} from "../../governance/runs.ts";
 
 export const AEGIS_CONTEXT_EXTENSION_NAME = "aegis-context";
 export const MODEL_PROBE_SCOPE_PREFIX = "scope:model-test:";
@@ -44,15 +53,33 @@ export interface AegisContextExtensionOptions {
   skillsEnabled?: boolean;
   l0RequiresDisclosure?: boolean;
   resolveSkillLockKey?: (conversationId: string) => string;
+  workflowEnabled?: boolean;
   onRunFinished?: (conversationId: string, run: RunSummary) => void;
   now?: () => number;
 }
 
 export function createAegisContextExtension(options: AegisContextExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
-  // §3.6: Bind persona version per active run so edits take effect on the NEXT user request
-  // while in-flight runs keep their bound version (and still re-check destination authorization live).
-  const activeRunPersonaLocks = new Map<string, { version: number; contentText: string; contentSha256: string }>();
+  const trackRun = (conversationId: string, run: Pick<LiveRun, "first" | "taskId">): string | undefined => {
+    if (!options.workflowEnabled || run.first === undefined) return undefined;
+    const runtimeEpoch = options.getRuntimeEpoch();
+    const { principalId, scopeId } = options.resolveConversationAuth(conversationId);
+    if (!hasConversationAccess(options.govDb, { runtimeEpoch, conversationId, principalId, scopeId })) return undefined;
+    const parentRun = getWorkerConversationRun(options.govDb, runtimeEpoch, conversationId);
+    const runId = parentRun ?? conversationRunId(runtimeEpoch, conversationId, Number(run.first));
+    if (!parentRun) {
+      const trigger = options.govDb.prepare(
+        `SELECT t.routine_id, t.trigger_id FROM routine_triggers t JOIN chat_commands c ON c.chat_key = t.correlation_key
+          WHERE c.runtime_epoch = ? AND c.conversation_id = ? LIMIT 1`,
+      ).get(runtimeEpoch, conversationId) as { routine_id: string; trigger_id: string } | undefined;
+      startOrUpdateConversationRun(options.govDb, {
+        runId, runtimeEpoch, conversationId, principalId, scopeId, firstEntryId: Number(run.first),
+        piGenerationTaskId: String(run.taskId), routineId: trigger?.routine_id, triggerId: trigger?.trigger_id, now: nowFn(),
+      });
+    }
+    bindConversationRunTask(options.govDb, runtimeEpoch, String(run.taskId), runId);
+    return runId;
+  };
   // W2-S2: Freeze L0 strictly per active run while re-checking live source_read_grants on EVERY prompt build
   // so revoking a domain read grant immediately excludes L0 across runs, delegations, compactions, and retries!
   const l0Section = section("aegis-l0", (input) => {
@@ -103,7 +130,7 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
     return locked.renderedL1Index.length > 0 ? locked.renderedL1Index : undefined;
   });
 
-  const personaSection = section("aegis-persona", (input) => {
+  const personaSection = section("aegis-persona", async (input, context) => {
     const convId = String(input.conversationId);
     const runtimeEpoch = options.getRuntimeEpoch();
     const auth = options.resolveConversationAuth(convId);
@@ -111,18 +138,11 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
     const dest = options.resolveModelDestinationForConversation(convId);
     if (!dest) return undefined;
 
-    const lockKey = `${runtimeEpoch}:${convId}`;
-    let bound = activeRunPersonaLocks.get(lockKey);
-    if (!bound) {
-      const current = getAgentPersona(options.govDb, auth.principalId);
-      if (!current || current.contentText.length === 0) return undefined;
-      bound = {
-        version: current.version,
-        contentText: current.contentText,
-        contentSha256: current.contentSha256,
-      };
-      activeRunPersonaLocks.set(lockKey, bound);
-    }
+    const live = await input.read.snapshot(LiveDoc, input.conversationId, context);
+    const runId = live?.run && trackRun(convId, live.run);
+    if (!runId) return undefined;
+    const bound = bindPersonaToRun(options.govDb, runId, auth.principalId);
+    if (!bound.content_text) return undefined;
 
     // Re-check live destination disclosure authorization before injecting persona as business data
     const authorized = isPersonaAuthorizedForDestination(options.govDb, {
@@ -145,37 +165,65 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
       sourceId: personaSourceId(),
       versionRef: `v${bound.version}`,
       title: "Agent Persona (SOUL.md)",
-      contentDigest: bound.contentSha256,
+      contentDigest: bound.content_sha256,
       metadata: { version: bound.version },
       now: nowFn(),
     });
 
-    return bound.contentText;
+    return bound.content_text;
   });
 
   return defineExtension({
     name: AEGIS_CONTEXT_EXTENSION_NAME,
-    sections: [l0Section, skillsSection, personaSection],
+    sections: [l0Section, skillsSection, ...(options.workflowEnabled ? [personaSection] : [])],
     hooks: [
       hook(GenerationTask, {
-        afterRun: async (run, api) => {
+        afterRun: async (run, api, context) => {
+          if (!options.workflowEnabled) return undefined;
           const convId = String(api.conversationId);
           const runtimeEpoch = options.getRuntimeEpoch();
-          activeRunPersonaLocks.delete(`${runtimeEpoch}:${convId}`);
-          finishLatestConversationRun(options.govDb, {
-            runtimeEpoch,
-            conversationId: convId,
+          if (getWorkerConversationRun(options.govDb, runtimeEpoch, convId)) return undefined;
+          const runId = trackRun(convId, { first: run.first, taskId: api.taskId });
+          if (!runId) return undefined;
+          const toolCalls = new Map<string, string>();
+          const toolResults = new Map<string, boolean>();
+          const query = { minEntryId: run.first, maxEntryId: run.last };
+          let page = await api.entries(query, 100, undefined, context);
+          for (;;) {
+            for (const entry of page.items) {
+              for (const msg of entry.model ?? []) {
+                if (msg.role === "toolResult") toolResults.set(msg.toolCallId, !msg.isError);
+                if (msg.role !== "assistant") continue;
+                for (const block of msg.content) {
+                  if (block.type === "toolCall") toolCalls.set(block.id, block.name);
+                }
+              }
+            }
+            if (!page.next) break;
+            page = await api.entries(query, 100, page.next, context);
+          }
+          finishConversationRun(options.govDb, {
+            runId,
             status: "DONE",
             firstEntryId: Number(run.first),
             lastEntryId: Number(run.last),
             answerEntryId: Number(run.answer),
+            toolCallsCount: toolCalls.size,
+            toolsUsed: [...new Set(toolCalls.values())],
+            steps: [...toolCalls].map(([callId, name]) => ({
+              callId, name, status: toolResults.has(callId) ? (toolResults.get(callId) ? "DONE" : "FAILED") : "UNKNOWN",
+            })),
             now: nowFn(),
           });
           options.onRunFinished?.(convId, run);
           return undefined;
         },
-        beforeRequest: async ({ messages }, api) => {
+        beforeRequest: async ({ messages }, api, context) => {
           const convId = String(api.conversationId);
+          if (options.workflowEnabled) {
+            const live = await api.snapshot(LiveDoc, api.conversationId, context);
+            if (live?.run) trackRun(convId, { ...live.run, taskId: api.taskId });
+          }
           const dest = options.resolveModelDestinationForConversation(convId);
           if (!dest) return undefined;
           const auth = options.resolveConversationAuth(convId);

@@ -496,6 +496,14 @@ const TIER1_RULE_ELIGIBLE_TOOLS = new Set([
 
 export function createRememberedRule(
   db: DatabaseSync,
+  params: Parameters<typeof insertRememberedRule>[1],
+): ReturnType<typeof insertRememberedRule> {
+  return withImmediateTx(db, () => insertRememberedRule(db, params));
+}
+
+// Use inside the transaction that grants and applies the rule.
+export function insertRememberedRule(
+  db: DatabaseSync,
   params: {
     principalId: string;
     scopeId: string;
@@ -521,39 +529,37 @@ export function createRememberedRule(
     };
   }
   const ruleId = mintId("rule");
-  const row = withImmediateTx(db, () => {
-    db.prepare(
-      `INSERT INTO approval_rules(
-         rule_id, principal_id, scope_id, tool_name, tier, target_pattern, action_summary, expires_at, created_at, revoked_at, revoke_reason
-       ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL)`,
-    ).run(
-      ruleId,
-      params.principalId,
-      params.scopeId,
-      params.toolName,
-      params.targetPattern,
-      params.actionSummary ?? "",
-      params.expiresAt,
-      params.now,
-    );
-    writeAuditEvent(db, {
-      entityType: "approval_rule",
-      entityId: ruleId,
-      eventKey: `create:${ruleId}`,
-      eventType: "approval_rule_created",
-      occurredAt: params.now,
-      details: {
-        principalId: params.principalId,
-        scopeId: params.scopeId,
-        toolName: params.toolName,
-        targetPattern: params.targetPattern,
-        expiresAt: params.expiresAt,
-      },
-    });
-    return db
-      .prepare("SELECT * FROM approval_rules WHERE rule_id = ?")
-      .get(ruleId) as unknown as ApprovalRuleRow;
+  db.prepare(
+    `INSERT INTO approval_rules(
+       rule_id, principal_id, scope_id, tool_name, tier, target_pattern, action_summary, expires_at, created_at, revoked_at, revoke_reason
+     ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL)`,
+  ).run(
+    ruleId,
+    params.principalId,
+    params.scopeId,
+    params.toolName,
+    params.targetPattern,
+    params.actionSummary ?? "",
+    params.expiresAt,
+    params.now,
+  );
+  writeAuditEvent(db, {
+    entityType: "approval_rule",
+    entityId: ruleId,
+    eventKey: `create:${ruleId}`,
+    eventType: "approval_rule_created",
+    occurredAt: params.now,
+    details: {
+      principalId: params.principalId,
+      scopeId: params.scopeId,
+      toolName: params.toolName,
+      targetPattern: params.targetPattern,
+      expiresAt: params.expiresAt,
+    },
   });
+  const row = db
+    .prepare("SELECT * FROM approval_rules WHERE rule_id = ?")
+    .get(ruleId) as unknown as ApprovalRuleRow;
   return { ok: true, rule: row };
 }
 

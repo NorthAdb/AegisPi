@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
+import { hasConversationAccess } from "./access.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
+import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 
 export type TodoStatus = "OPEN" | "DONE";
 
@@ -49,16 +51,14 @@ function canPrincipalAccessConversation(
   if (!runtimeEpoch || !conversationId) return false;
   const row = db
     .prepare(
-      `SELECT cs.scope_id, s.cancelled, s.allowed_principals_json
-         FROM conversation_scopes cs
-         JOIN scopes s ON s.scope_id = cs.scope_id
-        WHERE cs.runtime_epoch = ? AND cs.conversation_id = ?`,
+      "SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",
     )
     .get(runtimeEpoch, conversationId) as
-    | { scope_id: string; cancelled: number; allowed_principals_json: string }
+    | { scope_id: string }
     | undefined;
-  if (!row || row.cancelled !== 0) return false;
-  return isPrincipalAuthorizedForScope(row as unknown as ScopeRow, principalId);
+  const target = { runtimeEpoch, conversationId, principalId, scopeId: row?.scope_id };
+  return Boolean(row && hasConversationAccess(db, target) &&
+    verifyProposalSourcesReadAuthorized(db, { ...target, scopeId: row.scope_id }).ok);
 }
 
 function toTodoView(db: DatabaseSync, row: PersonalTodoRow, actorPrincipalId: string): PersonalTodoView {
@@ -78,7 +78,7 @@ function toTodoView(db: DatabaseSync, row: PersonalTodoRow, actorPrincipalId: st
     status: row.status,
     sourceConversationId: canOpen ? row.source_conversation_id : null,
     sourceRuntimeEpoch: canOpen ? row.source_runtime_epoch : null,
-    sourceLabel: row.source_label,
+    sourceLabel: canOpen ? row.source_label : null,
     canOpenSourceConversation: canOpen,
     version: row.version,
     completedAt: row.completed_at,
@@ -109,6 +109,9 @@ export function createPersonalTodo(
   if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
     return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for scope" };
   }
+  if (params.sourceConversationId && !canPrincipalAccessConversation(
+    db, params.principalId, params.sourceRuntimeEpoch ?? null, params.sourceConversationId,
+  )) return { ok: false, httpStatus: 403, code: "forbidden", message: "Source conversation is unavailable" };
   const todoId = mintId("todo");
   const row = withImmediateTx(db, () => {
     db.prepare(
