@@ -53,7 +53,13 @@ import {
 } from "../governance/rules.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
+import {
+  expireOverdueBusinessDecisions,
+  listPendingDecisionOutboxItems,
+  recordDecisionOutboxOutcome,
+} from "../governance/decisions.ts";
 import { openGovernanceDb, type GovDbPragmas } from "../governance/db.ts";
+import { startOrUpdateConversationRun } from "../governance/runs.ts";
 import {
   quarantineReadyEffect,
   recoverSubmittingEffectsToUnknown,
@@ -76,6 +82,7 @@ import {
 import {
   AEGIS_POLICY_EXTENSION_NAME,
   AegisApprovalSignal,
+  AegisDecisionSignal,
   createAegisPolicyExtension,
   type ManagedWorkspaceWriteHandler,
 } from "./extensions/aegis-policy.ts";
@@ -163,6 +170,8 @@ export interface AegisHostConfig {
   }) => void | Promise<void>;
   /** Test seam for E03: invoked after SDK signal returns and before recording outbox ACK */
   onAfterSignalBeforeAck?: (info: { approvalId: string; sdkResult: SdkSignalOutcome }) => void | Promise<void>;
+  /** Test seam for UX-Next §3.2 Breakpoint 2: invoked after business decision SDK signal returns and before recording outbox ACK */
+  onAfterDecisionSignalBeforeAck?: (info: { decisionId: string; sdkResult: SdkSignalOutcome }) => void | Promise<void>;
   /** Test seam for E05 */
   onAfterClaimBeforeTransport?: (effectId: string) => void | Promise<void>;
   /** Test seam for E08 */
@@ -1223,6 +1232,13 @@ export class AegisHostRuntime {
           skillsEnabled: config.skillsEnabled,
           l0RequiresDisclosure: config.l0RequiresDisclosure,
           resolveSkillLockKey,
+          onRunFinished: (conversationId) => {
+            emitChange({
+              conversationId,
+              kind: "governance",
+              detail: { event: "run_finished" },
+            });
+          },
           now: nowFn,
         });
         contextExtRef = contextExt;
@@ -1720,7 +1736,7 @@ export class AegisHostRuntime {
               runtimeEpoch: host.runtimeEpoch,
               conversationId: convIdStr,
               chatKey: trigger.correlation_key,
-              content: `[例程触发 · ${routine.name}] ${routine.prompt}`,
+              content: `[例程触发 #${trigger.run_number ?? 1} · ${routine.name}] ${routine.prompt}`,
             });
             if (res.ok && res.status === "ADMITTED") {
               // S2-P1-3: Observe routine conversation completion asynchronously and flow actual result back to View ②!
@@ -2099,6 +2115,20 @@ export class AegisHostRuntime {
       recordChatCommandAdmitted(this.govDb, {
         commandId: cmd.command_id,
         submissionId,
+        now: this.#now(),
+      });
+
+      const triggerRow = this.govDb
+        .prepare("SELECT routine_id, trigger_id FROM routine_triggers WHERE conversation_id = ? LIMIT 1")
+        .get(params.conversationId) as { routine_id: string; trigger_id: string } | undefined;
+      startOrUpdateConversationRun(this.govDb, {
+        runtimeEpoch: activeEpoch,
+        conversationId: params.conversationId,
+        principalId: params.principalId,
+        scopeId: convScope.scope_id,
+        status: "RUNNING",
+        routineId: triggerRow?.routine_id ?? null,
+        triggerId: triggerRow?.trigger_id ?? null,
         now: this.#now(),
       });
 
@@ -2548,6 +2578,104 @@ export class AegisHostRuntime {
           action: outcome.outboxState === "ACKED" ? "acked" : "isolated",
         });
       }
+
+      // §3.2: Drain pending business decision signal outbox with identical duplicate/closed reconciliation
+      const decisionItems = listPendingDecisionOutboxItems(this.govDb, this.#epochBox.current);
+      for (const item of decisionItems) {
+        if (this.#closed) break;
+        const tid = Number(item.tool_task_id) as TaskId;
+        const taskRec = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
+        const alreadyConsumed = item.consumed_count >= 1;
+
+        if (!taskRec) {
+          recordDecisionOutboxOutcome(this.govDb, {
+            decisionId: item.decision_id,
+            sdkOutcome: "not_found",
+            taskObservedAnswer: alreadyConsumed,
+            reason: alreadyConsumed ? "already_consumed_before_missing" : "decision_task_not_found",
+            now: this.#now(),
+          });
+          this.emitConversationChange({
+            conversationId: item.conversation_id,
+            kind: "governance",
+            detail: { decisionId: item.decision_id, sdkResult: "not_found" },
+          });
+          continue;
+        }
+
+        if (taskRec.state.status === "terminal" || taskRec.abortRequested) {
+          recordDecisionOutboxOutcome(this.govDb, {
+            decisionId: item.decision_id,
+            sdkOutcome: "closed",
+            taskObservedAnswer: alreadyConsumed,
+            reason: alreadyConsumed ? "already_consumed_before_close" : "decision_task_closed_unverified",
+            now: this.#now(),
+          });
+          this.emitConversationChange({
+            conversationId: item.conversation_id,
+            kind: "governance",
+            detail: { decisionId: item.decision_id, sdkResult: "closed" },
+          });
+          continue;
+        }
+
+        const awaitedSignal =
+          taskRec.state.status === "sleeping"
+            ? taskRec.state.signals?.find(
+                (s) => s.signal === AegisDecisionSignal.name && s.key === item.signal_key,
+              )
+            : undefined;
+        const deliveryKey = awaitedSignal?.key ?? item.signal_key;
+        const existingMemo =
+          "memos" in taskRec && taskRec.memos
+            ? taskRec.memos[`pi.signal.${AegisDecisionSignal.name}/${deliveryKey}`]
+            : undefined;
+
+        if (taskRec.state.status !== "sleeping" && existingMemo === undefined) {
+          continue;
+        }
+
+        const payload: Record<string, unknown> = {
+          decisionId: item.decision_id,
+          version: item.version,
+          ...(item.selected_option !== null ? { selectedOption: item.selected_option } : {}),
+          ...(item.answer_text !== null ? { answerText: item.answer_text } : {}),
+        };
+        const sdkResult = await this.harness.signal(
+          tid,
+          AegisDecisionSignal,
+          deliveryKey,
+          payload,
+          BACKGROUND_CONTEXT,
+        );
+
+        if (this.config.onAfterDecisionSignalBeforeAck) {
+          await this.config.onAfterDecisionSignalBeforeAck({
+            decisionId: item.decision_id,
+            sdkResult,
+          });
+        }
+
+        let duplicateCheck: DuplicateCheckOutcome | undefined = undefined;
+        if (sdkResult === "duplicate") {
+          const latestTask = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
+          const memos = latestTask && "memos" in latestTask ? latestTask.memos : undefined;
+          duplicateCheck = verifyDuplicateSignalValue(memos, AegisDecisionSignal.name, deliveryKey, payload);
+        }
+
+        recordDecisionOutboxOutcome(this.govDb, {
+          decisionId: item.decision_id,
+          sdkOutcome: sdkResult,
+          duplicateCheck,
+          taskObservedAnswer: alreadyConsumed,
+          now: this.#now(),
+        });
+        this.emitConversationChange({
+          conversationId: item.conversation_id,
+          kind: "governance",
+          detail: { decisionId: item.decision_id, sdkResult },
+        });
+      }
     } finally {
       this.#drainingOutbox = false;
     }
@@ -2559,7 +2687,9 @@ export class AegisHostRuntime {
     this.#maintenanceTimer = setInterval(() => {
       if (this.#closed || this.#health !== "READY") return;
       try {
-        chargeBoundExpiredReservations(this.govDb, { now: this.#now() });
+        const now = this.#now();
+        chargeBoundExpiredReservations(this.govDb, { now });
+        expireOverdueBusinessDecisions(this.govDb, now);
       } catch {
         // ignore transient contention / shutdown race
       }

@@ -3,6 +3,7 @@
 
 export {
   deleteMemoryNoteWithTombstone,
+  exportAuthorizedMemoryMarkdown,
   freezeDomainL0Snapshot,
   recallMemory,
   type MemoryNoteRow,
@@ -17,12 +18,16 @@ export {
 } from "../capabilities/skills/store.ts";
 
 export {
+  confirmRoutineDraft,
+  createOrUpdateRoutineDraft,
   createRoutineWithGovernance,
   formatUtcInTimezone,
+  listRoutineDraftsForConversation,
   listRoutines,
   parseNaturalLanguageRoutine,
   pauseRoutine,
   resumeRoutine,
+  type RoutineDraftView,
   type RoutineScheduleSpec,
   type RoutineSkipCondition,
 } from "../capabilities/timers/routines.ts";

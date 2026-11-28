@@ -12,6 +12,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
   const [lastForgetReceipt, setLastForgetReceipt] = useState<string | null>(null);
   const [modelContext, setModelContext] = useState<MemoryModelContext | null>(null);
   const [savingDisclosure, setSavingDisclosure] = useState(false);
+  const [memoryExportPreview, setMemoryExportPreview] = useState<string | null>(null);
 
   const loadModelContext = async () => {
     const { data } = await api.getMemoryModelContext();
@@ -39,12 +40,49 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
       className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 md:p-8"
     >
       <div className="max-w-5xl mx-auto space-y-6">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">记忆管理与治理成本账本</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            遗忘状态由治理库墓碑与 FTS 实际清理回执驱动；成本全部来自整数 microUSD 预算账本（不含假浮点数）。
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">记忆管理与治理成本账本</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              遗忘状态由治理库墓碑与 FTS 实际清理回执驱动；成本全部来自整数 microUSD 预算账本（不含假浮点数）。
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              data-action="preview-memory-md"
+              onClick={async () => {
+                if (memoryExportPreview !== null) {
+                  setMemoryExportPreview(null);
+                  return;
+                }
+                const res = await api.exportMemoryMarkdown();
+                if (res.data.ok) setMemoryExportPreview(res.data.markdown);
+                else onToast("无法生成 MEMORY.md 预览");
+              }}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium"
+            >
+              {memoryExportPreview !== null ? "收起 MEMORY.md 预览" : "预览 MEMORY.md"}
+            </button>
+            <a
+              href="/api/memory/export?download=1"
+              download="MEMORY.md"
+              data-action="download-memory-md"
+              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
+            >
+              导出 MEMORY.md
+            </a>
+          </div>
         </div>
+
+        {memoryExportPreview !== null && (
+          <div data-memory-md-preview className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+            <div className="text-xs font-bold text-slate-800">MEMORY.md 受权预览（仅包含当前有权读取的条目）</div>
+            <pre className="text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 whitespace-pre-wrap max-h-64 overflow-y-auto">
+              {memoryExportPreview}
+            </pre>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 cols: L0 + L1/L2 Memory + Tombstones */}

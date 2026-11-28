@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { api, formatMicroUsd, type ConversationItem } from "./client/api";
+import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
 import { MemoryView } from "./views/MemoryView";
@@ -29,7 +30,8 @@ export const App: React.FC = () => {
   const [tokenInput, setTokenInput] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [canManageSettings, setCanManageSettings] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | null>(null);
+  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | null>(null);
+  const [auditLogOpen, setAuditLogOpen] = useState(false);
 
   const [activeView, setActiveView] = useState<ViewId>("chat");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -48,9 +50,10 @@ export const App: React.FC = () => {
   };
 
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
-    const [cRes, aRes, bRes] = await Promise.all([
+    const [cRes, aRes, dRes, bRes] = await Promise.all([
       api.listConversations(),
       api.listApprovals(),
+      api.listDecisions({ onlyPending: true }),
       api.getBudgetSummary(),
     ]);
     if (cRes.status === 200 && cRes.data.conversations) {
@@ -62,11 +65,12 @@ export const App: React.FC = () => {
         return cRes.data.conversations.filter((item) => !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
       });
     }
-    if (aRes.status === 200 && aRes.data.ok) {
-      setPendingApprovalCount(
-        aRes.data.approvals.filter((p) => p.approvalState === "PENDING" && !p.expired).length,
-      );
-    }
+    const pendingApr =
+      aRes.status === 200 && aRes.data.ok
+        ? aRes.data.approvals.filter((p) => p.approvalState === "PENDING" && !p.expired).length
+        : 0;
+    const pendingDec = dRes.status === 200 && dRes.data.ok ? dRes.data.decisions.length : 0;
+    setPendingApprovalCount(pendingApr + pendingDec);
     if (bRes.status === 200 && bRes.data.ok) {
       setTodayChargedMu(bRes.data.dayAccount.chargedMu + bRes.data.dayAccount.heldMu);
       setTodayLimitMu(bRes.data.dayAccount.limitMu);
@@ -274,6 +278,14 @@ export const App: React.FC = () => {
             今日 <span className="font-semibold text-slate-900">{formatMicroUsd(todayChargedMu)}</span> /{" "}
             {formatMicroUsd(todayLimitMu)}
           </div>
+          <button
+            type="button"
+            data-action="open-audit-log"
+            onClick={() => setAuditLogOpen(true)}
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+          >
+            <span>操作记录</span>
+          </button>
           {canManageSettings && (
             <button
               type="button"
@@ -326,6 +338,7 @@ export const App: React.FC = () => {
             onCreateConversation={handleCreateConversation}
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
+            onOpenAuditLog={() => setAuditLogOpen(true)}
             onGlobalRefresh={refreshGlobalData}
           />
         )}
@@ -344,6 +357,15 @@ export const App: React.FC = () => {
         )}
         {activeView === "memory" && <MemoryView onToast={showToast} />}
       </div>
+      {auditLogOpen && (
+        <AuditLogDrawer
+          onClose={() => setAuditLogOpen(false)}
+          onJumpToConversation={(id) => {
+            setAuditLogOpen(false);
+            openConversation(id);
+          }}
+        />
+      )}
       {settingsSection && (
         <SettingsPanel initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
           onOpenConversation={(id) => {

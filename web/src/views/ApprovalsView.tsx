@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { api, type ProposalView, type RuleItem } from "../client/api";
+import {
+  api,
+  type BusinessDecisionView,
+  type PersonalTodoView,
+  type ProposalView,
+  type RuleItem,
+} from "../client/api";
 import { InlineApprovalCard } from "../components/InlineApprovalCard";
+import { InlineDecisionCard } from "../components/InlineDecisionCard";
 
 interface ApprovalsViewProps {
   onJumpToConversation: (conversationId: string) => void;
@@ -14,14 +21,26 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onToast,
 }) => {
   const [approvals, setApprovals] = useState<ProposalView[]>([]);
+  const [decisions, setDecisions] = useState<BusinessDecisionView[]>([]);
+  const [todos, setTodos] = useState<PersonalTodoView[]>([]);
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [history, setHistory] = useState(false);
+  const [newTodoTitle, setNewTodoTitle] = useState("");
+  const [newTodoDue, setNewTodoDue] = useState("");
   const pending = approvals.filter((item) => item.approvalState === "PENDING" && !item.expired);
+  const pendingDecisions = decisions.filter((d) => d.state === "PENDING");
   const displayed = history ? approvals.filter((item) => item.approvalState !== "PENDING" || item.expired) : pending;
 
   const loadAll = async () => {
-    const [aRes, rRes] = await Promise.all([api.listApprovals(), api.listRules()]);
+    const [aRes, dRes, tRes, rRes] = await Promise.all([
+      api.listApprovals(),
+      api.listDecisions(),
+      api.listTodos("ALL"),
+      api.listRules(),
+    ]);
     if (aRes.data.ok) setApprovals(aRes.data.approvals);
+    if (dRes.data.ok) setDecisions(dRes.data.decisions);
+    if (tRes.data.ok) setTodos(tRes.data.todos);
     if (rRes.data.ok) setRules(rRes.data.rules);
   };
 
@@ -104,6 +123,130 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               ))}
             </div>
           )}
+        </div>
+
+        {/* Business Decisions Queue (§3.2) */}
+        <div className="space-y-3" data-decisions-section>
+          <h3 className="text-sm font-semibold text-slate-800">
+            待回答事项 ({pendingDecisions.length})
+          </h3>
+          {decisions.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs text-slate-400">
+              当前没有待回答的业务问题
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {decisions.map((d) => (
+                <InlineDecisionCard
+                  key={`${d.decisionId}:v${d.version}`}
+                  decision={d}
+                  answerSource="inbox"
+                  showJumpButton
+                  onJumpToConversation={onJumpToConversation}
+                  onUpdated={async () => {
+                    await loadAll();
+                    await onGlobalRefresh();
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Personal To-Dos (§3.4) */}
+        <div className="space-y-3" data-todos-section>
+          <h3 className="text-sm font-semibold text-slate-800">
+            个人待办 ({todos.filter((t) => t.status === "OPEN").length} 待完成 / 共 {todos.length})
+          </h3>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newTodoTitle.trim()) return;
+              const dueMs = newTodoDue ? Date.parse(newTodoDue) : null;
+              const res = await api.createTodo({
+                title: newTodoTitle.trim(),
+                dueAt: dueMs && Number.isFinite(dueMs) ? dueMs : null,
+              });
+              if (res.data.ok) {
+                setNewTodoTitle("");
+                setNewTodoDue("");
+                onToast("已添加个人待办");
+                await loadAll();
+              } else {
+                onToast(res.data.error ?? "添加待办失败");
+              }
+            }}
+            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
+          >
+            <input
+              type="text"
+              data-todo-title-input
+              value={newTodoTitle}
+              onChange={(e) => setNewTodoTitle(e.target.value)}
+              placeholder="新增个人待办（首版仅展示与排序，无主动提醒）"
+              className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+            />
+            <input
+              type="date"
+              value={newTodoDue}
+              onChange={(e) => setNewTodoDue(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+            />
+            <button
+              type="submit"
+              data-action="add-todo"
+              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
+            >
+              添加待办
+            </button>
+          </form>
+          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+            {todos.length === 0 ? (
+              <div className="p-4 text-xs text-slate-400">暂无个人待办</div>
+            ) : (
+              todos.map((t) => (
+                <div
+                  key={t.todoId}
+                  data-todo-row={t.todoId}
+                  data-todo-status={t.status}
+                  className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className={`font-medium ${t.status === "DONE" ? "line-through text-slate-400" : "text-slate-900"}`}>
+                      {t.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-2">
+                      {t.dueAt && <span>到期：{new Date(t.dueAt).toLocaleDateString()}</span>}
+                      {t.sourceLabel && <span>来源：{t.sourceLabel}</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {t.canOpenSourceConversation && t.sourceConversationId && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToConversation(t.sourceConversationId!)}
+                        className="px-2 py-1 rounded border border-slate-300 text-[11px] text-slate-700"
+                      >
+                        原会话
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-action="toggle-todo"
+                      onClick={async () => {
+                        const next = t.status === "OPEN" ? "DONE" : "OPEN";
+                        await api.setTodoStatus(t.todoId, next, t.version);
+                        await loadAll();
+                      }}
+                      className="px-2.5 py-1 rounded border border-slate-300 bg-slate-50 text-slate-800 text-[11px] font-medium"
+                    >
+                      {t.status === "OPEN" ? "完成" : "重开"}
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
         </div>
 
         {/* Remembered Tier 1 Rules */}

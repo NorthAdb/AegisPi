@@ -10,7 +10,7 @@ const field = "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 p
 const card = "rounded-xl border border-slate-200 bg-white p-4";
 const detail = "rounded-lg bg-slate-50 px-3 py-2.5";
 
-type Section = "models" | "connectors";
+type Section = "models" | "connectors" | "persona";
 type Connector = "gmail" | "github_mcp";
 type Probe = { ok?: boolean; tlsVerified?: boolean };
 
@@ -47,6 +47,10 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const modelTestAbort = useRef<AbortController | null>(null);
   const [disclosure, setDisclosure] = useState<OperatorDisclosure | null>(null);
   const [confirmDisclosure, setConfirmDisclosure] = useState(false);
+  const [personaText, setPersonaText] = useState("");
+  const [personaVersion, setPersonaVersion] = useState(0);
+  const [personaDestAuthorized, setPersonaDestAuthorized] = useState(false);
+  const [personaDestLabel, setPersonaDestLabel] = useState("");
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -54,8 +58,18 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   }, []);
   useEffect(() => {
     let alive = true;
-    void Promise.all([api.getOperatorSettings(), api.getConnectorsStatus()]).then(([info, status]) => {
+    void Promise.all([api.getOperatorSettings(), api.getConnectorsStatus(), api.getPersona()]).then(([info, status, personaRes]) => {
       if (!alive) return;
+      if (personaRes.data.ok) {
+        setPersonaText(personaRes.data.persona.contentText);
+        setPersonaVersion(personaRes.data.persona.version);
+        setPersonaDestAuthorized(personaRes.data.destinationAuthorized);
+        setPersonaDestLabel(
+          personaRes.data.destination
+            ? `${personaRes.data.destination.provider}/${personaRes.data.destination.modelId} (${personaRes.data.destination.baseUrl})`
+            : "未配置模型目的端",
+        );
+      }
       if (!info.data.settings || !status.data.ok) {
         setIssue("无法加载设置，请关闭后重试。");
         return;
@@ -276,7 +290,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         </header>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav aria-label="设置分类" className="flex shrink-0 gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:w-36 sm:flex-col sm:border-b-0 sm:border-r sm:px-3 sm:py-5">
-            {([["models", "模型"], ["connectors", "连接器"]] as const).map(([id, label]) => (
+            {([["models", "模型"], ["connectors", "连接器"], ["persona", "人设"]] as const).map(([id, label]) => (
               <button key={id} type="button" data-settings-section={id} aria-pressed={section === id}
                 onClick={() => { setSection(id); setTestResult(""); setNotice(""); }}
                 className={`rounded-lg px-3 py-2 text-left text-sm font-medium ${section === id ? "bg-cyan-100 text-cyan-950" : "text-slate-600 hover:bg-slate-200"}`}>
@@ -291,7 +305,69 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
             </div>}
             {issue && <p role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">{issue}</p>}
             {notice && <p role="status" className="mb-4 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-800">{notice}</p>}
-            {!settings || !connections ? (!issue && <p role="status" className="text-sm text-slate-500">正在读取本机设置…</p>) : section === "models" ? (
+            {section === "persona" ? (
+              <div data-settings-persona-panel className="space-y-4 text-xs">
+                <div className={card + " space-y-3"}>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900">个人智能体人设 (SOUL.md)</h3>
+                    <span className="font-mono text-[11px] text-slate-500">当前版本 v{personaVersion}</span>
+                  </div>
+                  <p className="text-slate-600">
+                    由所有者维护称呼、语气与协作偏好。修改后将在下一次用户请求生效；既有运行保留其绑定版本。人设文字按业务数据出站治理。
+                  </p>
+                  <div className={detail + " text-[11px] text-slate-700"}>
+                    当前模型目的端：<span className="font-mono">{personaDestLabel || "未配置"}</span>
+                  </div>
+                  <textarea
+                    data-persona-textarea
+                    rows={6}
+                    value={personaText}
+                    onChange={(e) => setPersonaText(e.target.value)}
+                    placeholder="例如：称呼我为 Alex，回复简洁直接，先给结论再给步骤。"
+                    className={field + " font-mono text-xs"}
+                  />
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      data-persona-authorize
+                      checked={personaDestAuthorized}
+                      onChange={(e) => setPersonaDestAuthorized(e.target.checked)}
+                    />
+                    <span>授权将此人设文本发送至当前模型目的端</span>
+                  </label>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      data-action="save-persona"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setIssue("");
+                        setNotice("");
+                        try {
+                          const res = await api.savePersona({
+                            contentText: personaText,
+                            authorizeDestination: personaDestAuthorized,
+                          });
+                          if (res.data.ok) {
+                            setPersonaVersion(res.data.persona.version);
+                            setPersonaDestAuthorized(res.data.destinationAuthorized);
+                            setNotice(`人设已保存至 v${res.data.persona.version}，下一次用户请求生效。`);
+                          } else {
+                            setIssue(res.data.error ?? "保存人设失败");
+                          }
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      className={primary}
+                    >
+                      保存人设
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-slate-500">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">
               {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy} onSave={saveConnection} />}
               {accounts?.active.model && <button type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</button>}

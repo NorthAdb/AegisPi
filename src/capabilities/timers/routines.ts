@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { mintId } from "../../governance/canonical.ts";
+import { isPrincipalAuthorizedForScope, type ScopeRow } from "../../governance/approvals.ts";
+import { canonicalJson, mintId, sha256Hex } from "../../governance/canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
 import { createRememberedRule, matchRememberedRule } from "../../governance/rules.ts";
 
@@ -66,8 +67,68 @@ export interface RoutineTriggerRow {
   submission_id: number | null;
   state: "REGISTERED" | "ADMITTED" | "SUCCEEDED" | "FAILED" | "SKIPPED" | "PENDING_RECONCILE";
   reason: string | null;
+  run_number?: number;
+  actual_fired_at?: number | null;
+  result_summary?: string | null;
+  completed_at?: number | null;
   created_at: number;
   updated_at: number;
+}
+
+export type RoutineDraftState = "DRAFT" | "CONFIRMED" | "CANCELLED";
+
+export interface RoutineDraftRow {
+  draft_id: string;
+  runtime_epoch: string;
+  conversation_id: string;
+  principal_id: string;
+  scope_id: string;
+  version: number;
+  state: RoutineDraftState;
+  name: string;
+  prompt: string;
+  timezone: string;
+  schedule_kind: RoutineScheduleKind;
+  schedule_json: string;
+  skip_condition_json: string | null;
+  next_run_utc_ms: number;
+  missing_fields_json: string;
+  parser_defaults_json: string;
+  source_kind: "chat" | "workspace" | "todo";
+  source_todo_id: string | null;
+  preview_hash: string;
+  confirmed_routine_id: string | null;
+  confirm_idempotency_key: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface RoutineDraftView {
+  draftId: string;
+  runtimeEpoch: string;
+  conversationId: string;
+  principalId: string;
+  scopeId: string;
+  version: number;
+  state: RoutineDraftState;
+  name: string;
+  prompt: string;
+  timezone: string;
+  scheduleKind: RoutineScheduleKind;
+  scheduleSpec: RoutineScheduleSpec;
+  skipCondition: RoutineSkipCondition | null;
+  nextRunUtcMs: number;
+  nextRunLocalText: string;
+  missingFields: string[];
+  parserDefaults: string[];
+  sourceKind: "chat" | "workspace" | "todo";
+  sourceTodoId: string | null;
+  previewHash: string;
+  confirmedRoutineId: string | null;
+  requiresConfirmation: boolean;
+  matchedRuleId: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 const WEEKDAY_MAP: Record<string, number> = {
@@ -748,12 +809,20 @@ export class RoutinePoller {
           }
           const triggerId = mintId("rtrg");
           const initialState = skipEval.shouldSkip ? "SKIPPED" : "REGISTERED";
+          const nextRunNumber =
+            ((
+              this.#db
+                .prepare("SELECT COALESCE(MAX(run_number), 0) AS max_n FROM routine_triggers WHERE routine_id = ?")
+                .get(routine.routine_id) as { max_n: number } | undefined
+            )?.max_n ?? 0) + 1;
           this.#db
             .prepare(
               `INSERT INTO routine_triggers(
                  trigger_id, routine_id, scheduled_instant_utc, correlation_key,
-                 conversation_id, pi_request_id, submission_id, state, reason, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)`,
+                 conversation_id, pi_request_id, submission_id, state, reason,
+                 run_number, actual_fired_at, result_summary, completed_at,
+                 created_at, updated_at
+               ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
             )
             .run(
               triggerId,
@@ -762,6 +831,8 @@ export class RoutinePoller {
               correlationKey,
               initialState,
               skipEval.reason ?? null,
+              nextRunNumber,
+              now,
               now,
               now,
             );
@@ -925,13 +996,23 @@ export function recordRoutineTriggerCompletion(
       ? reduceControlledRoutineCode(params.summary, "routine_run_error")
       : params.summary.replace(/\s+/g, " ").trim().slice(0, 240);
   withImmediateTx(db, () => {
+    const triggerSummary =
+      params.status === "SUCCEEDED"
+        ? `已完成 · 会话 #${params.conversationId}：${safeReason || "ok"}`
+        : `执行失败 · 会话 #${params.conversationId} (${safeReason})`;
+
     db.prepare(
       `UPDATE routine_triggers
           SET state = ?,
               reason = ?,
+              result_summary = ?,
+              completed_at = ?,
               updated_at = ?
         WHERE trigger_id = ? AND state IN ('ADMITTED','REGISTERED')`,
-    ).run(params.status, safeReason, params.now, params.triggerId);
+    ).run(params.status, safeReason, triggerSummary, params.now, params.now, params.triggerId);
+
+    // Keep routines.last_result_trigger_id strictly bound to the exact producer of last_result_summary (Stage 2 P0-5),
+    // while each routine_triggers row independently retains its own result_summary and completed_at (§3.3.4).
     db.prepare(
       `UPDATE routines
           SET last_status = ?,
@@ -939,15 +1020,12 @@ export function recordRoutineTriggerCompletion(
               last_result_trigger_id = ?,
               updated_at = ?
         WHERE routine_id = ?`,
-    ).run(
-      params.status,
-      params.status === "SUCCEEDED"
-        ? `已完成 · 会话 #${params.conversationId}：${safeReason || "ok"}`
-        : `执行失败 · 会话 #${params.conversationId} (${safeReason})`,
-      params.triggerId,
-      params.now,
-      params.routineId,
-    );
+    ).run(params.status, triggerSummary, params.triggerId, params.now, params.routineId);
+
+    const routineRow = db
+      .prepare("SELECT principal_id, scope_id FROM routines WHERE routine_id = ?")
+      .get(params.routineId) as { principal_id: string; scope_id: string } | undefined;
+
     writeAuditEvent(db, {
       entityType: "routine_trigger",
       entityId: params.triggerId,
@@ -956,10 +1034,471 @@ export function recordRoutineTriggerCompletion(
       occurredAt: params.now,
       details: {
         routineId: params.routineId,
+        triggerId: params.triggerId,
         conversationId: params.conversationId,
+        principalId: routineRow?.principal_id ?? null,
+        scopeId: routineRow?.scope_id ?? null,
         status: params.status,
         ...(params.status === "FAILED" ? { errorCode: safeReason } : { summaryLength: safeReason.length }),
       },
     });
   });
 }
+
+// --- §3.3 Persistent Routine Drafts (Chat + Workspace + To-Do unified validation) ---
+
+function computeRoutineDraftPreviewHash(input: {
+  scopeId: string;
+  name: string;
+  prompt: string;
+  timezone: string;
+  scheduleSpec: RoutineScheduleSpec;
+  skipCondition: RoutineSkipCondition | null;
+  nextRunUtcMs: number;
+}): string {
+  return sha256Hex(
+    canonicalJson({
+      scopeId: input.scopeId,
+      name: input.name,
+      prompt: input.prompt,
+      timezone: input.timezone,
+      scheduleSpec: input.scheduleSpec,
+      skipCondition: input.skipCondition,
+      nextRunUtcMs: input.nextRunUtcMs,
+    }),
+  );
+}
+
+function detectDraftMissingAndDefaults(rawText: string, explicitTimezone?: string): {
+  missingFields: string[];
+  parserDefaults: string[];
+} {
+  const missingFields: string[] = [];
+  const parserDefaults: string[] = [];
+  const hasTime = /(\d{1,2})\s*[:：点时]\s*(\d{1,2})?/.test(rawText) || /(?:in\s+\d+\s*(?:min|minute|minutes|m)\b|\d+\s*分钟后)/i.test(rawText);
+  const hasSchedule =
+    /每(?:周|星期)[一二三四五六日天]/.test(rawText) ||
+    /every\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)/i.test(rawText) ||
+    /(每天|每日|daily|every\s+day)/i.test(rawText) ||
+    /\d{4}-\d{1,2}-\d{1,2}/.test(rawText) ||
+    /(?:in\s+\d+\s*(?:min|minute|minutes|m)\b|\d+\s*分钟后)/i.test(rawText);
+
+  if (!hasTime) parserDefaults.push("time:default_09_00");
+  if (!hasSchedule) {
+    if (/周报/.test(rawText)) {
+      parserDefaults.push("schedule:default_weekly_fri_17_00");
+    } else {
+      missingFields.push("schedule");
+      parserDefaults.push("schedule:default_once_in_10m");
+    }
+  }
+  if (!explicitTimezone) parserDefaults.push("timezone:Asia/Hong_Kong");
+  if (rawText.trim().length < 4) missingFields.push("action");
+  return { missingFields, parserDefaults };
+}
+
+function toRoutineDraftView(db: DatabaseSync, row: RoutineDraftRow, now: number): RoutineDraftView {
+  const scheduleSpec = JSON.parse(row.schedule_json) as RoutineScheduleSpec;
+  const skipCondition = row.skip_condition_json ? (JSON.parse(row.skip_condition_json) as RoutineSkipCondition) : null;
+  let missingFields: string[] = [];
+  let parserDefaults: string[] = [];
+  try {
+    missingFields = JSON.parse(row.missing_fields_json) as string[];
+  } catch {
+    missingFields = [];
+  }
+  try {
+    parserDefaults = JSON.parse(row.parser_defaults_json) as string[];
+  } catch {
+    parserDefaults = [];
+  }
+  const matchedRule = matchRememberedRule(db, {
+    principalId: row.principal_id,
+    scopeId: row.scope_id,
+    toolName: "routine_create",
+    target: `routine:${row.schedule_kind}`,
+    now,
+  });
+  return {
+    draftId: row.draft_id,
+    runtimeEpoch: row.runtime_epoch,
+    conversationId: row.conversation_id,
+    principalId: row.principal_id,
+    scopeId: row.scope_id,
+    version: row.version,
+    state: row.state,
+    name: row.name,
+    prompt: row.prompt,
+    timezone: row.timezone,
+    scheduleKind: row.schedule_kind,
+    scheduleSpec,
+    skipCondition,
+    nextRunUtcMs: row.next_run_utc_ms,
+    nextRunLocalText: formatUtcInTimezone(row.next_run_utc_ms, row.timezone),
+    missingFields,
+    parserDefaults,
+    sourceKind: row.source_kind,
+    sourceTodoId: row.source_todo_id,
+    previewHash: row.preview_hash,
+    confirmedRoutineId: row.confirmed_routine_id,
+    requiresConfirmation: !matchedRule,
+    matchedRuleId: matchedRule?.rule_id ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function createOrUpdateRoutineDraft(
+  db: DatabaseSync,
+  params: {
+    draftId?: string;
+    expectedVersion?: number;
+    runtimeEpoch: string;
+    conversationId: string;
+    principalId: string;
+    scopeId: string;
+    text?: string;
+    name?: string;
+    prompt?: string;
+    timezone?: string;
+    scheduleSpec?: RoutineScheduleSpec;
+    skipCondition?: RoutineSkipCondition | null;
+    nextRunUtcMs?: number;
+    sourceKind?: "chat" | "workspace" | "todo";
+    sourceTodoId?: string | null;
+    now: number;
+  },
+): { ok: true; draft: RoutineDraftView } | { ok: false; httpStatus: 400 | 403 | 404 | 409; code: string; message: string } {
+  const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(params.scopeId) as ScopeRow | undefined;
+  if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
+    return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for scope" };
+  }
+
+  return withImmediateTx(db, () => {
+    const existing = params.draftId
+      ? (db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(params.draftId) as
+          | RoutineDraftRow
+          | undefined)
+      : undefined;
+
+    if (params.draftId && !existing) {
+      return { ok: false, httpStatus: 404, code: "draft_not_found", message: "Routine draft not found" };
+    }
+    if (existing) {
+      if (existing.principal_id !== params.principalId) {
+        return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for this draft" };
+      }
+      if (existing.state !== "DRAFT") {
+        return { ok: false, httpStatus: 409, code: `draft_${existing.state.toLowerCase()}`, message: `Draft is already ${existing.state}` };
+      }
+      if (params.expectedVersion !== undefined && params.expectedVersion !== existing.version) {
+        return {
+          ok: false,
+          httpStatus: 409,
+          code: "draft_version_conflict",
+          message: `Expected version ${params.expectedVersion}, actual ${existing.version}`,
+        };
+      }
+    }
+
+    const parsed =
+      params.text && params.text.trim().length > 0
+        ? parseNaturalLanguageRoutine(db, {
+            text: params.text,
+            principalId: params.principalId,
+            scopeId: params.scopeId,
+            timezone: params.timezone ?? existing?.timezone,
+            now: params.now,
+          })
+        : null;
+
+    const baseScheduleSpec =
+      params.scheduleSpec ??
+      parsed?.scheduleSpec ??
+      (existing ? (JSON.parse(existing.schedule_json) as RoutineScheduleSpec) : null);
+
+    if (!baseScheduleSpec) {
+      return { ok: false, httpStatus: 400, code: "missing_schedule", message: "Provide natural language text or scheduleSpec" };
+    }
+
+    const name = (params.name ?? parsed?.name ?? existing?.name ?? "未命名例程").trim();
+    const prompt = (params.prompt ?? parsed?.prompt ?? existing?.prompt ?? name).trim();
+    const timezone = (params.timezone ?? parsed?.timezone ?? existing?.timezone ?? "Asia/Hong_Kong").trim();
+    const skipCondition =
+      params.skipCondition !== undefined
+        ? params.skipCondition
+        : parsed
+          ? parsed.skipCondition
+          : existing?.skip_condition_json
+            ? (JSON.parse(existing.skip_condition_json) as RoutineSkipCondition)
+            : null;
+    const nextRunUtcMs =
+      params.nextRunUtcMs ??
+      computeNextRunUtcMs(baseScheduleSpec, timezone, params.now) ??
+      params.now + 60_000;
+
+    const { missingFields, parserDefaults } = params.text
+      ? detectDraftMissingAndDefaults(params.text, params.timezone)
+      : { missingFields: [] as string[], parserDefaults: [] as string[] };
+
+    const previewHash = computeRoutineDraftPreviewHash({
+      scopeId: params.scopeId,
+      name,
+      prompt,
+      timezone,
+      scheduleSpec: baseScheduleSpec,
+      skipCondition,
+      nextRunUtcMs,
+    });
+
+    if (existing) {
+      const nextVersion = existing.version + 1;
+      db.prepare(
+        `UPDATE routine_drafts
+            SET version = ?, name = ?, prompt = ?, timezone = ?, schedule_kind = ?,
+                schedule_json = ?, skip_condition_json = ?, next_run_utc_ms = ?,
+                missing_fields_json = ?, parser_defaults_json = ?, preview_hash = ?, updated_at = ?
+          WHERE draft_id = ? AND version = ?`,
+      ).run(
+        nextVersion,
+        name,
+        prompt,
+        timezone,
+        baseScheduleSpec.kind,
+        JSON.stringify(baseScheduleSpec),
+        skipCondition ? JSON.stringify(skipCondition) : null,
+        nextRunUtcMs,
+        JSON.stringify(missingFields),
+        JSON.stringify(parserDefaults),
+        previewHash,
+        params.now,
+        existing.draft_id,
+        existing.version,
+      );
+      const updated = db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(existing.draft_id) as unknown as RoutineDraftRow;
+      return { ok: true, draft: toRoutineDraftView(db, updated, params.now) };
+    }
+
+    const draftId = mintId("rdrv");
+    db.prepare(
+      `INSERT INTO routine_drafts(
+         draft_id, runtime_epoch, conversation_id, principal_id, scope_id,
+         version, state, name, prompt, timezone, schedule_kind, schedule_json,
+         skip_condition_json, next_run_utc_ms, missing_fields_json, parser_defaults_json,
+         source_kind, source_todo_id, preview_hash, confirmed_routine_id, confirm_idempotency_key,
+         created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, 1, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+    ).run(
+      draftId,
+      params.runtimeEpoch,
+      params.conversationId,
+      params.principalId,
+      params.scopeId,
+      name,
+      prompt,
+      timezone,
+      baseScheduleSpec.kind,
+      JSON.stringify(baseScheduleSpec),
+      skipCondition ? JSON.stringify(skipCondition) : null,
+      nextRunUtcMs,
+      JSON.stringify(missingFields),
+      JSON.stringify(parserDefaults),
+      params.sourceKind ?? "chat",
+      params.sourceTodoId ?? null,
+      previewHash,
+      params.now,
+      params.now,
+    );
+    const created = db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(draftId) as unknown as RoutineDraftRow;
+    return { ok: true, draft: toRoutineDraftView(db, created, params.now) };
+  });
+}
+
+export function listRoutineDraftsForConversation(
+  db: DatabaseSync,
+  params: { runtimeEpoch: string; conversationId: string; principalId: string; now: number },
+): RoutineDraftView[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM routine_drafts
+        WHERE runtime_epoch = ? AND conversation_id = ? AND principal_id = ?
+        ORDER BY updated_at DESC`,
+    )
+    .all(params.runtimeEpoch, params.conversationId, params.principalId) as unknown as RoutineDraftRow[];
+  return rows.map((r) => toRoutineDraftView(db, r, params.now));
+}
+
+export function confirmRoutineDraft(
+  db: DatabaseSync,
+  params: {
+    draftId: string;
+    expectedVersion: number;
+    expectedPreviewHash?: string;
+    principalId: string;
+    confirmIdempotencyKey?: string;
+    rememberRule?: boolean;
+    now: number;
+  },
+):
+  | { ok: true; idempotentReplay: boolean; routine: RoutineRow; draft: RoutineDraftView }
+  | { ok: false; httpStatus: 403 | 404 | 409; code: string; message: string; refreshedDraft?: RoutineDraftView } {
+  const row = db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(params.draftId) as
+    | RoutineDraftRow
+    | undefined;
+  if (!row) return { ok: false, httpStatus: 404, code: "draft_not_found", message: "Routine draft not found" };
+  if (row.principal_id !== params.principalId) {
+    return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for this draft" };
+  }
+
+  const epoch = db.prepare("SELECT status FROM runtime_epochs WHERE runtime_epoch = ?").get(row.runtime_epoch) as
+    | { status: string }
+    | undefined;
+  if (!epoch || epoch.status !== "ACTIVE") {
+    return { ok: false, httpStatus: 409, code: "runtime_epoch_retired", message: "Draft belongs to a retired epoch" };
+  }
+
+  const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
+  if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
+    return { ok: false, httpStatus: 403, code: "scope_revoked", message: "Scope is no longer active" };
+  }
+
+  // Idempotent replay when already confirmed (double-click, retry after restart, same idempotencyKey)
+  if (row.state === "CONFIRMED" && row.confirmed_routine_id) {
+    const existingRoutine = db
+      .prepare("SELECT * FROM routines WHERE routine_id = ?")
+      .get(row.confirmed_routine_id) as unknown as RoutineRow | undefined;
+    if (existingRoutine) {
+      return {
+        ok: true,
+        idempotentReplay: true,
+        routine: existingRoutine,
+        draft: toRoutineDraftView(db, row, params.now),
+      };
+    }
+  }
+
+  if (row.state !== "DRAFT") {
+    return { ok: false, httpStatus: 409, code: `draft_${row.state.toLowerCase()}`, message: `Draft is ${row.state}` };
+  }
+
+  if (params.expectedVersion !== row.version) {
+    return {
+      ok: false,
+      httpStatus: 409,
+      code: "draft_version_conflict",
+      message: "Draft was modified; review the latest version before confirming",
+      refreshedDraft: toRoutineDraftView(db, row, params.now),
+    };
+  }
+
+  const scheduleSpec = JSON.parse(row.schedule_json) as RoutineScheduleSpec;
+  const skipCondition = row.skip_condition_json ? (JSON.parse(row.skip_condition_json) as RoutineSkipCondition) : null;
+  const recomputedNext = computeNextRunUtcMs(scheduleSpec, row.timezone, params.now) ?? params.now + 60_000;
+  const effectiveNext = row.next_run_utc_ms <= params.now ? recomputedNext : row.next_run_utc_ms;
+  const currentHash = computeRoutineDraftPreviewHash({
+    scopeId: row.scope_id,
+    name: row.name,
+    prompt: row.prompt,
+    timezone: row.timezone,
+    scheduleSpec,
+    skipCondition,
+    nextRunUtcMs: effectiveNext,
+  });
+
+  if (
+    (params.expectedPreviewHash && params.expectedPreviewHash !== currentHash) ||
+    effectiveNext !== row.next_run_utc_ms
+  ) {
+    // Refresh draft version & preview hash so user confirms the updated facts
+    const refreshed = withImmediateTx(db, () => {
+      db.prepare(
+        `UPDATE routine_drafts
+            SET version = version + 1, next_run_utc_ms = ?, preview_hash = ?, updated_at = ?
+          WHERE draft_id = ? AND state = 'DRAFT'`,
+      ).run(effectiveNext, currentHash, params.now, row.draft_id);
+      return db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(row.draft_id) as unknown as RoutineDraftRow;
+    });
+    return {
+      ok: false,
+      httpStatus: 409,
+      code: "draft_preview_stale",
+      message: "Routine schedule or preview facts changed; please confirm the updated version",
+      refreshedDraft: toRoutineDraftView(db, refreshed, params.now),
+    };
+  }
+
+  // Create routine using shared governance logic, then CAS-bind draft to confirmed_routine_id
+  const created = createRoutineWithGovernance(db, {
+    principalId: params.principalId,
+    scopeId: row.scope_id,
+    name: row.name,
+    prompt: row.prompt,
+    timezone: row.timezone,
+    scheduleSpec,
+    skipCondition,
+    nextRunUtcMs: effectiveNext,
+    confirmed: true,
+    rememberRule: params.rememberRule,
+    now: params.now,
+  });
+  if (!created.ok) {
+    return { ok: false, httpStatus: created.httpStatus, code: created.code, message: created.reason };
+  }
+
+  const confirmedDraft = withImmediateTx(db, () => {
+    const upd = db
+      .prepare(
+        `UPDATE routine_drafts
+            SET state = 'CONFIRMED',
+                confirmed_routine_id = ?,
+                confirm_idempotency_key = ?,
+                updated_at = ?
+          WHERE draft_id = ? AND state = 'DRAFT' AND version = ?`,
+      )
+      .run(created.routine.routine_id, params.confirmIdempotencyKey ?? null, params.now, row.draft_id, row.version);
+
+    if (Number(upd.changes) !== 1) {
+      // Concurrent confirm won — delete our duplicate routine and return the winning one!
+      db.prepare("DELETE FROM routines WHERE routine_id = ?").run(created.routine.routine_id);
+      return null;
+    }
+
+    writeAuditEvent(db, {
+      entityType: "routine_draft",
+      entityId: row.draft_id,
+      eventKey: `rdrv:confirm:${row.draft_id}`,
+      eventType: "routine_draft_confirmed",
+      occurredAt: params.now,
+      details: {
+        runtimeEpoch: row.runtime_epoch,
+        conversationId: row.conversation_id,
+        principalId: params.principalId,
+        scopeId: row.scope_id,
+        routineId: created.routine.routine_id,
+        version: row.version,
+      },
+    });
+    return db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(row.draft_id) as unknown as RoutineDraftRow;
+  });
+
+  if (!confirmedDraft) {
+    const latestDraft = db.prepare("SELECT * FROM routine_drafts WHERE draft_id = ?").get(row.draft_id) as unknown as RoutineDraftRow;
+    const winningRoutine = latestDraft.confirmed_routine_id
+      ? (db.prepare("SELECT * FROM routines WHERE routine_id = ?").get(latestDraft.confirmed_routine_id) as unknown as RoutineRow)
+      : created.routine;
+    return {
+      ok: true,
+      idempotentReplay: true,
+      routine: winningRoutine,
+      draft: toRoutineDraftView(db, latestDraft, params.now),
+    };
+  }
+
+  return {
+    ok: true,
+    idempotentReplay: false,
+    routine: created.routine,
+    draft: toRoutineDraftView(db, confirmedDraft, params.now),
+  };
+}
+

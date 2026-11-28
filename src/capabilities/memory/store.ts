@@ -479,3 +479,73 @@ export function recallMemory(
 
   return { ok: true, code: "ok", items, filteredCounts };
 }
+
+/**
+ * §3.6: Generates an authorized MEMORY.md preview/export on demand using only notes
+ * currently accessible to (principalId, scopeId) with live source_read_grants and tombstone filtering.
+ */
+export function exportAuthorizedMemoryMarkdown(
+  db: DatabaseSync,
+  params: {
+    principalId: string;
+    scopeId: string;
+    now: number;
+  },
+): {
+  markdown: string;
+  noteCount: number;
+  noteIds: string[];
+  generatedAt: number;
+} {
+  const rows = db
+    .prepare(
+      `SELECT * FROM memory_notes
+        WHERE principal_id = ? AND scope_id = ? AND deleted_at IS NULL AND quarantined = 0
+        ORDER BY domain ASC, tier ASC, created_at DESC`,
+    )
+    .all(params.principalId, params.scopeId) as unknown as MemoryNoteRow[];
+
+  const accessible: MemoryNoteRow[] = [];
+  for (const row of rows) {
+    if (!isNoteAccessible(db, row, params)) continue;
+    const readCheck = checkSourceReadAuthorized(db, {
+      principalId: params.principalId,
+      scopeId: params.scopeId,
+      sourceType: "memory",
+      resourceId: `memory:domain:${row.domain}`,
+      operation: "read",
+    });
+    if (!readCheck.ok) continue;
+    accessible.push(row);
+  }
+
+  const lines: string[] = [
+    "# MEMORY.md",
+    "",
+    `> Generated at ${new Date(params.now).toISOString()} · Scope: ${params.scopeId} · Authorized notes: ${accessible.length}`,
+    "",
+  ];
+  let currentDomain: string | null = null;
+  for (const note of accessible) {
+    if (note.domain !== currentDomain) {
+      currentDomain = note.domain;
+      lines.push(`## Domain: ${currentDomain}`, "");
+    }
+    lines.push(
+      `### ${note.title} (${note.tier} · v${note.version})`,
+      "",
+      note.body.trim(),
+      "",
+    );
+  }
+  if (accessible.length === 0) {
+    lines.push("_No authorized memory notes available for this scope._", "");
+  }
+
+  return {
+    markdown: lines.join("\n"),
+    noteCount: accessible.length,
+    noteIds: accessible.map((n) => n.note_id),
+    generatedAt: params.now,
+  };
+}

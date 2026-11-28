@@ -535,6 +535,39 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                       下次运行：{r.nextRunLocalText ?? "无（一次性或已暂停）"} · 时区：{r.timezone}
                     </div>
                     {r.lastResultSummary && <div className="text-slate-500">最近结果：{r.lastResultSummary}</div>}
+                    {Array.isArray(r.triggers) && r.triggers.length > 0 && (
+                      <div className="pt-1.5 space-y-1">
+                        {r.triggers.slice(0, 5).map((trig: {
+                          triggerId: string;
+                          runNumber?: number;
+                          scheduledInstantUtc: number;
+                          actualFiredAt?: number | null;
+                          conversationId: string | null;
+                          state: string;
+                          resultSummary?: string | null;
+                        }) => (
+                          <div
+                            key={trig.triggerId}
+                            data-routine-trigger={trig.triggerId}
+                            className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                          >
+                            <span className="font-mono font-semibold">#{trig.runNumber ?? 1}</span>
+                            <span>{trig.state}</span>
+                            <span>计划 {new Date(trig.scheduledInstantUtc).toLocaleString()}</span>
+                            {trig.resultSummary && <span className="truncate max-w-[220px]">{trig.resultSummary}</span>}
+                            {trig.conversationId && onJumpToConversation && (
+                              <button
+                                type="button"
+                                onClick={() => onJumpToConversation(trig.conversationId!)}
+                                className="ml-auto text-blue-700 hover:underline font-medium"
+                              >
+                                会话 #{trig.conversationId}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {r.lastConversationId && onJumpToConversation && (

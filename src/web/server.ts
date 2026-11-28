@@ -5,11 +5,15 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import {
   computeActiveSkillSetHash,
+  confirmRoutineDraft,
+  createOrUpdateRoutineDraft,
   createRoutineWithGovernance,
   deleteMemoryNoteWithTombstone,
+  exportAuthorizedMemoryMarkdown,
   formatUtcInTimezone,
   freezeDomainL0Snapshot,
   listManagedFileImportsForConversation,
+  listRoutineDraftsForConversation,
   listRoutines,
   listSkillsIndex,
   parseNaturalLanguageRoutine,
@@ -47,10 +51,33 @@ import {
   listChatCommandsForConversation,
 } from "../governance/chat-commands.ts";
 import {
+  answerBusinessDecision,
+  listBusinessDecisionsForPrincipal,
+} from "../governance/decisions.ts";
+import {
   reconcileUnknownEffect,
   revokeOrCancelScope,
   type EffectRow,
 } from "../governance/effects.ts";
+import {
+  DEFAULT_PERSONA_ID,
+  getAgentPersona,
+  isPersonaAuthorizedForDestination,
+  personaSourceId,
+  saveAgentPersona,
+} from "../governance/persona.ts";
+import {
+  listAuthorizedAuditLog,
+  listConversationRunsForPrincipal,
+  type AuditLogCategory,
+} from "../governance/runs.ts";
+import {
+  createPersonalTodo,
+  listPersonalTodos,
+  setPersonalTodoStatus,
+  updatePersonalTodo,
+  type TodoStatus,
+} from "../governance/todos.ts";
 import {
   approveStoredMcpToolPin,
   inspectStoredMcpToolPin,
@@ -551,6 +578,33 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       updatedAt: f.updated_at,
     }));
 
+    const rawDecisions = listBusinessDecisionsForPrincipal(config.host.govDb, {
+      principalId,
+      runtimeEpoch: targetEpoch,
+      conversationId: convIdStr,
+    });
+    const businessDecisions =
+      revokedSourceCount > 0
+        ? rawDecisions.map((d) => ({
+            ...d,
+            question: "[redacted_after_source_revocation]",
+            answerText: d.answerText ? "[redacted_after_source_revocation]" : null,
+          }))
+        : rawDecisions;
+
+    const routineDrafts = listRoutineDraftsForConversation(config.host.govDb, {
+      runtimeEpoch: targetEpoch,
+      conversationId: convIdStr,
+      principalId,
+      now,
+    });
+
+    const runs = listConversationRunsForPrincipal(config.host.govDb, {
+      runtimeEpoch: targetEpoch,
+      conversationId: convIdStr,
+      principalId,
+    });
+
     const extra = config.augmentSnapshot
       ? config.augmentSnapshot({ principalId, runtimeEpoch: targetEpoch, conversationId: convIdStr })
       : {};
@@ -563,6 +617,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       isActiveEpoch,
       health: config.host.health,
       proposals,
+      businessDecisions,
+      routineDrafts,
+      runs,
       chatCommands,
       sources,
       revokedSourceCount,
@@ -831,7 +888,39 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       content?: string;
       chatKey?: string;
       runtimeEpoch?: string;
+      targetDecisionId?: string;
+      selectedOption?: string | null;
+      expectedVersion?: number;
     };
+    // §3.2.2: Targeted chat answer explicitly identifying a pending decision card
+    if (typeof body.targetDecisionId === "string" && body.targetDecisionId.trim().length > 0) {
+      const decRes = answerBusinessDecision(config.host.govDb, {
+        decisionId: body.targetDecisionId.trim(),
+        expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+        actorPrincipalId: session.principalId,
+        selectedOption: body.selectedOption ?? null,
+        answerText: typeof body.content === "string" ? body.content : null,
+        answerSource: "chat_targeted",
+        idempotencyKey: typeof body.chatKey === "string" ? body.chatKey.trim() : undefined,
+        now: nowFn(),
+      });
+      if (!decRes.ok) {
+        return c.json({ ok: false, code: decRes.code, error: decRes.message }, decRes.httpStatus);
+      }
+      void config.host.deliverPendingOutbox({ respectPause: true }).catch(() => {});
+      await projectionHub.notifyConversationChanged({
+        runtimeEpoch: decRes.decision.runtimeEpoch,
+        conversationId: decRes.decision.conversationId,
+        reason: "business_decision_answered",
+        detail: { decisionId: decRes.decision.decisionId },
+      });
+      return c.json({
+        ok: true,
+        code: "decision_answered",
+        idempotentReplay: decRes.idempotentReplay,
+        decision: decRes.decision,
+      });
+    }
     if (!body.content || typeof body.content !== "string") {
       return c.json({ error: "missing_content" }, 400);
     }
@@ -1860,10 +1949,17 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         return {
           triggerId: t.trigger_id,
           scheduledInstantUtc: t.scheduled_instant_utc,
+          actualFiredAt: t.actual_fired_at ?? null,
+          runNumber: t.run_number ?? 1,
           correlationKey: t.correlation_key,
           conversationId: t.conversation_id,
           state: t.state,
           reason: auth.redacted && t.reason ? "[redacted_after_source_revocation]" : t.reason,
+          resultSummary:
+            auth.redacted && t.result_summary
+              ? "[redacted_after_source_revocation]"
+              : (t.result_summary ?? null),
+          completedAt: t.completed_at ?? null,
           redacted: auth.redacted,
           revokedSourceCount: auth.revokedSourceCount,
           updatedAt: t.updated_at,
@@ -2042,6 +2138,442 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         ? formatUtcInTimezone(res.routine.next_run_utc_ms, res.routine.timezone)
         : null,
     });
+  });
+
+  // --- §3.2 Business Decision Cards & Inbox ---
+  app.get("/api/decisions", (c) => {
+    const session = c.get("authSession");
+    const conversationId = c.req.query("conversationId") ?? undefined;
+    const onlyPending = c.req.query("onlyPending") === "1" || c.req.query("onlyPending") === "true";
+    const decisions = listBusinessDecisionsForPrincipal(config.host.govDb, {
+      principalId: session.principalId,
+      runtimeEpoch: config.host.runtimeEpoch,
+      conversationId,
+      onlyPending,
+    });
+    return c.json({ ok: true, decisions });
+  });
+
+  app.post("/api/decisions/:id/answer", async (c) => {
+    const session = c.get("authSession");
+    const decisionId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      expectedVersion?: number;
+      selectedOption?: string | null;
+      answerText?: string | null;
+      answerSource?: "card" | "inbox" | "chat_targeted";
+      idempotencyKey?: string;
+    };
+    const res = answerBusinessDecision(config.host.govDb, {
+      decisionId,
+      expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+      actorPrincipalId: session.principalId,
+      selectedOption: body.selectedOption ?? null,
+      answerText: body.answerText ?? null,
+      answerSource: body.answerSource ?? "card",
+      idempotencyKey: typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined,
+      now: nowFn(),
+    });
+    if (!res.ok) {
+      return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
+    }
+    void config.host.deliverPendingOutbox({ respectPause: true }).catch(() => {});
+    await projectionHub.notifyConversationChanged({
+      runtimeEpoch: res.decision.runtimeEpoch,
+      conversationId: res.decision.conversationId,
+      reason: "business_decision_answered",
+      detail: { decisionId: res.decision.decisionId },
+    });
+    return c.json({ ok: true, idempotentReplay: res.idempotentReplay, decision: res.decision });
+  });
+
+  app.post("/api/decisions/:id/redeliver", async (c) => {
+    const session = c.get("authSession");
+    const decisionId = c.req.param("id");
+    const list = listBusinessDecisionsForPrincipal(config.host.govDb, {
+      principalId: session.principalId,
+      runtimeEpoch: config.host.runtimeEpoch,
+    });
+    const target = list.find((d) => d.decisionId === decisionId);
+    if (!target) {
+      return c.json({ ok: false, code: "decision_not_found", error: "Decision not found" }, 404);
+    }
+    await config.host.deliverPendingOutbox({ respectPause: false });
+    await projectionHub.notifyConversationChanged({
+      runtimeEpoch: target.runtimeEpoch,
+      conversationId: target.conversationId,
+      reason: "business_decision_redelivered",
+      detail: { decisionId: target.decisionId },
+    });
+    const updated = listBusinessDecisionsForPrincipal(config.host.govDb, {
+      principalId: session.principalId,
+      runtimeEpoch: config.host.runtimeEpoch,
+      conversationId: target.conversationId,
+    }).find((d) => d.decisionId === decisionId);
+    return c.json({ ok: true, decision: updated ?? target });
+  });
+
+  // --- §3.3 Routine Drafts (Chat + Workspace + To-Do unified confirmation) ---
+  app.get("/api/routine-drafts", (c) => {
+    const session = c.get("authSession");
+    const conversationId = c.req.query("conversationId") ?? "";
+    if (!conversationId) {
+      return c.json({ ok: true, drafts: [] });
+    }
+    const drafts = listRoutineDraftsForConversation(config.host.govDb, {
+      runtimeEpoch: config.host.runtimeEpoch,
+      conversationId,
+      principalId: session.principalId,
+      now: nowFn(),
+    });
+    return c.json({ ok: true, drafts });
+  });
+
+  app.post("/api/routine-drafts", async (c) => {
+    const session = c.get("authSession");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      draftId?: string;
+      expectedVersion?: number;
+      conversationId?: string;
+      scopeId?: string;
+      text?: string;
+      name?: string;
+      prompt?: string;
+      timezone?: string;
+      scheduleSpec?: RoutineScheduleSpec;
+      skipCondition?: RoutineSkipCondition | null;
+      nextRunUtcMs?: number;
+      sourceKind?: "chat" | "workspace" | "todo";
+      sourceTodoId?: string | null;
+    };
+    const conversationId = body.conversationId ?? "workspace";
+    const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
+    const res = createOrUpdateRoutineDraft(config.host.govDb, {
+      draftId: body.draftId,
+      expectedVersion: body.expectedVersion,
+      runtimeEpoch: config.host.runtimeEpoch,
+      conversationId,
+      principalId: session.principalId,
+      scopeId,
+      text: body.text,
+      name: body.name,
+      prompt: body.prompt,
+      timezone: body.timezone,
+      scheduleSpec: body.scheduleSpec,
+      skipCondition: body.skipCondition,
+      nextRunUtcMs: body.nextRunUtcMs,
+      sourceKind: body.sourceKind ?? "chat",
+      sourceTodoId: body.sourceTodoId ?? null,
+      now: nowFn(),
+    });
+    if (!res.ok) {
+      return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
+    }
+    if (conversationId !== "workspace") {
+      await projectionHub.notifyConversationChanged({
+        runtimeEpoch: config.host.runtimeEpoch,
+        conversationId,
+        reason: "routine_draft_updated",
+        detail: { draftId: res.draft.draftId },
+      });
+    }
+    return c.json({ ok: true, draft: res.draft });
+  });
+
+  app.post("/api/routine-drafts/:id/confirm", async (c) => {
+    const session = c.get("authSession");
+    const draftId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      expectedVersion?: number;
+      expectedPreviewHash?: string;
+      confirmIdempotencyKey?: string;
+      rememberRule?: boolean;
+    };
+    if (typeof body.expectedVersion !== "number") {
+      return c.json({ ok: false, code: "expected_version_required", error: "expectedVersion is required" }, 400);
+    }
+    const res = confirmRoutineDraft(config.host.govDb, {
+      draftId,
+      expectedVersion: body.expectedVersion,
+      expectedPreviewHash: body.expectedPreviewHash,
+      principalId: session.principalId,
+      confirmIdempotencyKey: body.confirmIdempotencyKey,
+      rememberRule: body.rememberRule,
+      now: nowFn(),
+    });
+    if (!res.ok) {
+      return c.json(
+        { ok: false, code: res.code, error: res.message, ...(res.refreshedDraft ? { refreshedDraft: res.refreshedDraft } : {}) },
+        res.httpStatus,
+      );
+    }
+    if (res.draft.conversationId !== "workspace") {
+      await projectionHub.notifyConversationChanged({
+        runtimeEpoch: res.draft.runtimeEpoch,
+        conversationId: res.draft.conversationId,
+        reason: "routine_draft_confirmed",
+        detail: { draftId: res.draft.draftId, routineId: res.routine.routine_id },
+      });
+    }
+    return c.json({
+      ok: true,
+      idempotentReplay: res.idempotentReplay,
+      routineId: res.routine.routine_id,
+      routine: res.routine,
+      draft: res.draft,
+    });
+  });
+
+  // --- §3.4 Personal To-Dos ---
+  app.get("/api/todos", (c) => {
+    const session = c.get("authSession");
+    const statusParam = c.req.query("status");
+    const status: TodoStatus | "ALL" =
+      statusParam === "OPEN" || statusParam === "DONE" ? statusParam : "ALL";
+    const todos = listPersonalTodos(config.host.govDb, {
+      principalId: session.principalId,
+      status,
+    });
+    return c.json({ ok: true, todos });
+  });
+
+  app.post("/api/todos", async (c) => {
+    const session = c.get("authSession");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      title?: string;
+      notes?: string;
+      dueAt?: number | null;
+      scopeId?: string;
+      sourceConversationId?: string | null;
+      sourceLabel?: string | null;
+    };
+    const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
+    const res = createPersonalTodo(config.host.govDb, {
+      principalId: session.principalId,
+      scopeId,
+      title: body.title ?? "",
+      notes: body.notes,
+      dueAt: body.dueAt ?? null,
+      sourceConversationId: body.sourceConversationId ?? null,
+      sourceRuntimeEpoch: body.sourceConversationId ? config.host.runtimeEpoch : null,
+      sourceLabel: body.sourceLabel ?? null,
+      now: nowFn(),
+    });
+    if (!res.ok) {
+      return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
+    }
+    return c.json({ ok: true, todo: res.todo });
+  });
+
+  app.patch("/api/todos/:id", async (c) => {
+    const session = c.get("authSession");
+    const todoId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      expectedVersion?: number;
+      title?: string;
+      notes?: string;
+      dueAt?: number | null;
+    };
+    const res = updatePersonalTodo(config.host.govDb, {
+      todoId,
+      principalId: session.principalId,
+      expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+      title: body.title,
+      notes: body.notes,
+      dueAt: body.dueAt,
+      now: nowFn(),
+    });
+    if (!res.ok) {
+      return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
+    }
+    return c.json({ ok: true, todo: res.todo });
+  });
+
+  app.post("/api/todos/:id/status", async (c) => {
+    const session = c.get("authSession");
+    const todoId = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      status?: TodoStatus;
+      expectedVersion?: number;
+    };
+    if (body.status !== "OPEN" && body.status !== "DONE") {
+      return c.json({ ok: false, code: "invalid_status", error: "status must be OPEN or DONE" }, 400);
+    }
+    const res = setPersonalTodoStatus(config.host.govDb, {
+      todoId,
+      principalId: session.principalId,
+      status: body.status,
+      expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+      now: nowFn(),
+    });
+    if (!res.ok) {
+      return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
+    }
+    return c.json({ ok: true, idempotentReplay: res.idempotentReplay, todo: res.todo });
+  });
+
+  // --- §3.5 Topbar Authorized Audit Log ---
+  app.get("/api/audit-log", (c) => {
+    const session = c.get("authSession");
+    const date = c.req.query("date") || undefined;
+    const categoryRaw = c.req.query("category");
+    const validCategories = new Set<AuditLogCategory>([
+      "approval",
+      "effect",
+      "decision",
+      "routine",
+      "permission",
+      "budget",
+      "todo",
+      "persona",
+    ]);
+    const category =
+      categoryRaw && validCategories.has(categoryRaw as AuditLogCategory)
+        ? (categoryRaw as AuditLogCategory)
+        : undefined;
+    const includeAll = c.req.query("includeAll") === "1" || c.req.query("includeAll") === "true";
+    const beforeSeqRaw = c.req.query("beforeSeq");
+    const beforeSeq = beforeSeqRaw && /^\d+$/.test(beforeSeqRaw) ? Number(beforeSeqRaw) : undefined;
+    const limitRaw = c.req.query("limit");
+    const limit = limitRaw && /^\d+$/.test(limitRaw) ? Number(limitRaw) : 40;
+
+    const result = listAuthorizedAuditLog(config.host.govDb, {
+      principalId: session.principalId,
+      activeRuntimeEpoch: config.host.runtimeEpoch,
+      date,
+      category,
+      includeAll,
+      beforeSeq,
+      limit,
+    });
+    return c.json({ ok: true, ...result });
+  });
+
+  // --- §3.6 Single-Agent Persona Settings & Preview ---
+  app.get("/api/persona", (c) => {
+    const session = c.get("authSession");
+    const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
+    const persona = getAgentPersona(config.host.govDb, session.principalId);
+    const routerSlot = config.host.config.modelSlots.find((s) => s.slotName === "router") ?? config.host.config.modelSlots[0] ?? null;
+    const destination = routerSlot
+      ? {
+          provider: routerSlot.provider,
+          modelId: routerSlot.modelId,
+          baseUrl: routerSlot.baseUrl,
+          slotName: routerSlot.slotName,
+        }
+      : null;
+    const destinationAuthorized = destination
+      ? isPersonaAuthorizedForDestination(config.host.govDb, {
+          principalId: session.principalId,
+          scopeId,
+          ...destination,
+        })
+      : false;
+    return c.json({
+      ok: true,
+      persona: persona ?? {
+        personaId: DEFAULT_PERSONA_ID,
+        principalId: session.principalId,
+        version: 0,
+        contentText: "",
+        contentSha256: "",
+        updatedBy: session.principalId,
+        updatedAt: 0,
+      },
+      destination,
+      destinationAuthorized,
+      willSendOnNextRequest: Boolean(persona && persona.contentText.length > 0 && destinationAuthorized),
+    });
+  });
+
+  app.put("/api/persona", bodyLimit({ maxSize: 32_768 }), async (c) => {
+    const session = c.get("authSession");
+    if (!canManageSettings(session.principalId) && session.principalId !== "owner") {
+      return c.json({ ok: false, code: "forbidden", error: "Only the owner can update persona" }, 403);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as {
+      contentText?: string;
+      authorizeDestination?: boolean;
+      scopeId?: string;
+    };
+    const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
+    const now = nowFn();
+    const persona = saveAgentPersona(config.host.govDb, {
+      principalId: session.principalId,
+      contentText: typeof body.contentText === "string" ? body.contentText : "",
+      now,
+    });
+    const routerSlot = config.host.config.modelSlots.find((s) => s.slotName === "router") ?? config.host.config.modelSlots[0] ?? null;
+    if (routerSlot && typeof body.authorizeDestination === "boolean") {
+      const existingGrants = listDestinationDisclosureGrants(config.host.govDb, {
+        principalId: session.principalId,
+        scopeId,
+        provider: routerSlot.provider,
+        modelId: routerSlot.modelId,
+        baseUrl: routerSlot.baseUrl,
+        slotName: routerSlot.slotName,
+      }).filter((g) => g.source_type === "persona" && g.source_id === personaSourceId());
+
+      if (body.authorizeDestination) {
+        if (existingGrants.length === 0) {
+          grantModelDisclosure(config.host.govDb, {
+            principalId: session.principalId,
+            scopeId,
+            sourceType: "persona",
+            sourceId: personaSourceId(),
+            provider: routerSlot.provider,
+            modelId: routerSlot.modelId,
+            baseUrl: routerSlot.baseUrl,
+            slotName: "*",
+            now,
+          });
+        }
+      } else {
+        for (const g of existingGrants) {
+          revokeModelDisclosureGrant(config.host.govDb, {
+            grantId: g.grant_id,
+            now,
+            reason: "owner_revoked_persona_disclosure",
+          });
+        }
+      }
+    }
+    const destinationAuthorized = routerSlot
+      ? isPersonaAuthorizedForDestination(config.host.govDb, {
+          principalId: session.principalId,
+          scopeId,
+          provider: routerSlot.provider,
+          modelId: routerSlot.modelId,
+          baseUrl: routerSlot.baseUrl,
+          slotName: routerSlot.slotName,
+        })
+      : false;
+    return c.json({
+      ok: true,
+      persona,
+      destinationAuthorized,
+      willSendOnNextRequest: Boolean(persona.contentText.length > 0 && destinationAuthorized),
+    });
+  });
+
+  // --- §3.6 MEMORY.md Authorized Preview & Export ---
+  app.get("/api/memory/export", (c) => {
+    const session = c.get("authSession");
+    const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
+    const download = c.req.query("download") === "1" || c.req.query("download") === "true";
+    const exported = exportAuthorizedMemoryMarkdown(config.host.govDb, {
+      principalId: session.principalId,
+      scopeId,
+      now: nowFn(),
+    });
+    if (download) {
+      c.header("Content-Type", "text/markdown; charset=utf-8");
+      c.header("Content-Disposition", 'attachment; filename="MEMORY.md"');
+      c.header("Cache-Control", "no-store");
+      return c.body(exported.markdown);
+    }
+    return c.json({ ok: true, ...exported });
   });
 
   // S2-P0-5: Reuse identical live scope + source_read_grants verification and redaction as View ①!

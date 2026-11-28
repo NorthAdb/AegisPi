@@ -8,6 +8,8 @@ import {
   type MemoryModelContext,
 } from "../client/api";
 import { InlineApprovalCard, statusBadgeTone } from "../components/InlineApprovalCard";
+import { InlineDecisionCard } from "../components/InlineDecisionCard";
+import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 
 interface ChatViewProps {
@@ -21,6 +23,7 @@ interface ChatViewProps {
   onCreateConversation: (draft?: string) => Promise<void>;
   onOpenMemory: () => void;
   onOpenConnectors?: () => void;
+  onOpenAuditLog?: () => void;
   onGlobalRefresh: () => Promise<void>;
 }
 
@@ -35,6 +38,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onCreateConversation,
   onOpenMemory,
   onOpenConnectors,
+  onOpenAuditLog,
   onGlobalRefresh,
 }) => {
   const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
@@ -615,6 +619,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
+          {/* Business Decision Cards (§3.2) */}
+          {(snapshot?.businessDecisions ?? []).map((d) => (
+            <InlineDecisionCard
+              key={`${d.decisionId}:v${d.version}`}
+              decision={d}
+              answerSource="card"
+              onUpdated={async () => {
+                if (selectedConversationId) {
+                  await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
+                }
+                await onGlobalRefresh();
+              }}
+            />
+          ))}
+
+          {/* Routine Draft Cards (§3.3) */}
+          {(snapshot?.routineDrafts ?? []).map((draftItem) => (
+            <InlineRoutineDraftCard
+              key={`${draftItem.draftId}:v${draftItem.version}`}
+              draft={draftItem}
+              onUpdated={async () => {
+                if (selectedConversationId) {
+                  await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
+                }
+                await onGlobalRefresh();
+              }}
+            />
+          ))}
+
           {/* Inline Approval Cards */}
           {(snapshot?.proposals ?? []).map((p) => (
             <InlineApprovalCard
@@ -628,6 +661,56 @@ export const ChatView: React.FC<ChatViewProps> = ({
               }}
             />
           ))}
+
+          {/* Work Receipt (§3.5): shown for multi-step, failed, or proposal/decision runs; ordinary Q&A stays lightweight */}
+          {(() => {
+            const latestRun = snapshot?.runs?.[0];
+            if (!latestRun) return null;
+            const showReceipt =
+              latestRun.toolCallsCount > 0 ||
+              latestRun.status === "FAILED" ||
+              latestRun.status === "NEEDS_REVIEW" ||
+              (snapshot?.proposals?.length ?? 0) > 0 ||
+              (snapshot?.businessDecisions?.length ?? 0) > 0 ||
+              Boolean(latestRun.routineId);
+            if (!showReceipt) return null;
+            return (
+              <details
+                data-work-receipt={latestRun.runId}
+                className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700"
+              >
+                <summary className="cursor-pointer font-semibold text-slate-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    工作回执 · {latestRun.status}
+                    {latestRun.durationMs !== null ? ` · ${(latestRun.durationMs / 1000).toFixed(1)}s` : ""}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    已结算 {formatMicroUsd(latestRun.cost.settledMu)}
+                    {latestRun.cost.heldMu > 0 ? ` · 冻结 ${formatMicroUsd(latestRun.cost.heldMu)}` : ""}
+                    {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${formatMicroUsd(latestRun.cost.conservativeMu)}` : ""}
+                  </span>
+                </summary>
+                <div className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-[11px]">
+                  <div>
+                    模型请求：{latestRun.modelRequestsCount} 次 · 工具调用：{latestRun.toolCallsCount} 次
+                  </div>
+                  {latestRun.artifacts.length > 0 && (
+                    <div>产物：{latestRun.artifacts.join(", ")}</div>
+                  )}
+                  {onOpenAuditLog && (
+                    <button
+                      type="button"
+                      data-action="receipt-open-audit"
+                      onClick={onOpenAuditLog}
+                      className="text-blue-700 font-semibold hover:underline"
+                    >
+                      在操作记录中核对
+                    </button>
+                  )}
+                </div>
+              </details>
+            );
+          })()}
         </div>
 
         {/* Composer */}

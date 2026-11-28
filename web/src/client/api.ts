@@ -48,6 +48,155 @@ export interface ProposalView {
   createdAt?: number;
 }
 
+export interface BusinessDecisionOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface BusinessDecisionView {
+  decisionId: string;
+  runtimeEpoch: string;
+  conversationId: string;
+  scopeId: string;
+  toolTaskId: string;
+  callId: string;
+  signalKey: string;
+  version: number;
+  question: string;
+  options: BusinessDecisionOption[];
+  allowFreeText: boolean;
+  sourceKind: "chat" | "routine";
+  sourceLabel: string | null;
+  routineId: string | null;
+  triggerId: string | null;
+  state: "PENDING" | "ANSWERED" | "EXPIRED" | "CANCELLED";
+  deliveryStatus: "WAITING" | "RECORDED" | "DELIVERED" | "RESUMED" | "NEEDS_REVIEW" | "EXPIRED" | "CANCELLED";
+  deliveryReason: string | null;
+  expiresAt: number;
+  selectedOption: string | null;
+  answerText: string | null;
+  answeredBy: string | null;
+  answeredAt: number | null;
+  answerSource: string | null;
+  consumedAt: number | null;
+  consumedCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RoutineDraftView {
+  draftId: string;
+  runtimeEpoch: string;
+  conversationId: string;
+  principalId: string;
+  scopeId: string;
+  version: number;
+  state: "DRAFT" | "CONFIRMED" | "CANCELLED";
+  name: string;
+  prompt: string;
+  timezone: string;
+  scheduleKind: "once" | "daily" | "weekly";
+  scheduleSpec: Record<string, unknown>;
+  skipCondition: { kind: string; label: string } | null;
+  nextRunUtcMs: number;
+  nextRunLocalText: string;
+  missingFields: string[];
+  parserDefaults: string[];
+  sourceKind: "chat" | "workspace" | "todo";
+  sourceTodoId: string | null;
+  previewHash: string;
+  confirmedRoutineId: string | null;
+  requiresConfirmation: boolean;
+  matchedRuleId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PersonalTodoView {
+  todoId: string;
+  principalId: string;
+  scopeId: string;
+  title: string;
+  notes: string;
+  dueAt: number | null;
+  status: "OPEN" | "DONE";
+  sourceConversationId: string | null;
+  sourceRuntimeEpoch: string | null;
+  sourceLabel: string | null;
+  canOpenSourceConversation: boolean;
+  version: number;
+  completedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ConversationRunSummaryView {
+  runId: string;
+  runtimeEpoch: string;
+  conversationId: string;
+  status: "RUNNING" | "WAITING" | "DONE" | "FAILED" | "ABORTED" | "NEEDS_REVIEW";
+  failureReason: string | null;
+  piGenerationTaskId: string | null;
+  firstEntryId: number | null;
+  lastEntryId: number | null;
+  answerEntryId: number | null;
+  startedAt: number;
+  endedAt: number | null;
+  durationMs: number | null;
+  waitMs: number;
+  toolCallsCount: number;
+  modelRequestsCount: number;
+  routineId: string | null;
+  triggerId: string | null;
+  artifacts: string[];
+  toolsUsed: string[];
+  cost: {
+    settledMu: number;
+    heldMu: number;
+    conservativeMu: number;
+    requestCount: number;
+  };
+  updatedAt: number;
+}
+
+export interface AuthorizedAuditLogItem {
+  seq: number;
+  occurredAt: number;
+  dateKey: string;
+  category: "approval" | "effect" | "decision" | "routine" | "permission" | "budget" | "todo" | "persona";
+  entityType: string;
+  entityId: string;
+  eventType: string;
+  reason: string | null;
+  conversationId: string | null;
+  canViewRun: boolean;
+  routineId: string | null;
+  triggerId: string | null;
+  deltaMu: number | null;
+}
+
+export interface PersonaResponse {
+  ok: boolean;
+  persona: {
+    personaId: string;
+    principalId: string;
+    version: number;
+    contentText: string;
+    contentSha256: string;
+    updatedBy: string;
+    updatedAt: number;
+  };
+  destination: {
+    provider: string;
+    modelId: string;
+    baseUrl: string;
+    slotName: string;
+  } | null;
+  destinationAuthorized: boolean;
+  willSendOnNextRequest: boolean;
+}
+
 export interface ConversationSnapshot {
   conversationId: string;
   scopeId: string;
@@ -60,6 +209,9 @@ export interface ConversationSnapshot {
   cursor?: string;
   serverNow?: number;
   proposals: ProposalView[];
+  businessDecisions?: BusinessDecisionView[];
+  routineDrafts?: RoutineDraftView[];
+  runs?: ConversationRunSummaryView[];
   chatCommands: Array<{
     commandId: string;
     chatKey: string;
@@ -661,4 +813,119 @@ export const api = {
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
   getBudgetSummary: () => reqJson<{ ok: boolean } & BudgetSummary>("/api/budget/summary"),
+  listDecisions: (params?: { conversationId?: string; onlyPending?: boolean }) => {
+    const q = new URLSearchParams();
+    if (params?.conversationId) q.set("conversationId", params.conversationId);
+    if (params?.onlyPending) q.set("onlyPending", "1");
+    const qs = q.toString();
+    return reqJson<{ ok: boolean; decisions: BusinessDecisionView[] }>(`/api/decisions${qs ? `?${qs}` : ""}`);
+  },
+  answerDecision: (
+    decisionId: string,
+    params: {
+      expectedVersion: number;
+      selectedOption?: string | null;
+      answerText?: string | null;
+      answerSource: "card" | "inbox" | "chat_targeted";
+      idempotencyKey?: string;
+    },
+  ) =>
+    reqJson<{ ok: boolean; idempotentReplay?: boolean; decision?: BusinessDecisionView; code?: string; error?: string }>(
+      `/api/decisions/${encodeURIComponent(decisionId)}/answer`,
+      { method: "POST", body: JSON.stringify(params) },
+    ),
+  redeliverDecision: (decisionId: string) =>
+    reqJson<{ ok: boolean; decision?: BusinessDecisionView; error?: string }>(
+      `/api/decisions/${encodeURIComponent(decisionId)}/redeliver`,
+      { method: "POST" },
+    ),
+  listRoutineDrafts: (conversationId: string) =>
+    reqJson<{ ok: boolean; drafts: RoutineDraftView[] }>(
+      `/api/routine-drafts?conversationId=${encodeURIComponent(conversationId)}`,
+    ),
+  upsertRoutineDraft: (params: {
+    draftId?: string;
+    expectedVersion?: number;
+    conversationId?: string;
+    text?: string;
+    name?: string;
+    prompt?: string;
+    timezone?: string;
+    scheduleSpec?: Record<string, unknown>;
+    skipCondition?: { kind: string; label: string } | null;
+    sourceKind?: "chat" | "workspace" | "todo";
+    sourceTodoId?: string | null;
+  }) =>
+    reqJson<{ ok: boolean; draft?: RoutineDraftView; code?: string; error?: string }>("/api/routine-drafts", {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+  confirmRoutineDraft: (
+    draftId: string,
+    params: { expectedVersion: number; expectedPreviewHash?: string; confirmIdempotencyKey?: string; rememberRule?: boolean },
+  ) =>
+    reqJson<{
+      ok: boolean;
+      idempotentReplay?: boolean;
+      routineId?: string;
+      draft?: RoutineDraftView;
+      refreshedDraft?: RoutineDraftView;
+      code?: string;
+      error?: string;
+    }>(`/api/routine-drafts/${encodeURIComponent(draftId)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+  listTodos: (status: "OPEN" | "DONE" | "ALL" = "ALL") =>
+    reqJson<{ ok: boolean; todos: PersonalTodoView[] }>(`/api/todos?status=${status}`),
+  createTodo: (params: {
+    title: string;
+    notes?: string;
+    dueAt?: number | null;
+    sourceConversationId?: string | null;
+    sourceLabel?: string | null;
+  }) =>
+    reqJson<{ ok: boolean; todo?: PersonalTodoView; error?: string }>("/api/todos", {
+      method: "POST",
+      body: JSON.stringify(params),
+    }),
+  updateTodo: (
+    todoId: string,
+    params: { expectedVersion?: number; title?: string; notes?: string; dueAt?: number | null },
+  ) =>
+    reqJson<{ ok: boolean; todo?: PersonalTodoView; error?: string }>(`/api/todos/${encodeURIComponent(todoId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(params),
+    }),
+  setTodoStatus: (todoId: string, status: "OPEN" | "DONE", expectedVersion?: number) =>
+    reqJson<{ ok: boolean; idempotentReplay?: boolean; todo?: PersonalTodoView; error?: string }>(
+      `/api/todos/${encodeURIComponent(todoId)}/status`,
+      { method: "POST", body: JSON.stringify({ status, expectedVersion }) },
+    ),
+  listAuditLog: (params?: {
+    date?: string;
+    category?: string;
+    includeAll?: boolean;
+    beforeSeq?: number;
+    limit?: number;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.date) q.set("date", params.date);
+    if (params?.category) q.set("category", params.category);
+    if (params?.includeAll) q.set("includeAll", "1");
+    if (params?.beforeSeq !== undefined) q.set("beforeSeq", String(params.beforeSeq));
+    if (params?.limit !== undefined) q.set("limit", String(params.limit));
+    const qs = q.toString();
+    return reqJson<{ ok: boolean; items: AuthorizedAuditLogItem[]; nextBeforeSeq: number | null }>(
+      `/api/audit-log${qs ? `?${qs}` : ""}`,
+    );
+  },
+  getPersona: () => reqJson<PersonaResponse>("/api/persona"),
+  savePersona: (params: { contentText: string; authorizeDestination?: boolean }) =>
+    reqJson<PersonaResponse & { error?: string }>("/api/persona", {
+      method: "PUT",
+      body: JSON.stringify(params),
+    }),
+  exportMemoryMarkdown: () =>
+    reqJson<{ ok: boolean; markdown: string; noteCount: number; generatedAt: number }>("/api/memory/export"),
 };

@@ -831,6 +831,155 @@ function migrateGovernanceSchema(db: DatabaseSync): void {
   if (routineCols.length > 0 && !routineCols.includes("last_result_trigger_id")) {
     db.exec(`ALTER TABLE routines ADD COLUMN last_result_trigger_id TEXT;`);
   }
+
+  // Migration 10 (UX-Next): Forward-only tables for business decision cards, routine drafts,
+  // independent trigger metadata, personal to-dos, run summaries, and single-agent persona.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS business_decisions (
+      decision_id TEXT PRIMARY KEY NOT NULL,
+      runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+      conversation_id TEXT NOT NULL,
+      scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+      principal_id TEXT NOT NULL,
+      tool_task_id TEXT NOT NULL,
+      call_id TEXT NOT NULL,
+      signal_key TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      question TEXT NOT NULL,
+      options_json TEXT NOT NULL DEFAULT '[]',
+      allow_free_text INTEGER NOT NULL DEFAULT 1 CHECK(allow_free_text IN (0,1)),
+      source_kind TEXT NOT NULL DEFAULT 'chat' CHECK(source_kind IN ('chat','routine')),
+      source_label TEXT,
+      routine_id TEXT,
+      trigger_id TEXT,
+      state TEXT NOT NULL CHECK(state IN ('PENDING','ANSWERED','EXPIRED','CANCELLED')),
+      expires_at INTEGER NOT NULL,
+      selected_option TEXT,
+      answer_text TEXT,
+      answered_by TEXT,
+      answered_at INTEGER,
+      answer_source TEXT,
+      answer_idempotency_key TEXT,
+      consumed_at INTEGER,
+      consumed_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(runtime_epoch, tool_task_id, signal_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_business_decisions_conv
+      ON business_decisions(runtime_epoch, conversation_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_business_decisions_state
+      ON business_decisions(runtime_epoch, state, expires_at ASC);
+
+    CREATE TABLE IF NOT EXISTS decision_signal_outbox (
+      decision_id TEXT PRIMARY KEY NOT NULL REFERENCES business_decisions(decision_id),
+      signal_key TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('PENDING','ACKED','ISOLATED')),
+      sdk_result TEXT,
+      reason TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS routine_drafts (
+      draft_id TEXT PRIMARY KEY NOT NULL,
+      runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+      conversation_id TEXT NOT NULL,
+      principal_id TEXT NOT NULL,
+      scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+      version INTEGER NOT NULL DEFAULT 1,
+      state TEXT NOT NULL CHECK(state IN ('DRAFT','CONFIRMED','CANCELLED')),
+      name TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      schedule_kind TEXT NOT NULL CHECK(schedule_kind IN ('once','daily','weekly')),
+      schedule_json TEXT NOT NULL,
+      skip_condition_json TEXT,
+      next_run_utc_ms INTEGER NOT NULL,
+      missing_fields_json TEXT NOT NULL DEFAULT '[]',
+      parser_defaults_json TEXT NOT NULL DEFAULT '[]',
+      source_kind TEXT NOT NULL DEFAULT 'chat' CHECK(source_kind IN ('chat','workspace','todo')),
+      source_todo_id TEXT,
+      preview_hash TEXT NOT NULL,
+      confirmed_routine_id TEXT,
+      confirm_idempotency_key TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_routine_drafts_conv
+      ON routine_drafts(runtime_epoch, conversation_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS personal_todos (
+      todo_id TEXT PRIMARY KEY NOT NULL,
+      principal_id TEXT NOT NULL,
+      scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+      title TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      due_at INTEGER,
+      status TEXT NOT NULL CHECK(status IN ('OPEN','DONE')),
+      source_conversation_id TEXT,
+      source_runtime_epoch TEXT,
+      source_label TEXT,
+      version INTEGER NOT NULL DEFAULT 1,
+      completed_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_personal_todos_principal
+      ON personal_todos(principal_id, status, due_at ASC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS conversation_runs (
+      run_id TEXT PRIMARY KEY NOT NULL,
+      runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+      conversation_id TEXT NOT NULL,
+      principal_id TEXT NOT NULL,
+      scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+      pi_generation_task_id TEXT,
+      first_entry_id INTEGER,
+      last_entry_id INTEGER,
+      answer_entry_id INTEGER,
+      status TEXT NOT NULL CHECK(status IN ('RUNNING','WAITING','DONE','FAILED','ABORTED','NEEDS_REVIEW')),
+      failure_reason TEXT,
+      started_at INTEGER NOT NULL,
+      ended_at INTEGER,
+      wait_ms INTEGER NOT NULL DEFAULT 0,
+      tool_calls_count INTEGER NOT NULL DEFAULT 0,
+      model_requests_count INTEGER NOT NULL DEFAULT 0,
+      routine_id TEXT,
+      trigger_id TEXT,
+      summary_json TEXT NOT NULL DEFAULT '{}',
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_conversation_runs_conv
+      ON conversation_runs(runtime_epoch, conversation_id, started_at DESC);
+
+    CREATE TABLE IF NOT EXISTS agent_personas (
+      persona_id TEXT PRIMARY KEY NOT NULL,
+      principal_id TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      content_text TEXT NOT NULL DEFAULT '',
+      content_sha256 TEXT NOT NULL,
+      updated_by TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+
+  // Migration 10b: Idempotently add per-trigger tracking columns to routine_triggers
+  const rtCols = (
+    db.prepare("PRAGMA table_info(routine_triggers)").all() as Array<{ name: string }>
+  ).map((c) => c.name);
+  if (rtCols.length > 0 && !rtCols.includes("run_number")) {
+    db.exec(`ALTER TABLE routine_triggers ADD COLUMN run_number INTEGER NOT NULL DEFAULT 1;`);
+  }
+  if (rtCols.length > 0 && !rtCols.includes("actual_fired_at")) {
+    db.exec(`ALTER TABLE routine_triggers ADD COLUMN actual_fired_at INTEGER;`);
+  }
+  if (rtCols.length > 0 && !rtCols.includes("result_summary")) {
+    db.exec(`ALTER TABLE routine_triggers ADD COLUMN result_summary TEXT;`);
+  }
+  if (rtCols.length > 0 && !rtCols.includes("completed_at")) {
+    db.exec(`ALTER TABLE routine_triggers ADD COLUMN completed_at INTEGER;`);
+  }
 }
 
 export function withImmediateTx<T>(db: DatabaseSync, fn: () => T): T {
