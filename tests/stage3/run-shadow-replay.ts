@@ -7,15 +7,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import type { Conversation, ConversationId } from "@earendil-works/pi-durable";
+import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
+import { stream, streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import { createRegistry, defineExtension, defineTool, Harness, MemoryStorage, wrapTool,
+  type Conversation, type ConversationId } from "@earendil-works/pi-durable";
+import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
+import { ensureScope } from "../../src/governance/approvals.ts";
 import { hasProductionConversation } from "../../src/governance/conversation-authority.ts";
+import { openGovernanceDb } from "../../src/governance/db.ts";
 import { createHash } from "node:crypto";
 import { grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { pinMcpServerBinary } from "../../src/governance/mcp-pin.ts";
+import { ensureActiveEpochAndManifest } from "../../src/governance/recovery.ts";
 import { GitHubMcpBridge } from "../../src/runtime/mcp-bridge.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
-import { ShadowMetaDoc, type ShadowCheckpoint } from "../../src/runtime/shadow-replay.ts";
+import { ShadowMetaDoc, ShadowReplay, type ShadowCheckpoint } from "../../src/runtime/shadow-replay.ts";
 import { startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 
 type Fixture = { dir: string; baseUrl: string; smtpPort: number; phase?: Parameters<ShadowCheckpoint>[0] };
@@ -53,6 +60,71 @@ async function init(host: AegisHostRuntime) {
   const parent = await host.createManagedConversation();
   const entry = await parent.commit((tx) => tx.appendEntry(parent.id, { kind: "synthetic.parent" }), context);
   return { parent, entry: entry.id };
+}
+
+async function checkNestedCalls(fixture: Fixture, model: Awaited<ReturnType<typeof startFakeModelServer>>) {
+  const { db } = openGovernanceDb(":memory:");
+  const registry = createRegistry();
+  const { epoch } = ensureActiveEpochAndManifest(db, Date.now());
+  ensureScope(db, { scopeId, allowedPrincipals: [principalId], allowedTools: [], allowedTargets: [] });
+  const replay = new ShadowReplay(db, () => epoch.runtime_epoch, Date.now, config(fixture).modelSlots);
+  registry.install(replay.extension);
+  const modelDef: Model<"openai-completions"> = {
+    id: modelId, name: modelId, api: "openai-completions", provider: "fake-local", baseUrl: model.baseUrl,
+    input: ["text"], reasoning: false, contextWindow: 128_000, maxTokens: 1024,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  const models = createModels();
+  models.setProvider(createProvider({ id: "fake-local", name: "Nested call fixture", baseUrl: model.baseUrl,
+    auth: { apiKey: { name: "Fixture key", resolve: async () => ({ auth: { apiKey: "SYNTHETIC_NESTED_KEY" }, source: "host-memory" }) } },
+    models: [modelDef], api: { stream, streamSimple } }));
+  const harness = await Harness.open(new MemoryStorage(), { registry, models }, context);
+  try {
+    const parent = await harness.root(context);
+    db.prepare("INSERT INTO conversation_scopes(runtime_epoch,conversation_id,scope_id,principal_id,created_at) VALUES (?,?,?,?,?)")
+      .run(epoch.runtime_epoch, String(parent.id), scopeId, principalId, Date.now());
+    const entry = await parent.commit((tx) => tx.appendEntry(parent.id, { kind: "synthetic.nested-parent" }), context);
+    const [caller] = replay.extension.tools ?? [];
+    assert.ok(caller && caller.name === "workspace_read_file");
+    const outcomes: string[] = [];
+    let nestedExecutions = 0;
+    const sentinel = defineTool({ name: "workspace_list_files", description: "Synthetic nested target",
+      parameters: { type: "object" }, callers: ["tools"],
+      execute: async () => { nestedExecutions++; return { output: [] }; },
+    });
+    const probe = defineExtension({ name: "aegis-shadow-nested-test-only", tools: [sentinel], wraps: [
+      wrapTool(caller, (tool) => ({ ...tool, execute: async (args, api, ctx) => {
+        for (const name of ["send_email", sentinel.name]) {
+          const result = await api.executeTool(name, {}, ctx);
+          assert.equal(result.isError, true);
+          outcomes.push(...result.diagnostics.map((diagnostic) => diagnostic.code ?? "missing_code"));
+        }
+        return tool.execute(args, api, ctx);
+      } })),
+    ] });
+    registry.install(probe);
+    await model.queue({ clear: true, scripts: [
+      { kind: "tool_call", modelId, toolCall: { name: caller.name, arguments: request, id: "nested-caller" } },
+      { kind: "text", modelId, text: "Synthetic nested probe complete." },
+    ] });
+    const result = await replay.start(harness, target(String(parent.id), entry.id), async (phase, id) => {
+      if (phase !== "after_bind") return;
+      const row = db.prepare("SELECT shadow_conversation_id FROM shadow_runs WHERE shadow_run_id = ?").get(id);
+      const shadow = await harness.conversation(Number(row?.shadow_conversation_id) as ConversationId, context);
+      assert.ok(shadow);
+      assert.deepEqual((await shadow.agent(context)).callable, []);
+      // Make a formerly unavailable name callable only in this test to exercise the independent hook.
+      await shadow.configure({ extensions: [replay.extension, probe], tools: [caller, sentinel] }, context);
+      assert.deepEqual((await shadow.agent(context)).callable.map(({ name }) => name), [sentinel.name]);
+    });
+    assert.equal(result.passed, true, JSON.stringify(result));
+    assert.deepEqual(outcomes, ["tool_unavailable", "blocked"]);
+    assert.equal(nestedExecutions, 0);
+    return outcomes;
+  } finally {
+    await harness.close(context);
+    db.close();
+  }
 }
 
 if (process.argv[2] === "--crash-child") {
@@ -154,6 +226,13 @@ if (process.argv[2] === "--crash-child") {
     const beforeActiveReplayDocker = dockerRequests();
     const { parent, entry } = await init(host);
     const before = counts(host);
+    const note = { noteId: "shadow-test-note", principalId, scopeId, domain: "synthetic", tier: "L1" as const,
+      title: "Synthetic note", body: "Synthetic body", now: Date.now(),
+    };
+    assert.throws(() => upsertMemoryNote(host!.govDb, note), /production_authority_required/);
+    assert.throws(() => upsertMemoryNote(host!.govDb, { ...note, conversation: {
+      runtimeEpoch: host!.runtimeEpoch, conversationId: "99999999",
+    } }), /production_authority_required/);
     const parentBefore = (await parent.entries({}, 100, undefined, context)).items;
     const bareForkMs: number[] = [];
     const orchestratedMs: number[] = [];
@@ -173,6 +252,7 @@ if (process.argv[2] === "--crash-child") {
       assert.ok(shadow);
       const agent: Awaited<ReturnType<Conversation["agent"]>> = await shadow.agent(context);
       assert.deepEqual(agent.extensions.map((ext) => ext.name), ["aegis-shadow-replay"]);
+      assert.deepEqual(agent.tools.map((tool) => tool.name), ["workspace_read_file", "workspace_list_files", "mail_list_recent"]);
       assert.equal(agent.callable.length, 0);
       assert.equal(agent.compaction?.enabled, false);
       assert.equal((await host.triggerCompaction({ conversationId: result.conversationId })).ok, false);
@@ -180,6 +260,9 @@ if (process.argv[2] === "--crash-child") {
       assert.equal(hasProductionConversation(host.govDb, {
         runtimeEpoch: host.runtimeEpoch, conversationId: result.conversationId,
       }), false);
+      assert.throws(() => upsertMemoryNote(active.govDb, { ...note, conversation: {
+        runtimeEpoch: active.runtimeEpoch, conversationId: result.conversationId,
+      } }), /production_authority_required/);
     }
     const deniedTools = ["tool_search", "worker_run_sandbox_job", "run_worker", "send_email", "github_write_file",
       "memory_save", "memory_recall", "routine_create", "todo_create", "ask_user_decision", "workspace_write_managed"];
@@ -248,9 +331,14 @@ if (process.argv[2] === "--crash-child") {
     const older = host.runtimeEpoch;
     await host.rotateEpochAfterMismatch("synthetic test rotation");
     assert.equal(hasProductionConversation(host.govDb, { runtimeEpoch: older, conversationId: String(parent.id) }), false);
+    assert.throws(() => upsertMemoryNote(host!.govDb, { ...note, conversation: {
+      runtimeEpoch: older, conversationId: String(parent.id),
+    } }), /production_authority_required/);
     await assert.rejects(host.replayShadow(target(String(parent.id), entry)), /shadow_forbidden/);
     await host.close();
     host = undefined;
+
+    const nestedDiagnostics = await checkNestedCalls(fixture, model);
 
     const kills: Record<string, number> = {};
     for (const phase of ["after_fork", "after_bind", "before_receipt"] as const) {
@@ -296,7 +384,7 @@ if (process.argv[2] === "--crash-child") {
     assert.equal(dockerDelta, 0);
     assert.deepEqual(workspaceSnapshot(), workspaceBefore);
     console.log(JSON.stringify({
-      status: "PASS", node: process.version, sqlite: process.versions.sqlite, kills,
+      status: "PASS", node: process.version, sqlite: process.versions.sqlite, kills, nestedDiagnostics,
       productionDelta: { ...Object.fromEntries(tables.map((name) => [name, 0])), parent: 0, smtp: smtpDelta, github: githubDelta, docker: dockerDelta, workspace: 0, budget: 0 },
       modelPhysicalRequests: (await model.stats()).totalPhysicalRequests, bareForkMs, orchestratedMs,
     }));

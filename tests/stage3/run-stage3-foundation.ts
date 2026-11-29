@@ -203,6 +203,7 @@ try {
     const live = await host.createManagedConversation({ principalId, slotName: "router" });
     const id = String(live.id);
     const { note } = upsertMemoryNote(host.govDb, {
+      conversation: { runtimeEpoch, conversationId: id },
       noteId, principalId, scopeId, domain: "project", tier: "L1", title: marker, body: marker,
       expiresAt: now + 60_000, now,
     });

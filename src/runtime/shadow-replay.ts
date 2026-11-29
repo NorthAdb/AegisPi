@@ -88,19 +88,23 @@ export class ShadowReplay {
     return canonicalJson({ scopeEpoch: scope?.scope_epoch ?? null, sources: sha256Hex(canonicalJson(sources)) });
   }
 
-  #authorized(row: ShadowRow, conversationId: string): boolean {
+  canReviewSource(source: { runtimeEpoch: string; conversationId: string; principalId: string; scopeId: string }): boolean {
+    return source.runtimeEpoch === this.#epoch() && hasProductionConversation(this.#db, source) && this.#disclosureAllowed(source);
+  }
+
+  #disclosureAllowed(source: { runtimeEpoch: string; conversationId: string; principalId: string; scopeId: string }): boolean {
     const slot = this.slot;
-    const principalId = row.principal_id;
-    const scopeId = row.scope_id;
-    const runtimeEpoch = this.#epoch();
-    if (!slot || row.runtime_epoch !== runtimeEpoch || row.source_snapshot_ref !== this.#sourceSnapshot(row) ||
-        !hasProductionConversation(this.#db, { runtimeEpoch, conversationId: row.parent_conversation_id, principalId, scopeId })) {
-      return false;
-    }
-    return [row.parent_conversation_id, conversationId].every((id) => checkConversationModelDisclosure(this.#db, {
-      runtimeEpoch, conversationId: id, principalId, scopeId, provider: slot.provider,
+    return Boolean(slot && checkConversationModelDisclosure(this.#db, {
+      ...source, provider: slot.provider,
       modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: this.#now(),
     }).ok);
+  }
+
+  #authorized(row: ShadowRow, conversationId: string): boolean {
+    const source = { runtimeEpoch: row.runtime_epoch, principalId: row.principal_id, scopeId: row.scope_id };
+    return row.source_snapshot_ref === this.#sourceSnapshot(row) &&
+      this.canReviewSource({ ...source, conversationId: row.parent_conversation_id }) &&
+      (conversationId === row.parent_conversation_id || this.#disclosureAllowed({ ...source, conversationId }));
   }
 
   #bound(row: ShadowRow, conversationId: string): boolean {
@@ -147,7 +151,7 @@ export class ShadowReplay {
     hooks: [
       hook(ToolTask, {
         beforeTool: (call, api) => {
-          if (!this.running(String(api.conversationId)) || !replayToolNames.some((name) => name === call.name)) {
+          if (call.parent || !this.running(String(api.conversationId)) || !replayToolNames.some((name) => name === call.name)) {
             return { block: "shadow_tool_denied" };
           }
           return undefined;

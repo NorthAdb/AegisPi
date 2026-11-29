@@ -14,6 +14,13 @@ export function requireStoredMemorySources(db: DatabaseSync, now: number): void 
   });
 }
 
+export function requiresStoredMemorySources(db: DatabaseSync): boolean {
+  return Boolean(db.prepare(`
+    SELECT 1 FROM audit_events WHERE entity_type = 'governance_policy' AND entity_id = 'memory_sources'
+      AND event_key = 'stage3_memory_sources_enforced'
+  `).get());
+}
+
 export interface SourceReadGrantRow {
   grant_id: string;
   principal_id: string;
@@ -457,12 +464,9 @@ export function checkRecordedSourceReadStillAuthorized(
       noteId, params.principalId, params.scopeId,
       params.now ?? Date.now(), src.version_ref, src.content_digest,
     ) as { domain: string } | undefined : undefined;
-    const legacyGrantOnly = !note && noteId && !db.prepare(`
+    const legacyGrantOnly = !note && noteId && !requiresStoredMemorySources(db) && !db.prepare(`
       SELECT 1 FROM memory_notes WHERE note_id = ?
       UNION ALL SELECT 1 FROM memory_tombstones WHERE note_id = ?
-      UNION ALL SELECT 1 FROM audit_events
-       WHERE entity_type = 'governance_policy' AND entity_id = 'memory_sources'
-         AND event_key = 'stage3_memory_sources_enforced'
       LIMIT 1
     `).get(noteId, noteId);
     if ((!note && !legacyGrantOnly) || src.principal_id !== params.principalId ||

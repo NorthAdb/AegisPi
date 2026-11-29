@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
-import { checkSourceReadAuthorized } from "../../governance/policy.ts";
+import { checkSourceReadAuthorized, requiresStoredMemorySources } from "../../governance/policy.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
 
 export interface MemoryNoteRow {
@@ -29,25 +29,22 @@ export interface UpsertMemoryNoteResult {
   quarantineReasons: string[];
 }
 
-export function upsertMemoryNote(
-  db: DatabaseSync,
-  params: {
-    conversation?: { runtimeEpoch: string; conversationId: string };
-    noteId: string;
-    principalId: string;
-    scopeId: string;
-    domain: string;
-    tier: "L0" | "L1" | "L2";
-    title: string;
-    body: string;
-    version?: number;
-    expiresAt?: number | null;
-    now: number;
-  },
-): UpsertMemoryNoteResult {
-  if (params.conversation && !hasProductionConversation(db, {
-    ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
-  })) throw new Error("production_authority_required");
+interface MemoryNoteWrite {
+  noteId: string;
+  principalId: string;
+  scopeId: string;
+  domain: string;
+  tier: "L0" | "L1" | "L2";
+  title: string;
+  body: string;
+  version?: number;
+  expiresAt?: number | null;
+  now: number;
+}
+
+export function upsertMemoryNote(db: DatabaseSync, params: MemoryNoteWrite & {
+  conversation?: { runtimeEpoch: string; conversationId: string };
+}): UpsertMemoryNoteResult {
   const scanTitle = scanMemoryText(params.title, { label: "memory_title" });
   const scanBody = scanMemoryText(params.body, { label: "memory_body" });
   const reasons = [...new Set([...quarantinedReasons(scanTitle), ...quarantinedReasons(scanBody)])];
@@ -56,6 +53,10 @@ export function upsertMemoryNote(
   const version = params.version ?? 1;
 
   return withImmediateTx(db, () => {
+    const authorized = params.conversation ? hasProductionConversation(db, {
+      ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
+    }) : !requiresStoredMemorySources(db);
+    if (!authorized) throw new Error("production_authority_required");
     db.prepare(
       `INSERT INTO memory_notes(
          note_id, principal_id, scope_id, domain, tier, title, body, version,

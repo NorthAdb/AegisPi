@@ -2157,6 +2157,10 @@ export class AegisHostRuntime {
     return this.#shadow?.review(input) ?? null;
   }
 
+  canReviewShadowSource(input: Parameters<ShadowReplay["canReviewSource"]>[0]): boolean {
+    return this.#shadow?.canReviewSource(input) ?? false;
+  }
+
   async replayShadow(input: {
     principalId: string; scopeId: string; parentConversationId: string; forkEntryId: number;
     candidateSha256: string; instructions: string; recording: ShadowRecording;
