@@ -1,3 +1,4 @@
+import { isShadowConversation } from "../governance/conversation-authority.ts";
 import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleTokenFingerprints } from "../governance/credentials.ts";
 import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
@@ -312,6 +313,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   let boundPort = config.port ?? 4310;
 
   function verifyConversationAccess(targetEpoch: string, convIdStr: string, principalId: string): boolean {
+    if (isShadowConversation(config.host.govDb, convIdStr)) return false;
     const convScope = config.host.govDb
       .prepare(
         "SELECT scope_id, principal_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",
@@ -344,6 +346,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const targetEpoch = params.runtimeEpoch;
     const convIdStr = params.conversationId;
     const principalId = params.principalId;
+    if (isShadowConversation(config.host.govDb, convIdStr)) return null;
 
     const convScope = config.host.govDb
       .prepare(
@@ -831,7 +834,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json({
       principalId: session.principalId,
       activeRuntimeEpoch: activeEpoch,
-      conversations: rows.map((r) => ({
+      conversations: rows.filter((r) => !isShadowConversation(config.host.govDb, r.conversation_id)).map((r) => ({
         conversationId: r.conversation_id,
         scopeId: r.scope_id,
         principalId: r.principal_id,

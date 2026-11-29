@@ -1,3 +1,4 @@
+import { hasProductionConversation, isShadowConversation } from "../../governance/conversation-authority.ts";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -650,6 +651,7 @@ export class ManagedWorkspaceImporter {
    */
   async importFileFromTaskVolume(params: {
     govDb: DatabaseSync;
+    requireProductionAuthority?: boolean;
     runtimeEpoch: string;
     conversationId: string;
     /** Optional additional conversation IDs (e.g. parent conversation of a delegated worker) whose sources must also be checked and inherited. */
@@ -680,6 +682,16 @@ export class ManagedWorkspaceImporter {
     /** Test seam for V03: simulates process crash strictly AFTER atomic file install and BEFORE gov receipt commit! */
     onAfterAtomicInstallBeforeReceipt?: (info: { importId: string; targetAbsPath: string; artifactSha256: string }) => void;
   }): Promise<ManagedImportOutcome> {
+    const authorized = () => [params.conversationId, ...(params.relatedConversationIds ?? [])].every((conversationId) =>
+      !isShadowConversation(params.govDb, conversationId) && (!params.requireProductionAuthority ||
+        hasProductionConversation(params.govDb, { ...params, conversationId })));
+    const denied = (): ManagedImportOutcome => ({
+      ok: false, code: "production_authority_required", message: "Production conversation authority is required.",
+      importId: "", state: "REJECTED", targetRelPath: params.targetRelPath, baseSha256: params.baseSha256,
+      currentTargetSha256Before: null, currentTargetSha256After: null, artifactSha256: null, conflictRelPath: null,
+      installCount: 0,
+    });
+    if (!authorized()) return denied();
     const now = params.now ?? Date.now();
     const pathCheck = validateAndResolveWorkspacePath(this.#workspaceRoot, params.targetRelPath);
     if (!pathCheck.ok) {
@@ -1152,6 +1164,7 @@ export class ManagedWorkspaceImporter {
           writerCheck,
         };
       }
+      if (!authorized()) return denied();
       const postExportSourceAuth = verifyAllConversationSourcesReadAuthorized(params.govDb, {
         runtimeEpoch: params.runtimeEpoch,
         conversationIds: checkConvIds,

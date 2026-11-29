@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { hasProductionConversation } from "../../governance/conversation-authority.ts";
 import {
   CompactionTask,
   defineExtension,
@@ -54,6 +55,7 @@ export interface AegisContextExtensionOptions {
   l0RequiresDisclosure?: boolean;
   resolveSkillLockKey?: (conversationId: string) => string;
   workflowEnabled?: boolean;
+  productionAuthorityRequired?: boolean;
   workspacePolicyEnabled?: boolean;
   onRunFinished?: (conversationId: string, run: RunSummary) => void;
   now?: () => number;
@@ -267,6 +269,9 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
       hook(CompactionTask, {
         beforeCompact: async (_compaction, api) => {
           const convId = String(api.conversationId);
+          if (options.productionAuthorityRequired && !hasProductionConversation(options.govDb, {
+            runtimeEpoch: options.getRuntimeEpoch(), conversationId: convId,
+          })) return { decline: true };
           const dest = options.resolveModelDestinationForConversation(convId);
           if (!dest) return undefined;
           const auth = options.resolveConversationAuth(convId);

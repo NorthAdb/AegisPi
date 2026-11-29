@@ -35,6 +35,7 @@ import {
   readProposalGovernanceState,
 } from "../../governance/approvals.ts";
 import { hasConversationAccess } from "../../governance/access.ts";
+import { hasProductionConversation, isShadowConversation } from "../../governance/conversation-authority.ts";
 import { canonicalJson, sha256Hex } from "../../governance/canonical.ts";
 import { hasStageTwoCapabilities, type HostCredentialVault, type StageEgressPolicy } from "../../governance/credentials.ts";
 import {
@@ -708,6 +709,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const typed = args as unknown as GithubWriteSubmissionPayload;
       const finalTarget = `github:${typed.repoId}@${typed.ref}:${typed.path}`;
       const res = await submitApprovedGithubWriteEffect({
+        requireProductionAuthority: options.egressPolicy?.stage === 3,
         govDb: options.govDb,
         runtimeEpoch,
         effectId: govState.effectId,
@@ -1353,6 +1355,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, api) => {
+          const id = String(api.conversationId);
+          if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
+              !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
           if (WORKFLOW_TOOLS.has(call.name)) {
             const conversationId = String(api.conversationId);
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };

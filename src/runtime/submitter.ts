@@ -1,3 +1,4 @@
+import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { sendSmtpMessage } from "../capabilities/mail/smtp-client.ts";
 import {
@@ -114,6 +115,10 @@ export interface SubmitEmailEffectResult {
 export async function submitApprovedEmailEffect(
   params: SubmitEmailEffectParams,
 ): Promise<SubmitEmailEffectResult> {
+  if (isShadowConversation(params.govDb, params.conversationId) ||
+      (params.egressPolicy?.stage === 3 && !hasProductionConversation(params.govDb, params))) {
+    return { ok: false, claimed: false, effectId: params.effectId, effectState: "REFUSED", code: "production_authority_required", message: "Production conversation authority is required." };
+  }
   const tlsMode = params.smtpConfig.tlsMode ?? "none";
   // Hard egress guard BEFORE claiming or connecting
   try {
@@ -383,6 +388,7 @@ export interface GithubWriteSubmissionPayload {
  */
 export async function submitApprovedGithubWriteEffect(params: {
   govDb: DatabaseSync;
+  requireProductionAuthority?: boolean;
   runtimeEpoch: string;
   effectId: string;
   conversationId: string;
@@ -397,6 +403,10 @@ export async function submitApprovedGithubWriteEffect(params: {
   onBeforeClaim?: (effectId: string) => void | Promise<void>;
   onAfterClaimBeforeTransport?: (effectId: string) => void | Promise<void>;
 }): Promise<SubmitEmailEffectResult> {
+  if (isShadowConversation(params.govDb, params.conversationId) ||
+      (params.requireProductionAuthority && !hasProductionConversation(params.govDb, params))) {
+    return { ok: false, claimed: false, effectId: params.effectId, effectState: "REFUSED", code: "production_authority_required", message: "Production conversation authority is required." };
+  }
   if (!params.bridge || !params.bridge.isConnected) {
     return {
       ok: false,

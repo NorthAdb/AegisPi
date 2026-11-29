@@ -1,3 +1,4 @@
+import { hasProductionConversation } from "../../governance/conversation-authority.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
@@ -31,6 +32,7 @@ export interface UpsertMemoryNoteResult {
 export function upsertMemoryNote(
   db: DatabaseSync,
   params: {
+    conversation?: { runtimeEpoch: string; conversationId: string };
     noteId: string;
     principalId: string;
     scopeId: string;
@@ -43,6 +45,9 @@ export function upsertMemoryNote(
     now: number;
   },
 ): UpsertMemoryNoteResult {
+  if (params.conversation && !hasProductionConversation(db, {
+    ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
+  })) throw new Error("production_authority_required");
   const scanTitle = scanMemoryText(params.title, { label: "memory_title" });
   const scanBody = scanMemoryText(params.body, { label: "memory_body" });
   const reasons = [...new Set([...quarantinedReasons(scanTitle), ...quarantinedReasons(scanBody)])];

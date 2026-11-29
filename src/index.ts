@@ -739,6 +739,12 @@ if (browserModel && syntheticOptIn) {
   }
 }
 
+if (stage === 3) {
+  const replaySlot = modelSlots.find((slot) => slot.slotName === "router" && slot.provider === "fake-local" &&
+    isLoopbackHost(new URL(slot.baseUrl).hostname));
+  if (replaySlot) modelSlots.push({ ...replaySlot, pool: "shadow" });
+}
+
 // W2-S1 / W2-S3: Host-managed workspace importer with isolated per-task frozen input snapshots & baselines
 // (NEVER sharing one mutable path baseline table across concurrent tasks or trusting model baseSha256!)
 let managedImporter: ManagedWorkspaceImporter | undefined;
@@ -1175,6 +1181,7 @@ const host = await AegisHostRuntime.start({
             }
 
             const impRes = await importer.importFileFromTaskVolume({
+              requireProductionAuthority: stage === 3,
               govDb: currentHost.govDb,
               runtimeEpoch: wp.runtimeEpoch,
               conversationId: wp.conversationId,

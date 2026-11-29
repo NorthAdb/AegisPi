@@ -30,6 +30,7 @@ import {
   type BudgetPurpose,
 } from "../governance/budget.ts";
 import { hasConversationAccess } from "../governance/access.ts";
+import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import { mintId } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
@@ -71,6 +72,8 @@ export interface HostModelsConfig {
   telemetry: HostPhaseTelemetry;
   slots: ModelSlotConfig[];
   resolveBudgetOwner: (attr: PhaseAttribution, model: Model<Api>) => ResolvedBudgetOwner | null;
+  resolveTaskConversation?: (taskId: number) => string | undefined;
+  allowShadowModel?: (conversationId: string, taskName: string) => boolean;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string } | null;
   now?: () => number;
   zone?: string;
@@ -733,7 +736,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const poolBinding = getBudgetPoolBinding(config.govDb, config.getRuntimeEpoch(), owner.ownerTaskId);
     const pool = poolBinding?.pool ?? "prod";
     const convAuth = config.resolveConversationAuth?.(owner.conversationId);
-    if (egressPolicy.stage === 3) {
+    if (egressPolicy.stage === 3 || isShadowConversation(config.govDb, owner.conversationId)) {
       const runtimeEpoch = config.getRuntimeEpoch();
       const worker = config.govDb.prepare(`
         SELECT w.parent_conversation_id, w.status, w.cancelled_at,
@@ -742,7 +745,10 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
          WHERE w.runtime_epoch = ? AND w.child_conversation_id = ?
       `).get(runtimeEpoch, owner.conversationId);
       const identity = { runtimeEpoch, conversationId: owner.conversationId, ...convAuth };
-      const allowed = convAuth && hasConversationAccess(config.govDb, { ...identity, principalId: convAuth.principalId }) &&
+      const correctConversation = config.resolveTaskConversation?.(attr.taskId) === owner.conversationId;
+      const allowed = correctConversation && convAuth && (pool === "shadow"
+        ? config.allowShadowModel?.(owner.conversationId, attr.taskName) && !worker
+        : hasProductionConversation(config.govDb, { ...identity, principalId: convAuth.principalId })) &&
         (!worker || (worker["status"] === "RUNNING" && worker["cancelled_at"] === null && worker["current_scope"] === 1 &&
           hasConversationAccess(config.govDb, {
             ...identity, principalId: convAuth.principalId, conversationId: String(worker["parent_conversation_id"]),

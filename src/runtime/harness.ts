@@ -66,7 +66,8 @@ import {
   validateEmailRecipientsAllowlist,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
-import { hasConversationAccess } from "../governance/access.ts";
+import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
+import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import { SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-workers.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
@@ -137,6 +138,7 @@ export interface AegisHostConfig {
   workspaceReadRoot?: string;
   stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
   stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
+  onShadowCheckpoint?: ShadowCheckpoint;
   onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report", taskId: string) => void | Promise<void>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
@@ -430,6 +432,7 @@ export class AegisHostRuntime {
     }>
   >;
   readonly #defaultPrincipalId: string;
+  #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
   readonly #now: () => number;
   readonly #liveStreamOverlay: Map<string, { text: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
@@ -755,6 +758,7 @@ export class AegisHostRuntime {
       const { epoch, manifest } = ensureActiveEpochAndManifest(govDb, nowFn());
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
+      const shadow = stageThree ? new ShadowReplay(govDb, () => epochBox.current, nowFn, config.modelSlots) : undefined;
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
       const sandboxJobs = stageThree ? new SandboxJobService({
         db: govDb, dataDir: absDataDir,
@@ -929,6 +933,10 @@ export class AegisHostRuntime {
       const telemetry = new HostPhaseTelemetry();
       const resolveBudgetOwner = (attr: PhaseAttribution, _model: Model<Api>): ResolvedBudgetOwner | null => {
         const activeEpoch = epochBox.current;
+        const conversation = knownTaskConversation.get(attr.taskId);
+        if (stageThree && conversation !== undefined && isShadowConversation(govDb!, String(conversation))) {
+          return shadow?.modelOwner(String(conversation), attr.taskName) ?? null;
+        }
         // 1. Authoritative per-Pi-task binding wins (handles concurrent compaction & generation in same conversation!)
         const direct = taskBudgetOwner.get(attr.taskId);
         if (direct) {
@@ -1024,6 +1032,8 @@ export class AegisHostRuntime {
         slots: config.modelSlots,
         egressPolicy,
         resolveBudgetOwner,
+        resolveTaskConversation: (id) => knownTaskConversation.get(id)?.toString(),
+        allowShadowModel: (conversationId, taskName) => Boolean(shadow?.modelOwner(conversationId, taskName)),
         resolveConversationAuth: (conversationId) => resolveScopeRow(conversationId),
         now: nowFn,
         zone: config.zone,
@@ -1099,6 +1109,7 @@ export class AegisHostRuntime {
       const routerSlot = config.modelSlots.find((s) => s.slotName === "router") ?? config.modelSlots[0];
       const multipleModelProviders = config.modelSlots.some((slot) => slot.provider !== routerSlot?.provider);
       const registry = createRegistry();
+      if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
       background = stageThree ? new BackgroundWorkers({
         db: govDb, epoch: () => epochBox.current, harness: () => harnessRef,
@@ -1366,6 +1377,7 @@ export class AegisHostRuntime {
           skillsEnabled: config.skillsEnabled,
           workflowEnabled: hasStageTwoCapabilities(egressPolicy.stage),
           l0RequiresDisclosure: config.l0RequiresDisclosure,
+          productionAuthorityRequired: stageThree,
           workspacePolicyEnabled: stageThree && Boolean(config.workspaceReadRoot || config.managedWorkspaceImporter),
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
@@ -1405,6 +1417,7 @@ export class AegisHostRuntime {
           telemetry,
           now: nowFn,
           settings: {
+            ...(shadow ? { extensions: registry.snapshot().installed().filter((ext) => ext.name !== shadow.extension.name) } : {}),
             stream: { maxRetries: 0 },
             retry: {
               enabled: config.durableRetryEnabled ?? false,
@@ -1422,6 +1435,7 @@ export class AegisHostRuntime {
         BACKGROUND_CONTEXT,
       );
       harnessRef = harness;
+      await shadow?.reconcile(storage, harness);
 
       // Track every task -> (conversationId, owner) synchronously via public observeTaskGraph API
       const taskGraphObs = await harness.observeTaskGraph(
@@ -1962,6 +1976,7 @@ export class AegisHostRuntime {
 
       // W2-S1: Allow caller (e.g. formal entrypoint) to bind hostRef and connect MCP/connector dependencies
       // STRICTLY BEFORE harness.resume() releases any suspended/recovered Pi tasks!
+      host.#shadow = shadow;
       host.#background = background;
       host.#sandboxJobs = sandboxJobs;
       if (sandboxJobs && (sandboxJobs.configured || govDb.prepare(
@@ -2122,6 +2137,20 @@ export class AegisHostRuntime {
     return row?.owner_task_id ?? null;
   }
 
+  async replayShadow(input: {
+    principalId: string; scopeId: string; parentConversationId: string; forkEntryId: number;
+    candidateSha256: string; instructions: string; recording: ShadowRecording;
+  }) {
+    if (!this.#shadow || !this.isAcceptingCommands) throw new Error("shadow_unavailable");
+    return this.#shadow.start(this.harness, input, this.config.onShadowCheckpoint);
+  }
+
+  #allowsProduction(conversationId: string): boolean {
+    return !isShadowConversation(this.govDb, conversationId) && (this.config.egressPolicy?.stage !== 3 || hasProductionConversation(this.govDb, {
+      runtimeEpoch: this.runtimeEpoch, conversationId,
+    }));
+  }
+
   async submitChatCommand(params: {
     principalId: string;
     runtimeEpoch: string;
@@ -2163,6 +2192,7 @@ export class AegisHostRuntime {
       return { ok: false, httpStatus: 400, code: "missing_content" };
     }
 
+    if (!this.#allowsProduction(params.conversationId)) return { ok: false, httpStatus: 403, code: "forbidden" };
     const convScope = this.govDb
       .prepare(
         "SELECT scope_id, principal_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",
@@ -2355,13 +2385,13 @@ export class AegisHostRuntime {
   }): Promise<{ status: 200 | 400 | 403 | 404 | 409 | 503; code: string }> {
     if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
     if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasConversationAccess(this.govDb, params)) {
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
     const cid = Number(params.conversationId) as ConversationId;
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
     if (!conv) return { status: 404, code: "conversation_not_found" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasConversationAccess(this.govDb, params)) {
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
     if (params.action === "abort") {
@@ -2380,7 +2410,7 @@ export class AegisHostRuntime {
     const prior = await conv.commit((tx) => tx.submissionByRequest(cid, requestId), BACKGROUND_CONTEXT);
     if (prior) return { status: 200, code: "continued" };
     if (!live?.runFailure) return { status: 409, code: "no_failed_run" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasConversationAccess(this.govDb, params)) {
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
     try {
@@ -2427,6 +2457,7 @@ export class AegisHostRuntime {
   }): Promise<{ ok: true; submissionId: number } | { ok: false; code: string }> {
     const cid = Number(params.conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return { ok: false, code: "invalid_conversation_id" };
+    if (!this.#allowsProduction(params.conversationId)) return { ok: false, code: "forbidden" };
     const bound = this.getConversationBudgetTaskId(params.conversationId, this.#epochBox.current);
     if (!bound) return { ok: false, code: "unknown_budget_owner" };
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
@@ -2571,6 +2602,7 @@ export class AegisHostRuntime {
   }): Promise<{ ok: true; compactionTaskId: number } | { ok: false; code: string }> {
     const cid = Number(params.conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return { ok: false, code: "invalid_conversation_id" };
+    if (!this.#allowsProduction(params.conversationId)) return { ok: false, code: "forbidden" };
     const effectiveOwner =
       params.budgetTaskId ?? this.getConversationBudgetTaskId(params.conversationId, this.#epochBox.current);
     if (!effectiveOwner) {
@@ -2593,6 +2625,7 @@ export class AegisHostRuntime {
     if (!Number.isFinite(cid)) return [];
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
     if (!conv) return [];
+    if (!this.#allowsProduction(conversationId)) return [];
     const ctxView = await conv.context(BACKGROUND_CONTEXT);
     return ctxView.messages.map((m) => ({
       role: m.role,
