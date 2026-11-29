@@ -121,6 +121,7 @@ export function revokeSourceReadGrant(
       .prepare("UPDATE source_read_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL")
       .run(params.now, params.grantId);
     if (Number(res.changes) === 1) {
+      invalidateDreamingReferences(db, { grantId: params.grantId }, params.now);
       writeAuditEvent(db, {
         entityType: "source_read_grant",
         entityId: params.grantId,
@@ -428,6 +429,66 @@ export function inheritConversationSources(
   return count;
 }
 
+export type MemorySourceVersion = { noteId: string; version: number; digest: string; grantId: string };
+export type MemorySourceScope = { principalId: string; scopeId: string; domain: string; now: number };
+
+// These events share the existing governance journal so source changes and their
+// consequences commit together without extending either database schema.
+export function markDreamingSuggestionInvalid(db: DatabaseSync, id: string, now: number): void {
+  if (!writeAuditEvent(db, { entityType: "dreaming_suggestion", entityId: id, eventKey: "INVALIDATED",
+    eventType: "INVALIDATED", occurredAt: now, details: {} })) return;
+  const noteId = db.prepare(`
+    SELECT json_extract(details_json, '$.noteId') AS noteId FROM audit_events
+      WHERE entity_type = 'dreaming_suggestion' AND entity_id = ? AND event_key = 'DECIDED'
+  `).get(id)?.noteId;
+  if (typeof noteId !== "string") return;
+  db.prepare("UPDATE memory_notes SET deleted_at = COALESCE(deleted_at, ?) WHERE note_id = ?").run(now, noteId);
+  db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(noteId);
+  db.prepare("INSERT OR IGNORE INTO memory_tombstones(note_id, deleted_at, reason) VALUES (?, ?, 'dreaming_source_invalidated')")
+    .run(noteId, now);
+  writeAuditEvent(db, { entityType: "dreaming_output", entityId: noteId, eventKey: "INVALIDATED",
+    eventType: "dreaming_output_invalidated", occurredAt: now, details: { suggestionId: id } });
+}
+
+export function invalidateDreamingReferences(db: DatabaseSync, source: { grantId: string } | { noteId: string }, now: number): void {
+  const [field, value] = "grantId" in source ? ["$.grantId", source.grantId] : ["$.noteId", source.noteId];
+  const affected = db.prepare(`
+    SELECT entity_id FROM audit_events a WHERE a.entity_type = 'dreaming_suggestion' AND a.event_key = 'PROPOSED'
+      AND EXISTS (SELECT 1 FROM json_each(a.details_json, '$.sources') s WHERE json_extract(s.value, ?) = ?)
+      AND NOT EXISTS (SELECT 1 FROM audit_events b
+        WHERE b.entity_type = a.entity_type AND b.entity_id = a.entity_id AND b.event_key = 'INVALIDATED')
+  `).all(field, value);
+  for (const item of affected) markDreamingSuggestionInvalid(db, String(item.entity_id), now);
+}
+
+export function memorySourceVersionIsCurrent(db: DatabaseSync, scope: MemorySourceScope, source: MemorySourceVersion): boolean {
+  return Boolean(db.prepare(`
+    SELECT 1 FROM memory_notes n JOIN source_read_grants g ON g.grant_id = ?
+    WHERE n.note_id = ? AND n.principal_id = ? AND n.scope_id = ? AND n.domain = ?
+      AND n.version = ? AND n.content_digest = ? AND n.quarantined = 0 AND n.deleted_at IS NULL
+      AND (n.expires_at IS NULL OR n.expires_at > ?)
+      AND NOT EXISTS (SELECT 1 FROM memory_tombstones t WHERE t.note_id = n.note_id)
+      AND g.principal_id = n.principal_id AND g.scope_id = n.scope_id AND g.source_type = 'memory'
+      AND g.revoked_at IS NULL AND g.resource_id IN ('*', 'memory:*', 'memory:' || n.domain)
+      AND json_extract(g.constraints_json, '$.operatorConnectionId') IS NULL
+      AND EXISTS (SELECT 1 FROM json_each(g.operations_json) WHERE value IN ('read', '*'))
+  `).get(source.grantId, source.noteId, scope.principalId, scope.scopeId, scope.domain, source.version, source.digest, scope.now));
+}
+
+export function memoryDerivationIsCurrent(db: DatabaseSync, scope: MemorySourceScope, noteId: string): boolean {
+  if (!noteId.startsWith("dream:")) return true;
+  const row = db.prepare(`
+    SELECT details_json, EXISTS (
+      SELECT 1 FROM audit_events i WHERE i.entity_type = 'dreaming_output' AND i.entity_id = a.entity_id AND i.event_key = 'INVALIDATED'
+    ) AS invalidated
+    FROM audit_events a WHERE entity_type = 'dreaming_output' AND entity_id = ? AND event_key = 'sources'
+  `).get(noteId);
+  if (!row || row.invalidated) return false;
+  const provenance = JSON.parse(String(row.details_json)) as Omit<MemorySourceScope, "now"> & { sources: MemorySourceVersion[] };
+  return provenance.principalId === scope.principalId && provenance.scopeId === scope.scopeId &&
+    provenance.domain === scope.domain && provenance.sources.every((source) => memorySourceVersionIsCurrent(db, scope, source));
+}
+
 /**
  * W2-S2: Verifies that a recorded conversation_sources row (and recursively all its parent sources)
  * STILL holds an active, non-revoked source_read_grant in the governance DB.
@@ -470,7 +531,8 @@ export function checkRecordedSourceReadStillAuthorized(
       LIMIT 1
     `).get(noteId, noteId);
     if ((!note && !legacyGrantOnly) || src.principal_id !== params.principalId ||
-        (note && meta["domain"] !== undefined && meta["domain"] !== note.domain)) {
+        (note && ((meta["domain"] !== undefined && meta["domain"] !== note.domain) ||
+          !memoryDerivationIsCurrent(db, { ...params, domain: note.domain, now: params.now ?? Date.now() }, noteId!)))) {
       return {
         ok: false,
         code: "source_read_revoked",
@@ -610,6 +672,7 @@ export function verifyAllConversationSourcesReadAuthorized(
     conversationIds: string[];
     principalId: string;
     scopeId: string;
+    now?: number;
   },
 ): { ok: true; checkedSources: number } | { ok: false; code: "source_read_revoked"; blockedSource: { sourceType: string; sourceId: string; title: string }; reason: string } {
   const seen = new Set<string>();
@@ -624,6 +687,7 @@ export function verifyAllConversationSourcesReadAuthorized(
         principalId: params.principalId,
         scopeId: params.scopeId,
         source: src,
+        now: params.now,
       });
       if (!res.ok) return res;
     }

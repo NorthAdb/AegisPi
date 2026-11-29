@@ -41,6 +41,7 @@ import {
   dayAccountIdFor,
   DEFAULT_DAY_LIMIT_MU,
   DEFAULT_TASK_LIMIT_MU,
+  DEFAULT_TIME_ZONE,
   formatChargeDay,
   getBudgetAccount,
   getBudgetPoolBinding,
@@ -72,6 +73,7 @@ import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type S
 import { createWatchdog } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-workers.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
+import { DreamingPoller, recoverDreamingReservations, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
 import {
   expireOverdueBusinessDecisions,
@@ -160,6 +162,8 @@ export interface AegisHostConfig {
   defaultPrincipalId?: string;
   defaultScopeId?: string;
   defaultMemoryDomain?: string;
+  dreamingQuietHours?: QuietHours;
+  onDreamingReserved?: () => void;
   l0RequiresDisclosure?: boolean;
   allowedEmailTargets?: string[];
   /** S2-P0-1: Explicit host-bound SMTP recipient allowlist (mandatory with zero '*' for non-loopback SMTP). */
@@ -417,6 +421,7 @@ export class AegisHostRuntime {
   #outboxDeliveryEnabled: boolean;
   #maintenanceTimer: ReturnType<typeof setInterval> | null = null;
   #background: BackgroundWorkers | undefined;
+  #dreaming: DreamingPoller | undefined;
   #sandboxJobs: SandboxJobService | undefined;
   #workerSweepAt = 0;
   #schedulingReleased = false;
@@ -729,7 +734,7 @@ export class AegisHostRuntime {
               "skill_read_body",
               "skill_run_script",
               "routine_create",
-              ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job"] : []),
+              ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save"] : []),
             ]
           : ["send_email", "run_worker"];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -1162,6 +1167,7 @@ export class AegisHostRuntime {
           vault: config.vault,
           getRuntimeEpoch: () => epochBox.current,
           resolveScopeId,
+          defaultMemoryDomain: config.defaultMemoryDomain,
           resolveConversationAuth: (conversationId) => resolveScopeRow(conversationId),
           smtpConfig: config.smtpConfig,
           egressPolicy,
@@ -1428,6 +1434,7 @@ export class AegisHostRuntime {
 
       const recoveredSubmittingToUnknown = recoverSubmittingEffectsToUnknown(govDb, nowFn());
       const expiredApprovals = expireOverdueApprovals(govDb, nowFn());
+      recoverDreamingReservations(govDb, nowFn());
       const chargedBoundReservations = chargeBoundExpiredReservations(govDb, { now: nowFn() });
 
       // STEP 4: Open Pi Storage & Harness in PAUSED mode (read-only observation only!)
@@ -2004,6 +2011,14 @@ export class AegisHostRuntime {
       host.#shadow = shadow;
       host.#background = background;
       host.#sandboxJobs = sandboxJobs;
+      if (stageThree) {
+        host.#dreaming = new DreamingPoller({
+          db: govDb, epoch: () => epochBox.current, now: nowFn,
+          hours: config.dreamingQuietHours ?? { zone: config.zone ?? "Asia/Hong_Kong", start: "01:00", end: "05:00" },
+          taskLimitMu: config.defaultTaskLimitMu, dayLimitMu: config.defaultDayLimitMu,
+          budgetZone: config.zone ?? DEFAULT_TIME_ZONE, checkpoint: config.onDreamingReserved,
+        });
+      }
       if (sandboxJobs) {
         const reconciled = await sandboxJobs.reconcile();
         if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
@@ -2017,6 +2032,7 @@ export class AegisHostRuntime {
       harness.resume();
       host.#schedulingReleased = true;
       host.#startMaintenanceLoop();
+      host.#dreaming?.start();
       await background?.sweep();
       if (!config.pauseOutboxDelivery) {
         await host.deliverPendingOutbox();
@@ -3013,6 +3029,7 @@ export class AegisHostRuntime {
     this.#closed = true;
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
+    this.#dreaming?.stop();
     if (this.#maintenanceTimer) {
       clearInterval(this.#maintenanceTimer);
       this.#maintenanceTimer = null;

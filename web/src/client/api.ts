@@ -509,6 +509,18 @@ export type MemoryModelContext = { available: false } | {
 };
 
 export interface MemoryResponse {
+  scopeId?: string;
+  review?: {
+    suggestions: Array<{
+      id: string;
+      revision: string;
+      domain: string;
+      kind: "DUPLICATE" | "CONFLICT";
+      state: "PENDING" | "ACCEPTED" | "IGNORED" | "INVALIDATED";
+      sources: Array<{ noteId: string; version: number; title: string; body: string }>;
+    }>;
+    drafts: Array<{ id: string; revision: string; title: string; body: string; tier: MemoryTier; domain: string }>;
+  };
   l0Snapshot: {
     domain: string;
     noteCount: number;
@@ -534,6 +546,11 @@ export interface MemoryResponse {
     ftsCleaned: boolean;
   }>;
 }
+
+export type MemoryTier = "L0" | "L1" | "L2";
+export type MemoryEditor = {
+  title: string; body: string; tier: MemoryTier; domain: string; noteId?: string; expectedVersion?: number;
+};
 
 export interface BudgetSummary {
   poolTotals?: Array<{
@@ -855,6 +872,14 @@ export const api = {
     }),
   getMemory: (q?: string) =>
     reqJson<{ ok: boolean } & MemoryResponse>(q ? `/api/memory?q=${encodeURIComponent(q)}` : "/api/memory"),
+  saveMemory: (scopeId: string, input: MemoryEditor | { draftId: string; revision: string; remember: boolean }) =>
+    reqJson<{ ok: boolean; error?: string; noteId?: string }>("/api/memory", {
+      method: "POST", body: JSON.stringify({ ...input, scopeId }),
+    }),
+  decideDreaming: (scopeId: string, id: string, revision: string, action: "accept" | "ignore") =>
+    reqJson<{ ok: boolean; error?: string }>(`/api/memory/dreaming/suggestions/${encodeURIComponent(id)}/decide`, {
+      method: "POST", body: JSON.stringify({ scopeId, revision, action }),
+    }),
   getMemoryModelContext: () => reqJson<MemoryModelContext>("/api/memory/model-context"),
   changeMemoryModelDisclosure: (noteId: string, authorized: boolean, confirmation: string) =>
     reqJson<{ ok: boolean; error?: string }>(`/api/memory/model-context/${encodeURIComponent(noteId)}`, {

@@ -5,9 +5,41 @@ export {
   deleteMemoryNoteWithTombstone,
   exportAuthorizedMemoryMarkdown,
   freezeDomainL0Snapshot,
+  isNoteAccessible,
   recallMemory,
   type MemoryNoteRow,
 } from "../capabilities/memory/store.ts";
+
+import { MemoryWriteError, saveOperatorMemory, validateMemoryEditorInput } from "../capabilities/memory/store.ts";
+import { decideDreamingSuggestion, listDreamingSuggestions } from "../capabilities/memory/dreaming.ts";
+import { approveToolMemoryDraft, listToolMemoryDrafts } from "../capabilities/memory/tool-save.ts";
+import { scanBufferInMemory } from "../governance/leak-scanner.ts";
+
+export { MemoryWriteError };
+
+export function memoryConsole(host: AegisHostRuntime, principalId: string, scopeId: string, now: number) {
+  const actor = { principalId, scopeId, runtimeEpoch: host.runtimeEpoch, now };
+  const db = host.govDb;
+  return {
+    review: () => ({ suggestions: listDreamingSuggestions(db, actor, now), drafts: listToolMemoryDrafts(db, actor) }),
+    write: (raw: unknown) => {
+      if (raw && typeof raw === "object" && "draftId" in raw) {
+        const { draftId, revision, remember } = raw as { draftId: unknown; revision?: unknown; remember?: unknown };
+        if (typeof draftId !== "string" || !/^[a-f0-9]{64}$/.test(draftId) || typeof revision !== "string" ||
+            (remember !== undefined && typeof remember !== "boolean")) throw new MemoryWriteError(400, "invalid_memory_confirmation");
+        return { noteId: approveToolMemoryDraft(db, actor, draftId, revision, remember === true) };
+      }
+      const input = validateMemoryEditorInput(raw, host.config.defaultMemoryDomain ?? "default");
+      if (scanBufferInMemory(input.title + "\n" + input.body, host.config.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) {
+        throw new MemoryWriteError(400, "memory_scan_blocked");
+      }
+      const { note } = saveOperatorMemory(db, actor, input);
+      return { noteId: note.note_id, version: note.version, contentDigest: note.content_digest };
+    },
+    decide: (id: string, action: "accept" | "ignore", revision: string) =>
+      decideDreamingSuggestion(db, actor, id, { action, revision, now }),
+  };
+}
 
 export {
   computeActiveSkillSetHash,

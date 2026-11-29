@@ -16,7 +16,9 @@ import {
   readImapMessageReadOnly,
   type ImapEndpointConfig,
 } from "../../capabilities/mail/imap-client.ts";
-import { recallMemory } from "../../capabilities/memory/store.ts";
+import { MemoryWriteError, recallMemory, validateMemoryEditorInput } from "../../capabilities/memory/store.ts";
+import { requestToolMemorySave } from "../../capabilities/memory/tool-save.ts";
+import { scanBufferInMemory } from "../../governance/leak-scanner.ts";
 import {
   readSkillDisclosure,
   resolveVerifiedSkillScript,
@@ -132,6 +134,7 @@ export interface AegisPolicyExtensionOptions {
   vault?: HostCredentialVault;
   getRuntimeEpoch: () => string;
   resolveScopeId: (conversationId: string) => string;
+  defaultMemoryDomain?: string;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string };
   smtpConfig: SmtpEndpointConfig;
   egressPolicy?: StageEgressPolicy;
@@ -1285,6 +1288,34 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     },
   }));
 
+  const memorySaveTool = defineTool({
+    name: "memory_save",
+    description: "Propose a new L1 or L2 note for user confirmation, or save it under a matching remembered rule.",
+    replay: "safe",
+    parameters: {
+      type: "object", properties: { title: { type: "string" }, body: { type: "string" }, tier: { type: "string" },
+        domain: { type: "string" } }, required: ["title", "body", "tier"], additionalProperties: false,
+    },
+    async execute(args, api): Promise<ToolExecutionResult> {
+      const auth = stageThreeAuthority(String(api.conversationId), "memory_save");
+      try {
+        if (!auth || !options.vault || !hasProductionConversation(options.govDb, auth)) throw new MemoryWriteError(403, "memory_forbidden");
+        const { title, body, tier, domain } = validateMemoryEditorInput(args, options.defaultMemoryDomain ?? "default");
+        if (scanBufferInMemory(title + "\n" + body, options.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) {
+          throw new MemoryWriteError(400, "memory_scan_blocked");
+        }
+        const result = requestToolMemorySave(options.govDb, {
+          ...auth, taskId: String(api.taskId), callId: api.callId, now: nowFn(),
+        }, { title, body, tier, domain });
+        options.onGovernanceMutated?.(auth.conversationId, result.code);
+        return { output: [{ type: "text", text: JSON.stringify(result) }] };
+      } catch (error) {
+        if (!(error instanceof MemoryWriteError)) throw error;
+        return { isError: true, output: [{ type: "text", text: error.message }] };
+      }
+    },
+  });
+
   const listRecentMailTool = defineTool({
     name: "mail_list_recent", description: "Read up to 20 recent email headers without fetching bodies or changing flags.",
     replay: "safe",
@@ -1348,7 +1379,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       skillReadBodyTool,
       skillRunScriptTool,
       routineCreateTool,
-      ...(options.egressPolicy?.stage === 3 ? [...stageThreeReadTools, listRecentMailTool, sandboxJobTool] : []),
+      ...(options.egressPolicy?.stage === 3 ? [...stageThreeReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool] : []),
       ...(hasStageTwoCapabilities(options.egressPolicy?.stage)
         ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoCompleteTool] : []),
     ],
@@ -1366,7 +1397,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           }
           if (options.egressPolicy?.stage === 3 && call.name === "tool_search") return undefined;
           if (options.egressPolicy?.stage === 3 && [
-            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job",
+            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
           ].includes(call.name)) {
             return stageThreeAuthority(String(api.conversationId), call.name)
               ? undefined : { block: "Stage-three tool is unavailable for this scope." };

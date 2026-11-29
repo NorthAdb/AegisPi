@@ -1,9 +1,9 @@
 import { hasProductionConversation } from "../../governance/conversation-authority.ts";
 import type { DatabaseSync } from "node:sqlite";
-import { sha256Hex } from "../../governance/canonical.ts";
+import { mintId, sha256Hex } from "../../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
-import { checkSourceReadAuthorized, requiresStoredMemorySources } from "../../governance/policy.ts";
+import { checkSourceReadAuthorized, invalidateDreamingReferences, memoryDerivationIsCurrent, requiresStoredMemorySources } from "../../governance/policy.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
 
 export interface MemoryNoteRow {
@@ -42,81 +42,141 @@ interface MemoryNoteWrite {
   now: number;
 }
 
-export function upsertMemoryNote(db: DatabaseSync, params: MemoryNoteWrite & {
+type AuthorizedMemoryWrite = MemoryNoteWrite & {
   conversation?: { runtimeEpoch: string; conversationId: string };
-}): UpsertMemoryNoteResult {
+  operator?: boolean;
+  expectedVersion?: number;
+  rejectUnclean?: boolean;
+};
+
+export class MemoryWriteError extends Error {
+  readonly status: 400 | 403 | 409;
+  constructor(status: 400 | 403 | 409, code: string) {
+    super(code);
+    this.status = status;
+  }
+}
+
+export function upsertMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite): UpsertMemoryNoteResult {
+  return withImmediateTx(db, () => writeMemoryNote(db, params));
+}
+
+// For callers already holding the governance write transaction.
+export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite): UpsertMemoryNoteResult {
   const scanTitle = scanMemoryText(params.title, { label: "memory_title" });
   const scanBody = scanMemoryText(params.body, { label: "memory_body" });
   const reasons = [...new Set([...quarantinedReasons(scanTitle), ...quarantinedReasons(scanBody)])];
   const isQuarantined = reasons.length > 0;
   const contentDigest = sha256Hex(`${params.title}\n${params.body}`);
   const version = params.version ?? 1;
+  let expiresAt = params.expiresAt;
 
-  return withImmediateTx(db, () => {
-    const authorized = params.conversation ? hasProductionConversation(db, {
-      ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
-    }) : !requiresStoredMemorySources(db);
-    if (!authorized) throw new Error("production_authority_required");
-    db.prepare(
-      `INSERT INTO memory_notes(
-         note_id, principal_id, scope_id, domain, tier, title, body, version,
-         content_digest, expires_at, deleted_at, quarantined, quarantine_reasons_json, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
-       ON CONFLICT(note_id) DO UPDATE SET
-         title = excluded.title,
-         body = excluded.body,
-         version = excluded.version,
-         content_digest = excluded.content_digest,
-         expires_at = excluded.expires_at,
-         deleted_at = NULL,
-         quarantined = excluded.quarantined,
-         quarantine_reasons_json = excluded.quarantine_reasons_json`,
-    ).run(
+  const authorized = params.conversation ? hasProductionConversation(db, {
+    ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
+  }) : params.operator ? hasActiveScopeAccess(db, params.scopeId, params.principalId) : !requiresStoredMemorySources(db);
+  if (!authorized) throw new MemoryWriteError(403, "production_authority_required");
+  if (params.rejectUnclean && isQuarantined) throw new MemoryWriteError(400, "memory_scan_blocked");
+  if (params.rejectUnclean) {
+    const previous = db.prepare("SELECT * FROM memory_notes WHERE note_id = ?").get(params.noteId) as MemoryNoteRow | undefined;
+    const tombstoned = db.prepare("SELECT 1 FROM memory_tombstones WHERE note_id = ?").get(params.noteId);
+    if (previous && (previous.principal_id !== params.principalId || previous.scope_id !== params.scopeId ||
+        previous.domain !== params.domain || previous.tier !== params.tier)) throw new MemoryWriteError(403, "memory_forbidden");
+    if (tombstoned || previous?.deleted_at != null || previous?.version !== params.expectedVersion ||
+        (previous && db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'dreaming_output' AND entity_id = ?")
+          .get(params.noteId))) throw new MemoryWriteError(409, "memory_version_conflict");
+    if (previous) invalidateDreamingReferences(db, { noteId: params.noteId }, params.now);
+    if (previous && expiresAt === undefined) expiresAt = previous.expires_at;
+  }
+  db.prepare(
+    `INSERT INTO memory_notes(
+       note_id, principal_id, scope_id, domain, tier, title, body, version,
+       content_digest, expires_at, deleted_at, quarantined, quarantine_reasons_json, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+     ON CONFLICT(note_id) DO UPDATE SET
+       title = excluded.title,
+       body = excluded.body,
+       version = excluded.version,
+       content_digest = excluded.content_digest,
+       expires_at = excluded.expires_at,
+       deleted_at = NULL,
+       quarantined = excluded.quarantined,
+       quarantine_reasons_json = excluded.quarantine_reasons_json`,
+  ).run(
+    params.noteId,
+    params.principalId,
+    params.scopeId,
+    params.domain,
+    params.tier,
+    params.title,
+    params.body,
+    version,
+    contentDigest,
+    expiresAt ?? null,
+    isQuarantined ? 1 : 0,
+    JSON.stringify(reasons),
+    params.now,
+  );
+
+  db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(params.noteId);
+  // Quarantined notes NEVER enter FTS index (evidence stays preserved in memory_notes)
+  if (!isQuarantined && (!params.rejectUnclean || expiresAt == null || expiresAt > params.now)) {
+    db.prepare("INSERT INTO memory_notes_fts(note_id, title, body) VALUES (?, ?, ?)").run(
       params.noteId,
-      params.principalId,
-      params.scopeId,
-      params.domain,
-      params.tier,
       params.title,
       params.body,
-      version,
-      contentDigest,
-      params.expiresAt ?? null,
-      isQuarantined ? 1 : 0,
-      JSON.stringify(reasons),
-      params.now,
     );
+  }
 
-    db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(params.noteId);
-    // Quarantined notes NEVER enter FTS index (evidence stays preserved in memory_notes)
-    if (!isQuarantined) {
-      db.prepare("INSERT INTO memory_notes_fts(note_id, title, body) VALUES (?, ?, ?)").run(
-        params.noteId,
-        params.title,
-        params.body,
-      );
-    }
+  if (isQuarantined) {
+    writeAuditEvent(db, {
+      entityType: "memory_note",
+      entityId: params.noteId,
+      eventKey: `quarantine:${params.noteId}:v${version}`,
+      eventType: "memory_note_quarantined",
+      occurredAt: params.now,
+      details: {
+        principalId: params.principalId,
+        scopeId: params.scopeId,
+        reasons,
+      },
+    });
+  }
 
-    if (isQuarantined) {
-      writeAuditEvent(db, {
-        entityType: "memory_note",
-        entityId: params.noteId,
-        eventKey: `quarantine:${params.noteId}:v${version}`,
-        eventType: "memory_note_quarantined",
-        occurredAt: params.now,
-        details: {
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          reasons,
-        },
-      });
-    }
+  const row = db
+    .prepare("SELECT * FROM memory_notes WHERE note_id = ?")
+    .get(params.noteId) as unknown as MemoryNoteRow;
+  if (params.rejectUnclean) {
+    writeAuditEvent(db, {
+      entityType: "memory_note", entityId: params.noteId, eventKey: `save:v${version}`, eventType: "memory_note_saved",
+      occurredAt: params.now, details: { principalId: params.principalId, scopeId: params.scopeId, domain: params.domain, version },
+    });
+  }
+  return { note: row, quarantined: isQuarantined, quarantineReasons: reasons };
+}
 
-    const row = db
-      .prepare("SELECT * FROM memory_notes WHERE note_id = ?")
-      .get(params.noteId) as unknown as MemoryNoteRow;
-    return { note: row, quarantined: isQuarantined, quarantineReasons: reasons };
-  });
+export type MemoryEditorInput = Pick<MemoryNoteWrite, "tier" | "title" | "body"> & {
+  noteId?: string; domain?: string; expectedVersion?: number; expiresAt?: number | null;
+};
+
+export function validateMemoryEditorInput(input: unknown, defaultDomain: string): MemoryEditorInput & { domain: string } {
+  if (!input || typeof input !== "object") throw new MemoryWriteError(400, "invalid_memory");
+  const { title, body, tier, noteId, expectedVersion, expiresAt, domain = defaultDomain } = input as MemoryEditorInput;
+  if (typeof title !== "string" || !title.trim() || title.length > 160 ||
+      typeof body !== "string" || !body.trim() || body.length > 12_000 ||
+      !["L0", "L1", "L2"].includes(tier) || typeof domain !== "string" || !/^[\p{L}\p{N}_.-]{1,80}$/u.test(domain) ||
+      (noteId !== undefined && (typeof noteId !== "string" || !/^[\w:-]{1,128}$/.test(noteId) ||
+        !Number.isSafeInteger(expectedVersion) || expectedVersion! < 1)) ||
+      (noteId === undefined && expectedVersion !== undefined) ||
+      (expiresAt != null && !Number.isSafeInteger(expiresAt))) throw new MemoryWriteError(400, "invalid_memory");
+  if (!scanMemoryText(title).clean || !scanMemoryText(body).clean) throw new MemoryWriteError(400, "memory_scan_blocked");
+  return { title: title.trim(), body: body.trim(), tier, domain, noteId, expectedVersion, expiresAt };
+}
+
+export function saveOperatorMemory(
+  db: DatabaseSync, actor: { principalId: string; scopeId: string; now: number }, input: MemoryEditorInput & { domain: string },
+) {
+  return upsertMemoryNote(db, { ...actor, ...input, noteId: input.noteId ?? mintId("note"),
+    version: (input.expectedVersion ?? 0) + 1, operator: true, rejectUnclean: true });
 }
 
 export function addMemoryReference(
@@ -137,6 +197,7 @@ export function deleteMemoryNoteWithTombstone(
 ): void {
   withImmediateTx(db, () => {
     db.prepare("UPDATE memory_notes SET deleted_at = ? WHERE note_id = ?").run(params.now, params.noteId);
+    invalidateDreamingReferences(db, { noteId: params.noteId }, params.now);
     db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(params.noteId);
     db.prepare(
       `INSERT OR REPLACE INTO memory_tombstones(note_id, deleted_at, reason)
@@ -153,7 +214,7 @@ export function deleteMemoryNoteWithTombstone(
   });
 }
 
-function isNoteAccessible(
+export function isNoteAccessible(
   db: DatabaseSync,
   note: MemoryNoteRow,
   params: { principalId: string; scopeId: string; now: number },
@@ -164,7 +225,7 @@ function isNoteAccessible(
   if (note.quarantined !== 0) return false;
   if (note.expires_at !== null && params.now >= note.expires_at) return false;
   const tomb = db.prepare("SELECT 1 AS t FROM memory_tombstones WHERE note_id = ?").get(note.note_id);
-  if (tomb) return false;
+  if (tomb || !memoryDerivationIsCurrent(db, { ...params, domain: note.domain }, note.note_id)) return false;
   // Re-verify scanner defense-in-depth at read time
   if (!scanMemoryText(note.title).clean || !scanMemoryText(note.body).clean) return false;
   return true;

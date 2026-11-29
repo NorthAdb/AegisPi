@@ -492,6 +492,7 @@ const TIER1_RULE_ELIGIBLE_TOOLS = new Set([
   "routine_enable",
   "workspace_write_managed",
   "local_draft_save",
+  "memory_save",
 ]);
 
 export function createRememberedRule(

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { api, formatMicroUsd, type BudgetSummary, type MemoryModelContext, type MemoryResponse } from "../client/api";
+import React, { useEffect, useRef, useState } from "react";
+import { api, formatMicroUsd, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
 
 interface MemoryViewProps {
   onToast: (msg: string) => void;
@@ -13,6 +13,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
   const [modelContext, setModelContext] = useState<MemoryModelContext | null>(null);
   const [savingDisclosure, setSavingDisclosure] = useState(false);
   const [memoryExportPreview, setMemoryExportPreview] = useState<string | null>(null);
+  const [editor, setEditor] = useState<MemoryEditor | null>(null);
+  const [busy, setBusy] = useState(false);
+  const activeQuery = useRef("");
+  const loadVersion = useRef(0);
 
   const loadModelContext = async () => {
     const { data } = await api.getMemoryModelContext();
@@ -20,8 +24,11 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
   };
 
   const loadAll = async (q?: string) => {
+    const version = ++loadVersion.current;
+    activeQuery.current = q ?? "";
     const [mRes, bRes] = await Promise.all([api.getMemory(q), api.getBudgetSummary()]);
-    if (mRes.data.ok) setMemory(mRes.data);
+    if (version !== loadVersion.current) return;
+    setMemory(mRes.data.ok ? mRes.data : null);
     if (bRes.data.ok) setBudget(bRes.data);
   };
 
@@ -29,6 +36,40 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
     void loadAll().catch(() => onToast("无法读取记忆与成本，请稍后重试。"));
     void loadModelContext().catch(() => onToast("无法读取记忆送模授权。"));
   }, []);
+
+  const scopeId = memory?.scopeId;
+  useEffect(() => {
+    if (!scopeId) return;
+    const source = new EventSource(`/api/memory/events?scopeId=${encodeURIComponent(scopeId)}`);
+    const refresh = () => {
+      setMemoryExportPreview(null);
+      void loadAll(activeQuery.current).catch(() => setMemory(null));
+    };
+    source.addEventListener("memory_changed", refresh);
+    source.addEventListener("error", refresh);
+    return () => source.close();
+  }, [scopeId]);
+
+  const mutate = async (request: () => ReturnType<typeof api.saveMemory>, success: string, onSaved?: () => void) => {
+    setBusy(true);
+    setMemoryExportPreview(null);
+    try {
+      const { status, data } = await request();
+      if (data.ok) {
+        onSaved?.();
+        onToast(success);
+      } else {
+        onToast(status === 409 ? "记录已变化，请复核刷新后的状态。" :
+          data.error === "memory_scan_blocked" ? "内容未通过安全扫描，请修改后再保存。" : "操作未完成，请检查输入和权限。");
+      }
+      await loadAll(activeQuery.current);
+      await loadModelContext();
+    } catch {
+      onToast("无法完成操作，请检查本机连接。");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const day = budget?.dayAccount;
   const usedMu = day ? day.chargedMu + day.heldMu : 0;
@@ -48,6 +89,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs">
+            {scopeId && (
+              <button type="button" className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
+                data-action="new-memory"
+                onClick={() => setEditor({ title: "", body: "", tier: "L1", domain: memory.l0Snapshot.domain })}>
+                新建记忆
+              </button>
+            )}
             <button
               type="button"
               data-action="preview-memory-md"
@@ -74,6 +122,90 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
             </a>
           </div>
         </div>
+
+        {scopeId && editor && (
+          <form data-memory-editor className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void mutate(() => api.saveMemory(scopeId, editor), "记忆已保存。", () => setEditor(null));
+            }}>
+            <h3 className="font-bold text-slate-900">{editor.noteId ? "编辑记忆" : "新建记忆"}</h3>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="grid gap-1">层级
+                <select value={editor.tier} disabled={Boolean(editor.noteId)} className="rounded-lg border border-slate-300 p-2"
+                  onChange={(event) => setEditor({ ...editor, tier: event.target.value as MemoryTier })}>
+                  <option value="L0">L0</option><option value="L1">L1</option><option value="L2">L2</option>
+                </select>
+              </label>
+              <label className="grid gap-1">域
+                <input required maxLength={80} value={editor.domain} disabled={Boolean(editor.noteId)} className="rounded-lg border border-slate-300 p-2"
+                  onChange={(event) => setEditor({ ...editor, domain: event.target.value })} />
+              </label>
+            </div>
+            <label className="grid gap-1">标题
+              <input required maxLength={160} value={editor.title} className="rounded-lg border border-slate-300 p-2"
+                onChange={(event) => setEditor({ ...editor, title: event.target.value })} />
+            </label>
+            <label className="grid gap-1">正文
+              <textarea required rows={5} maxLength={12000} value={editor.body} className="rounded-lg border border-slate-300 p-2"
+                onChange={(event) => setEditor({ ...editor, body: event.target.value })} />
+            </label>
+            <div className="flex gap-2">
+              <button type="submit" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50">保存记忆</button>
+              <button type="button" onClick={() => setEditor(null)} className="rounded-lg border border-slate-300 px-3 py-2">取消</button>
+            </div>
+          </form>
+        )}
+
+        {scopeId && memory.review && (
+          <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm" data-memory-review>
+            <h3 className="font-bold text-slate-900">Dreaming 建议</h3>
+            {!memory.review.suggestions.length && <p className="text-slate-500">暂无建议。</p>}
+            {memory.review.suggestions.map((item) => (
+              <article key={item.id} data-dreaming-id={item.id} data-dreaming-state={item.state} className="rounded-lg border border-slate-200 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-medium">{item.kind === "DUPLICATE" ? "重复记忆" : "记忆冲突"} · {item.domain}</h4>
+                  <span className="text-xs text-slate-600">
+                    {{ PENDING: "待审阅", ACCEPTED: "已接受", IGNORED: "已忽略", INVALIDATED: "来源已失效" }[item.state]}
+                  </span>
+                </div>
+                {item.sources.length > 0 && (
+                  <details className="rounded-md bg-slate-50 p-2">
+                    <summary className="cursor-pointer font-medium">核对来源</summary>
+                    {item.sources.map((note) => (
+                      <div key={note.noteId} className="mt-2 border-t border-slate-200 pt-2 break-words">
+                        <p>{note.title} · v{note.version}</p>
+                        <p className="text-xs text-slate-500">{note.noteId}</p>
+                        <p className="whitespace-pre-wrap">{note.body}</p>
+                      </div>
+                    ))}
+                  </details>
+                )}
+                {item.state === "PENDING" && (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
+                      onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "accept"), "已生成审阅记忆。")}>接受</button>
+                    <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2"
+                      onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "ignore"), "已忽略建议。")}>忽略</button>
+                  </div>
+                )}
+              </article>
+            ))}
+            {memory.review.drafts.map((draft) => (
+              <article key={draft.id} className="rounded-lg border border-slate-200 p-3 space-y-2" data-memory-save-draft>
+                <h4 className="font-medium">工具保存请求 · {draft.domain} · {draft.tier}</h4>
+                <p className="break-words">{draft.title}</p>
+                <p className="whitespace-pre-wrap break-words">{draft.body}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
+                    onClick={() => void mutate(() => api.saveMemory(scopeId, { draftId: draft.id, revision: draft.revision, remember: false }), "已批准保存。")}>批准一次</button>
+                  <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2"
+                    onClick={() => void mutate(() => api.saveMemory(scopeId, { draftId: draft.id, revision: draft.revision, remember: true }), "已保存并记住此域与层级的规则，30 天有效。")}>批准并记住 30 天</button>
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
 
         {memoryExportPreview !== null && (
           <div data-memory-md-preview className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
@@ -137,7 +269,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
 
             <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800">L1 / L2 记忆笔记（FTS5 检索）</span>
+                <span className="text-xs font-bold text-slate-800">记忆笔记（FTS5 检索）</span>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -184,6 +316,12 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                         <div className="font-semibold text-slate-900">
                           [{n.tier}] {n.title}
                         </div>
+                        <div className="flex flex-wrap gap-2">
+                          {scopeId && !n.noteId.startsWith("dream:") && (
+                            <button type="button" className="rounded-md border border-slate-300 px-2.5 py-1"
+                              onClick={() => setEditor({ noteId: n.noteId, expectedVersion: n.version, domain: n.domain,
+                                tier: n.tier as MemoryTier, title: n.title, body: n.body })}>编辑</button>
+                          )}
                         <button
                           type="button"
                           data-action="forget-memory"
@@ -202,6 +340,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                         >
                           遗忘 (Tombstone)
                         </button>
+                        </div>
                       </div>
                       <pre className="whitespace-pre-wrap font-sans text-slate-700 m-0">{n.body}</pre>
                       <div className="font-mono text-[10px] text-slate-400">

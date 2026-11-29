@@ -14,6 +14,7 @@ import {
   exportAuthorizedMemoryMarkdown,
   formatUtcInTimezone,
   freezeDomainL0Snapshot,
+  isNoteAccessible,
   listManagedFileImportsForConversation,
   listRoutineDraftsForConversation,
   listRoutines,
@@ -27,6 +28,8 @@ import {
   setSkillActiveVersion,
   skillCandidateConsole,
   SkillCandidateError,
+  MemoryWriteError,
+  memoryConsole,
   type MemoryNoteRow,
   type RoutineScheduleSpec,
   type RoutineSkipCondition,
@@ -2814,11 +2817,17 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!body.toolName || !body.targetPattern) {
       return c.json({ ok: false, error: "missing_rule_fields" }, 400);
     }
+    const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
+    if (body.toolName === "memory_save" && (config.host.config.egressPolicy?.stage !== 3 ||
+        typeof scopeId !== "string" || !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId) ||
+        typeof body.targetPattern !== "string" || !/^memory:[\p{L}\p{N}_.-]{1,80}:L[12]$/u.test(body.targetPattern))) {
+      return c.json({ ok: false, error: "memory_rule_forbidden" }, 403);
+    }
     const ttlMs = Math.max(1, Math.min(90, body.ttlDays ?? 30)) * 24 * 60 * 60 * 1000;
     const now = nowFn();
     const res = createRememberedRule(config.host.govDb, {
       principalId: session.principalId,
-      scopeId: body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default",
+      scopeId,
       toolName: body.toolName,
       targetPattern: body.targetPattern,
       actionSummary: body.actionSummary,
@@ -2904,12 +2913,80 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json({ ok: true });
   });
 
+  const stageThreeMemory = config.host.config.egressPolicy?.stage === 3;
+  const memoryScope = config.host.config.defaultScopeId ?? "scope:default";
+  let closingMemoryStreams = false;
+
+  app.get("/api/memory/events", (c) => {
+    if (!stageThreeMemory) return c.json({ error: "stage3_required" }, 404);
+    const session = c.get("authSession");
+    const scopeId = c.req.query("scopeId") ?? memoryScope;
+    const runtimeEpoch = config.host.runtimeEpoch;
+    if (!hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
+      return c.json({ error: "memory_forbidden" }, 403);
+    }
+    return streamSSE(c, async (stream) => {
+      let previous = "";
+      while (!closingMemoryStreams && !stream.aborted && config.host.runtimeEpoch === runtimeEpoch) {
+        const now = nowFn();
+        const live = config.host.govDb.prepare("SELECT 1 FROM sessions WHERE token_digest = ? AND revoked_at IS NULL AND expires_at > ?")
+          .get(session.tokenDigest, now);
+        if (!live || !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) break;
+        const review = memoryConsole(config.host, session.principalId, scopeId, now).review();
+        const digest = sha256Hex(JSON.stringify(review));
+        if (digest !== previous) {
+          await stream.writeSSE({ event: "memory_changed", data: "{}" });
+          previous = digest;
+        }
+        await stream.sleep(1000);
+      }
+    });
+  });
+
+  app.post("/api/memory", bodyLimit({ maxSize: 64_000 }), async (c) => {
+    if (!stageThreeMemory) return c.json({ ok: false, error: "stage3_required" }, 404);
+    const body: unknown = await c.req.json().catch(() => null);
+    const scope = body && typeof body === "object" && "scopeId" in body ? body.scopeId : memoryScope;
+    if (typeof scope !== "string") return c.json({ ok: false, error: "invalid_memory_scope" }, 400);
+    const principalId = c.get("authSession").principalId;
+    if (!hasActiveScopeAccess(config.host.govDb, scope, principalId)) return c.json({ ok: false, error: "memory_forbidden" }, 403);
+    try {
+      const receipt = memoryConsole(config.host, principalId, scope, nowFn()).write(body);
+      await projectionHub.notifyAllActive("memory_saved");
+      return c.json({ ok: true, ...receipt });
+    } catch (error) {
+      if (!(error instanceof MemoryWriteError)) throw error;
+      return c.json({ ok: false, error: error.message }, error.status);
+    }
+  });
+
+  app.post("/api/memory/dreaming/suggestions/:id/decide", bodyLimit({ maxSize: 2048 }), async (c) => {
+    if (!stageThreeMemory) return c.json({ ok: false, error: "stage3_required" }, 404);
+    const body = await c.req.json<{ action?: unknown; revision?: unknown; scopeId?: unknown }>().catch(() => null);
+    const scope = body?.scopeId ?? memoryScope;
+    if (!body || (body.action !== "accept" && body.action !== "ignore") || typeof body.revision !== "string" ||
+        typeof scope !== "string") return c.json({ ok: false, error: "invalid_dreaming_decision" }, 400);
+    try {
+      const decision = memoryConsole(config.host, c.get("authSession").principalId, scope, nowFn())
+        .decide(c.req.param("id"), body.action, body.revision);
+      await projectionHub.notifyAllActive("dreaming_decided");
+      return c.json({ ok: true, ...decision });
+    } catch (error) {
+      if (!(error instanceof MemoryWriteError)) throw error;
+      return c.json({ ok: false, error: error.message }, error.status);
+    }
+  });
+
   app.get("/api/memory", (c) => {
     const session = c.get("authSession");
     const query = (c.req.query("q") ?? "").trim();
     const domain = c.req.query("domain") ?? config.host.config.defaultMemoryDomain ?? "default";
     const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
     const now = nowFn();
+    if (stageThreeMemory && !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
+      return c.json({ ok: false, error: "memory_forbidden" }, 403);
+    }
+    const review = stageThreeMemory ? memoryConsole(config.host, session.principalId, scopeId, now).review() : undefined;
 
     const l0 = freezeDomainL0Snapshot(config.host.govDb, {
       principalId: session.principalId,
@@ -2960,7 +3037,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
             LIMIT 100`,
         )
         .all(session.principalId, scopeId, now) as unknown as MemoryNoteRow[];
-      notes = rawRows.map((n) => ({
+      notes = rawRows.filter((n) => {
+        if (!stageThreeMemory && !n.note_id.startsWith("dream:")) return true;
+        return hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId) &&
+          isNoteAccessible(config.host.govDb, n, { principalId: session.principalId, scopeId, now });
+      }).map((n) => ({
         noteId: n.note_id,
         domain: n.domain,
         tier: n.tier,
@@ -2977,11 +3058,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         `SELECT t.note_id, t.deleted_at, t.reason, n.title, n.domain
            FROM memory_tombstones t
            LEFT JOIN memory_notes n ON n.note_id = t.note_id
-          WHERE n.principal_id = ? OR n.principal_id IS NULL
+          WHERE ${stageThreeMemory ? "n.principal_id = ? AND n.scope_id = ?" : "n.principal_id = ? OR n.principal_id IS NULL"}
           ORDER BY t.deleted_at DESC
           LIMIT 50`,
       )
-      .all(session.principalId) as Array<{
+      .all(...(stageThreeMemory ? [session.principalId, scopeId] : [session.principalId])) as Array<{
       note_id: string;
       deleted_at: number;
       reason: string;
@@ -2991,6 +3072,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
     return c.json({
       ok: true,
+      ...(review ? { review, scopeId } : {}),
       l0Snapshot: {
         domain: l0.domain,
         noteCount: l0.notes.length,
@@ -3016,12 +3098,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const noteId = c.req.param("noteId");
     const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
     const existing = config.host.govDb
-      .prepare("SELECT note_id, principal_id, deleted_at FROM memory_notes WHERE note_id = ?")
-      .get(noteId) as { note_id: string; principal_id: string; deleted_at: number | null } | undefined;
+      .prepare("SELECT note_id, principal_id, deleted_at, scope_id FROM memory_notes WHERE note_id = ?")
+      .get(noteId) as { note_id: string; principal_id: string; deleted_at: number | null; scope_id: string } | undefined;
     if (!existing) {
       return c.json({ ok: false, error: "memory_note_not_found" }, 404);
     }
-    if (existing.principal_id !== session.principalId) {
+    if (existing.principal_id !== session.principalId ||
+        (stageThreeMemory && !hasActiveScopeAccess(config.host.govDb, existing.scope_id, session.principalId))) {
       return c.json({ ok: false, error: "forbidden" }, 403);
     }
     const now = nowFn();
@@ -3352,6 +3435,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     baseUrl: `http://${bindHost}:${boundPort}`,
     projectionHub,
     close: async () => {
+      closingMemoryStreams = true;
       closingWeb = Boolean(config.requestOperatorRestart);
       offHostChanges();
       projectionHub.closeAll();
