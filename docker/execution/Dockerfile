@@ -9,21 +9,10 @@
 # 挂载所有权契约（审计 F2）：/job/output 由本镜像以 uid 999(aegis) 预建，
 # 宿主用 named volume 挂载（空 volume 以镜像内目录初始化），任何引擎、
 # 任何宿主 umask 下 runner 都可写自己的证据；宿主不做全局 chmod 777。
-# git 来自 bookworm 源（随源浮动；基础镜像仍按 digest 固定）：镜像内真实存在
-# git，逃逸电池的 git -c 探针才是可证伪的边界演示，而不是空断言（审计 F5）。
 FROM node@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 
-# The apt step retries a bounded number of times: this build host's egress
-# proxy intermittently 502s individual debian mirror requests (measured,
-# same flakiness on transparent and explicit proxy paths). A transient
-# mirror failure must not be mistaken for a broken image contract, and the
-# git --version assertion makes a silent retry-exhaustion a loud failure.
-RUN for i in 1 2 3 4 5; do apt-get update && break || sleep 6; done \
- && for i in 1 2 3 4 5 6; do apt-get install -y --no-install-recommends --fix-missing git && break || sleep 6; done \
- && git --version \
- && rm -rf /var/lib/apt/lists/* \
- && groupadd --system aegis \
- && useradd --system --gid aegis --create-home aegis \
+RUN groupadd --gid 999 aegis \
+ && useradd --uid 999 --no-log-init --gid aegis --create-home aegis \
  && mkdir -p /job/input /job/work /job/output \
  && chown aegis:aegis /job/input /job/work /job/output
 USER aegis

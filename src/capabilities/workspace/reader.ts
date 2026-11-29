@@ -1,0 +1,118 @@
+import { createHash } from "node:crypto";
+import { closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { validateAndResolveWorkspacePath } from "./path-jail.ts";
+
+const MAX_FILE_BYTES = 256 * 1024;
+const MAX_DEPTH = 8;
+const MAX_ENTRIES = 256;
+const MAX_LIST_BYTES = 4 * 1024 * 1024;
+
+export class WorkspaceReadError extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
+}
+
+function checkedRoot(root: string): string {
+  const absolute = path.resolve(root);
+  const stats = lstatSync(absolute, { throwIfNoEntry: false });
+  if (!stats?.isDirectory() || stats.isSymbolicLink() || realpathSync(absolute).toLowerCase() !== absolute.toLowerCase()) {
+    throw new WorkspaceReadError("invalid_workspace_root");
+  }
+  return absolute;
+}
+
+function readRegularFile(root: string, relPath: string, maxBytes: number) {
+  const resolved = validateAndResolveWorkspacePath(root, relPath);
+  if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
+  const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
+  if (!before?.isFile()) throw new WorkspaceReadError("workspace_file_missing");
+  if (before.size > maxBytes) throw new WorkspaceReadError("workspace_file_too_large");
+  const fd = openSync(resolved.absolutePath, "r");
+  try {
+    const actual = fstatSync(fd);
+    if (!actual.isFile() || actual.nlink !== 1 ||
+        actual.dev !== before.dev || actual.ino !== before.ino || actual.size !== before.size) {
+      throw new WorkspaceReadError("workspace_file_changed");
+    }
+    const buffer = Buffer.alloc(actual.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const count = readSync(fd, buffer, length, buffer.length - length, null);
+      if (!count) break;
+      length += count;
+    }
+    const after = fstatSync(fd);
+    if (length !== actual.size || after.mtimeMs !== actual.mtimeMs || after.ctimeMs !== actual.ctimeMs) {
+      throw new WorkspaceReadError("workspace_file_changed");
+    }
+    const bytes = buffer.subarray(0, length);
+    return {
+      relPath: resolved.normalizedRelPath, bytes, sizeBytes: length,
+      contentDigest: createHash("sha256").update(bytes).digest("hex"),
+    };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function readWorkspaceFile(root: string, relPath: string) {
+  try {
+    const { bytes, ...metadata } = readRegularFile(checkedRoot(root), relPath, MAX_FILE_BYTES);
+    let content: string;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new WorkspaceReadError("workspace_file_invalid_utf8");
+    }
+    return { ...metadata, content };
+  } catch (error) {
+    if (error instanceof WorkspaceReadError) throw error;
+    throw new WorkspaceReadError("workspace_read_failed");
+  }
+}
+
+export function listWorkspaceFiles(
+  root: string,
+  options: { directory?: string; mayRead?: (relativePath: string) => boolean } = {},
+): Array<{ relPath: string; sizeBytes: number; contentDigest: string }> {
+  try {
+    const base = checkedRoot(root);
+    const directory = options.directory ?? "";
+    const selected = directory ? validateAndResolveWorkspacePath(base, directory, "directory") : undefined;
+    if (selected && !selected.ok) throw new WorkspaceReadError(selected.code);
+    const prefix = selected?.normalizedRelPath ?? "";
+    const files: Array<{ relPath: string; sizeBytes: number; contentDigest: string }> = [];
+    let entries = 0;
+    let remaining = MAX_LIST_BYTES;
+    function walk(relDir: string, depth: number): void {
+      if (depth > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
+      const dir = opendirSync(path.join(base, relDir));
+      try {
+        for (let item; (item = dir.readSync()) !== null;) {
+          if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");
+          const relPath = relDir ? relDir + "/" + item.name : item.name;
+          if (item.isDirectory()) {
+            const child = validateAndResolveWorkspacePath(base, relPath, "directory");
+            if (!child.ok) throw new WorkspaceReadError(child.code);
+            walk(relPath, depth + 1);
+          } else if (!options.mayRead || options.mayRead(relPath)) {
+            const { bytes, ...metadata } = readRegularFile(base, relPath, Math.min(MAX_FILE_BYTES, remaining));
+            remaining -= bytes.length;
+            files.push(metadata);
+          }
+        }
+      } finally {
+        dir.closeSync();
+      }
+    }
+    walk(prefix, 0);
+    return files.sort((a, b) => a.relPath.localeCompare(b.relPath));
+  } catch (error) {
+    if (error instanceof WorkspaceReadError) throw error;
+    throw new WorkspaceReadError("workspace_list_failed");
+  }
+}

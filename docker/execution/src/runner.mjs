@@ -129,8 +129,16 @@ export function runJob(manifest, { activeChild } = {}) {
       stdio: ["ignore", "pipe", "pipe"],
     });
     if (activeChild) activeChild.child = child;
-    child.stdout.on("data", (c) => out.write(c));
-    child.stderr.on("data", (c) => err.write(c));
+    child.stdout.on("data", (c) => {
+      out.write(c);
+      if (!out.truncated()) process.stdout.write(c);
+      else child.kill("SIGKILL");
+    });
+    child.stderr.on("data", (c) => {
+      err.write(c);
+      if (!err.truncated()) process.stderr.write(c);
+      else child.kill("SIGKILL");
+    });
     let done = false;
     let cancelled = false;
     const finish = ({ exitCode, timedOut, signal = null }) => {
@@ -161,7 +169,7 @@ export function runJob(manifest, { activeChild } = {}) {
     }, manifest.deadlineMs);
     // A null exitCode means the child died by SIGNAL (OOM kill, pid-limit
     // kill): that is abnormal termination evidence, never a success.
-    child.on("exit", (code, signal) => finish({ exitCode: code, timedOut: false, signal: signal ?? null }));
+    child.on("close", (code, signal) => finish({ exitCode: code, timedOut: false, signal: signal ?? null }));
     child.on("error", (e) => {
       try {
         writeFileSync(stderrPath + ".spawn-error", `${e.message}\n`, { flag: "a" });
@@ -213,7 +221,7 @@ export async function main() {
       : typeof result.exitCode === "number"
         ? result.exitCode
         : 137;
-  process.exit(exitCode);
+  process.exitCode = exitCode;
 }
 
 if (process.argv[1] && process.argv[1].endsWith("runner.mjs") && !process.env.AEGISPI_RUNNER_IMPORT_ONLY) {

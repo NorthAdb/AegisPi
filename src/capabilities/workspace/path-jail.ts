@@ -6,6 +6,8 @@ const WINDOWS_RESERVED_NAMES = new Set([
   "PRN",
   "AUX",
   "NUL",
+  "CONIN$",
+  "CONOUT$",
   "COM1",
   "COM2",
   "COM3",
@@ -48,6 +50,7 @@ export interface RejectedWorkspacePath {
 export function validateAndResolveWorkspacePath(
   workspaceRoot: string,
   rawRelPath: string,
+  target: "file" | "directory" = "file",
 ): ValidatedWorkspacePath | RejectedWorkspacePath {
   if (typeof rawRelPath !== "string" || rawRelPath.trim().length === 0) {
     return { ok: false, code: "empty_path", reason: "Target relative path must be non-empty" };
@@ -71,7 +74,10 @@ export function validateAndResolveWorkspacePath(
     if (seg.endsWith(".") || seg.endsWith(" ")) {
       return { ok: false, code: "windows_trailing_dot_or_space", reason: `Illegal Windows trailing dot/space in segment '${seg}'` };
     }
-    const baseName = seg.split(".")[0]!.toUpperCase();
+    if (/[<>"|?*\x01-\x1f]/.test(seg)) {
+      return { ok: false, code: "invalid_windows_path_component", reason: "Path contains a reserved Windows character" };
+    }
+    const baseName = seg.split(".")[0]!.trimEnd().toUpperCase().replace(/[¹²³]/g, (digit) => String("¹²³".indexOf(digit) + 1));
     if (WINDOWS_RESERVED_NAMES.has(baseName)) {
       return { ok: false, code: "windows_device_name_rejected", reason: `Reserved Windows device name rejected: ${seg}` };
     }
@@ -114,7 +120,7 @@ export function validateAndResolveWorkspacePath(
       return { ok: false, code: "root_escape", reason: `Resolved path escapes workspace root: ${rawRelPath}` };
     }
 
-    if (!isLast) {
+    if (!isLast || target === "directory") {
       if (!st.isDirectory()) {
         return { ok: false, code: "parent_not_directory", reason: `Parent component '${seg}' is not a directory` };
       }

@@ -22,7 +22,6 @@
 // any symlink whose target escapes the extraction root.
 
 import { spawn } from "node:child_process";
-import { lookup as dnsLookup } from "node:dns/promises";
 import {
   chmodSync,
   createReadStream,
@@ -38,8 +37,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
+import { isPublicIpv4, validateAcquisitionUrl } from "./destination.mjs";
 import { createGunzip } from "node:zlib";
 import { createHash } from "node:crypto";
 import { Transform } from "node:stream";
@@ -50,8 +48,8 @@ const PLAN_PATH = "/plan/plan.json";
 const OUT_ROOT = "/downloads";
 const REPORT_PATH = join(OUT_ROOT, "report.json");
 const MAX_REDIRECTS = 5;
-const MAX_ENTRIES = 20000;
-const MAX_DEPTH = 64;
+const MAX_ENTRIES = 256;
+const MAX_DEPTH = 8;
 
 export function parsePlan(raw) {
   let p;
@@ -73,17 +71,10 @@ export function parsePlan(raw) {
     if (e === null || typeof e !== "object") {
       return { ok: false, reason: "each entry must be an object" };
     }
-    let u;
     try {
-      u = new URL(e.url);
+      validateAcquisitionUrl(e.url);
     } catch {
-      return { ok: false, reason: `entry url ${JSON.stringify(e.url)} is not a URL` };
-    }
-    if (u.protocol !== "http:" && u.protocol !== "https:") {
-      return { ok: false, reason: `entry url scheme ${u.protocol} is not http/https` };
-    }
-    if (u.username !== "" || u.password !== "") {
-      return { ok: false, reason: "entry url embeds credentials; the downloader never carries credentials" };
+      return { ok: false, reason: "entry requires an approved public HTTP(S) destination" };
     }
     if (typeof e.destRelPath !== "string" || e.destRelPath.length === 0) {
       return { ok: false, reason: "destRelPath must be a non-empty string" };
@@ -98,7 +89,7 @@ export function parsePlan(raw) {
     if (!Number.isInteger(e.maxSizeBytes) || e.maxSizeBytes <= 0 || e.maxSizeBytes > 1024 * 1024 * 1024) {
       return { ok: false, reason: "maxSizeBytes must be a positive integer (<= 1 GiB)" };
     }
-    if (e.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(e.sha256)) {
+    if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) {
       return { ok: false, reason: "sha256 must be 64 lowercase hex chars" };
     }
     if (e.allowedRedirectHosts !== undefined) {
@@ -125,142 +116,28 @@ export function inside(root, path) {
   return rel === r || rel.startsWith(r + sep);
 }
 
-function parseIpv4Int(ip) {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  let val = 0;
-  for (const p of parts) {
-    if (!/^\d+$/.test(p)) return null;
-    const n = Number(p);
-    if (n < 0 || n > 255) return null;
-    val = (val * 256 + n) >>> 0;
-  }
-  return val;
-}
-
-function isDisallowedIp(rawIp) {
-  const ip = String(rawIp ?? "").replace(/^\[|\]$/g, "").split("%")[0].toLowerCase();
-  const ver = isIP(ip);
-  if (ver === 4) {
-    const n = parseIpv4Int(ip);
-    if (n === null) return true;
-    const a = (n >>> 24) & 0xff;
-    const b = (n >>> 16) & 0xff;
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    return false;
-  }
-  if (ver === 6) {
-    if (ip === "::" || ip === "::1") return true;
-    if (ip.startsWith("::ffff:")) {
-      const rest = ip.slice("::ffff:".length);
-      if (isIP(rest) === 4) return isDisallowedIp(rest);
-      const hexParts = rest.split(":");
-      if (hexParts.length === 2) {
-        const hi = parseInt(hexParts[0], 16);
-        const lo = parseInt(hexParts[1], 16);
-        if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
-          return isDisallowedIp(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`);
-        }
-      }
-      return true;
-    }
-    const firstWord = parseInt(ip.split(":")[0] || "0", 16);
-    if ((firstWord & 0xfe00) === 0xfc00) return true;
-    if ((firstWord & 0xffc0) === 0xfe80) return true;
-    if ((firstWord & 0xff00) === 0xff00) return true;
-    return false;
-  }
-  return true;
-}
-
-function isLocalGatewayHttpTarget(u) {
-  if (u.protocol !== "http:") return false;
-  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  return (
-    host === "host.docker.internal" ||
-    host.endsWith(".host-gateway.local") ||
-    host === "127.0.0.1" ||
-    host === "::1" ||
-    host === "localhost"
-  );
-}
-
-function requestWithPinnedLookup(u, { timeoutMs = 30000 } = {}) {
+function requestThroughProxy(target, timeoutMs) {
   return new Promise((resolveReq, rejectReq) => {
-    const isHttps = u.protocol === "https:";
-    const allowPrivate = isLocalGatewayHttpTarget(u);
-    const fn = isHttps ? httpsRequest : httpRequest;
-    const hostClean = u.hostname.replace(/^\[|\]$/g, "");
-    if (isIP(hostClean) !== 0 && !allowPrivate && isDisallowedIp(hostClean)) {
-      const err = new Error(`refused non-public IP address ${hostClean}`);
-      err.isPolicyBlock = true;
-      rejectReq(err);
-      return;
-    }
-    const safeLookup = (hostname, opts, cb) => {
-      if (typeof opts === "function") {
-        cb = opts;
-        opts = {};
-      }
-      if (isIP(hostname) !== 0) {
-        if (!allowPrivate && isDisallowedIp(hostname)) {
-          const err = new Error(`refused non-public IP address ${hostname}`);
-          err.isPolicyBlock = true;
-          cb(err);
-          return;
-        }
-        if (opts?.all) cb(null, [{ address: hostname, family: isIP(hostname) }]);
-        else cb(null, hostname, isIP(hostname));
+    validateAcquisitionUrl(target.href);
+    const req = httpRequest({
+      hostname: "aegis-acquisition-proxy",
+      port: 8080,
+      path: "/object?url=" + encodeURIComponent(target.href),
+      timeout: timeoutMs,
+    }, (res) => {
+      if (!isPublicIpv4(res.headers["x-aegis-connected-ip"])) {
+        res.destroy();
+        rejectReq(new Error("proxy did not verify a public destination"));
         return;
       }
-      dnsLookup(hostname, { all: true })
-        .then((addrs) => {
-          if (!addrs || addrs.length === 0) {
-            cb(Object.assign(new Error(`DNS returned no addresses for ${hostname}`), { code: "ENOTFOUND" }));
-            return;
-          }
-          if (!allowPrivate) {
-            const bad = addrs.find((a) => isDisallowedIp(a.address));
-            if (bad) {
-              const err = new Error(`refused non-public IP ${bad.address} resolved for ${hostname}`);
-              err.isPolicyBlock = true;
-              cb(err);
-              return;
-            }
-          }
-          if (opts?.all) cb(null, addrs);
-          else cb(null, addrs[0].address, addrs[0].family);
-        })
-        .catch((err) => cb(err));
-    };
-
-    const req = fn(
-      {
-        protocol: u.protocol,
-        hostname: hostClean,
-        port: u.port || (isHttps ? 443 : 80),
-        path: `${u.pathname}${u.search}`,
-        method: "GET",
-        lookup: safeLookup,
-        timeout: timeoutMs,
-      },
-      (res) => resolveReq(res),
-    );
-    req.on("timeout", () => {
-      req.destroy(new Error(`request timed out after ${timeoutMs}ms`));
+      resolveReq(res);
     });
+    req.on("timeout", () => req.destroy(new Error("acquisition proxy deadline")));
     req.on("error", rejectReq);
     req.end();
   });
 }
 
-// Follows redirects manually so every hop stays http/https, prevents https->http
-// downgrade and same-host cross-port jumps, blocks non-public IPs atomically in
-// socket lookup, and restricts redirects to explicit allowedRedirectHosts.
 export async function fetchTo(url, destPath, { maxSizeBytes, sha256, allowedRedirectHosts = [], timeoutMs = 60000 } = {}) {
   const original = new URL(url);
   const allowedNames = new Set(allowedRedirectHosts.map((h) => String(h).toLowerCase()));
@@ -286,7 +163,7 @@ export async function fetchTo(url, destPath, { maxSizeBytes, sha256, allowedRedi
     }
     let res;
     try {
-      res = await requestWithPinnedLookup(u, { timeoutMs });
+      res = await requestThroughProxy(u, timeoutMs);
     } catch (e) {
       return {
         ok: false,
@@ -472,6 +349,12 @@ export async function extractTar(archivePath, destDir, { maxSizeBytes }) {
   const plainTar = `${archivePath}.tar`;
   const bounded = await boundedGunzip(archivePath, plainTar, { maxSizeBytes });
   if (!bounded.ok) return bounded;
+  try {
+    verifyTarHeaders(readFileSync(plainTar), maxSizeBytes);
+  } catch {
+    rmSync(plainTar, { force: true });
+    return { ok: false, reason: "unsafe archive members" };
+  }
   mkdirSync(destDir, { recursive: true });
   // GNU tar itself refuses absolute members and `..` members; the walk below
   // verifies what actually landed on disk.
@@ -489,6 +372,44 @@ export async function extractTar(archivePath, destDir, { maxSizeBytes }) {
     return { ok: false, reason: `extracted tree rejected: ${walk.problems.join("; ")}` };
   }
   return { ok: true, entries: walk.entries, totalBytes: walk.totalBytes };
+}
+
+function verifyTarHeaders(bytes, limit) {
+  const paths = new Map();
+  let size = 0;
+  for (let offset = 0; offset + 512 <= bytes.length;) {
+    const header = bytes.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) {
+      if (paths.size && offset + 1024 <= bytes.length && bytes.subarray(offset).every((byte) => byte === 0)) return;
+      break;
+    }
+    const field = (start, end) => {
+      const range = header.subarray(start, end);
+      const nul = range.indexOf(0);
+      return new TextDecoder("utf-8", { fatal: true }).decode(nul < 0 ? range : range.subarray(0, nul));
+    };
+    const expected = field(148, 156).trim();
+    const checksum = header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0);
+    const mode = header[156];
+    const octalSize = field(124, 136).trim();
+    if (!/^[0-7]+$/.test(expected) || parseInt(expected, 8) !== checksum ||
+        !/^[0-7]+$/.test(octalSize) || ![0, 48, 53].includes(mode)) break;
+    const length = parseInt(octalSize, 8);
+    if (!Number.isSafeInteger(length) || mode === 53 && length !== 0) break;
+    const name = field(0, 100);
+    const prefix = field(345, 500);
+    const relative = (prefix ? prefix + "/" + name : name).replace(/\/$/, "");
+    const segments = relative.split("/");
+    if (segments.length > MAX_DEPTH || segments.some((part) => !part || part === "." || part === ".." ||
+        /[\\:<>"|?*\x00-\x1f]/.test(part) || /[. ]$/.test(part))) break;
+    const key = relative.normalize("NFC").toLowerCase();
+    if (paths.has(key) || paths.size >= MAX_ENTRIES) break;
+    paths.set(key, mode);
+    size += length;
+    if (size > limit) break;
+    offset += 512 + Math.ceil(length / 512) * 512;
+  }
+  throw new Error("invalid tar member");
 }
 
 export async function main() {
@@ -526,7 +447,6 @@ export async function main() {
           continue;
         }
         const ex = await extractTar(archive, dest, { maxSizeBytes: entry.maxSizeBytes });
-        rmSync(archive, { force: true });
         results.push({
           destRelPath: entry.destRelPath,
           ok: ex.ok,

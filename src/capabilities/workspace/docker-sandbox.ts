@@ -65,7 +65,7 @@ function execDockerSync(
   };
 }
 
-async function execDockerAsync(
+export async function execDockerAsync(
   args: string[],
   timeoutMs = 25_000,
 ): Promise<{ status: number | null; stdout: string; stderr: string; cliEnvKeys: string[]; cliEnvEntries: Array<[string, string]> }> {
@@ -108,7 +108,7 @@ async function execDockerAsync(
       stderr += err.message;
       finish(1);
     });
-    child.once("exit", (code) => finish(code));
+    child.once("close", (code) => finish(code));
   });
 }
 
@@ -954,6 +954,11 @@ export async function exportRegularFilesFromVolumeReadOnlyAsync(params: {
   imageName?: string;
   approvedImageId: string;
   maxFiles?: number;
+  maxDepth?: number;
+  maxEntries?: number;
+  containerName?: string;
+  user?: string;
+  labels?: Readonly<Record<string, string>>;
   maxFileBytes?: number;
   maxTotalBytes?: number;
   timeoutMs?: number;
@@ -984,24 +989,34 @@ const MAX_FILES = ${maxFiles};
 const MAX_FILE_BYTES = ${maxFileBytes};
 const MAX_TOTAL_BYTES = ${maxTotalBytes};
 const files = [];
+const paths = new Set();
+const MAX_DEPTH = ${params.maxDepth ?? 64};
+const MAX_ENTRIES = ${params.maxEntries ?? 20000};
+let visited = 0;
 let totalBytes = 0;
 function fail(code, reason) {
   process.stdout.write(JSON.stringify({ ok: false, code, reason }) + "\\n");
   process.exit(0);
 }
-function walk(dirAbs, relPrefix) {
-  const entries = fs.readdirSync(dirAbs);
-  entries.sort();
-  for (const name of entries) {
+function walk(dirAbs, relPrefix, depth) {
+  if (depth > MAX_DEPTH) fail("directory_depth_quota_exceeded", "Export directory depth limit");
+  const dir = fs.opendirSync(dirAbs);
+  try {
+  for (let item; (item = dir.readSync()) !== null;) {
+    const name = item.name;
+    if (++visited > MAX_ENTRIES) fail("entry_count_quota_exceeded", "Export entry limit");
     if (name === "." || name === ".." || name.includes("/") || name.includes("\\\\") || name.includes(":") || name.includes("\\0")) {
       fail("invalid_entry_name", "Rejected entry name: " + name);
     }
     const full = path.join(dirAbs, name);
     const rel = relPrefix ? relPrefix + "/" + name : name;
+    const key = rel.normalize("NFC").toLowerCase();
+    if (paths.has(key)) fail("path_collision", "Export path collision");
+    paths.add(key);
     const st = fs.lstatSync(full);
     if (st.isSymbolicLink()) fail("symlink_rejected", "Symlink rejected in export volume: " + rel);
     if (st.isFIFO() || st.isSocket() || st.isCharacterDevice() || st.isBlockDevice()) fail("non_regular_file_rejected", "Special device/FIFO/socket rejected in export volume: " + rel);
-    if (st.isDirectory()) { walk(full, rel); continue; }
+    if (st.isDirectory()) { walk(full, rel, depth + 1); continue; }
     if (!st.isFile()) fail("non_regular_file_rejected", "Unrecognized non-regular file type: " + rel);
     if (st.nlink > 1) fail("hardlink_rejected", "Hardlink rejected in export volume (nlink=" + st.nlink + "): " + rel);
     if (files.length + 1 > MAX_FILES) fail("file_count_quota_exceeded", "Export file count exceeds limit " + MAX_FILES);
@@ -1013,6 +1028,7 @@ function walk(dirAbs, relPrefix) {
     const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
     files.push({ relPath: rel, sizeBytes: buf.length, sha256, contentBase64: buf.toString("base64") });
   }
+  } finally { dir.closeSync(); }
 }
 try {
   try {
@@ -1021,7 +1037,7 @@ try {
   } catch (roErr) {
     if (roErr && roErr.code !== "EROFS" && roErr.code !== "EACCES" && roErr.code !== "EPERM") {}
   }
-  walk(ROOT, "");
+  walk(ROOT, "", 0);
   process.stdout.write(JSON.stringify({ ok: true, readOnlyMountVerified: true, totalBytes, files }) + "\\n");
 } catch (err) {
   fail("exporter_error", err && err.message ? err.message : String(err));
@@ -1031,6 +1047,10 @@ try {
     [
       "run",
       "--rm",
+      "--pull", "never",
+      ...(params.user ? ["--user", params.user] : []),
+      ...(params.containerName ? ["--name", params.containerName] : []),
+      ...Object.entries(params.labels ?? {}).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
       "--network",
       "none",
       "--read-only",
