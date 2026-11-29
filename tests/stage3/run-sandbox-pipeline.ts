@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,14 +63,57 @@ for (const value of ["", "../escape", "C:\\escape", "/tmp/escape", "reports/CON.
 }
 linkSync(path.join(workspace, "reports", "fixture.txt"), path.join(workspace, "hard.txt"));
 assert.throws(() => readWorkspaceFile(workspace, "hard.txt"), /hardlink_rejected/);
+assert.throws(() => listWorkspaceFiles(workspace), /hardlink_rejected/);
 unlinkSync(path.join(workspace, "hard.txt"));
 symlinkSync(path.join(workspace, "reports"), path.join(workspace, "junction"), "junction");
 assert.throws(() => readWorkspaceFile(workspace, "junction/fixture.txt"), /symlink_rejected|reparse_point_or_junction/);
+assert.throws(() => listWorkspaceFiles(workspace, { directory: "junction" }), /symlink_rejected|reparse_point_or_junction/);
 unlinkSync(path.join(workspace, "junction"));
+// Swap an ancestor between Path Jail validation and the reader's initial stat/open.
+const outside = path.join(directory, "outside");
+const racing = path.join(workspace, "racing");
+const parked = path.join(workspace, "racing-original");
+mkdirSync(outside);
+mkdirSync(racing);
+writeFileSync(path.join(outside, "same.txt"), "outside");
+writeFileSync(path.join(racing, "same.txt"), "inside");
+const originalStat = fs.lstatSync;
+let matchingStats = 0;
+const swapBeforeStat = mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
+  if (args[0] === path.join(racing, "same.txt") && ++matchingStats === 2) {
+    fs.renameSync(racing, parked);
+    symlinkSync(outside, racing, "junction");
+  }
+  return Reflect.apply(originalStat, fs, args);
+});
+syncBuiltinESMExports();
+try {
+  assert.throws(() => readWorkspaceFile(workspace, "racing/same.txt"), /workspace_file_changed|symlink_rejected|reparse_point/);
+} finally {
+  assert.ok(matchingStats >= 2);
+  swapBeforeStat.mock.restore();
+  syncBuiltinESMExports();
+  if (existsSync(parked)) {
+    unlinkSync(racing);
+    fs.renameSync(parked, racing);
+  }
+}
+
 writeFileSync(path.join(workspace, "bad-utf8"), Buffer.from([0xff]));
 assert.throws(() => readWorkspaceFile(workspace, "bad-utf8"), /invalid_utf8/);
 writeFileSync(path.join(workspace, "too-large"), Buffer.alloc(256 * 1024 + 1));
 assert.throws(() => readWorkspaceFile(workspace, "too-large"), /too_large/);
+
+for (const invalidDirectory of ["../escape", "/etc", "reports/CON", "reports/path:ads"]) {
+  assert.throws(() => listWorkspaceFiles(workspace, { directory: invalidDirectory }));
+}
+const deepPath = Array.from({ length: 9 }, () => "nested").join("/");
+mkdirSync(path.join(workspace, deepPath), { recursive: true });
+assert.throws(() => listWorkspaceFiles(workspace, { directory: deepPath }), /workspace_list_too_deep/);
+const many = path.join(workspace, "many");
+mkdirSync(many);
+for (let i = 0; i < 257; i++) writeFileSync(path.join(many, String(i)), "");
+assert.throws(() => listWorkspaceFiles(workspace, { directory: "many" }), /workspace_list_too_many_entries/);
 
 const acquisitionImageId = await docker(["image", "inspect", process.env["AEGISPI_S3_TEST_ACQUISITION_IMAGE"] ??
   "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]);
@@ -81,7 +127,7 @@ const gateway = await docker(["run", "--rm", "--pull", "never", "--network", "no
         {url: "http://" + host + "/fixture", destRelPath: "fixture", sha256: "0".repeat(64), maxSizeBytes: 64, mode: "file"}
       ]})).ok);
     console.log(denied ? "all_denied" : "unexpected_allow");
-  `]);
+  `], 60_000);
 assert.equal(gateway, "all_denied");
 const archiveChecks = await docker(["run", "--rm", "--pull", "never", "--network", "none", "--read-only",
   "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=2m", "--entrypoint", "node", acquisitionImageId, "--input-type=module", "-e", `
@@ -113,7 +159,7 @@ const archiveChecks = await docker(["run", "--rm", "--pull", "never", "--network
       passed++;
     }
     console.log(passed);
-  `]);
+  `], 60_000);
 assert.equal(archiveChecks, "6");
 
 const dataDir = path.join(directory, "host");
@@ -182,6 +228,23 @@ try {
       }).listen(80);
     `]);
   containerCreated = true;
+  // The real egress topology uses a local Docker DNS answer on a private IPv4 bridge.
+  let checkedFormalTopology = false;
+  const formal = new SandboxJobService({ db, dataDir, templates: [template], managedAcquisition: true, fixture: {
+    async prepareFormalEgress(egress, internal) {
+      assert.equal(await docker(["network", "inspect", internal, "--format", "{{.Internal}}"]), "true");
+      assert.equal(await docker(["network", "inspect", egress, "--format", "{{.Internal}}"]), "false");
+      await docker(["network", "connect", "--alias", fixtureHost, egress, fixtureContainer]);
+      checkedFormalTopology = true;
+      return async () => { await docker(["network", "disconnect", egress, fixtureContainer]); };
+    },
+  } });
+  const formalReceipt = await formal.run({ ...request, callId: "formal-private-dns" });
+  assert.equal(checkedFormalTopology, true);
+  assert.equal(formalReceipt.state, "FAILED", JSON.stringify(formalReceipt));
+  assert.equal(formalReceipt.reason, "sandbox_acquisition_failed");
+  assert.equal(readFileSync(fixtureLog, "utf8"), "");
+
   const service = new SandboxJobService({ db, dataDir, templates: [template], managedAcquisition: true, fixture: {
     network: fixtureNetwork,
     async checkpoint(phase, stage) {
@@ -204,7 +267,7 @@ try {
   assert.equal(completed.evidence?.stdoutSha256, sha256Hex(expectedOutput));
   assert.deepEqual(await service.run(request), completed);
   assert.equal(readFileSync(fixtureLog, "utf8").trim().split(/\r?\n/).filter(Boolean).length, 1);
-  const rows = db.prepare("SELECT phase, state, cleanup_state FROM sandbox_jobs").all();
+  const rows = db.prepare("SELECT phase, state, cleanup_state FROM sandbox_jobs WHERE job_id = ?").all(completed.jobId);
   assert.equal(rows.length, 2);
   assert.ok(rows.every((row) => row["state"] === "COMPLETED" && row["cleanup_state"] === "CLEANED"));
 
@@ -244,7 +307,8 @@ try {
     }
   }
 
-  const shellFixture = (script: string, deadlineMs = 5000) => ({ args: ["-e", script], deadlineMs });
+  // Leave headroom for Windows Docker attach time in cases that exercise the Oracle or log quota.
+  const shellFixture = (script: string, deadlineMs = 30_000) => ({ args: ["-e", script], deadlineMs });
   const failureTemplates: Array<{ plan: SandboxTemplate; state: "FAILED" | "TIMED_OUT"; reason: RegExp }> = [
     {
       plan: { ...template, id: "wrong-digest", entries: [{ ...template.entries[0]!, sha256: "0".repeat(64) }] },
@@ -271,7 +335,7 @@ try {
   const negativeChecks = [];
   for (const { plan, state, reason } of failureTemplates) {
     const receipt = await failures.run({ ...request, templateId: plan.id, callId: plan.id });
-    assert.equal(receipt.state, state, JSON.stringify(receipt));
+    assert.equal(receipt.state, state, plan.id + ": " + JSON.stringify(receipt));
     assert.match(String(receipt.reason), reason);
     const phases = db.prepare("SELECT phase, cleanup_state FROM sandbox_jobs WHERE job_id = ?").all(receipt.jobId);
     assert.equal(phases.length, plan.id === "wrong-digest" ? 1 : 2);
@@ -293,7 +357,7 @@ try {
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     engine: await dockerIdentity(), acquisitionImageId, executionImageId, baseImage, totalMs,
     fixtureRequests: readFileSync(fixtureLog, "utf8").trim().split(/\r?\n/).filter(Boolean).length,
-    cleanupCounts, recovery, forceKills, negativeChecks, archiveChecks: Number(archiveChecks), formalGatewayRejected: true, noNetworkInExecution: true }));
+    cleanupCounts, recovery, forceKills, negativeChecks, archiveChecks: Number(archiveChecks), formalGatewayRejected: true, formalPrivateAddressBlocked: checkedFormalTopology, noNetworkInExecution: true }));
 } finally {
   try {
     if (containerCreated) await docker(["container", "rm", "-f", fixtureContainer]);

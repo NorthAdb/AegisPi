@@ -652,7 +652,8 @@ export class RoutinePoller {
   }) => Promise<RoutineTriggerAdmissionResult>;
   #timer: NodeJS.Timeout | null = null;
   #running = false;
-  #polling = false;
+  #polling: ReturnType<RoutinePoller["pollOnce"]> | undefined;
+  #stopping = false;
 
   constructor(params: {
     govDb: DatabaseSync;
@@ -672,18 +673,21 @@ export class RoutinePoller {
   start(): void {
     if (this.#running) return;
     this.#running = true;
+    this.#stopping = false;
     this.#timer = setInterval(() => {
       void this.pollOnce().catch(() => {});
     }, this.#intervalMs);
     this.#timer.unref?.();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.#running = false;
+    this.#stopping = true;
     if (this.#timer) {
       clearInterval(this.#timer);
       this.#timer = null;
     }
+    await this.#polling?.catch(() => {});
   }
 
   /**
@@ -778,11 +782,10 @@ export class RoutinePoller {
     duplicateIgnoredCount: number;
     pendingReconcileCount: number;
   }> {
-    if (this.#polling) {
+    if (this.#stopping || this.#polling) {
       return { dueCount: 0, admittedCount: 0, skippedCount: 0, duplicateIgnoredCount: 0, pendingReconcileCount: 0 };
     }
-    this.#polling = true;
-    try {
+    const polling = (async () => {
       const now = this.#now();
       const dueRoutines = this.#db
         .prepare(
@@ -798,6 +801,7 @@ export class RoutinePoller {
       let pendingReconcileCount = 0;
 
       for (const routine of dueRoutines) {
+        if (this.#stopping) break;
         const spec = JSON.parse(routine.schedule_json) as RoutineScheduleSpec;
         const skipCond = routine.skip_condition_json
           ? (JSON.parse(routine.skip_condition_json) as RoutineSkipCondition)
@@ -979,9 +983,9 @@ export class RoutinePoller {
         duplicateIgnoredCount,
         pendingReconcileCount,
       };
-    } finally {
-      this.#polling = false;
-    }
+    })();
+    this.#polling = polling;
+    try { return await polling; } finally { this.#polling = undefined; }
   }
 }
 

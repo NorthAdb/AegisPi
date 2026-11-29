@@ -68,7 +68,7 @@ import {
 } from "../governance/rules.ts";
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
-import { SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
+import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-workers.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
@@ -139,7 +139,7 @@ export interface AegisHostConfig {
   stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
   stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
   onShadowCheckpoint?: ShadowCheckpoint;
-  onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report", taskId: string) => void | Promise<void>;
+  onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report" | "after_report_commit", taskId: string) => void | Promise<void>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   skillsEnabled?: boolean;
@@ -240,6 +240,14 @@ export interface AegisHostConfig {
     conversationId: string;
   }) => void | Promise<void>;
   injectChatReconcileReadFailure?: (cmd: ChatCommandRow) => string | null;
+}
+
+interface OutboxDeliveryResult {
+  approvalId: string;
+  signalKey: string;
+  sdkResult: string;
+  duplicateCheck?: DuplicateCheckOutcome;
+  action: string;
 }
 
 export interface ChatCommandReconcileReport {
@@ -410,7 +418,9 @@ export class AegisHostRuntime {
   #sandboxJobs: SandboxJobService | undefined;
   #workerSweepAt = 0;
   #schedulingReleased = false;
-  #drainingOutbox = false;
+  #drainingOutbox: Promise<OutboxDeliveryResult[]> | undefined;
+  #workerSweep: Promise<void> | undefined;
+  #closing: Promise<void> | undefined;
   #closed = false;
 
   // Authoritative host task/conversation -> budget owner bindings (backed by budget_task_bindings in govDb)
@@ -696,7 +706,9 @@ export class AegisHostRuntime {
           UNION ALL SELECT 1 FROM shadow_runs WHERE state IN ('PREPARED','BOUND','RUNNING')
           LIMIT 1
         `).get();
-        if (unresolved) throw new Error("Stage three recovery required. Restart with --stage 3 before downgrading.");
+        if (unresolved || !await checkSandboxDowngrade(govDb, sandboxInstallationId(absDataDir))) {
+          throw new Error("Stage three recovery required. Restart with --stage 3 before downgrading.");
+        }
       }
       const stageThree = egressPolicy.stage === 3;
       if (stageThree) requireStoredMemorySources(govDb, nowFn());
@@ -1435,7 +1447,6 @@ export class AegisHostRuntime {
         BACKGROUND_CONTEXT,
       );
       harnessRef = harness;
-      await shadow?.reconcile(storage, harness);
 
       // Track every task -> (conversationId, owner) synchronously via public observeTaskGraph API
       const taskGraphObs = await harness.observeTaskGraph(
@@ -1897,6 +1908,7 @@ export class AegisHostRuntime {
       }): void => {
         void (async () => {
           try {
+            if (host.#closed) return;
             const submission = await host.harness.submission(target.submissionId as SubmissionId, BACKGROUND_CONTEXT);
             if (!submission) return;
             const result = await submission.wait(BACKGROUND_CONTEXT);
@@ -1909,6 +1921,7 @@ export class AegisHostRuntime {
                 message.role === "assistant" ? message.content.flatMap((block) => block.type === "text" ? [block.text] : []) : [],
               ).join(" ").trim() || "completed";
             }
+            if (host.#closed) return;
             const status = result.status === "done" ? "SUCCEEDED" : "FAILED";
             recordRoutineTriggerCompletion(govDb!, { ...target, status, summary, now: nowFn() });
             emitChange({
@@ -1976,12 +1989,11 @@ export class AegisHostRuntime {
 
       // W2-S1: Allow caller (e.g. formal entrypoint) to bind hostRef and connect MCP/connector dependencies
       // STRICTLY BEFORE harness.resume() releases any suspended/recovered Pi tasks!
+      await shadow?.reconcile(storage, harness);
       host.#shadow = shadow;
       host.#background = background;
       host.#sandboxJobs = sandboxJobs;
-      if (sandboxJobs && (sandboxJobs.configured || govDb.prepare(
-        "SELECT 1 FROM sandbox_jobs WHERE installation_id = ? LIMIT 1",
-      ).get(sandboxInstallationId(absDataDir)))) {
+      if (sandboxJobs) {
         const reconciled = await sandboxJobs.reconcile();
         if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
       }
@@ -2442,7 +2454,11 @@ export class AegisHostRuntime {
   }
 
   async revokeBackgroundWorkerAccess(): Promise<void> {
-    if (this.isAcceptingCommands) await this.#background?.sweep();
+    if (!this.isAcceptingCommands || !this.#background) return;
+    this.#workerSweep ??= this.#background.sweep().finally(() => {
+      this.#workerSweep = undefined;
+    });
+    await this.#workerSweep;
   }
 
   getActiveSkillLockKey(conversationId: string): string {
@@ -2758,26 +2774,10 @@ export class AegisHostRuntime {
    * On 'duplicate', verifies stored signal value in Pi task memos before ACKing;
    * mismatch or unverifiable value fails closed to ISOLATED + QUARANTINED.
    */
-  async deliverPendingOutbox(opts?: { respectPause?: boolean }): Promise<
-    Array<{
-      approvalId: string;
-      signalKey: string;
-      sdkResult: string;
-      duplicateCheck?: DuplicateCheckOutcome;
-      action: string;
-    }>
-  > {
-    if (!this.isAcceptingCommands || this.#drainingOutbox) return [];
-    if (opts?.respectPause && !this.#outboxDeliveryEnabled) return [];
-    this.#drainingOutbox = true;
-    const results: Array<{
-      approvalId: string;
-      signalKey: string;
-      sdkResult: string;
-      duplicateCheck?: DuplicateCheckOutcome;
-      action: string;
-    }> = [];
-    try {
+  async deliverPendingOutbox(opts?: { respectPause?: boolean }): Promise<OutboxDeliveryResult[]> {
+    if (!this.isAcceptingCommands || this.#drainingOutbox || (opts?.respectPause && !this.#outboxDeliveryEnabled)) return [];
+    const draining = (async () => {
+      const results: OutboxDeliveryResult[] = [];
       const items = listPendingOutboxItems(this.govDb, this.#epochBox.current);
       for (const item of items) {
         if (this.#closed) break;
@@ -2955,10 +2955,10 @@ export class AegisHostRuntime {
           detail: { decisionId: item.decision_id, sdkResult },
         });
       }
-    } finally {
-      this.#drainingOutbox = false;
-    }
-    return results;
+      return results;
+    })();
+    this.#drainingOutbox = draining;
+    try { return await draining; } finally { this.#drainingOutbox = undefined; }
   }
 
   #startMaintenanceLoop(): void {
@@ -2973,9 +2973,9 @@ export class AegisHostRuntime {
         // ignore transient contention / shutdown race
       }
       const now = this.#now();
-      if (this.#background && now >= this.#workerSweepAt) {
+      if (this.#background && !this.#workerSweep && now >= this.#workerSweepAt) {
         this.#workerSweepAt = now + 500;
-        void this.#background.sweep().catch(() => {});
+        void this.revokeBackgroundWorkerAccess().catch(() => {});
       }
       if (this.#outboxDeliveryEnabled) {
         void this.deliverPendingOutbox().catch(() => {});
@@ -2986,21 +2986,23 @@ export class AegisHostRuntime {
 
   /**
    * Graceful shutdown order (Taskbook 1 Section 2):
-   * 1. Stop intake & outbox delivery -> 2. Sync watermark -> 3. await harness.close()
-   * -> 4. Close governance DB -> 5. Release exclusive OS lock.
+   * Stop intake and wait for host-side polling and delivery. Sync the paired watermark,
+   * close the Harness, reconcile this installation's Docker resources, then close SQLite and release the lock.
    */
-  async close(): Promise<void> {
-    if (this.#closed) return;
+  close(): Promise<void> {
+    this.#closing ??= this.#close();
+    return this.#closing;
+  }
+
+  async #close(): Promise<void> {
     this.#closed = true;
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
-    if (this.#routinePoller) {
-      this.#routinePoller.stop();
-    }
     if (this.#maintenanceTimer) {
       clearInterval(this.#maintenanceTimer);
       this.#maintenanceTimer = null;
     }
+    await Promise.allSettled([this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep]);
     try {
       await this.syncPairedManifestWatermark();
     } catch {
@@ -3009,7 +3011,7 @@ export class AegisHostRuntime {
     try {
       await this.#sandboxJobs?.close();
       await this.harness.close(BACKGROUND_CONTEXT);
-      if (this.#sandboxJobs?.configured) {
+      if (this.#sandboxJobs) {
         const reconciled = await this.#sandboxJobs.reconcile();
         if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
       }

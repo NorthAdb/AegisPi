@@ -10,6 +10,8 @@ import { executeSandboxInput, freezeExecutionInput, type ExecutionTemplate } fro
 import { bindJobOracle, type JobOracle } from "./oracle.ts";
 import { dockerIdentity, reconcileSandboxResources, SandboxResources, stageThreeResources, type SandboxPhase } from "./resources.ts";
 
+export { checkSandboxDowngrade } from "./resources.ts";
+
 export interface SandboxTemplate {
   id: string;
   scopeId: string;
@@ -40,7 +42,8 @@ interface SandboxServiceOptions {
   templates: SandboxTemplate[];
   managedAcquisition: boolean;
   fixture?: {
-    network: string;
+    network?: string;
+    prepareFormalEgress?: (egress: string, internal: string) => Promise<() => Promise<void>>;
     checkpoint?: (phase: SandboxPhase, state: "PREPARED" | "RUNNING" | "WORKER_CREATED") => Promise<void>;
   };
 }
@@ -64,6 +67,7 @@ export class SandboxJobService {
   readonly #active = new Map<string, { job: Promise<SandboxReceipt>; controller: AbortController }>();
   readonly #installationId: string;
   readonly #scratchRoot: string;
+  #closed = false;
 
   readonly options: SandboxServiceOptions;
 
@@ -93,10 +97,11 @@ export class SandboxJobService {
 
   async reconcile(): Promise<{ cleaned: number; orphans: number; conflicts: number }> {
     if (this.#active.size) throw new Error("sandbox_reconcile_while_active");
-    return reconcileSandboxResources(this.options.db, this.#installationId);
+    return reconcileSandboxResources(this.options.db, this.#installationId, this.configured);
   }
 
   run(req: SandboxJobRequest): Promise<SandboxReceipt> {
+    if (this.#closed) return Promise.resolve({ jobId: "", state: "CANCELLED", reason: "sandbox_cancelled" });
     const registered = this.#templates.get(req.templateId);
     if (!registered || !this.options.managedAcquisition) {
       return Promise.resolve({ jobId: "", state: "FAILED", reason: "sandbox_managed_acquisition_disabled_or_template_missing" });
@@ -125,6 +130,7 @@ export class SandboxJobService {
   }
 
   async close(): Promise<void> {
+    this.#closed = true;
     for (const { controller } of this.#active.values()) controller.abort();
     await Promise.allSettled([...this.#active.values()].map((entry) => entry.job));
   }
@@ -175,6 +181,7 @@ export class SandboxJobService {
           const { result, files } = await acquireSandboxInput({
             resources, entries: plan.entries, directory: acquisition, imageId: plan.acquisitionImageId,
             exporterImageId: plan.exporterImageId, signal, deadline, fixtureNetwork: this.options.fixture?.network,
+            prepareFormalEgress: this.options.fixture?.prepareFormalEgress,
           });
           const digest = freezeExecutionInput(execution, jobId, plan.execution, files);
           return { digest, result, files: files.map(({ relPath, sha256, sizeBytes }) => ({ relPath, sha256, sizeBytes })) };

@@ -62,6 +62,7 @@ export async function acquireSandboxInput(params: {
   signal: AbortSignal;
   deadline: number;
   fixtureNetwork?: string;
+  prepareFormalEgress?: (egress: string, internal: string) => Promise<() => Promise<void>>;
 }) {
   const { resources, entries, directory, imageId, deadline, signal } = params;
   writeFileSync(path.join(directory, "plan.json"), canonicalJson({ schemaVersion: 1, entries }), { flag: "wx" });
@@ -78,10 +79,18 @@ export async function acquireSandboxInput(params: {
     ...planMount(directory), "--entrypoint", "node", imageId, "/app/proxy.mjs",
   ]);
   await resources.connectProxyEgress(params.fixtureNetwork);
-  await resources.start("proxy");
-  await resources.container("worker", ["--network", network,
-    ...planMount(directory), ...outputMount(resources, "/downloads"), imageId]);
-  const result = await resources.runWorker(signal, deadline);
+  const detachFixture = params.fixtureNetwork === undefined
+    ? await params.prepareFormalEgress?.(resources.get("egress").name, network) : undefined;
+  const result = await (async () => {
+    try {
+      await resources.start("proxy");
+      await resources.container("worker", ["--network", network,
+        ...planMount(directory), ...outputMount(resources, "/downloads"), imageId]);
+      return await resources.runWorker(signal, deadline);
+    } finally {
+      await detachFixture?.();
+    }
+  })();
   if (result.exitCode !== 0) throw new Error("sandbox_acquisition_failed");
   const files = await resources.export(params.exporterImageId);
   return { result, files: verifyAcquiredFiles(entries, files) };

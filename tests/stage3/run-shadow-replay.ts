@@ -79,7 +79,12 @@ if (process.argv[2] === "--crash-child") {
     appendFileSync(dockerLogFd, JSON.stringify({ method: req.method, path: req.url }) + "\n");
     fsyncSync(dockerLogFd);
     res.setHeader("Api-Version", "1.43");
-    res.end(req.url?.endsWith("/_ping") ? "OK" : JSON.stringify({ ID: "SYNTHETIC-DOCKER-ENGINE" }));
+    const route = new URL(req.url ?? "/", "http://localhost").pathname.replace(/^\/v[\d.]+/, "");
+    if (route === "/_ping") res.end("OK");
+    else if (route === "/info") res.end(JSON.stringify({ ID: "SYNTHETIC-DOCKER-ENGINE" }));
+    else if (route === "/volumes") res.end(JSON.stringify({ Volumes: [] }));
+    else if (route === "/containers/json" || route === "/networks") res.end("[]");
+    else res.writeHead(404).end();
   });
   docker.listen(0, "127.0.0.1");
   await once(docker, "listening");
@@ -146,6 +151,7 @@ if (process.argv[2] === "--crash-child") {
     };
     host = await AegisHostRuntime.start(mainConfig);
     const githubBefore = githubCalls();
+    const beforeActiveReplayDocker = dockerRequests();
     const { parent, entry } = await init(host);
     const before = counts(host);
     const parentBefore = (await parent.entries({}, 100, undefined, context)).items;
@@ -186,6 +192,7 @@ if (process.argv[2] === "--crash-child") {
       replayScripts[1],
     ] });
     assert.equal((await host.replayShadow(target(String(parent.id), entry))).passed, false);
+    assert.equal(dockerRequests(), beforeActiveReplayDocker);
     const githubDelta = githubCalls() - githubBefore;
     assert.equal(githubDelta, 0);
     await github?.close();
@@ -277,7 +284,15 @@ if (process.argv[2] === "--crash-child") {
     }
     const smtpDelta = (await smtp.stats()).totalReceived - smtpBefore;
     assert.equal(smtpDelta, 0);
-    const dockerDelta = dockerRequests() - dockerBefore;
+    const inventoryPaths = new Set(["/containers/json", "/volumes", "/networks"]);
+    const dockerDelta = readFileSync(dockerLog, "utf8").trim().split("\n").slice(dockerBefore).filter((line) => {
+      const request = JSON.parse(line) as { method: string; path: string };
+      const url = new URL(request.path, "http://localhost");
+      const route = url.pathname.replace(/^\/v[\d.]+/, "");
+      if (route === "/_ping" || route === "/info") return !["GET", "HEAD"].includes(request.method);
+      return request.method !== "GET" || !inventoryPaths.has(route) ||
+        !url.searchParams.get("filters")?.includes("io.aegispi.stage3.installation=");
+    }).length;
     assert.equal(dockerDelta, 0);
     assert.deepEqual(workspaceSnapshot(), workspaceBefore);
     console.log(JSON.stringify({

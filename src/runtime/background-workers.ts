@@ -50,6 +50,7 @@ interface Binding {
   scope_id: string;
   status: "PREPARED" | "RUNNING" | "REPORT_READY" | "COMPLETED" | "FAILED" | "CANCELLED";
   cancelled_at: number | null;
+  receipt_json: string | null;
 }
 
 interface BackgroundOptions {
@@ -61,7 +62,7 @@ interface BackgroundOptions {
   now: () => number;
   changed: (conversationId: string) => void;
   canReport: (input: WorkerInput) => boolean;
-  checkpoint?: (phase: "before_dispatch" | "before_report", taskId: string) => void | Promise<void>;
+  checkpoint?: (phase: "before_dispatch" | "before_report" | "after_report_commit", taskId: string) => void | Promise<void>;
 }
 
 export function listBackgroundWorkerReceipts(db: DatabaseSync, runtimeEpoch: string, parentId: string): Binding[] {
@@ -132,9 +133,12 @@ export class BackgroundWorkers {
             ? message.content.flatMap((block) => block.type === "text" ? [block.text] : [])
             : []).join("").slice(0, 6000) ?? "";
         }
-        const eligible = Boolean(text) && parent && this.#authorized(input, id) &&
+        const sandboxSettled = this.#sandboxSettled(input.runtimeEpoch, id);
+        const eligible = Boolean(text) && parent && sandboxSettled && this.#authorized(input, id) &&
           this.#options.canReport(input) && this.#reportSources(input, String(child));
-        this.#setState(input, id, "REPORT_READY");
+        const childSubmissionStatus = result?.status ?? "unknown";
+        const status = result?.status === "done" && sandboxSettled ? "COMPLETED" : "FAILED";
+        this.#setState(input, id, "REPORT_READY", { childSubmissionStatus, status });
         if (eligible) {
           recordConversationSource(this.#options.db, {
             ...input, conversationId: input.parentConversationId, sourceType: "worker_output", sourceId: `worker:${id}`,
@@ -146,7 +150,8 @@ export class BackgroundWorkers {
         await this.#options.checkpoint?.("before_report", id);
         let reported = false;
         await runtime.commit(async (tx) => {
-          if (eligible && this.#authorized(input, id) && this.#options.canReport(input) &&
+          if (eligible && this.#sandboxSettled(input.runtimeEpoch, id) && this.#authorized(input, id) &&
+              this.#options.canReport(input) &&
               this.#reportSources(input, String(child), false)) {
             await parent.submit(tx, {
               type: "input", requestId: this.#requestId(input, id, "report"), whenBusy: "followUp", onAbort: "keep",
@@ -154,10 +159,14 @@ export class BackgroundWorkers {
             });
             reported = true;
           }
+          if (!reported && this.#row(input.runtimeEpoch, id)?.cancelled_at != null) {
+            return { status: "terminal", outcome: { status: "aborted" } };
+          }
           return { status: "terminal", outcome: { status: "completed", result: reported ? "reported" : "receipt_only" } };
         }, ctx);
-        this.#setState(input, id, this.#authorized(input, id) ? (result?.status === "done" ? "COMPLETED" : "FAILED") : "CANCELLED",
-          { reported, childSubmissionStatus: result?.status ?? "unknown" });
+        await this.#options.checkpoint?.("after_report_commit", id);
+        const cancelled = !reported && this.#row(input.runtimeEpoch, id)?.cancelled_at != null;
+        this.#setState(input, id, cancelled ? "CANCELLED" : status, { reported, childSubmissionStatus });
       },
     },
     abort: async (task, runtime, ctx) => {
@@ -281,14 +290,31 @@ export class BackgroundWorkers {
         const input = task.input as unknown as WorkerInput;
         if (task.state.status === "terminal") {
           const outcome = task.state.outcome;
+          const prior = JSON.parse(row.receipt_json ?? "{}") as { status?: Binding["status"]; childSubmissionStatus?: string };
           this.#setState(input, row.task_id, outcome.status === "aborted" ? "CANCELLED" :
-            outcome.status === "completed" ? "COMPLETED" : "FAILED", { recovered: true });
+            outcome.status === "completed" ? prior.status ?? "COMPLETED" : "FAILED", {
+            recovered: true, reported: outcome.status === "completed" && outcome.result === "reported",
+            childSubmissionStatus: prior.childSubmissionStatus ?? "unknown",
+          });
         } else if (!this.#authorized(input, row.task_id) || !this.#sourcesAllowed(input, [row.child_conversation_id])) {
           this.#fence(epoch, row.task_id);
           if (!pause) await harness.abortTask(task.id, BACKGROUND_CONTEXT);
         }
       }
     } finally { this.#sweeping = false; }
+  }
+
+  #sandboxSettled(epoch: string, id: string): boolean {
+    return !this.#options.db.prepare(`
+      SELECT 1 FROM sandbox_jobs AS phase
+      WHERE phase.runtime_epoch = ? AND phase.worker_task_id = ?
+        AND (phase.state IN ('PREPARED','RUNNING','PENDING_RECONCILE','CANCELLED') OR phase.cleanup_state <> 'CLEANED' OR phase.cancelled_at IS NOT NULL
+          OR (phase.phase = 'acquisition' AND phase.state = 'COMPLETED' AND NOT EXISTS (
+            SELECT 1 FROM sandbox_jobs AS execution
+            WHERE execution.job_id = phase.job_id AND execution.phase = 'execution'
+          )))
+      LIMIT 1
+    `).get(epoch, id);
   }
 
   #toolAllowed(scopeId: string, name: string): boolean {

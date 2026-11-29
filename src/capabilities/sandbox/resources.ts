@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { writeAuditEvent } from "../../governance/db.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import {
   buildMinimalDockerCliEnv, execDockerAsync, exportRegularFilesFromVolumeReadOnlyAsync,
@@ -272,7 +273,34 @@ type TrackedRow = {
   state: string; resources_json: string; docker_ids_json: string; cleanup_state: string;
 };
 
-export async function reconcileSandboxResources(db: DatabaseSync, installationId: string) {
+async function listInstallationResources(installationId: string) {
+  const groups = await Promise.all((["container", "volume", "network"] as const).map(async (kind) => {
+    const names = await docker([kind, "ls", ...(kind === "container" ? ["--all"] : []),
+      "--filter", "label=" + PREFIX + "installation=" + installationId,
+      "--format", kind === "container" ? "{{.Names}}" : "{{.Name}}"]);
+    return names.split(/\r?\n/).filter(Boolean).map((name) => ({ kind, name }));
+  }));
+  return groups.flat();
+}
+
+function inventoryPending(db: DatabaseSync, installationId: string): boolean {
+  return db.prepare(
+    "SELECT event_type FROM audit_events WHERE entity_type = 'sandbox_inventory' AND entity_id = ? ORDER BY seq DESC LIMIT 1",
+  ).get(installationId)?.["event_type"] === "sandbox_inventory_pending_reconcile";
+}
+
+export async function checkSandboxDowngrade(db: DatabaseSync, installationId: string): Promise<boolean> {
+  if (inventoryPending(db, installationId)) return false;
+  try {
+    return (await listInstallationResources(installationId)).length === 0;
+  } catch {
+    // Installations with a sandbox history need the engine to prove resources are gone.
+    if (db.prepare("SELECT 1 FROM sandbox_jobs WHERE installation_id = ? LIMIT 1").get(installationId)) return false;
+    return !await dockerIdentity().catch(() => false);
+  }
+}
+
+export async function reconcileSandboxResources(db: DatabaseSync, installationId: string, requireDocker = true) {
   const rows = db.prepare("SELECT * FROM sandbox_jobs WHERE installation_id = ?").all(installationId) as unknown as TrackedRow[];
   const unresolved = rows.filter((row) => row.cleanup_state !== "CLEANED" || ["PREPARED", "RUNNING", "PENDING_RECONCILE"].includes(row.state));
   const state = db.prepare(`
@@ -282,11 +310,22 @@ export async function reconcileSandboxResources(db: DatabaseSync, installationId
       cleanup_state = ?, updated_at = ?
     WHERE job_id = ? AND phase = ? AND attempt = ?
   `);
-  let engine: string;
-  try { engine = await dockerIdentity(); } catch {
+  const wasPending = inventoryPending(db, installationId);
+  const recordInventory = (conflicts: number, unavailable: boolean) => writeAuditEvent(db, {
+    entityType: "sandbox_inventory", entityId: installationId, eventKey: randomUUID(), occurredAt: Date.now(),
+    eventType: conflicts ? "sandbox_inventory_pending_reconcile" : "sandbox_inventory_reconciled",
+    details: { conflicts, unavailable },
+  });
+  const [identity, listing] = await Promise.allSettled([dockerIdentity(), listInstallationResources(installationId)]);
+  if (identity.status === "rejected" || listing.status === "rejected") {
+    if (!requireDocker && rows.length === 0 && !wasPending && identity.status === "rejected" &&
+        listing.status === "rejected") return { cleaned: 0, orphans: 0, conflicts: 0 };
     for (const row of unresolved) state.run("CONFLICT", "CONFLICT", Date.now(), row.job_id, row.phase, row.attempt);
+    recordInventory(Math.max(1, unresolved.length), true);
     throw new Error("sandbox_docker_reconciliation_unavailable");
   }
+  const engine = identity.value;
+  const inventory = listing.value;
   const known = new Map<string, TrackedRow>();
   let cleaned = 0;
   let conflicts = 0;
@@ -307,34 +346,32 @@ export async function reconcileSandboxResources(db: DatabaseSync, installationId
     }
   }
   let orphans = 0;
-  for (const kind of ["container", "volume", "network"] as const) {
-    const format = kind === "container" ? "{{.Names}}" : "{{.Name}}";
-    const names = await docker([kind, "ls", ...(kind === "container" ? ["--all"] : []),
-      "--filter", `label=${PREFIX}installation=${installationId}`, "--format", format]);
-    for (const name of names.split(/\r?\n/).filter(Boolean)) {
+  for (const { kind, name } of inventory) {
+    const row = known.get(name);
+    if (row && unresolved.includes(row)) continue;
+    try {
       const actual = await inspect({ kind, name });
       if (!actual) continue;
       const labels = actual.Config?.Labels ?? actual.Labels ?? {};
       const phase = labels[PREFIX + "phase"];
       const attempt = Number(labels[PREFIX + "attempt"]);
+      const runtimeEpoch = labels[PREFIX + "epoch"];
+      const jobId = labels[PREFIX + "job"];
       if ((phase !== "acquisition" && phase !== "execution") || !Number.isSafeInteger(attempt) || attempt < 1 ||
-          !labels[PREFIX + "epoch"] || !labels[PREFIX + "job"]) { conflicts++; continue; }
-      const resources = stageThreeResources({
-        installationId, runtimeEpoch: labels[PREFIX + "epoch"]!, jobId: labels[PREFIX + "job"]!, phase, attempt,
-      });
-      if (!resources.some((r) => r.name === name && r.kind === kind)) { conflicts++; continue; }
-      const row = known.get(name);
-      if (row && unresolved.includes(row)) continue;
-      try {
-        if (row?.engine_identity !== undefined && row.engine_identity !== engine) throw new Error("sandbox_engine_changed");
-        await removeOwnedResources(resources, row ? JSON.parse(row.docker_ids_json) as Record<string, string> : {});
-        if (row) cleaned++;
-        else orphans++;
-      } catch {
-        if (row) state.run("CONFLICT", "CONFLICT", Date.now(), row.job_id, row.phase, row.attempt);
-        conflicts++;
+          !runtimeEpoch || !jobId) throw new Error("sandbox_inventory_labels_invalid");
+      const resources = stageThreeResources({ installationId, runtimeEpoch, jobId, phase, attempt });
+      if (!resources.some((r) => r.name === name && r.kind === kind)) throw new Error("sandbox_inventory_name_invalid");
+      if (row && (row.engine_identity !== engine || JSON.stringify(resources) !== row.resources_json)) {
+        throw new Error("sandbox_engine_changed");
       }
+      await removeOwnedResources(resources, row ? JSON.parse(row.docker_ids_json) as Record<string, string> : {});
+      if (row) cleaned++;
+      else orphans++;
+    } catch {
+      if (row) state.run("CONFLICT", "CONFLICT", Date.now(), row.job_id, row.phase, row.attempt);
+      conflicts++;
     }
   }
+  if (conflicts || wasPending) recordInventory(conflicts, false);
   return { cleaned, orphans, conflicts };
 }

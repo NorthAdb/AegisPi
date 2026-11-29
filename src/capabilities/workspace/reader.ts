@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, type Stats } from "node:fs";
 import path from "node:path";
 import { validateAndResolveWorkspacePath } from "./path-jail.ts";
 
@@ -19,10 +19,24 @@ export class WorkspaceReadError extends Error {
 function checkedRoot(root: string): string {
   const absolute = path.resolve(root);
   const stats = lstatSync(absolute, { throwIfNoEntry: false });
-  if (!stats?.isDirectory() || stats.isSymbolicLink() || realpathSync(absolute).toLowerCase() !== absolute.toLowerCase()) {
+  const canonical = stats?.isDirectory() && realpathSync.native(absolute);
+  const samePath = process.platform === "win32"
+    ? typeof canonical === "string" && canonical.toLowerCase() === absolute.toLowerCase()
+    : canonical === absolute;
+  if (!samePath || stats?.isSymbolicLink()) {
     throw new WorkspaceReadError("invalid_workspace_root");
   }
   return absolute;
+}
+
+function checkOpenFile(root: string, relPath: string, opened: Stats): void {
+  // Recheck every parent and compare the still-jailed name to the open handle before accepting bytes.
+  const resolved = validateAndResolveWorkspacePath(checkedRoot(root), relPath);
+  if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
+  const named = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
+  if (!named?.isFile() || named.nlink !== 1 || named.dev !== opened.dev || named.ino !== opened.ino) {
+    throw new WorkspaceReadError("workspace_file_changed");
+  }
 }
 
 function readRegularFile(root: string, relPath: string, maxBytes: number) {
@@ -31,13 +45,15 @@ function readRegularFile(root: string, relPath: string, maxBytes: number) {
   const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
   if (!before?.isFile()) throw new WorkspaceReadError("workspace_file_missing");
   if (before.size > maxBytes) throw new WorkspaceReadError("workspace_file_too_large");
-  const fd = openSync(resolved.absolutePath, "r");
+  const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = openSync(resolved.absolutePath, flags);
   try {
     const actual = fstatSync(fd);
     if (!actual.isFile() || actual.nlink !== 1 ||
         actual.dev !== before.dev || actual.ino !== before.ino || actual.size !== before.size) {
       throw new WorkspaceReadError("workspace_file_changed");
     }
+    checkOpenFile(root, resolved.normalizedRelPath, actual);
     const buffer = Buffer.alloc(actual.size + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -49,6 +65,7 @@ function readRegularFile(root: string, relPath: string, maxBytes: number) {
     if (length !== actual.size || after.mtimeMs !== actual.mtimeMs || after.ctimeMs !== actual.ctimeMs) {
       throw new WorkspaceReadError("workspace_file_changed");
     }
+    checkOpenFile(root, resolved.normalizedRelPath, after);
     const bytes = buffer.subarray(0, length);
     return {
       relPath: resolved.normalizedRelPath, bytes, sizeBytes: length,
@@ -83,6 +100,7 @@ export function listWorkspaceFiles(
     const base = checkedRoot(root);
     const directory = options.directory ?? "";
     const selected = directory ? validateAndResolveWorkspacePath(base, directory, "directory") : undefined;
+    if (selected?.ok && selected.segments.length > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
     if (selected && !selected.ok) throw new WorkspaceReadError(selected.code);
     const prefix = selected?.normalizedRelPath ?? "";
     const files: Array<{ relPath: string; sizeBytes: number; contentDigest: string }> = [];
@@ -90,7 +108,9 @@ export function listWorkspaceFiles(
     let remaining = MAX_LIST_BYTES;
     function walk(relDir: string, depth: number): void {
       if (depth > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
-      const dir = opendirSync(path.join(base, relDir));
+      const selected = relDir ? validateAndResolveWorkspacePath(checkedRoot(base), relDir, "directory") : undefined;
+      if (selected && !selected.ok) throw new WorkspaceReadError(selected.code);
+      const dir = opendirSync(selected?.absolutePath ?? checkedRoot(base));
       try {
         for (let item; (item = dir.readSync()) !== null;) {
           if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");
@@ -109,7 +129,7 @@ export function listWorkspaceFiles(
         dir.closeSync();
       }
     }
-    walk(prefix, 0);
+    walk(prefix, selected?.segments.length ?? 0);
     return files.sort((a, b) => a.relPath.localeCompare(b.relPath));
   } catch (error) {
     if (error instanceof WorkspaceReadError) throw error;
