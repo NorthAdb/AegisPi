@@ -155,17 +155,24 @@
 
 ### 提交组 A（独立先审）· 影子身份、双向对账与严格隔离
 
-- [ ] **登记 -> fork -> 绑定 -> 派发**：治理库先写 `PREPARED` 签发 `shadowRunId`（绑定 epoch、父会话、fork entry、主体、scope、候选修订与夹具摘要）；`conv.fork(at, { ownership, agent, init })` 的 `init` 在 Pi 创建提交内原子写入匹配的 `ShadowMetaDoc`（`fork: "initial"`）；双侧校验一致后再在治理事务绑定 `shadow_conversation_id`、独立 `shadow` 预算归属与已知来源（粒度不足时保守纳入父会话全部已知来源），核验通过才提交稳定输入 ID。
-- [ ] **启动双向对账**：持独占锁并在 `harness.resume()` 前，用公开 storage 的 `scanConversations()` 分页遍历 Pi 会话与 `ShadowMetaDoc`，逐条核对治理表 `shadow_runs`。任一侧标记影子即永久剥夺生产资格；双侧完全一致才允许影子运行；单侧缺失、重复或 epoch/归属冲突一律隔离。生产资格须同时满足肯定的宿主生产登记且排除影子/未知/旧 epoch。
-- [ ] **执行隔离与禁压缩**：影子会话仅加载影子扩展与显式 `agent.tools` 替身白名单，不装配 `tool_search` 扩展以杜绝经 `control.addTools` 动态引入生产工具；清单外一切工具默认拒绝（覆盖新增的后台沙箱、工作区只读/写、`mail_list_recent`、MCP、例程、待办、业务选择、真实邮件与记忆写）。`beforeTool`、提交器、导入器、记忆写入与运行时生产入口全部复核同一宿主归属，缺上下文 fail-closed。影子配置 `compaction: { enabled: false }`，拒绝手动 `/compact`，`beforeCompact` 返回 `{ decline: true }`，Models 出口亦拒影子压缩。
-- [ ] **录制回放与比较**：使用合成或脱敏录制件回放，替身按工具与请求范围匹配，缺输入记未验证。视图的原轨迹、差异与送模均实时复核来源与披露。默认使用假模型；任何真实影子送模仅允许最终联调单独授权后走独立 `shadow` 预算池。影子完成绝不写父会话。
-- [ ] `tests/stage3/run-shadow-replay.ts` 验收：Pi 提交后治理绑定前、治理绑定后输入前、归约回执前等强杀点；两侧标记缺失/错配/旧 epoch/撤权/未知与嵌套工具；断言假 SMTP、假 GitHub、Docker、生产工作区、生产记忆/审批/例程/待办/预算及父会话条目的变更增量全为 `0`。
+- [x] **登记 -> fork -> 绑定 -> 派发**：治理库先写 `PREPARED` 签发 `shadowRunId`（绑定 epoch、父会话、fork entry、主体、scope、候选修订与夹具摘要）；`conv.fork(at, { ownership, agent, init })` 的 `init` 在 Pi 创建提交内原子写入匹配的 `ShadowMetaDoc`（`fork: "initial"`）；双侧校验一致后再在治理事务绑定 `shadow_conversation_id`、独立 `shadow` 预算归属与已知来源（粒度不足时保守纳入父会话全部已知来源），核验通过才提交稳定输入 ID。
+- [x] **启动双向对账**：持独占锁并在 `harness.resume()` 前，用公开 storage 的 `scanConversations()` 分页遍历 Pi 会话与 `ShadowMetaDoc`，逐条核对治理表 `shadow_runs`。任一侧标记影子即永久剥夺生产资格；双侧完全一致才允许影子运行；单侧缺失、重复或 epoch/归属冲突一律隔离。生产资格须同时满足肯定的宿主生产登记且排除影子/未知/旧 epoch。
+- [x] **执行隔离与禁压缩**：影子会话仅加载影子扩展与显式 `agent.tools` 替身白名单，不装配 `tool_search` 扩展以杜绝经 `control.addTools` 动态引入生产工具；清单外一切工具默认拒绝（覆盖新增的后台沙箱、工作区只读/写、`mail_list_recent`、MCP、例程、待办、业务选择、真实邮件与记忆写）。`beforeTool`、提交器、导入器、记忆写入与运行时生产入口全部复核同一宿主归属，缺上下文 fail-closed。影子配置 `compaction: { enabled: false }`，拒绝手动 `/compact`，`beforeCompact` 返回 `{ decline: true }`，Models 出口亦拒影子压缩。
+- [x] **录制回放与比较**：使用合成或脱敏录制件回放，替身按工具与请求范围匹配，缺输入记未验证。视图的原轨迹、差异与送模均实时复核来源与披露。默认使用假模型；任何真实影子送模仅允许最终联调单独授权后走独立 `shadow` 预算池。影子完成绝不写父会话。
+- [x] `tests/stage3/run-shadow-replay.ts` 验收：Pi 提交后治理绑定前、治理绑定后输入前、归约回执前等强杀点；两侧标记缺失/错配/旧 epoch/撤权/未知与嵌套工具；断言假 SMTP、假 GitHub、Docker、生产工作区、生产记忆/审批/例程/待办/预算及父会话条目的变更增量全为 `0`。
 
 ### 提交组 B（A 审过后合并）· C1 候选生成与 C3 人工晋升/回滚
 
-- [ ] **C1 零原文拼接候选**：仅基于宿主认可的结构化字段（工具类别、步骤、受控错误码、频次与运行引用）构造待编辑草稿；严禁把邮件、仓库正文、工具输出、异常原文、原始入参、模型回答或附件拼接进技能正文或脚本。按主体/scope/来源运行去重，保留 13 类扫描与泄漏扫描为纵深校验，正文由人工编辑，草稿永不自动改变技能状态。
-- [ ] **C3 单事务晋升与防复活回滚**：在单次治理事务内（复用事务内辅助函数，避免嵌套 `BEGIN IMMEDIATE`）核验人工身份与权限、候选摘要、匹配且通过的影子结果、目标技能及预期 `active_version`，再写新版本、CAS 切换、记幂等回执与审计。同键同载荷重放原回执，同键异载荷或旧版本返回 `409`。回滚须确认当前 live 版本且验证目标版本仍可用；新增保留撤销语义的版本切换入口，严禁复用会清除 `revoked_at` 的原始 `setSkillActiveVersion()` 导致已撤销技能复活。新任务用新版本，进行中任务沿用已锁 `skill_set_hash`，安全撤权即时排除所有正文与脚本。
-- [ ] `tests/stage3/run-skill-candidates.ts` 验收：跨主体/域 403、绕过正则扫描的恶意文本无法进入草稿、无自动脚本、改稿后旧影子失效、双标签并发竞态、回滚不复活已撤销技能，以及视图②查询、编辑、回放、晋升、回滚与权威状态展示。
+- [x] **C1 零原文拼接候选**：仅基于宿主认可的结构化字段（工具类别、步骤、受控错误码、频次与运行引用）构造待编辑草稿；严禁把邮件、仓库正文、工具输出、异常原文、原始入参、模型回答或附件拼接进技能正文或脚本。按主体/scope/来源运行去重，保留 13 类扫描与泄漏扫描为纵深校验，正文由人工编辑，草稿永不自动改变技能状态。
+- [x] **C3 单事务晋升与防复活回滚**：在单次治理事务内（复用事务内辅助函数，避免嵌套 `BEGIN IMMEDIATE`）核验人工身份与权限、候选摘要、匹配且通过的影子结果、目标技能及预期 `active_version`，再写新版本、CAS 切换、记幂等回执与审计。同键同载荷重放原回执，同键异载荷或旧版本返回 `409`。回滚须确认当前 live 版本且验证目标版本仍可用；新增保留撤销语义的版本切换入口，严禁复用会清除 `revoked_at` 的原始 `setSkillActiveVersion()` 导致已撤销技能复活。新任务用新版本，进行中任务沿用已锁 `skill_set_hash`，安全撤权即时排除所有正文与脚本。
+- [x] `tests/stage3/run-skill-candidates.ts` 验收：跨主体/域 403、绕过正则扫描的恶意文本无法进入草稿、无自动脚本、改稿后旧影子失效、双标签并发竞态、回滚不复活已撤销技能，以及视图②查询、编辑、回放、晋升、回滚与权威状态展示。
+
+**Wave 2 补验收（本地替身）**。使用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。下列命令退出码均为 `0`。
+
+- `node tests/stage3/run-shadow-replay.ts`。三处 `Stop-Process -Force` 均退出 `0`，恢复后中断运行进入隔离。SDK 嵌套调用分别返回 `tool_unavailable` 和 `blocked`。假 SMTP、假 GitHub、Docker、生产工作区、记忆、审批、效应、受管导入、例程、待办、沙箱、后台 Worker、业务决策、生产预算及父会话条目增量均为 `0`。
+- 同一测试各取五次样本。S3-PR1 裸 fork 中位数为 2.62 ms，影子编排至绑定完成为 8.56 ms，增加 5.94 ms。
+- `node tests/stage3/run-skill-candidates.ts`。撤销精确目的端披露后，正文、原轨迹和回放对比隐藏，晋升被拒，假模型请求增量为 `0`。视图②经人工确认，并以 390 px 浏览器复验改稿、回放、待核对、撤权、晋升与回滚。
+- `node tests/stage3/run-stage3-foundation.ts` 和 `node tests/week2/run-v02.ts` 验证生产会话写入及历史记忆行为。后端 `npm run typecheck`、前端 `npm --prefix web run build`、四层与 SDK 导入守卫及冻结文件检查均通过。两份锁文件的 SHA-256 均与第一节固定值一致，新增依赖数为 `0`。
 
 ---
 

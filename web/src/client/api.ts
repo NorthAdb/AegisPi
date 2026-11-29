@@ -618,10 +618,10 @@ export interface SkillCandidateView {
   sourceRunId: string;
   digest: string;
   revision: number;
-  state: "DRAFT" | "SHADOW_VERIFIED" | "PROMOTED" | "REJECTED" | "ROLLED_BACK";
-  body: string;
+  state: "DRAFT" | "SHADOW_VERIFIED" | "DISCLOSURE_RESTRICTED" | "PROMOTED" | "REJECTED" | "ROLLED_BACK";
+  body: string | null;
   steps: Array<{ step: number; toolClass: string; code: string }>;
-  originalToolCalls: number;
+  originalToolCalls: number | null;
   activeVersion: number;
   previousVersion: number | null;
   promotedVersion: number | null;

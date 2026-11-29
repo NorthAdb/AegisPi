@@ -49,7 +49,13 @@ export function skillCandidateConsole(host: AegisHostRuntime, principalId: strin
   const actor = { principalId, scopeId, runtimeEpoch: host.runtimeEpoch };
   const canManage = principalId === (host.config.defaultPrincipalId ?? "owner");
   const markers = () => host.config.vault.registeredSlotMarkersForAudit();
-  const review = (candidate: ReturnType<typeof candidateView>) => {
+  const review = ({ sourceConversationId, ...candidate }: ReturnType<typeof candidateView>) => {
+    if (!host.canReviewShadowSource({ ...actor, conversationId: sourceConversationId })) {
+      const state = candidate.state === "DRAFT" || candidate.state === "SHADOW_VERIFIED"
+        ? "DISCLOSURE_RESTRICTED" as const : candidate.state;
+      return { ...candidate, state, body: null, steps: [], originalToolCalls: null, matchedShadowRunId: null,
+        shadowRuns: [], eligible: false };
+    }
     const runs = db.prepare(`
       SELECT shadow_run_id FROM shadow_runs WHERE runtime_epoch = ? AND principal_id = ? AND scope_id = ?
         AND candidate_sha256 = ? ORDER BY rowid DESC LIMIT 8

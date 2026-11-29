@@ -1812,6 +1812,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   app.get("/api/skill-candidates", (c) => {
+    c.header("cache-control", "no-store");
     if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
     try {
       const session = c.get("authSession");
@@ -1824,6 +1825,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   app.post("/api/skill-candidates/:action", async (c) => {
+    c.header("cache-control", "no-store");
     if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_not_ready" }, 503);
     const session = c.get("authSession");

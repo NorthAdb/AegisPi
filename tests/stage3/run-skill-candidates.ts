@@ -6,6 +6,8 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { getOrLockConversationSkillSet } from "../../src/capabilities/skills/store.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { grantModelDisclosure, grantSourceRead, recordConversationSource, revokeModelDisclosureGrant,
+  revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { finishConversationRun, startOrUpdateConversationRun } from "../../src/governance/runs.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
@@ -55,6 +57,16 @@ try {
   const cookie = await login(token);
   const otherCookie = await login(otherToken);
   ensureScope(active.govDb, { scopeId: "scope:other-domain", allowedPrincipals: [principalId], allowedTools: [], allowedTargets: [] });
+  const workspaceRead = { principalId, scopeId, sourceType: "workspace" as const, resourceId: "workspace", operations: ["read" as const] };
+  const readGrant = grantSourceRead(active.govDb, { ...workspaceRead, now: Date.now() });
+  const source = { sourceType: "workspace_read" as const, sourceId: "workspace:synthetic.txt" };
+  const disclose = (baseUrl = fake.baseUrl) => grantModelDisclosure(active.govDb, {
+    principalId, scopeId, ...source, provider: "fake-local", modelId, baseUrl, slotName: "router", now: Date.now(),
+  });
+  const revokeDisclosure = (grantId: string) => revokeModelDisclosureGrant(active.govDb,
+    { grantId, reason: "synthetic disclosure revocation", now: Date.now() });
+  let disclosureGrant = disclose();
+  disclose("http://127.0.0.1:9");
   const call = (action: string, body: object, loginCookie = cookie) => post("/api/skill-candidates/" + action, body, loginCookie);
   const get = () => fetch(server.baseUrl + "/api/skill-candidates", { headers: { cookie } });
   const makeRun = async () => {
@@ -66,6 +78,10 @@ try {
     const run = startOrUpdateConversationRun(active.govDb, {
       runtimeEpoch: active.runtimeEpoch, conversationId: String(parent.id), principalId, scopeId,
       firstEntryId: entry.id, now: Date.now(),
+    });
+    recordConversationSource(active.govDb, {
+      ...source, runtimeEpoch: active.runtimeEpoch, conversationId: String(parent.id), principalId,
+      versionRef: "synthetic-v1", title: "synthetic.txt", contentDigest: "a".repeat(64), now: Date.now(),
     });
     finishConversationRun(active.govDb, {
       runId: run.run_id, status: "DONE", failureReason: raw, artifacts: [raw], toolsUsed: [raw],
@@ -107,6 +123,27 @@ try {
   assert.equal((await call("edit", { ...candidate, body: "SYNTHETIC_CANDIDATE_VAULT_MARKER" })).status, 400);
   const verified = await replay(candidate);
   assert.ok((await fake.stats()).records.every((record) => !record.markerHits?.[raw]));
+  assert.equal(revokeDisclosure(disclosureGrant.grant_id), 1);
+  const hiddenResponse = await get();
+  assert.equal(hiddenResponse.headers.get("cache-control"), "no-store");
+  const listed = (await hiddenResponse.json()).candidates as Array<typeof verified>;
+  const hidden = listed.find((value) => value.candidateId === candidate.candidateId);
+  assert.ok(hidden);
+  assert.equal(hidden.state, "DISCLOSURE_RESTRICTED");
+  assert.equal(hidden.body, null);
+  assert.equal(hidden.originalToolCalls, null);
+  assert.equal(hidden.matchedShadowRunId, null);
+  assert.deepEqual(hidden.steps, []);
+  assert.deepEqual(hidden.shadowRuns, []);
+  assert.equal(hidden.eligible, false);
+  const modelRequests = (await fake.stats()).totalPhysicalRequests;
+  assert.equal((await call("replay", verified)).status, 403);
+  assert.equal((await call("promote", { ...verified, expectedVersion: 1, operationKey: "disclosure-revoked" })).status, 409);
+  assert.equal((await fake.stats()).totalPhysicalRequests, modelRequests);
+  revokeSourceReadGrant(active.govDb, { grantId: readGrant.grant_id, reason: "synthetic read revocation", now: Date.now() });
+  assert.deepEqual((await (await get()).json()).candidates, []);
+  grantSourceRead(active.govDb, { ...workspaceRead, now: Date.now() });
+  disclosureGrant = disclose();
   const editedRes = await call("edit", { ...verified, body: "Read only the authorized synthetic file and report availability." });
   assert.equal(editedRes.status, 200);
   const edited = (await editedRes.json()).candidate;
@@ -179,6 +216,13 @@ try {
   await scripts();
   await click("运行影子回放");
   await cdp.waitFor(`${panel}.textContent.includes('成功 1 次')`, 10_000);
+  revokeDisclosure(disclosureGrant.grant_id);
+  const refresh = () => cdp.evalJs(`Array.from(document.querySelectorAll('[data-skill-candidates] button')).find(b => b.textContent === '刷新状态').click()`);
+  await refresh();
+  await cdp.waitFor(`${panel}.textContent.includes('披露权限不足') && !${panel}.querySelector('[data-candidate-body]') && !${panel}.textContent.includes('成功 1 次')`, 10_000);
+  disclose();
+  await refresh();
+  await cdp.waitFor(`${panel}.textContent.includes('成功 1 次')`, 10_000);
   await click("晋升…");
   await click("确认晋升");
   await cdp.waitFor(`${panel}.textContent.includes('已晋升 · 当前 v3')`, 10_000);
@@ -189,7 +233,8 @@ try {
   assert.ok((await get()).ok);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     crossPrincipal: 403, crossDomain: 403, race: [200, 409], oldReplay: 409,
-    revokedRollback: true, skillVersionLock: true, pendingReviewVisible: true, rawMarkerEgress: 0, scriptsGenerated: 0, narrowBrowserPx: 390 }));
+    revokedRollback: true, skillVersionLock: true, pendingReviewVisible: true, disclosureRevokedViewsHidden: true,
+    disclosureRevokedModelRequests: 0, rawMarkerEgress: 0, scriptsGenerated: 0, narrowBrowserPx: 390 }));
 } finally {
   await browser?.close();
   await web?.close();

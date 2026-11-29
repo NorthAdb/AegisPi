@@ -93,7 +93,8 @@ function load(db: DatabaseSync, actor: CandidateActor, candidateId: string) {
 export function candidateView(db: DatabaseSync, actor: CandidateActor, candidateId: string) {
   const { row, draft, run, skill } = load(db, actor, candidateId);
   return {
-    candidateId, skillId: row.skill_id, sourceRunId: row.source_run_id, digest: row.candidate_sha256,
+    candidateId, skillId: row.skill_id, sourceRunId: row.source_run_id, sourceConversationId: run.conversation_id,
+    digest: row.candidate_sha256,
     revision: row.revision, state: row.state, body: draft.body, steps: draft.steps, originalToolCalls: run.tool_calls_count,
     matchedShadowRunId: row.matched_shadow_run_id, activeVersion: skill.active_version,
     previousVersion: row.previous_version, promotedVersion: row.promoted_version, revoked: skill.revoked_at !== null,

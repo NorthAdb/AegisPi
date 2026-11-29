@@ -583,6 +583,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
 };
 
 const candidateStates: Record<SkillCandidateView["state"], string> = {
+  DISCLOSURE_RESTRICTED: "披露受限",
   DRAFT: "待编辑或回放", SHADOW_VERIFIED: "已回放", PROMOTED: "已晋升",
   REJECTED: "已拒绝", ROLLED_BACK: "已回滚",
 };
@@ -613,6 +614,14 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
   const load = async () => {
     const res = await api.listSkillCandidates();
     setData(res.data);
+    const visible = new Set(res.data.ok ? res.data.candidates.filter((candidate) => candidate.body !== null)
+      .map((candidate) => candidate.candidateId) : []);
+    setEdits((current) => Object.fromEntries(Object.entries(current).filter(([id]) => visible.has(id))));
+    setConfirm((current) => {
+      if (current?.action !== "promote") return current;
+      return res.data.candidates?.some((candidate) =>
+        candidate.candidateId === current.candidate.candidateId && candidate.eligible) ? current : undefined;
+    });
     if (!res.data.ok && res.status !== 404) setNotice(candidateErrors[res.data.error ?? ""] ?? "技能候选暂不可读。");
   };
   useEffect(() => { void load().catch(() => setNotice("技能候选暂不可读。")); }, []);
@@ -670,20 +679,20 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
         {data.candidates.map((candidate) => {
           const { candidateId, digest } = candidate;
           const draft = edits[candidateId];
-          const body = draft?.body ?? candidate.body;
-          const dirty = body !== candidate.body;
+          const body = draft?.body ?? candidate.body ?? "";
+          const dirty = candidate.body !== null && body !== candidate.body;
           const editable = candidate.state === "DRAFT" || candidate.state === "SHADOW_VERIFIED";
           const replaying = candidate.shadowRuns.some((run) => ["PREPARED", "BOUND", "RUNNING"].includes(run.state));
           return (
             <article key={candidateId} data-candidate-id={candidateId} className="space-y-2 break-words rounded-xl border border-slate-200 bg-white p-3 text-xs">
               <h4 className="font-semibold">{candidate.skillId} · 修订 {candidate.revision}</h4>
               <p>{candidateStates[candidate.state]} · 当前 v{candidate.activeVersion}{candidate.revoked ? " · 已撤销" : ""}</p>
-              <p className="text-slate-500">来源 {candidate.sourceRunId} · 原运行调用 {candidate.originalToolCalls} 次</p>
-              <label className="block">候选正文
+              <p className="text-slate-500">来源 {candidate.sourceRunId}{candidate.originalToolCalls !== null && ` · 原运行调用 ${candidate.originalToolCalls} 次`}</p>
+              {candidate.body === null ? <p>当前披露权限不足，已隐藏正文、原运行步骤与回放对比。</p> : <label className="block">候选正文
                 <textarea data-candidate-body className="mt-1 block w-full rounded border border-slate-300 p-2" rows={5}
                   maxLength={12000} readOnly={!editable} value={body}
                   onChange={(event) => setEdits({ ...edits, [candidateId]: { body: event.target.value, digest: draft?.digest ?? digest } })} />
-              </label>
+              </label>}
               {candidate.steps.length > 0 && <details className="rounded bg-slate-50 p-2">
                 <summary className="cursor-pointer">原运行步骤</summary>
                 <ol className="mt-1 list-decimal pl-5">
@@ -700,7 +709,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
               ))}
               {data.canManage && candidate.state === "SHADOW_VERIFIED" && !candidate.eligible && <p>当前通过回执待核对。</p>}
               <div className="flex flex-wrap gap-2">
-                {editable && <>
+                {editable && candidate.body !== null && <>
                   <button type="button" className={button} disabled={busy || !dirty}
                     onClick={() => void operate("edit", { candidateId, digest: draft?.digest ?? digest, body })}>保存修订</button>
                   <button type="button" className={button} disabled={busy || dirty || replaying || !data.replayAvailable}
