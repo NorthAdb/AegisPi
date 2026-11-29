@@ -128,17 +128,22 @@ export class BackgroundWorkers {
         let text = "";
         if (result?.type === "input" && result.status === "done" && result.requestId === this.#requestId(input, id, "input") &&
             result.conversationId === child && worker && this.#authorized(input, id)) {
+          await worker.waitForIdle(ctx);
           const answer = await worker.entries({ minEntryId: result.answer, maxEntryId: result.answer }, 1, undefined, ctx);
           text = answer.items[0]?.model?.flatMap((message) => message.role === "assistant"
             ? message.content.flatMap((block) => block.type === "text" ? [block.text] : [])
             : []).join("").slice(0, 6000) ?? "";
         }
         const sandboxSettled = this.#sandboxSettled(input.runtimeEpoch, id);
-        const eligible = Boolean(text) && parent && sandboxSettled && this.#authorized(input, id) &&
-          this.#options.canReport(input) && this.#reportSources(input, String(child));
         const childSubmissionStatus = result?.status ?? "unknown";
-        const status = result?.status === "done" && sandboxSettled ? "COMPLETED" : "FAILED";
-        this.#setState(input, id, "REPORT_READY", { childSubmissionStatus, status });
+        const terminated = this.#options.db.prepare(`
+          SELECT 1 FROM audit_events WHERE entity_type = 'watchdog' AND event_type = 'watchdog_terminated'
+            AND json_extract(details_json, '$.runtimeEpoch') = ? AND json_extract(details_json, '$.workerTaskId') = ? LIMIT 1
+        `).get(input.runtimeEpoch, id);
+        const eligible = !terminated && Boolean(text) && parent && sandboxSettled && this.#authorized(input, id) &&
+          this.#options.canReport(input) && this.#reportSources(input, String(child));
+        const status = result?.status === "done" && sandboxSettled && !terminated ? "COMPLETED" : "FAILED";
+        this.#setState(input, id, "REPORT_READY", { childSubmissionStatus, status, watchdogTerminated: Boolean(terminated) });
         if (eligible) {
           recordConversationSource(this.#options.db, {
             ...input, conversationId: input.parentConversationId, sourceType: "worker_output", sourceId: `worker:${id}`,
@@ -166,7 +171,7 @@ export class BackgroundWorkers {
         }, ctx);
         await this.#options.checkpoint?.("after_report_commit", id);
         const cancelled = !reported && this.#row(input.runtimeEpoch, id)?.cancelled_at != null;
-        this.#setState(input, id, cancelled ? "CANCELLED" : status, { reported, childSubmissionStatus });
+        this.#setState(input, id, cancelled ? "CANCELLED" : status, { reported, childSubmissionStatus, watchdogTerminated: Boolean(terminated) });
       },
     },
     abort: async (task, runtime, ctx) => {
@@ -201,6 +206,22 @@ export class BackgroundWorkers {
       return tx.createTask(this.anchor, binding, { ownership: { kind: "conversation" }, background: true, abandonOnRestart: false });
     }, context);
     return id ? { ok: true, text: `后台 Worker 已受理（${id}）` } : { ok: false, text: "后台 Worker 并发额度已满" };
+  }
+
+  watchdogWorkerAuthorized(taskId: string, raw: unknown): boolean {
+    const input = raw as WorkerInput;
+    const row = this.#row(this.#options.epoch(), taskId);
+    return Boolean(row && row.status === "RUNNING" && row.cancelled_at === null &&
+      this.#authorized(input, taskId) && this.#sourcesAllowed(input, [row.child_conversation_id]));
+  }
+
+  watchdogTarget(conversationId: string) {
+    const row = this.#child(this.#options.epoch(), conversationId);
+    if (!row || row.status !== "RUNNING" || row.cancelled_at !== null ||
+        !hasConversationAccess(this.#options.db, {
+          runtimeEpoch: row.runtime_epoch, conversationId, principalId: row.principal_id, scopeId: row.scope_id,
+        }) || !this.#toolAllowed(row.scope_id, "run_worker")) return;
+    return { conversationId, principalId: row.principal_id, scopeId: row.scope_id, workerTaskId: row.task_id };
   }
 
   async runSandbox(conversationId: string, toolTaskId: string, callId: string, templateId: string, signal: AbortSignal) {

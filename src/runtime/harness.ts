@@ -69,6 +69,7 @@ import {
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
+import { createWatchdog } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-workers.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
@@ -139,6 +140,7 @@ export interface AegisHostConfig {
   stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
   stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
   onShadowCheckpoint?: ShadowCheckpoint;
+  watchdogFixture?: { disabled?: boolean; checkpoint?: Parameters<typeof createWatchdog>[0]["checkpoint"] };
   onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report" | "after_report_commit", taskId: string) => void | Promise<void>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
@@ -1142,6 +1144,15 @@ export class AegisHostRuntime {
       }) : undefined;
       if (background) {
         registry.install(background.extension);
+        if (!config.watchdogFixture?.disabled) registry.install(createWatchdog({
+          db: govDb, epoch: () => epochBox.current, now: nowFn, checkpoint: config.watchdogFixture?.checkpoint,
+          workerAuthorized: (taskId, input) => background?.watchdogWorkerAuthorized(taskId, input) === true,
+          target: (conversationId) => {
+            const target = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
+            if (!hasProductionConversation(govDb!, target)) return;
+            return background?.watchdogTarget(conversationId) ?? target;
+          },
+        }));
         registry.install(createToolSearchExtension());
       }
 

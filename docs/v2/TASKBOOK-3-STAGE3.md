@@ -178,10 +178,12 @@
 
 ## 七、S3-PR5 · 纯确定性 G-A4 Watchdog
 
-- [ ] **作用范围与零模型原则**：仅在阶段三后台 Worker 的内部子会话启用自动干预，用户可直接发消息的前台会话仅观察记录。本轮只交付纯确定性检测（不实现 `classify` 模型调用支路），在 `src/runtime/watchdog.ts` 保留纯接口位。`maxTurns` 与 `settings.restartLimit` 继续独立兜底。
-- [ ] **信号、进展与阈值**：`afterTools` 仅在本轮工具全部终结后运行，等待审批/业务选择的 `ToolPark` 不计入无进展。通过规范化调用签名、受控结果指纹与宿主可核验进展计数，区分正常分页/多步推进与无效空转。初始阈值：连续 3 个终结工具轮出现相同调用与结果指纹且无新进展时发 1 次纠偏；随后再连续 3 轮未推进则终止。用户输入、审批恢复、游标推进或受控产物产出均重置计数。
-- [ ] **幂等提交与真实终止语义**：以 `(generationTaskId, roundIndex, interventionSeq)` 作唯一干预键。每次提交前复核目标仍属对应 run、未取消且无未处理的人类输入。首次纠偏用固定宿主提示，在同一 Pi 提交内原子写入 `whenBusy: "steer"` / `whenIdle: "reject"` 与 hook task 终态；再次命中返回 SDK `{ terminate: true }`，按实际作用到目标 run 的证据写入治理 `watchdog_terminated`（不混淆 SDK 可能的 `done` 表面状态），审计按唯一键幂等回补。
-- [ ] `tests/stage3/run-watchdog.ts` 验收：正常长任务与有进展的重复读零误杀、合理暂时错误不误杀、同轮含 `ToolPark` 不误计、与取消/用户 `steer` 并发安全、循环任务第 3 轮纠偏且第 6 轮终止、干预提交前后强杀无重复 `steer`，且正常与循环场景的额外模型调用数均为 `0`。核心红线通过后再开启特性入口。
+- [x] **作用范围与零模型原则**：仅在阶段三后台 Worker 的内部子会话启用自动干预，用户可直接发消息的前台会话仅观察记录。本轮只交付纯确定性检测（不实现 `classify` 模型调用支路），在 `src/runtime/watchdog.ts` 保留纯接口位。`maxTurns` 与 `settings.restartLimit` 继续独立兜底。
+- [x] **信号、进展与阈值**：`afterTools` 仅在本轮工具全部终结后运行，等待审批/业务选择的 `ToolPark` 不计入无进展。通过规范化调用签名、受控结果指纹与宿主可核验进展计数，区分正常分页/多步推进与无效空转。初始阈值：连续 3 个终结工具轮出现相同调用与结果指纹且无新进展时发 1 次纠偏；随后再连续 3 轮未推进则终止。用户输入、审批恢复、游标推进或受控产物产出均重置计数。
+- [x] **幂等提交与真实终止语义**：以 `(generationTaskId, roundIndex, interventionSeq)` 作唯一干预键。每次提交前复核目标仍属对应 run、未取消且无未处理的人类输入。首次纠偏用固定宿主提示，在同一 Pi 提交内原子写入 `whenBusy: "steer"` / `whenIdle: "reject"` 与 hook task 终态；再次命中返回 SDK `{ terminate: true }`，按实际作用到目标 run 的证据写入治理 `watchdog_terminated`（不混淆 SDK 可能的 `done` 表面状态），审计按唯一键幂等回补。
+- [x] `tests/stage3/run-watchdog.ts` 验收：正常长任务与有进展的重复读零误杀、合理暂时错误不误杀、同轮含 `ToolPark` 不误计、与取消/用户 `steer` 并发安全、循环任务第 3 轮纠偏且第 6 轮终止、干预提交前后强杀无重复 `steer`，且正常与循环场景的额外模型调用数均为 `0`。核心红线通过后再开启特性入口。
+
+**PR5 定向验收（本地替身）**。锁定 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。锁定 Node 执行 `tests/stage3/run-watchdog.ts` 与 `node_modules/typescript/bin/tsc --noEmit`，退出码均为 `0`。正常循环及纠偏提交前后分别强杀（两次 `Stop-Process -Force` 退出码均为 `0`），每个样本独立假模型计数为前台 2、Worker 6，Pi 纠偏条目 1、治理终止回执 1，终止轮的未完成文本未触发父会话请求。混合等待轮、用户纠偏、取消、分页推进与前台观察通过。30 组正常轮次对照中，关闭/启用钩子的 p50 分别为 49.23/54.03 ms，p95 为 62.61/76.40 ms，配对附加延迟 p95 为 17.17 ms。每个正常样本两档均发送 2 次请求，Watchdog 额外调用为 0。
 
 ---
 

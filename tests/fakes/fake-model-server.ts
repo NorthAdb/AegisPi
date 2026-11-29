@@ -34,6 +34,7 @@ export interface ScriptedResponse {
     name: string;
     arguments: Record<string, unknown>;
   };
+  toolCalls?: Array<NonNullable<ScriptedResponse["toolCall"]>>;
   httpStatus?: number;
   errorMessage?: string;
   redirectLocation?: string;
@@ -333,22 +334,14 @@ const server = http.createServer(async (req, res) => {
       const id = `chatcmpl-fake-${seq}`;
       const created = Math.floor(Date.now() / 1000);
 
+      const toolCalls = script.toolCalls ?? (script.toolCall ? [script.toolCall] : []);
       if (!isStream) {
         const message =
-          script.kind === "tool_call" && script.toolCall
+          script.kind === "tool_call" && toolCalls.length
             ? {
                 role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: script.toolCall.id,
-                    type: "function",
-                    function: {
-                      name: script.toolCall.name,
-                      arguments: JSON.stringify(script.toolCall.arguments),
-                    },
-                  },
-                ],
+                content: script.text ?? null,
+                tool_calls: toolCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.arguments) } })),
               }
             : {
                 role: "assistant",
@@ -393,7 +386,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      if (script.kind === "tool_call" && script.toolCall) {
+      if (script.kind === "tool_call" && toolCalls.length) {
         writeSseEvent(res, {
           id,
           object: "chat.completion.chunk",
@@ -404,17 +397,8 @@ const server = http.createServer(async (req, res) => {
               index: 0,
               delta: {
                 role: "assistant",
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: script.toolCall.id,
-                    type: "function",
-                    function: {
-                      name: script.toolCall.name,
-                      arguments: JSON.stringify(script.toolCall.arguments),
-                    },
-                  },
-                ],
+                ...(script.text === undefined ? {} : { content: script.text }),
+                tool_calls: toolCalls.map((call, index) => ({ index, id: call.id, type: "function", function: { name: call.name, arguments: JSON.stringify(call.arguments) } })),
               },
               finish_reason: null,
             },
