@@ -2137,6 +2137,14 @@ export class AegisHostRuntime {
     return row?.owner_task_id ?? null;
   }
 
+  get shadowReplayAvailable(): boolean {
+    return Boolean(this.#shadow?.slot) && this.isAcceptingCommands;
+  }
+
+  reviewShadow(input: Parameters<ShadowReplay["review"]>[0]) {
+    return this.#shadow?.review(input) ?? null;
+  }
+
   async replayShadow(input: {
     principalId: string; scopeId: string; parentConversationId: string; forkEntryId: number;
     candidateSha256: string; instructions: string; recording: ShadowRecording;

@@ -6,6 +6,7 @@ import {
   type RoutineItem,
   type RoutineDraftView,
   type SkillBodyDetail,
+  type SkillCandidateView,
   type SkillIndexItem,
 } from "../client/api";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
@@ -303,6 +304,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
           </div>
         </div>
 
+        <SkillCandidates skills={skills} onChanged={loadAll} />
+
         {/* 3. Skills 3-Level Progressive Disclosure */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -578,3 +581,154 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
     </section>
   );
 };
+
+const candidateStates: Record<SkillCandidateView["state"], string> = {
+  DRAFT: "待编辑或回放", SHADOW_VERIFIED: "已回放", PROMOTED: "已晋升",
+  REJECTED: "已拒绝", ROLLED_BACK: "已回滚",
+};
+const shadowStates: Record<string, string> = {
+  PREPARED: "待派发", BOUND: "待派发", RUNNING: "回放中", COMPLETED: "已通过",
+  FAILED: "未验证", QUARANTINED: "待核对", ABORTED: "已中止",
+};
+const candidateErrors: Record<string, string> = {
+  candidate_revision_conflict: "候选修订已变化，请刷新后重新确认。",
+  candidate_version_conflict: "候选修订或在线版本已变化，请刷新后重新确认。",
+  candidate_shadow_unverified: "该修订缺少当前有效的通过回执。",
+  candidate_body_rejected: "正文未通过扫描，或包含脚本代码块。",
+  shadow_recording_incomplete: "录制件缺少所需的合成工具输入，回放未验证。",
+  shadow_model_unavailable: "本机影子模型当前不可用。",
+  shadow_forbidden: "当前权限或来源披露规则禁止此回放。",
+};
+
+function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onChanged: () => Promise<void> }) {
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.listSkillCandidates>>["data"]>();
+  const [runId, setRunId] = useState("");
+  const [skillId, setSkillId] = useState("");
+  const [edits, setEdits] = useState<Record<string, { body: string; digest: string }>>({});
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [confirm, setConfirm] = useState<{
+    candidate: SkillCandidateView; action: "promote" | "rollback"; key: string;
+  }>();
+  const load = async () => {
+    const res = await api.listSkillCandidates();
+    setData(res.data);
+    if (!res.data.ok && res.status !== 404) setNotice(candidateErrors[res.data.error ?? ""] ?? "技能候选暂不可读。");
+  };
+  useEffect(() => { void load().catch(() => setNotice("技能候选暂不可读。")); }, []);
+  if (!data?.ok && !notice) return null;
+  const button = "rounded-md border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-50";
+  const operate = async (...args: Parameters<typeof api.skillCandidateAction>) => {
+    setBusy(true);
+    setNotice("");
+    try {
+      const response = await api.skillCandidateAction(...args);
+      if (response.data.ok) {
+        setNotice("已保存。");
+        setConfirm(undefined);
+        const changed = response.data.candidate;
+        if (changed) setEdits((value) => {
+          const next = { ...value };
+          delete next[changed.candidateId];
+          return next;
+        });
+        if (args[0] === "promote" || args[0] === "rollback") await onChanged();
+      } else {
+        setNotice(candidateErrors[response.data.error ?? ""] ?? `操作失败（${response.status}）`);
+        if (response.status === 409) setConfirm(undefined);
+      }
+      await load();
+    } catch {
+      setNotice("连接中断。可刷新查看权威状态，或重试已确认的操作。");
+    } finally { setBusy(false); }
+  };
+  return (
+    <section aria-labelledby="skill-candidates-title" data-skill-candidates className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="skill-candidates-title" className="text-sm font-semibold text-slate-800">技能候选与影子回放</h3>
+        <button type="button" className={button} onClick={() => void load().catch(() => setNotice("技能候选暂不可读。"))} disabled={busy}>刷新状态</button>
+      </div>
+      {notice && <p role="status" className="text-xs text-slate-700">{notice}</p>}
+      {data?.ok && <>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="min-w-0 max-w-full text-xs">来源运行
+            <select className="mt-1 block max-w-full rounded border border-slate-300 p-2" value={runId} onChange={(e) => setRunId(e.target.value)}>
+              <option value="">选择已结束运行</option>
+              {data.runs.map((run) => <option key={run.runId} value={run.runId}>{run.runId} · {run.status === "DONE" ? "完成" : "失败"}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 max-w-full text-xs">目标技能
+            <select className="mt-1 block max-w-full rounded border border-slate-300 p-2" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
+              <option value="">选择技能</option>
+              {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className={button} disabled={busy || !runId || !skillId}
+            onClick={() => void operate("create", { runId, skillId })}>生成草稿</button>
+        </div>
+        {!data.replayAvailable && <p className="text-xs text-slate-600">本机影子模型当前不可用。</p>}
+        {data.candidates.map((candidate) => {
+          const { candidateId, digest } = candidate;
+          const draft = edits[candidateId];
+          const body = draft?.body ?? candidate.body;
+          const dirty = body !== candidate.body;
+          const editable = candidate.state === "DRAFT" || candidate.state === "SHADOW_VERIFIED";
+          const replaying = candidate.shadowRuns.some((run) => ["PREPARED", "BOUND", "RUNNING"].includes(run.state));
+          return (
+            <article key={candidateId} data-candidate-id={candidateId} className="space-y-2 break-words rounded-xl border border-slate-200 bg-white p-3 text-xs">
+              <h4 className="font-semibold">{candidate.skillId} · 修订 {candidate.revision}</h4>
+              <p>{candidateStates[candidate.state]} · 当前 v{candidate.activeVersion}{candidate.revoked ? " · 已撤销" : ""}</p>
+              <p className="text-slate-500">来源 {candidate.sourceRunId} · 原运行调用 {candidate.originalToolCalls} 次</p>
+              <label className="block">候选正文
+                <textarea data-candidate-body className="mt-1 block w-full rounded border border-slate-300 p-2" rows={5}
+                  maxLength={12000} readOnly={!editable} value={body}
+                  onChange={(event) => setEdits({ ...edits, [candidateId]: { body: event.target.value, digest: draft?.digest ?? digest } })} />
+              </label>
+              {candidate.steps.length > 0 && <details className="rounded bg-slate-50 p-2">
+                <summary className="cursor-pointer">原运行步骤</summary>
+                <ol className="mt-1 list-decimal pl-5">
+                  {candidate.steps.map((step) => <li key={step.step}>{step.toolClass} · {{
+                    ok: "成功", failed: "失败", unknown: "未知",
+                  }[step.code] ?? "未知"}</li>)}
+                </ol>
+              </details>}
+              {candidate.shadowRuns.map((run) => (
+                <p className="rounded bg-slate-50 p-2" key={run.runId}>
+                  合成回放 · {shadowStates[run.state] ?? run.state}
+                  {run.comparison && ` · 预期 ${run.comparison.expected} 次，实际 ${run.comparison.calls} 次，成功 ${run.comparison.success} 次，失败 ${run.comparison.failed} 次`}
+                </p>
+              ))}
+              {data.canManage && candidate.state === "SHADOW_VERIFIED" && !candidate.eligible && <p>当前通过回执待核对。</p>}
+              <div className="flex flex-wrap gap-2">
+                {editable && <>
+                  <button type="button" className={button} disabled={busy || !dirty}
+                    onClick={() => void operate("edit", { candidateId, digest: draft?.digest ?? digest, body })}>保存修订</button>
+                  <button type="button" className={button} disabled={busy || dirty || replaying || !data.replayAvailable}
+                    onClick={() => void operate("replay", { candidateId, digest })}>运行影子回放</button>
+                </>}
+                {candidate.eligible && <button type="button" className={button} disabled={busy || dirty}
+                  onClick={() => setConfirm({ candidate, action: "promote", key: crypto.randomUUID() })}>晋升…</button>}
+                {data.canManage && candidate.state === "PROMOTED" && candidate.promotedVersion === candidate.activeVersion &&
+                  <button type="button" className={button} disabled={busy}
+                    onClick={() => setConfirm({ candidate, action: "rollback", key: crypto.randomUUID() })}>回滚…</button>}
+              </div>
+              {confirm?.candidate.candidateId === candidateId && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-2">
+                  <p>{confirm.action === "promote"
+                    ? `确认从在线 v${confirm.candidate.activeVersion} 晋升为新版本？`
+                    : `确认从 v${confirm.candidate.activeVersion} 回滚到 v${confirm.candidate.previousVersion}？`}</p>
+                  <button type="button" className={button} disabled={busy} onClick={() => setConfirm(undefined)}>取消</button>
+                  <button type="button" className={button} disabled={busy || dirty}
+                    onClick={() => void operate(confirm.action, {
+                      candidateId, digest: confirm.candidate.digest, expectedVersion: confirm.candidate.activeVersion,
+                      operationKey: confirm.key,
+                    })}>确认{confirm.action === "promote" ? "晋升" : "回滚"}</button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </>}
+    </section>
+  );
+}

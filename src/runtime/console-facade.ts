@@ -33,3 +33,75 @@ export {
 } from "../capabilities/timers/routines.ts";
 
 export { listManagedFileImportsForConversation } from "../capabilities/workspace/importer.ts";
+
+
+import type { AegisHostRuntime } from "./harness.ts";
+import type { ShadowRecording } from "./shadow-replay.ts";
+import {
+  candidateReplayInput, candidateView, changeCandidateVersion, createSkillCandidate, editSkillCandidate,
+  listSkillCandidates, recordCandidateReplay, SkillCandidateError,
+} from "../capabilities/skills/candidates.ts";
+
+export { SkillCandidateError };
+
+export function skillCandidateConsole(host: AegisHostRuntime, principalId: string, scopeId: string) {
+  const db = host.govDb;
+  const actor = { principalId, scopeId, runtimeEpoch: host.runtimeEpoch };
+  const canManage = principalId === (host.config.defaultPrincipalId ?? "owner");
+  const markers = () => host.config.vault.registeredSlotMarkersForAudit();
+  const review = (candidate: ReturnType<typeof candidateView>) => {
+    const runs = db.prepare(`
+      SELECT shadow_run_id FROM shadow_runs WHERE runtime_epoch = ? AND principal_id = ? AND scope_id = ?
+        AND candidate_sha256 = ? ORDER BY rowid DESC LIMIT 8
+    `).all(actor.runtimeEpoch, principalId, scopeId, candidate.digest).flatMap(({ shadow_run_id }) => {
+      const run = host.reviewShadow({ ...actor, runId: String(shadow_run_id), candidateSha256: candidate.digest });
+      return run ? [run] : [];
+    });
+    const verified = candidate.matchedShadowRunId && host.reviewShadow({
+      ...actor, runId: candidate.matchedShadowRunId, candidateSha256: candidate.digest,
+    })?.comparison?.passed === true;
+    return { ...candidate, shadowRuns: runs, eligible: canManage && Boolean(verified) && candidate.state === "SHADOW_VERIFIED" && !candidate.revoked };
+  };
+  return {
+    list: () => {
+      const { candidates, runs } = listSkillCandidates(db, actor);
+      return { candidates: candidates.map(review), runs, replayAvailable: host.shadowReplayAvailable, canManage };
+    },
+    create: (skillId: string, runId: string) => review(createSkillCandidate(db, actor, skillId, runId, markers())),
+    edit: (id: string, digest: string, body: string) => review(editSkillCandidate(db, actor, id, digest, body, markers())),
+    replay: async (id: string, digest: string) => {
+      if (!host.shadowReplayAvailable) throw new SkillCandidateError(409, "shadow_model_unavailable");
+      const input = candidateReplayInput(db, actor, id, digest, markers());
+      const steps = input.steps.slice(0, 20).flatMap<ShadowRecording["steps"][number]>(({ toolClass }) => {
+        switch (toolClass) {
+          case "workspace_read": return [{ tool: "workspace_read_file", request: { path: "synthetic.txt" }, result: "available" }];
+          case "workspace_list": return [{ tool: "workspace_list_files", request: {}, result: "available" }];
+          case "mail_list": return [{ tool: "mail_list_recent", request: { limit: 1 }, result: "available" }];
+          default: return [];
+        }
+      });
+      if (steps.length === 0 || steps.length !== input.steps.length || steps.length !== input.originalToolCalls) {
+        throw new SkillCandidateError(409, "shadow_recording_incomplete");
+      }
+      let result;
+      try {
+        result = await host.replayShadow({
+          ...actor, parentConversationId: input.parentConversationId, forkEntryId: input.forkEntryId, candidateSha256: digest, recording: { steps },
+          instructions: input.instructions + "\n\nSynthetic replay requests: " +
+            JSON.stringify(steps.map(({ tool, request }) => ({ tool, request }))),
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("shadow_")) {
+          throw new SkillCandidateError(error.message === "shadow_forbidden" ? 403 : 409, error.message);
+        }
+        throw error;
+      }
+      return review(recordCandidateReplay(db, actor, id, digest, result.runId));
+    },
+    change: (input: { candidateId: string; action: "promote" | "rollback"; expectedDigest: string;
+      expectedVersion: number; operationKey: string; now: number }) => changeCandidateVersion(db, actor, {
+      ...input, canManageSkills: canManage, markers: markers(),
+      shadowPassed: (runId) => host.reviewShadow({ ...actor, runId, candidateSha256: input.expectedDigest })?.comparison?.passed === true,
+    }),
+  };
+}

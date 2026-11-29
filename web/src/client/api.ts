@@ -612,6 +612,28 @@ export function extractPlainMessageText(content: unknown): string {
   return String(content ?? "");
 }
 
+export interface SkillCandidateView {
+  candidateId: string;
+  skillId: string;
+  sourceRunId: string;
+  digest: string;
+  revision: number;
+  state: "DRAFT" | "SHADOW_VERIFIED" | "PROMOTED" | "REJECTED" | "ROLLED_BACK";
+  body: string;
+  steps: Array<{ step: number; toolClass: string; code: string }>;
+  originalToolCalls: number;
+  activeVersion: number;
+  previousVersion: number | null;
+  promotedVersion: number | null;
+  revoked: boolean;
+  eligible: boolean;
+  shadowRuns: Array<{
+    runId: string;
+    state: string;
+    comparison: { passed: boolean; expected: number; calls: number; success: number; failed: number } | null;
+  }>;
+}
+
 async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
   const res = await fetch(url, {
     credentials: "same-origin",
@@ -768,6 +790,17 @@ export const api = {
       `/api/mcp/pins/${encodeURIComponent(serverId)}/${encodeURIComponent(toolName)}/revoke`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
+  listSkillCandidates: () => reqJson<{
+    ok: boolean; candidates: SkillCandidateView[]; runs: Array<{ runId: string; status: string }>;
+    replayAvailable: boolean; canManage: boolean; error?: string;
+  }>("/api/skill-candidates"),
+  skillCandidateAction: (
+    action: "create" | "edit" | "replay" | "promote" | "rollback",
+    body: { skillId: string; runId: string } | { candidateId: string; digest: string; body?: string;
+      expectedVersion?: number; operationKey?: string },
+  ) => reqJson<{ ok: boolean; candidate?: SkillCandidateView; error?: string }>("/api/skill-candidates/" + action, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  }),
   listSkills: () => reqJson<{ ok: boolean; skillSetHash: string; skills: SkillIndexItem[] }>("/api/skills"),
   getSkillBody: (skillId: string) =>
     reqJson<{ ok: boolean; error?: string } & SkillBodyDetail>(

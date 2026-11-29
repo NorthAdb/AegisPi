@@ -619,3 +619,27 @@ export function revokeSkill(
     return { ok: true, skill };
   });
 }
+
+export function insertReviewedSkillVersionInTx(db: DatabaseSync, input: {
+  skillId: string; summary: string; body: string; actorId: string; now: number;
+}): number {
+  const row = db.prepare("SELECT COALESCE(MAX(version), 0) + 1 AS next FROM skill_versions WHERE skill_id = ?").get(input.skillId);
+  const version = Number(row?.next);
+  db.prepare(`
+    INSERT INTO skill_versions(skill_id,version,summary,body,body_sha256,scripts_json,reviewed_by,created_at)
+    VALUES (?,?,?,?,?,'[]',?,?)
+  `).run(input.skillId, version, input.summary, input.body, sha256Hex(input.body), input.actorId, input.now);
+  return version;
+}
+
+export function switchSkillVersionInTx(db: DatabaseSync, input: {
+  skillId: string; expectedVersion: number; version: number; now: number;
+}): boolean {
+  const target = db.prepare("SELECT summary, body, body_sha256 FROM skill_versions WHERE skill_id = ? AND version = ?")
+    .get(input.skillId, input.version);
+  if (typeof target?.body !== "string" || sha256Hex(target.body) !== target.body_sha256) return false;
+  // Version selection and security revocation are independent.
+  return db.prepare(`
+    UPDATE skills SET active_version = ?, summary = ?, updated_at = ? WHERE skill_id = ? AND active_version = ?
+  `).run(input.version, target.summary ?? "", input.now, input.skillId, input.expectedVersion).changes === 1;
+}

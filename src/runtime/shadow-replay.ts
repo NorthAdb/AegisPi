@@ -157,6 +157,23 @@ export class ShadowReplay {
     ],
   });
 
+  review(input: { runId: string; principalId: string; scopeId: string; candidateSha256: string }) {
+    const row = this.#row(input.runId);
+    if (!row || row.principal_id !== input.principalId || row.scope_id !== input.scopeId ||
+        row.candidate_sha256 !== input.candidateSha256 || !this.#authorized(row, row.parent_conversation_id)) return null;
+    const base = { runId: row.shadow_run_id, state: row.state, comparison: null };
+    if (!["COMPLETED", "FAILED"].includes(row.state)) return base;
+    if (!row.shadow_conversation_id || !this.#bound(row, row.shadow_conversation_id)) return { ...base, state: "QUARANTINED" as const };
+    const receipt = this.#db.prepare(`
+      SELECT details_json FROM audit_events WHERE entity_type = 'shadow_run' AND entity_id = ? AND event_key = 'receipt'
+    `).get(input.runId);
+    if (typeof receipt?.details_json !== "string") return { ...base, state: "QUARANTINED" as const };
+    const comparison = JSON.parse(receipt.details_json) as {
+      passed: boolean; expected: number; calls: number; success: number; failed: number;
+    };
+    return { ...base, comparison };
+  }
+
   async reconcile(storage: Storage, harness: Harness): Promise<void> {
     const records = new Map<string, { conversationId: ConversationId; at: EntryId } | undefined>();
     let cursor: Cursor | undefined;
