@@ -460,8 +460,14 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     throw new Error(`Governance DB failed foreign_keys=ON check: got ${fkRow.foreign_keys}`);
   }
 
-  db.exec(GOV_SCHEMA_SQL);
-  migrateGovernanceSchema(db);
+  try {
+    db.exec(GOV_SCHEMA_SQL);
+    migrateGovernanceSchema(db);
+    migrateStageThreeSchema(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
   return {
     db,
@@ -1014,6 +1020,161 @@ function migrateGovernanceSchema(db: DatabaseSync): void {
       content_sha256 TEXT NOT NULL
     );
   `);
+}
+
+/** Migration 11 groups all stage-three DDL into one recoverable transaction. */
+export function migrateStageThreeSchema(db: DatabaseSync): void {
+  const version = db.prepare("PRAGMA user_version").get() as { user_version: number };
+  if (version.user_version >= 11) return;
+  withImmediateTx(db, () => {
+    const lockedVersion = db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (lockedVersion.user_version >= 11) return;
+    db.exec(`
+      CREATE TABLE auth_token_fingerprints (
+        principal_id TEXT PRIMARY KEY NOT NULL,
+        token_fingerprint_sha256 TEXT NOT NULL CHECK(length(token_fingerprint_sha256) = 64),
+        updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE budget_pool_bindings (
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        owner_task_id TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        pool TEXT NOT NULL CHECK(pool IN ('prod','shadow','summary')),
+        PRIMARY KEY(runtime_epoch, owner_task_id)
+      );
+      CREATE TABLE background_worker_bindings (
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        task_id TEXT NOT NULL,
+        parent_conversation_id TEXT NOT NULL,
+        child_conversation_id TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        owner_task_id TEXT NOT NULL,
+        input_request_id TEXT NOT NULL,
+        report_request_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('PREPARED','RUNNING','REPORT_READY','COMPLETED','FAILED','CANCELLED')),
+        cancelled_at INTEGER,
+        receipt_json TEXT CHECK(length(CAST(receipt_json AS BLOB)) <= 65536),
+        PRIMARY KEY(runtime_epoch, task_id),
+        UNIQUE(runtime_epoch, child_conversation_id),
+        UNIQUE(runtime_epoch, input_request_id),
+        UNIQUE(runtime_epoch, report_request_id)
+      );
+      CREATE TABLE sandbox_jobs (
+        job_id TEXT NOT NULL,
+        phase TEXT NOT NULL CHECK(phase IN ('acquisition','execution')),
+        attempt INTEGER NOT NULL CHECK(attempt > 0),
+        logical_key TEXT NOT NULL UNIQUE,
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        worker_task_id TEXT NOT NULL,
+        call_id TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        installation_id TEXT NOT NULL,
+        engine_identity TEXT NOT NULL,
+        plan_sha256 TEXT NOT NULL,
+        oracle_sha256 TEXT NOT NULL,
+        oracle_json TEXT NOT NULL CHECK(length(CAST(oracle_json AS BLOB)) <= 32768),
+        image_id TEXT NOT NULL,
+        input_sha256 TEXT NOT NULL,
+        previous_receipt_sha256 TEXT,
+        resources_json TEXT NOT NULL CHECK(length(CAST(resources_json AS BLOB)) <= 8192),
+        docker_ids_json TEXT NOT NULL DEFAULT '{}' CHECK(length(CAST(docker_ids_json AS BLOB)) <= 8192),
+        evidence_json TEXT CHECK(length(CAST(evidence_json AS BLOB)) <= 65536),
+        state TEXT NOT NULL CHECK(state IN ('PREPARED','RUNNING','COMPLETED','FAILED','TIMED_OUT','CANCELLED','PENDING_RECONCILE')),
+        cleanup_state TEXT NOT NULL CHECK(cleanup_state IN ('PENDING','CLEANED','CONFLICT')),
+        deadline_at INTEGER NOT NULL,
+        cancelled_at INTEGER,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(job_id, phase, attempt)
+      );
+      CREATE TABLE shadow_runs (
+        shadow_run_id TEXT PRIMARY KEY NOT NULL,
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        shadow_conversation_id TEXT,
+        parent_conversation_id TEXT NOT NULL,
+        fork_entry_id INTEGER NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        candidate_sha256 TEXT NOT NULL,
+        source_snapshot_ref TEXT NOT NULL,
+        fixture_sha256 TEXT NOT NULL,
+        budget_owner_task_id TEXT NOT NULL,
+        input_request_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('PREPARED','BOUND','RUNNING','COMPLETED','FAILED','ABORTED','QUARANTINED')),
+        UNIQUE(runtime_epoch, shadow_conversation_id),
+        UNIQUE(runtime_epoch, input_request_id)
+      );
+      CREATE TABLE skill_candidates (
+        candidate_id TEXT PRIMARY KEY NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        skill_id TEXT NOT NULL,
+        source_run_id TEXT NOT NULL,
+        extraction_version INTEGER NOT NULL,
+        revision INTEGER NOT NULL,
+        candidate_sha256 TEXT NOT NULL,
+        candidate_json TEXT NOT NULL CHECK(length(CAST(candidate_json AS BLOB)) <= 65536),
+        matched_shadow_run_id TEXT REFERENCES shadow_runs(shadow_run_id),
+        promoted_version INTEGER,
+        previous_version INTEGER,
+        state TEXT NOT NULL CHECK(state IN ('DRAFT','SHADOW_VERIFIED','PROMOTED','REJECTED','ROLLED_BACK')),
+        UNIQUE(source_run_id, extraction_version)
+      );
+      CREATE TABLE skill_candidate_operations (
+        principal_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        operation_key TEXT NOT NULL,
+        payload_sha256 TEXT NOT NULL,
+        candidate_id TEXT NOT NULL REFERENCES skill_candidates(candidate_id),
+        PRIMARY KEY(principal_id, action, operation_key)
+      );
+      CREATE TABLE dreaming_runs (
+        dreaming_run_id TEXT PRIMARY KEY NOT NULL,
+        window_key TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        domain TEXT NOT NULL,
+        start_utc INTEGER NOT NULL,
+        end_utc INTEGER NOT NULL CHECK(end_utc > start_utc),
+        timezone TEXT NOT NULL,
+        attempt INTEGER NOT NULL DEFAULT 0,
+        claimed_at INTEGER,
+        reservation_id TEXT REFERENCES budget_reservations(request_id),
+        state TEXT NOT NULL CHECK(state IN ('PENDING','CLAIMED','BUDGET_DEFERRED','COMPLETED','PENDING_RECONCILE','EXPIRED')),
+        UNIQUE(window_key, principal_id, scope_id, domain)
+      );
+      CREATE TABLE memory_dreaming_suggestions (
+        suggestion_id TEXT PRIMARY KEY NOT NULL,
+        dreaming_run_id TEXT NOT NULL REFERENCES dreaming_runs(dreaming_run_id),
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        domain TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('DUPLICATE_MERGE','CONFLICT_ALERT')),
+        version INTEGER NOT NULL,
+        content_sha256 TEXT NOT NULL,
+        sources_json TEXT NOT NULL CHECK(length(CAST(sources_json AS BLOB)) <= 32768),
+        dedupe_key TEXT NOT NULL UNIQUE,
+        state TEXT NOT NULL CHECK(state IN ('PENDING','ACCEPTED','DISMISSED','INVALIDATED'))
+      );
+      CREATE TABLE source_read_grants_v11 (
+        grant_id TEXT PRIMARY KEY NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        source_type TEXT NOT NULL CHECK(source_type IN ('memory','imap','github_mcp','workspace_write','workspace','skill')),
+        resource_id TEXT NOT NULL,
+        operations_json TEXT NOT NULL DEFAULT '[]',
+        constraints_json TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      );
+      INSERT INTO source_read_grants_v11 SELECT * FROM source_read_grants;
+      DROP TABLE source_read_grants;
+      ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
+      PRAGMA user_version = 11;
+    `);
+  });
 }
 
 export function withImmediateTx<T>(db: DatabaseSync, fn: () => T): T {

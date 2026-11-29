@@ -33,7 +33,7 @@ import {
 } from "../../governance/approvals.ts";
 import { hasConversationAccess } from "../../governance/access.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
-import type { HostCredentialVault, StageEgressPolicy } from "../../governance/credentials.ts";
+import { hasStageTwoCapabilities, type HostCredentialVault, type StageEgressPolicy } from "../../governance/credentials.ts";
 import {
   buildDecisionSignalKey,
   cancelBusinessDecisionsForConversation,
@@ -857,7 +857,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         now,
       });
       if (preview.requiresConfirmation) {
-        if (options.egressPolicy?.stage === 2) {
+        if (hasStageTwoCapabilities(options.egressPolicy?.stage)) {
           const draft = createOrUpdateRoutineDraft(options.govDb, {
             ...auth, conversationId, runtimeEpoch: options.getRuntimeEpoch(),
             text: typed.text, timezone: typed.timezone, sourceKind: "chat", now,
@@ -1239,7 +1239,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       skillReadBodyTool,
       skillRunScriptTool,
       routineCreateTool,
-      ...(options.egressPolicy?.stage === 2
+      ...(hasStageTwoCapabilities(options.egressPolicy?.stage)
         ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoCompleteTool] : []),
     ],
     hooks: [
@@ -1248,7 +1248,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           if (WORKFLOW_TOOLS.has(call.name)) {
             const conversationId = String(api.conversationId);
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
-            return options.egressPolicy?.stage === 2 && hasConversationAccess(options.govDb, target)
+            return hasStageTwoCapabilities(options.egressPolicy?.stage) && hasConversationAccess(options.govDb, target)
               ? undefined : { block: "Workflow tool is unavailable for this conversation" };
           }
           if (ALLOWED_TIER0_OR_DELEGATE_TOOLS.has(call.name)) {

@@ -534,6 +534,13 @@ export interface MemoryResponse {
 }
 
 export interface BudgetSummary {
+  poolTotals?: Array<{
+    pool: "prod" | "shadow" | "summary";
+    settledMu: number;
+    heldMu: number;
+    chargedBoundMu: number;
+    availableMu: number | null;
+  }>;
   zone: string;
   chargeDay: string;
   runtimeEpoch: string;

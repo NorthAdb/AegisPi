@@ -241,6 +241,19 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
 
           {/* Right Col: Governance Budget Ledger */}
           <div className="space-y-5">
+            {budget?.poolTotals && (
+              <dl className="grid gap-2 sm:grid-cols-3">
+                {budget.poolTotals.map((entry) => (
+                  <div key={entry.pool} className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
+                    <dt className="font-semibold text-slate-800">{entry.pool}</dt>
+                    <dd>冻结 {formatMicroUsd(entry.heldMu)}</dd>
+                    <dd>已结算 {formatMicroUsd(entry.settledMu)}</dd>
+                    <dd>保守计费 {formatMicroUsd(entry.chargedBoundMu)}</dd>
+                    {entry.availableMu !== null && <dd>可用 {formatMicroUsd(entry.availableMu)}</dd>}
+                  </div>
+                ))}
+              </dl>
+            )}
             <div data-budget-ledger className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
               <div className="font-bold text-slate-800">
                 当日预算账本 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"})

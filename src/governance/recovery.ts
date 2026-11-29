@@ -1,5 +1,8 @@
-import { closeSync, existsSync, openSync, readSync } from "node:fs";
-import type { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { acquireDataDirLock } from "./lock.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
@@ -375,4 +378,101 @@ export function isolateAndRotateEpoch(
       preservedHeldReservationIds,
     };
   });
+}
+
+const GOVERNANCE_BACKUP_FILE = "aegis-gov.sqlite";
+const TRACE_BACKUP_FILE = "pi-durable.sqlite";
+const BACKUP_MANIFEST_FILE = "paired-backup-manifest.json";
+
+export interface PairedBackupManifest {
+  version: 1;
+  created_at: number;
+  runtime_epoch: string;
+  trace_identity: string;
+  governance_watermark: number;
+  governance_sha256: string;
+  trace_sha256: string;
+}
+
+type InspectTraceIdentity = (traceFilePath: string) => Promise<string | null>;
+
+async function hashBackupFile(file: string): Promise<string> {
+  const wal = `${file}-wal`;
+  if (existsSync(wal) && statSync(wal).size !== 0) throw new Error("Paired backup requires checkpointed databases.");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+function readBackupGovernance(file: string) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const integrity = db.prepare("PRAGMA quick_check").get() as { quick_check: string };
+    if (integrity.quick_check !== "ok") throw new Error("Governance backup integrity check failed.");
+    const epoch = getActiveEpoch(db);
+    const pair = getPairedManifest(db);
+    if (!epoch || !pair || epoch.runtime_epoch !== pair.runtime_epoch || epoch.trace_identity !== pair.trace_identity) {
+      throw new Error("Governance backup has inconsistent lineage.");
+    }
+    const { watermark } = db.prepare("SELECT coalesce(max(seq), 0) AS watermark FROM audit_events").get() as { watermark: number };
+    return { runtime_epoch: epoch.runtime_epoch, trace_identity: epoch.trace_identity, governance_watermark: watermark };
+  } finally {
+    db.close();
+  }
+}
+
+export async function verifyPairedBackupManifest(
+  directory: string,
+  inspectTraceIdentity: InspectTraceIdentity,
+): Promise<PairedBackupManifest> {
+  const manifestPath = path.join(directory, BACKUP_MANIFEST_FILE);
+  if (statSync(manifestPath).size > 8192) throw new Error("Invalid paired backup manifest size.");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PairedBackupManifest;
+  const govPath = path.join(directory, GOVERNANCE_BACKUP_FILE);
+  const tracePath = path.join(directory, TRACE_BACKUP_FILE);
+  if (manifest.version !== 1 || !Number.isSafeInteger(manifest.created_at) || manifest.created_at <= 0 ||
+      await hashBackupFile(govPath) !== manifest.governance_sha256 ||
+      await hashBackupFile(tracePath) !== manifest.trace_sha256) {
+    throw new Error("Paired backup manifest or file digest mismatch.");
+  }
+  const gov = readBackupGovernance(govPath);
+  if (gov.runtime_epoch !== manifest.runtime_epoch ||
+      gov.trace_identity !== manifest.trace_identity ||
+      gov.governance_watermark !== manifest.governance_watermark ||
+      await inspectTraceIdentity(tracePath) !== manifest.trace_identity) {
+    throw new Error("Paired backup epoch, identity or watermark mismatch.");
+  }
+  return manifest;
+}
+
+export async function createPairedBackupSnapshot(
+  dataDir: string,
+  directory: string,
+  inspectTraceIdentity: InspectTraceIdentity,
+): Promise<PairedBackupManifest> {
+  const lock = await acquireDataDirLock(dataDir);
+  try {
+    const govSource = path.join(dataDir, GOVERNANCE_BACKUP_FILE);
+    const traceSource = path.join(dataDir, TRACE_BACKUP_FILE);
+    const governance_sha256 = await hashBackupFile(govSource);
+    const trace_sha256 = await hashBackupFile(traceSource);
+    mkdirSync(directory);
+    const govPath = path.join(directory, GOVERNANCE_BACKUP_FILE);
+    const tracePath = path.join(directory, TRACE_BACKUP_FILE);
+    copyFileSync(govSource, govPath);
+    copyFileSync(traceSource, tracePath);
+    const gov = readBackupGovernance(govPath);
+    if (await hashBackupFile(govPath) !== governance_sha256 ||
+        await hashBackupFile(tracePath) !== trace_sha256 ||
+        await inspectTraceIdentity(tracePath) !== gov.trace_identity) {
+      throw new Error("Source databases changed or their lineage disagrees.");
+    }
+    const manifest: PairedBackupManifest = {
+      version: 1, created_at: Date.now(), ...gov, governance_sha256, trace_sha256,
+    };
+    writeFileSync(path.join(directory, BACKUP_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
+    return manifest;
+  } finally {
+    await lock.release();
+  }
 }

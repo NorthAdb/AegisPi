@@ -22,9 +22,11 @@ import {
   DEFAULT_DAY_LIMIT_MU,
   DEFAULT_TASK_LIMIT_MU,
   DEFAULT_TIME_ZONE,
+  getBudgetPoolBinding,
   releaseBudgetReservation,
   reserveBudget,
   settleBudgetReservation,
+  type BudgetPool,
   type BudgetPurpose,
 } from "../governance/budget.ts";
 import { mintId } from "../governance/canonical.ts";
@@ -43,7 +45,8 @@ import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
 
 export interface ModelSlotConfig {
-  slotName: "router" | "worker" | "compaction";
+  slotName: BudgetPurpose;
+  pool?: BudgetPool;
   provider: string;
   modelId: string;
   baseUrl: string;
@@ -660,14 +663,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
 
   applySlots(config.slots);
 
-  const findSlot = (model: Model<Api>, purpose?: BudgetPurpose): ModelSlotConfig | undefined => {
-    if (purpose) {
-      const exact = slotList.find(
-        (s) => s.provider === model.provider && s.modelId === model.id && s.slotName === purpose,
-      );
-      if (exact) return exact;
-    }
-    return slotList.find((s) => s.provider === model.provider && s.modelId === model.id);
+  const findSlot = (model: Model<Api>, purpose: BudgetPurpose, pool: BudgetPool): ModelSlotConfig | undefined => {
+    const candidates = slotList.filter((slot) =>
+      (slot.pool ?? "prod") === pool && slot.provider === model.provider && slot.modelId === model.id);
+    const explicit = candidates.find((slot) => slot.slotName === purpose);
+    if (explicit || pool !== "prod" || purpose === "summary" || purpose === "classify") return explicit;
+    return candidates.find((slot) => slot.slotName === "router" || slot.slotName === "worker");
   };
 
   const recordEgressDenial = (
@@ -723,8 +724,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
 
     // 2. Validate model slot, outbound authorization, and credential/endpoint binding
-    const slot = findSlot(model, owner.purpose);
-    if (!slot) {
+    const poolBinding = getBudgetPoolBinding(config.govDb, config.getRuntimeEpoch(), owner.ownerTaskId);
+    const pool = poolBinding?.pool ?? "prod";
+    const convAuth = config.resolveConversationAuth?.(owner.conversationId);
+    const isolated = pool !== "prod" || owner.purpose === "summary" || owner.purpose === "classify";
+    const identityMatches = !isolated || (poolBinding && convAuth &&
+      poolBinding.principal_id === convAuth.principalId && poolBinding.scope_id === convAuth.scopeId);
+    const slot = identityMatches ? findSlot(model, owner.purpose, pool) : undefined;
+    if (!slot || (isolated && model.baseUrl.replace(/\/+$/, "") !== slot.baseUrl.replace(/\/+$/, ""))) {
       const msg = `Blocked model send (${requestId}): unregistered model ${model.provider}/${model.id}`;
       recordEgressDenial(requestId, "invalid_binding", msg, {
         conversationId: owner.conversationId,
@@ -745,7 +752,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
 
     // 2b. V02 Data Disclosure re-verification on EVERY send (generation, delegation, compaction, durable retry)
     if (config.resolveConversationAuth) {
-      const convAuth = config.resolveConversationAuth(owner.conversationId);
       if (convAuth) {
         const disclosureSlot = owner.purpose === "compaction" ? "compaction" : slot.slotName;
         const discCheck = checkConversationModelDisclosure(config.govDb, {
@@ -757,6 +763,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           modelId: model.id,
           baseUrl: model.baseUrl ?? slot.baseUrl,
           slotName: disclosureSlot,
+          now,
         });
         if (!discCheck.ok) {
           const msg = `Blocked model send (${requestId}): ${discCheck.reason}`;

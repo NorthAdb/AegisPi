@@ -4,6 +4,16 @@ import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export type SourceType = "memory" | "imap" | "github_mcp" | "workspace_write" | "skill";
 
+export function requireStoredMemorySources(db: DatabaseSync, now: number): void {
+  writeAuditEvent(db, {
+    entityType: "governance_policy",
+    entityId: "memory_sources",
+    eventKey: "stage3_memory_sources_enforced",
+    eventType: "stage3_memory_sources_enforced",
+    occurredAt: now,
+  });
+}
+
 export interface SourceReadGrantRow {
   grant_id: string;
   principal_id: string;
@@ -422,6 +432,7 @@ export function checkRecordedSourceReadStillAuthorized(
     scopeId: string;
     source: ConversationSourceRow;
     visited?: Set<string>;
+    now?: number;
   },
 ): { ok: true } | { ok: false; code: "source_read_revoked"; blockedSource: { sourceType: string; sourceId: string; title: string }; reason: string } {
   const visited = params.visited ?? new Set<string>();
@@ -434,7 +445,36 @@ export function checkRecordedSourceReadStillAuthorized(
   const meta = JSON.parse(src.metadata_json || "{}") as Record<string, unknown>;
 
   if (src.source_type === "memory") {
-    const domain = typeof meta["domain"] === "string" && meta["domain"].length > 0 ? meta["domain"] : null;
+    const noteId = src.source_id.startsWith("memory:") ? src.source_id.slice("memory:".length) : null;
+    const note = noteId ? db.prepare(`
+      SELECT domain FROM memory_notes AS n
+       WHERE n.note_id = ? AND n.principal_id = ? AND n.scope_id = ?
+         AND n.deleted_at IS NULL AND n.quarantined = 0
+         AND (n.expires_at IS NULL OR n.expires_at > ?)
+         AND 'v' || n.version = ? AND n.content_digest = ?
+         AND NOT EXISTS (SELECT 1 FROM memory_tombstones WHERE note_id = n.note_id)
+    `).get(
+      noteId, params.principalId, params.scopeId,
+      params.now ?? Date.now(), src.version_ref, src.content_digest,
+    ) as { domain: string } | undefined : undefined;
+    const legacyGrantOnly = !note && noteId && !db.prepare(`
+      SELECT 1 FROM memory_notes WHERE note_id = ?
+      UNION ALL SELECT 1 FROM memory_tombstones WHERE note_id = ?
+      UNION ALL SELECT 1 FROM audit_events
+       WHERE entity_type = 'governance_policy' AND entity_id = 'memory_sources'
+         AND event_key = 'stage3_memory_sources_enforced'
+      LIMIT 1
+    `).get(noteId, noteId);
+    if ((!note && !legacyGrantOnly) || src.principal_id !== params.principalId ||
+        (note && meta["domain"] !== undefined && meta["domain"] !== note.domain)) {
+      return {
+        ok: false,
+        code: "source_read_revoked",
+        blockedSource: { sourceType: src.source_type, sourceId: src.source_id, title: src.title },
+        reason: "Recorded memory version is unavailable.",
+      };
+    }
+    const domain = note?.domain ?? (typeof meta["domain"] === "string" ? meta["domain"] : "");
     const resourceId = domain ? `memory:${domain}` : src.source_id;
     const chk = checkSourceReadAuthorized(db, {
       principalId: params.principalId,
@@ -523,12 +563,20 @@ export function checkRecordedSourceReadStillAuthorized(
     const parentRow = db
       .prepare("SELECT * FROM conversation_sources WHERE record_id = ?")
       .get(pid) as ConversationSourceRow | undefined;
-    if (!parentRow) continue;
+    if (!parentRow) {
+      return {
+        ok: false,
+        code: "source_read_revoked",
+        blockedSource: { sourceType: src.source_type, sourceId: src.source_id, title: src.title },
+        reason: "Recorded parent source is unavailable.",
+      };
+    }
     const parentCheck = checkRecordedSourceReadStillAuthorized(db, {
       principalId: params.principalId,
       scopeId: params.scopeId,
       source: parentRow,
       visited,
+      now: params.now,
     });
     if (!parentCheck.ok) {
       return parentCheck;
@@ -793,6 +841,7 @@ export function checkConversationModelDisclosure(
     modelId: string;
     baseUrl: string;
     slotName: string;
+    now?: number;
   },
 ):
   | { ok: true; checkedSources: number }
@@ -811,6 +860,7 @@ export function checkConversationModelDisclosure(
       principalId: params.principalId,
       scopeId: params.scopeId,
       source: src,
+      now: params.now,
     });
     if (!readStillActive.ok) {
       return readStillActive;

@@ -1,3 +1,63 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { withImmediateTx, writeAuditEvent } from "./db.ts";
+
+export function resolveConsoleCredentials(
+  defaultPrincipalId: string,
+  defaultToken?: string,
+  tokens?: Record<string, string>,
+): ReadonlyMap<string, string> {
+  const credentials = new Map<string, string>();
+  for (const [id, token] of Object.entries(tokens ?? {})) {
+    const principalId = id.trim();
+    if (!principalId || typeof token !== "string" || !token.trim()) continue;
+    if (credentials.has(principalId)) throw new Error("Duplicate console principal.");
+    credentials.set(principalId, token);
+  }
+  if (defaultToken?.trim() && !credentials.has(defaultPrincipalId)) {
+    credentials.set(defaultPrincipalId, defaultToken);
+  }
+  return credentials;
+}
+
+export function synchronizeConsoleTokenFingerprints(
+  db: DatabaseSync,
+  credentials: ReadonlyMap<string, string>,
+  now: number,
+): void {
+  withImmediateTx(db, () => {
+    const previous = db.prepare(
+      "SELECT principal_id, token_fingerprint_sha256 FROM auth_token_fingerprints",
+    ).all() as { principal_id: string; token_fingerprint_sha256: string }[];
+    const prior = new Map(previous.map((row) => [row.principal_id, row.token_fingerprint_sha256]));
+    for (const principalId of new Set([...prior.keys(), ...credentials.keys()])) {
+      const token = credentials.get(principalId);
+      const fingerprint = token === undefined ? undefined : createHash("sha256")
+        .update(JSON.stringify(["aegispi.console.token.v1", principalId, token]), "utf8").digest("hex");
+      if (fingerprint === prior.get(principalId)) continue;
+      const result = db.prepare(
+        "UPDATE sessions SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL",
+      ).run(now, principalId);
+      if (fingerprint === undefined) {
+        db.prepare("DELETE FROM auth_token_fingerprints WHERE principal_id = ?").run(principalId);
+      } else {
+        db.prepare(`
+          INSERT INTO auth_token_fingerprints VALUES (?, ?, ?)
+          ON CONFLICT(principal_id) DO UPDATE SET
+            token_fingerprint_sha256 = excluded.token_fingerprint_sha256, updated_at = excluded.updated_at
+        `).run(principalId, fingerprint, now);
+      }
+      if (prior.has(principalId) || result.changes > 0) {
+        writeAuditEvent(db, {
+          entityType: "console_principal", entityId: principalId, eventKey: randomUUID(),
+          eventType: "console_token_rotated_sessions_revoked", occurredAt: now,
+          details: { revokedSessions: Number(result.changes) },
+        });
+      }
+    }
+  });
+}
+
 export class Stage1EgressBlockedError extends Error {
   readonly code = "stage1_egress_blocked";
   readonly target: string;
@@ -53,7 +113,16 @@ export function assertStage1LoopbackSmtpHost(host: string, port: number): void {
   }
 }
 
-export type StageProfile = 1 | 2;
+export type StageProfile = 1 | 2 | 3;
+
+export function parseStageProfile(value: string): StageProfile {
+  if (value === "1" || value === "2" || value === "3") return Number(value) as StageProfile;
+  throw new Error("Invalid stage profile. Expected 1, 2 or 3.");
+}
+
+export function hasStageTwoCapabilities(stage: StageProfile | undefined): boolean {
+  return stage === 2 || stage === 3;
+}
 
 export interface StageEgressPolicy {
   stage: StageProfile;

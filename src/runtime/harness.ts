@@ -1,8 +1,9 @@
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Api, Model } from "@earendil-works/pi-ai";
+import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
 import {
   createRegistry,
   Harness,
@@ -42,6 +43,8 @@ import {
 import { canonicalJson, mintId } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
+  hasStageTwoCapabilities,
+  synchronizeConsoleTokenFingerprints,
   assertSmtpHostForStage,
   type HostCredentialVault,
   type StageEgressPolicy,
@@ -95,6 +98,7 @@ import {
   inheritConversationSources,
   listWorkerExecutionRoots,
   persistWorkerExecutionRoot,
+  requireStoredMemorySources,
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import {
@@ -114,6 +118,7 @@ export interface AegisHostConfig {
   modelSlots: ModelSlotConfig[];
   smtpConfig: SmtpEndpointConfig;
   egressPolicy?: StageEgressPolicy;
+  consoleCredentials?: ReadonlyMap<string, string>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   skillsEnabled?: boolean;
@@ -294,6 +299,28 @@ export interface SubmitChatCommandResult {
  * (never truncated at page 1 / 200 items), returning total entry count and any
  * aegis.lineage_anchor traceIdentity found.
  */
+export async function inspectPairedBackupTraceIdentity(tracePath: string): Promise<string | null> {
+  const scratch = mkdtempSync(path.join(tmpdir(), "aegis-trace-verification-"));
+  const copiedTrace = path.join(scratch, "pi-durable.sqlite");
+  let storage: Awaited<ReturnType<typeof openNodeSqliteStorage>> | undefined;
+  let observer: HarnessInstance | undefined;
+  try {
+    copyFileSync(tracePath, copiedTrace);
+    storage = await openNodeSqliteStorage(copiedTrace);
+    observer = await Harness.open(storage, { readOnly: true, models: createModels(), registry: createRegistry() }, BACKGROUND_CONTEXT);
+    const root = await observer.conversation(1 as ConversationId, BACKGROUND_CONTEXT);
+    return root ? (await scanAllConversationEntries(root)).anchorTraceIdentity : null;
+  } finally {
+    try {
+      if (observer) await observer.close(BACKGROUND_CONTEXT);
+      else await storage?.close(BACKGROUND_CONTEXT);
+    } finally {
+      for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(copiedTrace + suffix, { force: true });
+      rmdirSync(scratch);
+    }
+  }
+}
+
 async function scanAllConversationEntries(conv: Conversation): Promise<{
   totalCount: number;
   anchorTraceIdentity: string | null;
@@ -599,7 +626,7 @@ export class AegisHostRuntime {
    */
   static async start(config: AegisHostConfig): Promise<AegisHostRuntime> {
     const egressPolicy: StageEgressPolicy = config.egressPolicy ?? { stage: 1 };
-    if (egressPolicy.stage === 2 && config.strictPlainTextEmail === false) {
+    if (hasStageTwoCapabilities(egressPolicy.stage) && config.strictPlainTextEmail === false) {
       throw new Error("strictPlainTextEmail cannot be disabled in Stage 2");
     }
     const effectiveStrictPlainTextEmail = isStrictPlainTextEmailRequired({
@@ -636,10 +663,22 @@ export class AegisHostRuntime {
       // STEP 2: Open Governance DB (WAL + FULL + FK) & exclusive recovery
       const opened = openGovernanceDb(govPath);
       govDb = opened.db;
+      if (config.consoleCredentials) synchronizeConsoleTokenFingerprints(govDb, config.consoleCredentials, nowFn());
+      if (egressPolicy.stage < 3) {
+        const unresolved = govDb.prepare(`
+          SELECT 1 FROM sandbox_jobs
+           WHERE state IN ('PREPARED','RUNNING','PENDING_RECONCILE') OR cleanup_state <> 'CLEANED'
+          UNION ALL SELECT 1 FROM background_worker_bindings WHERE status IN ('PREPARED','RUNNING','REPORT_READY')
+          UNION ALL SELECT 1 FROM shadow_runs WHERE state IN ('PREPARED','BOUND','RUNNING')
+          LIMIT 1
+        `).get();
+        if (unresolved) throw new Error("Stage three recovery required. Restart with --stage 3 before downgrading.");
+      }
+      if (egressPolicy.stage === 3) requireStoredMemorySources(govDb, nowFn());
       const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
       const defaultScopeId = config.defaultScopeId ?? "scope:default";
       const defaultAllowedTools =
-        egressPolicy.stage === 2
+        hasStageTwoCapabilities(egressPolicy.stage)
           ? [
               "send_email",
               "run_worker",
@@ -675,7 +714,7 @@ export class AegisHostRuntime {
         allowedTools: defaultAllowedTools,
         allowedTargets: defaultScopeTargets,
       });
-      if (egressPolicy.stage === 2) {
+      if (hasStageTwoCapabilities(egressPolicy.stage)) {
         // S2-P1-1: Upgrade pre-existing Stage 1 scope:default rows to include Stage 2 tools without modifying frozen approvals.ts
         upgradeStage2ScopeAllowedTools(govDb, {
           scopeId: defaultScopeId,
@@ -693,10 +732,6 @@ export class AegisHostRuntime {
       const { epoch, manifest } = ensureActiveEpochAndManifest(govDb, nowFn());
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
-      const recoveredSubmittingToUnknown = recoverSubmittingEffectsToUnknown(govDb, nowFn());
-      const expiredApprovals = expireOverdueApprovals(govDb, nowFn());
-      const chargedBoundReservations = chargeBoundExpiredReservations(govDb, { now: nowFn() });
-
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
       const selfCheckErrors: string[] = [];
       if (config.faultInjectMissingPolicyHook) {
@@ -971,7 +1006,7 @@ export class AegisHostRuntime {
         fetchImpl: config.fetchImpl,
         onHttpFetchAttempt: config.onHttpFetchAttempt,
         onReservationRecorded: (info) => {
-          if (egressPolicy.stage === 2) {
+          if (hasStageTwoCapabilities(egressPolicy.stage)) {
             try {
               const reservation = govDb!.prepare(
                 "SELECT json_extract(binding_json, '$.piTaskId') AS task_id FROM budget_reservations WHERE request_id = ?",
@@ -1184,7 +1219,7 @@ export class AegisHostRuntime {
               now: nowFn(),
             });
             workerExecutionRootByConv.set(String(workerConv.id), parentExecRoot);
-            if (egressPolicy.stage === 2) {
+            if (hasStageTwoCapabilities(egressPolicy.stage)) {
               const runId = findWorkflowRun(parentTidNum);
               if (runId) bindWorkerConversationToRun(govDb!, activeEpoch, String(workerConv.id), runId);
             }
@@ -1261,7 +1296,7 @@ export class AegisHostRuntime {
             };
           },
           skillsEnabled: config.skillsEnabled,
-          workflowEnabled: egressPolicy.stage === 2,
+          workflowEnabled: hasStageTwoCapabilities(egressPolicy.stage),
           l0RequiresDisclosure: config.l0RequiresDisclosure,
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
@@ -1286,6 +1321,10 @@ export class AegisHostRuntime {
       if (!modelsController.isWrappedEgress) {
         selfCheckErrors.push("missing_required_models_egress_wrapper");
       }
+
+      const recoveredSubmittingToUnknown = recoverSubmittingEffectsToUnknown(govDb, nowFn());
+      const expiredApprovals = expireOverdueApprovals(govDb, nowFn());
+      const chargedBoundReservations = chargeBoundExpiredReservations(govDb, { now: nowFn() });
 
       // STEP 4: Open Pi Storage & Harness in PAUSED mode (read-only observation only!)
       const storage = await openNodeSqliteStorage(tracePath);
@@ -1323,7 +1362,7 @@ export class AegisHostRuntime {
             const touchedConvs = new Set<string>();
             for (const node of Object.values(call.value.tasks)) {
               knownTaskConversation.set(node.id, node.conversationId);
-              if (egressPolicy.stage === 2 && node.owner !== undefined) {
+              if (hasStageTwoCapabilities(egressPolicy.stage) && node.owner !== undefined) {
                 knownTaskParents.set(node.id, node.owner);
                 if (node.kind !== "pi.generation") {
                   try {
@@ -1376,6 +1415,11 @@ export class AegisHostRuntime {
       }
 
       const inspBeforeRelease: HarnessInspection = await harness.inspect(BACKGROUND_CONTEXT);
+      if (egressPolicy.stage < 3 && Object.values(taskGraphObs.value.tasks).some(
+        (node) => node.kind.startsWith("aegis.stage3."),
+      )) {
+        throw new Error("Stage three Pi tasks require recovery. Restart with --stage 3 before downgrading.");
+      }
       for (const item of inspBeforeRelease.tasks) {
         knownTaskConversation.set(item.record.id, item.record.conversationId);
       }
@@ -2166,7 +2210,7 @@ export class AegisHostRuntime {
         now: this.#now(),
       });
 
-      if (this.config.egressPolicy?.stage === 2) {
+      if (hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
         void sub.wait(BACKGROUND_CONTEXT).then((result) => {
           if (this.#closed || result.status !== "unanswered" || result.entry === undefined ||
               this.#epochBox.current !== activeEpoch) return;
@@ -2331,7 +2375,7 @@ export class AegisHostRuntime {
               }
             | undefined;
           const failure = liveDoc?.runFailure;
-          if (failure && this.config.egressPolicy?.stage === 2) {
+          if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
             const epoch = this.#epochBox.current;
             const runId = failure.first !== undefined
               ? conversationRunId(epoch, conversationId, failure.first)
@@ -2642,7 +2686,7 @@ export class AegisHostRuntime {
         });
       }
 
-      const decisionItems = this.config.egressPolicy?.stage === 2
+      const decisionItems = hasStageTwoCapabilities(this.config.egressPolicy?.stage)
         ? listPendingDecisionOutboxItems(this.govDb, this.#epochBox.current) : [];
       for (const item of decisionItems) {
         if (this.#closed) break;

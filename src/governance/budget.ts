@@ -7,6 +7,22 @@ export const DEFAULT_DAY_LIMIT_MU = 5_000_000;
 export const DEFAULT_TIME_ZONE = "Asia/Hong_Kong";
 
 export type BudgetAccountKind = "TASK" | "DAY";
+export const BUDGET_POOLS = ["prod", "shadow", "summary"] as const;
+export type BudgetPool = (typeof BUDGET_POOLS)[number];
+
+export interface BudgetPoolBinding {
+  principal_id: string;
+  scope_id: string;
+  pool: BudgetPool;
+}
+
+export function getBudgetPoolBinding(db: DatabaseSync, runtimeEpoch: string, ownerTaskId: string): BudgetPoolBinding | null {
+  return db.prepare(`
+    SELECT principal_id, scope_id, pool FROM budget_pool_bindings
+     WHERE runtime_epoch = ? AND owner_task_id = ?
+  `).get(runtimeEpoch, ownerTaskId) as BudgetPoolBinding | undefined ?? null;
+}
+
 export type BudgetPurpose = "router" | "worker" | "compaction" | "summary" | "classify";
 export type ReservationState = "HELD" | "SETTLED" | "RELEASED" | "CHARGED_BOUND";
 
@@ -66,12 +82,14 @@ export function formatChargeDay(nowMs: number, zone = DEFAULT_TIME_ZONE): string
   return fmt.format(new Date(nowMs));
 }
 
-export function taskAccountIdFor(ownerTaskId: string): string {
-  return `acct:task:${ownerTaskId}`;
+export function taskAccountIdFor(ownerTaskId: string, pool: BudgetPool = "prod"): string {
+  return pool === "prod" ? `acct:task:${ownerTaskId}` : `acct:pool:${pool}:task:${ownerTaskId}`;
 }
 
-export function dayAccountIdFor(chargeDay: string, zone = DEFAULT_TIME_ZONE): string {
-  return `acct:day:${zone}:${chargeDay}`;
+export function dayAccountIdFor(chargeDay: string, zone = DEFAULT_TIME_ZONE, pool: BudgetPool = "prod", principalId?: string): string {
+  if (pool === "prod") return `acct:day:${zone}:${chargeDay}`;
+  if (!principalId) throw new Error("An isolated day account requires a principal.");
+  return `acct:pool:${pool}:day:${encodeURIComponent(principalId)}:${zone}:${chargeDay}`;
 }
 
 export function getBudgetAccount(db: DatabaseSync, accountId: string): BudgetAccountRow | null {
@@ -195,8 +213,6 @@ export interface ReserveBudgetResult {
 export function reserveBudget(db: DatabaseSync, params: ReserveBudgetParams): ReserveBudgetResult {
   const zone = params.zone ?? DEFAULT_TIME_ZONE;
   const chargeDay = formatChargeDay(params.now, zone);
-  const taskAccountId = taskAccountIdFor(params.ownerTaskId);
-  const dayAccountId = dayAccountIdFor(chargeDay, zone);
 
   if (!Number.isSafeInteger(params.upperMu) || params.upperMu < 0) {
     withImmediateTx(db, () => {
@@ -230,6 +246,10 @@ export function reserveBudget(db: DatabaseSync, params: ReserveBudgetParams): Re
 
   try {
     return withImmediateTx(db, () => {
+      const poolBinding = getBudgetPoolBinding(db, params.runtimeEpoch, params.ownerTaskId);
+      const pool = poolBinding?.pool ?? "prod";
+      const taskAccountId = taskAccountIdFor(params.ownerTaskId, pool);
+      const dayAccountId = dayAccountIdFor(chargeDay, zone, pool, poolBinding?.principal_id);
       const taskBefore = ensureBudgetAccount(db, {
         accountId: taskAccountId,
         kind: "TASK",

@@ -22,7 +22,9 @@ import {
   validateModelPriceScheduleForEndpoint,
   type ModelPriceSchedule,
   type StageEgressPolicy,
-  type StageProfile,
+  hasStageTwoCapabilities,
+  parseStageProfile,
+  resolveConsoleCredentials,
 } from "./governance/credentials.ts";
 import { writeAuditEvent } from "./governance/db.ts";
 import {
@@ -33,7 +35,8 @@ import { openOperatorSettings } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
-import { AegisHostRuntime } from "./runtime/harness.ts";
+import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
+import { AegisHostRuntime, inspectPairedBackupTraceIdentity } from "./runtime/harness.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
 import { listOperatorModelCatalog, resolveOperatorModel } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
@@ -62,12 +65,27 @@ function parseArgs(argv: string[]): Record<string, string> {
 
 const args = parseArgs(process.argv.slice(2));
 const stageRaw = args["stage"] ?? process.env["AEGISPI_STAGE"] ?? "1";
-const stage: StageProfile = stageRaw === "2" ? 2 : 1;
+const stage = parseStageProfile(stageRaw);
+const stageTwo = hasStageTwoCapabilities(stage);
 const uiMode: "stage1" | "stage2" =
-  args["ui-mode"] === "stage2" ? "stage2" : args["ui-mode"] === "stage1" ? "stage1" : stage === 2 ? "stage2" : "stage1";
+  args["ui-mode"] === "stage2" ? "stage2" : args["ui-mode"] === "stage1" ? "stage1" : stageTwo ? "stage2" : "stage1";
 const webDistDir = args["web-dist"] ?? process.env["AEGISPI_WEB_DIST"] ?? path.resolve("web/dist");
 const mobileHttpsOrigin = args["mobile-https-origin"] ?? process.env["AEGISPI_MOBILE_HTTPS_ORIGIN"];
 const dataDir = path.resolve(args["data-dir"] ?? process.env["AEGISPI_DATA_DIR"] ?? "data");
+if (args["paired-backup"] && args["verify-paired-backup"]) {
+  throw new Error("Choose a single paired backup operation.");
+}
+if (args["paired-backup"] === "true" || args["verify-paired-backup"] === "true") {
+  throw new Error("A paired backup directory is required.");
+}
+if (args["paired-backup"]) {
+  console.log(JSON.stringify(await createPairedBackupSnapshot(dataDir, path.resolve(args["paired-backup"]), inspectPairedBackupTraceIdentity)));
+  process.exit(0);
+}
+if (args["verify-paired-backup"]) {
+  console.log(JSON.stringify(await verifyPairedBackupManifest(path.resolve(args["verify-paired-backup"]), inspectPairedBackupTraceIdentity)));
+  process.exit(0);
+}
 const port = Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
 const bindHost = args["bind-host"] ?? "127.0.0.1";
 const modelBaseUrl = args["model-base-url"] ?? process.env["AEGISPI_MODEL_BASE_URL"] ?? "http://127.0.0.1:4391";
@@ -226,7 +244,7 @@ const syntheticOptIn = args["allow-synthetic-fake-model"] === "true" ||
   trustedConfig?.allowSyntheticFakeModel === true;
 const fixtureGithub = syntheticOptIn ? trustedConfig?.githubMcp : undefined;
 const githubArtifact = () => operatorGithubArtifact(dataDir);
-const operatorConnections = stage === 2 ? openOperatorConnections(dataDir, async () => {
+const operatorConnections = stageTwo ? openOperatorConnections(dataDir, async () => {
   if (!fixtureGithub) return githubArtifact().prepare();
   if (sha256File(fixtureGithub.pinnedArtifactPath) !== fixtureGithub.pinnedArtifactSha256.toLowerCase()) {
     throw new Error("github_executable_hash_mismatch");
@@ -267,7 +285,7 @@ const connectorsCfg: TrustedConnectorsConfig | null = trustedConfig || browserMo
     },
   } : {}),
 } : null;
-const stageTwoModelProfile = stage === 2 ? connectorsCfg?.modelProfile : undefined;
+const stageTwoModelProfile = stageTwo ? connectorsCfg?.modelProfile : undefined;
 const modelProvider = stageTwoModelProfile ? stageTwoModelProfile.provider : "fake-local";
 if (typeof modelProvider !== "string" || !modelProvider.trim()) {
   process.stderr.write("Refusing startup: stage2_model_provider_required\n");
@@ -284,11 +302,11 @@ const effectiveModelBaseUrl = explicitModelBaseUrl || modelBaseUrl;
 const egressPolicy: StageEgressPolicy = {
   stage,
   allowedRemoteModelHosts: stageTwoModelProfile?.allowedRemoteHosts ?? [],
-  allowedRemoteSmtpHosts: stage === 2 ? (connectorsCfg?.smtp?.allowedRemoteHosts ?? []) : [],
+  allowedRemoteSmtpHosts: stageTwo ? (connectorsCfg?.smtp?.allowedRemoteHosts ?? []) : [],
 };
-const effectiveSmtpHost = stage === 2 && connectorsCfg?.smtp?.host ? connectorsCfg.smtp.host : smtpHost;
-const effectiveSmtpPort = stage === 2 && connectorsCfg?.smtp?.port ? connectorsCfg.smtp.port : smtpPort;
-const effectiveSmtpTlsMode = stage === 2 ? (connectorsCfg?.smtp?.tlsMode ?? "none") : "none";
+const effectiveSmtpHost = stageTwo && connectorsCfg?.smtp?.host ? connectorsCfg.smtp.host : smtpHost;
+const effectiveSmtpPort = stageTwo && connectorsCfg?.smtp?.port ? connectorsCfg.smtp.port : smtpPort;
+const effectiveSmtpTlsMode = stageTwo ? (connectorsCfg?.smtp?.tlsMode ?? "none") : "none";
 
 const cliAllowedEmailTargets = (args["allowed-email-targets"] ?? process.env["AEGISPI_ALLOWED_EMAIL_TARGETS"] ?? "")
   .split(",")
@@ -321,13 +339,13 @@ try {
 }
 
 const allowSyntheticFakeModel = syntheticOptIn;
-const setupOnly = stage === 2 && !stageTwoModelProfile && !allowSyntheticFakeModel &&
+const setupOnly = stageTwo && !stageTwoModelProfile && !allowSyntheticFakeModel &&
   !args["model-base-url"] && !process.env["AEGISPI_MODEL_BASE_URL"];
 const modelIsLoopback = isLoopbackHost(new URL(effectiveModelBaseUrl).hostname);
 
 // S2-P0-2: Stage 2 MUST NOT silently fall back to fake-local / synthetic pricing on loopback when modelProfile is missing!
 // Synthetic fake-local pricing in Stage 2 requires explicit test-profile opt-in (`--allow-synthetic-fake-model` or config flag).
-if (stage === 2 && !stageTwoModelProfile && !allowSyntheticFakeModel && !setupOnly) {
+if (stageTwo && !stageTwoModelProfile && !allowSyntheticFakeModel && !setupOnly) {
   process.stderr.write(
     "Refusing startup: stage2_model_profile_required (Stage 2 requires explicit modelProfile with verified billing contract; loopback fake-local pricing requires explicit --allow-synthetic-fake-model test flag)\n",
   );
@@ -337,7 +355,7 @@ if (stage === 2 && !stageTwoModelProfile && !allowSyntheticFakeModel && !setupOn
 const configuredRouterModelId = setupOnly ? "" : stageTwoModelProfile?.routerModelId ?? "fake-router-1";
 const configuredWorkerModelId = setupOnly ? "" : stageTwoModelProfile?.workerModelId ?? "fake-worker-1";
 
-if (stage === 2 && fakeModelProvider && !allowSyntheticFakeModel && !setupOnly) {
+if (stageTwo && fakeModelProvider && !allowSyntheticFakeModel && !setupOnly) {
   process.stderr.write(
     "Refusing startup: stage2_synthetic_fake_not_enabled (fake-local provider in Stage 2 requires explicit --allow-synthetic-fake-model test flag)\n",
   );
@@ -345,7 +363,7 @@ if (stage === 2 && fakeModelProvider && !allowSyntheticFakeModel && !setupOnly) 
 }
 
 // S2-P0-1: Stage 2 cannot disable strictPlainTextEmail (approved snapshot must match transmitted SMTP fields).
-if (stage === 2 && connectorsCfg?.strictPlainTextEmail === false) {
+if (stageTwo && connectorsCfg?.strictPlainTextEmail === false) {
   process.stderr.write(
     "Refusing startup: strictPlainTextEmail cannot be disabled in Stage 2 (approved snapshot must match transmitted SMTP fields)\n",
   );
@@ -391,12 +409,12 @@ const defaultModelMaxTokens = connectorsCfg?.modelProfile?.maxTokens ?? 1024;
 const outputLimit = setupOnly ? 128_000 : Math.min(...modelChoices.map((id) =>
   getVerifiedModelBoundContract(modelProvider, id)?.maxTokensHardCeiling ?? 128_000,
 ));
-const trustedGithub = stage === 2 ? trustedConfig?.githubMcp : undefined;
+const trustedGithub = stageTwo ? trustedConfig?.githubMcp : undefined;
 const configuredGithubWrites = trustedGithub?.writeAllowlist ?? [];
 const githubWritesAvailable = trustedGithub?.readOnlyMode === false && configuredGithubWrites.length > 0;
 const dedicatedGithubWrite = browserGithub && githubWritesAvailable && trustedGithub?.serverId !== connectorsCfg?.githubMcp?.serverId
   ? trustedGithub : undefined;
-const operatorSettings = stage === 2 ? openOperatorSettings(dataDir, {
+const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
   defaults: {
     routerModelId: configuredRouterModelId,
     workerModelId: configuredWorkerModelId,
@@ -547,7 +565,7 @@ function registerGithubCredential(
   slotId: string,
   mcpPat: string | undefined,
 ): boolean {
-  const allowWritePin = stage === 2 && mc.readOnlyMode === false;
+  const allowWritePin = stageTwo && mc.readOnlyMode === false;
   if (!mcpPat) return false;
   vault.registerConnectorSlot({
     slotId,
@@ -582,20 +600,20 @@ if (dedicatedGithubWrite && activePreferences?.githubWritesEnabled) {
 const configuredSmtpConfig: SmtpEndpointConfig = {
   host: effectiveSmtpHost,
   port: effectiveSmtpPort,
-  fromAddress: stage === 2 && connectorsCfg?.smtp?.fromAddress ? connectorsCfg.smtp.fromAddress : "aegis-synthetic@local.test",
+  fromAddress: stageTwo && connectorsCfg?.smtp?.fromAddress ? connectorsCfg.smtp.fromAddress : "aegis-synthetic@local.test",
   timeoutMs: smtpTimeoutMs,
   tlsMode: effectiveSmtpTlsMode,
-  ...(stage === 2 && connectorsCfg?.smtp?.servername ? { servername: connectorsCfg.smtp.servername } : {}),
-  ...(stage === 2 && connectorsCfg?.smtp?.caCertPath && existsSync(connectorsCfg.smtp.caCertPath)
+  ...(stageTwo && connectorsCfg?.smtp?.servername ? { servername: connectorsCfg.smtp.servername } : {}),
+  ...(stageTwo && connectorsCfg?.smtp?.caCertPath && existsSync(connectorsCfg.smtp.caCertPath)
     ? { caPem: readFileSync(connectorsCfg.smtp.caCertPath, "utf8") }
     : {}),
-  ...(stage === 2 && connectorsCfg?.smtp?.proxy ? { proxy: connectorsCfg.smtp.proxy } : {}),
-  ...(stage === 2 && connectorsCfg?.smtp?.username ? { username: connectorsCfg.smtp.username } : {}),
-  credentialRequired: stage === 2 && connectorsCfg?.smtp?.useOperatorGmailCredential === true,
+  ...(stageTwo && connectorsCfg?.smtp?.proxy ? { proxy: connectorsCfg.smtp.proxy } : {}),
+  ...(stageTwo && connectorsCfg?.smtp?.username ? { username: connectorsCfg.smtp.username } : {}),
+  credentialRequired: stageTwo && connectorsCfg?.smtp?.useOperatorGmailCredential === true,
 };
 
 const sc = connectorsCfg?.smtp;
-if (stage === 2 && sc && (sc.secretEnvVar || sc.useOperatorGmailCredential)) {
+if (stageTwo && sc && (sc.secretEnvVar || sc.useOperatorGmailCredential)) {
   const slotId = sc.credentialSlotId ?? "slot:smtp-auth";
   const gmailSmtpTarget = sc.host === "smtp.gmail.com" && (sc.servername ?? sc.host) === sc.host &&
     (sc.tlsMode === "direct_tls" && sc.port === 465 || sc.tlsMode === "starttls" && sc.port === 587);
@@ -739,14 +757,15 @@ const host = await AegisHostRuntime.start({
   modelSlots,
   smtpConfig: configuredSmtpConfig,
   egressPolicy,
-  strictPlainTextEmail: stage === 2,
+  consoleCredentials: resolveConsoleCredentials(defaultPrincipalId, consoleToken, consoleTokens),
+  strictPlainTextEmail: stageTwo,
   ...(configuredAllowedEmailRecipients ? { allowedEmailRecipients: configuredAllowedEmailRecipients } : {}),
   githubWriteAllowlist: activePreferences?.githubWritesEnabled ? configuredGithubWrites : [],
-  skillsEnabled: stage === 2 ? (connectorsCfg?.skillsEnabled ?? true) : false,
-  routinesEnabled: stage === 2 ? (connectorsCfg?.routinesEnabled ?? true) : false,
+  skillsEnabled: stageTwo ? (connectorsCfg?.skillsEnabled ?? true) : false,
+  routinesEnabled: stageTwo ? (connectorsCfg?.routinesEnabled ?? true) : false,
   routinePollIntervalMs: connectorsCfg?.routinePollIntervalMs ?? 30_000,
   // S2-P0-3d: L3 skill script execution requires explicit skills.allowScriptExecution=true AND live execute_script grant!
-  ...(stage === 2 && connectorsCfg?.workspace && connectorsCfg?.skills?.allowScriptExecution === true
+  ...(stageTwo && connectorsCfg?.workspace && connectorsCfg?.skills?.allowScriptExecution === true
     ? {
         skillScriptRunner: async (sp) => {
           const currentHost = hostRef!;
@@ -782,7 +801,7 @@ const host = await AegisHostRuntime.start({
     : {}),
   defaultPrincipalId,
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
-  l0RequiresDisclosure: stage === 2,
+  l0RequiresDisclosure: stageTwo,
   defaultTaskLimitMu: taskLimitMu,
   defaultDayLimitMu: dayLimitMu,
   approvalTtlMs,

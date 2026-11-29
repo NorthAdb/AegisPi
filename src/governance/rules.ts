@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { mintId } from "./canonical.ts";
-import { isLoopbackHost } from "./credentials.ts";
+import { hasStageTwoCapabilities, isLoopbackHost, type StageProfile } from "./credentials.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export type ActionTier = 0 | 1 | 2;
@@ -340,11 +340,11 @@ const STAGE2_SUPPORTED_EMAIL_FIELDS = new Set(["to", "subject", "body"]);
  * Config cannot disable it in Stage 2, guaranteeing approved snapshot === transmitted SMTP fields.
  */
 export function isStrictPlainTextEmailRequired(params: {
-  stage?: 1 | 2;
+  stage?: StageProfile;
   smtpHost: string;
   strictPlainTextEmail?: boolean;
 }): boolean {
-  return params.stage === 2 || !isLoopbackHost(params.smtpHost) || Boolean(params.strictPlainTextEmail);
+  return hasStageTwoCapabilities(params.stage) || !isLoopbackHost(params.smtpHost) || Boolean(params.strictPlainTextEmail);
 }
 
 /**

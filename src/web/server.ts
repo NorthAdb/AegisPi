@@ -1,3 +1,4 @@
+import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleTokenFingerprints } from "../governance/credentials.ts";
 import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -41,6 +42,8 @@ import { sha256Hex } from "../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import {
   availableMu,
+  BUDGET_POOLS,
+  dayAccountIdFor,
   DEFAULT_TIME_ZONE,
   formatChargeDay,
   listBudgetDenialsForConversation,
@@ -277,7 +280,7 @@ function projectEffectForAuthorization(effect: EffectRow | undefined, redacted: 
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
   const uiMode = config.uiMode ?? "stage1";
-  const workflowEnabled = uiMode === "stage2" && config.host.config.egressPolicy?.stage === 2;
+  const workflowEnabled = uiMode === "stage2" && hasStageTwoCapabilities(config.host.config.egressPolicy?.stage);
   const webDistDir = path.resolve(config.webDistDir ?? "web/dist");
   const mobileHttps = validateMobileHttpsConfig(config.mobileHttps);
   const cookieName = sessionCookieNameFor(mobileHttps.enabled);
@@ -293,24 +296,18 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
   const canManageSettings = (principalId: string) =>
     uiMode === "stage2" && Boolean(config.operatorSettings) && principalId === defaultPrincipalId;
-  const principalCredentials: Array<{ principalId: string; token: string }> = [];
-  if (config.consoleTokens) {
-    for (const [principalId, token] of Object.entries(config.consoleTokens)) {
-      if (principalId.trim().length > 0 && typeof token === "string" && token.length > 0) {
-        principalCredentials.push({ principalId: principalId.trim(), token });
-      }
-    }
-  }
-  if (typeof config.consoleToken === "string" && config.consoleToken.length > 0) {
-    if (!principalCredentials.some((c) => c.principalId === defaultPrincipalId)) {
-      principalCredentials.push({ principalId: defaultPrincipalId, token: config.consoleToken });
-    }
-  }
+  const principalCredentials = [...resolveConsoleCredentials(defaultPrincipalId, config.consoleToken, config.consoleTokens)]
+    .map(([principalId, token]) => ({ principalId, token }));
   if (principalCredentials.length === 0) {
     throw new Error("Refusing to start Web server: console token is required (no default fallback allowed)");
   }
 
   const nowFn = config.now ?? (() => Date.now());
+  if (!config.host.config.consoleCredentials) {
+    synchronizeConsoleTokenFingerprints(config.host.govDb, new Map(
+      principalCredentials.map(({ principalId, token }) => [principalId, token]),
+    ), nowFn());
+  }
   const rateLimiter = new LoginRateLimiter(20, 60_000);
   let boundPort = config.port ?? 4310;
 
@@ -2957,19 +2954,30 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const zone = config.host.config.zone ?? DEFAULT_TIME_ZONE;
     const today = formatChargeDay(nowFn(), zone);
     const activeEpoch = config.host.runtimeEpoch;
+    const stageThree = config.host.config.egressPolicy?.stage === 3;
+    const principalId = c.get("authSession").principalId;
     const accounts = config.host.govDb
       .prepare("SELECT * FROM budget_accounts ORDER BY kind ASC, account_id ASC")
       .all() as unknown as BudgetAccountRow[];
-    const dayAccountId = `acct:day:${zone}:${today}`;
+    const dayAccountId = dayAccountIdFor(today, zone);
+    const reservationOwner = stageThree ? `
+      LEFT JOIN budget_pool_bindings b ON b.runtime_epoch = r.runtime_epoch AND b.owner_task_id = r.owner_task_id
+      LEFT JOIN conversation_scopes cs ON cs.runtime_epoch = r.runtime_epoch AND cs.conversation_id = r.conversation_id
+    ` : "";
+    const ownReservation = stageThree ? " AND coalesce(b.principal_id, cs.principal_id) = ?" : "";
+    const ownerArgs = stageThree ? [principalId] : [];
     const todayReservations = config.host.govDb
-      .prepare("SELECT * FROM budget_reservations WHERE day_account = ?")
-      .all(dayAccountId) as unknown as BudgetReservationRow[];
+      .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner} WHERE r.day_account = ?${ownReservation}`)
+      .all(dayAccountId, ...ownerArgs) as unknown as BudgetReservationRow[];
     const reservations = config.host.govDb
-      .prepare("SELECT * FROM budget_reservations WHERE runtime_epoch = ? ORDER BY reserved_at DESC LIMIT 100")
-      .all(activeEpoch) as unknown as BudgetReservationRow[];
+      .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner} WHERE r.runtime_epoch = ?${ownReservation}
+        ORDER BY r.reserved_at DESC LIMIT 100`)
+      .all(activeEpoch, ...ownerArgs) as unknown as BudgetReservationRow[];
 
-    const dayAccount = accounts.find((a) => a.account_id === dayAccountId) ?? null;
-    const taskAccounts = accounts.filter((a) => a.kind === "TASK");
+    const canViewSharedAccount = !stageThree || principalId === defaultPrincipalId;
+    const dayAccount = canViewSharedAccount ? accounts.find((a) => a.account_id === dayAccountId) ?? null : null;
+    const ownTaskAccounts = new Set(reservations.map((r) => r.task_account));
+    const taskAccounts = accounts.filter((a) => a.kind === "TASK" && (!stageThree || ownTaskAccounts.has(a.account_id)));
 
     let settledMu = 0;
     let chargedBoundMu = 0;
@@ -2994,9 +3002,30 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       byPurpose[r.purpose] = bucket;
     }
 
+    const poolTotals = stageThree ? BUDGET_POOLS.map((pool) => {
+      const accountId = dayAccountIdFor(today, zone, pool, principalId);
+      const account = accounts.find((candidate) => candidate.account_id === accountId);
+      const totals = config.host.govDb.prepare(`
+        SELECT
+          coalesce(sum(CASE WHEN r.state = 'SETTLED' THEN r.actual_mu END), 0) AS settledMu,
+          coalesce(sum(CASE WHEN r.state = 'HELD' THEN r.upper_mu END), 0) AS heldMu,
+          coalesce(sum(CASE WHEN r.state = 'CHARGED_BOUND' THEN coalesce(r.actual_mu, r.upper_mu) END), 0) AS chargedBoundMu
+          FROM budget_reservations r
+          LEFT JOIN budget_pool_bindings b ON b.runtime_epoch = r.runtime_epoch AND b.owner_task_id = r.owner_task_id
+          LEFT JOIN conversation_scopes cs ON cs.runtime_epoch = r.runtime_epoch AND cs.conversation_id = r.conversation_id
+         WHERE r.day_account = ? AND coalesce(b.principal_id, cs.principal_id) = ?
+      `).get(accountId, principalId) as { settledMu: number; heldMu: number; chargedBoundMu: number };
+      return {
+        pool,
+        ...totals,
+        availableMu: pool === "prod" && !canViewSharedAccount ? null :
+          account ? availableMu(account) : config.host.config.defaultDayLimitMu ?? 5_000_000,
+      };
+    }) : undefined;
     return c.json({
       ok: true,
       zone,
+      poolTotals,
       chargeDay: today,
       runtimeEpoch: activeEpoch,
       dayAccount: dayAccount
@@ -3102,13 +3131,27 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return verifyConversationAccess(targetEpoch, convIdStr, session.principalId);
     };
 
+    const visibleMemorySources = new Set<string>();
+    const hasMemorySourceBecomeUnavailable = (): boolean => {
+      const sources = listConversationSources(config.host.govDb, targetEpoch, convIdStr);
+      for (const source of sources) {
+        if (source.source_type !== "memory") continue;
+        const check = checkRecordedSourceReadStillAuthorized(config.host.govDb, {
+          principalId: session.principalId, scopeId: streamScopeId, source, now: nowFn(),
+        });
+        if (check.ok) visibleMemorySources.add(source.record_id);
+        else if (visibleMemorySources.has(source.record_id)) return true;
+      }
+      return false;
+    };
+    hasMemorySourceBecomeUnavailable();
     const hasSourceBeenRevokedSinceOpen = (): boolean => {
       const curWatermark = getSourceReadRevocationWatermark(
         config.host.govDb,
         session.principalId,
         streamScopeId,
       );
-      return curWatermark !== initialSourceRevokeWatermark;
+      return curWatermark !== initialSourceRevokeWatermark || hasMemorySourceBecomeUnavailable();
     };
 
     return streamSSE(c, async (stream) => {
