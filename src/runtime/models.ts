@@ -29,6 +29,7 @@ import {
   type BudgetPool,
   type BudgetPurpose,
 } from "../governance/budget.ts";
+import { hasConversationAccess } from "../governance/access.ts";
 import { mintId } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
@@ -245,7 +246,7 @@ function reduceAuthoritativeModelErrorCode(
  */
 function estimateUpperBoundMu(
   context: AiContext,
-  model: Model<Api>,
+  model: Pick<Model<Api>, "provider" | "id" | "contextWindow">,
   schedule: ModelPriceSchedule | null,
   effectiveBaseUrl: string,
   effectiveMaxTokens: number,
@@ -323,6 +324,11 @@ function estimateUpperBoundMu(
     return null;
   }
   return { upperMu: totalUpperMu, contract };
+}
+
+export function estimateModelSlotMaximumMu(slot: ModelSlotConfig): number | null {
+  const identity = { provider: slot.provider, id: slot.modelId, contextWindow: slot.contextWindow };
+  return estimateUpperBoundMu({ messages: [] }, identity, slot.priceSchedule, slot.baseUrl, slot.maxTokens, "off")?.upperMu ?? null;
 }
 
 function validateOutgoingWireRequestForContract(
@@ -727,6 +733,28 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const poolBinding = getBudgetPoolBinding(config.govDb, config.getRuntimeEpoch(), owner.ownerTaskId);
     const pool = poolBinding?.pool ?? "prod";
     const convAuth = config.resolveConversationAuth?.(owner.conversationId);
+    if (egressPolicy.stage === 3) {
+      const runtimeEpoch = config.getRuntimeEpoch();
+      const worker = config.govDb.prepare(`
+        SELECT w.parent_conversation_id, w.status, w.cancelled_at,
+          json_extract(w.receipt_json, '$.scopeEpoch') = s.scope_epoch AS current_scope
+          FROM background_worker_bindings w JOIN scopes s ON s.scope_id = w.scope_id
+         WHERE w.runtime_epoch = ? AND w.child_conversation_id = ?
+      `).get(runtimeEpoch, owner.conversationId);
+      const identity = { runtimeEpoch, conversationId: owner.conversationId, ...convAuth };
+      const allowed = convAuth && hasConversationAccess(config.govDb, { ...identity, principalId: convAuth.principalId }) &&
+        (!worker || (worker["status"] === "RUNNING" && worker["cancelled_at"] === null && worker["current_scope"] === 1 &&
+          hasConversationAccess(config.govDb, {
+            ...identity, principalId: convAuth.principalId, conversationId: String(worker["parent_conversation_id"]),
+          })));
+      if (!allowed) {
+        const msg = "Stage-three conversation access or Worker authority has expired.";
+        recordEgressDenial(requestId, "source_read_revoked", msg, {
+          conversationId: owner.conversationId, ownerTaskId: owner.ownerTaskId, purpose: owner.purpose,
+        });
+        return createImmediateErrorStream(model, msg, now);
+      }
+    }
     const isolated = pool !== "prod" || owner.purpose === "summary" || owner.purpose === "classify";
     const identityMatches = !isolated || (poolBinding && convAuth &&
       poolBinding.principal_id === convAuth.principalId && poolBinding.scope_id === convAuth.scopeId);

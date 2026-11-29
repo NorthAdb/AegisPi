@@ -33,10 +33,10 @@ import {
 } from "./governance/leak-scanner.ts";
 import { openOperatorSettings } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
-import { checkSourceReadAuthorized } from "./governance/policy.ts";
+import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
 import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
-import { AegisHostRuntime, inspectPairedBackupTraceIdentity } from "./runtime/harness.ts";
+import { AegisHostRuntime, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
 import { listOperatorModelCatalog, resolveOperatorModel } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
@@ -208,7 +208,9 @@ interface TrustedConnectorsConfig {
     credentialSlotId?: string;
     secretEnvVar?: string;
   };
+  stageThreeSandbox?: AegisHostConfig["stageThreeSandbox"];
   workspace?: {
+    allowedReadRelPaths?: string[];
     workspaceDir: string;
     approvedImageId: string;
     imageName?: string;
@@ -758,6 +760,13 @@ const host = await AegisHostRuntime.start({
   smtpConfig: configuredSmtpConfig,
   egressPolicy,
   consoleCredentials: resolveConsoleCredentials(defaultPrincipalId, consoleToken, consoleTokens),
+  ...(stage === 3 && connectorsCfg?.workspace ? { workspaceReadRoot: path.resolve(connectorsCfg.workspace.workspaceDir) } : {}),
+  ...(stage === 3 && trustedConfig?.stageThreeSandbox ? {
+    stageThreeSandbox: {
+      managedAcquisition: trustedConfig.stageThreeSandbox.managedAcquisition === true,
+      templates: trustedConfig.stageThreeSandbox.templates,
+    },
+  } : {}),
   strictPlainTextEmail: stageTwo,
   ...(configuredAllowedEmailRecipients ? { allowedEmailRecipients: configuredAllowedEmailRecipients } : {}),
   githubWriteAllowlist: activePreferences?.githubWritesEnabled ? configuredGithubWrites : [],
@@ -810,6 +819,16 @@ const host = await AegisHostRuntime.start({
   // W2-S1: Bind hostRef AND connect pinned GitHub MCP bridge STRICTLY BEFORE harness.resume() releases scheduling!
   beforeResume: async (readyHost) => {
     hostRef = readyHost;
+    const readPaths = stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined;
+    if (Array.isArray(readPaths) && readPaths.length > 0 && !readyHost.govDb.prepare(`
+      SELECT 1 FROM source_read_grants WHERE principal_id = ? AND scope_id = 'scope:default'
+        AND source_type = 'workspace' AND resource_id = 'workspace' LIMIT 1
+    `).get(defaultPrincipalId)) {
+      grantSourceRead(readyHost.govDb, {
+        principalId: defaultPrincipalId, scopeId: "scope:default", sourceType: "workspace", resourceId: "workspace",
+        operations: ["read"], constraints: { allowedRelPaths: readPaths }, now: Date.now(),
+      });
+    }
     if (operatorConnections) synchronizeOperatorReadGrants(readyHost.govDb, defaultPrincipalId, operatorConnections.active);
     // W2-S6: Record dynamic verification of scrubbed startup secret env vars on live process.env
     const remainingSecretVars = [...scrubbedSecretEnvVars]

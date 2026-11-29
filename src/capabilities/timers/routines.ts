@@ -724,9 +724,13 @@ export class RoutinePoller {
               .run(now, trig.trigger_id);
             this.#db
               .prepare(
-                `UPDATE routines SET last_status = 'PENDING_RECONCILE', last_result_summary = '受理待核对', updated_at = ? WHERE routine_id = ?`,
+                `UPDATE routines SET last_status = 'PENDING_RECONCILE', last_result_summary = '受理待核对',
+                    last_result_trigger_id = ?, updated_at = ?
+                  WHERE routine_id = ? AND coalesce((
+                    SELECT scheduled_instant_utc FROM routine_triggers WHERE trigger_id = routines.last_result_trigger_id
+                  ), -1) <= ?`,
               )
-              .run(now, trig.routine_id);
+              .run(trig.trigger_id, now, trig.routine_id, trig.scheduled_instant_utc);
           });
           reconciled++;
         }
@@ -748,13 +752,18 @@ export class RoutinePoller {
           .run(nextState, cmd.conversation_id, cmd.pi_request_id, cmd.submission_id, cmd.reason, now, trig.trigger_id);
         this.#db
           .prepare(
-            `UPDATE routines SET last_status = ?, last_result_summary = ?, updated_at = ? WHERE routine_id = ?`,
+            `UPDATE routines SET last_status = ?, last_result_summary = ?, last_result_trigger_id = ?, updated_at = ?
+              WHERE routine_id = ? AND coalesce((
+                SELECT scheduled_instant_utc FROM routine_triggers WHERE trigger_id = routines.last_result_trigger_id
+              ), -1) <= ?`,
           )
           .run(
             nextState,
             nextState === "ADMITTED" ? `已受理 (conv ${cmd.conversation_id})` : (cmd.reason ?? "受理待核对"),
+            trig.trigger_id,
             now,
             trig.routine_id,
+            trig.scheduled_instant_utc,
           );
       });
       reconciled++;

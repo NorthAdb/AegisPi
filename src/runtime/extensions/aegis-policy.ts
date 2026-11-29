@@ -1,3 +1,5 @@
+import { type Context } from "@earendil-works/chord/context";
+import { readWorkspaceFile, listWorkspaceFiles, WorkspaceReadError } from "../../capabilities/workspace/reader.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   defineExtension,
@@ -7,6 +9,7 @@ import {
   ToolTask,
   type Extension,
   type JsonObject,
+  type ToolExecutionApi,
   type ToolExecutionResult,
 } from "@earendil-works/pi-durable";
 import {
@@ -32,7 +35,7 @@ import {
   readProposalGovernanceState,
 } from "../../governance/approvals.ts";
 import { hasConversationAccess } from "../../governance/access.ts";
-import { sha256Hex } from "../../governance/canonical.ts";
+import { canonicalJson, sha256Hex } from "../../governance/canonical.ts";
 import { hasStageTwoCapabilities, type HostCredentialVault, type StageEgressPolicy } from "../../governance/credentials.ts";
 import {
   buildDecisionSignalKey,
@@ -44,7 +47,7 @@ import {
   type BusinessDecisionOption,
 } from "../../governance/decisions.ts";
 import { verifyLiveMcpToolPin } from "../../governance/mcp-pin.ts";
-import { recordConversationSource } from "../../governance/policy.ts";
+import { checkSourceReadAuthorized, recordConversationSource } from "../../governance/policy.ts";
 import {
   evaluateGithubWritePolicy,
   isStrictPlainTextEmailRequired,
@@ -149,6 +152,10 @@ export interface AegisPolicyExtensionOptions {
   githubMcpBridge?: () => GitHubMcpBridge | null;
   githubWriteMcpBridge?: () => GitHubMcpBridge | null;
   workspaceWriteHandler?: ManagedWorkspaceWriteHandler;
+  workspaceReadRoot?: string;
+  runSandboxJob?: (params: {
+    conversationId: string; taskId: string; callId: string; templateId: string; signal: AbortSignal;
+  }) => Promise<{ state: string; reason?: string }>;
   resolveExecutionRootTaskId?: (conversationId: string, toolTaskId: string) => Promise<string> | string;
   onGovernanceMutated?: (conversationId: string, reason: string) => void;
   now?: () => number;
@@ -158,6 +165,8 @@ export interface AegisPolicyExtensionOptions {
     parentConversationId: string;
     parentTaskId: string;
     prompt: string;
+    api: ToolExecutionApi;
+    context: Context;
   }) => Promise<{ ok: boolean; text: string; error?: string; workerConversationId?: number }>;
   /** Test seam for E01: allows pausing/hook after proposal creation and before returning sleep park. */
   onBeforeToolAfterProposal?: (info: {
@@ -348,7 +357,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
   const runWorkerTool = defineTool({
     name: "run_worker",
     description: "Delegate a task to the isolated Worker model slot under the host's owning budget task.",
-    replay: "unsafe",
+    replay: options.egressPolicy?.stage === 3 ? "safe" : "unsafe",
     parameters: {
       type: "object",
       properties: {
@@ -356,7 +365,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       },
       required: ["prompt"],
     },
-    async execute(args, api): Promise<ToolExecutionResult> {
+    async execute(args, api, context): Promise<ToolExecutionResult> {
       if (!options.runWorkerDelegation) {
         return {
           isError: true,
@@ -367,7 +376,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const res = await options.runWorkerDelegation({
         parentConversationId: String(api.conversationId),
         parentTaskId: String(api.taskId),
-        prompt: typed.prompt,
+        prompt: typed.prompt, api, context,
       });
       if (!res.ok) {
         return {
@@ -1226,6 +1235,104 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     },
   });
 
+  function stageThreeAuthority(conversationId: string, tool: string) {
+    const runtimeEpoch = options.getRuntimeEpoch();
+    const auth = resolveAuth(conversationId);
+    if (options.egressPolicy?.stage !== 3 ||
+        !hasConversationAccess(options.govDb, { ...auth, runtimeEpoch, conversationId })) return null;
+    const row = options.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?").get(auth.scopeId);
+    const names: unknown = row ? JSON.parse(String(row["allowed_tools_json"])) : [];
+    return Array.isArray(names) && (names.includes(tool) || names.includes("*"))
+      ? { ...auth, runtimeEpoch, conversationId } : null;
+  }
+
+  const stageThreeReadTools = (["workspace_read_file", "workspace_list_files"] as const).map((name) => defineTool({
+    name,
+    description: name === "workspace_read_file" ? "Read an authorized UTF-8 file at a workspace-relative path." :
+      "List authorized workspace-relative files, sizes, and digests.",
+    replay: "safe",
+    parameters: { type: "object", properties: { path: { type: "string" } },
+      ...(name === "workspace_read_file" ? { required: ["path"] } : {}) },
+    async execute(args, api): Promise<ToolExecutionResult> {
+      const auth = stageThreeAuthority(String(api.conversationId), name);
+      const root = options.workspaceReadRoot;
+      const argument = (args as { path?: string }).path;
+      if (!root || !auth || typeof argument === "string" && argument.length > 512) {
+        return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
+      }
+      const allowed = (relPath?: string) => checkSourceReadAuthorized(options.govDb, {
+        ...auth, sourceType: "workspace", resourceId: "workspace", operation: "read", path: relPath,
+      }).ok;
+      try {
+        const canonical = argument?.replaceAll("\\", "/").replace(/\/+/g, "/");
+        if (name === "workspace_read_file" && (!canonical || !allowed(canonical)) || !allowed()) {
+          return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
+        }
+        const result = name === "workspace_read_file" ? readWorkspaceFile(root, canonical!) :
+          listWorkspaceFiles(root, { directory: canonical, mayRead: allowed });
+        for (const file of Array.isArray(result) ? result : [result]) {
+          recordConversationSource(options.govDb, {
+            ...auth, sourceType: "workspace_read", sourceId: `workspace:${file.relPath}`,
+            versionRef: file.contentDigest, title: file.relPath, contentDigest: file.contentDigest, now: nowFn(),
+          });
+        }
+        return { output: [{ type: "text", text: JSON.stringify(result) }] };
+      } catch (error) {
+        return { isError: true, output: [{ type: "text", text: error instanceof WorkspaceReadError ? error.code : "workspace_read_failed" }] };
+      }
+    },
+  }));
+
+  const listRecentMailTool = defineTool({
+    name: "mail_list_recent", description: "Read up to 20 recent email headers without fetching bodies or changing flags.",
+    replay: "safe",
+    parameters: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["limit"] },
+    async execute(args, api): Promise<ToolExecutionResult> {
+      const auth = stageThreeAuthority(String(api.conversationId), "mail_list_recent");
+      const endpoint = options.imapEndpoint?.();
+      if (!auth || !endpoint || !options.vault) return { isError: true, output: [{ type: "text", text: "imap_read_denied" }] };
+      const { limit } = args as { limit: number };
+      const result = await readImapMessageReadOnly({
+        govDb: options.govDb, vault: options.vault, endpoint, ...auth, recentLimit: limit, now: nowFn(),
+      });
+      const allowed = checkSourceReadAuthorized(options.govDb, {
+        ...auth, sourceType: "imap", resourceId: `imap:${endpoint.mailbox}`, operation: "read",
+        operatorConnectionId: endpoint.operatorConnectionId,
+      });
+      const currentEndpoint = options.imapEndpoint?.();
+      const remainedBound = currentEndpoint && (["host", "port", "servername", "username", "mailbox", "mode",
+        "credentialSlotId", "operatorConnectionId"] as const).every((field) => endpoint[field] === currentEndpoint[field]);
+      if (!result.ok || !result.headers || !allowed.ok || !stageThreeAuthority(auth.conversationId, "mail_list_recent") ||
+          !remainedBound) {
+        return { isError: true, output: [{ type: "text", text: result.ok ? "imap_read_denied" : result.code }] };
+      }
+      for (const message of result.headers) {
+        recordConversationSource(options.govDb, {
+          ...auth, sourceType: "imap", sourceId: `imap:${endpoint.mailbox}:${message.uid}`,
+          versionRef: `uidvalidity=${result.uidValidity};uid=${message.uid};headers`,
+          title: message.subject, contentDigest: sha256Hex(canonicalJson(message)), now: nowFn(),
+          metadata: { mailbox: endpoint.mailbox, ...(endpoint.operatorConnectionId ?
+            { operatorConnectionId: endpoint.operatorConnectionId } : {}) },
+        });
+      }
+      return { output: [{ type: "text", text: JSON.stringify(result.headers) }] };
+    },
+  });
+
+  const sandboxJobTool = defineTool({
+    name: "worker_run_sandbox_job", description: "Run an authorized host sandbox plan: acquire fixed inputs and execute offline.",
+    deferred: true, replay: "safe",
+    parameters: { type: "object", properties: { templateId: { type: "string" } }, required: ["templateId"] },
+    async execute(args, api, context): Promise<ToolExecutionResult> {
+      const auth = stageThreeAuthority(String(api.conversationId), "worker_run_sandbox_job");
+      const result = auth && options.runSandboxJob ? await options.runSandboxJob({
+        conversationId: auth.conversationId, taskId: String(api.taskId), callId: api.callId,
+        templateId: (args as { templateId: string }).templateId, signal: context.abortSignal ?? new AbortController().signal,
+      }) : { state: "FAILED", reason: "sandbox_worker_required" };
+      return { isError: result.state !== "COMPLETED", output: [{ type: "text", text: JSON.stringify(result) }] };
+    },
+  });
+
   return defineExtension({
     name: AEGIS_POLICY_EXTENSION_NAME,
     tools: [
@@ -1239,6 +1346,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       skillReadBodyTool,
       skillRunScriptTool,
       routineCreateTool,
+      ...(options.egressPolicy?.stage === 3 ? [...stageThreeReadTools, listRecentMailTool, sandboxJobTool] : []),
       ...(hasStageTwoCapabilities(options.egressPolicy?.stage)
         ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoCompleteTool] : []),
     ],
@@ -1250,6 +1358,13 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
             return hasStageTwoCapabilities(options.egressPolicy?.stage) && hasConversationAccess(options.govDb, target)
               ? undefined : { block: "Workflow tool is unavailable for this conversation" };
+          }
+          if (options.egressPolicy?.stage === 3 && call.name === "tool_search") return undefined;
+          if (options.egressPolicy?.stage === 3 && [
+            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job",
+          ].includes(call.name)) {
+            return stageThreeAuthority(String(api.conversationId), call.name)
+              ? undefined : { block: "Stage-three tool is unavailable for this scope." };
           }
           if (ALLOWED_TIER0_OR_DELEGATE_TOOLS.has(call.name)) {
             return undefined;

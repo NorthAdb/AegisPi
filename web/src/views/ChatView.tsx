@@ -17,8 +17,17 @@ const TOOL_LABELS: Record<string, string> = {
   ask_user_decision: "询问用户", routine_draft_propose: "编辑例程草稿", send_email: "准备邮件",
   run_worker: "委派子任务", memory_recall: "查找记忆", mail_read_latest: "读取邮件",
   github_read_file: "读取仓库文件", workspace_write_managed: "保存工作区文件",
+  workspace_read_file: "读取工作区文件", workspace_list_files: "列出工作区文件",
+  mail_list_recent: "列出近期邮件", worker_run_sandbox_job: "运行沙箱作业", tool_search: "查找工具",
 };
 
+const WORKER_STATUS: Record<string, string> = {
+  PREPARED: "准备中", RUNNING: "运行中", REPORT_READY: "待回流", COMPLETED: "已完成",
+  FAILED: "失败", CANCELLED: "已取消", CANCELLING: "取消中",
+};
+const WORKER_PHASE: Record<string, string> = {
+  pending: "待调度", running: "执行步骤", sleeping: "等待回执", waiting: "等待子任务", completing: "收束中",
+};
 const STEP_LABELS: Record<string, string> = { DONE: "已完成", FAILED: "失败", UNKNOWN: "待核对" };
 
 interface ChatViewProps {
@@ -59,6 +68,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [chatError, setChatError] = useState<string | null>(null);
   const [memoryContext, setMemoryContext] = useState<MemoryModelContext | null>(null);
   const [sending, setSending] = useState(false);
+  const [steer, setSteer] = useState(false);
+  const [pendingControl, setPendingControl] = useState(false);
+  const continueKey = useRef<string | undefined>(undefined);
+  const foreground = snapshot?.isActiveEpoch ? snapshot.foreground : undefined;
+  const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
   const chatStream = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
@@ -231,6 +245,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (finishedReservations) void onGlobalRefresh().catch(() => {});
   }, [finishedReservations, onGlobalRefresh]);
 
+  useEffect(() => { setSteer(false); }, [selectedConversationId, foreground?.running]);
+  useEffect(() => { continueKey.current = undefined; }, [selectedConversationId]);
+
+  const control = async (action: "abort" | "continue" | "cancel", taskId?: string) => {
+    if (!selectedConversationId || !snapshot?.isActiveEpoch || pendingControl) return;
+    setPendingControl(true);
+    setChatError(null);
+    try {
+      if (action === "continue") continueKey.current ??= crypto.randomUUID();
+      const result = action === "cancel" && taskId
+        ? await api.cancelWorker(taskId, snapshot.runtimeEpoch)
+        : await api.controlForeground(selectedConversationId, action === "continue" ? "continue" : "abort", snapshot.runtimeEpoch, continueKey.current);
+      if (!result.data.ok) setChatError(result.status === 403 ? "当前会话的操作权限已失效。" : "操作未受理，请刷新后重试。");
+      else if (action === "continue") continueKey.current = undefined;
+    } catch {
+      setChatError("本机连接中断，请刷新后确认运行状态。");
+    } finally { setPendingControl(false); }
+  };
+
   const handleSend = async () => {
     const content = chatInput.trim();
     if (!content || !selectedConversationId || inFlight.current) return;
@@ -239,7 +272,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setSending(true);
     setChatFeedback(null);
     setChatError(null);
-    const storageKey = `aegispi:v2:chat:${principalId}:${epoch}:${selectedConversationId}`;
+    const whenBusy = foreground?.running && steer ? "steer" : undefined;
+    const storageKey = `aegispi:v2:chat:${principalId}:${epoch}:${selectedConversationId}${whenBusy ? ":steer" : ""}`;
     let chatKey = "";
     try {
       const saved = sessionStorage.getItem(storageKey);
@@ -263,6 +297,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         content,
         chatKey,
         runtimeEpoch: epoch,
+        whenBusy,
       });
       if (res.data.ok) {
         try {
@@ -338,14 +373,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="flex items-center justify-between mb-2">
           <span className="text-[11px] font-semibold text-slate-600">后台 Worker 队列</span>
           <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
-            {snapshot?.workerTasks.length ?? 0} 项
+            {(snapshot?.workerTasks.length ?? 0) + background.length} 项
           </span>
         </div>
         <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scroll">
-          {(snapshot?.workerTasks ?? []).length === 0 ? (
+          {background.map((worker) => (
+            <div key={worker.taskId} data-worker-id={worker.taskId} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2 text-[11px]">
+              <div>
+                <span className="font-semibold">Worker #{worker.taskId}</span>
+                <span className="ml-2 text-slate-600">{WORKER_STATUS[worker.status] ?? worker.status}</span>
+                {worker.phase && worker.status === "RUNNING" && WORKER_PHASE[worker.phase] && (
+                  <span className="ml-2 text-slate-500">{WORKER_PHASE[worker.phase]}</span>
+                )}
+              </div>
+              {worker.canCancel && snapshot?.isActiveEpoch && (
+                <button type="button" disabled={pendingControl} onClick={() => void control("cancel", worker.taskId)}
+                  className="min-h-8 rounded px-2 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">取消</button>
+              )}
+            </div>
+          ))}
+          {(snapshot?.workerTasks ?? []).length + background.length === 0 ? (
             <div className="text-[11px] text-slate-400">当前无后台 Worker</div>
           ) : (
-            snapshot!.workerTasks.map((w) => (
+            (snapshot?.workerTasks ?? []).map((w) => (
               <div key={w.workerConversationId} className="p-2 rounded-lg bg-white border border-slate-200 text-[11px]">
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-semibold text-slate-800">Worker #{w.workerConversationId}</span>
@@ -799,6 +849,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </details>
             )}
             {chatError && <p role="alert" className="mb-2 text-xs text-rose-800">{chatError}</p>}
+            {(foreground?.running || foreground?.canContinue) && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                {foreground.running && (
+                  <>
+                    <button type="button" data-action="abort-generation" disabled={pendingControl}
+                      onClick={() => void control("abort")}
+                      className="min-h-9 rounded-lg border border-slate-300 px-3 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50">
+                      停止
+                    </button>
+                    <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3">
+                      <input type="checkbox" checked={steer} onChange={(event) => setSteer(event.target.checked)} />
+                      插话纠偏
+                    </label>
+                  </>
+                )}
+                {foreground.canContinue && (
+                  <button type="button" data-action="continue-generation" disabled={pendingControl}
+                    onClick={() => void control("continue")}
+                    className="min-h-9 rounded-lg border border-slate-300 px-3 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50">
+                    继续运行
+                  </button>
+                )}
+              </div>
+            )}
             <div className="flex items-end gap-2">
               <textarea
                 data-chat-input
@@ -822,7 +896,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 onClick={() => void handleSend()}
                 className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shrink-0 disabled:opacity-40"
               >
-                发送
+                {steer && foreground?.running ? "发送纠偏" : "发送"}
               </button>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">

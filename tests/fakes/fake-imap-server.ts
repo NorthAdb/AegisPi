@@ -216,13 +216,14 @@ const imapServer = tls.createServer({ key: cert.keyPem, cert: cert.certPem }, (s
         continue;
       }
 
-      if (upper.startsWith("UID FETCH ")) {
-        const m = /^UID FETCH\s+([0-9,]+)\s+\((.+)\)$/i.exec(rest);
+      if (upper.startsWith("UID FETCH ") || upper.startsWith("FETCH ")) {
+        const m = /^(?:UID )?FETCH\s+([0-9,]+)\s+\((.+)\)$/i.exec(rest);
         if (!m) {
           socket.write(`${tag} BAD malformed UID FETCH\r\n`);
           continue;
         }
-        const wantUids = m[1]!.split(",").map(Number);
+        const sequenceMode = !upper.startsWith("UID ");
+        const wantUids = m[1]!.split(",").map((number) => sequenceMode ? mailboxMessages[Number(number) - 1]?.uid : Number(number));
         const itemsUpper = m[2]!.toUpperCase();
         const isPeek = itemsUpper.includes("BODY.PEEK");
         const hasNonPeekBody = /\bBODY\[/.test(itemsUpper);
@@ -242,8 +243,10 @@ const imapServer = tls.createServer({ key: cert.keyPem, cert: cert.certPem }, (s
           }
           const parts: string[] = [`UID ${msg.uid}`, `FLAGS (${msg.flags.join(" ")})`];
           if (itemsUpper.includes("HEADER")) {
+            const fieldsOnly = itemsUpper.includes("HEADER.FIELDS");
             const hdr = buildHeaderBlock(msg);
-            parts.push(`BODY[HEADER] {${Buffer.byteLength(hdr, "utf8")}}\r\n${hdr}`);
+            const marker = fieldsOnly ? "HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)" : "HEADER";
+            parts.push(`BODY[${marker}] {${Buffer.byteLength(hdr, "utf8")}}\r\n${hdr}`);
           }
           if (itemsUpper.includes("TEXT")) {
             bodyTextFetchedUids.push(msg.uid);

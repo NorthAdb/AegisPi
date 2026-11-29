@@ -600,6 +600,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       ? config.augmentSnapshot({ principalId, runtimeEpoch: targetEpoch, conversationId: convIdStr })
       : {};
 
+    const backgroundWorkers = config.host.listBackgroundWorkers(targetEpoch, convIdStr);
     return {
       conversationId: convIdStr,
       scopeId: convScope.scope_id,
@@ -622,6 +623,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       livePartial: safeLivePartial,
       activeTools: live.activeTools,
       workerTasks: safeWorkerTasks,
+      ...(config.host.config.egressPolicy?.stage === 3 ? { foreground: "foreground" in live ? live.foreground : undefined } : {}),
+      ...(backgroundWorkers.length || config.host.config.egressPolicy?.stage === 3 ? { backgroundWorkers } : {}),
       streamMetrics: isActiveEpoch ? config.host.getLastStreamMetrics(convIdStr) : null,
       ...extra,
     };
@@ -882,6 +885,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       content?: string;
       chatKey?: string;
       runtimeEpoch?: string;
+      whenBusy?: "followUp" | "steer";
       targetDecisionId?: string;
       selectedOption?: string | null;
       expectedVersion?: number;
@@ -936,6 +940,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       conversationId: convIdStr,
       chatKey: body.chatKey.trim(),
       content: body.content,
+      whenBusy: config.host.config.egressPolicy?.stage === 3 ? body.whenBusy : undefined,
     });
 
     if (res.ok) {
@@ -974,6 +979,36 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           },
       res.httpStatus,
     );
+  });
+
+  for (const action of ["abort", "continue"] as const) {
+    app.post(`/api/conversations/:id/${action}`, async (c) => {
+      const session = c.get("authSession");
+      const body = (await c.req.json().catch(() => ({}))) as { runtimeEpoch?: unknown; requestKey?: unknown };
+      if (typeof body.runtimeEpoch !== "string" || (body.requestKey !== undefined && typeof body.requestKey !== "string")) {
+        return c.json({ ok: false, code: "invalid_control_request" }, 400);
+      }
+      const result = await config.host.controlForeground({
+        action, principalId: session.principalId, conversationId: c.req.param("id"),
+        runtimeEpoch: body.runtimeEpoch, requestKey: body.requestKey,
+      });
+      if (result.status === 200) {
+        await projectionHub.notifyConversationChanged({
+          runtimeEpoch: body.runtimeEpoch, conversationId: c.req.param("id"), reason: result.code,
+        });
+      }
+      return c.json({ ok: result.status === 200, code: result.code }, result.status);
+    });
+  }
+
+  app.post("/api/workers/:taskId/cancel", async (c) => {
+    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
+    const session = c.get("authSession");
+    const body = (await c.req.json().catch(() => ({}))) as { runtimeEpoch?: unknown };
+    if (typeof body.runtimeEpoch !== "string") return c.json({ ok: false, code: "invalid_runtime_epoch" }, 400);
+    const ok = await config.host.cancelBackgroundWorker(c.req.param("taskId"), body.runtimeEpoch, session.principalId);
+    return c.json({ ok, code: ok ? "cancel_requested" : "forbidden" }, ok ? 200 : 403);
   });
 
   app.post("/api/conversations/:id/compact", async (c) => {
@@ -1381,6 +1416,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       now: nowFn(),
     });
     if (res.ok) {
+      await config.host.revokeBackgroundWorkerAccess();
       await projectionHub.notifyAllActive("scope_revoked");
     }
     return c.json(res, res.httpStatus);

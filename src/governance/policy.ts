@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
-export type SourceType = "memory" | "imap" | "github_mcp" | "workspace_write" | "skill";
+export type SourceType = "memory" | "imap" | "github_mcp" | "workspace" | "workspace_write" | "skill";
 
 export function requireStoredMemorySources(db: DatabaseSync, now: number): void {
   writeAuditEvent(db, {
@@ -537,14 +537,27 @@ export function checkRecordedSourceReadStillAuthorized(
         reason: `Source read grant revoked or missing for ${src.source_type} (${resourceId}): ${chk.reason}`,
       };
     }
-  } else if (src.source_type === "workspace_file") {
+  } else if (src.source_type === "worker_output") {
+    const taskId = /^worker:(\d+)$/.exec(src.source_id)?.[1];
+    const origin = typeof meta["parentConversationId"] === "string" ? meta["parentConversationId"] : src.conversation_id;
+    const live = taskId && typeof meta["childConversationId"] === "string" && db.prepare(`
+      SELECT 1 FROM background_worker_bindings WHERE runtime_epoch = ? AND task_id = ?
+        AND parent_conversation_id = ? AND child_conversation_id = ? AND principal_id = ? AND scope_id = ?
+        AND cancelled_at IS NULL AND status IN ('REPORT_READY','COMPLETED')
+    `).get(src.runtime_epoch, taskId, origin, meta["childConversationId"], params.principalId, params.scopeId);
+    if (!live) return {
+      ok: false, code: "source_read_revoked",
+      blockedSource: { sourceType: src.source_type, sourceId: src.source_id, title: src.title },
+      reason: "Worker output authority is unavailable.",
+    };
+  } else if (src.source_type === "workspace_file" || src.source_type === "workspace_read") {
     const relPath = src.source_id.startsWith("workspace:") ? src.source_id.slice("workspace:".length) : src.title;
     const chk = checkSourceReadAuthorized(db, {
       principalId: params.principalId,
       scopeId: params.scopeId,
-      sourceType: "workspace_write",
+      sourceType: src.source_type === "workspace_read" ? "workspace" : "workspace_write",
       resourceId: "workspace",
-      operation: "write",
+      operation: src.source_type === "workspace_read" ? "read" : "write",
       path: relPath,
     });
     if (!chk.ok) {
@@ -865,6 +878,9 @@ export function checkConversationModelDisclosure(
     if (!readStillActive.ok) {
       return readStillActive;
     }
+
+    // Worker output inherits every underlying source into the parent, whose destination grants are checked below.
+    if (src.source_type === "worker_output") continue;
 
     // Web-connected accounts require a separate grant for the exact connection and model destination.
     const connectionId = (JSON.parse(src.metadata_json) as { operatorConnectionId?: string }).operatorConnectionId;

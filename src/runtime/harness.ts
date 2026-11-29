@@ -5,8 +5,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
 import {
+  ConversationBusy,
   createRegistry,
   Harness,
+  LiveDoc,
   type Conversation,
   type ConversationId,
   type Cursor,
@@ -15,6 +17,7 @@ import {
   type SubmissionId,
   type TaskId,
 } from "@earendil-works/pi-durable";
+import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ensureScope,
@@ -33,14 +36,22 @@ import {
   type ChatCommandStatus,
 } from "../governance/chat-commands.ts";
 import {
+  availableMu,
   chargeBoundExpiredReservations,
+  dayAccountIdFor,
+  DEFAULT_DAY_LIMIT_MU,
+  DEFAULT_TASK_LIMIT_MU,
+  formatChargeDay,
+  getBudgetAccount,
+  getBudgetPoolBinding,
+  taskAccountIdFor,
   correctChargedBoundReservation,
   getPersistedBudgetBinding,
   listPersistedBudgetBindings,
   persistBudgetTaskBinding,
   type BudgetPurpose,
 } from "../governance/budget.ts";
-import { canonicalJson, mintId } from "../governance/canonical.ts";
+import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
   hasStageTwoCapabilities,
@@ -55,6 +66,9 @@ import {
   validateEmailRecipientsAllowlist,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
+import { hasConversationAccess } from "../governance/access.ts";
+import { SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
+import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-workers.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
 import {
@@ -103,6 +117,7 @@ import {
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import {
   createHostModelsEgress,
+  estimateModelSlotMaximumMu,
   type HostModelsController,
   type ModelSlotConfig,
   type ResolvedBudgetOwner,
@@ -119,6 +134,10 @@ export interface AegisHostConfig {
   smtpConfig: SmtpEndpointConfig;
   egressPolicy?: StageEgressPolicy;
   consoleCredentials?: ReadonlyMap<string, string>;
+  workspaceReadRoot?: string;
+  stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
+  stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
+  onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report", taskId: string) => void | Promise<void>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   skillsEnabled?: boolean;
@@ -267,6 +286,7 @@ export interface ConversationLiveSummary {
   messages: Array<{ role: string; content: unknown; failed?: boolean }>;
   livePartial: { text: string; attempt: number } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
+  foreground?: { running: boolean; canContinue: boolean };
   workerTasks: Array<{
     workerConversationId: string;
     parentConversationId: string;
@@ -384,6 +404,10 @@ export class AegisHostRuntime {
   readonly #epochBox: { current: string };
   #outboxDeliveryEnabled: boolean;
   #maintenanceTimer: ReturnType<typeof setInterval> | null = null;
+  #background: BackgroundWorkers | undefined;
+  #sandboxJobs: SandboxJobService | undefined;
+  #workerSweepAt = 0;
+  #schedulingReleased = false;
   #drainingOutbox = false;
   #closed = false;
 
@@ -489,9 +513,6 @@ export class AegisHostRuntime {
     this.#defaultScopeId = params.config.defaultScopeId ?? "scope:default";
     this.#now = params.now;
 
-    if (this.#health === "READY") {
-      this.#startMaintenanceLoop();
-    }
   }
 
   get routinePoller(): RoutinePoller | null {
@@ -533,12 +554,12 @@ export class AegisHostRuntime {
   }
 
   get isAcceptingCommands(): boolean {
-    return this.#health === "READY" && !this.#closed;
+    return this.#health === "READY" && this.#schedulingReleased && !this.#closed;
   }
 
   setOutboxDeliveryPaused(paused: boolean): void {
     this.#outboxDeliveryEnabled = !paused && this.#health === "READY";
-    if (this.#health === "READY" && !this.#maintenanceTimer) {
+    if (this.isAcceptingCommands && !this.#maintenanceTimer) {
       this.#startMaintenanceLoop();
     }
   }
@@ -674,7 +695,8 @@ export class AegisHostRuntime {
         `).get();
         if (unresolved) throw new Error("Stage three recovery required. Restart with --stage 3 before downgrading.");
       }
-      if (egressPolicy.stage === 3) requireStoredMemorySources(govDb, nowFn());
+      const stageThree = egressPolicy.stage === 3;
+      if (stageThree) requireStoredMemorySources(govDb, nowFn());
       const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
       const defaultScopeId = config.defaultScopeId ?? "scope:default";
       const defaultAllowedTools =
@@ -690,6 +712,7 @@ export class AegisHostRuntime {
               "skill_read_body",
               "skill_run_script",
               "routine_create",
+              ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job"] : []),
             ]
           : ["send_email", "run_worker"];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -733,6 +756,13 @@ export class AegisHostRuntime {
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
+      const sandboxJobs = stageThree ? new SandboxJobService({
+        db: govDb, dataDir: absDataDir,
+        templates: config.stageThreeSandbox?.templates ?? [],
+        managedAcquisition: config.stageThreeSandbox?.managedAcquisition === true,
+        fixture: config.stageThreeSandboxFixture,
+      }) : undefined;
+      let background: BackgroundWorkers | undefined;
       const selfCheckErrors: string[] = [];
       if (config.faultInjectMissingPolicyHook) {
         selfCheckErrors.push("missing_required_extension:aegis-policy");
@@ -1070,6 +1100,28 @@ export class AegisHostRuntime {
       const multipleModelProviders = config.modelSlots.some((slot) => slot.provider !== routerSlot?.provider);
       const registry = createRegistry();
       if (!config.faultInjectMissingPolicyHook) {
+      background = stageThree ? new BackgroundWorkers({
+        db: govDb, epoch: () => epochBox.current, harness: () => harnessRef,
+        slots: () => config.modelSlots, sandbox: sandboxJobs, now: nowFn, checkpoint: config.onBackgroundWorkerCheckpoint,
+        changed: (conversationId) => emitChange({ conversationId, kind: "pi_task_graph" }),
+        canReport: (input) => {
+          const pool = getBudgetPoolBinding(govDb!, input.runtimeEpoch, input.ownerTaskId)?.pool ?? "prod";
+          const zone = config.zone;
+          const task = getBudgetAccount(govDb!, taskAccountIdFor(input.ownerTaskId, pool));
+          const day = getBudgetAccount(govDb!, dayAccountIdFor(formatChargeDay(nowFn(), zone), zone, pool, input.principalId));
+          const router = config.modelSlots.find((s) => s.slotName === "router" && s.provider === input.provider);
+          const upper = router?.outboundAuthorized ? estimateModelSlotMaximumMu(router) : null;
+          if (upper === null || task?.frozen || day?.frozen) return false;
+          const taskRemaining = task ? availableMu(task) : config.defaultTaskLimitMu ?? DEFAULT_TASK_LIMIT_MU;
+          const dayRemaining = day ? availableMu(day) : config.defaultDayLimitMu ?? DEFAULT_DAY_LIMIT_MU;
+          return taskRemaining >= upper && dayRemaining >= upper;
+        },
+      }) : undefined;
+      if (background) {
+        registry.install(background.extension);
+        registry.install(createToolSearchExtension());
+      }
+
         let contextExtRef: ReturnType<typeof createAegisContextExtension> | null = null;
         const policyExt = createAegisPolicyExtension({
           govDb,
@@ -1094,6 +1146,10 @@ export class AegisHostRuntime {
               : (config.githubMcpBridge ?? null),
           githubWriteMcpBridge: config.githubWriteMcpBridge,
           workspaceWriteHandler: config.workspaceWriteHandler,
+          workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
+          runSandboxJob: background ? (args) => background!.runSandbox(
+            args.conversationId, args.taskId, args.callId, args.templateId, args.signal,
+          ) : undefined,
           resolveExecutionRootTaskId,
           approvalTtlMs: config.approvalTtlMs,
           onGovernanceMutated: (conversationId, reason) => {
@@ -1104,7 +1160,7 @@ export class AegisHostRuntime {
           onAfterClaimBeforeTransport: config.onAfterClaimBeforeTransport,
           onBeforeClaim: config.onBeforeClaim,
           tamperFinalPayloadForTest: config.tamperFinalPayloadForTest,
-          runWorkerDelegation: async ({ parentConversationId, parentTaskId, prompt }) => {
+          runWorkerDelegation: async ({ parentConversationId, parentTaskId, prompt, api, context }) => {
             if (!harnessRef || !workerSlot) {
               return { ok: false, text: "", error: "Harness or worker slot unavailable" };
             }
@@ -1144,6 +1200,18 @@ export class AegisHostRuntime {
             }
 
             const parentScope = resolveScopeRow(parentConversationId);
+            if (background) {
+              const parentExecRoot = await resolveExecutionRootTaskId(parentConversationId, parentTaskId);
+              const runId = findWorkflowRun(parentTidNum);
+              if (!runId || parentExecRoot.startsWith("__MISSING_WORKER_EXECUTION_ROOT__:")) {
+                return { ok: false, text: "", error: "worker_lineage_unavailable" };
+              }
+              return background.launch({
+                ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId,
+                ownerTaskId: parentOwnerTaskId, executionRootTaskId: parentExecRoot, runId,
+                provider: delegatedSlot.provider, modelId: delegatedSlot.modelId, prompt,
+              }, api, context);
+            }
             const workerConv = await harnessRef.createConversation(
               {
                 ownership: { kind: "ownerless" },
@@ -1298,6 +1366,7 @@ export class AegisHostRuntime {
           skillsEnabled: config.skillsEnabled,
           workflowEnabled: hasStageTwoCapabilities(egressPolicy.stage),
           l0RequiresDisclosure: config.l0RequiresDisclosure,
+          workspacePolicyEnabled: stageThree && Boolean(config.workspaceReadRoot || config.managedWorkspaceImporter),
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
             emitChange({
@@ -1359,6 +1428,7 @@ export class AegisHostRuntime {
         {
           advance: (call) => {
             if (call.kind !== "value") return;
+            background?.graphChanged(call.value);
             const touchedConvs = new Set<string>();
             for (const node of Object.values(call.value.tasks)) {
               knownTaskConversation.set(node.id, node.conversationId);
@@ -1409,6 +1479,7 @@ export class AegisHostRuntime {
         },
         BACKGROUND_CONTEXT,
       );
+      background?.graphChanged(taskGraphObs.value);
       for (const node of Object.values(taskGraphObs.value.tasks)) {
         knownTaskConversation.set(node.id, node.conversationId);
         if (node.owner !== undefined) knownTaskParents.set(node.id, node.owner);
@@ -1891,12 +1962,24 @@ export class AegisHostRuntime {
 
       // W2-S1: Allow caller (e.g. formal entrypoint) to bind hostRef and connect MCP/connector dependencies
       // STRICTLY BEFORE harness.resume() releases any suspended/recovered Pi tasks!
+      host.#background = background;
+      host.#sandboxJobs = sandboxJobs;
+      if (sandboxJobs && (sandboxJobs.configured || govDb.prepare(
+        "SELECT 1 FROM sandbox_jobs WHERE installation_id = ? LIMIT 1",
+      ).get(sandboxInstallationId(absDataDir)))) {
+        const reconciled = await sandboxJobs.reconcile();
+        if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
+      }
+      await background?.sweep(true);
       if (config.beforeResume) {
         await config.beforeResume(host);
       }
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
       harness.resume();
+      host.#schedulingReleased = true;
+      host.#startMaintenanceLoop();
+      await background?.sweep();
       if (!config.pauseOutboxDelivery) {
         await host.deliverPendingOutbox();
       }
@@ -1969,8 +2052,9 @@ export class AegisHostRuntime {
     if (!this.config.pauseOutboxDelivery) {
       this.#outboxDeliveryEnabled = true;
     }
-    this.#startMaintenanceLoop();
     this.harness.resume();
+    this.#schedulingReleased = true;
+    this.#startMaintenanceLoop();
     return {
       retiredEpoch: res.retiredEpoch,
       newEpoch: res.newEpoch.runtime_epoch,
@@ -2044,6 +2128,7 @@ export class AegisHostRuntime {
     conversationId: string;
     chatKey: string;
     content: string;
+    whenBusy?: "followUp" | "steer";
   }): Promise<SubmitChatCommandResult> {
     if (!this.isAcceptingCommands) {
       return {
@@ -2052,6 +2137,10 @@ export class AegisHostRuntime {
         code: "host_not_ready",
         message: `Host health is ${this.#health}`,
       };
+    }
+    if (params.whenBusy !== undefined && (this.config.egressPolicy?.stage !== 3 ||
+        (params.whenBusy !== "followUp" && params.whenBusy !== "steer"))) {
+      return { ok: false, httpStatus: 400, code: "invalid_chat_mode" };
     }
     const activeEpoch = this.#epochBox.current;
     if (params.runtimeEpoch !== activeEpoch) {
@@ -2104,6 +2193,7 @@ export class AegisHostRuntime {
       conversationId: params.conversationId,
       chatKey: params.chatKey,
       content: params.content,
+      whenBusy: params.whenBusy,
       now: this.#now(),
     });
 
@@ -2190,6 +2280,7 @@ export class AegisHostRuntime {
           type: "input",
           content: params.content,
           requestId: cmd.pi_request_id,
+          ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
         },
         BACKGROUND_CONTEXT,
       );
@@ -2256,6 +2347,64 @@ export class AegisHostRuntime {
     } finally {
       this.#inFlightChatAdmissions.delete(inflightKey);
     }
+  }
+
+  async controlForeground(params: {
+    runtimeEpoch: string; conversationId: string; principalId: string;
+    action: "abort" | "continue"; requestKey?: string;
+  }): Promise<{ status: 200 | 400 | 403 | 404 | 409 | 503; code: string }> {
+    if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
+    if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasConversationAccess(this.govDb, params)) {
+      return { status: 403, code: "forbidden" };
+    }
+    const cid = Number(params.conversationId) as ConversationId;
+    const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
+    if (!conv) return { status: 404, code: "conversation_not_found" };
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasConversationAccess(this.govDb, params)) {
+      return { status: 403, code: "forbidden" };
+    }
+    if (params.action === "abort") {
+      await conv.abort(BACKGROUND_CONTEXT);
+      return { status: 200, code: "aborted" };
+    }
+    if (params.requestKey !== undefined && (!params.requestKey || params.requestKey.length > 128)) {
+      return { status: 400, code: "invalid_request_key" };
+    }
+    const live = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
+    const key = params.requestKey ?? (live?.runFailure ? "failed-task:" + String(live.runFailure.taskId) : null);
+    if (!key) return { status: 409, code: "no_failed_run" };
+    const requestId = "s3-continue:" + sha256Hex(canonicalJson([
+      params.runtimeEpoch, params.conversationId, params.principalId, key,
+    ]));
+    const prior = await conv.commit((tx) => tx.submissionByRequest(cid, requestId), BACKGROUND_CONTEXT);
+    if (prior) return { status: 200, code: "continued" };
+    if (!live?.runFailure) return { status: 409, code: "no_failed_run" };
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasConversationAccess(this.govDb, params)) {
+      return { status: 403, code: "forbidden" };
+    }
+    try {
+      await conv.submit({ type: "continue", requestId }, BACKGROUND_CONTEXT);
+      return { status: 200, code: "continued" };
+    } catch (error) {
+      if (error instanceof ConversationBusy) return { status: 409, code: "conversation_busy" };
+      throw error;
+    }
+  }
+
+  listBackgroundWorkers(runtimeEpoch: string, conversationId: string) {
+    return this.#background?.list(runtimeEpoch, conversationId) ??
+      listBackgroundWorkerReceipts(this.govDb, runtimeEpoch, conversationId).map((row) => ({
+        taskId: row.task_id, childConversationId: row.child_conversation_id, status: row.status, phase: null, canCancel: false,
+      }));
+  }
+
+  async cancelBackgroundWorker(taskId: string, runtimeEpoch: string, principalId: string): Promise<boolean> {
+    return this.isAcceptingCommands && await this.#background?.cancel(taskId, runtimeEpoch, principalId) === true;
+  }
+
+  async revokeBackgroundWorkerAccess(): Promise<void> {
+    if (this.isAcceptingCommands) await this.#background?.sweep();
   }
 
   getActiveSkillLockKey(conversationId: string): string {
@@ -2354,6 +2503,7 @@ export class AegisHostRuntime {
       return { messages, livePartial: null, activeTools: [], workerTasks };
     }
     let livePartial: { text: string; attempt: number } | null = null;
+    let foreground: ConversationLiveSummary["foreground"];
     const activeTools: Array<{ callId: string; name: string; status: string }> = [];
     try {
       const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
@@ -2371,10 +2521,14 @@ export class AegisHostRuntime {
                   message?: { content?: Array<{ type?: string; text?: string }> };
                 };
                 tools?: Array<{ callId: string; name: string; status: string }>;
+                run?: unknown;
                 runFailure?: { first?: number; taskId: number; reason: string };
               }
             | undefined;
           const failure = liveDoc?.runFailure;
+          if (this.config.egressPolicy?.stage === 3) {
+            foreground = { running: Boolean(liveDoc?.run), canContinue: !liveDoc?.run && Boolean(failure) };
+          }
           if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
             const epoch = this.#epochBox.current;
             const runId = failure.first !== undefined
@@ -2406,7 +2560,7 @@ export class AegisHostRuntime {
     if (overlay && overlay.text.length > 0 && (!livePartial || overlay.text.length >= livePartial.text.length)) {
       livePartial = { text: overlay.text, attempt: overlay.attempt };
     }
-    return { messages, livePartial, activeTools, workerTasks };
+    return { messages, livePartial, activeTools, workerTasks, foreground };
   }
 
   async triggerCompaction(params: {
@@ -2572,7 +2726,7 @@ export class AegisHostRuntime {
       action: string;
     }>
   > {
-    if (this.#closed || this.#health !== "READY" || this.#drainingOutbox) return [];
+    if (!this.isAcceptingCommands || this.#drainingOutbox) return [];
     if (opts?.respectPause && !this.#outboxDeliveryEnabled) return [];
     this.#drainingOutbox = true;
     const results: Array<{
@@ -2777,6 +2931,11 @@ export class AegisHostRuntime {
       } catch {
         // ignore transient contention / shutdown race
       }
+      const now = this.#now();
+      if (this.#background && now >= this.#workerSweepAt) {
+        this.#workerSweepAt = now + 500;
+        void this.#background.sweep().catch(() => {});
+      }
       if (this.#outboxDeliveryEnabled) {
         void this.deliverPendingOutbox().catch(() => {});
       }
@@ -2807,7 +2966,12 @@ export class AegisHostRuntime {
       // ignore if startup failed before anchoring
     }
     try {
+      await this.#sandboxJobs?.close();
       await this.harness.close(BACKGROUND_CONTEXT);
+      if (this.#sandboxJobs?.configured) {
+        const reconciled = await this.#sandboxJobs.reconcile();
+        if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
+      }
     } finally {
       try {
         this.govDb.close();

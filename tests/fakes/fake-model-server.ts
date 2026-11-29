@@ -26,6 +26,7 @@ export interface ModelArrivalRecord {
 }
 
 export interface ScriptedResponse {
+  modelId?: string;
   kind: "text" | "tool_call" | "http_error" | "stream_error" | "missing_usage" | "hold_then_text" | "redirect";
   text?: string;
   toolCall?: {
@@ -229,7 +230,8 @@ const server = http.createServer(async (req, res) => {
         thinking?: unknown;
         messages?: Array<{ role?: string; content?: unknown }>;
       };
-      const script = scriptedQueue.shift() ?? defaultScript;
+      const scriptIndex = scriptedQueue.findIndex((item) => !item.modelId || item.modelId === body["model"]);
+      const script = scriptIndex === -1 ? defaultScript : scriptedQueue.splice(scriptIndex, 1)[0]!;
       const modelName = typeof body.model === "string" ? body.model : "fake-model";
       const isStream = body.stream !== false;
       const messages = Array.isArray(body.messages) ? body.messages : [];

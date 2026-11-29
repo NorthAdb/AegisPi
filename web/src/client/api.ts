@@ -269,6 +269,8 @@ export interface ConversationSnapshot {
   messages: Array<{ role: string; content: unknown; failed?: boolean }>;
   livePartial: { text: string; attempt: number } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
+  foreground?: { running: boolean; canContinue: boolean };
+  backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null; canCancel: boolean }>;
   workerTasks: Array<{
     workerConversationId: string;
     parentConversationId: string;
@@ -648,7 +650,7 @@ export const api = {
     reqJson<ConversationSnapshot>(
       `/api/conversations/${encodeURIComponent(conversationId)}/snapshot${epoch ? `?epoch=${encodeURIComponent(epoch)}` : ""}`,
     ),
-  sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string }) =>
+  sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer" }) =>
     reqJson<{
       ok: boolean;
       code?: string;
@@ -659,6 +661,14 @@ export const api = {
     }>(`/api/conversations/${encodeURIComponent(conversationId)}/chat`, {
       method: "POST",
       body: JSON.stringify(params),
+    }),
+  controlForeground: (conversationId: string, action: "abort" | "continue", runtimeEpoch: string, requestKey?: string) =>
+    reqJson<{ ok: boolean; code: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/${action}`, {
+      method: "POST", body: JSON.stringify({ runtimeEpoch, requestKey }),
+    }),
+  cancelWorker: (taskId: string, runtimeEpoch: string) =>
+    reqJson<{ ok: boolean; code: string }>(`/api/workers/${encodeURIComponent(taskId)}/cancel`, {
+      method: "POST", body: JSON.stringify({ runtimeEpoch }),
     }),
   saveDraft: (
     proposalId: string,

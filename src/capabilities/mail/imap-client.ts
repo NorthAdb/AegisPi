@@ -26,6 +26,16 @@ export interface ImapEndpointConfig {
   }) => void;
 }
 
+export interface ImapMessageHeader {
+  uid: number;
+  flags: string[];
+  from: string;
+  to: string;
+  subject: string;
+  date: string;
+  messageId: string;
+}
+
 export interface ImapReadResult {
   ok: boolean;
   code: string;
@@ -50,6 +60,7 @@ export interface ImapReadResult {
     body: string;
     contentDigest: string;
   } | null;
+  headers?: ImapMessageHeader[];
   childEnvKeysObserved?: string[];
   childEnvValueDigests?: Record<string, string>;
 }
@@ -87,8 +98,13 @@ export async function readImapMessageReadOnly(params: {
   subjectContains?: string;
   connectivityOnly?: boolean;
   verifyReadOnly?: boolean;
+  recentLimit?: number;
   now?: number;
 }): Promise<ImapReadResult> {
+  if (params.recentLimit !== undefined &&
+      (!Number.isInteger(params.recentLimit) || params.recentLimit < 1 || params.recentLimit > 20)) {
+    return { ok: false, code: "invalid_recent_mail_limit", mode: params.endpoint.mode, tlsVerified: false };
+  }
   const now = params.now ?? Date.now();
   const auth = checkSourceReadAuthorized(params.govDb, {
     principalId: params.principalId,
@@ -214,25 +230,31 @@ export async function readImapMessageReadOnly(params: {
     ...(params.subjectContains ? { subjectContains: params.subjectContains } : {}),
     ...(params.connectivityOnly ? { connectivityOnly: true } : {}),
     ...(params.verifyReadOnly ? { verifyReadOnly: true } : {}),
+    ...(params.recentLimit !== undefined ? { recentLimit: params.recentLimit } : {}),
     ...(params.endpoint.onObserveChildEnv ? { includeEnvValuesForAudit: true } : {}),
     timeoutMs: params.endpoint.timeoutMs ?? 15_000,
   });
 
   let stdout = "";
   let stderr = "";
+  const timer = params.recentLimit === undefined ? undefined : setTimeout(() => {
+    child.kill();
+  }, params.endpoint.timeoutMs ?? 15_000);
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
   const exitPromise = new Promise<number | null>((resolve, reject) => {
-    child.stdout.on("data", (c: Buffer) => {
-      stdout += c.toString("utf8");
+    child.stdout.on("data", (c: string) => {
+      stdout += c;
     });
-    child.stderr.on("data", (c: Buffer) => {
-      stderr += c.toString("utf8");
+    child.stderr.on("data", (c: string) => {
+      stderr += c;
     });
     child.once("error", reject);
-    child.once("exit", (code) => resolve(code));
+    child.once("close", (code) => resolve(code));
   });
 
   child.stdin.end(stdinPayload, "utf8");
-  await exitPromise;
+  try { await exitPromise; } finally { clearTimeout(timer); }
 
   const line = stdout.trim().split(/\r?\n/).pop() ?? "";
   if (!line) {

@@ -26,6 +26,7 @@ interface ImapChildInput {
   subjectContains?: string;
   connectivityOnly?: boolean;
   verifyReadOnly?: boolean;
+  recentLimit?: number;
   timeoutMs?: number;
   includeEnvValuesForAudit?: boolean;
 }
@@ -168,9 +169,15 @@ class ImapWire {
   #closed = false;
   #err: string | null = null;
 
-  constructor(sock: tls.TLSSocket) {
+  constructor(sock: tls.TLSSocket, maxBytes = Number.POSITIVE_INFINITY) {
     this.#sock = sock;
     sock.on("data", (chunk: Buffer) => {
+      if (this.#buf.length + chunk.length > maxBytes) {
+        this.#err = "IMAP response exceeds header mode limit";
+        this.#sock.destroy();
+        this.#drain();
+        return;
+      }
       this.#buf = Buffer.concat([this.#buf, chunk]);
       this.#drain();
     });
@@ -288,6 +295,28 @@ function extractLiteralAfter(resp: string, marker: string): string {
   return "";
 }
 
+function parseRecentHeader(response: string): Record<string, unknown> | null {
+  const headerStart = /^\* \d+ FETCH [^\r\n]*BODY\[HEADER\.FIELDS \([^\r\n]*\)\]\s+\{(\d+)\}\r?\n/im.exec(response);
+  if (!headerStart) {
+    if (/^\* \d+ FETCH/im.test(response)) throw new Error("imap_list_incomplete_header");
+    return null;
+  }
+  const len = Number(headerStart[1]);
+  if (!Number.isSafeInteger(len) || len > 16 * 1024) throw new Error("imap_list_header_limit");
+  const tail = Buffer.from(response.slice(headerStart.index + headerStart[0].length), "utf8");
+  if (tail.length < len) throw new Error("imap_list_incomplete_literal");
+  const metadata = headerStart[0] + tail.subarray(len).toString("utf8");
+  const uid = Number(/\bUID (\d+)\b/i.exec(metadata)?.[1]);
+  const flags = /\bFLAGS \(([^)]*)\)/i.exec(metadata)?.[1]?.split(/\s+/).filter(Boolean);
+  if (!Number.isSafeInteger(uid) || uid <= 0 || !flags || flags.length > 32 || flags.some((flag) => flag.length > 128)) {
+    throw new Error("imap_list_metadata_invalid");
+  }
+  const parsed = parseHeaders(tail.subarray(0, len).toString("utf8").replace(/\r?\n[ \t]+/g, " "));
+  const value = (key: string) => (parsed[key] ?? "").slice(0, 2048);
+  return { uid, flags, from: value("from"), to: value("to"), subject: value("subject"),
+    date: value("date"), messageId: value("message-id") };
+}
+
 async function main(): Promise<void> {
   const raw = readFileSync(0, "utf8");
   const input = JSON.parse(raw) as ImapChildInput;
@@ -298,7 +327,7 @@ async function main(): Promise<void> {
     const conn = input.mode === "connect_tunnel"
       ? await openConnectTunnelTls(input)
       : await openDirectTls(input);
-    wire = new ImapWire(conn.socket);
+    wire = new ImapWire(conn.socket, input.recentLimit === undefined ? undefined : 64 * 1024);
 
     const greeting = await wire.readGreeting();
     if (!greeting.startsWith("* OK")) {
@@ -366,6 +395,27 @@ async function main(): Promise<void> {
         code: seenUnchanged === true ? "read_verified" : seenUnchanged === false ? "seen_changed" : "mailbox_empty",
         mode: input.mode, tlsVerified: true, readOnlyExamine: true, usedBodyPeek: seenUnchanged !== undefined,
         seenUnchanged,
+      }, secrets);
+    }
+
+    if (input.recentLimit !== undefined) {
+      if (!Number.isInteger(input.recentLimit) || input.recentLimit < 1 || input.recentLimit > 20) throw new Error("invalid_recent_mail_limit");
+      const countMatch = /^\* (\d+) EXISTS\r?$/im.exec(examineResp);
+      if (!countMatch || uidValidity <= 0 || !/\[READ-ONLY\]/i.test(examineResp)) throw new Error("imap_list_examine_invalid");
+      const count = Number(countMatch[1]);
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error("imap_list_count_invalid");
+      const headers: Array<Record<string, unknown>> = [];
+      for (let sequence = count; sequence > Math.max(0, count - input.recentLimit); sequence--) {
+        const response = await wire.command("H1", `FETCH ${sequence} (UID FLAGS BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])`);
+        if (!/^H1 OK\b/im.test(response)) throw new Error("imap_list_fetch_failed");
+        const entry = parseRecentHeader(response);
+        if (entry) headers.push(entry);
+      }
+      await wire.command("A9", "LOGOUT").catch(() => {});
+      wire.close();
+      writeResult({
+        ok: true, code: "listed", mode: input.mode, tlsVerified: true, readOnlyExamine: true,
+        usedBodyPeek: count > 0, uidValidity, headers,
       }, secrets);
     }
 

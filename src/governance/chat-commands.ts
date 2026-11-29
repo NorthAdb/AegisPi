@@ -68,10 +68,13 @@ export function registerOrLookupChatCommand(
     conversationId: string;
     chatKey: string;
     content: string;
+    whenBusy?: "followUp" | "steer";
     now: number;
   },
 ): RegisterChatCommandResult {
-  const contentDigest = computeChatContentDigest(params.content);
+  const contentDigest = params.whenBusy === "steer"
+    ? sha256Hex(canonicalJson({ content: params.content, whenBusy: "steer" }))
+    : computeChatContentDigest(params.content);
   const contentPreview = params.content.slice(0, 120);
   const piRequestId = deriveStablePiRequestId({
     principalId: params.principalId,

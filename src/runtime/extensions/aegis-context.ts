@@ -54,6 +54,7 @@ export interface AegisContextExtensionOptions {
   l0RequiresDisclosure?: boolean;
   resolveSkillLockKey?: (conversationId: string) => string;
   workflowEnabled?: boolean;
+  workspacePolicyEnabled?: boolean;
   onRunFinished?: (conversationId: string, run: RunSummary) => void;
   now?: () => number;
 }
@@ -173,9 +174,15 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
     return bound.content_text;
   });
 
+  const workspaceSection = section("aegis-workspace-policy", (input) => {
+    if (!options.workspacePolicyEnabled ||
+        options.resolveConversationAuth(String(input.conversationId)).scopeId.startsWith(MODEL_PROBE_SCOPE_PREFIX)) return undefined;
+    return "Workspace paths must be relative to the workspace root. Use forward slashes and stay inside authorized paths. Absolute paths, parent traversal, alternate streams, and links are forbidden.";
+  });
+
   return defineExtension({
     name: AEGIS_CONTEXT_EXTENSION_NAME,
-    sections: [l0Section, skillsSection, ...(options.workflowEnabled ? [personaSection] : [])],
+    sections: [l0Section, skillsSection, ...(options.workspacePolicyEnabled ? [workspaceSection] : []), ...(options.workflowEnabled ? [personaSection] : [])],
     hooks: [
       hook(GenerationTask, {
         afterRun: async (run, api, context) => {
