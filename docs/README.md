@@ -1,15 +1,27 @@
-# 文档索引（统一入口）
+# AegisPi 文档总索引
 
-## AegisPi v2
+## AegisPi v2（当前主线 · 分支 `v2`）
 
-1. 根 [README](../README.md) 提供当前签收状态与本地复跑入口。
-2. [AGENTS.md](../AGENTS.md) 给出工具链、依赖、分层、阶段边界和证据要求，并指向本机 v2.3 总览与任务书。
-3. [ADR-0002](adr/0002-v2-pi-durable-migration.md) 记录 Pi Durable 迁移决议。[ADR-0003](adr/0003-week1-budget-attribution-and-paired-recovery.md) 记录预算归属及双库配对恢复。
-4. [第 1 周签收报告](v2/week1-audit/WEEK1-AUDIT-REPORT.md) 记录第一周签收及 W1-A、W1-B。
-5. [第 2 周验收报告](v2/week2-audit/WEEK2-ACCEPTANCE-REPORT.md) 与 [最终独立审签](v2/week2-audit/WEEK2-AUDIT-REPORT.md#163-第-7-轮审计人复审与签收栏) 记录阶段一本机签收、冻结候选 `8b3aad9`、同候选两周独立复跑与待验证实机项。
+### 工程规范与架构决议（ADR）
 
-## v1 历史资料
+1. [README.md](../README.md)：项目定位、总体架构图、三阶段验收状态、快速复跑命令与 Windows 自用备注。
+2. [AGENTS.md](../AGENTS.md)：锁定工具链、四层单向依赖、单点 Pi SDK 导入、双库分权与阶段边界。
+3. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)：封存 v1、以 `@earendil-works/pi-durable@1.6.0` 纯 TypeScript 重建的架构裁决。
+4. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)：整数微美元预算归属与轨迹防回退机制。
+5. [ADR-0004 · 阶段三工作区与运行边界](adr/0004-stage3-workspace-and-boundaries.md)：逐作业一次性无网容器定案、纯确定性 Watchdog/Dreaming、SQLite 只读副本核验、Windows `reader.ts` 同用户信任边界及 Docker 盘符备注。
 
-- [v1 封存与迁移说明](V1-CLOSURE-AND-V2-MIGRATION.md) 记录封存裁决、历史遗留项处置与 v2 拟复用资产。
-- [`v1-zero-trust-baseline` 标签](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline) 封存于 `3a88b68`。[归档文档索引](https://github.com/NorthAdb/AegisPi/blob/v1-zero-trust-baseline/docs/README.md) 提供 Phase 1–5 的报告与证据、自用指南和历史验收记录。
-- 本分支保留[v1 缺口盘点](v1/GAP-INVENTORY-AND-PHASE6.md)、[Phase 5 至自用交接档](v1/HANDOFF-PHASE5-TO-SELFUSE.md)和[模型链路 ADR-0001](adr/0001-model-path-pi-host-execution.md)。
+### 规划与各阶段验收记录
+
+1. **阶段一（第 1–2 周）**：[第 1 周审计报告](v2/week1-audit/WEEK1-AUDIT-REPORT.md) · [第 2 周验收报告](v2/week2-audit/WEEK2-ACCEPTANCE-REPORT.md) · [第 2 周独立审签](v2/week2-audit/WEEK2-AUDIT-REPORT.md#163-第-7-轮审计人复审与签收栏)（冻结候选 `8b3aad9`）。
+2. **阶段二（第 3–4 周）**：[阶段二交付审计报告](v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [阶段二自测简报](v2/stage2-audit/STAGE2-SELFTEST-REPORT.md) · [Web 接入验证](v2/stage2-audit/WEB-ONBOARDING-VERIFICATION.md)（签收候选 `a10500d`）。
+3. **工作流体验改造（UX-Next）**：[UX-Next 实施规划](v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [UX-Next 交接与审计报告](v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md)（候选 `dd62e1e` / `9515438`）。
+4. **阶段三（第 5–6 周 · v2 收官）**：[任务书 3](v2/TASKBOOK-3-STAGE3.md) · [阶段三统一验收总清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [脱敏证据目录](v2/stage3-audit/evidence/stage3-summary.json)（候选 `72a9142`）。
+5. **依赖完整性记录**：[根目录依赖完整性](v2/dependency-integrity.json) · [独立前端依赖完整性](v2/web-dependency-integrity.json)。
+
+---
+
+## AegisPi v1（已封存历史基线）
+
+- [v1 封存与迁移说明](V1-CLOSURE-AND-V2-MIGRATION.md)：记录 v1 封存裁决（`327/327`、`selfuse 31/31`）、14 项遗留处置与 v2 资产复用映射。
+- [`v1-zero-trust-baseline` 标签](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline)（`3a88b68`）：完整保留 v1 Phase 1–5 源码、报告与自用指南。
+- 本分支历史参照：[v1 缺口盘点与最终处置台账](v1/GAP-INVENTORY-AND-PHASE6.md) · [Phase 5 至自用交接记录](v1/HANDOFF-PHASE5-TO-SELFUSE.md) · [ADR-0001 模型链路决议](adr/0001-model-path-pi-host-execution.md)。

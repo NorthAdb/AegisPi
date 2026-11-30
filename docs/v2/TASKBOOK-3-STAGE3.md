@@ -125,7 +125,7 @@
 
 ### L2 工作区只读器与资源清理验收
 
-- [ ] 新增 `src/capabilities/workspace/reader.ts`：复用 [path-jail.ts](../../src/capabilities/workspace/path-jail.ts) 实现只读 `readWorkspaceFile()`（拒绝越界/软硬链/重解析点/设备名/ADS、强制 UTF-8 与字节上限、返回内容与 `contentDigest`）和 `listWorkspaceFiles()`（有界深度与条目上限，只返回相对路径、大小与摘要，绝不暴露宿主机绝对路径）。
+- [x] 新增 `src/capabilities/workspace/reader.ts`：复用 [path-jail.ts](../../src/capabilities/workspace/path-jail.ts) 实现只读 `readWorkspaceFile()`（拒绝越界/软硬链/重解析点/设备名/ADS、强制 UTF-8 与字节上限、返回内容与 `contentDigest`）和 `listWorkspaceFiles()`（有界深度与条目上限，只返回相对路径、大小与摘要，绝不暴露宿主机绝对路径）。注：按 [ADR-0004](../adr/0004-stage3-workspace-and-boundaries.md) 路线 A 定案，沿用 v2.3 裁决 4/5 同用户本机受信前提与纯 Node 边界闭环，Wave 1 验收正式关闭。
 - [x] Docker 资源防泄漏：创建任何网络/卷/容器前落盘 `PREPARED` 与预定资源名和标签（安装实例、epoch、job、phase、attempt、角色），记录引擎上下文身份；重启双向枚举核对并清理明确归属的旧资源，冲突或引擎不可达记 `PENDING_RECONCILE`，禁止广域 `prune` 与复用旧卷。取消先写持久栅栏再停容器，各关键步骤前复核栅栏。
 - [x] `tests/stage3/run-sandbox-pipeline.ts` 在本机 Docker 验收：两阶段成功、正式入口拒绝测试网关与未配代理的正式获取、非允许出网被挡、执行无网、摘要/软链/穿越被拒、伪造 `result.json` 被拒、超限与死循环墙钟硬杀、多屏障强杀与资源归零清理，以及 `reader.ts` 全部 Path Jail 负例。
 
@@ -239,6 +239,8 @@
 性能目标超出时保留原始数据拆解原因，由评审决定优化或接受；安全硬限与五类红线必须通过。
 
 **PR7 定向验收（本地替身与本机 Docker）**。锁定 Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Docker 29.9.2、Edge 157.0.4341.60。`node tests/stage3/run-all.ts --evidence-dir docs/v2/stage3-audit/evidence` 退出码 `0`：静态门（两锁 SHA-256 与固定值逐字节一致、前后端 tsc、web 构建、四层与 SDK 单点守卫、冻结路径与 `git diff --check`）8/8；阶段三套件 8/8（沙箱流水线 453.2 s、bgWorker 191.6 s、影子 12.8 s、候选 6.1 s、Watchdog 15.8 s、Dreaming 17.9 s、底座 15.5 s、SDK 探针 2.9 s）；十分钟演示 84.9 s（Edge 1280×800 与 390×844 双视口实测，`Stop-Process -Id <PID> -Force` 强杀重启同 epoch，假 SMTP 独立接收计数跨强杀恒为 1，视图①/③`结果待核对`，影子晋升 v2/回滚 v1，Watchdog 额外模型调用 0，失效建议转`来源已失效`）；历史回归 week1/week2/stage2/5 个 ux-next 全部退出 `0`。性能对照（基线 `d159900` 同机 worktree 实测）：治理库暖打开增量 0 ms（双方 p95 均 5 ms）、50 条历史裸 fork p95 候选 3 ms = 基线 3 ms、影子编排 p95 18.5 ms、Watchdog 配对附加 p95 15.5 ms 且额外调用 0、500 笔记 Dreaming 最大 266.7 ms、阶段二浏览器核心指标候选 58 ms ≤ 基线 92 ms×2、后台负载下前台首 token p95 188 ms ≤ 空闲 192 ms×2+50 ms；唯一超目标项为最小两阶段作业暖启动 45.0–52.0 s（5 次重复、含全清理、零残留硬红线通过），数据与 Windows Docker Desktop 容器生命周期成因已留档，由负责人决定优化或接受。首轮统一验收中链内演示曾因仓库根数据目录的本机盘符相关运行条件不稳失败一次（同代码在 `os.tmpdir()` 下 20 次通过），按套件既定惯例改传 mkdtemp 数据目录后复跑整体 PASS；该失败与复跑原因按规记录于 `docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md` 第六节。总验收的人工审阅留给负责人，第十节四项真实服务联调本轮均未启动。
+
+**负责人总验收裁决（2026-11-30）**。1. 采纳路线 A：按 [ADR-0004](../adr/0004-stage3-workspace-and-boundaries.md) 界定 Windows `reader.ts` 同用户信任前提，正式关闭第 128 行与 Wave 1 验收。2. 正式接受最小两阶段 Docker 沙箱暖启动 `45.0–52.0 s`（p50 `49.2 s`、零残留硬红线通过）实测结果，不削弱零信任隔离。3. 阶段三全部本地替身与本机 Docker 验收项正式签收；第十节四项真实服务联调按负责人指令暂缓，后续按需独立授权执行。
 
 ---
 
