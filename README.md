@@ -66,11 +66,10 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 | **[Meta Muse & xAI Grok Bot](https://www.ngram.com/blog/anatomy-of-a-modern-ai-agent)** | 融合 Muse 的“默认运行时不可信 + 宿主凭据代填 + 出站强制仲裁”与 Grok Bot 的“流畅多步轨迹 + 自然语言例程 + 分级审批规则”。 | 不硬拼 4,000+ SaaS OAuth 连接器；不做高脆弱性的桌面截图点击式 GUI Computer Use。 |
 | **工作流与审计产品标杆**（[GitHub Actions](https://docs.github.com/en/actions/how-tos/monitor-workflows) / [GitHub Audit Log](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization) / [n8n Wait](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait) / [Windows Task Scheduler](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-startwhenavailable)） | 对话内可展开的本轮运行进度与紧凑工作回执；顶栏全局操作记录抽屉支持按时间与对象跳回原任务；独立持久化等待态承载业务选择卡与跨会话“等你处理”收件箱；例程同时展示计划时刻、实际触发时刻与漏期合并语义。 | 不把前端静态模拟状态当作后端真值；不在缺少宿主持久依据时虚构运行计划或电源唤醒时间轴。 |
 
-### 刻意不做（当前版本的明确边界）
+### 永久非目标与低优先级后续演进
 
-- **不直接把密钥交由容器、MCP 公共环境或模型上下文处理**，宁可牺牲一键零配置便利，也不打破零接触凭据红线。
-- **不做无人值守的自主写回**：技能晋升、夜间 Dreaming 建议、高风险外发与外仓写入一律经过宿主硬门禁与所有者显式确认。
-- **v2 明确暂缓项**：Telegram 通道、CalDAV、Cloudflare DO、QuickJS Code Mode 与桌面 GUI Computer Use 均不在当前范围。
+- **永久红线（绝不打破）**：不把密钥交由容器、MCP 公共环境、双库/WAL 或模型检查点处理；不做无人值守的自主脚本生成、自动技能晋升或自动覆写长期记忆；不堆叠 4,000+ SaaS OAuth、不做桌面 GUI Computer Use 或重型 Electron 壳。
+- **低优先级后续演进（已排期）**：QuickJS Code Mode、Telegram 通道、CalDAV、PWA 包装、Pi 原生 `thinkingLevel` 与 Watchdog / Dreaming / 自进化加厚方案均已沉淀至 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
 
 ---
 
@@ -351,7 +350,7 @@ aegis-pi/ (branch: v2)
 - [文档总索引](docs/README.md)：全部 ADR、任务书、体验调研与各阶段审计报告导航。
 - [工程约束（AGENTS.md）](AGENTS.md)：锁定工具链、四层单向依赖、双库分权与阶段边界。
 - 架构决议：[ADR-0001](docs/adr/0001-model-path-pi-host-execution.md) · [ADR-0002（v2 迁移与锁版本）](docs/adr/0002-v2-pi-durable-migration.md) · [ADR-0003（预算归属与配对恢复）](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md) · [ADR-0004（阶段三工作区与边界）](docs/adr/0004-stage3-workspace-and-boundaries.md)。
-- 交付与审计：[阶段三任务书](docs/v2/TASKBOOK-3-STAGE3.md) · [阶段三验收总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [阶段二审计报告](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 实施方案](docs/v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [体验参考调研](docs/v2/UX-REFERENCE-RESEARCH.md) · [v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md)。
+- 交付与审计：[阶段三任务书](docs/v2/TASKBOOK-3-STAGE3.md) · [阶段三验收总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md) · [阶段二审计报告](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 实施方案](docs/v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [体验参考调研](docs/v2/UX-REFERENCE-RESEARCH.md) · [v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md)。
 
 ### 参考资料与设计致谢
 
