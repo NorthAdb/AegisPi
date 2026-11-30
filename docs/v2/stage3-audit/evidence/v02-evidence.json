@@ -1,6 +1,6 @@
 {
   "suite": "V02",
-  "runId": "v02_8be289e8",
+  "runId": "v02_1ea130f4",
   "status": "PASS",
   "environmentMode": "substitute_local_fakes",
   "realConnectorsStatus": "待验证（缺少本次实机账号授权、GITHUB_PAT 与 github-mcp-server.exe）",

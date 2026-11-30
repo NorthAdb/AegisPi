@@ -1,8 +1,8 @@
 {
-  "runId": "stage2_249aba4b",
-  "commitSha": "fbcc00fb67938ee87837f97b784263604b900b64",
+  "runId": "stage2_25001a61",
+  "commitSha": "6a7764142ceff67dc18b1e85d687e2e22524e5ba",
   "status": "PASS",
-  "executedAt": "2026-11-30T01:47:00.859Z",
+  "executedAt": "2026-11-30T08:35:21.026Z",
   "environment": {
     "nodeVersion": "v22.23.5",
     "sqliteVersion": "3.54.1",
@@ -30,12 +30,12 @@
     },
     "p0Core": {
       "status": "PASS",
-      "runId": "s2_p0_28c66012",
+      "runId": "s2_p0_d833181e",
       "evidencePath": "stage2-p0-core-evidence.json"
     },
     "browserDesktopAndNarrow": {
       "status": "PASS",
-      "runId": "s2_browser_446961f0",
+      "runId": "s2_browser_ccea6068",
       "evidencePath": "stage2-browser-e2e-evidence.json"
     }
   }

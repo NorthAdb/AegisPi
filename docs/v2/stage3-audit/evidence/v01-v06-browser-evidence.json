@@ -1,6 +1,6 @@
 {
   "suite": "V01_V05_V06_BROWSER",
-  "runId": "v01v06_97152b25",
+  "runId": "v01v06_777932d7",
   "status": "PASS",
   "environment": {
     "os": "win32 10.0.26300 (x64)",
@@ -11,7 +11,7 @@
     "approvedImageId": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
     "browserExe": "msedge.exe",
     "formalEntrypoint": "src/index.ts",
-    "webBaseUrl": "http://127.0.0.1:64566",
+    "webBaseUrl": "http://127.0.0.1:61107",
     "networkCondition": "loopback_127.0.0.1_substitute_fakes",
     "modelSlots": [
       "fake-local/fake-router-1 (router)",
@@ -22,7 +22,7 @@
     "formalEntrypointUsed": true,
     "unconfiguredHostFailClosedVerified": true,
     "formalStartupPendingResumeReadyVerified": true,
-    "formalStartupResumedFileSha256": "ebbaed8982257d6c07b54360ee6e0a5e7e404b43c295828cac0fe7ee480e55d3",
+    "formalStartupResumedFileSha256": "5af72fd8313485083ab4c58fedb8b93b54968da220be8106abb46dd63154b8f2",
     "demoPrompt": "按我记忆里的项目名，读最新一封周报和仓库 README，把两边时间不一致的地方写到 reports/weekly.md。",
     "conversationId": "8",
     "selectedEmailUid": 102,
@@ -33,8 +33,8 @@
     ],
     "timings": {
       "firstTokenMs": "待验证（本地替身按整段 SSE 块返回，未细分首 token 流）",
-      "firstToolProgressMs": 374,
-      "completionMs": 17783
+      "firstToolProgressMs": 429,
+      "completionMs": 21334
     },
     "sourcesVisibleAfterRefresh": [
       "memory",
@@ -58,7 +58,7 @@
     "xssPlainTextVerified": true
   },
   "v04V05Browser": {
-    "persistedChatKeyAcrossReload": "ui-chat-1796003055243-fde036a6",
+    "persistedChatKeyAcrossReload": "ui-chat-1796027535494-bc3ca1f9",
     "retryAdmittedWithSameChatKey": true,
     "lateReceiptCrossSessionPreservedNewInput": true,
     "lateReceiptClearedOriginalPendingKeyOnly": true,
@@ -132,10 +132,10 @@
     "expiredOldTabStatus": 410,
     "expiredSmtpSentDelta": 0,
     "w1bRealRecoveryBrowserCheck": {
-      "w1bRunId": "w1b_ad9f26d4",
-      "killedHostPid": 27324,
+      "w1bRunId": "w1b_085cc3ed",
+      "killedHostPid": 11664,
       "conversationId": "8",
-      "effectId": "efx_d557ab8ea28b40eeb38793eef3b45a6e",
+      "effectId": "efx_cc545749c74341c490850fdaae38558b",
       "approvalCount": 1,
       "claimCount": 1,
       "smtpTotalReceived": 1,

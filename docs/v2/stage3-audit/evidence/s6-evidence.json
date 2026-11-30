@@ -1,6 +1,6 @@
 {
   "suite": "S6",
-  "runId": "s6_300f9c05",
+  "runId": "s6_83213997",
   "status": "PASS",
   "formalEntrypointUsed": true,
   "formalEntrypoint": "src/index.ts",
@@ -42,7 +42,7 @@
         },
         {
           "name": "pi-durable.sqlite-wal",
-          "bytes": 2039432,
+          "bytes": 1928192,
           "hits": 0
         },
         {
@@ -118,7 +118,7 @@
         },
         {
           "name": "docker_cli_minimal_env",
-          "bytes": 2318,
+          "bytes": 2427,
           "hits": 0
         }
       ],
@@ -149,7 +149,7 @@
         },
         {
           "name": "formal_host2_stdout_stderr",
-          "bytes": 675,
+          "bytes": 673,
           "hits": 0
         },
         {
@@ -164,7 +164,7 @@
         },
         {
           "name": "fake_mcp_log",
-          "bytes": 2994,
+          "bytes": 2993,
           "hits": 0
         }
       ],
@@ -175,7 +175,7 @@
       "scannedArtifacts": [
         {
           "name": "host_env_scrub_audit",
-          "bytes": 301,
+          "bytes": 300,
           "hits": 0
         },
         {
@@ -190,7 +190,7 @@
         },
         {
           "name": "docker_task_container_and_volume_audit",
-          "bytes": 1029,
+          "bytes": 1042,
           "hits": 0
         },
         {
@@ -200,7 +200,7 @@
         },
         {
           "name": "docker_cli_whitelist_control_probe",
-          "bytes": 2318,
+          "bytes": 2427,
           "hits": 0
         },
         {
@@ -220,7 +220,7 @@
         },
         {
           "name": "imap_child_raw_env",
-          "bytes": 2273,
+          "bytes": 2382,
           "hits": 0
         },
         {
@@ -230,7 +230,7 @@
         },
         {
           "name": "docker_cli_passed_env",
-          "bytes": 2258,
+          "bytes": 2367,
           "hits": 0
         },
         {
@@ -240,12 +240,12 @@
         },
         {
           "name": "mcp_child_non_pat_env",
-          "bytes": 2002,
+          "bytes": 2103,
           "hits": 0
         },
         {
           "name": "mcp_child_all_env_substring",
-          "bytes": 2066,
+          "bytes": 2167,
           "hits": 0
         }
       ],
@@ -262,17 +262,17 @@
     "exporterImageId": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee"
   },
   "dockerTaskContainer": {
-    "containerId": "c1eba14cc61741a7aa30f6651a632b52bdbed0e8f94c5834772a364db6766a51",
-    "volumeName": "aegis-w2-vol-18e400ce-2",
+    "containerId": "ff97dc2b442a0804ea26d98d5b45952af9a11fe1df0851f6182b92e9491af97b",
+    "volumeName": "aegis-w2-vol-87677388-a",
     "networkMode": "none",
     "mounts": [
       {
-        "source": "D:\\AegisPi\\aegis-pi\\.tmp-stage3-all-1796001450009\\week2\\s6\\host-data\\sandbox-task-snapshots\\mnt_884cebb9-d62",
+        "source": "/run/desktop/mnt/host/d/AegisPi/aegis-pi/.tmp-stage3-all-1796026074967/week2/s6/host-data/sandbox-task-snapshots/mnt_df0fd18e-84f",
         "destination": "/input",
         "rw": false
       },
       {
-        "source": "aegis-w2-vol-18e400ce-2",
+        "source": "aegis-w2-vol-87677388-a",
         "destination": "/out",
         "rw": true
       }
@@ -283,7 +283,7 @@
       "YARN_VERSION"
     ],
     "rawEnvEntriesCount": 3,
-    "artifactSha256": "121dd407db1b05b4e5d77647fcba9827aa3743af1e1d3b7a5a442bc362283f3e"
+    "artifactSha256": "4c672e5fc2aa757e03b963021df0c6b0aee3dd608c3a2140770428f4e3273ea5"
   },
   "volumePreInstallExport": {
     "readOnlyMountVerified": true,
@@ -357,7 +357,7 @@
   ],
   "mcpChildNonPatEntriesCount": 14,
   "mcpChildSubstringScanPerformed": true,
-  "mcpChildAllEnvScannedBytes": 2066,
+  "mcpChildAllEnvScannedBytes": 2167,
   "mcpChildForbiddenHitsBySlot": {
     "slot:model-router": 0,
     "slot:model-worker": 0,
@@ -373,7 +373,7 @@
   "slots": [
     {
       "slotId": "slot:model-router",
-      "markerDigestPrefix": "b1d7ef131f709546",
+      "markerDigestPrefix": "66aafc82ab128572",
       "allowedLocations": [
         "host_memory_vault",
         "loopback_fake_model_router_auth_header"
@@ -414,7 +414,7 @@
     },
     {
       "slotId": "slot:model-worker",
-      "markerDigestPrefix": "721cc14b2747f637",
+      "markerDigestPrefix": "87974614187c7d4f",
       "allowedLocations": [
         "host_memory_vault",
         "loopback_fake_model_worker_auth_header"
@@ -455,7 +455,7 @@
     },
     {
       "slotId": "slot:imap-readonly",
-      "markerDigestPrefix": "d5b49e6ab9a4297a",
+      "markerDigestPrefix": "4e2273c999749af8",
       "allowedLocations": [
         "host_memory_vault",
         "imap_child_stdin_only"
@@ -496,7 +496,7 @@
     },
     {
       "slotId": "slot:github-mcp-pat",
-      "markerDigestPrefix": "6225879421a73c17",
+      "markerDigestPrefix": "375287575645175a",
       "allowedLocations": [
         "host_memory_vault",
         "github_mcp_child_explicit_env"
@@ -536,7 +536,7 @@
     },
     {
       "slotId": "slot:web-console",
-      "markerDigestPrefix": "e724c62708a8db1d",
+      "markerDigestPrefix": "9b93d944f888ba82",
       "allowedLocations": [
         "host_memory_auth_config"
       ],

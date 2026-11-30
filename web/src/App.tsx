@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatMicroUsd, type ConversationItem } from "./client/api";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView } from "./views/ApprovalsView";
@@ -44,6 +44,11 @@ export const App: React.FC = () => {
   const [todayLimitMu, setTodayLimitMu] = useState(5_000_000);
   const [toast, setToast] = useState<string | null>(null);
 
+  const refreshSeqRef = useRef(0);
+  const selectionSeqRef = useRef(0);
+  const selectedIdRef = useRef<string | null>(null);
+  const creatingConversationRef = useRef(false);
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => {
@@ -52,19 +57,38 @@ export const App: React.FC = () => {
   };
 
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
+    const myRefreshSeq = ++refreshSeqRef.current;
+    const selSeqAtStart = selectionSeqRef.current;
     const [cRes, aRes, dRes, bRes] = await Promise.all([
       api.listConversations(),
       api.listApprovals(),
       api.listDecisions({ onlyPending: true }),
       api.getBudgetSummary(),
     ]);
+    if (myRefreshSeq !== refreshSeqRef.current) return;
     if (cRes.status === 200 && cRes.data.conversations) {
-      setConversations(cRes.data.conversations);
+      const incoming = cRes.data.conversations;
+      const selectionChangedInFlight = selectionSeqRef.current !== selSeqAtStart;
+      setConversations((current) => {
+        const pinnedId = selectionChangedInFlight ? selectedIdRef.current : null;
+        if (pinnedId && !incoming.some((x) => x.conversationId === pinnedId)) {
+          const optimistic = current.find((x) => x.conversationId === pinnedId);
+          if (optimistic) return [...incoming, optimistic];
+        }
+        return incoming;
+      });
       setActiveRuntimeEpoch(cRes.data.activeRuntimeEpoch);
       setSelectedConversationId((prev) => {
-        const wanted = restoreFor ? readNavigation(restoreFor).conversationId : prev;
-        if (wanted && cRes.data.conversations.some((x) => x.conversationId === wanted)) return wanted;
-        return cRes.data.conversations.filter((item) => !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
+        if (selectionChangedInFlight && prev) {
+          selectedIdRef.current = prev;
+          return prev;
+        }
+        const wanted = restoreFor && !prev ? readNavigation(restoreFor).conversationId : prev;
+        const next = wanted && incoming.some((x) => x.conversationId === wanted)
+          ? wanted
+          : incoming.filter((item) => !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
+        selectedIdRef.current = next;
+        return next;
       });
     }
     const pendingApr =
@@ -98,6 +122,8 @@ export const App: React.FC = () => {
   };
 
   const openConversation = (id: string, target?: { runId?: string; triggerId?: string }) => {
+    selectionSeqRef.current += 1;
+    selectedIdRef.current = id;
     setRunTarget(target);
     setSelectedConversationId(id);
     setActiveView("chat");
@@ -154,6 +180,9 @@ export const App: React.FC = () => {
       showToast("未能注销，请在连接恢复后重试。");
       return;
     }
+    refreshSeqRef.current += 1;
+    selectionSeqRef.current = 0;
+    selectedIdRef.current = null;
     setPrincipalId(null);
     setCanManageSettings(false);
     setSettingsSection(null);
@@ -166,11 +195,29 @@ export const App: React.FC = () => {
   };
 
   const handleCreateConversation = async (draft?: string) => {
+    if (creatingConversationRef.current) return;
+    creatingConversationRef.current = true;
     try {
       const res = await api.createConversation("router");
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
-        if (draft) setDrafts((current) => ({ ...current, [`${res.data.runtimeEpoch}:${id}`]: draft }));
+        const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
+        if (draft) setDrafts((current) => ({ ...current, [`${epoch}:${id}`]: draft }));
+        setConversations((current) =>
+          current.some((item) => item.conversationId === id && item.runtimeEpoch === epoch)
+            ? current
+            : [
+                ...current,
+                {
+                  conversationId: id,
+                  scopeId: "scope:default",
+                  principalId: principalId ?? "",
+                  runtimeEpoch: epoch,
+                  isActiveEpoch: true,
+                  createdAt: Date.now(),
+                },
+              ],
+        );
         openConversation(id);
         await refreshGlobalData();
       } else if (res.status === 409 && canManageSettings) {
@@ -180,6 +227,8 @@ export const App: React.FC = () => {
       }
     } catch {
       showToast("无法连接本机，创建结果请在会话列表中确认。");
+    } finally {
+      creatingConversationRef.current = false;
     }
   };
 

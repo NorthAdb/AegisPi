@@ -66,11 +66,11 @@
       "summary": "Verified real run_worker delegation inherits parent host task, persisted bindings survive restart, missing binding fails closed, and ordinary Web create/chat/compact routes ignore client budgetTaskId (0 sends, 0 spoofed accounts).",
       "evidence": {
         "delegationDenyPhysicalDelta": 1,
-        "delegationFundedWorkerRequestId": "mreq_19bf308a0c1f49aea7e8b3e96f31e453",
+        "delegationFundedWorkerRequestId": "mreq_9013f20ef11b4a959e3161ed362f4d85",
         "delegationTaskFinalChargedMu": 240,
         "restartContinuationPhysicalDelta": 0,
         "unboundFailClosedPhysicalDelta": 0,
-        "webHostAssignedTaskId": "host-task:ep_b642d444a5a5412f84b5e8ff27407523:conv:8",
+        "webHostAssignedTaskId": "host-task:ep_53a5322fd3a2464cacbdcec9c5af8801:conv:8",
         "webSpoofCompactPhysicalDelta": 0,
         "webSpoofChatPhysicalDelta": 0
       }
@@ -81,8 +81,8 @@
       "status": "PASS",
       "summary": "Verified epoch-scoped conversation_scopes across trace replacement with reused numeric conversation ID: old principal blocked (403) on new epoch and restricted to historical ep1 audit (messages=[]), while new principal sees only ep2 data and gets 403 on ep1.",
       "evidence": {
-        "ep1": "ep_19707512782042949cba0b9eee726ad1",
-        "ep2": "ep_d999725dc98b4a89bfaa09231665e6d4",
+        "ep1": "ep_517a6bedcc544ed88d38f8a283ec4786",
+        "ep2": "ep_ee4fd7674d324508b364543711242a8c",
         "reusedConversationId": "8",
         "aliceActiveSnapshotStatus": 403,
         "aliceActiveChatStatus": 403,
@@ -100,8 +100,8 @@
       "status": "PASS",
       "summary": "Verified idempotent in-place migration of legacy conversation_scopes PK to (runtime_epoch, conversation_id), provable backfill of legacy budget_denial rows, strict exclusion of unprovable legacy denials from snapshots and SSE, and dual-epoch coexistence across reused numeric conversation ID.",
       "evidence": {
-        "ep1": "ep_af34ae0da7674b9189f3d6b071a03b35",
-        "ep2": "ep_4bcd5dd1b779478eb8f5802e2b5513fd",
+        "ep1": "ep_c08f82cf0d774cb6b522c7202c2157fc",
+        "ep2": "ep_d39f69aaa45e420ca09559306e797e5d",
         "reusedConversationId": "8",
         "pkBeforeMigration": [
           "conversation_id"
@@ -137,7 +137,7 @@
       "status": "PASS",
       "summary": "Second host instance rejected with InstanceLockBusyError and 0 DB/service mutations; first instance stayed healthy.",
       "evidence": {
-        "host1Pid": 21208,
+        "host1Pid": 48040,
         "host2ExitCode": 1,
         "modelDelta": 0,
         "smtpDelta": 0
@@ -165,16 +165,16 @@
       "status": "PASS",
       "summary": "Detected same-epoch trace rollback (including >200-entry multi-page rollback with identical conversation/task IDs) and trace replacement before scheduling; rotated epoch updated Models and policy extension live to newEpoch, quarantined old READY effects, preserved old HELD reservations, and blocked forked conversation from claiming parent effect.",
       "evidence": {
-        "initialEpoch": "ep_eadf7af4896a49d9a5025c601c7a5cb8",
-        "newEpoch": "ep_41ae2a0784c84a199df1ba7465bcb4c0",
+        "initialEpoch": "ep_481be35af8644292a588b60e24fd7efc",
+        "newEpoch": "ep_1b0e979c17b14691908cf26e98367010",
         "rollbackCode": "trace_rollback_missing_conversations",
         "replaceCode": "trace_replaced_or_anchor_mismatch",
         "multiPageRollbackCode": "trace_rollback_watermark_regressed",
-        "postRotationProposalEpoch": "ep_41ae2a0784c84a199df1ba7465bcb4c0",
-        "postRotationReservationEpoch": "ep_41ae2a0784c84a199df1ba7465bcb4c0",
+        "postRotationProposalEpoch": "ep_1b0e979c17b14691908cf26e98367010",
+        "postRotationReservationEpoch": "ep_1b0e979c17b14691908cf26e98367010",
         "forkClaimCode": "call_identity_mismatch",
         "quarantinedReadyEffectIds": [
-          "efx_df72f4fba3564a4697e2227b1b72b65a"
+          "efx_9b4a5ff2aebc4195add5bba3b42e281d"
         ],
         "preservedHeldCount": 1
       }
@@ -203,7 +203,7 @@
       "status": "PASS",
       "summary": "Explicit compaction triggered real completeSimple (+1 physical request) with independent request_id attributed to b03-compact-task.",
       "evidence": {
-        "compactionRequestId": "mreq_b05717037a49421eb6af8a13be2d2661",
+        "compactionRequestId": "mreq_9934f277cbf946f896bf717fb5860962",
         "compactionModelDelta": 1,
         "generationReservationsCount": 2
       }
@@ -217,18 +217,18 @@
         "fundedPhysicalRequests": 2,
         "fundedReservationIds": [
           {
-            "id": "mreq_ce7980d2d4914943be4670bf35db262c",
+            "id": "mreq_1d511df8b381407abbb8a04d86ae97f9",
             "state": "HELD"
           },
           {
-            "id": "mreq_42912543acca44349738e61ef8ab4975",
+            "id": "mreq_320e041c14c24410bf8facc09327ae84",
             "state": "SETTLED"
           }
         ],
         "unfundedPhysicalRequests": 1,
         "unfundedReservationIds": [
           {
-            "id": "mreq_610061f2663640e793e2c5306bd046b8",
+            "id": "mreq_0c05f52d3f8f495fbc22069635212cb3",
             "state": "HELD"
           }
         ]
@@ -240,8 +240,8 @@
       "status": "PASS",
       "summary": "Missing usage stayed HELD across early restart, then timed out to CHARGED_BOUND on original day across midnight via BOTH host runtime loop (res1) and host startup recovery (res2); trusted late bill via host API corrected res1 to 60 with duplicate delta=0 and new day untouched.",
       "evidence": {
-        "runtimeLoopSettledRequestId": "mreq_7c1bb3042d104a7891b3ef6c9f99e527",
-        "startupRecoverySettledRequestId": "mreq_d62bf4775e4c4eeda624d9dda1a11ac4",
+        "runtimeLoopSettledRequestId": "mreq_b06c621fc0514edaa42fcf7a6a2fb477",
+        "startupRecoverySettledRequestId": "mreq_a983c622626a48f9b3aced5c776c223c",
         "originalDay": "2026-11-25",
         "newDay": "2026-11-26",
         "day1Final": {
@@ -306,7 +306,7 @@
       "status": "PASS",
       "summary": "Approval committed before Pi tool parked was observed immediately on re-entry; outbox reconciled to ACKED, claim=1, SMTP=1.",
       "evidence": {
-        "effectId": "efx_5956176099f04f4c895997e0de4ca4a3",
+        "effectId": "efx_2f4a7277702c465f9ee930b9a97dd8da",
         "effectState": "SUCCEEDED",
         "claims": 1,
         "smtpReceived": 1,
@@ -319,13 +319,13 @@
       "status": "PASS",
       "summary": "Real Windows Stop-Process -Force inside uncommitted T2 rolled back approval/effect/outbox cleanly (0 SMTP); Stop-Process -Force after T2 commit and before signal delivery recovered on restart and sent exactly 1 email.",
       "evidence": {
-        "preT2KilledPid": 43012,
+        "preT2KilledPid": 47720,
         "preT2KillExitCode": 4294967295,
         "rollbackApprovalState": "PENDING",
-        "postT2KilledPid": 26084,
+        "postT2KilledPid": 35804,
         "postT2KillExitCode": 4294967295,
-        "recoveredHostPid": 18424,
-        "effectId": "efx_ed8df579c3934c289ec782f88e1b7fec",
+        "recoveredHostPid": 15532,
+        "effectId": "efx_c037e5a5ceb047e195ef4cb624b76f2f",
         "finalEffectState": "SUCCEEDED",
         "claims": 1,
         "smtpTotalReceived": 1
@@ -337,14 +337,14 @@
       "status": "PASS",
       "summary": "Real Windows Stop-Process -Force after SDK signal and before outbox ACK reconciled cleanly on restart (ACKED, claim=1, SMTP=1); decisionKey replay=200 and conflict=409; duplicate signal memo verification ACKed matching duplicate and isolated conflicting/unverifiable duplicates with READY quarantined (0 SMTP).",
       "evidence": {
-        "killedPidBeforeAck": 14244,
+        "killedPidBeforeAck": 46536,
         "killExitCode": 4294967295,
-        "recoveredHostPid": 37164,
-        "effectId": "efx_c8605f20a80b4e3ea2e5720c32a3616a",
+        "recoveredHostPid": 49428,
+        "effectId": "efx_cc99dce0714e4226b5e26c0663c0cdc9",
         "outboxPreKillState": "PENDING",
         "outboxFinal": {
-          "approval_id": "apr_47b57bf89e254e3598a00bb723bb7dff",
-          "signal_key": "sig:ep_e3f097984eb34e81b982ff185ceb7252:prp_2b50980b1af84515829c76132c6c6ca9:r1",
+          "approval_id": "apr_ced7e1d4545642dc95f122e89917e354",
+          "signal_key": "sig:ep_27062b99a2c946a08d0b324b86a874bc:prp_0cdbd18c2c3f497eb372afd3bc019b27:r1",
           "state": "ACKED",
           "sdk_result": "duplicate",
           "reason": "sdk_duplicate_same_value"
@@ -378,7 +378,7 @@
       "status": "PASS",
       "summary": "Tool terminated before claim caused recovery to quarantine READY -> QUARANTINED (未提交，待核对) with 0 claims and 0 SMTP.",
       "evidence": {
-        "effectId": "efx_69f7ec6fc42145788262a6a6f6adb4b5",
+        "effectId": "efx_aabc00ea07d1437497ffb20921511aa0",
         "effectState": "QUARANTINED",
         "uiLabel": "未提交，待核对",
         "claims": 0,
@@ -391,10 +391,10 @@
       "status": "PASS",
       "summary": "Real Windows Stop-Process -Force after READY->SUBMITTING commit and before SMTP transport recovered to UNKNOWN (结果待核对) with claim=1 and SMTP=0 (distinct from W1-B's remote-received SMTP=1).",
       "evidence": {
-        "killedPid": 27520,
+        "killedPid": 28104,
         "killExitCode": 4294967295,
-        "recoveredHostPid": 30208,
-        "effectId": "efx_5c6db887ae644d0eaa8301811981d892",
+        "recoveredHostPid": 10488,
+        "effectId": "efx_08ab1351c1e046d78eb40899bf80740e",
         "preKillEffectState": "SUBMITTING",
         "finalEffectState": "UNKNOWN",
         "claims": 1,
@@ -422,7 +422,7 @@
       "evidence": {
         "revokeFirstSmtp": 0,
         "claimFirstRetainedEffects": [
-          "efx_7cd6a0b418644ab18779bd3ef64b808f"
+          "efx_77c1916e7b144bef85050c2b61e1de6d"
         ],
         "totalSmtpAcrossBoth": 1
       }

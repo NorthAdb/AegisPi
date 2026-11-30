@@ -307,7 +307,7 @@ $env:AEGISPI_CONSOLE_TOKEN = '<your-local-console-token>'
 | 参数 / 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--stage 1\|2\|3` / `AEGISPI_STAGE` | `1` | 运行档位：`1` 仅环回最小底座，`2` 开启四视图/例程/Skills/C4 Pin，`3` 开启全部两阶段沙箱、后台 Worker、影子回放、Watchdog 与 Dreaming |
-| `--data-dir <dir>` / `AEGISPI_DATA_DIR` | `data` | 双库（`pi-durable.sqlite`、`aegis-gov.sqlite`）与受管工作区根目录；开启 Docker 沙箱建议放系统盘（如 `C:\AegisPiData`） |
+| `--data-dir <dir>` / `AEGISPI_DATA_DIR` | `data` | 双库（`pi-durable.sqlite`、`aegis-gov.sqlite`）与受管工作区根目录；因治理库开启 `WAL + FULL` 同步刷盘，建议置于 SSD（如 `C:\AegisPiData`） |
 | `--bind-host` / `--port` (`AEGISPI_PORT`) | `127.0.0.1` / `4310` | 控制台监听地址与端口；未配置受信 HTTPS 入口时拒绝外网监听 |
 | `--mobile-https-origin` / `AEGISPI_MOBILE_HTTPS_ORIGIN` | 未启用 | 开启手机同源 HTTPS 接入档（强制 `__Host-` + `Secure` + `SameSite=Strict`） |
 | `AEGISPI_CONSOLE_TOKEN` | 必填 | 本机控制台登录口令；轮换该口令重启后自动撤销旧会话与存量 SSE 连接 |
@@ -315,7 +315,7 @@ $env:AEGISPI_CONSOLE_TOKEN = '<your-local-console-token>'
 
 ### Windows 自用部署运行环境备注
 
-1. **Docker 沙箱数据目录盘符**：实测表明在 Windows Docker Desktop（WSL2）环境下，当运行 `--data-dir` 位于非系统盘（如 `D:` 盘仓库根目录）时，Docker 挂载与快照跟随偶发不稳；迁至系统盘（`C:`）后连续 20 次稳定通过（见 [阶段三验收总清单第六节](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md#六复跑记录按规保留) 与 [ADR-0004](docs/adr/0004-stage3-workspace-and-boundaries.md)）。日常自用开启 Docker 沙箱时，建议将数据目录置于系统盘（例如 `C:\AegisPiData`）。
+1. **数据目录磁盘介质（SSD 建议）**：治理库 `aegis-gov.sqlite` 强制启用 `WAL + PRAGMA synchronous = FULL`。同机基准显示 NVMe SSD（`C:`）单事务刷盘 p50 约 `0.56 ms`，7200 RPM SATA 机械硬盘（`D:`）约 `41.9 ms`（相差 75×）。早期 `D:` 盘演示不稳经受控实验已定位为机械盘慢写暴露的前端选中态回滚竞态（`web/src/App.tsx`）与测试 `150 ms` 硬等待，而非 Docker 跨盘挂载故障；修复后 `D:` 机械盘仓库根与 `C:` NVMe 均稳定通过（见 [阶段三验收总清单第六节](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md#六复跑记录按规保留) 与 [ADR-0004](docs/adr/0004-stage3-workspace-and-boundaries.md)）。日常自用仍建议将 `--data-dir` 放在 SSD 以降低落盘延迟。
 2. **两阶段 Docker 沙箱耗时**：Windows Docker Desktop 上单次完整 `acquisition -> execution` 两阶段作业含全量资源回收的暖启动中位数约 `49.2 s`，属于多容器隔离固有开销，由后台 Worker 异步执行且不阻塞前台对话（前台首 token p95 保持约 `188 ms`）。
 3. **单用户信任边界**：本机自托管部署默认宿主同用户的其他程序受信；若需对抗同机其他进程并发篡改工作区，应迁移至独立低权限 Windows 服务账户与专用 NTFS ACL（详见 [ADR-0004](docs/adr/0004-stage3-workspace-and-boundaries.md)）。
 

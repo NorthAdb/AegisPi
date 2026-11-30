@@ -5,10 +5,11 @@
 ### 工程规范与架构决议（ADR）
 
 1. [README.md](../README.md)：项目定位、总体架构图、三阶段验收状态、快速复跑命令与 Windows 自用备注。
-2. [AGENTS.md](../AGENTS.md)：锁定工具链、四层单向依赖、单点 Pi SDK 导入、双库分权与阶段边界。
-3. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)：封存 v1、以 `@earendil-works/pi-durable@1.6.0` 纯 TypeScript 重建的架构裁决。
-4. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)：整数微美元预算归属与轨迹防回退机制。
-5. [ADR-0004 · 阶段三工作区与运行边界](adr/0004-stage3-workspace-and-boundaries.md)：逐作业一次性无网容器定案、纯确定性 Watchdog/Dreaming、SQLite 只读副本核验、Windows `reader.ts` 同用户信任边界及 Docker 盘符备注。
+2. [tests/README.md](../tests/README.md)：全局测试目录说明（真/假组件分工、25 项验收套件、3 个 Docker 镜像与两阶段沙箱生命周期、临时目录与自动回收机制）。
+3. [AGENTS.md](../AGENTS.md)：锁定工具链、四层单向依赖、单点 Pi SDK 导入、双库分权与阶段边界。
+4. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)：封存 v1、以 `@earendil-works/pi-durable@1.6.0` 纯 TypeScript 重建的架构裁决。
+5. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)：整数微美元预算归属与轨迹防回退机制。
+6. [ADR-0004 · 阶段三工作区与运行边界](adr/0004-stage3-workspace-and-boundaries.md)：逐作业一次性无网容器定案、纯确定性 Watchdog/Dreaming、SQLite 只读副本核验、Windows `reader.ts` 同用户信任边界及磁盘介质/沙箱耗时备注。
 
 ### 规划与各阶段验收记录
 

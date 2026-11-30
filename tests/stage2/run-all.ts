@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
@@ -46,7 +47,7 @@ function checkLayerBoundary(): { ok: boolean; violations: string[] } {
 
 const cli = parseWeek2CliArgs(process.argv.slice(2));
 const runId = `stage2_${randomUUID().slice(0, 8)}`;
-const dataDir = path.resolve(cli.dataDir ?? `.tmp-stage2-all-${Date.now()}`);
+const dataDir = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-all-"));
 const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(dataDir, "evidence"));
 const keepData = cli.keepData;
 mkdirSync(dataDir, { recursive: true });

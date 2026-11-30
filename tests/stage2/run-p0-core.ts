@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { sendSmtpMessage } from "../../src/capabilities/mail/smtp-client.ts";
 import {
@@ -162,7 +163,7 @@ async function waitFor<T>(fn: () => Promise<T> | T, pred: (v: T) => boolean, tim
 
 export async function runStage2P0Core(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `s2_p0_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-stage2-p0-${Date.now()}`);
+  const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-p0-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   mkdirSync(rootDir, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });

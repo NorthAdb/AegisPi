@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { reapNewLegacyWeek2Resources, snapshotLegacyWeek2Resources } from "./docker-test-cleanup.ts";
 
 const EXPECTED_ROOT_LOCK_SHA256 = "795485bdfbf93215f07ba67e2185bc513cca3f39879cebff6830b79d0cd8d291";
 const EXPECTED_WEB_LOCK_SHA256 = "3661add865032c97d52fd73626aa3ef7404df72883cd7a5d6eceecf34b8234e3";
@@ -149,7 +150,7 @@ function runChildItem(command: string, args: string[], opts: { timeoutMs: number
 
 const cli = parseWeek2CliArgs(process.argv.slice(2));
 const runId = `stage3_${randomUUID().slice(0, 8)}`;
-const dataDir = path.resolve(cli.dataDir ?? `.tmp-stage3-all-${Date.now()}`);
+const dataDir = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-all-"));
 const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(dataDir, "evidence"));
 const keepData = cli.keepData;
 mkdirSync(dataDir, { recursive: true });
@@ -263,11 +264,9 @@ const stage3Suites: SuiteSpec[] = [
 const demoSuite: SuiteSpec = {
   key: "demo10min",
   script: "tests/stage3/run-demo-10min.ts",
-  // The demo drives tight SSE/UI timelines; its scratch lives under os.tmpdir() like
-  // every stage-three suite's own mkdtemp scratch, not under the repo-root run dir
-  // (repo-root scratch on this machine showed unstable UI-state tracking; see the
-  // acceptance checklist's environment note).
-  args: ["--data-dir", path.join(mkdtempSync(path.join(tmpdir(), "aegis-demo-run-")), "demo"), "--evidence-dir", evidenceDir],
+  // Share the run-all scratch root (which defaults to os.tmpdir() when --data-dir is omitted)
+  // so no stray temp directory is left behind after run-all finishes.
+  args: ["--data-dir", path.join(dataDir, "demo"), "--evidence-dir", evidenceDir],
   timeoutMs: 15 * 60_000,
 };
 const historicalSuites: SuiteSpec[] = [
@@ -317,67 +316,84 @@ const historicalSuites: SuiteSpec[] = [
 ];
 
 const dynamicEntries: Record<string, ItemResult> = {};
-if (!staticGatesPassed) {
-  for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
-    dynamicEntries[spec.key] = {
-      status: "NOT_RUN",
-      command: `node ${spec.script}${spec.args?.length ? " " + spec.args.join(" ") : ""}`,
-      exitCode: null,
-      durationMs: 0,
-      notRunReason: "static gates failed; dynamic acceptance short-circuited",
-    };
-  }
-} else {
-  // Suites serialize: shared Docker daemon, shared Edge binary, wall-clock ready budgets.
-  for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
-    dynamicEntries[spec.key] = runChildItem(
-      path.resolve(LOCKED_NODE_EXE),
-      [path.resolve(spec.script), ...(spec.args ?? [])],
-      { timeoutMs: spec.timeoutMs },
-    );
-    const item = dynamicEntries[spec.key]!;
-    console.log(`[run-all] ${spec.key} ${item.status} in ${item.durationMs}ms`);
-    if (spec.key !== demoSuite.key && item.parsed && typeof item.parsed === "object") {
-      const evidenceName = spec.key === "uxAuditRegressions"
-        ? "stage3-ux-audit-regressions-evidence.json"
-        : `stage3-${spec.key.toLowerCase()}-evidence.json`;
-      writeFileSync(
-        path.join(evidenceDir, evidenceName),
-        JSON.stringify({
-          command: item.command,
-          exitCode: item.exitCode,
-          durationMs: item.durationMs,
-          report: item.parsed,
-          jsonLines: item.jsonLines,
-        }, null, 2) + "\n",
-        "utf8",
-      );
+let week2DockerReap: { removedContainers: number; removedVolumes: number } | undefined;
+let allPassed = false;
+try {
+  if (!staticGatesPassed) {
+    for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
+      dynamicEntries[spec.key] = {
+        status: "NOT_RUN",
+        command: `node ${spec.script}${spec.args?.length ? " " + spec.args.join(" ") : ""}`,
+        exitCode: null,
+        durationMs: 0,
+        notRunReason: "static gates failed; dynamic acceptance short-circuited",
+      };
+    }
+  } else {
+    // Suites serialize: shared Docker daemon, shared Edge binary, wall-clock ready budgets.
+    for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
+      const w2Before = spec.key === "week2" ? snapshotLegacyWeek2Resources() : undefined;
+      try {
+        dynamicEntries[spec.key] = runChildItem(
+          path.resolve(LOCKED_NODE_EXE),
+          [path.resolve(spec.script), ...(spec.args ?? [])],
+          { timeoutMs: spec.timeoutMs },
+        );
+      } finally {
+        if (w2Before) {
+          week2DockerReap = reapNewLegacyWeek2Resources(w2Before);
+          if (week2DockerReap.removedContainers > 0 || week2DockerReap.removedVolumes > 0) {
+            console.log(
+              `[run-all] reaped legacy week2 crash-test Docker leftovers: containers=${week2DockerReap.removedContainers} volumes=${week2DockerReap.removedVolumes}`,
+            );
+          }
+        }
+      }
+      const item = dynamicEntries[spec.key]!;
+      console.log(`[run-all] ${spec.key} ${item.status} in ${item.durationMs}ms`);
+      if (spec.key !== demoSuite.key && item.parsed && typeof item.parsed === "object") {
+        const evidenceName = spec.key === "uxAuditRegressions"
+          ? "stage3-ux-audit-regressions-evidence.json"
+          : `stage3-${spec.key.toLowerCase()}-evidence.json`;
+        writeFileSync(
+          path.join(evidenceDir, evidenceName),
+          JSON.stringify({
+            command: item.command,
+            exitCode: item.exitCode,
+            durationMs: item.durationMs,
+            report: item.parsed,
+            jsonLines: item.jsonLines,
+          }, null, 2) + "\n",
+          "utf8",
+        );
+      }
     }
   }
-}
-results["stage3Suites"] = Object.fromEntries(stage3Suites.map((s) => [s.key, dynamicEntries[s.key]!]));
-results["demo10min"] = dynamicEntries[demoSuite.key]!;
-results["historicalRegressions"] = Object.fromEntries(historicalSuites.map((s) => [s.key, dynamicEntries[s.key]!]));
+  results["stage3Suites"] = Object.fromEntries(stage3Suites.map((s) => [s.key, dynamicEntries[s.key]!]));
+  results["demo10min"] = dynamicEntries[demoSuite.key]!;
+  results["historicalRegressions"] = Object.fromEntries(historicalSuites.map((s) => [s.key, dynamicEntries[s.key]!]));
+  if (week2DockerReap) results["week2DockerReap"] = week2DockerReap;
 
-const allPassed = staticGatesPassed &&
-  Object.values(dynamicEntries).every((r) => r.status === "PASS");
+  allPassed = staticGatesPassed &&
+    Object.values(dynamicEntries).every((r) => r.status === "PASS");
 
-const summary = {
-  runId,
-  commitSha: headSha,
-  perfBaselineSha: baselineSha,
-  status: allPassed ? "PASS" : "FAIL",
-  executedAt: new Date().toISOString(),
-  environment,
-  results,
-};
+  const summary = {
+    runId,
+    commitSha: headSha,
+    perfBaselineSha: baselineSha,
+    status: allPassed ? "PASS" : "FAIL",
+    executedAt: new Date().toISOString(),
+    environment,
+    results,
+  };
 
-const summaryPath = path.join(evidenceDir, "stage3-summary.json");
-writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
-console.log(JSON.stringify({ ...summary, summaryPath }, null, 2));
-
-if (!keepData && !evidenceDir.startsWith(dataDir)) {
-  await rmDirWithRetry(dataDir).catch(() => {});
+  const summaryPath = path.join(evidenceDir, "stage3-summary.json");
+  writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
+  console.log(JSON.stringify({ ...summary, summaryPath }, null, 2));
+} finally {
+  if (!keepData && !evidenceDir.startsWith(dataDir)) {
+    await rmDirWithRetry(dataDir).catch(() => {});
+  }
 }
 if (!allPassed) {
   process.exit(1);

@@ -1,7 +1,7 @@
 {
   "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-stage3-foundation.ts",
   "exitCode": 0,
-  "durationMs": 15515,
+  "durationMs": 13975,
   "report": {
     "status": "PASS",
     "node": "v22.23.5",

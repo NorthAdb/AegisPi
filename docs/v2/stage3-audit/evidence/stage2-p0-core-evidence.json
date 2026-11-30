@@ -1,6 +1,6 @@
 {
-  "runId": "s2_p0_28c66012",
-  "executedAt": "2026-11-30T01:45:36.694Z",
+  "runId": "s2_p0_d833181e",
+  "executedAt": "2026-11-30T08:33:45.371Z",
   "smtpTls": {
     "directTlsOk": true,
     "connectTunnelTlsOk": true,
@@ -10,8 +10,8 @@
   },
   "p0_2_budget_streaming": {
     "progressiveDeltasObserved": 3,
-    "firstTokenMs": 80,
-    "totalMs": 225,
+    "firstTokenMs": 55,
+    "totalMs": 231,
     "controlSendDelta": 1,
     "shortfallSendDelta": 0
   },

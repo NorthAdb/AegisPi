@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
@@ -135,7 +136,7 @@ async function spawnStage2Host(opts: {
 
 export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `s2_browser_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-stage2-browser-${Date.now()}`);
+  const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-browser-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   const hostDataDir = path.join(rootDir, "host-data");
   mkdirSync(hostDataDir, { recursive: true });
@@ -533,7 +534,7 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
       deviceScaleFactor: 2,
       mobile: true,
     });
-    await new Promise((r) => setTimeout(r, 150));
+    await cdp.waitFor(`window.innerWidth === 390`, 5_000);
 
     // Open mobile threads drawer
     await cdp.evalJs(`document.querySelector('[data-open-drawer="threads"]').click()`);

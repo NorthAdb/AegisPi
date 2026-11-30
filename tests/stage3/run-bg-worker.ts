@@ -23,6 +23,7 @@ import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harnes
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeImapServer, startFakeModelServer } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
+import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
 
 if (process.argv[2] === "--worker-crash-child") {
   await runWorkerCrashChild(process.argv[3]!);
@@ -540,6 +541,7 @@ async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
       await host?.close();
       host = undefined;
     } finally {
+      await cleanupStage3Installations([sandboxInstallationId(config.dataDir)]);
       try { if (fixtureCreated) await docker(["container", "rm", "-f", server]); }
       finally { await docker(["network", "rm", network]); }
     }

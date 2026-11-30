@@ -17,6 +17,7 @@ import { sandboxInstallationId, SandboxJobService, type SandboxTemplate } from "
 import { evaluateJobOracle } from "../../src/capabilities/sandbox/oracle.ts";
 import { docker, dockerIdentity, stageThreeResources } from "../../src/capabilities/sandbox/resources.ts";
 import { listWorkspaceFiles, readWorkspaceFile } from "../../src/capabilities/workspace/reader.ts";
+import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
 
 if (process.argv[2] === "--crash-fixture") {
   await stageCrashFixture(process.argv[3]!);
@@ -360,6 +361,7 @@ try {
     cleanupCounts, recovery, forceKills, negativeChecks, archiveChecks: Number(archiveChecks), formalGatewayRejected: true, formalPrivateAddressBlocked: checkedFormalTopology, noNetworkInExecution: true }));
 } finally {
   try {
+    await cleanupStage3Installations([sandboxInstallationId(dataDir)]);
     if (containerCreated) await docker(["container", "rm", "-f", fixtureContainer]);
   } finally {
     try {

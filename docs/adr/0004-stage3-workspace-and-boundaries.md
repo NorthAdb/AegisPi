@@ -16,8 +16,8 @@ Watchdog 与 Dreaming 本轮采用确定性策略。Watchdog 检测循环并执�
 
 Windows 下的标准 `node:fs` 不暴露内核级目录相对句柄打开（`NtOpenFile(RootDirectory)`）与句柄最终路径反查（`GetFinalPathNameByHandleW`），因此纯 Node 无法根除同用户恶意进程在微秒级窗口内反复替换父目录的 ABA 竞态。在当前单用户自托管与零原生插件约束下，同用户恶意进程本已拥有全盘与进程内存访问权，因此不引入额外自编译 Win32 原生二进制。若未来部署边界切换为独立低权限 Windows 服务账户与专用 NTFS ACL，应引入受 SHA-256 钉死的最小 Win32 句柄级只读助手替代该前提。
 
-### Windows Docker Desktop 两阶段沙箱耗时与盘符备注
+### Windows Docker Desktop 两阶段沙箱耗时与磁盘介质备注
 
 本机 Windows Docker Desktop 上，最小两阶段沙箱作业（`acquisition` 隔离网络与受控代理、只读导出、`--network none` `execution`、Host Oracle 裁决与全量资源清理）5 次暖启动实测为 `45.0–52.0 s`（p50 `49.2 s`、p95 `52.0 s`），超出首轮 `15 s` 性能目标；零残留容器、网络与卷硬红线全部通过。2026-11-30 负责人正式接受该 Windows Docker Desktop 多容器生命周期固有开销，不以合并容器或改常驻容器的方式削弱零信任边界。
 
-运行环境备注：实测发现当测试数据目录位于 `D:` 盘仓库根时，Windows Docker Desktop WSL2 跨盘符挂载与快照跟随偶发不稳；迁至系统盘（`C:`）临时目录后连续 20 次稳定通过。后续真实自用如启用 Docker 沙箱，建议将 `--data-dir` 置于系统盘（`C:`）或在目标盘符提前实测确认挂载稳定性。
+运行环境备注（2026-11-30 根因核查修订）：早期首轮复跑中演示数据目录位于 `D:` 盘仓库根时曾出现不稳，后续受控实验证实并非 Docker Desktop 跨盘符挂载缺陷，而是物理介质差异——本机 `C:` 为 NVMe SSD（`aegis-gov.sqlite` `PRAGMA synchronous=FULL` 单事务 p50 `0.56 ms`，`POST /api/conversations` p50 `8.79 ms` / max `18.95 ms`），`D:` 为 7200 RPM SATA 机械硬盘（单事务 p50 `41.9 ms`，慢 75×；仓库目录内 `POST /api/conversations` p50 `155.3 ms` / max `377.0 ms`）。慢盘延迟击穿了演示脚本原有 `150 ms` 固定等待，并与 `web/src/App.tsx` `refreshGlobalData` 缺序号保护的选中态回滚竞态叠加；而 15 s 超时后测试 `finally` 在 Windows 上通过 `SIGTERM` 硬杀宿主并先删 `fixtureServer`，进一步引发了孤儿 `worker` `0/1`、`tmpfs` 卷 300 s 后自然清空与子网残留。修复前端竞态与演示事件等待/兜底清理后，`D:` 盘仓库根连续 3/3 通过（`100.4–107.5 s`，零残留）。由于治理库强制开启 `WAL + FULL`，真实自用仍建议将 `--data-dir` 置于 SSD（如系统盘）以获得低延迟写盘体验。

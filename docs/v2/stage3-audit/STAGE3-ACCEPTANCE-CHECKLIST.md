@@ -8,7 +8,7 @@
 | 项 | 值 |
 | --- | --- |
 | 实现起点 | `fbcc00fb67938ee87837f97b784263604b900b64`（S3-PR6，工作树起点与 origin/v2 一致） |
-| 候选提交 | 同上（本 PR 提交前 HEAD；提交后以提交 SHA 为候选） |
+| 候选提交 | `6a7764142ceff67dc18b1e85d687e2e22524e5ba` + 前端选中态竞态与演示等待修复（本轮复跑 `runId: stage3_c11b7225`） |
 | 性能对照基线 | `d1599008b153e0f9e271463c43413eea989256cf`（任务书指定，独立 worktree `D:\AegisPi\aegis-pi-perf-baseline`，npm ci 后原样运行） |
 | Node / SQLite | `D:\AegisPi\tools\node-v22.23.5\node.exe` = v22.23.5，内置 SQLite 3.54.1；统一入口把该目录置于全部子进程 PATH 首位并设 `AEGISPI_NODE_EXE`，同时剥离全部继承的 `AEGISPI_*` 环境变量 |
 | npm | 10.9.9（与锁定 Node 同目录） |
@@ -36,41 +36,41 @@
 | `git diff --check`（含 staged） | 无空白错误 |
 | 新增 npm 依赖 | 0（Pi SDK 三依赖保持 exact 1.6.0） |
 
-阶段三套件（8/8 PASS，证据 `evidence/stage3-*.json`）：
+阶段三套件（8/8 PASS，证据 `evidence/stage3-*.json`，最新全链 `stage3_c11b7225`）：
 
 | 套件 | 命令 | 退出码 | 耗时 |
 | --- | --- | --- | --- |
-| SDK 探针 | `node tests/stage3/run-sdk-s3-probes.ts` | 0 | 2.9 s |
-| 阶段三底座 | `node tests/stage3/run-stage3-foundation.ts` | 0 | 15.5 s |
-| 沙箱流水线（Docker） | `node tests/stage3/run-sandbox-pipeline.ts` | 0 | 453.2 s |
-| 后台 Worker（Docker+IMAP） | `node tests/stage3/run-bg-worker.ts` | 0 | 191.6 s |
-| 影子回放（假 Docker 引擎） | `node tests/stage3/run-shadow-replay.ts` | 0 | 12.8 s |
-| 技能候选（Edge 390px） | `node tests/stage3/run-skill-candidates.ts` | 0 | 6.1 s |
-| Watchdog | `node tests/stage3/run-watchdog.ts` | 0 | 15.8 s |
-| Dreaming（Edge 390px） | `node tests/stage3/run-dreaming.ts` | 0 | 17.9 s |
+| SDK 探针 | `node tests/stage3/run-sdk-s3-probes.ts` | 0 | 3.5 s |
+| 阶段三底座 | `node tests/stage3/run-stage3-foundation.ts` | 0 | 14.0 s |
+| 沙箱流水线（Docker） | `node tests/stage3/run-sandbox-pipeline.ts` | 0 | 322.4 s |
+| 后台 Worker（Docker+IMAP） | `node tests/stage3/run-bg-worker.ts` | 0 | 129.3 s |
+| 影子回放（假 Docker 引擎） | `node tests/stage3/run-shadow-replay.ts` | 0 | 12.9 s |
+| 技能候选（Edge 390px） | `node tests/stage3/run-skill-candidates.ts` | 0 | 6.7 s |
+| Watchdog | `node tests/stage3/run-watchdog.ts` | 0 | 18.3 s |
+| Dreaming（Edge 390px） | `node tests/stage3/run-dreaming.ts` | 0 | 19.4 s |
 
 历史回归（8/8 PASS，各自证据 JSON 同目录）：
 
 | 套件 | 命令 | 退出码 | 耗时 |
 | --- | --- | --- | --- |
-| week1 | `node tests/week1/run-all.ts --data-dir <独立临时目录> --evidence-dir <本证据目录>` | 0 | 284.1 s |
-| week2（Docker+Edge） | `node tests/week2/run-all.ts …` | 0 | 516.4 s |
-| stage2（Edge） | `node tests/stage2/run-all.ts …` | 0 | 104.0 s |
-| ux SDK 探针 | `node tests/ux-next/run-sdk-ux-probes.ts --data-dir … --evidence-dir …` | 0 | 5.2 s |
-| ux 宿主套件 | `node tests/ux-next/run-ux-host-suite.ts …` | 0 | 31.8 s |
-| ux 浏览器 E2E（Edge） | `node tests/ux-next/run-ux-browser-e2e.ts …` | 0 | 14.5 s |
-| ux 崩溃 E2E | `node tests/ux-next/run-ux-crash-e2e.ts --evidence-dir …` | 0 | 10.5 s |
+| week1 | `node tests/week1/run-all.ts --data-dir <独立临时目录> --evidence-dir <本证据目录>` | 0 | 299.5 s |
+| week2（Docker+Edge） | `node tests/week2/run-all.ts …` | 0 | 576.3 s |
+| stage2（Edge） | `node tests/stage2/run-all.ts …` | 0 | 115.8 s |
+| ux SDK 探针 | `node tests/ux-next/run-sdk-ux-probes.ts --data-dir … --evidence-dir …` | 0 | 5.8 s |
+| ux 宿主套件 | `node tests/ux-next/run-ux-host-suite.ts …` | 0 | 34.2 s |
+| ux 浏览器 E2E（Edge） | `node tests/ux-next/run-ux-browser-e2e.ts …` | 0 | 19.2 s |
+| ux 崩溃 E2E | `node tests/ux-next/run-ux-crash-e2e.ts --evidence-dir …` | 0 | 15.0 s |
 | ux 审计回归 | `node tests/ux-next/run-audit-regressions.ts` | 0 | 0.7 s（stdout: `UX audit governance regressions passed`） |
 
 历史成绩分列：v1 零信任基线 `327/327` 与 selfuse `31/31` 为 v1 时期结果（tag `v1-zero-trust-baseline`，见迁移归档），与本轮 v2 实测互不混写；本轮 v2 各套件以真实退出码与计数见上表。
 
 ## 三、十分钟演示（真实 Edge + 真实 Docker）
 
-`node tests/stage3/run-demo-10min.ts`（统一入口内联执行），退出 0，**84.9 s**（≤120 s 首轮目标，≤600 s 硬上限）。证据 `evidence/stage3-demo-10min-evidence.json`。
+`node tests/stage3/run-demo-10min.ts`（统一入口内联执行），退出 0，脚本内计 **86.8 s**（子进程总耗时 `92.7 s`，≤120 s 首轮目标，≤600 s 硬上限；同期 `D:` 机械盘仓库根 3/3 实测 `100.4–107.5 s`，`C:` 独立对照 `74.5 s`）。证据 `evidence/stage3-demo-10min-evidence.json`。
 
 - 宿主以子进程 `tests/stage3/demo-host-launcher.ts` 启动（真实 `AegisHostRuntime` + `startWebServer` 正式 Web/API 入口，`stageThreeSandboxFixture` 注入位与全部已验收阶段三套件同款）。过程缝说明：正式 CLI 获取路径对合成源按设计 fail-closed（PR2 移除网关例外、ADR-0004），故演示宿主与各套件一致走进程内注入位；四视图、路由、SSE、双库与治理全部为正式产品代码。
 - 视口：真实 Edge `1280×800`（A/B/C/E 段）与 `390×844`（D/F 段），均以 `window.innerWidth` 实测核验。
-- 段落耗时（ms 自脚本起）：A 前台流式/停止/纠偏/续跑 9.1→11.5；B 沙箱 Worker+工作区+邮件 11.5→79.8（Docker 双作业主导）；C 改稿批准+强杀重启 79.8→82.4；D 影子回放+晋升/回滚 82.4→82.9；E Watchdog 82.9→83.8；F 视图④ 83.8→84.9。
+- 段落耗时（s 自脚本起）：A 前台流式/停止/纠偏/续跑 7.8→9.3；B 沙箱 Worker+工作区+邮件 9.3→81.1（Docker 双作业主导）；C 改稿批准+强杀重启 81.1→84.3；D 影子回放+晋升/回滚 84.3→84.9；E Watchdog 84.9→85.7；F 视图④ 85.7→86.8。
 - 强杀注入点与屏障：假 SMTP `hold_after_receive` + `waitArrival(1)`（落盘接收计数已持久、250 OK 未回宿主）+ 治理库 effect 状态非 DELIVERED 前置核对后，对本用例宿主 PID 执行 `Stop-Process -Id <PID> -Force`（退出码 0），同端口同 dataDir 重启后 `runtimeEpoch` 与杀前一致。
 - 独立持久计数（替身接收侧，前后代际）：假 SMTP totalReceived = 1（跨强杀不变）；假模型 totalPhysicalRequests = 32；假 IMAP EXAMINE 1、BODY.PEEK 2、非 PEEK 0、`\Seen` 不变；Docker fixture GET = 1；沙箱标签资源 container/network/volume = 0/0/0。
 - UI 结果：`结果待核对` 出现于视图①会话内与视图③历史页签；影子回放 `成功 3 次，失败 0 次` 后单事务晋升 `已晋升 · 当前 v2`、回滚 `已回滚 · 当前 v1`（技能启动已注册 v1，首轮晋升即 v2；PR4 套件内的 v3 源自其前置 API 晋升一轮）；Watchdog 单次 `WATCHDOG_STEER` 纠偏后终止，`watchdog_terminated` 审计 = 1，额外物理模型调用 = 0；视图④新建记忆、接受/忽略、来源撤销后 `INVALIDATED`+`来源已失效` 标签即时刷新。
@@ -87,16 +87,17 @@
 
 ## 五、证据脱敏审查
 
-- 证据目录 29 个 JSON 全文扫描：`TELEGRAM_BOT_TOKEN`、`DEEPSEEK_API_KEY`、`MAIL_APP_PASSWORD`、`MAIL_IMAP_HOST`、私钥头、`imap.gmail`、`xoxb-` 均 0 命中；`sk-` 模式的 3 处命中经核对全部为 `acct:task:…-task-…` 预算账户 ID 的子串误报。
+- 证据目录 30 个 JSON 全文扫描：`TELEGRAM_BOT_TOKEN`、`DEEPSEEK_API_KEY`、`MAIL_APP_PASSWORD`、`MAIL_IMAP_HOST`、私钥头、`imap.gmail`、`xoxb-` 均 0 命中；`sk-` 模式的 5 处命中经核对全部为 `acct:task:…-task-…` 与 `sandbox-task-snapshots` 的子串误报。
 - 证据仅含合成凭据（`SYNTHETIC_*`）、合成收件人与本机路径；无真实 Cookie、`.env` 值、真实样本或含敏感信息的截图。
 - v1 历史人工样本与 Bad Case 不在本仓库（v1 迁移归档另存）。
 
 ## 六、复跑记录（按规保留）
 
 1. 首轮统一验收（2026-11-29）：静态门 8/8、阶段三套件 8/8、历史回归 8/8 全 PASS，唯 `demo10min` 在链内 31 s 夭折（非零退出如规生效，其余证据全部保留）。
-2. 根因定位：演示数据目录位于仓库根（D: 盘）时 UI 快照跟随不稳，3/3 复现且失败点移动（B1 Worker 卡 / A2 停止钮 / 获取相挂死，worker 容器日志实证下载 `0/1`）；同代码在 `os.tmpdir()` 下 20 次全通过（含 112.4 s 对照）。属本机盘符相关的运行条件差异，非产品缺陷（产品代码零改动）。
-3. 处置：统一入口按全体阶段三套件的既定惯例改为向演示传 `mkdtemp(os.tmpdir())` 数据目录；新建会话按钮改为缺失即快速失败。第二轮统一验收（上表）整体 PASS，演示 84.9 s。
-4. 性能对照基线子进程首跑因脚本顶层导入阶段三专属模块而无法在 d159900 检出中加载（1 次失败，退出码 1 保留于本轮记录）；改为类型导入擦除 + 惰性动态导入后同代码在两检出均可执行，复测通过。
+2. 首轮临时止血与二轮复跑：原以为是 D: 盘运行条件差异，改传 `mkdtemp(os.tmpdir())` 后第二轮统一验收整体 PASS（演示 84.9 s；`os.tmpdir()` 下连续 20 次通过）。
+3. 深度根因实验（2026-11-30）：硬件核查与三路径延迟基准证实 `C:` 为 NVMe SSD（`aegis-gov.sqlite` `PRAGMA synchronous=FULL` 单事务 p50 `0.56 ms`，`POST /api/conversations` p50 `8.79 ms` / max `18.95 ms`），`D:` 为 7200 RPM SATA 机械硬盘（单事务 p50 `41.9 ms`，慢 75×；仓库外 `POST /api/conversations` p50 `132.9 ms`、3/10 超 `150 ms`；仓库内 `.tmp-*` p50 `155.3 ms` / max `377.0 ms`、6/10 超 `150 ms`）。超线延迟击穿了演示脚本 `clickNewConversation` 原有的 `150 ms` 固定等待，并与前端 `web/src/App.tsx` `refreshGlobalData` 缺乏请求/选会话序号保护的选中态回滚竞态叠加；随后 15 s 超时进 `finally` 在 Windows 上以 `SIGTERM` 硬杀宿主并先删 `fixtureServer`，衍生孤儿 `worker` `0/1`、`tmpfs` 卷随 `holder`（`sleep 300`）5 分钟后自然清空与 `/28` 子网残留。**并非 Docker Desktop 跨盘符挂载缺陷。**
+4. 根治修复与三轮复跑验证（`runId: stage3_c11b7225`）：在 `web/src/App.tsx` 增加 `refreshSeqRef` / `selectionSeqRef` 与新建会话防重入/乐观合入；在 `tests/stage3/run-demo-10min.ts` 改为事件等待新会话切换、补齐 `finally` 前四容器与 `tmpfs` `report.json` 取证及按 `installationId` 兜底清理残留 Docker 资源。修复后 `D:` 机械盘仓库根演示从 0/3 转为 **3/3 PASS**（`102.3 s` / `100.4 s` / `107.5 s`，零残留），`C:` 对照 `74.5 s` PASS；随后完整重跑统一入口 `run-all.ts` 全链 PASS（上表即本次实测，演示脚本内 `86.8 s` / 子进程 `92.7 s`）。
+5. 性能对照基线子进程首跑因脚本顶层导入阶段三专属模块而无法在 d159900 检出中加载（1 次失败，退出码 1 保留于本轮记录）；改为类型导入擦除 + 惰性动态导入后同代码在两检出均可执行，复测通过。
 
 ## 七、性能对照（同机、同镜像、同假模型、同缓存状态）
 
@@ -108,12 +109,12 @@
 | SQLite、迁移与影子 | **通过** | 治理库暖打开增量：候选 warm p95 5 ms − 基线 5 ms = **0 ms** ≤ 15 ms（冷开含迁移：候选 p50 63 ms / 基线 58 ms，30+5 样本）；50 条历史裸 `fork()` p95 候选 3 ms、基线 3 ms ≤ 50 ms；影子宿主编排 p95 18.5 ms（5 样本，本轮 `run-shadow-replay` 实测）≤ 150 ms（阶段三新增能力，基线无对应，不直接对照） |
 | 沙箱与后台 | **未达 15 s 目标，保留数据交负责人裁量** | 最小两阶段作业暖启动 5 次重复全部 `COMPLETED`+`CLEANED`：45.0 / 52.0 / 51.4 / 49.2 / 49.2 s（p50 49.2 s、p95 52.0 s）。可复现条件：Windows Docker Desktop，每作业含获取（内部网+代理+工作容器+导出）与执行（无网容器+卷+Oracle 流式哈希）共约 5 容器/3 网络/1 卷的全生命周期。原因：单容器生命周期在本机 Docker Desktop 上以秒计，5 容器级联叠加后远超目标；该时长含全部资源清理（回执返回前 `cleanup_state=CLEANED`）。重型场景同尺度印证：沙箱套件 happy-path 54.6 s、bgWorker 沙箱作业 72.3 s。**零残留容器/卷为硬红线，已通过**（标签过滤 0/0/0；性能脚本在取消落账前采样到的瞬时 2 容器/1 卷为清理在途读数，终态扫描为 0） |
 | Watchdog 与 Dreaming | **通过** | Watchdog 正常轮次配对附加延迟 p95 15.5 ms ≤ 20 ms（30 配对样本，基线/启用 p50 50.2/54.8 ms）、额外模型调用 0；500 条笔记确定性 Dreaming 冷 124.4 ms、热 30 样本 p50 195.4 / p95 230.9 / 最大 266.7 ms ≤ 500 ms（阶段三新增能力，另报套件实测） |
-| 十分钟演示 | **通过** | 84.9 s（硬上限 600 s，首轮目标 120 s） |
+| 十分钟演示 | **通过** | `86.8 s`（`C:` 链内刷新，独立 `74.5 s`；`D:` 机械盘仓库根 3/3 为 `100.4–107.5 s`；均低于 120 s 目标与 600 s 硬上限） |
 
 ## 八、演示宿主过程缝说明与环境备注
 
 - 演示强杀段按任务书使用 `Stop-Process -Id <PID> -Force`（真实 Windows 硬杀，退出码 0），区别于套件内个别 SIGKILL 用例；正常关闭、进程强杀与配对快照校验在底座与影子套件分别取证，物理断电不在本轮范围（结论只覆盖实测项）。
-- 仓库根（D: 盘）数据目录下的演示不稳现象与处置见第六节；产品源码、公共 API、数据库结构、生产配置与 UI 功能保持现状，本轮改动仅 `tests/stage3/` 新增验收入口与夹具、验收文档与脱敏证据、任务书勾画。
+- 仓库根（D: 机械盘）演示不稳的根因查明与修复见第六节：产品侧仅对 `web/src/App.tsx` 的 `refreshGlobalData` 乱序覆盖与选中态回滚做了最小序号保护，后端源码、公共 API、数据库结构与全部冻结路径保持零改动，整链 `run-all.ts` 已重新全绿通过。
 
 ## 九、第十节待授权事项（本轮均未启动）
 

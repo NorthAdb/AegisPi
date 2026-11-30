@@ -1,7 +1,7 @@
 {
   "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-dreaming.ts",
   "exitCode": 0,
-  "durationMs": 17880,
+  "durationMs": 19411,
   "report": {
     "status": "PASS",
     "node": "v22.23.5",
@@ -19,10 +19,10 @@
     {
       "notes": 500,
       "samples": 30,
-      "coldMs": 124.35080000000016,
-      "p50Ms": 195.39110000000073,
-      "p95Ms": 230.90770000000066,
-      "maxMs": 266.66879999999946
+      "coldMs": 136.91789999999946,
+      "p50Ms": 222.39630000000034,
+      "p95Ms": 273.8837000000003,
+      "maxMs": 317.28640000000087
     },
     {
       "status": "PASS",

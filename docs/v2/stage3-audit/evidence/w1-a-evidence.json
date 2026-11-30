@@ -1,6 +1,6 @@
 {
   "suite": "W1-A",
-  "runId": "w1a_883b7bfd",
+  "runId": "w1a_83c90131",
   "status": "PASS",
   "environment": {
     "nodeVersion": "v22.23.5",
@@ -45,8 +45,8 @@
       },
       "reservationsCreated": [
         {
-          "request_id": "mreq_ae5a8b347ce34ab29b361834cee29660",
-          "runtime_epoch": "ep_5dbcc6f93bef43029aab9300f62c9905",
+          "request_id": "mreq_73ade7986dcf4cedae91ea78b8a1193b",
+          "runtime_epoch": "ep_e1d2246f120142c3be95f1714489c286",
           "conversation_id": "8",
           "owner_task_id": "w1a-ctrl-router",
           "purpose": "router",
@@ -54,11 +54,11 @@
           "day_account": "acct:day:Asia/Hong_Kong:2026-11-30",
           "charge_day": "2026-11-30",
           "zone": "Asia/Hong_Kong",
-          "binding_json": "{\"baseUrl\":\"http://127.0.0.1:60105\",\"credentialSlotId\":\"slot:w1a\",\"entryMethod\":\"streamSimple\",\"modelId\":\"fake-router-1\",\"piTaskId\":16,\"piTaskName\":\"pi.generation\",\"priceVersion\":\"synthetic-100-60\",\"provider\":\"fake-local\"}",
+          "binding_json": "{\"baseUrl\":\"http://127.0.0.1:52788\",\"credentialSlotId\":\"slot:w1a\",\"entryMethod\":\"streamSimple\",\"modelId\":\"fake-router-1\",\"piTaskId\":16,\"piTaskName\":\"pi.generation\",\"priceVersion\":\"synthetic-100-60\",\"provider\":\"fake-local\"}",
           "upper_mu": 100,
           "actual_mu": 60,
-          "reserved_at": 1796002350039,
-          "settle_due_at": 1796002650039,
+          "reserved_at": 1796026755859,
+          "settle_due_at": 1796027055859,
           "state": "SETTLED"
         }
       ],
@@ -102,8 +102,8 @@
       },
       "reservationsCreated": [
         {
-          "request_id": "mreq_2befce8f75484080b53b75fc69757537",
-          "runtime_epoch": "ep_5dbcc6f93bef43029aab9300f62c9905",
+          "request_id": "mreq_db86796263044833af9d6922e181a7fd",
+          "runtime_epoch": "ep_e1d2246f120142c3be95f1714489c286",
           "conversation_id": "19",
           "owner_task_id": "w1a-ctrl-worker",
           "purpose": "worker",
@@ -111,11 +111,11 @@
           "day_account": "acct:day:Asia/Hong_Kong:2026-11-30",
           "charge_day": "2026-11-30",
           "zone": "Asia/Hong_Kong",
-          "binding_json": "{\"baseUrl\":\"http://127.0.0.1:60105\",\"credentialSlotId\":\"slot:w1a\",\"entryMethod\":\"streamSimple\",\"modelId\":\"fake-worker-1\",\"piTaskId\":27,\"piTaskName\":\"pi.generation\",\"priceVersion\":\"synthetic-100-60\",\"provider\":\"fake-local\"}",
+          "binding_json": "{\"baseUrl\":\"http://127.0.0.1:52788\",\"credentialSlotId\":\"slot:w1a\",\"entryMethod\":\"streamSimple\",\"modelId\":\"fake-worker-1\",\"piTaskId\":27,\"piTaskName\":\"pi.generation\",\"priceVersion\":\"synthetic-100-60\",\"provider\":\"fake-local\"}",
           "upper_mu": 100,
           "actual_mu": 60,
-          "reserved_at": 1796002350039,
-          "settle_due_at": 1796002650039,
+          "reserved_at": 1796026755859,
+          "settle_due_at": 1796027055859,
           "state": "SETTLED"
         }
       ],
@@ -159,8 +159,8 @@
       },
       "reservationsCreated": [
         {
-          "request_id": "mreq_7ed25e500f844965820b06b5823d5cd6",
-          "runtime_epoch": "ep_5dbcc6f93bef43029aab9300f62c9905",
+          "request_id": "mreq_b5a3e6d8e99f447992b848d639f86276",
+          "runtime_epoch": "ep_e1d2246f120142c3be95f1714489c286",
           "conversation_id": "8",
           "owner_task_id": "w1a-ctrl-compaction",
           "purpose": "compaction",
@@ -168,11 +168,11 @@
           "day_account": "acct:day:Asia/Hong_Kong:2026-11-30",
           "charge_day": "2026-11-30",
           "zone": "Asia/Hong_Kong",
-          "binding_json": "{\"baseUrl\":\"http://127.0.0.1:60105\",\"credentialSlotId\":\"slot:w1a\",\"entryMethod\":\"completeSimple\",\"modelId\":\"fake-router-1\",\"piTaskId\":34,\"piTaskName\":\"pi.compaction\",\"priceVersion\":\"synthetic-100-60\",\"provider\":\"fake-local\"}",
+          "binding_json": "{\"baseUrl\":\"http://127.0.0.1:52788\",\"credentialSlotId\":\"slot:w1a\",\"entryMethod\":\"completeSimple\",\"modelId\":\"fake-router-1\",\"piTaskId\":34,\"piTaskName\":\"pi.compaction\",\"priceVersion\":\"synthetic-100-60\",\"provider\":\"fake-local\"}",
           "upper_mu": 100,
           "actual_mu": 60,
-          "reserved_at": 1796002350039,
-          "settle_due_at": 1796002650039,
+          "reserved_at": 1796026755859,
+          "settle_due_at": 1796027055859,
           "state": "SETTLED"
         }
       ],
@@ -225,8 +225,8 @@
       "view1Denials": [
         {
           "seq": 15,
-          "requestId": "mreq_391586aadf9d4bebb58f1d6e86bc4446",
-          "occurredAt": 1796002350039,
+          "requestId": "mreq_7e355e5d43144b4284544c0c7d771946",
+          "occurredAt": 1796026755859,
           "code": "task_budget_exceeded",
           "message": "Insufficient task budget: need 100 microUSD, available 99 microUSD (acct:task:w1a-neg-router-task)",
           "ownerTaskId": "w1a-neg-router-task",
@@ -281,8 +281,8 @@
       "view1Denials": [
         {
           "seq": 20,
-          "requestId": "mreq_d13ec17ae7c24198afb5093676abdbfd",
-          "occurredAt": 1796002350039,
+          "requestId": "mreq_1967f4f4a7f6401cbd414eae89b710ea",
+          "occurredAt": 1796026755859,
           "code": "day_budget_exceeded",
           "message": "Insufficient day budget: need 100 microUSD, available 99 microUSD (acct:day:Asia/Hong_Kong:2026-11-30)",
           "ownerTaskId": "w1a-neg-router-day",
@@ -337,8 +337,8 @@
       "view1Denials": [
         {
           "seq": 25,
-          "requestId": "mreq_23e9d59baa9943c49e2d2e2b0bc95275",
-          "occurredAt": 1796002350039,
+          "requestId": "mreq_a5305d5342884ed88e4cd62ab48353a4",
+          "occurredAt": 1796026755859,
           "code": "task_budget_exceeded",
           "message": "Insufficient task budget: need 100 microUSD, available 99 microUSD (acct:task:w1a-neg-worker-task)",
           "ownerTaskId": "w1a-neg-worker-task",
@@ -393,8 +393,8 @@
       "view1Denials": [
         {
           "seq": 29,
-          "requestId": "mreq_ada9d02bf01b45369e9bf6109f7553ef",
-          "occurredAt": 1796002350039,
+          "requestId": "mreq_1b8779a2812d46518fd9b4ced8a4ffd4",
+          "occurredAt": 1796026755859,
           "code": "day_budget_exceeded",
           "message": "Insufficient day budget: need 100 microUSD, available 99 microUSD (acct:day:Asia/Hong_Kong:2026-11-30)",
           "ownerTaskId": "w1a-neg-worker-day",
@@ -449,8 +449,8 @@
       "view1Denials": [
         {
           "seq": 37,
-          "requestId": "mreq_cc8356a0171b4307be559cd4fad57e91",
-          "occurredAt": 1796002350039,
+          "requestId": "mreq_aa7cbc858291464bb2e88f76a2df4030",
+          "occurredAt": 1796026755859,
           "code": "task_budget_exceeded",
           "message": "Insufficient task budget: need 100 microUSD, available 99 microUSD (acct:task:w1a-neg-compaction-task)",
           "ownerTaskId": "w1a-neg-compaction-task",
@@ -505,8 +505,8 @@
       "view1Denials": [
         {
           "seq": 45,
-          "requestId": "mreq_c11da304c5584b63bd0c68dcd01ef60a",
-          "occurredAt": 1796002350039,
+          "requestId": "mreq_ca1eb6301b1040af98fa86f6a085a323",
+          "occurredAt": 1796026755859,
           "code": "day_budget_exceeded",
           "message": "Insufficient day budget: need 100 microUSD, available 99 microUSD (acct:day:Asia/Hong_Kong:2026-11-30)",
           "ownerTaskId": "w1a-neg-compaction-day",

@@ -348,7 +348,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const root = path.resolve(cli.dataDir ?? `.tmp-stage3-perf-${Date.now()}`);
+  const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
@@ -401,7 +401,8 @@ async function main(): Promise<void> {
     firstToken = { skipped: "load scenario requires Docker; rerun without --skip-load" };
   } else {
     const { docker } = await import("../../src/capabilities/sandbox/resources.ts");
-    const { SandboxJobService } = await import("../../src/capabilities/sandbox/index.ts");
+    const { sandboxInstallationId, SandboxJobService } = await import("../../src/capabilities/sandbox/index.ts");
+    const { cleanupStage3Installations } = await import("./docker-test-cleanup.ts");
     const executionImageId = await docker(["image", "inspect", "aegispi-stage3-execution:local", "--format", "{{.Id}}"]);
     const acquisitionImageId = await docker(["image", "inspect", "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]);
     const fixtureNetwork = "aegispi-s3-perf-fixture-" + randomUUID().slice(0, 8);
@@ -581,6 +582,10 @@ async function main(): Promise<void> {
     } finally {
       await host?.stop().catch(() => {});
       await fakeModel.stop().catch(() => {});
+      await cleanupStage3Installations([
+        sandboxInstallationId(perfDataDir),
+        sandboxInstallationId(path.join(root, "warm-service")),
+      ]);
       if (containerCreated) await docker(["rm", "-f", fixtureServer]).catch(() => {});
       if (networkCreated) await docker(["network", "rm", fixtureNetwork]).catch(() => {});
     }

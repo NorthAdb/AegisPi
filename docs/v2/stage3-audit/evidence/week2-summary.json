@@ -1,8 +1,8 @@
 {
-  "runId": "week2_bf235c00",
-  "commitSha": "fbcc00fb67938ee87837f97b784263604b900b64",
+  "runId": "week2_256d4e9a",
+  "commitSha": "6a7764142ceff67dc18b1e85d687e2e22524e5ba",
   "status": "PASS",
-  "executedAt": "2026-11-30T01:45:16.743Z",
+  "executedAt": "2026-11-30T08:33:24.209Z",
   "environment": {
     "nodeExe": "node.exe",
     "nodeVersion": "v22.23.5",
@@ -21,26 +21,26 @@
     },
     "v04_v05": {
       "status": "PASS",
-      "runId": "v04v05_d5ade191"
+      "runId": "v04v05_89e8e596"
     },
     "v02": {
       "status": "PASS",
-      "runId": "v02_8be289e8",
+      "runId": "v02_1ea130f4",
       "environmentMode": "substitute_local_fakes",
       "realConnectorsStatus": "待验证（缺少本次实机账号授权、GITHUB_PAT 与 github-mcp-server.exe）"
     },
     "v03": {
       "status": "PASS",
-      "runId": "v03_84746424"
+      "runId": "v03_8e2178b5"
     },
     "s6": {
       "status": "PASS",
-      "runId": "s6_300f9c05",
+      "runId": "s6_83213997",
       "totalForbiddenHits": 0
     },
     "v01_v05_v06_browser": {
       "status": "PASS",
-      "runId": "v01v06_97152b25"
+      "runId": "v01v06_777932d7"
     }
   }
 }

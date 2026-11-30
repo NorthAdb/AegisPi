@@ -1,12 +1,12 @@
 {
   "suite": "V04_V05",
-  "runId": "v04v05_d5ade191",
+  "runId": "v04v05_89e8e596",
   "status": "PASS",
   "v04": {
     "window1_gov_register_and_reconcile_read_failure": "PASS (PENDING_RECONCILE / 受理待核对, 0 extra sends)",
     "window2_pi_admit_kill_reconcile": {
       "status": "PASS",
-      "piRequestId": "chatreq:13f81845d81e9954fc7f2d8480440004",
+      "piRequestId": "chatreq:fde86a9c7c8fb158e4b385c4d2db6be3",
       "submissionId": 15,
       "conflict409Verified": true,
       "wrongEpoch409Verified": true,
@@ -18,8 +18,8 @@
     }
   },
   "v05": {
-    "snapshotCursor": "str_b74a19ef-4bc:3",
-    "firstReplayedEventIdAfterGapApprove": "str_b74a19ef-4bc:4",
+    "snapshotCursor": "str_b8f86106-dcd:3",
+    "firstReplayedEventIdAfterGapApprove": "str_b8f86106-dcd:4",
     "evictedHistoryResyncReason": "cursor_history_evicted",
     "slowClientResyncReason": "slow_client_queue_overflow",
     "sameEpochRestartResyncReason": "stream_instance_changed",

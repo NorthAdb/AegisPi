@@ -1,6 +1,6 @@
 {
   "suite": "W1-B",
-  "runId": "w1b_246947e8",
+  "runId": "w1b_de307e6f",
   "status": "PASS",
   "environment": {
     "nodeVersion": "v22.23.5",
@@ -8,22 +8,22 @@
     "platform": "win32"
   },
   "identifiers": {
-    "runId": "w1b_246947e8",
-    "runtimeEpoch": "ep_386cc2286ca84bf282f44d0d8c060e90",
+    "runId": "w1b_de307e6f",
+    "runtimeEpoch": "ep_f821cdf9acee45398d35b4d1e874a4a4",
     "conversationId": "8",
-    "proposalId": "prp_a059d28bee874058a081344ea9fac9fb",
-    "approvalId": "apr_952bd2a8408943ed869e068d1fe4b4d4",
-    "effectId": "efx_595fd22a8f8b45a7a457196a6038fad1",
-    "killedHostPid": 32180,
-    "restartedHost2Pid": 19172,
-    "restartedHost3Pid": 45112
+    "proposalId": "prp_6848a1b4736f45d99b3f93446dbcf742",
+    "approvalId": "apr_74cd453574c24458a40febb588c14728",
+    "effectId": "efx_fa7bea4969c545d8befb657e8f4659a0",
+    "killedHostPid": 44348,
+    "restartedHost2Pid": 33908,
+    "restartedHost3Pid": 37196
   },
   "finalGovernanceRecord": {
     "effect": {
-      "effect_id": "efx_595fd22a8f8b45a7a457196a6038fad1",
-      "approval_id": "apr_952bd2a8408943ed869e068d1fe4b4d4",
+      "effect_id": "efx_fa7bea4969c545d8befb657e8f4659a0",
+      "approval_id": "apr_74cd453574c24458a40febb588c14728",
       "state": "UNKNOWN",
-      "claimed_at": 1796002366836,
+      "claimed_at": 1796026773204,
       "receipt_ref": null,
       "reason": "recovered_submitting_without_receipt",
       "reconciled_by": null,
@@ -39,11 +39,11 @@
     "records": [
       {
         "seq": 1,
-        "receivedAt": "2026-11-30T01:32:46.909Z",
+        "receivedAt": "2026-11-30T08:19:33.272Z",
         "rcptTo": [
           "<auditor-w1b@local.test>"
         ],
-        "rawSha256": "dcd181f1d15e47eb25623db5a58892b0fb9f8ee98b14ab23b8cdc9e2a5ddf9ce",
+        "rawSha256": "4073db55675218634fb9ba9a51a86c727bc7a026bb357bdbf20eed1f10fdf62b",
         "modeAtArrival": "hold_after_receive",
         "replySent": null
       }
@@ -51,29 +51,29 @@
   },
   "finalView1Evidence": {
     "conversationId": "8",
-    "proposalId": "prp_a059d28bee874058a081344ea9fac9fb",
-    "effectId": "efx_595fd22a8f8b45a7a457196a6038fad1",
+    "proposalId": "prp_6848a1b4736f45d99b3f93446dbcf742",
+    "effectId": "efx_fa7bea4969c545d8befb657e8f4659a0",
     "effectState": "UNKNOWN",
     "uiStatusLabel": "结果待核对"
   },
   "duplicateSdkWakeup": {
     "sdkResult": "closed",
-    "deliveryKey": "sig:ep_386cc2286ca84bf282f44d0d8c060e90:prp_a059d28bee874058a081344ea9fac9fb:r1",
+    "deliveryKey": "sig:ep_f821cdf9acee45398d35b4d1e874a4a4:prp_6848a1b4736f45d99b3f93446dbcf742:r1",
     "duplicateCheck": null,
     "outbox": {
-      "approval_id": "apr_952bd2a8408943ed869e068d1fe4b4d4",
-      "signal_key": "sig:ep_386cc2286ca84bf282f44d0d8c060e90:prp_a059d28bee874058a081344ea9fac9fb:r1",
+      "approval_id": "apr_74cd453574c24458a40febb588c14728",
+      "signal_key": "sig:ep_f821cdf9acee45398d35b4d1e874a4a4:prp_6848a1b4736f45d99b3f93446dbcf742:r1",
       "state": "ACKED",
       "sdk_result": "delivered",
       "reason": "sdk_delivered",
       "attempts": 1,
-      "updated_at": 1796002366784
+      "updated_at": 1796026773096
     },
     "effect": {
-      "effect_id": "efx_595fd22a8f8b45a7a457196a6038fad1",
-      "approval_id": "apr_952bd2a8408943ed869e068d1fe4b4d4",
+      "effect_id": "efx_fa7bea4969c545d8befb657e8f4659a0",
+      "approval_id": "apr_74cd453574c24458a40febb588c14728",
       "state": "UNKNOWN",
-      "claimed_at": 1796002366836,
+      "claimed_at": 1796026773204,
       "receipt_ref": null,
       "reason": "recovered_submitting_without_receipt",
       "reconciled_by": null,
@@ -88,23 +88,23 @@
   "timeline": [
     {
       "step": 1,
-      "at": "2026-11-30T01:32:45.939Z",
+      "at": "2026-11-30T08:19:32.343Z",
       "event": "host1_started",
       "details": {
-        "pid": 32180,
-        "baseUrl": "http://127.0.0.1:53739",
-        "runtimeEpoch": "ep_386cc2286ca84bf282f44d0d8c060e90"
+        "pid": 44348,
+        "baseUrl": "http://127.0.0.1:57783",
+        "runtimeEpoch": "ep_f821cdf9acee45398d35b4d1e874a4a4"
       }
     },
     {
       "step": 2,
-      "at": "2026-11-30T01:32:46.624Z",
+      "at": "2026-11-30T08:19:33.039Z",
       "event": "proposal_pending_in_view1",
       "details": {
-        "proposalId": "prp_a059d28bee874058a081344ea9fac9fb",
-        "approvalId": "apr_952bd2a8408943ed869e068d1fe4b4d4",
+        "proposalId": "prp_6848a1b4736f45d99b3f93446dbcf742",
+        "approvalId": "apr_74cd453574c24458a40febb588c14728",
         "revision": 1,
-        "actionHash": "2c4eacb61c50c9f6245c3b0931f38aeedcccd0f516151e204237d35ab15e0543",
+        "actionHash": "52192c1f963521bcfc184aedad62ebaca39caf377f356cb65a59db2c19c53040",
         "nonceExposedInSnapshot": false,
         "challengeFetchedViaDedicatedRoute": true,
         "uiStatusLabel": "待审批"
@@ -112,35 +112,35 @@
     },
     {
       "step": 3,
-      "at": "2026-11-30T01:32:46.782Z",
+      "at": "2026-11-30T08:19:33.094Z",
       "event": "approval_decided",
       "details": {
-        "approvalId": "apr_952bd2a8408943ed869e068d1fe4b4d4",
-        "effectId": "efx_595fd22a8f8b45a7a457196a6038fad1",
-        "decisionKey": "dk_w1b_246947e8_approve",
+        "approvalId": "apr_74cd453574c24458a40febb588c14728",
+        "effectId": "efx_fa7bea4969c545d8befb657e8f4659a0",
+        "decisionKey": "dk_w1b_de307e6f_approve",
         "initialEffectState": "READY"
       }
     },
     {
       "step": 4,
-      "at": "2026-11-30T01:32:46.964Z",
+      "at": "2026-11-30T08:19:33.304Z",
       "event": "fake_smtp_received_and_held",
       "details": {
         "totalReceived": 1,
-        "rawSha256": "dcd181f1d15e47eb25623db5a58892b0fb9f8ee98b14ab23b8cdc9e2a5ddf9ce",
+        "rawSha256": "4073db55675218634fb9ba9a51a86c727bc7a026bb357bdbf20eed1f10fdf62b",
         "replySent": null
       }
     },
     {
       "step": 5,
-      "at": "2026-11-30T01:32:46.980Z",
+      "at": "2026-11-30T08:19:33.323Z",
       "event": "gov_db_verified_submitting_before_kill",
       "details": {
         "effect": {
-          "effect_id": "efx_595fd22a8f8b45a7a457196a6038fad1",
-          "approval_id": "apr_952bd2a8408943ed869e068d1fe4b4d4",
+          "effect_id": "efx_fa7bea4969c545d8befb657e8f4659a0",
+          "approval_id": "apr_74cd453574c24458a40febb588c14728",
           "state": "SUBMITTING",
-          "claimed_at": 1796002366836,
+          "claimed_at": 1796026773204,
           "receipt_ref": null,
           "reason": null,
           "reconciled_by": null,
@@ -153,30 +153,30 @@
     },
     {
       "step": 6,
-      "at": "2026-11-30T01:32:47.386Z",
+      "at": "2026-11-30T08:19:33.979Z",
       "event": "host1_force_killed",
       "details": {
-        "killedPid": 32180,
-        "killCommand": "Stop-Process -Id 32180 -Force",
+        "killedPid": 44348,
+        "killCommand": "Stop-Process -Id 44348 -Force",
         "exitCode": 4294967295,
         "signalCode": null
       }
     },
     {
       "step": 7,
-      "at": "2026-11-30T01:32:49.659Z",
+      "at": "2026-11-30T08:19:36.679Z",
       "event": "host2_restarted_and_recovered",
       "details": {
-        "pid": 19172,
-        "runtimeEpoch": "ep_386cc2286ca84bf282f44d0d8c060e90",
+        "pid": 33908,
+        "runtimeEpoch": "ep_f821cdf9acee45398d35b4d1e874a4a4",
         "recoveredSubmittingToUnknown": [
-          "efx_595fd22a8f8b45a7a457196a6038fad1"
+          "efx_fa7bea4969c545d8befb657e8f4659a0"
         ]
       }
     },
     {
       "step": 8,
-      "at": "2026-11-30T01:32:50.473Z",
+      "at": "2026-11-30T08:19:37.442Z",
       "event": "host2_refreshed_and_verified",
       "details": {
         "smtpTotalReceived": 1,
@@ -184,7 +184,7 @@
         "effectState": "UNKNOWN",
         "duplicateSdkWakeup": {
           "sdkResult": "closed",
-          "deliveryKey": "sig:ep_386cc2286ca84bf282f44d0d8c060e90:prp_a059d28bee874058a081344ea9fac9fb:r1",
+          "deliveryKey": "sig:ep_f821cdf9acee45398d35b4d1e874a4a4:prp_6848a1b4736f45d99b3f93446dbcf742:r1",
           "duplicateCheck": null,
           "outboxState": "ACKED",
           "outboxSdkResult": "delivered",
@@ -194,10 +194,10 @@
     },
     {
       "step": 9,
-      "at": "2026-11-30T01:32:52.475Z",
+      "at": "2026-11-30T08:19:40.265Z",
       "event": "host3_final_verification_passed",
       "details": {
-        "host3Pid": 45112,
+        "host3Pid": 37196,
         "finalEffectState": "UNKNOWN",
         "claimCount": 1,
         "approvalCount": 1,

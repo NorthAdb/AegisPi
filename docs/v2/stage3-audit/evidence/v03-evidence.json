@@ -1,6 +1,6 @@
 {
   "suite": "V03",
-  "runId": "v03_84746424",
+  "runId": "v03_8e2178b5",
   "status": "PASS",
   "dockerEnvironment": {
     "available": true,
@@ -19,18 +19,18 @@
   },
   "normalImport": {
     "targetRelPath": "reports/weekly.md",
-    "expectedSha256": "9dcb9793a7ca9434cb76b326a4fae9ccf674f85356656a6eb1ad47c3b8d5ffe0",
-    "actualSha256": "9dcb9793a7ca9434cb76b326a4fae9ccf674f85356656a6eb1ad47c3b8d5ffe0",
+    "expectedSha256": "a0ac0c6ee4c28e88e6164cb7fc6baabe2089475bb2dc1dd873ddc7720cdcffa7",
+    "actualSha256": "a0ac0c6ee4c28e88e6164cb7fc6baabe2089475bb2dc1dd873ddc7720cdcffa7",
     "installCount": 1,
     "networkMode": "none",
     "mounts": [
       {
-        "source": "/run/desktop/mnt/host/d/AegisPi/aegis-pi/.tmp-stage3-all-1796001450009/week2/v03/input-snapshot",
+        "source": "D:\\AegisPi\\aegis-pi\\.tmp-stage3-all-1796026074967\\week2\\v03\\input-snapshot",
         "destination": "/input",
         "rw": false
       },
       {
-        "source": "aegis-w2-vol-22e630b2-9",
+        "source": "aegis-w2-vol-6c3f5916-4",
         "destination": "/out",
         "rw": true
       }
@@ -40,12 +40,12 @@
   "conflictEdit": {
     "state": "CONFLICT_SAVED",
     "userVersionPreserved": true,
-    "conflictRelPath": "reports/weekly.conflict-2b18cac488.md",
+    "conflictRelPath": "reports/weekly.conflict-dcc25b1e80.md",
     "candidateSha256": "bc82256cdcc67cfc012b35482e64f82675f9a70965452fab153c27d9433273b1"
   },
   "conflictNewFile": {
     "state": "CONFLICT_SAVED",
-    "conflictRelPath": "reports/new-note.conflict-805b4e8cc9.md"
+    "conflictRelPath": "reports/new-note.conflict-9d1a2d79fd.md"
   },
   "rejections": {
     "revokedParentSource": {
@@ -85,7 +85,7 @@
   },
   "perTaskAndMidExportHardening": {
     "overlappingSamePathTasksConflictSaved": true,
-    "overlappingConflictRelPath": "reports/overlap.conflict-9b7d687536.md",
+    "overlappingConflictRelPath": "reports/overlap.conflict-961a3bc40e.md",
     "containerInputOnlyAuthorizedPaths": [
       "reports/overlap.md"
     ],
@@ -99,19 +99,19 @@
     "sameHashPreparedStartupReconcileReason": "ambiguous_same_hash_without_install_proof"
   },
   "formalHostReceiptLossAndBaseline": {
-    "killedFormalHostPid": 24972,
-    "restartedFormalHostPid": 39232,
-    "logicalKey": "wimp:ep_e6508cacb5eb41ed902eea8b45e8c89c:8:19:tc_v03_crash_v03_84746424",
-    "artifactSha256": "fe49f64f43b842876c77e7ec0f7572d7750bcaa30b153fdc118b92bb2724c5bc",
+    "killedFormalHostPid": 13948,
+    "restartedFormalHostPid": 45984,
+    "logicalKey": "wimp:ep_936b172af80643e0ae029b7715e63140:8:19:tc_v03_crash_v03_8e2178b5",
+    "artifactSha256": "75cb19bdc9068eecfffcf5849bb3e189c25cea71eec1f38df036223bfe313259",
     "reconciledOutcome": "reconciled_installed",
     "installCount": 1,
     "diskRewrittenOnRestart": false,
     "workspaceFileSourceReconciledInSnapshot": true,
     "modelSpoofedBaseSha256IgnoredConflictSaved": true,
-    "spoofConflictRelPath": "reports/spoof-check.conflict-8d3489df31.md",
+    "spoofConflictRelPath": "reports/spoof-check.conflict-c3123794e2.md",
     "sequentialSameConversationUpdatesInstalled": true,
-    "sequentialV1Sha256": "c7c8ca18c3606a54ed1aa306c9330cf15d36ae4c508563d624828da231f595d2",
-    "sequentialV2Sha256": "b2bb9705adda00e51e757e5bc75b9e67119a4524c823008ddf76fe898f16bd51",
+    "sequentialV1Sha256": "adba7057f0474ede37e5ebdb7280466fec8b4645a8ada2ebef47b256f69a67f2",
+    "sequentialV2Sha256": "f798654f5043a1c983be793852b2636577bd991b964950d08cb5452eb0d766aa",
     "formalContainerAuthorizedInputs": [
       "reports/crash-test.md",
       "reports/spoof-check.md",

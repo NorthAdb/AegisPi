@@ -133,7 +133,7 @@
         "compactionTaskId": 23,
         "generationTaskId": 26,
         "compactionReservation": {
-          "requestId": "mreq_80d76fc5c47d4ae79ee7cdbf8c5f4c3a",
+          "requestId": "mreq_2d5f668b33fc4194b76a79a18186dc2a",
           "taskAccount": "acct:task:budget-task-compaction-A",
           "purpose": "compaction",
           "state": "SETTLED",
@@ -141,7 +141,7 @@
           "finalChargedMu": 60
         },
         "generationReservation": {
-          "requestId": "mreq_aa24c2dea2a24903bac7551f695a61bd",
+          "requestId": "mreq_c1c9c17c76d9414e87a0a385b16ced8a",
           "taskAccount": "acct:task:budget-task-gen-B",
           "purpose": "router",
           "state": "SETTLED",
@@ -164,7 +164,7 @@
           "sqliteVersion": "3.54.1"
         },
         "traceJournalMode": "wal",
-        "holderPidKilled": 15060,
+        "holderPidKilled": 39336,
         "secondInstanceRejected": true,
         "reacquiredAfterForceKill": true,
         "rollbackMissingConversationId": 7

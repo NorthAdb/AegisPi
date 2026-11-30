@@ -1,7 +1,7 @@
 {
   "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-sandbox-pipeline.ts",
   "exitCode": 0,
-  "durationMs": 453152,
+  "durationMs": 322376,
   "report": {
     "status": "PASS",
     "node": "v22.23.5",
@@ -10,7 +10,7 @@
     "acquisitionImageId": "sha256:5aace8fd6a10747408db9c946d6fde1da554affe62a2e90395b59260e63652fa",
     "executionImageId": "sha256:76a301f4fc9e2ad6c416ab3879150a7da3ee75bdf50d8e6d4308bf900f2bbe1d",
     "baseImage": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
-    "totalMs": 54551.73269999999,
+    "totalMs": 53776.6737,
     "fixtureRequests": 6,
     "cleanupCounts": {
       "container": 0,
@@ -69,7 +69,7 @@
       "acquisitionImageId": "sha256:5aace8fd6a10747408db9c946d6fde1da554affe62a2e90395b59260e63652fa",
       "executionImageId": "sha256:76a301f4fc9e2ad6c416ab3879150a7da3ee75bdf50d8e6d4308bf900f2bbe1d",
       "baseImage": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
-      "totalMs": 54551.73269999999,
+      "totalMs": 53776.6737,
       "fixtureRequests": 6,
       "cleanupCounts": {
         "container": 0,

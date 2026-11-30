@@ -34,6 +34,7 @@ import {
 } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
 import { findFreeLoopbackPort, launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
 
 const DEMO_HARD_CAP_MS = 600_000;
 const consoleToken = "SYNTHETIC_DEMO_OWNER_TOKEN";
@@ -245,6 +246,7 @@ async function main(): Promise<void> {
 
   const dreamingDomainSeeds = ["demo-dup", "demo-alt", "demo-revoke"];
   let revokeGrantId = "";
+  const installationId = sandboxInstallationId(hostDataDir);
   let host: SpawnedHost | undefined;
   let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
   try {
@@ -379,14 +381,35 @@ async function main(): Promise<void> {
       document.querySelector('[data-action="login"]').click();
     })()`);
     await waitForExpr(`document.querySelector('[data-action="open-audit-log"]')`, 10_000, "topbar after login");
-    const clickNewConversation = async (): Promise<void> => {
+    const clickNewConversation = async (): Promise<string> => {
+      const before = await evalJs<{ heading: string; ids: string[] }>(`(() => ({
+        heading: document.querySelector('h1')?.textContent?.trim() ?? '',
+        ids: Array.from(document.querySelectorAll('[data-conversation-item]')).map((el) => el.getAttribute('data-conversation-item') || ''),
+      }))()`);
       await evalJs(`(() => {
         const btn = document.querySelector('[data-action="new-conversation"]');
         if (!btn) throw new Error('new-conversation button missing: innerWidth=' + window.innerWidth +
           ' panel=' + (document.querySelector('[data-view-panel]')?.getAttribute('data-view-panel') ?? 'none'));
         btn.click();
       })()`);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      const beforeSet = new Set(before.ids);
+      return await until(async () => {
+        const current = await evalJs<{ heading: string; ids: string[]; inputEnabled: boolean }>(`(() => {
+          const input = document.querySelector('[data-chat-input]');
+          return {
+            heading: document.querySelector('h1')?.textContent?.trim() ?? '',
+            ids: Array.from(document.querySelectorAll('[data-conversation-item]')).map((el) => el.getAttribute('data-conversation-item') || ''),
+            inputEnabled: Boolean(input && !input.disabled),
+          };
+        })()`);
+        const match = /^会话 #(.+)$/.exec(current.heading);
+        const nextId = match?.[1];
+        if (nextId && current.heading !== before.heading && !beforeSet.has(nextId) &&
+            current.ids.includes(nextId) && current.inputEnabled) {
+          return nextId;
+        }
+        return undefined;
+      }, "new conversation selected and rendered", 15_000);
     };
     // The UI's new-conversation selection can race; the authoritative scenario target is
     // the conversation the chat actually landed in, read from the durable admission rows.
@@ -495,6 +518,9 @@ async function main(): Promise<void> {
     } catch (err) {
       const apiView = await snapshot(workerConvId);
       const domView = await evalJs<unknown>(`(() => ({
+        heading: document.querySelector('h1')?.textContent?.trim() ?? '',
+        navStorage: sessionStorage.getItem('aegispi:v2:navigation:owner'),
+        conversationItems: Array.from(document.querySelectorAll('[data-conversation-item]')).map((el) => el.getAttribute('data-conversation-item')),
         chatPanel: Boolean(document.querySelector('[data-view-panel="chat"]')),
         cards: document.querySelectorAll('[data-worker-id]').length,
         bodyHasForeground: document.body.innerText.includes('FOREGROUND_DEMO_WHILE_WORKER'),
@@ -503,27 +529,38 @@ async function main(): Promise<void> {
         const db = govReadOnly();
         try {
           return {
-            jobs: db.prepare("SELECT phase, state, cleanup_state FROM sandbox_jobs").all(),
-            binding: db.prepare("SELECT task_id, status FROM background_worker_bindings").all(),
+            jobs: db.prepare("SELECT phase, state, cleanup_state, updated_at FROM sandbox_jobs").all(),
+            binding: db.prepare("SELECT task_id, parent_conversation_id, status FROM background_worker_bindings").all(),
           };
         } finally {
           db.close();
         }
       })();
       const { spawnSync: diagSpawn } = await import("node:child_process");
-      const containers = diagSpawn("docker", ["ps", "-a", "--filter", "name=aegispi-s3", "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" }).stdout.trim();
-      let acquisitionLog = "";
+      const containers = diagSpawn("docker", ["ps", "-a", "--filter", `label=io.aegispi.stage3.installation=${installationId}`, "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" }).stdout.trim();
+      const containerLogs: Record<string, string> = {};
       for (const line of containers.split(/\r?\n/)) {
         const name = line.split(" ")[0];
-        if (name && name.includes("worker")) {
-          acquisitionLog = diagSpawn("docker", ["logs", "--tail", "5", name], { encoding: "utf8" }).stdout.trim();
-        }
+        if (!name) continue;
+        const logRes = diagSpawn("docker", ["logs", "--tail", "20", name], { encoding: "utf8" });
+        containerLogs[name] = `${logRes.stdout}${logRes.stderr}`.trim();
+      }
+      const fixtureInspect = diagSpawn("docker", ["ps", "-a", "--filter", `name=^/${fixtureServer}$`, "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" }).stdout.trim();
+      const fixtureLogsRes = diagSpawn("docker", ["logs", "--tail", "20", fixtureServer], { encoding: "utf8" });
+      const outputVols = diagSpawn("docker", ["volume", "ls", "--filter", `label=io.aegispi.stage3.installation=${installationId}`, "--quiet"], { encoding: "utf8" }).stdout.trim().split(/\r?\n/).filter(Boolean);
+      let reportJson = "";
+      if (outputVols[0]) {
+        const catRes = diagSpawn("docker", ["run", "--rm", "--pull", "never", "--network", "none",
+          "--mount", `type=volume,source=${outputVols[0]},target=/downloads,readonly`, baseImage,
+          "node", "-e", "try { process.stdout.write(require('node:fs').readFileSync('/downloads/report.json','utf8')); } catch (e) { process.stderr.write(String(e)); }"], { encoding: "utf8" });
+        reportJson = `${catRes.stdout}${catRes.stderr}`.trim();
       }
       const fixtureDockerLog = readFileSync(fixtureLog, "utf8");
-      throw new Error(`worker card diagnostics: apiBackground=${JSON.stringify(apiView.backgroundWorkers)} ` +
+      throw new Error(`worker card diagnostics: workerConvId=${workerConvId} apiBackground=${JSON.stringify(apiView.backgroundWorkers)} ` +
         `apiForeground=${JSON.stringify(apiView.foreground)} dom=${JSON.stringify(domView)} db=${JSON.stringify(dbDump)} ` +
-        `containers=${JSON.stringify(containers)} acquisitionLog=${JSON.stringify(acquisitionLog)} ` +
-        `fixtureGets=${JSON.stringify(fixtureDockerLog)} cause=${String(err)}`);
+        `containers=${JSON.stringify(containers)} containerLogs=${JSON.stringify(containerLogs)} ` +
+        `fixture=${JSON.stringify(fixtureInspect)} fixtureLogs=${JSON.stringify(`${fixtureLogsRes.stdout}${fixtureLogsRes.stderr}`.trim())} ` +
+        `reportJson=${JSON.stringify(reportJson)} fixtureGets=${JSON.stringify(fixtureDockerLog)} cause=${String(err)}`);
     }
     const cancelSeen = await evalJs<boolean>(`Boolean(Array.from(document.querySelectorAll('[data-worker-id]')).some((card) => card.textContent.includes('取消')))`)
       .catch(() => false);
@@ -541,7 +578,6 @@ async function main(): Promise<void> {
     await until(async () => (await snapshot(workerConvId)).backgroundWorkers?.some((w) => w.status === "COMPLETED") ? true : undefined, "worker receipt reflowed", 30_000);
     const fixtureRequests = readFileSync(fixtureLog, "utf8").trim().split(/\r?\n/).filter(Boolean).length;
     assert.ok(fixtureRequests >= 1, "fixture served the acquisition request");
-    const installationId = sandboxInstallationId(hostDataDir);
     const residualResources: Array<[string, number]> = [];
     for (const kind of ["container", "network", "volume"] as const) {
       const listed = await docker([kind, "ls", ...(kind === "container" ? ["--all"] : []),
@@ -863,6 +899,7 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ status: "PASS", outPath, totalMs, segmentElapsedMs: timings }, null, 2));
   } finally {
     await host?.stop().catch(() => {});
+    await cleanupStage3Installations([installationId]);
     if (fixtureCreated) {
       await docker(["rm", "-f", fixtureServer]).catch(() => {});
     }
