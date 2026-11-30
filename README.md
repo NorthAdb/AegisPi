@@ -65,50 +65,9 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 
 ## 三、总体架构与工程铁律
 
-### 系统顶层拓扑
+### 系统顶层架构
 
-```mermaid
-flowchart TB
-  subgraph Client["呈现与入口层 (L4)"]
-    Web["Web 四视图控制台 (Vite 6 + React 19 + Tailwind)"]
-    Hono["Hono 网关 (src/web/: 随机哈希 Cookie + Host/Origin 校验 + SSE 快照与版本增量)"]
-    Web <--> Hono
-  end
-
-  subgraph Runtime["核心运行时防腐蚀层 (L3: src/runtime/, 全仓唯一 import @earendil-works/pi-*)"]
-    subgraph PiCore["Pi Durable 状态机与宿主 Models 出口"]
-      SM["Pi Durable Harness (router/worker 双槽位热切, tool_search 只增不删, conv.fork() 影子隔离, background Worker)"]
-      Models["宿主 Models 统一出口 (streamSimple/completeSimple, maxRetries:0, 内存注入 Key, 整数 microUSD 预留)"]
-      Ext["核心 Extensions (aegis-policy 审批门, signal 投递器, aegis-context, afterTools Watchdog)"]
-      SM --- Ext
-      SM --> Models
-    end
-
-    subgraph Caps["能力面与隔离边界 (L2: src/capabilities/, 默认拒绝能力表)"]
-      MCP["GitHub MCP 桥 (SHA-256 二进制校验 + inheritEnv:false + C4 Pin 漂移隔离)"]
-      Mail["Gmail 与唯一提交器 (直连/CONNECT TLS, CAS #2 READY->SUBMITTING, UNKNOWN 不重发)"]
-      Work["受管工作区 (Path Jail 相对路径代理 + 逐作业无网 Docker 容器 + V03 冲突保护导入)"]
-      Sand["两阶段沙箱与后台服务 (acquisition -> execution + Host Oracle, 30s 幂等例程, L0-L3 记忆与 Dreaming)"]
-    end
-
-    SM --> Caps
-  end
-
-  subgraph Storage["双库物理分权存储与外部出口"]
-    PiDB[("pi-durable.sqlite (WAL + NORMAL, 仅承接 Pi commit(tx) 轨迹与检查点)")]
-    GovDB[("aegis-gov.sqlite (WAL + FULL + foreign_keys=ON, L1 治理内核唯一事实源)")]
-    ExtOut["获准模型端点 / SMTP / GitHub MCP"]
-  end
-
-  Hono <--> SM
-  Hono -->|"Web 审批决定 (CAS #1 + signal_outbox)"| GovDB
-  SM -->|"commit(tx) 仅入轨迹库"| PiDB
-  Caps <-->|"治理事务 (CAS / 预算 / 记忆 / Pin / 例程)"| GovDB
-  Models -->|"预算与出站披露双门通过"| ExtOut
-  Mail -->|"CAS #2 领取成功才外发"| ExtOut
-  MCP -->|"Pin 核准且策略放行"| ExtOut
-  PiDB -.->|"启动独占锁双向对账与配对恢复"| GovDB
-```
+![AegisPi v2 系统架构图](docs/assets/aegispi-v2-architecture.svg)
 
 > **后台与 Web 解耦**：30 秒幂等例程轮询器、`signal_outbox` 投递器、夜间 L3 Dreaming 与后台 `{ background: true }` Worker 均直接经由宿主 `src/runtime/` 驱动与回流。即使关闭 Hono HTTP 监听，后台已受理任务与恢复对账仍可独立推进。
 
