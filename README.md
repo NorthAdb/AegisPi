@@ -10,7 +10,18 @@
 
 AegisPi v2 面向单机自托管场景，以开源可控的形态结合 **Meta Muse 级零信任运行时边界** 与 **xAI Grok Bot 级多步对话与例程体验**。系统以 `@earendil-works/pi-durable@1.6.0` 为持久化状态机内核，将凭据保管、预算硬闸、不可变审批、唯一外发提交、容器隔离、MCP 指纹校验、影子回放与审计恢复全部收口在宿主机可控代码内。模型输出、工具返回值、Signal 载荷与会话检查点均不具备授权效力。
 
-> **快速导航**：[背景与行业横评](#一为什么做-aegispi问题背景与行业横评) · [参照物吸收矩阵](#二五大参照物与一取一舍吸收矩阵) · [总体架构与铁律](#三总体架构与工程铁律) · [核心安全机制](#四核心安全与运行时机制深度拆解) · [Web 四视图控制台](#五web-四视图控制台与工作流体验) · [演进与验收台账](#六v1-到-v2-的演进与可核验验收台账) · [快速开始](#七环境要求快速复跑与自用部署备注) · [仓库结构与参考资料](#八仓库结构文档索引与参考资料)
+> **快速导航**：[一分钟看懂能做什么](#一分钟看懂典型使用场景与交互闭环) · [背景与行业横评](#一为什么做-aegispi问题背景与行业横评) · [参照物吸收矩阵](#二五大参照物与一取一舍吸收矩阵) · [双图总体架构与铁律](#三总体架构与工程铁律) · [核心安全机制](#四核心安全与运行时机制深度拆解) · [Web 四视图与人机协作](#五web-四视图控制台与人机协作体验) · [演进与验收台账](#六v1-到-v2-的演进与可核验验收台账) · [快速开始与参数速查](#七环境要求快速复跑与自用部署备注) · [仓库结构与参考资料](#八仓库结构文档索引与参考资料)
+
+---
+
+## 一分钟看懂：典型使用场景与交互闭环
+
+如果这是你第一次打开本仓库，下面四个已完整落地的端到端闭环可以直观说明 AegisPi 在日常自托管中如何工作：
+
+1. **邮件只读分诊、改稿与防重发外发**：宿主通过隔离子进程以只读 `EXAMINE + BODY.PEEK` 读取收件箱，确保邮件 `\Seen` 已读状态不被改动；需要回复时在对话里呈递内联审批卡，你修改草稿会即时铸造不可变新版本并作废旧审批；批准后由唯一宿主提交器发信，即使发信瞬间进程强杀，重启也只标为“结果待核对（`UNKNOWN`）”并禁止自动重发。
+2. **聊天多轮打磨周期例程 + 业务选择卡原地续跑**：在聊天中用自然语言提出“每周五下午生成周报”，随后多轮修订时间或动作，确认版本化例程草稿卡后交由独立的 30 秒宿主轮询器接管；例程执行遇到缺信息时自动持久挂起，生成单选与补充说明业务选择卡，你在对话或“待处理”收件箱作答后原任务原地续跑。
+3. **本地受管工作区分析 + 外部仓库两阶段无网沙箱**：模型只见受管工作区的相对路径，所有本地脚本放进逐作业一次性零凭据 `--network none` Docker 容器执行，产出经 V03 冲突保护导回；外部归档先经受限联网 `acquisition` 验签下载，再移交完全断网 `execution` 与宿主 Oracle 独立裁决，后台异步跑完强制零残留回收，前台对话全程不卡顿。
+4. **零副作用 `fork()` 影子回放 + 夜间确定性记忆整理**：同类任务多次失败后，系统只从宿主治理事实提取脱敏结构化技能候选（C1），利用 `conv.fork()` 在录制件与独立 `shadow` 预算池中完成零生产副作用影子回放（C2），审阅确认后经单事务 CAS 人工晋升或一键防复活回滚（C3）；夜间静默窗口内运行零模型调用的纯确定性 L3 Dreaming，复检 13 类提示注入并产出人工审阅建议。
 
 ---
 
@@ -65,9 +76,17 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 
 ## 三、总体架构与工程铁律
 
-### 系统顶层架构
+以下两张架构图从互补视角完整呈现 AegisPi v2：图一展示**四层模块全景、防腐蚀边界与双库表所有权**，图二展示**严格遵循单向依赖铁律的运行时控制流与治理回路**。
 
-![AegisPi v2 系统架构图](docs/assets/aegispi-v2-architecture.svg)
+### 图一：四层分层架构与双库物理分权全景
+
+![AegisPi v2 四层分层架构图](docs/assets/aegispi-v2-architecture.svg)
+
+### 图二：运行时控制流与零信任治理边界
+
+> 读图提示：上方为两个入口（Web 四视图经 Hono 进入，后台例程 / Worker / Dreaming 直接回流至 Runtime）。核心控制权严格停留在 `Pi Runtime (L3)`，由它向下驱动 `工作区与两阶段沙箱`、`Models 统一出口` 与 `唯一宿主提交器`，再由各出口向 `宿主治理内核 (L1)` 申请预留、注密与 CAS #2 领取，`L1` 绝不反向调用上层模块。
+
+![AegisPi v2 运行时控制流与安全边界图](docs/assets/aegispi-v2-runtime-flow.svg)
 
 > **后台与 Web 解耦**：30 秒幂等例程轮询器、`signal_outbox` 投递器、夜间 L3 Dreaming 与后台 `{ background: true }` Worker 均直接经由宿主 `src/runtime/` 驱动与回流。即使关闭 Hono HTTP 监听，后台已受理任务与恢复对账仍可独立推进。
 
@@ -75,10 +94,10 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 
 1. **四层单向依赖与单点防腐蚀层**
    严格遵守 `src/web/ (L4)` -> `src/runtime/ (L3)` -> `src/capabilities/ (L2)` -> `src/governance/ (L1)` 的单向依赖。全仓业务源码中，只有 `src/runtime/` 允许 `import @earendil-works/pi-*`（exact 锁定 `1.6.0`），由静态边界守卫在每次验收强制检查，隔离上游实验性 API 变动风险。
-2. **双库物理分权与配对恢复**
-   Pi 独占轨迹库 `pi-durable.sqlite`（`WAL + NORMAL`），宿主治理内核独占 `aegis-gov.sqlite`（`WAL + FULL + foreign_keys=ON`），双方绝不越权写对方表。启动期持进程独占文件锁，依据 `paired_manifest`、全分页会话水位与 SQLite `change_counter` 检测轨迹库回退或替换；一旦发现异常立即递增 `runtime_epoch` 隔离历史未决操作，并提供离线配对备份与防篡改恢复校验 CLI（详见 [ADR-0003](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md)、[ADR-0004](docs/adr/0004-stage3-workspace-and-boundaries.md)）。
+2. **双库物理分权、单实例锁与配对恢复**
+   Pi 独占轨迹库 `pi-durable.sqlite`（`WAL + NORMAL`），宿主治理内核独占 `aegis-gov.sqlite`（`WAL + FULL + foreign_keys=ON`），双方绝不越权写对方表。启动前先持进程独占 OS 文件锁（`src/governance/lock.ts`）防双开脑裂；存在未决阶段三沙箱、Worker 或影子作业时硬阻止以 `--stage 1/2` 降级启动；启动恢复依据 `paired_manifest`、全分页会话水位与 SQLite `change_counter` 检测轨迹库回退或替换，发现异常立即递增 `runtime_epoch` 隔离历史未决操作，并提供离线配对备份与防篡改恢复校验 CLI（详见 [ADR-0003](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md)、[ADR-0004](docs/adr/0004-stage3-workspace-and-boundaries.md)）。
 3. **零接触凭据与双门出站披露**
-   密钥仅驻留本机 `.env` 或经 Windows DPAPI `CurrentUser` 加密的凭据存储，由宿主内存按目的端动态注入，严禁进入双库、WAL、日志、SSE、URL、容器环境或会话检查点。邮件、仓库或记忆内容送往外部模型前，必须同时通过预算账本门禁与来源/目的端披露授权，预算通过本身绝不授予数据出站权限。
+   密钥仅驻留本机 `.env` 或经 Windows DPAPI `CurrentUser` 加密的凭据存储，由宿主内存按目的端动态注入，严禁进入双库、WAL、日志、SSE、URL、容器环境或会话检查点，并内置 `leak-scanner.ts` 校验。邮件、仓库或记忆内容送往外部模型前，必须同时通过预算账本门禁与来源/目的端披露授权，预算通过本身绝不授予数据出站权限。
 4. **缓存友好与确定性护栏**
    L0 顶层记忆在会话启动时冻结为只读快照，会话内修改记忆不中途改写系统提示词；延迟工具经 `tool_search` 按需引入并遵守只增不删的 `ToolLoadout` 纪律，避免击穿模型前缀缓存；所有权限判定、预算扣减、防重放与循环熔断均由宿主机确定性代码执行，而非依赖模型提示词自律。
 
@@ -88,7 +107,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 
 ### 4.1 默认拒绝与三级授权矩阵（Tier 0 / Tier 1 / Tier 2）
 
-系统以默认拒绝为基线，先校验高危动作与作用域，再应用规则匹配。自有仓库名称前缀、前端界面开关与 MCP 工具可见性均不能扩大权限。
+系统以默认拒绝为基线，先校验高危动作与作用域，再应用规则匹配。自有仓库名称前缀、前端界面开关与 MCP 工具可见性均不能扩大权限。跨主体访问与越权取消一律返回 `403`。
 
 | 风险层级 | 授权语义 | 覆盖范围与硬约束 |
 | --- | --- | --- |
@@ -103,7 +122,7 @@ AegisPi 将“人类批准决定”与“外部副作用提交”彻底拆成两
 - **不可变草稿快照与单次挑战**：每次编辑草稿都生成新的不可变 `revision`、RFC 8785 规范化 `actionHash` 与新 `nonce`，旧版本及其未决决定立即作废。明文 `nonce` 仅保存在 `approval_challenges` 表且在审批离开 `PENDING` 时立即清除，严禁出现在快照、SSE、URL 或历史日志中。
 - **批准事务（CAS #1）**：Web 调用 `POST /api/approvals/decide` 提交决定、`decisionKey`、预期 `revision/actionHash` 与 `nonce`。宿主校验身份后以条件 CAS 消费审批，在同一治理事务内将唯一 `effectId` 置为 `READY` 并登记 `signal_outbox`。同一 `decisionKey` 重试幂等返回原回执，陈旧修订返回 `409`，过期返回 `410`。
 - **领取与提交（CAS #2）**：工具被 Signal 唤醒重入后，只读取治理库中的已批准快照并向唯一宿主提交器递交 `effectId`。提交器二次复核最终参数、作用域 `epoch`、取消状态与实时权限，通过第二次 CAS 将效应原子推进为 `READY -> SUBMITTING` 且落盘后，才调用真实连接器。
-- **崩溃不重发（`UNKNOWN`）**：若进程在 `SUBMITTING` 发出后、远端回执写库前强杀，重启恢复发现悬挂的 `SUBMITTING` 行，将其标为 `UNKNOWN`（前端清晰显示“结果待核对”），禁止自动重发，交由所有者核对远端并保留审计证据。
+- **崩溃不重发（`UNKNOWN`）与人工核对**：若进程在 `SUBMITTING` 发出后、远端回执写库前强杀，重启恢复发现悬挂的 `SUBMITTING` 行，将其标为 `UNKNOWN`（前端清晰显示“结果待核对”），禁止自动重发；所有者核对远端后可在控制台将其显式核销为 `CONFIRMED_SUCCEEDED`、`CONFIRMED_NOT_SENT` 或保持 `REMAINS_UNKNOWN` 并留存审计证据。
 
 ```mermaid
 sequenceDiagram
@@ -136,13 +155,14 @@ sequenceDiagram
 - **三池隔离与双账户原子预留**：治理库按整数 microUSD 维护 `prod`、`shadow`、`summary` 三个独立预算池，每次发送前在同一事务内原子冻结任务级账户与当日账户（归属日与时区在预留瞬间固定，跨日结算归原账户），并发抢占最后余额不会超扣。
 - **确定性归属与保守结算**：通过 `HostPhaseTelemetry`（`WeakMap`）与 `budget_task_bindings` 精确归属每次模型调用（含 `router`、`worker`、`compaction`），杜绝跨任务串账（[ADR-0003](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md)）。断流、超时或缺失可信用量时保持 `HELD` 并按保守上界 `CHARGED_BOUND` 收口，绝不把缺用量当作免费。`UsageDoc` 仅作会话累计辅助对账，账务唯一事实源始终是 `aegis-gov.sqlite`。
 
-### 4.4 双层隔离执行、Path Jail 与 C4 MCP Pin 防投毒
+### 4.4 双层隔离执行、邮件安全适配器与 C4 MCP Pin 防投毒
 
 - **受管工作区 Path Jail**：模型全程只见相对路径。宿主 `src/capabilities/workspace/reader.ts` 独占权威 `data/workspace/`，逐路径组件拒绝目录穿越、`symlink`、`junction`、`hardlink`、Windows 设备名与 NTFS ADS；单用户同进程信任边界清晰记录于 [ADR-0004](docs/adr/0004-stage3-workspace-and-boundaries.md)。
 - **逐作业一次性无网容器与 V03 导入**：任意本地脚本只在零凭据、`--network none` 的逐作业一次性 Docker 容器中运行，挂载只读工作区快照与独立输出卷，权威目录永不以可写方式挂给容器。作业退出并确认零写者后，导出器校验相对路径、文件类型、数量与大小限制，经宿主受管写导入；若目标文件在快照后已被所有者修改，则保留双方版本并报告冲突（`CONFLICT_SAVED`）。
 - **两阶段外部归档沙箱与 Host Oracle**：针对外部仓库分析与不可信归档执行，物理拆分为两个不可变镜像阶段：
   1. `acquisition`：仅连接 `--internal` 隔离网与受控宿主代理白名单（正式入口硬拒绝测试网关与私网/回环地址），校验归档摘要与结构安全（防 Zip Slip、超限与非法链接）。
   2. `execution`：完全断网（`--network none`），施加 CPU/内存/PID/墙钟时间/日志体积硬限；容器内产出的 `result.json` 一律视为不可信输入，由宿主机 `src/capabilities/sandbox/oracle.ts` 独立裁决，结束或强杀重启后强制执行容器、卷与网络的零残留清理。
+- **隔离邮件适配器（IMAP 只读 + TLS/CONNECT SMTP）**：Gmail 适配器运行在宿主隔离子进程内，通过 `stdin` 注入凭据不落地；读取强制使用 `EXAMINE` 与 `BODY.PEEK`，保障邮件 `\Seen` 已读状态前后完全一致；发送支持直连 TLS / STARTTLS 与 HTTP `CONNECT` 代理隧道（隧道内独立校验目标服务器 TLS 证书），发信后在内存擦除 `AUTH PLAIN` 缓冲，且通过审批快照严格绑定发件账号与非通配符收件人白名单。
 - **C4 MCP Pin 防投毒**：针对 AISec '26 揭示的 MCP `tools/list` 描述投毒与 Rug-Pull，宿主对本地 `github-mcp-server.exe`（验证官方 v2.1.0 SHA-256）强制以 `StdioTransport({ inheritEnv: false })` 启动，仅注入选定仓库细粒度 PAT 与最小 Windows 启动环境。首次注册计算规范化工具名、描述与 `inputSchema` 的 SHA-256 指纹锁定入库；重连或刷新前先暂停执行准入，发现定义漂移或工具缺失立即隔离等待人工复核，杜绝暗改工具描述绕过审计。
 
 ### 4.5 基于 `fork()` 的零副作用影子回放与受控技能演进（C1 / C2 / C3）
@@ -162,17 +182,26 @@ sequenceDiagram
 
 ---
 
-## 五、Web 四视图控制台与工作流体验
+## 五、Web 四视图控制台与人机协作体验
 
-独立前端工程 `web/`（Vite 6 + React 19 + Tailwind 3.4，零外链 CDN，由 Hono 本地托管并启用严格 CSP）提供完整的单机控制台与工作流交互，同时适配桌面（`1280x800`）与窄屏移动视口（`390x844`）：
+独立前端工程 `web/`（Vite 6 + React 19 + Tailwind 3.4，零外链 CDN，由 Hono 本地托管并启用严格 CSP）同时适配桌面（`1280x800`）与窄屏移动视口（`390x844`），以受权后端快照和版本化 SSE 为唯一事实源（慢客户端自动触发快照重同步，聊天提交携带客户端幂等键防止重复发送）。
+
+### 四视图与全局入口
 
 | 视图 / 入口 | 核心功能与真实状态绑定 |
 | --- | --- |
-| **① 对话与轨迹（ChatView）** | 多步流式回复、可展开的本轮工具步骤与紧凑工作回执；前台停止 / 插话纠偏 / 失败续跑；内联审批卡（改稿实时铸造新版本、明确分离“已批准 / 正在提交 / 远端已确认 / 结果待核对”）、业务选择卡、版本化例程草稿卡；后台 Worker 列表与桌面侧栏 / 窄屏抽屉轨迹检查器。 |
+| **① 对话与轨迹（ChatView）** | 多步流式回复、按本轮聚合的可展开工具步骤与紧凑工作回执；前台停止 / 插话纠偏 / 失败续跑；三种独立人机协作卡片；后台 Worker 状态与桌面侧栏 / 窄屏抽屉轨迹检查器。 |
 | **② 能力与例程（WorkspaceView）** | Gmail 宿主适配器与 GitHub MCP 分开展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、`fork()` 影子回放与版本晋升/回滚；例程启停、下次计划时刻、最近触发历史与原对话回跳。 |
-| **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办（支持到期日、完成/重开与转交对话）；Tier 1 规则管理与即时撤销；与对话内联卡共享同一宿主状态与 `decisionKey` 幂等语义。 |
+| **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办；Tier 1 规则管理与即时撤销；与对话内联卡共享同一宿主记录与 `decisionKey` 幂等语义，多标签页并发决定由服务端 CAS 仲裁。 |
 | **④ 记忆与成本（MemoryView）** | L0–L2 记忆条目管理、逐条送模授权、13 类隔离标记、墓碑遗忘进度与 `MEMORY.md` 预览导出；夜间 L3 Dreaming 建议审阅台；`prod` / `shadow` / `summary` 三池微美元账本（区分已结算、冻结、保守计费 `CHARGED_BOUND` 与可用额度）。 |
-| **全局顶栏与设置（AuditLogDrawer / SettingsPanel）** | 顶栏直达按日分组、可筛选的宿主操作记录抽屉并定位原任务；设置面板提供 `SOUL.md` 人设维护、双模型热切、Windows DPAPI 加密凭据接入与连接器一键自检。 |
+| **全局顶栏与设置（AuditLogDrawer / SettingsPanel）** | 顶栏直达按日分组、可筛选的宿主操作记录抽屉并定位原任务；设置面板提供 `SOUL.md` 人设维护、双模型热切、Windows DPAPI 加密凭据接入、来源送模授权开关、「应用配置」同端口热重启与一键连通性自检。 |
+
+### 三类人机协作卡片与工作回执（职责绝不混用）
+
+- **内联外发审批卡（`InlineApprovalCard`）**：面向高风险外部副作用，绑定不可变草稿 `revision + actionHash + nonce` 与独立有效期，明确区分“已批准 / 正在提交 / 远端已确认 / 结果待核对”。
+- **业务选择卡（`InlineDecisionCard`）**：面向任务缺信息时的业务决策，支持单选与文字补充，默认等待 7 天（例程可带独立截止时间），通过 `Park/Signal` 唤醒原任务原地续跑，不授予外发权限。
+- **版本化例程草稿卡（`InlineRoutineDraftCard`）**：面向聊天多轮打磨周期任务，允许反复改时间/动作并刷新下次计划预览，显式确认最新版本后才落盘启用；另设独立**个人待办**（支持到期日、完成/重开、关联原对话及交给 Pi 执行或沉淀为例程）。
+- **紧凑工作回执（`runs.ts`）**：多步任务结束或进入待核对时展示结果、产物、等待项与账本实结/冻结费用，普通纯聊天保持简洁阅读体验。
 
 **鉴权与部署档**：本机默认绑定 `127.0.0.1:4310`，登录口令签发独立随机会话（服务端仅存哈希，最长 30 天，`HttpOnly` + `SameSite=Strict` + 精确 `Host/Origin` 校验），支持口令轮换一键撤销全部存量会话与 SSE 流；手机远程接入提供可选受信 HTTPS 同源档（强制 `__Host-` Cookie 前缀、`Secure`、`Path=/`、省略 `Domain`，未满足 HTTPS 前提拒绝监听外网）。
 
@@ -259,7 +288,9 @@ $npm  = 'npm'
 & $node tests/stage3/run-all.ts --evidence-dir (Join-Path $env:TEMP 'aegispi-stage3-verify')
 ```
 
-### 启动本地控制台与双库配对备份
+### 启动本地控制台、网页首次接入与配对备份
+
+无模型配置冷启动时，四视图仍可正常打开并引导所有者进入「设置」面板；通过网页填写的 API Key、Gmail 应用专用密码与 GitHub 细粒度 PAT 均经 **Windows DPAPI `CurrentUser`** 加密存储，配置 JSON 只保留凭据引用，点击「应用配置」可在同端口完成优雅重启生效。
 
 ```powershell
 # 启动阶段三本地控制台（默认仅绑定 127.0.0.1:4310，真实外发默认关闭）
@@ -270,6 +301,17 @@ $env:AEGISPI_CONSOLE_TOKEN = '<your-local-console-token>'
 & $node src/index.ts --data-dir C:\AegisPiData --paired-backup C:\AegisPiBackup\snap-01
 & $node src/index.ts --verify-paired-backup C:\AegisPiBackup\snap-01
 ```
+
+### 常用启动参数与环境变量速查
+
+| 参数 / 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--stage 1\|2\|3` / `AEGISPI_STAGE` | `1` | 运行档位：`1` 仅环回最小底座，`2` 开启四视图/例程/Skills/C4 Pin，`3` 开启全部两阶段沙箱、后台 Worker、影子回放、Watchdog 与 Dreaming |
+| `--data-dir <dir>` / `AEGISPI_DATA_DIR` | `data` | 双库（`pi-durable.sqlite`、`aegis-gov.sqlite`）与受管工作区根目录；开启 Docker 沙箱建议放系统盘（如 `C:\AegisPiData`） |
+| `--bind-host` / `--port` (`AEGISPI_PORT`) | `127.0.0.1` / `4310` | 控制台监听地址与端口；未配置受信 HTTPS 入口时拒绝外网监听 |
+| `--mobile-https-origin` / `AEGISPI_MOBILE_HTTPS_ORIGIN` | 未启用 | 开启手机同源 HTTPS 接入档（强制 `__Host-` + `Secure` + `SameSite=Strict`） |
+| `AEGISPI_CONSOLE_TOKEN` | 必填 | 本机控制台登录口令；轮换该口令重启后自动撤销旧会话与存量 SSE 连接 |
+| `--paired-backup <dir>` / `--verify-paired-backup <dir>` | 离线维护 | 停机状态下执行双库只读拷贝配对快照与恢复前防篡改完整性校验 |
 
 ### Windows 自用部署运行环境备注
 
@@ -287,16 +329,19 @@ $env:AEGISPI_CONSOLE_TOKEN = '<your-local-console-token>'
 aegis-pi/ (branch: v2)
 ├── src/
 │   ├── index.ts                      # 单进程宿主入口（--stage 1|2|3、配对备份/校验、优雅关闭）
-│   ├── governance/                   # L1 零信任内核：双库迁移、两次 CAS、效应、预算三池、凭据/DPAPI、策略、恢复、MCP Pin、13 类扫描
-│   ├── capabilities/                 # L2 能力层：Path Jail 读写、Docker 工作区与两阶段沙箱、Host Oracle、IMAP/SMTP、记忆/Dreaming、Skills、例程
+│   ├── governance/                   # L1 零信任内核：双库迁移、独占锁、两次 CAS、效应、预算三池、凭据/DPAPI、策略、恢复、MCP Pin、13 类扫描、待办与工作回执
+│   ├── capabilities/                 # L2 能力层：Path Jail 读写、Docker 工作区与两阶段沙箱、Host Oracle、IMAP/SMTP、记忆/Dreaming、Skills、30s 例程
 │   ├── runtime/                      # L3 防腐蚀层（全仓唯一 import @earendil-works/pi-*）：Harness、Models、MCP 桥、唯一提交器、后台 Worker、Shadow Fork、Watchdog
 │   └── web/                          # L4 网关：Hono 路由、随机哈希 Cookie/Origin/HTTPS 鉴权、SSE 实时投影、静态产物托管
-├── web/                              # 独立前端工程（Vite 6 + React 19 + Tailwind 3.4：四视图 + 操作记录抽屉 + 设置面板）
+├── web/                              # 独立前端工程（Vite 6 + React 19 + Tailwind 3.4：四视图 + 操作记录抽屉 + 三类交互卡 + 设置面板）
 ├── docker/
 │   ├── acquisition/                  # 受限联网获取不可变镜像（内网代理与摘要校验）
 │   └── execution/                    # 零网络一次性执行不可变镜像
 ├── tests/                            # 独立假服务与 week1 / week2 / stage2 / ux-next / stage3 验收套件
-├── docs/                             # ADR 决议、任务书、体验调研、各阶段审计报告与脱敏证据 JSON
+├── docs/
+│   ├── assets/                       # 静态架构矢量图（分层全景 SVG 与运行时控制流 SVG）
+│   ├── adr/                          # ADR-0001 至 ADR-0004 架构决议
+│   └── v2/                           # 任务书、体验调研、各阶段审计报告与脱敏证据 JSON
 ├── AGENTS.md                         # 仓库工程红线与分层纪律
 └── package.json / package-lock.json  # exact 锁定依赖与完整性记录
 ```
