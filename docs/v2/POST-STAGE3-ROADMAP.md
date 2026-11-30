@@ -11,8 +11,9 @@
 | 编号 | 优先级 | 事项 | 当前状态 | 说明 |
 | --- | --- | --- | --- | --- |
 | `R-00` | **P0** | GitHub 默认分支切换至 `v2` | **已完成** | 2026-11-30 已切换 `NorthAdb/AegisPi` 默认分支为 `v2` 并同步本地 `origin/HEAD` |
-| `R-01` | **P0** | 任务书 3 第十节真实外部服务联调 | 待逐项授权 | DeepSeek 阶段三全链、Gmail 只读与单封发信、GitHub MCP v2.1.0 读写与 C4 Pin、可选手机 HTTPS |
-| `R-02` | **P1** | Pi 原生 `thinkingLevel` 思考档位与流式思考面板 | 待实施 | 按 `@earendil-works/pi-ai@1.6.0` 原生定义开放，兼顾流畅体验与 `S2-P0-2` 预算上界守恒 |
+| `R-01` | **P0** | 任务书 3 第十节真实外部服务联调 | **进行中（1/4 已签收）** | **DeepSeek 阶段三全链已完成**（见 [R-01 DeepSeek 报告](stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)）；Gmail、GitHub MCP v2.1.0、可选手机 HTTPS 待逐项授权 |
+| `R-01B` | **P1** | 常用 Agent 形态易用性与一键授权升级 | 待实施 | 源自 `R-01` 实测反馈：默认 SSD 用户数据目录、一键启动器（含端口冲突检测与固定口令管理）、界面选工作区、L1/L2 与工作区一键送模按钮 |
+| `R-02` | **P1** | Pi 原生 `thinkingLevel` 思考档位与流式思考面板 | **前置已解锁（待实施）** | 2026-11-30 已完成线上 wire 与计费硬核对；按 `@earendil-works/pi-ai@1.6.0` 原生定义开放并保住 `S2-P0-2` 预算上界守恒 |
 | `R-03` | **P1** | `router/worker` 双槽位无重启纯内存热切 | 待实施 | 下一条新请求即时生效，飞行中请求锁旧槽位与旧价格版本 |
 | `R-04` | **P1** | 个人待办主动到期提醒（控制台在线态） | 待实施 | 复用宿主 30s 独立轮询器与 SSE 置顶提醒，仅控制台在线/打开时提醒，不含手机离线推送 |
 | `R-05` | **P1** | `web/` PWA 安装形态与实体手机 HTTPS 真机验证 | 待实施 | 补 `manifest.json` 与只缓存静态资源的最小 SW，实测 `__Host-` 同源 HTTPS |
@@ -37,7 +38,7 @@
 
 严格按 [TASKBOOK-3-STAGE3.md 第十节](TASKBOOK-3-STAGE3.md#十合并后真实服务联调与总签收独立执行) 逐项显式授权后执行，每项独立登记证据与供应商对账，互不打包放行：
 
-1. **真实 DeepSeek 阶段三全链**：验证流式对话、前台停止/纠偏、后台 Worker 沙箱与宿主微美元账本误差核对（阶段二已跑过 1 次合成提示词探测，本项覆盖阶段三全链）。
+1. **真实 DeepSeek 阶段三全链（已完成 · 2026-11-30 签收）**：已完成逐 token 流式对话、工具调用与 `disclosure_denied` 双门硬拦截、前台停止/纠偏、后台 Worker + 两阶段 Docker 沙箱（Host Oracle 通过、0 残留、前台并发不阻塞）、17 笔宿主微美元账本（16 笔实结 `$0.004469`、86.2% 缓存命中率）与 DeepSeek 官方账单对账，以及 `R-02` 前置 wire/usage 硬核对，详见 [R01-DEEPSEEK-LIVE-REPORT.md](stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)。
 2. **真实 Gmail 只读与单封测试发信**：先验 `EXAMINE + BODY.PEEK` 不改 `\Seen`，再在明确授权的发件账号与收件人白名单内验证改稿 -> 两次 CAS -> 单封发信与脱敏审计。
 3. **真实 `github-mcp-server.exe`（v2.1.0 SHA-256）**：核对官方二进制 SHA-256、只读工具核准与选定测试仓白名单写入（验证受保护分支与 `.github/workflows/*` 仍硬拒）。
 4. **可选实体手机 HTTPS**：配合 `R-05` 完成真实 HTTPS 同源入口联调。
@@ -46,16 +47,34 @@
 
 ## 三、P1：核心交互流畅度与日常自用体验升级
 
+### `R-01B` 常用 Agent 形态易用性与一键授权升级
+
+**目标**：解决 `R-01` 真机自用暴露的启动繁琐与网页端授权入口缺口，在不削弱任何零信任边界（Path Jail、登录态防本地跨站、双门送模授权）的前提下，达到主流本地 Agent 开箱即用的顺手体验。
+
+**落地改动清单**：
+
+1. **默认 SSD 用户数据目录与一键启动脚本（`src/index.ts`、`scripts/start-local.ps1`）**：
+   - 未显式传 `--data-dir` 时，在 Windows 上默认落至本机 SSD 用户目录（如 `%LOCALAPPDATA%\AegisPi`），不再默认写入仓库目录；
+   - 提供一键启动脚本：自动使用锁定 Node `22.23.5`、启动前检测监听端口是否被残留进程占用并给出明确 PID 提示、首次启动自动生成固定本机口令存盘/DPAPI 复用（重启保持浏览器 Cookie 登录态，仅手动轮换时全端踢出），并支持自动打开浏览器。
+2. **控制台界面选择与显式授权工作区（`src/web/server.ts`、`src/governance/operator-settings.ts`、`web/src/views/SettingsPanel.tsx`）**：
+   - 在设置页与顶栏提供人类操作员专属的「工作区文件夹」选择与只读/受管写入白名单确认交互，由宿主校验并写入受管配置与 `source_read_grants`（模型无权修改该接口，且继续严格受 `path-jail` 约束）；同步支持在设置页调整本机预算上限并持久化。
+3. **补齐 `L1/L2` 笔记与受管工作区一键送模按钮（`src/web/server.ts`、`web/src/views/MemoryView.tsx`、`web/src/views/SettingsPanel.tsx`）**：
+   - 补齐目前仅 `L0` 冻结快照有「授权发送给模型」按钮的缺口，支持所有者在界面按需对指定 `L1/L2` 笔记或工作区已授读路径显式签发/撤销 `model_disclosure_grants`。
+
+**验收标准**：新终端一行脚本或双击即可启动并保持登录态；端口冲突时直接报占用 PID 而非静默连到旧实例；在界面切换工作区与授权送模后立即生效且仍严格阻断越界路径与未授权外发。
+
+---
+
 ### `R-02` Pi 原生 `thinkingLevel` 思考档位与流式思考面板
 
 **目标**：还原 Pi 原生流畅的思考档位切换与流式思考过程展示，同时完整保住 `S2-P0-2` 预算上界守恒契约。
 
-**前置硬核对（绑定 `R-01`）**：在开工放开非 `off` 思考档位前，必须先在 `R-01` 真实 DeepSeek 联调中实测核对当前线上模型 ID 的实际 wire `thinking` 请求字段、响应 `usage` 结构与供应商官方账单的推理 token 计费口径，确认 `maxTokensIncludesReasoning` 与费率无漂移后再合入，防止供应商线上参数变动造成预算上界偏差。
+**前置硬核对（已于 2026-11-30 实测通过，正式解锁）**：已在 `R-01` 真实 DeepSeek 联调中完成线上 `deepseek-flash` 的 wire 请求与原始 `usage` 硬核对（详见 [R01-DEEPSEEK-LIVE-REPORT.md](stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)）：确证 `maxTokensIncludesReasoning === true`（`max_tokens = 64` 触顶时 `completion_tokens = 64`、`reasoning_tokens = 64`），`pi-ai@1.6.0` 按 `usage.output = completion_tokens` 归一化且不重计；同时发现非 `off` 档位下 `pi-ai@1.6.0` 会一并发送 `reasoning_effort` 字段（见下方第 2 条修订）。
 
 **SDK 与模型真值（已核验 `@earendil-works/pi-ai@1.6.0`）**：
 
 - `pi-ai` 原生定义 `MODEL_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]`，并提供 `getSupportedThinkingLevels(model)` 与 `clampThinkingLevel(model, level)`。
-- `deepseek-flash` 在内置目录中 `reasoning: true`、`thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" }`，且 `src/governance/credentials.ts` 中已核验 `maxTokensIncludesReasoning: true`（即单次请求 `max_tokens` 硬顶同时覆盖思考 token 与最终回复 token，无需额外拆分独立推理计费行）。
+- `deepseek-flash` 在内置目录中 `reasoning: true`、`supportedLevels = ["off", "low", "high", "max"]`、`compat.thinkingFormat = "deepseek"`、`compat.requiresReasoningContentOnAssistantMessages = true`，且已线上确证 `maxTokensIncludesReasoning: true`（即单次请求 `max_tokens` 硬顶同时覆盖思考 token 与最终回复 token，无需额外拆分独立推理计费行）。
 
 **落地改动清单**：
 
@@ -64,16 +83,16 @@
    - `deepseek-flash` 升级为 `requiredWireThinkingMode: "allowed"`、`allowedThinkingLevels: ["off", "low", "high", "max"]`。
 2. **出站校验与流式透传（`src/runtime/models.ts`）**：
    - `estimateUpperBoundMu` 仅在 `contract.maxTokensIncludesReasoning === true` 且请求档位命中 `allowedThinkingLevels`（经 `clampThinkingLevel` 收敛）时放行非 `off` 档位；其他未核验模型继续 fail-closed。
-   - `validateOutgoingWireRequestForContract` 按目标档位严格校验请求体：`off` 强制 `thinking.type === "disabled"`；非 `off` 强制 `thinking.type === "enabled"` 且 `max_tokens <= contract.maxTokensHardCeiling`。
+   - `validateOutgoingWireRequestForContract` 按目标档位严格校验请求体：`off` 强制 `thinking.type === "disabled"` 且禁止 `reasoning_effort`；非 `off` 强制 `thinking.type === "enabled"`、`reasoning_effort === expectedLevel` 且 `max_tokens <= contract.maxTokensHardCeiling`。
    - **强制例外**：`compaction`、`summary`（Watchdog/Dreaming/C1）内部调用一律强制覆写为 `thinkingLevel: "off"`，避免后台摘要消耗推理额度。
-   - 在流式监听钩子中新增 `thinking_delta` 节流透传，推送到前端 SSE 增量。
+   - 在流式监听钩子中新增 `thinking_delta` 节流透传，推送到前端 SSE 增量，并确认多轮工具调用历史保留 `thinking` 块满足 `requiresReasoningContentOnAssistantMessages: true`。
 3. **运行时与 Web 接口（`src/runtime/harness.ts`、`src/web/server.ts`、`src/governance/operator-settings.ts`）**：
    - 设置项新增 `routerThinkingLevel`（默认 `"off"` 或 `"low"`）与 `workerThinkingLevel`（默认 `"high"`），均按当前模型目录做 `clampThinkingLevel` 校验。
    - 会话级透传至 `pi-durable` 原生 `thinkingLevel`，新增 `PATCH /api/conversations/:id/thinking-level` 接口支持单会话随时切换，从下一轮新消息生效且不丢历史。
 4. **前端交互（`web/src/views/ChatView.tsx`、`SettingsPanel.tsx`）**：
    - 对话输入框旁增加 Pi 风格的思考档位胶囊（仅渲染当前模型支持的档位）；消息气泡内将 `thinking_delta` 渲染为默认折叠/流式期可展开的“思考过程”区域，完成后自动收起保持主回答清爽。
 
-**验收标准**：切档位后 `wire` 请求体与期望档位一致；`estimateUpperBoundMu` 预算预留仍严格覆盖 `input + output(含 reasoning)`；压缩与后台摘要恒为 `off`；断线重连后权威快照完整保留思考与正文分离。
+**验收标准**：切档位后 `wire` 请求体与期望档位一致（含 `thinking.type` 与 `reasoning_effort`）；`estimateUpperBoundMu` 预算预留仍严格覆盖 `input + output(含 reasoning)`；压缩与后台摘要恒为 `off`；断线重连后权威快照完整保留思考与正文分离。
 
 ---
 
