@@ -1,0 +1,99 @@
+{
+  "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-shadow-replay.ts",
+  "exitCode": 0,
+  "durationMs": 12800,
+  "report": {
+    "status": "PASS",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1",
+    "kills": {
+      "after_fork": 0,
+      "after_bind": 0,
+      "before_receipt": 0
+    },
+    "nestedDiagnostics": [
+      "tool_unavailable",
+      "blocked"
+    ],
+    "productionDelta": {
+      "effects": 0,
+      "approvals": 0,
+      "managed_file_imports": 0,
+      "memory_notes": 0,
+      "routines": 0,
+      "personal_todos": 0,
+      "sandbox_jobs": 0,
+      "background_worker_bindings": 0,
+      "business_decisions": 0,
+      "parent": 0,
+      "smtp": 0,
+      "github": 0,
+      "docker": 0,
+      "workspace": 0,
+      "budget": 0
+    },
+    "modelPhysicalRequests": 24,
+    "bareForkMs": [
+      5.571100000000115,
+      3.170900000000074,
+      2.1859999999996944,
+      1.9505999999992127,
+      3.3491000000003623
+    ],
+    "orchestratedMs": [
+      18.487100000000282,
+      6.987100000000282,
+      6.869599999999991,
+      6.067000000000007,
+      11.620200000000295
+    ]
+  },
+  "jsonLines": [
+    {
+      "status": "PASS",
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "kills": {
+        "after_fork": 0,
+        "after_bind": 0,
+        "before_receipt": 0
+      },
+      "nestedDiagnostics": [
+        "tool_unavailable",
+        "blocked"
+      ],
+      "productionDelta": {
+        "effects": 0,
+        "approvals": 0,
+        "managed_file_imports": 0,
+        "memory_notes": 0,
+        "routines": 0,
+        "personal_todos": 0,
+        "sandbox_jobs": 0,
+        "background_worker_bindings": 0,
+        "business_decisions": 0,
+        "parent": 0,
+        "smtp": 0,
+        "github": 0,
+        "docker": 0,
+        "workspace": 0,
+        "budget": 0
+      },
+      "modelPhysicalRequests": 24,
+      "bareForkMs": [
+        5.571100000000115,
+        3.170900000000074,
+        2.1859999999996944,
+        1.9505999999992127,
+        3.3491000000003623
+      ],
+      "orchestratedMs": [
+        18.487100000000282,
+        6.987100000000282,
+        6.869599999999991,
+        6.067000000000007,
+        11.620200000000295
+      ]
+    }
+  ]
+}

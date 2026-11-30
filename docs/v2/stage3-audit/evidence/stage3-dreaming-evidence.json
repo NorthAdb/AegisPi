@@ -1,0 +1,41 @@
+{
+  "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-dreaming.ts",
+  "exitCode": 0,
+  "durationMs": 17880,
+  "report": {
+    "status": "PASS",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1",
+    "scannerClasses": 13,
+    "quietWindow": true,
+    "summaryModelRequests": 0,
+    "physicalFixtureRequests": 12,
+    "hono": "closed",
+    "forceKillExit": 0,
+    "shadowMemoryWrites": 0,
+    "narrowBrowserPx": 390
+  },
+  "jsonLines": [
+    {
+      "notes": 500,
+      "samples": 30,
+      "coldMs": 124.35080000000016,
+      "p50Ms": 195.39110000000073,
+      "p95Ms": 230.90770000000066,
+      "maxMs": 266.66879999999946
+    },
+    {
+      "status": "PASS",
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "scannerClasses": 13,
+      "quietWindow": true,
+      "summaryModelRequests": 0,
+      "physicalFixtureRequests": 12,
+      "hono": "closed",
+      "forceKillExit": 0,
+      "shadowMemoryWrites": 0,
+      "narrowBrowserPx": 390
+    }
+  ]
+}

@@ -209,10 +209,10 @@
 
 ### 执行与全量回归
 
-- [ ] 锁定 Windows Node 运行 `tests/stage3/run-all.ts`（显式把锁定 Node 置于子进程 `PATH` 首位，使用独立临时数据目录）：串联前后端 `tsc --noEmit`、`npm --prefix web run build`、两份锁文件 SHA-256 校验、四层与单点 SDK 导入守卫、全部阶段三套件及十分钟演示；任一核心项失败即退出非零，脱敏证据归档至 `docs/v2/stage3-audit/evidence/`。
-- [ ] 原样回归全部历史套件并采集退出码：`tests/week1/run-all.ts`、`tests/week2/run-all.ts`、`tests/stage2/run-all.ts`，以及 `tests/ux-next/` 下的 `run-sdk-ux-probes.ts`、`run-ux-host-suite.ts`、`run-ux-browser-e2e.ts`、`run-ux-crash-e2e.ts`、`run-audit-regressions.ts`。
-- [ ] 证据记录每项命令、基线与候选 SHA、退出码、工具链与 Edge/Docker 版本、镜像完整摘要、配置档、注入点、前后代际、两库行状态、实际 Docker 资源、独立假服务计数与界面结果。强杀使用 `Stop-Process -Id <PID> -Force` 与可观察屏障，区分正常关闭、进程强杀、配对快照校验与物理断电边界。v1 历史 `327/327`、selfuse `31/31` 与 v2 各轮实测分列。
-- [ ] `tests/stage3/run-demo-10min.ts` 在真实 Edge 桌面（`1280x800`）与窄屏（`390x844`）串通：前台流式 + 停止/纠偏、后台沙箱 Worker 进度与取证、工作区读写、改稿保存批准与 `Stop-Process -Force` 强杀重启（展示 `结果待核对`）、影子回放零副作用与人工晋升/回滚、Watchdog 终止演示、视图④新建记忆与 Dreaming 建议审阅。
+- [x] 锁定 Windows Node 运行 `tests/stage3/run-all.ts`（显式把锁定 Node 置于子进程 `PATH` 首位，使用独立临时数据目录）：串联前后端 `tsc --noEmit`、`npm --prefix web run build`、两份锁文件 SHA-256 校验、四层与单点 SDK 导入守卫、全部阶段三套件及十分钟演示；任一核心项失败即退出非零，脱敏证据归档至 `docs/v2/stage3-audit/evidence/`。
+- [x] 原样回归全部历史套件并采集退出码：`tests/week1/run-all.ts`、`tests/week2/run-all.ts`、`tests/stage2/run-all.ts`，以及 `tests/ux-next/` 下的 `run-sdk-ux-probes.ts`、`run-ux-host-suite.ts`、`run-ux-browser-e2e.ts`、`run-ux-crash-e2e.ts`、`run-audit-regressions.ts`。
+- [x] 证据记录每项命令、基线与候选 SHA、退出码、工具链与 Edge/Docker 版本、镜像完整摘要、配置档、注入点、前后代际、两库行状态、实际 Docker 资源、独立假服务计数与界面结果。强杀使用 `Stop-Process -Id <PID> -Force` 与可观察屏障，区分正常关闭、进程强杀、配对快照校验与物理断电边界。v1 历史 `327/327`、selfuse `31/31` 与 v2 各轮实测分列。
+- [x] `tests/stage3/run-demo-10min.ts` 在真实 Edge 桌面（`1280x800`）与窄屏（`390x844`）串通：前台流式 + 停止/纠偏、后台沙箱 Worker 进度与取证、工作区读写、改稿保存批准与 `Stop-Process -Force` 强杀重启（展示 `结果待核对`）、影子回放零副作用与人工晋升/回滚、Watchdog 终止演示、视图④新建记忆与 Dreaming 建议审阅。
 
 ### 五类红线通过条件
 
@@ -237,6 +237,8 @@
 | 十分钟演示 | 硬上限 `600 s`，本机替身与 Docker 首轮目标 `<= 120 s` |
 
 性能目标超出时保留原始数据拆解原因，由评审决定优化或接受；安全硬限与五类红线必须通过。
+
+**PR7 定向验收（本地替身与本机 Docker）**。锁定 Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Docker 29.9.2、Edge 157.0.4341.60。`node tests/stage3/run-all.ts --evidence-dir docs/v2/stage3-audit/evidence` 退出码 `0`：静态门（两锁 SHA-256 与固定值逐字节一致、前后端 tsc、web 构建、四层与 SDK 单点守卫、冻结路径与 `git diff --check`）8/8；阶段三套件 8/8（沙箱流水线 453.2 s、bgWorker 191.6 s、影子 12.8 s、候选 6.1 s、Watchdog 15.8 s、Dreaming 17.9 s、底座 15.5 s、SDK 探针 2.9 s）；十分钟演示 84.9 s（Edge 1280×800 与 390×844 双视口实测，`Stop-Process -Id <PID> -Force` 强杀重启同 epoch，假 SMTP 独立接收计数跨强杀恒为 1，视图①/③`结果待核对`，影子晋升 v2/回滚 v1，Watchdog 额外模型调用 0，失效建议转`来源已失效`）；历史回归 week1/week2/stage2/5 个 ux-next 全部退出 `0`。性能对照（基线 `d159900` 同机 worktree 实测）：治理库暖打开增量 0 ms（双方 p95 均 5 ms）、50 条历史裸 fork p95 候选 3 ms = 基线 3 ms、影子编排 p95 18.5 ms、Watchdog 配对附加 p95 15.5 ms 且额外调用 0、500 笔记 Dreaming 最大 266.7 ms、阶段二浏览器核心指标候选 58 ms ≤ 基线 92 ms×2、后台负载下前台首 token p95 188 ms ≤ 空闲 192 ms×2+50 ms；唯一超目标项为最小两阶段作业暖启动 45.0–52.0 s（5 次重复、含全清理、零残留硬红线通过），数据与 Windows Docker Desktop 容器生命周期成因已留档，由负责人决定优化或接受。首轮统一验收中链内演示曾因仓库根数据目录的本机盘符相关运行条件不稳失败一次（同代码在 `os.tmpdir()` 下 20 次通过），按套件既定惯例改传 mkdtemp 数据目录后复跑整体 PASS；该失败与复跑原因按规记录于 `docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md` 第六节。总验收的人工审阅留给负责人，第十节四项真实服务联调本轮均未启动。
 
 ---
 

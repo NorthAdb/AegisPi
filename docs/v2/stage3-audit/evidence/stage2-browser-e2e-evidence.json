@@ -1,0 +1,43 @@
+{
+  "runId": "s2_browser_446961f0",
+  "status": "PASS",
+  "executedAt": "2026-11-30T01:47:00.303Z",
+  "formalEntrypoint": "src/index.ts --stage 2 --ui-mode stage2",
+  "desktopViewport": "1280x800",
+  "narrowViewport": "390x844",
+  "progressivePartialRendersObserved": 2,
+  "firstTokenUiMetric": "268 ms",
+  "dirtyBlockedApprove": true,
+  "fakeSmtpTotalReceived": 1,
+  "editedDraftMatchedDeliveredSmtp": true,
+  "view2ConnectorsTestAndSkillsL3AndRoutineVerified": true,
+  "view3ApprovalsAndRuleRevokeVerified": true,
+  "view4MemoryForgetTombstoneReceipt": "已写入墓碑并清理 FTS：tombstone:note_s2_l1_milestone@1796003188848 (ftsCleaned=true)",
+  "narrowScreenThreadsDrawerOk": true,
+  "narrowScreenInspectorDrawerOk": true,
+  "narrowScreenApprovalCardBounds": {
+    "width": 360,
+    "right": 372,
+    "viewportWidth": 390
+  },
+  "operatorSettingsSavedAndAppliedAfterRestart": true,
+  "operatorSettingsViewerWriteRefused": true,
+  "browserOnboarding": {
+    "setupWithoutModel": true,
+    "catalogProviders": 43,
+    "budgetDenials": 1,
+    "reservations": 0,
+    "checkedCiphertextDbWalAndLogs": true,
+    "imapPeekDelta": 1,
+    "imapSelectDelta": 0,
+    "imapSeenUnchanged": true,
+    "githubCallsBeforeApprovalDelta": 0,
+    "githubCallsAfterApprovalDelta": 1,
+    "separateGithubWriteDelta": 1,
+    "sameScopeCredentialRotationPreservedAuthorization": true,
+    "previousEpochAndConversationPreserved": true,
+    "previousModelContinuedAfterModelSwitch": true,
+    "modelDisclosureIndependentlyGrantedAndRevoked": true,
+    "automaticMemorySkippedUntilAuthorizedAndRevoked": true
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-bg-worker.ts",
+  "exitCode": 0,
+  "durationMs": 191580,
+  "report": {
+    "status": "PASS",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1",
+    "foregroundBeforeWorker": true,
+    "workerSurvivedAbortAndWebClose": true,
+    "reportSubmissions": 1,
+    "steerAndContinue": true,
+    "toolSearchMonotonic": true,
+    "crossPrincipalCancelStatus": 403,
+    "idempotentCancel": true,
+    "modelRequests": 52,
+    "imapLogins": 1,
+    "imapBodyFetches": 0,
+    "imapFlagsChanged": false,
+    "routineRecovery": true,
+    "routineRevocationRedacted": true,
+    "budgetWithheldReport": true,
+    "pendingSandboxWithheldReport": true,
+    "managedInstallCount": 1,
+    "crashReports": [
+      {
+        "phase": "before_dispatch",
+        "reportCount": 1,
+        "arrivals": 1
+      },
+      {
+        "phase": "before_report",
+        "reportCount": 1,
+        "arrivals": 1
+      },
+      {
+        "phase": "after_report_commit",
+        "reportCount": 1,
+        "arrivals": 1
+      }
+    ],
+    "sandbox": {
+      "fixtureRequests": 2,
+      "cancelledWhileRunning": true,
+      "successMs": 72330.4798,
+      "cleanup": {
+        "container": 0,
+        "network": 0,
+        "volume": 0
+      },
+      "durablePhases": 2
+    }
+  },
+  "jsonLines": [
+    {
+      "status": "PASS",
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "foregroundBeforeWorker": true,
+      "workerSurvivedAbortAndWebClose": true,
+      "reportSubmissions": 1,
+      "steerAndContinue": true,
+      "toolSearchMonotonic": true,
+      "crossPrincipalCancelStatus": 403,
+      "idempotentCancel": true,
+      "modelRequests": 52,
+      "imapLogins": 1,
+      "imapBodyFetches": 0,
+      "imapFlagsChanged": false,
+      "routineRecovery": true,
+      "routineRevocationRedacted": true,
+      "budgetWithheldReport": true,
+      "pendingSandboxWithheldReport": true,
+      "managedInstallCount": 1,
+      "crashReports": [
+        {
+          "phase": "before_dispatch",
+          "reportCount": 1,
+          "arrivals": 1
+        },
+        {
+          "phase": "before_report",
+          "reportCount": 1,
+          "arrivals": 1
+        },
+        {
+          "phase": "after_report_commit",
+          "reportCount": 1,
+          "arrivals": 1
+        }
+      ],
+      "sandbox": {
+        "fixtureRequests": 2,
+        "cancelledWhileRunning": true,
+        "successMs": 72330.4798,
+        "cleanup": {
+          "container": 0,
+          "network": 0,
+          "volume": 0
+        },
+        "durablePhases": 2
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "suite": "ux-next-browser-e2e",
+  "executedAt": "2026-11-30T01:47:51.837Z",
+  "nodeVersion": "v22.23.5",
+  "status": "PASS",
+  "evidence": {
+    "desktopViewport": "1280x800",
+    "mobileViewport": "390x844",
+    "auditLogDrawerDesktopAndMobile": true,
+    "decisionCardResumedInUi": true,
+    "workReceiptRendered": true,
+    "personalTodoCreatedAndCompleted": true,
+    "memoryMarkdownPreviewRendered": true,
+    "personaSavedInSettings": true,
+    "fakeModelTotalPhysicalRequests": 3,
+    "fakeSmtpTotalReceived": 1,
+    "fakeSmtpBeforeApproval": 0,
+    "editedDraftReceived": true,
+    "receiptLossRecoveredAsUnknown": true
+  }
+}

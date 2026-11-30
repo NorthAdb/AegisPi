@@ -1,0 +1,112 @@
+{
+  "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\ux-next\\run-ux-crash-e2e.ts --evidence-dir D:\\AegisPi\\aegis-pi\\docs\\v2\\stage3-audit\\evidence",
+  "exitCode": 0,
+  "durationMs": 10460,
+  "report": {
+    "seam": "before-tool-commit",
+    "killed": {
+      "code": 1,
+      "signal": null
+    },
+    "checkpoint": {
+      "state": "ANSWERED",
+      "consumed_count": 1,
+      "outbox": "ACKED",
+      "resumedAuditRows": 1
+    },
+    "replay": {
+      "code": 0,
+      "signal": null
+    },
+    "recovered": {
+      "state": "ANSWERED",
+      "consumed_count": 1,
+      "outbox": "ACKED",
+      "resumedAuditRows": 1,
+      "finalAssistantResult": true
+    },
+    "modelPhysicalDelta": 2,
+    "smtpPhysical": 0
+  },
+  "jsonLines": [
+    {
+      "seam": "before-signal",
+      "killed": {
+        "code": 1,
+        "signal": null
+      },
+      "checkpoint": {
+        "state": "ANSWERED",
+        "consumed_count": 0,
+        "outbox": "PENDING",
+        "resumedAuditRows": 0
+      },
+      "replay": {
+        "code": 0,
+        "signal": null
+      },
+      "recovered": {
+        "state": "ANSWERED",
+        "consumed_count": 1,
+        "outbox": "ACKED",
+        "resumedAuditRows": 1,
+        "finalAssistantResult": true
+      },
+      "modelPhysicalDelta": 2,
+      "smtpPhysical": 0
+    },
+    {
+      "seam": "before-ack",
+      "killed": {
+        "code": 1,
+        "signal": null
+      },
+      "checkpoint": {
+        "sdkResult": "delivered",
+        "state": "ANSWERED",
+        "consumed_count": 0,
+        "outbox": "PENDING",
+        "resumedAuditRows": 0
+      },
+      "replay": {
+        "code": 0,
+        "signal": null
+      },
+      "recovered": {
+        "state": "ANSWERED",
+        "consumed_count": 1,
+        "outbox": "ACKED",
+        "resumedAuditRows": 1,
+        "finalAssistantResult": true
+      },
+      "modelPhysicalDelta": 2,
+      "smtpPhysical": 0
+    },
+    {
+      "seam": "before-tool-commit",
+      "killed": {
+        "code": 1,
+        "signal": null
+      },
+      "checkpoint": {
+        "state": "ANSWERED",
+        "consumed_count": 1,
+        "outbox": "ACKED",
+        "resumedAuditRows": 1
+      },
+      "replay": {
+        "code": 0,
+        "signal": null
+      },
+      "recovered": {
+        "state": "ANSWERED",
+        "consumed_count": 1,
+        "outbox": "ACKED",
+        "resumedAuditRows": 1,
+        "finalAssistantResult": true
+      },
+      "modelPhysicalDelta": 2,
+      "smtpPhysical": 0
+    }
+  ]
+}

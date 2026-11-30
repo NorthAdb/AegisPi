@@ -1,0 +1,31 @@
+{
+  "command": "node.exe D:\\AegisPi\\aegis-pi\\tests\\stage3\\run-sdk-s3-probes.ts",
+  "exitCode": 0,
+  "durationMs": 2872,
+  "report": {
+    "status": "PASS",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1",
+    "forcedReopen": true,
+    "backgroundSurvivedParentAbort": true,
+    "ownedChildren": 1,
+    "durableReports": 1,
+    "atomicForkInit": true,
+    "afterToolsTerminated": true,
+    "physicalRequests": 1
+  },
+  "jsonLines": [
+    {
+      "status": "PASS",
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "forcedReopen": true,
+      "backgroundSurvivedParentAbort": true,
+      "ownedChildren": 1,
+      "durableReports": 1,
+      "atomicForkInit": true,
+      "afterToolsTerminated": true,
+      "physicalRequests": 1
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "suite": "V03",
+  "runId": "v03_84746424",
+  "status": "PASS",
+  "dockerEnvironment": {
+    "available": true,
+    "clientVersion": "29.9.2",
+    "serverVersion": "29.9.2",
+    "imageName": "node:22.23.5-bookworm-slim",
+    "imageId": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee"
+  },
+  "immutableDigestChecks": {
+    "approvedImageId": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
+    "executorImageId": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
+    "exporterImageId": "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee",
+    "missingDigestRejectedCode": "unapproved_or_missing_image_digest",
+    "wrongDigestExecutorRejectedCode": "approved_image_digest_not_found",
+    "wrongDigestExporterRejectedCode": "approved_image_digest_not_found"
+  },
+  "normalImport": {
+    "targetRelPath": "reports/weekly.md",
+    "expectedSha256": "9dcb9793a7ca9434cb76b326a4fae9ccf674f85356656a6eb1ad47c3b8d5ffe0",
+    "actualSha256": "9dcb9793a7ca9434cb76b326a4fae9ccf674f85356656a6eb1ad47c3b8d5ffe0",
+    "installCount": 1,
+    "networkMode": "none",
+    "mounts": [
+      {
+        "source": "/run/desktop/mnt/host/d/AegisPi/aegis-pi/.tmp-stage3-all-1796001450009/week2/v03/input-snapshot",
+        "destination": "/input",
+        "rw": false
+      },
+      {
+        "source": "aegis-w2-vol-22e630b2-9",
+        "destination": "/out",
+        "rw": true
+      }
+    ],
+    "allWritersExited": true
+  },
+  "conflictEdit": {
+    "state": "CONFLICT_SAVED",
+    "userVersionPreserved": true,
+    "conflictRelPath": "reports/weekly.conflict-2b18cac488.md",
+    "candidateSha256": "bc82256cdcc67cfc012b35482e64f82675f9a70965452fab153c27d9433273b1"
+  },
+  "conflictNewFile": {
+    "state": "CONFLICT_SAVED",
+    "conflictRelPath": "reports/new-note.conflict-805b4e8cc9.md"
+  },
+  "rejections": {
+    "revokedParentSource": {
+      "code": "source_read_revoked",
+      "targetUnchanged": true,
+      "conflictFilesCreatedDelta": 0
+    },
+    "activeWriter": {
+      "code": "active_volume_writers",
+      "targetUnchanged": true
+    },
+    "symlink": {
+      "code": "symlink_rejected",
+      "targetUnchanged": true
+    },
+    "hardlink": {
+      "code": "hardlink_rejected",
+      "targetUnchanged": true
+    },
+    "quotaOverflow": {
+      "code": "file_size_quota_exceeded",
+      "targetUnchanged": true
+    },
+    "windowsAds": {
+      "code": "windows_ads_or_drive_rejected"
+    },
+    "traversal": {
+      "code": "path_traversal_or_empty_segment"
+    },
+    "windowsDevice": {
+      "code": "windows_device_name_rejected"
+    },
+    "revokedGrant": {
+      "code": "workspace_write_denied",
+      "targetUnchanged": true
+    }
+  },
+  "perTaskAndMidExportHardening": {
+    "overlappingSamePathTasksConflictSaved": true,
+    "overlappingConflictRelPath": "reports/overlap.conflict-9b7d687536.md",
+    "containerInputOnlyAuthorizedPaths": [
+      "reports/overlap.md"
+    ],
+    "unauthorizedFilesExcludedFromInput": true,
+    "midExportSourceRevokedCode": "source_read_revoked",
+    "midExportSourceRevokedTargetAndConflictUnchanged": true,
+    "midExportWriteRevokedCode": "workspace_write_denied",
+    "sameHashNoopCode": "noop_unchanged",
+    "sameHashNoopInstallCount": 0,
+    "sameHashPreparedStartupReconcileOutcome": "pending_reconcile",
+    "sameHashPreparedStartupReconcileReason": "ambiguous_same_hash_without_install_proof"
+  },
+  "formalHostReceiptLossAndBaseline": {
+    "killedFormalHostPid": 24972,
+    "restartedFormalHostPid": 39232,
+    "logicalKey": "wimp:ep_e6508cacb5eb41ed902eea8b45e8c89c:8:19:tc_v03_crash_v03_84746424",
+    "artifactSha256": "fe49f64f43b842876c77e7ec0f7572d7750bcaa30b153fdc118b92bb2724c5bc",
+    "reconciledOutcome": "reconciled_installed",
+    "installCount": 1,
+    "diskRewrittenOnRestart": false,
+    "workspaceFileSourceReconciledInSnapshot": true,
+    "modelSpoofedBaseSha256IgnoredConflictSaved": true,
+    "spoofConflictRelPath": "reports/spoof-check.conflict-8d3489df31.md",
+    "sequentialSameConversationUpdatesInstalled": true,
+    "sequentialV1Sha256": "c7c8ca18c3606a54ed1aa306c9330cf15d36ae4c508563d624828da231f595d2",
+    "sequentialV2Sha256": "b2bb9705adda00e51e757e5bc75b9e67119a4524c823008ddf76fe898f16bd51",
+    "formalContainerAuthorizedInputs": [
+      "reports/crash-test.md",
+      "reports/spoof-check.md",
+      "reports/seq-update.md"
+    ],
+    "sameRoundCrashRecoveryConflictPreserved": true,
+    "sameRoundPostCacheRevokedExcluded": true,
+    "missingFrozenSnapshotFailClosedVerified": true,
+    "sameWorkerCrashRecoveryConflictPreserved": true,
+    "sameWorkerMissingRootPendingReconcileVerified": true,
+    "missingSnapshotPreservesInstalledReceipt": true,
+    "pendingReconcileReentryBlocked": true
+  }
+}

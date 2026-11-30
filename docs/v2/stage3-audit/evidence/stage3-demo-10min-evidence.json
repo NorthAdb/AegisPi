@@ -1,0 +1,77 @@
+{
+  "suite": "stage3-demo-10min",
+  "status": "PASS",
+  "executedAt": "2026-11-30T01:31:52.704Z",
+  "nodeVersion": "v22.23.5",
+  "totalMs": 84944,
+  "hardCapMs": 600000,
+  "firstRoundTargetMs": 120000,
+  "formalEntrypoint": "src/index.ts --stage 3 --connectors-config (real Edge, real Docker)",
+  "desktopViewport": "1280x800",
+  "narrowViewport": "390x844",
+  "forceKill": "Stop-Process -Id <host pid> -Force",
+  "segmentElapsedMs": {
+    "A.start": 9111,
+    "A.end": 11544,
+    "B.start": 11544,
+    "B.end": 79750,
+    "C.start": 79750,
+    "C.end": 82371,
+    "D.start": 82371,
+    "D.end": 82941,
+    "E.start": 82941,
+    "E.end": 83799,
+    "F.start": 83799,
+    "F.end": 84944
+  },
+  "foreground": {
+    "streamingPartial": true,
+    "firstTokenMetric": true,
+    "stopAborted": true,
+    "steerLabelSeen": true,
+    "steerAnswer": "STEERED_DEMO_ANSWER",
+    "continueAnswer": "CONTINUED_DEMO_ANSWER"
+  },
+  "worker": {
+    "cancelSeen": true,
+    "sandboxPhasesCompleted": "acquisition+execution",
+    "fixtureRequests": 1,
+    "residualResources": {
+      "container": 0,
+      "network": 0,
+      "volume": 0
+    }
+  },
+  "workspaceAndMail": {
+    "managedInstallCount": 1,
+    "imapExamine": 1,
+    "imapBodyPeekFetch": 2,
+    "imapNonPeekFetch": 0,
+    "flagsUnchanged": true
+  },
+  "approvalCrash": {
+    "staleRevisionStatus": 409,
+    "smtpTotalReceived": 1,
+    "sameRecordAfterRestart": true,
+    "unknownOutcomeLabel": "结果待核对",
+    "runtimeEpochStable": true
+  },
+  "shadow": {
+    "promotedVersion": "v2",
+    "rolledBackVersion": "v1",
+    "productionSideEffects": 0
+  },
+  "watchdog": {
+    "terminated": 1,
+    "extraModelRequests": 0,
+    "steerPreviewSeen": true
+  },
+  "dreaming": {
+    "suggestionsAccepted": 1,
+    "suggestionsIgnored": 1,
+    "invalidatedByRevoke": 1,
+    "manualMemoryCreated": true,
+    "narrowOverflowOk": true
+  },
+  "fakeModelTotalPhysicalRequests": 32
+}

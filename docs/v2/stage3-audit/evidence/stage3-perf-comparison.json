@@ -1,0 +1,299 @@
+{
+  "suite": "stage3-perf-compare",
+  "executedAt": "2026-11-30T01:53:03.564Z",
+  "nodeVersion": "v22.23.5",
+  "sqliteVersion": "3.54.1",
+  "perfBaselineSha": "d1599008b153e0f9e271463c43413eea989256cf",
+  "candidateSha": "fbcc00fb67938ee87837f97b784263604b900b64",
+  "machineNote": "single local machine, same Docker images, same fake model, warm caches",
+  "candidateGovOpen": {
+    "cold": {
+      "samples": 5,
+      "p50Ms": 63,
+      "p95Ms": 72,
+      "maxMs": 72
+    },
+    "warm": {
+      "samples": 30,
+      "p50Ms": 4,
+      "p95Ms": 5,
+      "maxMs": 5
+    }
+  },
+  "candidateFork": {
+    "samples": 30,
+    "p50Ms": 2,
+    "p95Ms": 3,
+    "maxMs": 4,
+    "historyEntries": 50
+  },
+  "baselineGovOpen": {
+    "cold": {
+      "samples": 5,
+      "p50Ms": 58,
+      "p95Ms": 71,
+      "maxMs": 71
+    },
+    "warm": {
+      "samples": 30,
+      "p50Ms": 4,
+      "p95Ms": 5,
+      "maxMs": 5
+    },
+    "coldRawMs": [
+      71,
+      60,
+      57,
+      51,
+      58
+    ],
+    "warmRawMs": [
+      5,
+      5,
+      4,
+      4,
+      5,
+      5,
+      4,
+      3,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      3,
+      3,
+      5,
+      5,
+      3,
+      3,
+      4,
+      4,
+      4,
+      4,
+      5,
+      4,
+      3,
+      3,
+      5
+    ]
+  },
+  "baselineFork": {
+    "samples": 30,
+    "p50Ms": 2,
+    "p95Ms": 3,
+    "maxMs": 4,
+    "historyEntries": 50,
+    "rawMs": [
+      4,
+      2,
+      2,
+      1,
+      2,
+      3,
+      2,
+      2,
+      2,
+      2,
+      2,
+      1,
+      3,
+      2,
+      2,
+      1,
+      1,
+      1,
+      1,
+      1,
+      2,
+      1,
+      1,
+      1,
+      2,
+      3,
+      2,
+      1,
+      2,
+      1
+    ]
+  },
+  "firstToken": {
+    "idle": {
+      "samples": 30,
+      "p50Ms": 148,
+      "p95Ms": 192,
+      "maxMs": 252
+    },
+    "underLoad": {
+      "samples": 30,
+      "p50Ms": 126,
+      "p95Ms": 188,
+      "maxMs": 207
+    },
+    "rule": "underLoad.p95 <= idle.p95 * 2 + 50ms",
+    "rulePassed": true,
+    "peakWorkingSetKb": 186344,
+    "loadWorkerCancelled": true,
+    "residualResources": {
+      "container": 2,
+      "network": 0,
+      "volume": 1
+    }
+  },
+  "sandboxWarmTwoPhase": {
+    "repeats": [
+      {
+        "repeat": 0,
+        "totalMs": 45005,
+        "state": "COMPLETED",
+        "cleanup": "CLEANED"
+      },
+      {
+        "repeat": 1,
+        "totalMs": 52004,
+        "state": "COMPLETED",
+        "cleanup": "CLEANED"
+      },
+      {
+        "repeat": 2,
+        "totalMs": 51446,
+        "state": "COMPLETED",
+        "cleanup": "CLEANED"
+      },
+      {
+        "repeat": 3,
+        "totalMs": 49225,
+        "state": "COMPLETED",
+        "cleanup": "CLEANED"
+      },
+      {
+        "repeat": 4,
+        "totalMs": 49193,
+        "state": "COMPLETED",
+        "cleanup": "CLEANED"
+      }
+    ],
+    "p50Ms": 49225,
+    "p95Ms": 52004,
+    "maxMs": 52004,
+    "targetFirstRoundMs": 15000,
+    "targetMet": false,
+    "residualZeroAssert": true
+  },
+  "candidateBrowserE2e": {
+    "firstTokenUiMetric": "58 ms",
+    "evidencePath": "C:\\Users\\1\\AppData\\Local\\Temp\\aegis-perf-run-2\\browser-candidate\\evidence\\stage2-browser-e2e-evidence.json"
+  },
+  "baselineBrowserE2e": {
+    "firstTokenUiMetric": "92 ms",
+    "evidencePath": "C:\\Users\\1\\AppData\\Local\\Temp\\aegis-perf-run-2\\browser-baseline\\evidence\\stage2-browser-e2e-evidence.json"
+  },
+  "browserCoreRule": {
+    "rule": "candidate firstTokenUiMetric <= 2x baseline",
+    "candidateMs": 58,
+    "baselineMs": 92,
+    "ratio": 0.63,
+    "passed": true
+  },
+  "harvestedFromSuiteEvidence": {
+    "watchdog": {
+      "p95AddedMs": 15.515900000000329,
+      "extraModelRequests": 0,
+      "threshold": "p95 added <= 20ms, extra model requests 0"
+    },
+    "shadowOrchestration": {
+      "samples": 5,
+      "p95Ms": 18,
+      "threshold": "p95 <= 150ms (stage-three capability: no baseline counterpart)",
+      "bareForkP95Ms": 6
+    },
+    "dreaming500Notes": {
+      "coldMs": 124.35080000000016,
+      "p50Ms": 195.39110000000073,
+      "p95Ms": 230.90770000000066,
+      "maxMs": 266.66879999999946,
+      "samples": 30,
+      "threshold": "cold and max <= 500ms (stage-three capability: no baseline counterpart)"
+    },
+    "sandboxPipelineSuite": {
+      "totalMs": 54551.73269999999,
+      "cleanupCounts": {
+        "container": 0,
+        "volume": 0,
+        "network": 0
+      },
+      "note": "full suite happy-path two-phase run this round"
+    },
+    "demo10min": {
+      "totalMs": 84944,
+      "hardCapMs": 600000,
+      "firstRoundTargetMs": 120000,
+      "segmentElapsedMs": {
+        "A.start": 9111,
+        "A.end": 11544,
+        "B.start": 11544,
+        "B.end": 79750,
+        "C.start": 79750,
+        "C.end": 82371,
+        "D.start": 82371,
+        "D.end": 82941,
+        "E.start": 82941,
+        "E.end": 83799,
+        "F.start": 83799,
+        "F.end": 84944
+      }
+    }
+  },
+  "harvestDir": "D:\\AegisPi\\aegis-pi\\docs\\v2\\stage3-audit\\evidence",
+  "verdicts": {
+    "govOpenIncrement": {
+      "rule": "candidate warm p95 - baseline warm p95 <= 15ms",
+      "candidateWarmP95Ms": 5,
+      "baselineWarmP95Ms": 5,
+      "passed": true
+    },
+    "bareFork50History": {
+      "rule": "p95 <= 50ms absolute",
+      "candidateP95Ms": 3,
+      "baselineP95Ms": 3,
+      "passed": true
+    },
+    "firstTokenUnderLoad": {
+      "rule": "underLoad.p95 <= idle.p95 * 2 + 50ms",
+      "passed": true,
+      "idle": {
+        "samples": 30,
+        "p50Ms": 148,
+        "p95Ms": 192,
+        "maxMs": 252
+      },
+      "underLoad": {
+        "samples": 30,
+        "p50Ms": 126,
+        "p95Ms": 188,
+        "maxMs": 207
+      },
+      "rulePassed": true,
+      "peakWorkingSetKb": 186344,
+      "loadWorkerCancelled": true,
+      "residualResources": {
+        "container": 2,
+        "network": 0,
+        "volume": 1
+      }
+    },
+    "sandboxWarmTwoPhase": {
+      "rule": "each repeat <= 15s, residual zero",
+      "passed": false
+    },
+    "browserCore": {
+      "rule": "candidate firstTokenUiMetric <= 2x baseline",
+      "candidateMs": 58,
+      "baselineMs": 92,
+      "ratio": 0.63,
+      "passed": true
+    }
+  }
+}
