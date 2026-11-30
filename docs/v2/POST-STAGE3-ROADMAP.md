@@ -14,8 +14,9 @@
 | `R-01` | **P0** | 任务书 3 第十节真实外部服务联调 | 待逐项授权 | DeepSeek 阶段三全链、Gmail 只读与单封发信、GitHub MCP v2.1.0 读写与 C4 Pin、可选手机 HTTPS |
 | `R-02` | **P1** | Pi 原生 `thinkingLevel` 思考档位与流式思考面板 | 待实施 | 按 `@earendil-works/pi-ai@1.6.0` 原生定义开放，兼顾流畅体验与 `S2-P0-2` 预算上界守恒 |
 | `R-03` | **P1** | `router/worker` 双槽位无重启纯内存热切 | 待实施 | 下一条新请求即时生效，飞行中请求锁旧槽位与旧价格版本 |
-| `R-04` | **P1** | 个人待办主动到期提醒 | 待实施 | 复用宿主 30s 独立轮询器与 SSE 置顶提醒，不引入外部写权限 |
+| `R-04` | **P1** | 个人待办主动到期提醒（控制台在线态） | 待实施 | 复用宿主 30s 独立轮询器与 SSE 置顶提醒，仅控制台在线/打开时提醒，不含手机离线推送 |
 | `R-05` | **P1** | `web/` PWA 安装形态与实体手机 HTTPS 真机验证 | 待实施 | 补 `manifest.json` 与只缓存静态资源的最小 SW，实测 `__Host-` 同源 HTTPS |
+| `R-05B` | **P1** | 双库一键还原与升级前迁移/回滚演练 | 待实施 | 补 `--restore-paired-backup` 与停机备份回滚演练脚本，禁止无静默屏障在线跨库 `VACUUM INTO` |
 | `R-06` | **P2** | Watchdog 三层增强（滑窗/结构指纹/进展信号/低频裁判） | 待实施 | 附经源码审校修正后的详细方案（修正 doc 迁移、误杀与 `commit(tx)` 锁表风险） |
 | `R-07` | **P2** | L0–L3 Dreaming 三层增强（中文跨标题/受控 LLM 提案/L0 预算化） | 待实施 | 附经源码审校修正后的详细方案（修正分层依赖、中文分词与披露越权风险） |
 | `R-08` | **P2** | 受控自进化 C1/C2/C3 加厚（人工触发起草 + 多会话 A/B 影子回放） | 待实施 | 附经源码审校修正后的详细方案（修正二阶注入与公平基线对比问题） |
@@ -48,6 +49,8 @@
 ### `R-02` Pi 原生 `thinkingLevel` 思考档位与流式思考面板
 
 **目标**：还原 Pi 原生流畅的思考档位切换与流式思考过程展示，同时完整保住 `S2-P0-2` 预算上界守恒契约。
+
+**前置硬核对（绑定 `R-01`）**：在开工放开非 `off` 思考档位前，必须先在 `R-01` 真实 DeepSeek 联调中实测核对当前线上模型 ID 的实际 wire `thinking` 请求字段、响应 `usage` 结构与供应商官方账单的推理 token 计费口径，确认 `maxTokensIncludesReasoning` 与费率无漂移后再合入，防止供应商线上参数变动造成预算上界偏差。
 
 **SDK 与模型真值（已核验 `@earendil-works/pi-ai@1.6.0`）**：
 
@@ -88,9 +91,11 @@
 
 ---
 
-### `R-04` 个人待办主动到期提醒
+### `R-04` 个人待办主动到期提醒（控制台在线态）
 
 **目标**：为已有个人待办（`src/governance/todos.ts`）补齐到期主动提醒，不触碰外部写权限。
+
+**边界说明（方案 A）**：本项仅在控制台在线/打开时通过 SSE 呈现顶栏红点与收件箱置顶提醒，**不含手机锁屏或后台离线系统推送**（`R-05` 极简 SW 不接 Web Push / VAPID）；离线锁屏提醒留待后续实施 `R-10`（Telegram）时统一承接。
 
 **落地改动清单**：
 
@@ -114,6 +119,22 @@
 
 ---
 
+### `R-05B` 双库一键还原与升级前迁移/回滚演练
+
+**目标**：在 `R-02`、`R-04`、`R-07`、`R-08` 等新增数据表与列的迁移开工前，补齐现有 `--paired-backup` / `--verify-paired-backup` 的后半截还原闭环，让每次自用升级都具备可验证的 100% 跨库一致后悔药。
+
+**为什么禁止无静默屏障的在线跨库热备（`VACUUM INTO`）**：SQLite 的 `VACUUM INTO` 或 online backup API 仅能保证单个数据库内部一致，无法保证 `pi-durable.sqlite` 与 `aegis-gov.sqlite` 两个独立文件之间的跨库原子切点一致。宿主运行中直接对双库分别做热备极易拍出水位错位、丢账或恢复报错的脏快照。单机自用场景坚持“停机 2 秒 -> 配对备份 -> 校验 -> 升级”即可拿到严格跨库一致性。
+
+**落地改动清单**：
+
+1. **新增 `--restore-paired-backup <备份目录>` CLI 命令（`src/index.ts`、`src/governance/recovery.ts`）**：
+   - 启动前先获取 `--data-dir` 的进程独占 OS 文件锁（确保宿主已停机），调用 `verifyPairedBackupManifest()` 全量核验备份摘要、治理水位、代际与 Pi 轨迹身份。
+   - 核验通过后先将当前 `--data-dir` 的现有双库移至带时间戳的回滚暂存目录，再拷贝验证后的双库与清零残留 `-wal`/`-shm`，确保失败可原样回退且绝不含明文凭据。
+2. **升级前迁移与回滚演练脚本（`tests/` 维护脚本）**：
+   - 在临时副本上自动化执行“旧版数据 `--paired-backup` -> `--verify-paired-backup` -> 启动新版执行向前迁移 -> 校验旧会话与账本完整 -> `--restore-paired-backup` 回退旧快照冷启动验证”，作为后续所有涉及 schema 迁移 PR 的前置检查项。
+
+---
+
 ## 四、P2：三大智能承载层加厚方案（源码审校优化版）
 
 > 以下三项均在现有阶段三底座之上按**向后兼容、零破坏冻结路径、分层不越界**原则设计，已对照 `watchdog.ts`、`dreaming.ts`、`candidates.ts`、`shadow-replay.ts` 源码提前排除了迁移、误杀、分词、锁表、披露越权与二阶注入隐患。
@@ -131,7 +152,7 @@
    - **连续报错熔断**：无论参数如何变化，只要连续 3 轮所有工具调用均满足 `isError === true` 且无新进展，立刻触发首次 `WATCHDOG_STEER`。
 2. **第二层（零模型费用）：双源进展信号 + 无进展资源闸门**
    - **持久进展信号**：扩展 `progress` 查询覆盖 `aegis-gov.sqlite` 中所有已落盘的有效产出：`managed_file_imports (INSTALLED)`、`sandbox_jobs (COMPLETED)`、`proposals`（新修订）、`personal_todos`（新建）、`routine_drafts`（新建/修订）、`memory_notes`（新写入）。
-   - **探索进展信号（零新表）**：在 `WatchdogDoc.seenReads` 维护上限 64 条的已见集合，每次 `!isError` 的只读调用若产出未见过的 `(toolName, targetHash, outputHash)` 即记为有效探索进展（清空停滞计数），重复读取相同目标相同内容不计进展。
+   - **探索进展信号（零新表）**：在 `WatchdogDoc.seenReads` 维护上限 64 条且采用 **LRU 淘汰** 的已见集合；计算 `outputHash` 前先对含动态时间戳、随机请求 ID 或易变元数据的只读输出做规范化（或仅提取稳定实体 ID 与内容摘要），避免动态列表每次轮询都被误判为“有新进展”。仅当 `!isError` 的只读调用产出未见过的 `(toolName, targetHash, outputHash)` 时记为有效探索进展并清空停滞计数。
    - **无进展预算闸门**：读取当前子任务在 `budget_accounts` 中的 `spent_mu / limit_mu`；当已消耗 `>= 60%` 任务预算（或达到 `maxTurns` 的 `60%`）且仍为 0 有效产出时，提前注入一次收敛提示 `steer` 要求总结现有发现并收尾。
 3. **第三层（按需可选、默认关闭）：低频升级裁判 `WatchdogClassifier`**
    - **触发条件**：仅对后台 Worker 生效；仅在 L1/L2 已发过一次 `steer` 且再次停滞时触发，每次运行最多调用 **1 次**（`doc.classified === true` 硬闸）。
@@ -153,7 +174,7 @@
 2. **第二层（默认关闭、显式 opt-in）：受控 LLM 离线提案 + 证据绑定**
    - **严格保持 L2/L3 单向依赖（关键纠偏）**：`src/capabilities/memory/dreaming.ts`（L2）**绝不直接导入 `src/runtime/models.ts`（L3）**；由 `src/runtime/harness.ts` 向 `DreamingPoller` 注入可选回调 `summarize?: (req) => Promise<DreamingProposal | null>`，内部经 `Models.completeSimple`（`pool: "summary"`、`thinkingLevel: "off"`）执行，并设独立夜间日预算硬顶。
    - **严格披露与泄漏门禁（关键纠偏）**：喂给模型的每一条候选笔记与纠偏摘要片段，必须**全部通过目标 `summary` 模型目的端的 `checkConversationModelDisclosure()`**，且发送前经 `scanBufferInMemory(payload, slotMarkers)` 扫描 0 命中；任意一条未获披露授权则跳过该簇并记审计。
-   - **专用建议表与双次扫描**：新增 `dreaming_suggestions` 独立表（替代在 `audit_events` 上做 `json_extract` 扫描），持久化 `kind`（`DUPLICATE` / `CONFLICT` / `STALE_ARCHIVE` / `PROMOTE_TO_L0` / `DEMOTE_TO_L2`）、`proposed_title`、`proposed_body`、`evidence_refs_json` 与 `proposal_sha256`。模型产出的提案**落库前过一次 13 类扫描 + 凭据扫描，人工点击采纳写入新版本前再复检一次**，模型全程无 `memory_notes` 写权限；视图④展示原笔记与提案 Diff。
+   - **专用建议表、历史兼容与双次扫描**：新增 `dreaming_suggestions` 独立表（替代在 `audit_events` 上做 `json_extract` 扫描），持久化 `kind`（`DUPLICATE` / `CONFLICT` / `STALE_ARCHIVE` / `PROMOTE_TO_L0` / `DEMOTE_TO_L2`）、`proposed_title`、`proposed_body`、`evidence_refs_json` 与 `proposal_sha256`。向前迁移时**一次性将既有 `audit_events` 中的历史 `dreaming_suggestion` 记录回填至新表（或保留只读兼容双查）**，并同步更新视图④查询接口与 `tests/stage3/run-dreaming.ts`。模型产出的提案**落库前过一次 13 类扫描 + 凭据扫描，人工点击采纳写入新版本前再复检一次**，模型全程无 `memory_notes` 写权限；视图④展示原笔记与提案 Diff。
 3. **第三层：L0 顶层索引预算化 + Dirty 队列按需触发**
    - **L0 硬预算**：给每个作用域的 L0 层设定硬上限（例如总计 `<= 2,200` 字符或 `<= 12` 条），保障系统提示词前缀精简与缓存命中。
    - **升降级建议**：高频验证的 L2 规则产出 `PROMOTE_TO_L0`（提炼为单行索引 + 引用原 L2 ID）；超长 L0 笔记产出 `DEMOTE_TO_L2`（正文下沉 L2、L0 只留一行索引指针）。
@@ -183,7 +204,7 @@
 
 | 编号 | 事项 | 后续接入核心约束 |
 | --- | --- | --- |
-| `R-09` | **QuickJS Code Mode** | 复用 `@earendil-works/pi-durable` 原生能力；施加内存/执行时间硬顶；禁止暴露宿主凭据或绕过 `beforeTool` 审批门；工具返回摘要受长度与泄漏扫描限制。 |
+| `R-09` | **QuickJS Code Mode** | 复用 `@earendil-works/pi-durable` 原生能力；**首版硬限仅开放纯只读工具白名单**（禁止在易失的 QuickJS 内存栈循环内调用写工具或触发 `Park` 审批挂起，因为进程重启无法恢复 QuickJS 执行栈；任何写操作与审批必须退出 Code Mode 后返回主 Agent 走标准 `beforeTool` / 两次 CAS 链路）；施加内存与执行时间硬顶、禁止暴露宿主凭据，并对返回摘要执行长度与泄漏扫描。 |
 | `R-10` | **Telegram 双向通道** | 不直接复活旧 v1 耦合代码；作为独立适配器接入 `src/runtime/`，保留 `HTTP CONNECT` 代理，对群聊/外部消息强制作用域降级，审批回调必须核对不可伪造挑战且不通过消息体传密钥。 |
 | `R-11` | **CalDAV 日历适配** | 首版仅开放只读日程查询（Tier 0）；创建/修改日程须经 Tier 1/2 审批与独立唯一提交器。 |
 | `R-12` | **第二家模型供应商实测** | 在 `src/governance/credentials.ts` 新增经官方文档核验的 `VerifiedModelBoundContract`，实测流式、缓存读与思考档位计费并和供应商账单对账。 |
