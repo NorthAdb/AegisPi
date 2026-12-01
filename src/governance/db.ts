@@ -464,6 +464,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     db.exec(GOV_SCHEMA_SQL);
     migrateGovernanceSchema(db);
     migrateStageThreeSchema(db);
+    migrateTodoReminderSchema(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1173,6 +1174,21 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateTodoReminderSchema(db: DatabaseSync): void {
+  const version = () => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (version() >= 12) return;
+  withImmediateTx(db, () => {
+    if (version() >= 12) return;
+    db.exec(`
+      ALTER TABLE personal_todos ADD COLUMN remind_at INTEGER;
+      ALTER TABLE personal_todos ADD COLUMN reminded_at INTEGER;
+      CREATE INDEX idx_personal_todos_reminder_due ON personal_todos(remind_at)
+        WHERE status = 'OPEN' AND remind_at IS NOT NULL AND reminded_at IS NULL;
+      PRAGMA user_version = 12;
     `);
   });
 }

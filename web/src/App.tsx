@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, formatMicroUsd, type ConversationItem } from "./client/api";
+import { api, formatMicroUsd, type ConversationItem, type PersonalTodoView } from "./client/api";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
@@ -11,7 +11,7 @@ type ViewId = "chat" | "workspace" | "approvals" | "memory";
 const views = [
   { id: "chat", label: "对话" },
   { id: "workspace", label: "工作台" },
-  { id: "approvals", label: "审批" },
+  { id: "approvals", label: "等你处理" },
   { id: "memory", label: "记忆与成本" },
 ] as const;
 
@@ -41,6 +41,8 @@ export const App: React.FC = () => {
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
+  const [todoReminders, setTodoReminders] = useState<PersonalTodoView[]>([]);
+  const inboxCount = pendingApprovalCount + todoReminders.length;
   const [todayChargedMu, setTodayChargedMu] = useState(0);
   const [todayLimitMu, setTodayLimitMu] = useState(5_000_000);
   const [toast, setToast] = useState<string | null>(null);
@@ -155,6 +157,26 @@ export const App: React.FC = () => {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!principalId) return;
+    const source = new EventSource("/api/events");
+    source.addEventListener("todo_snapshot", (event: MessageEvent<string>) => {
+      const { reminders } = JSON.parse(event.data) as { reminders: PersonalTodoView[] };
+      setTodoReminders(reminders);
+    });
+    source.addEventListener("todo_reminder", (event: MessageEvent<string>) => {
+      const { upsert, remove } = JSON.parse(event.data) as { upsert: PersonalTodoView[]; remove: string[] };
+      setTodoReminders((previous) => {
+        const active = new Map(previous.map((todo) => [todo.todoId, todo]));
+        for (const id of remove) active.delete(id);
+        for (const todo of upsert) active.set(todo.todoId, todo);
+        return [...active.values()].sort((a, b) => (a.remindAt ?? 0) - (b.remindAt ?? 0));
+      });
+    });
+    source.onerror = () => setTodoReminders([]);
+    return () => source.close();
+  }, [principalId]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
@@ -195,6 +217,7 @@ export const App: React.FC = () => {
     setConversations([]);
     setSelectedConversationId(null);
     setDrafts({});
+    setTodoReminders([]);
   };
 
   const handleCreateConversation = async (draft?: string) => {
@@ -233,6 +256,16 @@ export const App: React.FC = () => {
     } finally {
       creatingConversationRef.current = false;
     }
+  };
+
+  const handleFollowUpTodo = async (todoId: string) => {
+    const res = await api.followUpTodo(todoId);
+    if (!res.data.ok || !res.data.conversationId) {
+      showToast(res.data.error ?? "无法发起待办跟进。");
+      return;
+    }
+    openConversation(res.data.conversationId);
+    await refreshGlobalData();
   };
 
   if (!authChecked) {
@@ -322,12 +355,13 @@ export const App: React.FC = () => {
                 }`}
               >
                 <span>{tab.label}</span>
-                {tab.id === "approvals" && pendingApprovalCount > 0 && (
+                {tab.id === "approvals" && inboxCount > 0 && (
                   <span
                     data-nav-approval-badge
-                    className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white"
+                    aria-label={`等你处理 ${inboxCount} 项`}
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white ${todoReminders.length > 0 ? "bg-rose-700" : "bg-amber-500"}`}
                   >
-                    {pendingApprovalCount}
+                    {inboxCount}
                   </span>
                 )}
               </button>
@@ -421,6 +455,8 @@ export const App: React.FC = () => {
         )}
         {activeView === "approvals" && (
           <ApprovalsView
+            reminders={todoReminders}
+            onFollowUpTodo={handleFollowUpTodo}
             onJumpToConversation={openConversation}
             onCreateConversation={handleCreateConversation}
             onGlobalRefresh={refreshGlobalData}

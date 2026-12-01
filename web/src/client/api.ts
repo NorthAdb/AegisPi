@@ -120,6 +120,9 @@ export interface PersonalTodoView {
   title: string;
   notes: string;
   dueAt: number | null;
+  remindAt: number | null;
+  remindedAt: number | null;
+  reminderDue: boolean;
   status: "OPEN" | "DONE";
   sourceConversationId: string | null;
   sourceRuntimeEpoch: string | null;
@@ -1002,6 +1005,7 @@ export const api = {
     title: string;
     notes?: string;
     dueAt?: number | null;
+    remindAt?: number | null;
     sourceConversationId?: string | null;
     sourceLabel?: string | null;
   }) =>
@@ -1011,11 +1015,20 @@ export const api = {
     }),
   updateTodo: (
     todoId: string,
-    params: { expectedVersion?: number; title?: string; notes?: string; dueAt?: number | null },
+    params: { expectedVersion?: number; title?: string; notes?: string; dueAt?: number | null; remindAt?: number | null },
   ) =>
     reqJson<{ ok: boolean; todo?: PersonalTodoView; error?: string }>(`/api/todos/${encodeURIComponent(todoId)}`, {
       method: "PATCH",
       body: JSON.stringify(params),
+    }),
+  snoozeTodo: (todoId: string, expectedVersion: number) =>
+    reqJson<{ ok: boolean; todo?: PersonalTodoView; error?: string }>(`/api/todos/${encodeURIComponent(todoId)}/snooze`, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersion }),
+    }),
+  followUpTodo: (todoId: string) =>
+    reqJson<{ ok: boolean; conversationId?: string; error?: string }>(`/api/todos/${encodeURIComponent(todoId)}/follow-up`, {
+      method: "POST",
     }),
   setTodoStatus: (todoId: string, status: "OPEN" | "DONE", expectedVersion?: number) =>
     reqJson<{ ok: boolean; idempotentReplay?: boolean; todo?: PersonalTodoView; error?: string }>(

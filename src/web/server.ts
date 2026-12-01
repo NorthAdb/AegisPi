@@ -84,6 +84,8 @@ import {
 } from "../governance/runs.ts";
 import {
   createPersonalTodo,
+  getAuthorizedPersonalTodo,
+  listActiveTodoReminders,
   listPersonalTodos,
   setPersonalTodoStatus,
   updatePersonalTodo,
@@ -818,10 +820,15 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     });
   });
 
+  const todoStreams = new Map<() => void, string>();
+
   app.post("/api/auth/logout", (c) => {
     const session = c.get("authSession");
     revokeWebSession(config.host.govDb, session.tokenDigest, nowFn());
     projectionHub.closeStreamsForSession(session.tokenDigest);
+    for (const [abort, digest] of todoStreams) {
+      if (digest === session.tokenDigest) abort();
+    }
     c.header("set-cookie", buildClearSessionCookie({ mobileHttps: mobileHttps.enabled }));
     return c.json({ ok: true });
   });
@@ -2518,6 +2525,60 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     });
   });
 
+  // Snapshots are authoritative on reconnect. Only currently authorized rows enter deltas.
+  app.get("/api/events", (c) => {
+    if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
+    const session = c.get("authSession");
+    const epoch = config.host.runtimeEpoch;
+    c.header("cache-control", "no-store");
+    return streamSSE(c, async (stream) => {
+      let wake: (() => void) | undefined;
+      const abort = () => stream.abort();
+      todoStreams.set(abort, session.tokenDigest);
+      stream.onAbort(() => wake?.());
+      const off = config.host.onTodoRemindersFired((principalId) => {
+        if (principalId === session.principalId) wake?.();
+      });
+      let previous: Map<string, string> | undefined;
+      let heartbeatAt = Date.now() + 15_000;
+      try {
+        while (!stream.aborted && config.host.runtimeEpoch === epoch) {
+          const live = config.host.govDb.prepare(
+            "SELECT 1 FROM sessions WHERE token_digest = ? AND revoked_at IS NULL AND expires_at > ?",
+          ).get(session.tokenDigest, nowFn());
+          if (!live) break;
+          const reminders = listActiveTodoReminders(config.host.govDb, session.principalId);
+          const current = new Map(reminders.map((todo) => [todo.todoId, JSON.stringify(todo)]));
+          if (!previous) {
+            await stream.writeSSE({ event: "todo_snapshot", data: JSON.stringify({ reminders }) });
+          } else {
+            const upsert = reminders.filter((todo) => previous!.get(todo.todoId) !== current.get(todo.todoId));
+            const remove = [...previous.keys()].filter((id) => !current.has(id));
+            if (upsert.length || remove.length) {
+              await stream.writeSSE({ event: "todo_reminder", data: JSON.stringify({ upsert, remove }) });
+            } else if (Date.now() >= heartbeatAt) {
+              await stream.writeSSE({ event: "heartbeat", data: "{}" });
+              heartbeatAt = Date.now() + 15_000;
+            }
+          }
+          previous = current;
+          if (stream.aborted) break;
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(() => wake?.(), 1000);
+            wake = () => {
+              clearTimeout(timer);
+              wake = undefined;
+              resolve();
+            };
+          });
+        }
+      } finally {
+        off();
+        todoStreams.delete(abort);
+      }
+    });
+  });
+
   // --- §3.4 Personal To-Dos ---
   app.get("/api/todos", (c) => {
     const session = c.get("authSession");
@@ -2537,6 +2598,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       title?: string;
       notes?: string;
       dueAt?: number | null;
+      remindAt?: number | null;
       scopeId?: string;
       sourceConversationId?: string | null;
       sourceLabel?: string | null;
@@ -2548,6 +2610,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       title: body.title ?? "",
       notes: body.notes,
       dueAt: body.dueAt ?? null,
+      remindAt: body.remindAt,
       sourceConversationId: body.sourceConversationId ?? null,
       sourceRuntimeEpoch: body.sourceConversationId ? config.host.runtimeEpoch : null,
       sourceLabel: body.sourceLabel ?? null,
@@ -2567,6 +2630,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       title?: string;
       notes?: string;
       dueAt?: number | null;
+      remindAt?: number | null;
     };
     const res = updatePersonalTodo(config.host.govDb, {
       todoId,
@@ -2575,12 +2639,54 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       title: body.title,
       notes: body.notes,
       dueAt: body.dueAt,
+      remindAt: body.remindAt,
       now: nowFn(),
     });
     if (!res.ok) {
       return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
     }
     return c.json({ ok: true, todo: res.todo });
+  });
+
+  app.post("/api/todos/:id/snooze", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { expectedVersion?: number };
+    const res = updatePersonalTodo(config.host.govDb, {
+      todoId: c.req.param("id"),
+      principalId: c.get("authSession").principalId,
+      expectedVersion: body?.expectedVersion,
+      snooze: true,
+      now: nowFn(),
+    });
+    if (!res.ok) return c.json({ ok: false, code: res.code, error: res.message }, res.httpStatus);
+    return c.json({ ok: true, todo: res.todo });
+  });
+
+  app.post("/api/todos/:id/follow-up", async (c) => {
+    const principalId = c.get("authSession").principalId;
+    const target = { todoId: c.req.param("id"), principalId };
+    const todo = getAuthorizedPersonalTodo(config.host.govDb, target);
+    if (!todo) return c.json({ ok: false, error: "forbidden" }, 403);
+    if (!todo.reminderDue) return c.json({ ok: false, error: "提醒已更新，请刷新收件箱。" }, 409);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "宿主暂未准备就绪。" }, 503);
+    if (config.host.config.modelSlots.length === 0) {
+      return c.json({ ok: false, error: "请先配置模型。" }, 409);
+    }
+    const runtimeEpoch = config.host.runtimeEpoch;
+    const conversation = await config.host.createManagedConversation({ principalId, scopeId: todo.scopeId });
+    const conversationId = String(conversation.id);
+    const current = getAuthorizedPersonalTodo(config.host.govDb, target);
+    if (!current) return c.json({ ok: false, error: "forbidden" }, 403);
+    if (!current.reminderDue || current.version !== todo.version) {
+      return c.json({ ok: false, error: "提醒已更新，请刷新收件箱。" }, 409);
+    }
+    const res = await config.host.submitChatCommand({
+      principalId, runtimeEpoch, conversationId,
+      chatKey: "todo-follow-up:" + conversationId,
+      content: "请协助我跟进这项个人待办。以下是待办内容：" +
+        JSON.stringify({ title: current.title, notes: current.notes }),
+    });
+    if (!res.ok) return c.json({ ok: false, error: res.message ?? res.code }, res.httpStatus);
+    return c.json({ ok: true, conversationId, runtimeEpoch });
   });
 
   app.post("/api/todos/:id/status", async (c) => {
@@ -3539,6 +3645,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     projectionHub,
     close: async () => {
       closingMemoryStreams = true;
+      for (const abort of todoStreams.keys()) abort();
       closingWeb = Boolean(config.requestOperatorRestart);
       offHostChanges();
       projectionHub.closeAll();

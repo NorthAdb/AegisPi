@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { hasConversationAccess } from "./access.ts";
+import { hasActiveScopeAccess, hasConversationAccess } from "./access.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
@@ -14,6 +14,8 @@ export interface PersonalTodoRow {
   title: string;
   notes: string;
   due_at: number | null;
+  remind_at: number | null;
+  reminded_at: number | null;
   status: TodoStatus;
   source_conversation_id: string | null;
   source_runtime_epoch: string | null;
@@ -31,6 +33,9 @@ export interface PersonalTodoView {
   title: string;
   notes: string;
   dueAt: number | null;
+  remindAt: number | null;
+  remindedAt: number | null;
+  reminderDue: boolean;
   status: TodoStatus;
   sourceConversationId: string | null;
   sourceRuntimeEpoch: string | null;
@@ -75,6 +80,9 @@ function toTodoView(db: DatabaseSync, row: PersonalTodoRow, actorPrincipalId: st
     title: row.title,
     notes: row.notes,
     dueAt: row.due_at,
+    remindAt: row.remind_at,
+    remindedAt: row.reminded_at,
+    reminderDue: row.status === "OPEN" && row.reminded_at !== null,
     status: row.status,
     sourceConversationId: canOpen ? row.source_conversation_id : null,
     sourceRuntimeEpoch: canOpen ? row.source_runtime_epoch : null,
@@ -87,6 +95,10 @@ function toTodoView(db: DatabaseSync, row: PersonalTodoRow, actorPrincipalId: st
   };
 }
 
+function validReminderTime(value: number | null | undefined): boolean {
+  return value == null || (Number.isSafeInteger(value) && Math.abs(value) <= 8_640_000_000_000_000);
+}
+
 export function createPersonalTodo(
   db: DatabaseSync,
   params: {
@@ -95,6 +107,7 @@ export function createPersonalTodo(
     title: string;
     notes?: string;
     dueAt?: number | null;
+    remindAt?: number | null;
     sourceConversationId?: string | null;
     sourceRuntimeEpoch?: string | null;
     sourceLabel?: string | null;
@@ -112,14 +125,17 @@ export function createPersonalTodo(
   if (params.sourceConversationId && !canPrincipalAccessConversation(
     db, params.principalId, params.sourceRuntimeEpoch ?? null, params.sourceConversationId,
   )) return { ok: false, httpStatus: 403, code: "forbidden", message: "Source conversation is unavailable" };
+  if (!validReminderTime(params.remindAt)) {
+    return { ok: false, httpStatus: 400, code: "invalid_remind_at", message: "remindAt must be an epoch millisecond timestamp or null" };
+  }
   const todoId = mintId("todo");
   const row = withImmediateTx(db, () => {
     db.prepare(
       `INSERT INTO personal_todos(
-         todo_id, principal_id, scope_id, title, notes, due_at, status,
+         todo_id, principal_id, scope_id, title, notes, due_at, remind_at, status,
          source_conversation_id, source_runtime_epoch, source_label,
          version, completed_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, 1, NULL, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, 1, NULL, ?, ?)`,
     ).run(
       todoId,
       params.principalId,
@@ -127,6 +143,7 @@ export function createPersonalTodo(
       title,
       (params.notes ?? "").trim(),
       params.dueAt ?? null,
+      params.remindAt ?? null,
       params.sourceConversationId ?? null,
       params.sourceRuntimeEpoch ?? null,
       params.sourceLabel ?? null,
@@ -177,13 +194,55 @@ export function listPersonalTodos(
 
   const out: PersonalTodoView[] = [];
   for (const row of rows) {
-    const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
-    if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
-      continue;
-    }
+    if (!canAccessTodo(db, row, params.principalId)) continue;
     out.push(toTodoView(db, row, params.principalId));
   }
   return out;
+}
+
+export function listActiveTodoReminders(db: DatabaseSync, principalId: string): PersonalTodoView[] {
+  const rows = db.prepare(`
+    SELECT * FROM personal_todos
+    WHERE principal_id = ? AND status = 'OPEN' AND reminded_at IS NOT NULL
+    ORDER BY remind_at, todo_id
+  `).all(principalId) as unknown as PersonalTodoRow[];
+  return rows.filter((row) => canAccessTodo(db, row, principalId))
+    .map((row) => toTodoView(db, row, principalId));
+}
+
+function canAccessTodo(db: DatabaseSync, row: PersonalTodoRow, principalId: string): boolean {
+  return row.principal_id === principalId && hasActiveScopeAccess(db, row.scope_id, principalId);
+}
+
+export function fireDueTodoReminders(db: DatabaseSync, now: number): string[] {
+  return withImmediateTx(db, () => {
+    const due = db.prepare(`
+      SELECT * FROM personal_todos
+      WHERE status = 'OPEN' AND remind_at IS NOT NULL AND remind_at <= ? AND reminded_at IS NULL
+      ORDER BY remind_at, todo_id
+    `).all(now) as unknown as PersonalTodoRow[];
+    const claim = db.prepare(`
+      UPDATE personal_todos SET reminded_at = ?
+      WHERE todo_id = ? AND principal_id = ? AND scope_id = ? AND version = ?
+        AND status = 'OPEN' AND remind_at = ? AND reminded_at IS NULL
+    `);
+    const principals = new Set<string>();
+    for (const row of due) {
+      if (!canAccessTodo(db, row, row.principal_id)) continue;
+      if (claim.run(now, row.todo_id, row.principal_id, row.scope_id, row.version, row.remind_at).changes !== 1) continue;
+      const written = writeAuditEvent(db, {
+        entityType: "personal_todo",
+        entityId: row.todo_id,
+        eventKey: "todo:reminder:" + row.todo_id + ":v" + row.version,
+        eventType: "todo_reminder_fired",
+        occurredAt: now,
+        details: { principalId: row.principal_id, scopeId: row.scope_id, remindAt: row.remind_at },
+      });
+      if (!written) throw new Error("To-do reminder audit key already exists");
+      principals.add(row.principal_id);
+    }
+    return [...principals];
+  });
 }
 
 export function getAuthorizedPersonalTodo(
@@ -193,11 +252,7 @@ export function getAuthorizedPersonalTodo(
   const row = db.prepare("SELECT * FROM personal_todos WHERE todo_id = ?").get(params.todoId) as
     | PersonalTodoRow
     | undefined;
-  if (!row || row.principal_id !== params.principalId) return null;
-  const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
-  if (!scope || scope.cancelled !== 0 || !isPrincipalAuthorizedForScope(scope, params.principalId)) {
-    return null;
-  }
+  if (!row || !canAccessTodo(db, row, params.principalId)) return null;
   return toTodoView(db, row, params.principalId);
 }
 
@@ -210,6 +265,9 @@ export function updatePersonalTodo(
     title?: string;
     notes?: string;
     dueAt?: number | null;
+    remindAt?: number | null;
+    snooze?: true;
+    scopeId?: string;
     now: number;
   },
 ): { ok: true; todo: PersonalTodoView } | { ok: false; httpStatus: 400 | 403 | 404 | 409; code: string; message: string } {
@@ -218,7 +276,7 @@ export function updatePersonalTodo(
       | PersonalTodoRow
       | undefined;
     if (!row) return { ok: false, httpStatus: 404, code: "todo_not_found", message: "To-do not found" };
-    if (row.principal_id !== params.principalId) {
+    if (row.principal_id !== params.principalId || (params.scopeId !== undefined && params.scopeId !== row.scope_id)) {
       return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for this to-do" };
     }
     const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;
@@ -233,6 +291,15 @@ export function updatePersonalTodo(
         message: `Expected version ${params.expectedVersion}, actual ${row.version}`,
       };
     }
+    if (params.snooze && (row.status !== "OPEN" || row.reminded_at === null)) {
+      return { ok: false, httpStatus: 409, code: "reminder_inactive", message: "To-do reminder is no longer active" };
+    }
+    const requestedReminder = params.snooze ? params.now + 3_600_000 : params.remindAt;
+    if (!validReminderTime(requestedReminder)) {
+      return { ok: false, httpStatus: 400, code: "invalid_remind_at", message: "remindAt must be an epoch millisecond timestamp or null" };
+    }
+    const nextRemindAt = requestedReminder === undefined ? row.remind_at : requestedReminder;
+    const nextRemindedAt = params.snooze || nextRemindAt !== row.remind_at ? null : row.reminded_at;
     const nextTitle = params.title !== undefined ? params.title.trim() : row.title;
     if (!nextTitle) {
       return { ok: false, httpStatus: 400, code: "empty_title", message: "To-do title cannot be empty" };
@@ -243,10 +310,10 @@ export function updatePersonalTodo(
     const upd = db
       .prepare(
         `UPDATE personal_todos
-            SET title = ?, notes = ?, due_at = ?, version = version + 1, updated_at = ?
+            SET title = ?, notes = ?, due_at = ?, remind_at = ?, reminded_at = ?, version = version + 1, updated_at = ?
           WHERE todo_id = ? AND version = ?`,
       )
-      .run(nextTitle, nextNotes, nextDueAt, params.now, row.todo_id, row.version);
+      .run(nextTitle, nextNotes, nextDueAt, nextRemindAt, nextRemindedAt, params.now, row.todo_id, row.version);
     if (Number(upd.changes) !== 1) {
       return { ok: false, httpStatus: 409, code: "todo_version_conflict", message: "Concurrent update detected" };
     }
@@ -254,7 +321,7 @@ export function updatePersonalTodo(
       entityType: "personal_todo",
       entityId: row.todo_id,
       eventKey: `todo:update:${row.todo_id}:v${row.version + 1}`,
-      eventType: "todo_updated",
+      eventType: params.snooze ? "todo_reminder_snoozed" : "todo_updated",
       occurredAt: params.now,
       details: { principalId: params.principalId, scopeId: row.scope_id, version: row.version + 1 },
     });
@@ -273,6 +340,7 @@ export function setPersonalTodoStatus(
     todoId: string;
     principalId: string;
     status: TodoStatus;
+    scopeId?: string;
     expectedVersion?: number;
     now: number;
   },
@@ -284,7 +352,7 @@ export function setPersonalTodoStatus(
       | PersonalTodoRow
       | undefined;
     if (!row) return { ok: false, httpStatus: 404, code: "todo_not_found", message: "To-do not found" };
-    if (row.principal_id !== params.principalId) {
+    if (row.principal_id !== params.principalId || (params.scopeId !== undefined && params.scopeId !== row.scope_id)) {
       return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for this to-do" };
     }
     const scope = db.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(row.scope_id) as ScopeRow | undefined;

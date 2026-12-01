@@ -393,6 +393,8 @@ const IMPORTANT_EVENT_TYPES = new Set<string>([
   "scope_revoked",
   "budget_denied",
   "todo_created",
+  "todo_reminder_fired",
+  "todo_reminder_snoozed",
   "todo_completed",
   "todo_reopened",
   "persona_updated",

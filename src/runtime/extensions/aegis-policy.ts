@@ -61,7 +61,7 @@ import {
   type GithubWriteAllowlistEntry,
 } from "../../governance/rules.ts";
 import { markOutboxObservedByReentry } from "../../governance/signal-outbox.ts";
-import { createPersonalTodo, setPersonalTodoStatus } from "../../governance/todos.ts";
+import { createPersonalTodo, setPersonalTodoStatus, updatePersonalTodo } from "../../governance/todos.ts";
 import type { GitHubMcpBridge } from "../mcp-bridge.ts";
 import {
   submitApprovedEmailEffect,
@@ -236,7 +236,7 @@ const ALLOWED_TIER0_OR_DELEGATE_TOOLS = new Set([
   "routine_create",
 ]);
 
-const WORKFLOW_TOOLS = new Set(["ask_user_decision", "routine_draft_propose", "todo_create", "todo_complete"]);
+const WORKFLOW_TOOLS = new Set(["ask_user_decision", "routine_draft_propose", "todo_create", "todo_set_reminder", "todo_complete"]);
 
 export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
@@ -1173,11 +1173,12 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         title: { type: "string" },
         notes: { type: "string" },
         dueAt: { type: "number" },
+        remindAt: { type: "integer", description: "Optional Unix timestamp in milliseconds." },
       },
       required: ["title"],
     },
     async execute(args, api): Promise<ToolExecutionResult> {
-      const typed = args as { title: string; notes?: string; dueAt?: number };
+      const typed = args as { title: string; notes?: string; dueAt?: number; remindAt?: number };
       const conversationId = String(api.conversationId);
       const auth = resolveAuth(conversationId);
       const res = createPersonalTodo(options.govDb, {
@@ -1186,6 +1187,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         title: typed.title,
         notes: typed.notes,
         dueAt: typed.dueAt ?? null,
+        remindAt: typed.remindAt,
         sourceConversationId: conversationId,
         sourceRuntimeEpoch: options.getRuntimeEpoch(),
         sourceLabel: `对话 #${conversationId}`,
@@ -1199,6 +1201,31 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       }
       options.onGovernanceMutated?.(conversationId, "todo_created");
       return { output: [{ type: "text", text: JSON.stringify({ ok: true, todo: res.todo }) }] };
+    },
+  });
+
+  const todoSetReminderTool = defineTool({
+    name: "todo_set_reminder",
+    description: "Set an existing personal to-do reminder in the current scope. Pass null to clear it.",
+    replay: "unsafe",
+    parameters: {
+      type: "object",
+      properties: {
+        todoId: { type: "string" },
+        remindAt: { type: ["integer", "null"], description: "Unix timestamp in milliseconds, or null to clear." },
+      },
+      required: ["todoId", "remindAt"],
+    },
+    async execute(args, api): Promise<ToolExecutionResult> {
+      const { todoId, remindAt } = args as { todoId: string; remindAt: number | null };
+      const conversationId = String(api.conversationId);
+      const auth = resolveAuth(conversationId);
+      const res = updatePersonalTodo(options.govDb, {
+        todoId, remindAt, principalId: auth.principalId, scopeId: auth.scopeId, now: nowFn(),
+      });
+      if (res.ok) options.onGovernanceMutated?.(conversationId, "todo_updated");
+      const response = res.ok ? res : { ok: false, code: res.code, message: res.message };
+      return { isError: !res.ok, output: [{ type: "text", text: JSON.stringify(response) }] };
     },
   });
 
@@ -1221,6 +1248,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         todoId: typed.todoId,
         principalId: auth.principalId,
         status: "DONE",
+        scopeId: auth.scopeId,
         now: nowFn(),
       });
       if (!res.ok) {
@@ -1389,7 +1417,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       routineCreateTool,
       ...(options.egressPolicy?.stage === 3 ? [...stageThreeReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool] : []),
       ...(hasStageTwoCapabilities(options.egressPolicy?.stage)
-        ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoCompleteTool] : []),
+        ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoSetReminderTool, todoCompleteTool] : []),
     ],
     hooks: [
       hook(ToolTask, {

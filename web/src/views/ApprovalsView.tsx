@@ -11,7 +11,15 @@ import { InlineApprovalCard } from "../components/InlineApprovalCard";
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 
+function localReminderInput(time: number | null): string {
+  if (time === null) return "";
+  const date = new Date(time);
+  return new Date(time - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 interface ApprovalsViewProps {
+  reminders: PersonalTodoView[];
+  onFollowUpTodo: (todoId: string) => Promise<void>;
   onJumpToConversation: (conversationId: string) => void;
   onGlobalRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
@@ -19,6 +27,8 @@ interface ApprovalsViewProps {
 }
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
+  reminders,
+  onFollowUpTodo,
   onJumpToConversation,
   onGlobalRefresh,
   onToast,
@@ -31,6 +41,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [history, setHistory] = useState(false);
   const [newTodoTitle, setNewTodoTitle] = useState("");
   const [newTodoDue, setNewTodoDue] = useState("");
+  const [newTodoReminder, setNewTodoReminder] = useState("");
+  const [actingOnReminder, setActingOnReminder] = useState<string | null>(null);
   const [editingTodo, setEditingTodo] = useState<PersonalTodoView | null>(null);
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftView | null>(null);
   const [savingTodo, setSavingTodo] = useState(false);
@@ -59,6 +71,26 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     setEditingTodo(null);
     setNewTodoTitle("");
     setNewTodoDue("");
+    setNewTodoReminder("");
+  };
+
+  const actOnReminder = async (todo: PersonalTodoView, action: "done" | "snooze" | "follow-up") => {
+    setActingOnReminder(todo.todoId);
+    try {
+      if (action === "follow-up") {
+        await onFollowUpTodo(todo.todoId);
+        return;
+      }
+      const result = action === "done"
+        ? await api.setTodoStatus(todo.todoId, "DONE", todo.version)
+        : await api.snoozeTodo(todo.todoId, todo.version);
+      if (!result.data.ok) onToast(result.data.error ?? "无法更新提醒。");
+      await loadAll();
+    } catch {
+      onToast("连接未恢复，请稍后重试。");
+    } finally {
+      setActingOnReminder(null);
+    }
   };
 
   return (
@@ -171,13 +203,44 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <h3 className="text-sm font-semibold text-slate-800">
             个人待办 ({todos.filter((t) => t.status === "OPEN").length} 待完成 / 共 {todos.length})
           </h3>
+          {reminders.length > 0 && (
+            <div className="space-y-2" data-todo-reminders>
+              <h4 className="text-sm font-semibold text-rose-800">已到期提醒</h4>
+              {reminders.map((todo) => (
+                <article key={todo.todoId} data-todo-reminder={todo.todoId}
+                  className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm">
+                  <div className="font-medium break-words">{todo.title}</div>
+                  {todo.notes && <p className="mt-1 break-words text-xs text-slate-700">{todo.notes}</p>}
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                    {([
+                      ["done", "已完成"],
+                      ["snooze", "延后 1 小时"],
+                      ["follow-up", "交给 Pi 处理"],
+                    ] as const).map(([action, label]) => (
+                      <button key={action} type="button" disabled={actingOnReminder !== null}
+                        data-reminder-action={action}
+                        onClick={() => void actOnReminder(todo, action)}
+                        className="min-h-9 rounded-md border border-rose-200 bg-white px-2 text-rose-900 disabled:opacity-50">
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               if (!newTodoTitle.trim() || savingTodo) return;
               setSavingTodo(true);
               try {
-                const params = { title: newTodoTitle.trim(), dueAt: newTodoDue ? Date.parse(`${newTodoDue}T00:00:00`) : null };
+                const params = {
+                  title: newTodoTitle.trim(),
+                  dueAt: newTodoDue ? Date.parse(`${newTodoDue}T00:00:00`) : null,
+                  remindAt: editingTodo && newTodoReminder === localReminderInput(editingTodo.remindAt)
+                    ? editingTodo.remindAt : newTodoReminder ? Date.parse(newTodoReminder) : null,
+                };
                 const res = editingTodo
                   ? await api.updateTodo(editingTodo.todoId, { ...params, expectedVersion: editingTodo.version })
                   : await api.createTodo(params);
@@ -199,13 +262,21 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               data-todo-title-input
               value={newTodoTitle}
               onChange={(e) => setNewTodoTitle(e.target.value)}
-              placeholder="新增个人待办（首版仅展示与排序，无主动提醒）"
+              placeholder="新增个人待办"
               className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
             />
             <input
               type="date"
+              aria-label="待办到期日期"
               value={newTodoDue}
               onChange={(e) => setNewTodoDue(e.target.value)}
+              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+            />
+            <input
+              type="datetime-local"
+              aria-label="提醒时间"
+              value={newTodoReminder}
+              onChange={(e) => setNewTodoReminder(e.target.value)}
               className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
             />
             <button
@@ -243,6 +314,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     </div>
                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-2">
                       {t.dueAt && <span>到期：{new Date(t.dueAt).toLocaleDateString()}</span>}
+                      {t.remindAt !== null && <span>提醒：{new Date(t.remindAt).toLocaleString()}</span>}
                       {t.sourceLabel && <span>来源：{t.sourceLabel}</span>}
                     </div>
                   </div>
@@ -250,6 +322,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     <button type="button" className="text-blue-700" data-action="edit-todo" onClick={() => {
                       setEditingTodo(t);
                       setNewTodoTitle(t.title);
+                      setNewTodoReminder(localReminderInput(t.remindAt));
                       setNewTodoDue(t.dueAt === null ? "" : new Date(t.dueAt).toLocaleDateString("sv-SE"));
                     }}>编辑</button>
                     <button type="button" className="text-blue-700" onClick={() => void onCreateConversation(t.title)}>

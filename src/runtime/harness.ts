@@ -76,6 +76,7 @@ import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-wo
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { DreamingPoller, recoverDreamingReservations, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
+import { TodoReminderPoller } from "../capabilities/timers/todo-reminders.ts";
 import {
   expireOverdueBusinessDecisions,
   listPendingDecisionOutboxItems,
@@ -153,6 +154,7 @@ export interface AegisHostConfig {
   skillsEnabled?: boolean;
   routinesEnabled?: boolean;
   routinePollIntervalMs?: number;
+  todoReminderPollIntervalMs?: number;
   skillScriptRunner?: (params: {
     skillId: string;
     scriptId: string;
@@ -471,6 +473,8 @@ export class AegisHostRuntime {
   >;
   readonly #activeSkillLockKeyByConv: Map<string, string>;
   #routinePoller: RoutinePoller | null = null;
+  #todoReminderPoller: TodoReminderPoller | null = null;
+  readonly #todoReminderListeners = new Set<(principalId: string) => void>();
 
   private constructor(params: {
     config: AegisHostConfig;
@@ -551,6 +555,11 @@ export class AegisHostRuntime {
     completedAt: number;
   } | null {
     return this.#lastStreamMetrics.get(conversationId) ?? null;
+  }
+
+  onTodoRemindersFired(listener: (principalId: string) => void): () => void {
+    this.#todoReminderListeners.add(listener);
+    return () => this.#todoReminderListeners.delete(listener);
   }
 
   onConversationChange(listener: (ev: ConversationLiveChange) => void): () => void {
@@ -2074,6 +2083,17 @@ export class AegisHostRuntime {
         host.#routinePoller.start();
       }
 
+      if (hasStageTwoCapabilities(egressPolicy.stage)) {
+        host.#todoReminderPoller = new TodoReminderPoller({
+          govDb,
+          now: nowFn,
+          pollIntervalMs: config.todoReminderPollIntervalMs,
+          onFired: (principalId) => {
+            for (const listener of host.#todoReminderListeners) listener(principalId);
+          },
+        });
+        host.#todoReminderPoller.start();
+      }
       return host;
     } catch (err) {
       if (harness) {
@@ -3078,6 +3098,7 @@ export class AegisHostRuntime {
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
     this.#dreaming?.stop();
+    this.#todoReminderPoller?.stop();
     if (this.#maintenanceTimer) {
       clearInterval(this.#maintenanceTimer);
       this.#maintenanceTimer = null;
