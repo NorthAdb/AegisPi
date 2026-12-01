@@ -69,7 +69,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 ### 永久非目标与低优先级后续演进
 
 - **永久红线（绝不打破）**：不把密钥交由容器、MCP 公共环境、双库/WAL 或模型检查点处理；不做无人值守的自主脚本生成、自动技能晋升或自动覆写长期记忆；不堆叠 4,000+ SaaS OAuth、不做桌面 GUI Computer Use 或重型 Electron 壳。
-- **低优先级后续演进（已排期）**：QuickJS Code Mode、Telegram 通道、CalDAV、PWA 包装、Pi 原生 `thinkingLevel` 与 Watchdog / Dreaming / 自进化加厚方案均已沉淀至 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
+- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B` 一键启动与界面工作区授权、`R-02` 原生思考档位、`R-03` 无重启双槽位热切、`R-04` 待办到期提醒、`R-05` 安全 PWA 静态壳、`R-05B` 双库配对还原、以及 `R-06`–`R-08` Watchdog / Dreaming / 受控自进化三层加厚）已全部落地；剩余外部真机联调（`R-01`）与 P3 生态拓展（QuickJS Code Mode、Telegram、CalDAV、第二家模型供应商）见 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
 
 ---
 
@@ -168,16 +168,16 @@ sequenceDiagram
 
 针对开源自进化智能体易发“单次幻觉或二阶注入污染全局技能库”的风险，阶段三落地了完全受门禁保护的轻量演进闭环：
 
-1. **C1 结构化脱敏候选提取**：仅从宿主治理事实（失败类型、工具名、错误码等结构化字段）提取技能修订候选，严禁将未经脱敏的外部工具原文直接拼入候选文本，零自动生成可执行脚本。
-2. **C2 基于 `conv.fork()` 的零副作用影子回放**：利用 `pi-durable` 原生 `conv.fork()` 在创建提交内原子写入 `ShadowMetaDoc`，启动期通过公开存储接口与治理库执行双向对账。影子会话叠加三层失败关闭隔离（策略层禁用真实副作用与 `tool_search`、提交器与工作区写入拒绝影子主体、仅允许录制件与独立 `shadow` 预算池），确保影子分支对生产外发、生产工作区、记忆与生产预算的修改恒为 `0`。
+1. **C1 结构化脱敏候选提取与人工辅助起草**：默认仅从宿主治理事实（失败类型、工具名、错误码等结构化字段）提取技能修订候选；显式启用 `skillDrafting` 后可在视图②手动触发 LLM 辅助起草修订，输入严格限定四类洁净白名单（现行 Skill 正文、结构化步骤、Watchdog 停滞枚举与单行人工提示，绝不拼接原始邮件/仓库/沙箱输出），过 13 类与凭据扫描后重置为 `DRAFT` 待重验，零自动生成可执行脚本。
+2. **C2 基于 `conv.fork()` 的零副作用单会话与多会话 A/B 影子回放**：利用 `pi-durable` 原生 `conv.fork()` 在创建提交内原子写入 `ShadowMetaDoc`，启动期通过公开存储接口与治理库执行双向对账。影子会话叠加三层失败关闭隔离（策略层禁用真实副作用与 `tool_search`、提交器与工作区写入拒绝影子主体、仅允许脱敏录制件与独立 `shadow` 预算池），同时支持 3–5 条同类历史会话的配对 `control` vs `treatment` A/B 影子对照（并发峰值 2、启动前整批预算预检），确保影子分支对生产外发、生产工作区、记忆与生产预算的修改恒为 `0`。
 3. **C3 单事务 CAS 人工晋升与防复活回滚**：所有者在控制台审阅候选差异与影子回放结果后，单事务 CAS 晋升为带版本链的新版 Skill（已有会话经 `skill_set_hash` 锁定版本，新版本仅对新任务生效，撤权即时生效）；一键回滚保留撤销记录，防止旧版本在重放或重启中复活。
 
-### 4.6 L0–L3 分层记忆、30 秒幂等例程与确定性 Watchdog（G-A4）
+### 4.6 L0–L3 分层记忆、30 秒幂等例程、待办提醒与三层 Watchdog（G-A4）
 
-- **分层记忆与安全召回**：L0 冻结快照随系统上下文稳定注入；L1/L2 记忆存入 SQLite FTS5 虚表（`memory_notes_fts`）与引用图（`memory_refs`），支持有界 2 跳扩展召回，每一跳均强制校验主体、作用域、有效期、墓碑（`memory_tombstones`）与 13 类提示词注入扫描结果，支持一键生成 `MEMORY.md` 预览与导出。
-- **夜间纯确定性 L3 Dreaming**：在配置的静默时间窗口内由宿主独立调度，占用独立 `summary` 预算配额且零外部模型请求，执行 13 类扫描复检与整理，仅产出待所有者在视图④审阅“采纳 / 忽略”的建议条目。
-- **30 秒幂等例程与多轮草稿**：独立于 Hono 的宿主轮询器每 30 秒扫描到期例程，以 `(routineId, scheduledInstantUtc)` 唯一登记触发并按时区计算计划、UTC 保存触发瞬间，停机漏期自动合并为最近一期。用户可在聊天中用自然语言起草并多轮修订同一例程草稿卡，确认后才启用。
-- **后台 Worker 与确定性 Watchdog（G-A4）**：耗时任务走 `{ background: true }` 独立锚点与 `SubmissionSettled` 跨强杀幂等回流，前台可随时继续聊天、停止（`abort`）、插话纠偏（`steer`）或失败续跑（`continue`）。挂接在 `afterTools` 钩子上的确定性 Watchdog 监控后台 Worker 重复调用死循环，不触发任何额外模型请求，先注入有界 `steer` 纠偏，仍无进展则直接硬终止并记录审计回执。
+- **分层记忆、L0 硬预算与安全召回**：L0 冻结快照施加每作用域硬上限（`<= 2,200` 字符、`<= 12` 条）并随系统上下文稳定注入；L1/L2 记忆存入 SQLite FTS5 虚表（`memory_notes_fts`）与引用图（`memory_refs`），支持有界 2 跳扩展召回与热度统计，每一跳均强制校验主体、作用域、有效期、归档位、墓碑（`memory_tombstones`）与 13 类提示词注入扫描结果，支持一键生成 `MEMORY.md` 预览与导出。
+- **夜间 L3 Dreaming 三层整理**：在配置的静默时间窗口内由宿主独立调度，默认零模型请求，结合精确标题分组与中文友好 bigram/trigram 跨标题相似度检测重复与冲突，并对长期未命中笔记生成可一键还原的 `STALE_ARCHIVE`（绝不自动写入不可逆墓碑）以及 L0/L2 升降级建议；显式配置 `dreamingSummary` 后可基于 `memory_dirty_queue` 增量触发受控 `summary` 摘要提案（强制经来源披露核验与落库/采纳双次 13 类扫描），全部建议仍须所有者在视图④人工“采纳 / 忽略”。
+- **30 秒幂等例程、多轮草稿与到期提醒**：独立于 Hono 的宿主轮询器每 30 秒扫描到期例程与已设 `remindAt` 的个人待办，例程以 `(routineId, scheduledInstantUtc)` 唯一登记触发并按时区计算计划、停机漏期自动合并为最近一期；待办到期经 CAS 防重后通过 SSE 推送顶栏红点与收件箱置顶提醒。
+- **后台 Worker 与三层 Watchdog（G-A4）**：耗时任务走 `{ background: true }` 独立锚点与 `SubmissionSettled` 跨强杀幂等回流，前台可随时继续聊天、切换原生 `thinkingLevel` 思考档位、停止（`abort`）、插话纠偏（`steer`）或失败续跑（`continue`）。挂接在 `afterTools` 上的 Watchdog 内置滑动窗口（6 轮）、保目标结构指纹、连错 3 轮熔断、双源进展信号（含 64 条 LRU 只读探索记录）与 60% 预算/轮次无进展收敛闸门，默认零额外模型请求；显式启用 `watchdogClassifier` 后，仅在二次停滞时于 SQLite 事务外通过 `summary` 池做最多 1 次失败关闭裁判。
 
 ---
 
@@ -189,20 +189,20 @@ sequenceDiagram
 
 | 视图 / 入口 | 核心功能与真实状态绑定 |
 | --- | --- |
-| **① 对话与轨迹（ChatView）** | 多步流式回复、按本轮聚合的可展开工具步骤与紧凑工作回执；前台停止 / 插话纠偏 / 失败续跑；三种独立人机协作卡片；后台 Worker 状态与桌面侧栏 / 窄屏抽屉轨迹检查器。 |
-| **② 能力与例程（WorkspaceView）** | Gmail 宿主适配器与 GitHub MCP 分开展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、`fork()` 影子回放与版本晋升/回滚；例程启停、下次计划时刻、最近触发历史与原对话回跳。 |
-| **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办；Tier 1 规则管理与即时撤销；与对话内联卡共享同一宿主记录与 `decisionKey` 幂等语义，多标签页并发决定由服务端 CAS 仲裁。 |
-| **④ 记忆与成本（MemoryView）** | L0–L2 记忆条目管理、逐条送模授权、13 类隔离标记、墓碑遗忘进度与 `MEMORY.md` 预览导出；夜间 L3 Dreaming 建议审阅台；`prod` / `shadow` / `summary` 三池微美元账本（区分已结算、冻结、保守计费 `CHARGED_BOUND` 与可用额度）。 |
-| **全局顶栏与设置（AuditLogDrawer / SettingsPanel）** | 顶栏直达按日分组、可筛选的宿主操作记录抽屉并定位原任务；设置面板提供 `SOUL.md` 人设维护、双模型热切、Windows DPAPI 加密凭据接入、来源送模授权开关、「应用配置」同端口热重启与一键连通性自检。 |
+| **① 对话与轨迹（ChatView）** | 多步流式回复、原生 `thinkingLevel` 思考档位切换与可折叠流式思考面板、按本轮聚合的可展开工具步骤与紧凑工作回执；前台停止 / 插话纠偏 / 失败续跑；三种独立人机协作卡片；后台 Worker 状态与桌面侧栏 / 窄屏抽屉轨迹检查器。 |
+| **② 能力与例程（WorkspaceView）** | Gmail 宿主适配器与 GitHub MCP 分开展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、人工辅助起草、单会话与配对 A/B `fork()` 影子回放与版本晋升/回滚；例程启停、下次计划时刻、最近触发历史与原对话回跳。 |
+| **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办（含到期主动提醒高亮与完成/延后 1 小时/交给 Pi 处理）；Tier 1 规则管理与即时撤销；与对话内联卡共享同一宿主记录与 `decisionKey` 幂等语义，多标签页并发决定由服务端 CAS 仲裁。 |
+| **④ 记忆与成本（MemoryView）** | L0–L2 记忆条目管理、L0/L1/L2 逐条与版本化送模授权、13 类隔离标记、归档一键还原、墓碑遗忘进度与 `MEMORY.md` 预览导出；夜间 L3 Dreaming 建议审阅台（含提案 Diff）；`prod` / `shadow` / `summary` 三池微美元账本（区分已结算、冻结、保守计费 `CHARGED_BOUND` 与可用额度）。 |
+| **全局顶栏与设置（AuditLogDrawer / SettingsPanel）** | 顶栏直达按日分组、可筛选的宿主操作记录抽屉并定位原任务；设置面板提供 `SOUL.md` 人设维护、`router/worker` 无重启纯内存热切、工作区路径与预算调整、Windows DPAPI 加密凭据接入、来源与工作区送模授权开关、「应用配置」同端口热重启与一键连通性自检。 |
 
 ### 三类人机协作卡片与工作回执（职责绝不混用）
 
 - **内联外发审批卡（`InlineApprovalCard`）**：面向高风险外部副作用，绑定不可变草稿 `revision + actionHash + nonce` 与独立有效期，明确区分“已批准 / 正在提交 / 远端已确认 / 结果待核对”。
 - **业务选择卡（`InlineDecisionCard`）**：面向任务缺信息时的业务决策，支持单选与文字补充，默认等待 7 天（例程可带独立截止时间），通过 `Park/Signal` 唤醒原任务原地续跑，不授予外发权限。
-- **版本化例程草稿卡（`InlineRoutineDraftCard`）**：面向聊天多轮打磨周期任务，允许反复改时间/动作并刷新下次计划预览，显式确认最新版本后才落盘启用；另设独立**个人待办**（支持到期日、完成/重开、关联原对话及交给 Pi 执行或沉淀为例程）。
+- **版本化例程草稿卡（`InlineRoutineDraftCard`）**：面向聊天多轮打磨周期任务，允许反复改时间/动作并刷新下次计划预览，显式确认最新版本后才落盘启用；另设独立**个人待办**（支持到期日与 30 秒主动 SSE 提醒、完成/延后/重开、关联原对话及交给 Pi 执行或沉淀为例程）。
 - **紧凑工作回执（`runs.ts`）**：多步任务结束或进入待核对时展示结果、产物、等待项与账本实结/冻结费用，普通纯聊天保持简洁阅读体验。
 
-**鉴权与部署档**：本机默认绑定 `127.0.0.1:4310`，登录口令签发独立随机会话（服务端仅存哈希，最长 30 天，`HttpOnly` + `SameSite=Strict` + 精确 `Host/Origin` 校验），支持口令轮换一键撤销全部存量会话与 SSE 流；手机远程接入提供可选受信 HTTPS 同源档（强制 `__Host-` Cookie 前缀、`Secure`、`Path=/`、省略 `Domain`，未满足 HTTPS 前提拒绝监听外网）。
+**鉴权与部署档**：本机默认绑定 `127.0.0.1:4310`，登录口令签发独立随机会话（服务端仅存哈希，最长 30 天，`HttpOnly` + `SameSite=Strict` + 精确 `Host/Origin` 校验），支持口令轮换一键撤销全部存量会话与 SSE 流；手机远程接入提供可选受信 HTTPS 同源档（强制 `__Host-` Cookie 前缀、`Secure`、`Path=/`、省略 `Domain`，未满足 HTTPS 前提拒绝监听外网）与极简安全 PWA 静态壳（`sw.js` 仅缓存带显式静态头的构建资源与离线提示页，严禁缓存 `/`、`/api/*` 或 SSE）。
 
 ---
 
@@ -230,8 +230,8 @@ v1（历史归档于 Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/
 | **v2 阶段一（第 1–2 周）** | 已签收（本地替身 + Docker + Edge） | 候选 `8b3aad9`：S1–S5 SDK 契约、W1-A (9/9)、W1-B (`UNKNOWN`)、25/25 矩阵、S6 (0 泄漏)、V01–V06 全通过。[第 1 周审计](docs/v2/week1-audit/WEEK1-AUDIT-REPORT.md) · [第 2 周验收](docs/v2/week2-audit/WEEK2-ACCEPTANCE-REPORT.md) |
 | **v2 阶段二（第 3–4 周）与 UX-Next** | 已签收（本地替身 + Edge 双视口） | 候选 `a10500d` + `dd62e1e` / `9515438`：五类 P0 闭环、C4 MCP Pin、TLS/CONNECT SMTP、四视图桌面与窄屏、业务选择卡、版本化例程草稿、个人待办、`SOUL.md` 人设与顶栏操作记录抽屉全通过。[阶段二审计](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 交接](docs/v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md) |
 | **v2 阶段三（第 5–6 周收官）** | 已签收（本地替身 + 本机 Docker + Edge） | 候选 `72a9142`：静态门 8/8、阶段三套件 8/8、十分钟实机 Edge 演示（`84.9 s`）、历史回归 8/8（week1 / week2 / stage2 / 5 个 ux-next）全部退出码 `0`；两份锁文件零变更、冻结路径零改动、五类红线全通过。[阶段三总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [任务书 3](docs/v2/TASKBOOK-3-STAGE3.md) |
-| **有限真实模型探测（阶段二）** | 已实测（仅合成提示词） | 2026-11-28 在普通新会话向真实 DeepSeek 发送合成提示，验证流式增量与宿主账本实结（`464 microUSD` + 连接测试 `49 microUSD`），零本地记忆/Gmail/GitHub 接触。[网页首次接入验收](docs/v2/stage2-audit/WEB-ONBOARDING-VERIFICATION.md) |
-| **完整真实外部服务联调** | 暂缓（待所有者逐项授权） | 真实 DeepSeek 阶段三全链、真实 Gmail 只读与单封测试发信、真实 `github-mcp-server.exe` 读写及可选实体手机 HTTPS，保持默认关闭，留待后续按[任务书第十节](docs/v2/TASKBOOK-3-STAGE3.md#十合并后真实服务联调与总签收独立执行)逐项授权实测。 |
+| **v2 阶段三后 P1/P2 演进（`R-01B`–`R-08`）** | 已签收（本地替身 + 本机 Docker + Edge，`R-05` 待实体手机真机签收） | 候选 `e762be6`（`stage3_70da87e1`）：8 项静态门、13 项阶段三套件、十分钟实机演示与 8 项历史回归全部退出码 `0`；覆盖一键启动与工作区授权、思考档位与热切、待办提醒、PWA 安全壳、双库配对还原（`11→12→11` / `12→13→12` / `12→14→12`）及 Watchdog / Dreaming / 自进化三层增强，Docker 残留全 `0`。[后续演进路线](docs/v2/POST-STAGE3-ROADMAP.md) |
+| **真实外部服务联调（`R-01`）** | 进行中（1/4 已签收，其余按需逐项授权） | **真实 DeepSeek 阶段三全链已于 2026-11-30 签收**（流式、思考档位与 wire 硬核对、审批与送模拦截、后台 Worker + Docker 两阶段沙箱、`17` 笔账本实结 `$0.004469` 与官方对账，见 [R-01 DeepSeek 报告](docs/v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)）；真实 Gmail 只读与单封发信、真实 `github-mcp-server.exe` v2.1.0 及可选实体手机 HTTPS 保持默认关闭，留待逐项显式授权。 |
 | **v1 历史零信任基线** | 已封存（独立历史档案） | Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline)（`3a88b68`）：自动化 `327/327 PASS`、selfuse `31/31 PASS`（历史成绩，不计入 v2 统计）。[v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md) |
 
 ### 6.3 五类核心红线验证覆盖
@@ -283,7 +283,7 @@ $npm  = 'npm'
 & $npm --prefix web ci
 & $npm --prefix web run build
 
-# 2. 运行阶段三统一总验收（静态门 + 8 个阶段三套件 + 十分钟 Edge/Docker 演示 + 全部历史回归）
+# 2. 运行阶段三统一总验收（静态门 + 13 个阶段三套件 + 十分钟 Edge/Docker 演示 + 全部历史回归）
 & $node tests/stage3/run-all.ts --evidence-dir (Join-Path $env:TEMP 'aegispi-stage3-verify')
 ```
 

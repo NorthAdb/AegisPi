@@ -39,15 +39,20 @@ tests/
 
 | 文件 | 测试内容 |
 | --- | --- |
-| `run-all.ts` | **全局统一验收入口**：串联 8 项静态门 + 8 项阶段三套件 + 十分钟演示 + 8 项历史回归，输出总清单 `stage3-summary.json`；执行冻结 `week2` 前后自动差分回收强杀用例残留的 `aegis-w2-*` 容器/卷 |
+| `run-all.ts` | **全局统一验收入口**：串联 8 项静态门 + 13 项阶段三套件 + 十分钟演示 + 8 项历史回归，输出总清单 `stage3-summary.json`；执行冻结 `week2` 前后自动差分回收强杀用例残留的 `aegis-w2-*` 容器/卷 |
 | `run-sdk-s3-probes.ts` | Pi Durable 1.6.0 阶段三 SDK 行为探针（强开重入、子会话归属、原子 fork、工具后终止） |
 | `run-stage3-foundation.ts` | 阶段三底座：数据库迁移回滚、`prod`/`shadow`/`summary` 三预算池、控制台口令轮换撤销旧 Cookie/SSE、配对快照备份与防篡改核验 |
+| `run-native-thinking.ts` | `R-02` / `R-03` 原生 `thinkingLevel` wire 校验、压缩/摘要强制 `off` 与双槽位无重启热切隔离 |
+| `run-operator-workspace.ts` | `R-01B` 工作区配置、预算持久化、L1/L2 与工作区版本化送模授权及 Edge `390×844` 窄屏验收 |
+| `run-todo-reminders.ts` | `R-04` 个人待办 30 秒到期主动提醒、CAS 防重、主体隔离、SSE 快照/增量与 `11 → 14 → 11` 配对回滚演练 |
+| `run-pwa-https.ts` | `R-05` 本机 HTTPS 同源 PWA 静态壳（Edge 临时 SPKI + Node 请求级 `ca`）、`__Host-` Cookie、离线提示与仅静态缓存校验 |
+| `run-post-stage3-migration.ts` | `R-05B` 面向 `R-07`/`R-08` 的 `12 → 14 → 12` 停机配对备份、向前迁移、`--restore-paired-backup` 还原与旧版冷启动演练 |
 | `run-sandbox-pipeline.ts` | 真实 Docker 两阶段沙箱（`acquisition -> execution`）：私有目的拦截、归档越界/软硬链/gzip 炸弹 6 项校验、无网执行、Host Oracle 拒伪造 `result.json`、超限硬杀、双断点 `Stop-Process -Force` 孤儿回收与 `0/0/0` 零残留 |
 | `run-bg-worker.ts` | 后台 Worker 异步委派、真实 Docker 沙箱作业、三断点强杀幂等回流、受管文件导入（V03 冲突保护）与跨主体取消鉴权 |
 | `run-shadow-replay.ts` | 影子分支回放与三断点强杀 `QUARANTINED`，验证九表生产增量、父会话、外部替身与预算全部零副作用 |
-| `run-skill-candidates.ts` | 技能候选提案、并发晋升 `[200, 409]` CAS、人工晋升/回滚、来源撤权隐藏正文及 Edge `390×844` 窄屏验收 |
-| `run-watchdog.ts` | 确定性循环检测、单次 `WATCHDOG_STEER` 纠偏与终止，验证额外物理模型请求恒为 `0` |
-| `run-dreaming.ts` | 静默时段（含跨午夜与 DST）记忆整理、13 类隐私扫描、视图④手动新建与 `memory_save`（拒写 L0）、来源撤销联动转 `INVALIDATED`（Edge `390×844`） |
+| `run-skill-candidates.ts` | `R-08` 技能候选提案、手动辅助起草与失效重验、3 组配对 A/B 影子回放（并发峰值 2）、并发晋升 `[200, 409]` CAS、人工晋升/回滚、来源撤权隐藏正文及 Edge `390×844` 窄屏验收 |
+| `run-watchdog.ts` | `R-06` 滑窗/保目标结构指纹/连错熔断/双源进展与预算收敛校验，验证默认额外物理模型请求恒为 `0` 及可选事务外裁判与失败回退 |
+| `run-dreaming.ts` | `R-07` 静默时段（含跨午夜与 DST）记忆整理、中文跨标题相似度、可恢复归档、L0 预算、增量巡检、默认零摘要与显式授权摘要提案、13 类隐私扫描、视图④新建与来源撤销联动（Edge `390×844`） |
 | `run-demo-10min.ts` | **十分钟全链路演示**（真实 Edge `1280×800` + `390×844` + 真实 Docker）：A 前台流式/停止/纠偏/续跑 → B 后台沙箱 Worker + 工作区 + 邮件 → C 改稿保存 409 + 批准后 `Stop-Process -Force` 强杀重启展示 `结果待核对` → D 影子回放晋升/回滚 → E Watchdog → F 视图④记忆与失效刷新 |
 | `demo-host-launcher.ts` | 演示与性能脚本共用的正式宿主子进程启动器（`AegisHostRuntime` + `startWebServer`） |
 | `run-perf-compare.ts` | 同机性能对照脚本（对比基线 `d159900` 与当前候选：SQLite 冷暖打开、50 条历史裸 `fork`、后台负载首 token、两阶段沙箱暖启动 5 轮、Stage 2 浏览器核心指标） |
@@ -115,7 +120,7 @@ tests/
 ```powershell
 $NODE = "D:\AegisPi\tools\node-v22.23.5\node.exe"
 
-# 1. 全量阶段三统一验收（8 静态门 + 8 阶段三套件 + 十分钟演示 + 8 历史回归，约 20–30 分钟）
+# 1. 全量阶段三统一验收（8 静态门 + 13 阶段三套件 + 十分钟演示 + 8 历史回归，约 20–30 分钟）
 & $NODE tests/stage3/run-all.ts --evidence-dir docs/v2/stage3-audit/evidence
 
 # 2. 单独运行十分钟端到端演示（真实 Edge + 真实 Docker，约 75–95 秒）

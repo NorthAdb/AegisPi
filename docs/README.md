@@ -5,7 +5,7 @@
 ### 工程规范与架构决议（ADR）
 
 1. [README.md](../README.md)：项目定位、总体架构图、三阶段验收状态、快速复跑命令与 Windows 自用备注。
-2. [tests/README.md](../tests/README.md)：全局测试目录说明（真/假组件分工、25 项验收套件、3 个 Docker 镜像与两阶段沙箱生命周期、临时目录与自动回收机制）。
+2. [tests/README.md](../tests/README.md)：全局测试目录说明（真/假组件分工、全阶段验收套件、3 个 Docker 镜像与两阶段沙箱生命周期、临时目录与自动回收机制）。
 3. [AGENTS.md](../AGENTS.md)：锁定工具链、四层单向依赖、单点 Pi SDK 导入、双库分权与阶段边界。
 4. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)：封存 v1、以 `@earendil-works/pi-durable@1.6.0` 纯 TypeScript 重建的架构裁决。
 5. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)：整数微美元预算归属与轨迹防回退机制。
@@ -17,7 +17,7 @@
 2. **阶段二（第 3–4 周）**：[阶段二交付审计报告](v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [阶段二自测简报](v2/stage2-audit/STAGE2-SELFTEST-REPORT.md) · [Web 接入验证](v2/stage2-audit/WEB-ONBOARDING-VERIFICATION.md)（签收候选 `a10500d`）。
 3. **工作流体验改造（UX-Next）**：[UX-Next 实施规划](v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [UX-Next 交接与审计报告](v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md)（候选 `dd62e1e` / `9515438`）。
 4. **阶段三（第 5–6 周 · v2 收官）**：[任务书 3](v2/TASKBOOK-3-STAGE3.md) · [阶段三统一验收总清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [R-01 真实 DeepSeek 联调报告](v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md) · [脱敏证据目录](v2/stage3-audit/evidence/stage3-summary.json)（候选 `72a9142`）。
-5. **后续演进路线（Post-Stage-3）**：[后续演进路线与待做清单（POST-STAGE3-ROADMAP）](v2/POST-STAGE3-ROADMAP.md)（P0 真实联调、P1 思考档位/热切/提醒/PWA、P2 Watchdog/Dreaming/自进化加厚、P3 生态拓展与永久红线）。
+5. **后续演进路线（Post-Stage-3）**：[后续演进路线与待做清单（POST-STAGE3-ROADMAP）](v2/POST-STAGE3-ROADMAP.md)（P1 `R-01B`–`R-05B` 与 P2 `R-06`–`R-08` 已落地，含 P0 真实联调进度与 P3 生态拓展）。
 6. **依赖完整性记录**：[根目录依赖完整性](v2/dependency-integrity.json) · [独立前端依赖完整性](v2/web-dependency-integrity.json)。
 
 ---
