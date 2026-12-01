@@ -17,6 +17,11 @@ export async function watchConsole(cdp: MinimalCdpClient) {
       issues.consoleErrors.push(String(args[0]));
       originalError.apply(console, args);
     };
+    const originalWarn = console.warn;
+    console.warn = (...args) => {
+      if (/ResizeObserver loop/.test(String(args[0]))) issues.resizeObserver.push(String(args[0]));
+      originalWarn.apply(console, args);
+    };
     new PerformanceObserver(entries => {
       for (const { name } of entries.getEntries()) {
         const url = new URL(name);
@@ -34,9 +39,19 @@ export async function captureConsole(cdp: MinimalCdpClient, out: string | undefi
   }>(`(async () => {
     await document.fonts.ready;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.race([
+      Promise.allSettled(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+        .map(animation => animation.finished)),
+      new Promise(resolve => setTimeout(resolve, 400)),
+    ]);
     const viewport = [innerWidth, innerHeight];
-    const overflow = document.documentElement.scrollWidth - innerWidth;
-    return { viewport, overflow, theme: document.documentElement.dataset.theme, issues: window.aegisUiIssues };
+    const panels = document.querySelectorAll('[data-view-panel], .chat-heading, [data-command-panel], [data-settings-dialog], [data-audit-log-drawer]');
+    const overflow = Math.max(document.documentElement.scrollWidth - innerWidth,
+      ...Array.from(panels, panel => panel.scrollWidth - panel.clientWidth));
+    const overflowingElements = overflow > 0 ? Array.from(document.querySelectorAll('[data-view-panel] *'))
+      .filter(el => el.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 12).map(el => ({ tag: el.tagName, classes: el.getAttribute('class'), right: el.getBoundingClientRect().right })) : [];
+    return { viewport, overflow, overflowingElements, theme: document.documentElement.dataset.theme, issues: window.aegisUiIssues };
   })()`);
   if (out) {
     mkdirSync(out, { recursive: true });
@@ -46,4 +61,30 @@ export async function captureConsole(cdp: MinimalCdpClient, out: string | undefi
   assert.equal(state.overflow, 0, JSON.stringify(state));
   assert.deepEqual(state.issues, { consoleErrors: [], resizeObserver: [], csp: [], external: [] }, JSON.stringify(state));
   return state;
+}
+
+export async function reviewConsoleThemes(cdp: MinimalCdpClient, out: string | undefined, name: string, reveal?: string) {
+  const previous = await cdp.evalJs<{ width: number; height: number; pixels: number; theme: string }>(`({
+    width: innerWidth, height: innerHeight, pixels: devicePixelRatio, theme: window.aegisTheme.get()
+  })`);
+  const viewport = (width: number, height: number, deviceScaleFactor: number) =>
+    cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: width < 700 });
+  const settings = [];
+  try {
+    for (const [width, height] of [[1280, 800], [390, 844]]) {
+      await viewport(width!, height!, 1);
+      for (const theme of ["light", "dark"]) {
+        await cdp.evalJs(`window.aegisTheme.set(${JSON.stringify(theme)})`);
+        if (reveal) await cdp.evalJs(`document.querySelector(${JSON.stringify(reveal)})?.scrollIntoView({ block: 'start' })`);
+        const state = await captureConsole(cdp, out, `${name}-${width}-${theme}`);
+        assert.deepEqual(state.viewport, [width, height]);
+        assert.equal(state.theme, theme);
+        settings.push(state);
+      }
+    }
+  } finally {
+    await viewport(previous.width, previous.height, previous.pixels);
+    await cdp.evalJs(`window.aegisTheme.set(${JSON.stringify(previous.theme)})`);
+  }
+  return settings;
 }

@@ -17,8 +17,10 @@ import { scanMemoryText, SCANNER_CLASSES } from "../../src/governance/scanner.ts
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser } from "../week2/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
+import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
+const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
 const principalId = "owner";
 const scopeId = "scope:default";
 const modelId = "dreaming-test";
@@ -263,6 +265,7 @@ try {
 
   browser = await launchReliableHeadlessBrowser();
   const cdp = browser.cdp;
+  await watchConsole(cdp);
   await cdp.send("Page.enable", {});
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await cdp.send("Page.navigate", { url: server.baseUrl });
@@ -295,6 +298,7 @@ try {
   await cdp.waitFor(`${panel("ui-ignore")}.dataset.dreamingState === 'IGNORED'`, 10_000);
   await cdp.evalJs(`${panel("ui")}.querySelector('details summary').click()`);
   assert.equal(await cdp.evalJs(`${panel("ui")}.querySelector('details').open`), true);
+  await reviewConsoleThemes(cdp, evidenceDir, "dreaming", `[data-dreaming-id="${items.get("ui")!.id}"]`);
   await click("ui", "接受");
   await cdp.waitFor(`document.querySelector('[data-dreaming-state="ACCEPTED"]') !== null`, 10_000);
   assert.ok(revoke("ui"));

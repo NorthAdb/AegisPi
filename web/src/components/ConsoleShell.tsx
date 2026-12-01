@@ -2,8 +2,9 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button, Layout, Sidebar, SideNavigation } from "@earendil-works/elanor-react";
 import { AddIcon, BookIcon, ChatBubbleIcon, FolderIcon, HistoryIcon, InboxIcon, LeftPanelCloseIcon,
   LeftPanelOpenIcon, LogoutIcon, MenuIcon, SettingsIcon } from "@earendil-works/elanor-icons-react";
-import { formatMicroUsd, type ConversationItem } from "../client/api";
+import type { ConversationItem } from "../client/api";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
+import { SearchIcon } from "@earendil-works/elanor-icons-react/search";
 
 export const views = [
   { id: "chat", label: "对话", Icon: ChatBubbleIcon },
@@ -31,6 +32,7 @@ interface Props {
   onSettings?: () => void;
   onWorkspaceSettings?: () => void;
   onAudit: () => void;
+  onCommands: () => void;
   onLogout: () => void;
   chargedMu: number;
   limitMu: number;
@@ -79,6 +81,10 @@ export function ConsoleShell(props: Props) {
               </Button>
             </Sidebar.Header>
             <Sidebar.Content className="console-navigation-content">
+              <Button hierarchy="tertiary" className="command-trigger" aria-label="搜索命令或会话"
+                onClick={() => { dismiss(); props.onCommands(); }}>
+                <SearchIcon /><span>搜索</span><kbd>Ctrl K</kbd>
+              </Button>
               <Button hierarchy="secondary" className="new-conversation" data-action="new-conversation" aria-label="新建对话"
                 onClick={() => { dismiss(); props.onCreate(); }}>
                 <AddIcon /><span>新建对话</span>
@@ -114,7 +120,7 @@ export function ConsoleShell(props: Props) {
             </Sidebar.Content>
             <Sidebar.Footer className="console-footer">
               <div className="console-budget" title="今日预算">
-                <span>今日预算</span><strong>{formatMicroUsd(props.chargedMu)} / {formatMicroUsd(props.limitMu)}</strong>
+                <span>今日预算 · μUSD</span><strong>{props.chargedMu.toLocaleString()} / {props.limitMu.toLocaleString()}</strong>
                 <progress aria-label="今日预算" value={props.chargedMu} max={Math.max(1, props.limitMu)} />
               </div>
               <ThemeSelect />
@@ -151,6 +157,7 @@ export function ConsoleShell(props: Props) {
             </Button>
             <span>{views.find((view) => view.id === props.activeView)?.label}</span>
             {props.inboxCount > 0 && <span className="inbox-count" aria-label={`等你处理 ${props.inboxCount} 项`}>{props.inboxCount}</span>}
+            <Button hierarchy="tertiary" className="mobile-search" aria-label="搜索命令或会话" onClick={props.onCommands}><SearchIcon /></Button>
           </Layout.Header>
           <div className="console-viewport">{props.children}</div>
         </Layout.Main>

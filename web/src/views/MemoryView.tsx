@@ -1,3 +1,4 @@
+import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatMicroUsd, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
 
@@ -74,8 +75,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
   function disclosureButton(note: Extract<MemoryModelContext, { available: true }>["notes"][number]) {
     if (!modelContext?.available) return null;
     return note.confirmation && (!note.authorized || note.managedGrant) && (
-                        <button type="button" data-memory-disclosure={note.noteId} disabled={savingDisclosure}
-                          className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium disabled:opacity-50"
+                        <Button hierarchy="tertiary" type="button" data-memory-disclosure={note.noteId} disabled={savingDisclosure}
+                          className="rounded-md border border-line px-2.5 py-1.5 font-medium disabled:opacity-50"
                           onClick={async () => {
                             const authorize = !note.authorized;
                             if (authorize && !window.confirm(
@@ -93,7 +94,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                             }
                           }}>
                           {note.managedGrant ? "撤销送模授权" : "授权发送给模型"}
-                        </button>
+                        </Button>
                       );
   }
 
@@ -104,25 +105,21 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
   return (
     <section
       data-view-panel="memory"
-      className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 md:p-8"
+      className="governance-page custom-scroll"
     >
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">记忆管理与治理成本账本</h2>
-            <p className="text-xs text-slate-500 mt-1">
-              遗忘状态由治理库墓碑与 FTS 实际清理回执驱动；成本全部来自整数 microUSD 预算账本（不含假浮点数）。
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
+      <div className="governance-content">
+        <PageHeader.Root className="governance-heading">
+          <PageHeader.Row>
+            <PageHeader.Title level={1}>记忆与成本</PageHeader.Title>
+            <PageHeader.Actions className="memory-actions">
             {scopeId && (
-              <button type="button" className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
+              <Button hierarchy="tertiary" type="button" className="px-3 py-1.5 rounded-lg bg-solid text-on-solid font-medium"
                 data-action="new-memory"
                 onClick={() => setEditor({ title: "", body: "", tier: "L1", domain: memory.l0Snapshot.domain })}>
                 新建记忆
-              </button>
+              </Button>
             )}
-            <button
+            <Button hierarchy="tertiary"
               type="button"
               data-action="preview-memory-md"
               onClick={async () => {
@@ -134,91 +131,92 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                 if (res.data.ok) setMemoryExportPreview(res.data.markdown);
                 else onToast("无法生成 MEMORY.md 预览");
               }}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-medium"
+              className="px-3 py-1.5 rounded-lg border border-line bg-canvas text-ink font-medium"
             >
               {memoryExportPreview !== null ? "收起 MEMORY.md 预览" : "预览 MEMORY.md"}
-            </button>
-            <a
+            </Button>
+            <ButtonLink hierarchy="tertiary"
               href="/api/memory/export?download=1"
               download="MEMORY.md"
               data-action="download-memory-md"
-              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
+              className="px-3 py-1.5 rounded-lg bg-solid text-on-solid font-medium"
             >
               导出 MEMORY.md
-            </a>
-          </div>
-        </div>
+            </ButtonLink>
+            </PageHeader.Actions>
+          </PageHeader.Row>
+        </PageHeader.Root>
 
         {scopeId && editor && (
-          <form data-memory-editor className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm"
+          <form data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"
             onSubmit={(event) => {
               event.preventDefault();
               void mutate(() => api.saveMemory(scopeId, editor), "记忆已保存。", () => setEditor(null));
             }}>
-            <h3 className="font-bold text-slate-900">{editor.noteId ? "编辑记忆" : "新建记忆"}</h3>
+            <h3 className="font-bold text-ink">{editor.noteId ? "编辑记忆" : "新建记忆"}</h3>
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="grid gap-1">层级
-                <select value={editor.tier} disabled={Boolean(editor.noteId)} className="rounded-lg border border-slate-300 p-2"
+                <select value={editor.tier} disabled={Boolean(editor.noteId)} className="rounded-lg border border-line p-2"
                   onChange={(event) => setEditor({ ...editor, tier: event.target.value as MemoryTier })}>
                   <option value="L0">L0</option><option value="L1">L1</option><option value="L2">L2</option>
                 </select>
               </label>
               <label className="grid gap-1">域
-                <input required maxLength={80} value={editor.domain} disabled={Boolean(editor.noteId)} className="rounded-lg border border-slate-300 p-2"
+                <input required maxLength={80} value={editor.domain} disabled={Boolean(editor.noteId)} className="rounded-lg border border-line p-2"
                   onChange={(event) => setEditor({ ...editor, domain: event.target.value })} />
               </label>
             </div>
             <label className="grid gap-1">标题
-              <input required maxLength={160} value={editor.title} className="rounded-lg border border-slate-300 p-2"
+              <input required maxLength={160} value={editor.title} className="rounded-lg border border-line p-2"
                 onChange={(event) => setEditor({ ...editor, title: event.target.value })} />
             </label>
             <label className="grid gap-1">正文
-              <textarea required rows={5} maxLength={12000} value={editor.body} className="rounded-lg border border-slate-300 p-2"
+              <textarea required rows={5} maxLength={12000} value={editor.body} className="rounded-lg border border-line p-2"
                 onChange={(event) => setEditor({ ...editor, body: event.target.value })} />
             </label>
             <div className="flex gap-2">
-              <button type="submit" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50">保存记忆</button>
-              <button type="button" onClick={() => setEditor(null)} className="rounded-lg border border-slate-300 px-3 py-2">取消</button>
+              <Button hierarchy="tertiary" type="submit" disabled={busy} className="rounded-lg bg-solid px-3 py-2 text-on-solid disabled:opacity-50">保存记忆</Button>
+              <Button hierarchy="tertiary" type="button" onClick={() => setEditor(null)} className="rounded-lg border border-line px-3 py-2">取消</Button>
             </div>
           </form>
         )}
 
         {scopeId && memory.review && (
-          <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm" data-memory-review>
-            <h3 className="font-bold text-slate-900">Dreaming 建议</h3>
-            {!memory.review.suggestions.length && <p className="text-slate-500">暂无建议。</p>}
+          <Section.Root className="governance-section space-y-3 text-sm" data-memory-review>
+            <h3 className="font-bold text-ink">Dreaming 建议</h3>
+            {!memory.review.suggestions.length && <p className="text-muted">暂无建议。</p>}
             {memory.review.suggestions.map((item) => (
-              <article key={item.id} data-dreaming-id={item.id} data-dreaming-state={item.state} className="rounded-lg border border-slate-200 p-3 space-y-2">
+              <Card render={<article />} key={item.id} data-dreaming-id={item.id} data-dreaming-state={item.state} className="rounded-lg border border-line p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-medium">{{ DUPLICATE: "重复记忆", CONFLICT: "记忆冲突", STALE_ARCHIVE: "低热度归档",
                     PROMOTE_TO_L0: "添加 L0 索引", DEMOTE_TO_L2: "正文移至 L2" }[item.kind]} · {item.domain}</h4>
-                  <span className="text-xs text-slate-600">
+                  <span className="text-xs text-muted">
                     {{ PENDING: "待审阅", ACCEPTED: "已接受", IGNORED: "已忽略", INVALIDATED: "来源已失效" }[item.state]}
                   </span>
                 </div>
                 {item.sources.length > 0 && (
-                  <details className="rounded-md bg-slate-50 p-2">
+                  <details className="rounded-md bg-surface p-2">
                     <summary className="cursor-pointer font-medium">核对来源</summary>
                     {item.sources.map((note) => (
-                      <div key={note.noteId} className="mt-2 border-t border-slate-200 pt-2 break-words">
+                      <div key={note.noteId} className="mt-2 border-t border-line pt-2 break-words">
                         <p>{note.title} · v{note.version}</p>
-                        <p className="text-xs text-slate-500">{note.noteId}</p>
+                        <p className="text-xs text-muted">{note.noteId}</p>
                         <p className="whitespace-pre-wrap">{note.body}</p>
                       </div>
                     ))}
                   </details>
                 )}
                 {item.proposal && (
-                  <details className="rounded-md bg-slate-50 p-2">
+                  <details className="rounded-md bg-surface p-2">
                     <summary className="cursor-pointer font-medium">对比原文与提案</summary>
                     <div className="grid gap-2 pt-2 sm:grid-cols-2">
-                      <div className="min-w-0 rounded border border-slate-200 p-2">
+                      <div className="min-w-0 rounded border border-line p-2">
                         <h5 className="font-medium">原文</h5>
                         {item.sources.map((note) => (
                           <p key={note.noteId} className="whitespace-pre-wrap break-words">{note.title}{"\n"}{note.body}</p>
                         ))}
                       </div>
-                      <div className="min-w-0 rounded border border-emerald-200 bg-emerald-50 p-2">
+                      <div className="min-w-0 rounded border border-line bg-positive-surface p-2">
                         <h5 className="font-medium">提案</h5>
                         <p className="whitespace-pre-wrap break-words">{item.proposal.title}{"\n"}{item.proposal.body}</p>
                       </div>
@@ -227,47 +225,47 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                 )}
                 {item.state === "PENDING" && (
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
+                    <Button hierarchy="tertiary" type="button" disabled={busy} className="rounded-lg bg-solid px-3 py-2 text-on-solid disabled:opacity-50"
                       onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "accept"),
-                        item.kind === "STALE_ARCHIVE" ? "记忆已归档。" : "已采纳记忆建议。")}>接受</button>
-                    <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2"
-                      onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "ignore"), "已忽略建议。")}>忽略</button>
+                        item.kind === "STALE_ARCHIVE" ? "记忆已归档。" : "已采纳记忆建议。")}>接受</Button>
+                    <Button hierarchy="tertiary" type="button" disabled={busy} className="rounded-lg border border-line px-3 py-2"
+                      onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "ignore"), "已忽略建议。")}>忽略</Button>
                   </div>
                 )}
-              </article>
+              </Card>
             ))}
             {memory.review.archived.length > 0 && (
               <section className="space-y-2">
                 <h4 className="font-medium">已归档的记忆</h4>
                 {memory.review.archived.map((note) => (
-                  <div key={note.noteId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 p-2">
+                  <div key={note.noteId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-line p-2">
                     <span className="break-words">{note.title} · {note.domain}</span>
-                    <button type="button" disabled={busy} className="rounded-md border border-slate-300 px-2 py-1"
-                      onClick={() => void mutate(() => api.restoreMemory(scopeId, note.noteId, note.version), "记忆已还原。")}>还原</button>
+                    <Button hierarchy="tertiary" type="button" disabled={busy} className="rounded-md border border-line px-2 py-1"
+                      onClick={() => void mutate(() => api.restoreMemory(scopeId, note.noteId, note.version), "记忆已还原。")}>还原</Button>
                   </div>
                 ))}
               </section>
             )}
             {memory.review.drafts.map((draft) => (
-              <article key={draft.id} className="rounded-lg border border-slate-200 p-3 space-y-2" data-memory-save-draft>
+              <article key={draft.id} className="rounded-lg border border-line p-3 space-y-2" data-memory-save-draft>
                 <h4 className="font-medium">工具保存请求 · {draft.domain} · {draft.tier}</h4>
                 <p className="break-words">{draft.title}</p>
                 <p className="whitespace-pre-wrap break-words">{draft.body}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
-                    onClick={() => void mutate(() => api.saveMemory(scopeId, { draftId: draft.id, revision: draft.revision, remember: false }), "已批准保存。")}>批准一次</button>
-                  <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2"
-                    onClick={() => void mutate(() => api.saveMemory(scopeId, { draftId: draft.id, revision: draft.revision, remember: true }), "已保存并记住此域与层级的规则，30 天有效。")}>批准并记住 30 天</button>
+                  <Button hierarchy="tertiary" type="button" disabled={busy} className="rounded-lg bg-solid px-3 py-2 text-on-solid disabled:opacity-50"
+                    onClick={() => void mutate(() => api.saveMemory(scopeId, { draftId: draft.id, revision: draft.revision, remember: false }), "已批准保存。")}>批准一次</Button>
+                  <Button hierarchy="tertiary" type="button" disabled={busy} className="rounded-lg border border-line px-3 py-2"
+                    onClick={() => void mutate(() => api.saveMemory(scopeId, { draftId: draft.id, revision: draft.revision, remember: true }), "已保存并记住此域与层级的规则，30 天有效。")}>批准并记住 30 天</Button>
                 </div>
               </article>
             ))}
-          </section>
+          </Section.Root>
         )}
 
         {memoryExportPreview !== null && (
-          <div data-memory-md-preview className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-            <div className="text-xs font-bold text-slate-800">MEMORY.md 受权预览（仅包含当前有权读取的条目）</div>
-            <pre className="text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 whitespace-pre-wrap max-h-64 overflow-y-auto">
+          <div data-memory-md-preview className="bg-canvas border border-line rounded-xl p-4 space-y-2">
+            <div className="text-xs font-bold text-ink">MEMORY.md 受权预览（仅包含当前有权读取的条目）</div>
+            <pre className="text-xs font-mono bg-surface border border-line rounded-lg p-3 whitespace-pre-wrap max-h-64 overflow-y-auto">
               {memoryExportPreview}
             </pre>
           </div>
@@ -276,26 +274,26 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 cols: L0 + L1/L2 Memory + Tombstones */}
           <div className="lg:col-span-2 space-y-5">
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+            <div className="bg-canvas border border-line rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800">
+                <span className="text-xs font-bold text-ink">
                   L0 冻结快照（域：{memory?.l0Snapshot.domain ?? "default"} · {memory?.l0Snapshot.noteCount ?? 0} 条）
                 </span>
-                <span className="font-mono text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                <span className="font-mono text-[10px] text-positive bg-positive-surface px-2 py-0.5 rounded">
                   sha: {memory?.l0Snapshot.snapshotDigest.slice(0, 12) ?? "-"}
                 </span>
               </div>
-              <pre className="text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-700 whitespace-pre-wrap leading-relaxed">
+              <pre className="text-xs font-mono bg-surface border border-line rounded-lg p-3 text-ink whitespace-pre-wrap leading-relaxed">
                 {memory?.l0Snapshot.renderedText || "(当前域无 L0 冻结快照)"}
               </pre>
               {modelContext?.available && modelContext.notes.some((note) => !note.tier || note.tier === "L0") && (
                 <div className="space-y-2 text-xs">
-                  <p className="break-words text-slate-600">
+                  <p className="break-words text-muted">
                     自动记忆 · {modelContext.modelId} · {modelContext.baseUrl}
                   </p>
                   {modelContext.notes.filter((note) => !note.tier || note.tier === "L0").map((note) => (
-                    <div key={note.noteId} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                      <span>{note.title} · {note.authorized ? "已授权" : "未授权，聊天时跳过"}</span>
+                    <div key={note.noteId} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                      <span className="min-w-0 break-words">{note.title} · {note.authorized ? "已授权" : "未授权，聊天时跳过"}</span>
                       {disclosureButton(note)}
                     </div>
                   ))}
@@ -303,9 +301,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
               )}
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+            <div className="bg-canvas border border-line rounded-xl p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800">记忆笔记（FTS5 检索）</span>
+                <span className="text-xs font-bold text-ink">记忆笔记（FTS5 检索）</span>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -316,23 +314,23 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                       if (e.key === "Enter") void loadAll(query);
                     }}
                     placeholder="按关键词检索记忆..."
-                    className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs focus:border-slate-900 focus:outline-none w-full sm:w-52"
+                    className="rounded-lg border border-line px-2.5 py-1 text-xs focus:border-solid focus:outline-none w-full sm:w-52"
                   />
-                  <button
+                  <Button hierarchy="tertiary"
                     type="button"
                     data-action="search-memory"
                     onClick={() => void loadAll(query)}
-                    className="px-3 py-1 rounded-lg bg-slate-900 text-white text-xs"
+                    className="px-3 py-1 rounded-lg bg-solid text-on-solid text-xs"
                   >
                     检索
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {lastForgetReceipt && (
                 <div
                   data-forget-receipt
-                  className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-mono"
+                  className="p-2.5 rounded-lg bg-positive-surface border border-line text-xs text-positive font-mono"
                 >
                   已写入墓碑并清理 FTS：{lastForgetReceipt}
                 </div>
@@ -340,7 +338,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
 
               <div className="space-y-2.5">
                 {(memory?.notes ?? []).length === 0 ? (
-                  <div className="text-xs text-slate-400">暂无匹配记忆笔记</div>
+                  <div className="text-xs text-muted">暂无匹配记忆笔记</div>
                 ) : (
                   memory!.notes.map((n) => {
                     const consent = modelContext?.available ? modelContext.notes.find((note) => note.noteId === n.noteId &&
@@ -349,20 +347,20 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                     <div
                       key={n.noteId}
                       data-memory-note={n.noteId}
-                      className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5 text-xs"
+                      className="p-3 rounded-lg bg-surface border border-line space-y-1.5 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="font-semibold text-slate-900">
+                        <div className="font-semibold text-ink">
                           [{n.tier}] {n.title}
                         </div>
                         <div className="flex flex-wrap gap-2">
                           {consent && disclosureButton(consent)}
                           {scopeId && !n.noteId.startsWith("dream:") && (
-                            <button type="button" className="rounded-md border border-slate-300 px-2.5 py-1"
+                            <Button hierarchy="tertiary" type="button" className="rounded-md border border-line px-2.5 py-1"
                               onClick={() => setEditor({ noteId: n.noteId, expectedVersion: n.version, domain: n.domain,
-                                tier: n.tier as MemoryTier, title: n.title, body: n.body })}>编辑</button>
+                                tier: n.tier as MemoryTier, title: n.title, body: n.body })}>编辑</Button>
                           )}
-                        <button
+                        <Button hierarchy="tertiary"
                           type="button"
                           data-action="forget-memory"
                           onClick={async () => {
@@ -376,14 +374,14 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                               onToast(`遗忘失败: ${res.data.error}`);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-md border border-rose-300 bg-rose-50 text-rose-700 text-[11px]"
+                          className="px-2.5 py-1 rounded-md border border-line bg-critical-surface text-critical text-[11px]"
                         >
                           遗忘 (Tombstone)
-                        </button>
+                        </Button>
                         </div>
                       </div>
-                      <pre className="whitespace-pre-wrap font-sans text-slate-700 m-0">{n.body}</pre>
-                      <div className="font-mono text-[10px] text-slate-400">
+                      <pre className="whitespace-pre-wrap font-sans text-ink m-0">{n.body}</pre>
+                      <div className="font-mono text-[10px] text-muted">
                         id: {n.noteId} · domain: {n.domain} · v{n.version} · sha: {n.contentDigest.slice(0, 12)}
                       </div>
                     </div>
@@ -393,22 +391,22 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
             </div>
 
             {/* Tombstone Receipts */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-              <div className="text-xs font-bold text-slate-800">遗忘墓碑与清理回执 ({memory?.tombstones.length ?? 0})</div>
+            <div className="bg-canvas border border-line rounded-xl p-4 space-y-2">
+              <div className="text-xs font-bold text-ink">遗忘墓碑与清理回执 ({memory?.tombstones.length ?? 0})</div>
               {(memory?.tombstones ?? []).length === 0 ? (
-                <div className="text-xs text-slate-400">暂无墓碑记录</div>
+                <div className="text-xs text-muted">暂无墓碑记录</div>
               ) : (
                 <div className="space-y-1.5">
                   {memory!.tombstones.map((t) => (
                     <div
                       key={t.noteId}
                       data-tombstone-row={t.noteId}
-                      className="p-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] flex flex-wrap justify-between gap-2"
+                      className="p-2 rounded-lg bg-surface border border-line font-mono text-[11px] flex flex-wrap justify-between gap-2"
                     >
-                      <span>
+                      <span className="min-w-0 break-words">
                         {t.title} ({t.noteId})
                       </span>
-                      <span className={t.ftsCleaned ? "text-emerald-700" : "text-amber-700"}>
+                      <span className={t.ftsCleaned ? "text-positive" : "text-caution"}>
                         FTS 清理：{t.ftsCleaned ? "已确认清除" : "待清理"}
                       </span>
                     </div>
@@ -423,8 +421,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
             {budget?.poolTotals && (
               <dl className="grid gap-2 sm:grid-cols-3">
                 {budget.poolTotals.map((entry) => (
-                  <div key={entry.pool} className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
-                    <dt className="font-semibold text-slate-800">{entry.pool}</dt>
+                  <div key={entry.pool} className="rounded-xl border border-line bg-canvas p-3 text-xs">
+                    <dt className="font-semibold text-ink">{entry.pool}</dt>
                     <dd>冻结 {formatMicroUsd(entry.heldMu)}</dd>
                     <dd>已结算 {formatMicroUsd(entry.settledMu)}</dd>
                     <dd>保守计费 {formatMicroUsd(entry.chargedBoundMu)}</dd>
@@ -433,53 +431,53 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                 ))}
               </dl>
             )}
-            <div data-budget-ledger className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
-              <div className="font-bold text-slate-800">
+            <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
+              <div className="font-bold text-ink">
                 当日预算账本 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"})
               </div>
               <div>
                 <div className="flex justify-between mb-1">
-                  <span className="text-slate-500">已结算 + 冻结 / 日限额</span>
-                  <span className="font-mono font-semibold text-slate-900">
+                  <span className="text-muted">已结算 + 冻结 / 日限额</span>
+                  <span className="font-mono font-semibold text-ink">
                     {formatMicroUsd(usedMu)} / {formatMicroUsd(day?.limitMu ?? 5_000_000)}
                   </span>
                 </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${pct}%` }} />
+                <div className="w-full h-2 bg-filled rounded-full overflow-hidden">
+                  <div className="h-full bg-solid rounded-full" style={{ width: `${pct}%` }} />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2 font-mono">
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="font-sans text-[11px] text-slate-500">已结算 (SETTLED)</div>
-                  <div data-budget-settled className="font-bold text-slate-900 mt-0.5">
+                <div className="p-2.5 rounded-lg bg-surface border border-line">
+                  <div className="font-sans text-[11px] text-muted">已结算 (SETTLED)</div>
+                  <div data-budget-settled className="font-bold text-ink mt-0.5">
                     {formatMicroUsd(budget?.totals.settledMu ?? 0)}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="font-sans text-[11px] text-slate-500">冻结中 (HELD)</div>
-                  <div className="font-bold text-amber-700 mt-0.5">
+                <div className="p-2.5 rounded-lg bg-surface border border-line">
+                  <div className="font-sans text-[11px] text-muted">冻结中 (HELD)</div>
+                  <div className="font-bold text-caution mt-0.5">
                     {formatMicroUsd(day?.heldMu ?? 0)}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="font-sans text-[11px] text-slate-500">保守计费 (BOUND)</div>
-                  <div className="font-bold text-rose-700 mt-0.5">
+                <div className="p-2.5 rounded-lg bg-surface border border-line">
+                  <div className="font-sans text-[11px] text-muted">保守计费 (BOUND)</div>
+                  <div className="font-bold text-critical mt-0.5">
                     {formatMicroUsd(budget?.totals.chargedBoundMu ?? 0)} ({budget?.totals.chargedBoundCount ?? 0})
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                  <div className="font-sans text-[11px] text-slate-500">可用余额</div>
-                  <div className="font-bold text-emerald-700 mt-0.5">
+                <div className="p-2.5 rounded-lg bg-surface border border-line">
+                  <div className="font-sans text-[11px] text-muted">可用余额</div>
+                  <div className="font-bold text-positive mt-0.5">
                     {formatMicroUsd(day?.availableMu ?? 0)}
                   </div>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                <div className="font-semibold text-slate-700">任务级账户 ({budget?.taskAccounts.length ?? 0})</div>
+              <div className="pt-2 border-t border-line space-y-1.5">
+                <div className="font-semibold text-ink">任务级账户 ({budget?.taskAccounts.length ?? 0})</div>
                 {(budget?.taskAccounts ?? []).slice(0, 6).map((a) => (
-                  <div key={a.accountId} className="font-mono text-[11px] text-slate-600 flex justify-between gap-2">
+                  <div key={a.accountId} className="font-mono text-[11px] text-muted flex justify-between gap-2">
                     <span className="truncate">{a.accountId.replace("acct:task:", "")}</span>
                     <span>
                       {formatMicroUsd(a.chargedMu)} / {formatMicroUsd(a.limitMu)}
@@ -489,19 +487,19 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
-              <div className="font-bold text-slate-800">最近预留与结算流水 ({budget?.reservations.length ?? 0})</div>
+            <div className="bg-canvas border border-line rounded-xl p-4 space-y-2 text-xs">
+              <div className="font-bold text-ink">最近预留与结算流水 ({budget?.reservations.length ?? 0})</div>
               <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scroll">
                 {(budget?.reservations ?? []).length === 0 ? (
-                  <div className="text-slate-400">暂无模型调用预留</div>
+                  <div className="text-muted">暂无模型调用预留</div>
                 ) : (
                   budget!.reservations.slice(0, 20).map((r) => (
-                    <div key={r.requestId} className="p-2 rounded bg-slate-50 border border-slate-100 font-mono text-[11px]">
+                    <div key={r.requestId} className="p-2 rounded bg-surface border border-line font-mono text-[11px]">
                       <div className="flex justify-between">
                         <span className="font-semibold">{r.purpose}</span>
                         <span>{r.state}</span>
                       </div>
-                      <div className="text-slate-500">
+                      <div className="text-muted">
                         upper {formatMicroUsd(r.upperMu)} · actual {r.actualMu !== null ? formatMicroUsd(r.actualMu) : "-"}
                       </div>
                     </div>

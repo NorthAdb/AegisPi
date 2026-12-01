@@ -12,8 +12,10 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import { generateSelfSignedTlsCert } from "../fakes/tls-cert.ts";
-import { findFreeLoopbackPort, findLocalBrowserExe, MinimalCdpClient, rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { findFreeLoopbackPort, findLocalBrowserExe, MinimalCdpClient, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
+const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
 const root = mkdtempSync(path.join(tmpdir(), "aegis-r05-"));
 const dataDir = path.join(root, "data");
 const token = "SYNTHETIC_R05_PASSWORD";
@@ -233,6 +235,7 @@ try {
   browser = await launchPinnedBrowser();
   const { cdp } = browser;
   const browserVersion = await cdp.send<{ product: string }>("Browser.getVersion");
+  await watchConsole(cdp);
   await cdp.send("Network.enable");
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
@@ -261,6 +264,7 @@ try {
   assert.equal(await setTheme("system"), "dark");
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await cdp.waitFor("document.documentElement.dataset.theme === 'light'");
+  const loginReview = await reviewConsoleThemes(cdp, evidenceDir, "login");
   assert.deepEqual((await cdp.evalJs<string[]>("caches.keys()")).sort(), ["aegispi-static-v1", "fixture-unrelated"]);
   const appManifest = await cdp.send<{ url: string; errors: unknown[] }>("Page.getAppManifest");
   assert.equal(appManifest.url, origin + "/manifest.json");
@@ -276,6 +280,49 @@ try {
     await cdp.waitFor("!!document.querySelector('[data-nav-view=chat]')");
   };
   await loginBrowser(token);
+  const openPalette = async () => {
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+    await cdp.waitFor("document.querySelector('[data-command-panel]')?.contains(document.activeElement)");
+  };
+  await openPalette();
+  const paletteReview = await reviewConsoleThemes(cdp, evidenceDir, "commands");
+  await cdp.send("Input.insertText", { text: "工作台" });
+  await cdp.waitFor("document.querySelectorAll('[data-command]').length === 1 && !!document.querySelector('[data-command=view-workspace]')");
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await cdp.waitFor("!!document.querySelector('[data-view-panel=workspace]') && !document.querySelector('[data-command-panel]')");
+  await openPalette();
+  await cdp.waitFor("!!document.querySelector('[data-command^=model-]')");
+  const selectedModel = await cdp.evalJs<string>(`(() => {
+    const choice = document.querySelector('[data-command^=model-]');
+    const id = choice.dataset.command.slice('model-'.length);
+    choice.click();
+    return id;
+  })()`);
+  await cdp.waitFor(`fetch('/api/operator-settings').then(r => r.json()).then(r =>
+    r.settings?.active?.routerModelId === ${JSON.stringify(selectedModel)})`);
+  await cdp.waitFor("!document.querySelector('[data-command-panel]')");
+  await openPalette();
+  const settingsPoint = await cdp.evalJs<{ x: number; y: number }>(`(() => {
+    const result = document.querySelector('[data-command=settings]');
+    const box = result.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    if (!result.contains(document.elementFromPoint(x, y))) throw new Error('设置命令被遮挡');
+    return { x, y };
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", { ...settingsPoint, type: "mousePressed", button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { ...settingsPoint, type: "mouseReleased", button: "left", clickCount: 1 });
+  await cdp.waitFor("!!document.querySelector('[data-settings-dialog]')");
+  const settingsReview = await reviewConsoleThemes(cdp, evidenceDir, "settings");
+  await cdp.evalJs("document.querySelector('[aria-label=关闭设置]').click()");
+  await cdp.waitFor("!document.querySelector('[data-settings-dialog]')");
+  await openPalette();
+  await cdp.evalJs("document.querySelector('[data-command=audit]').click()");
+  await cdp.waitFor("!!document.querySelector('[data-audit-log-drawer]')");
+  const auditReview = await reviewConsoleThemes(cdp, evidenceDir, "audit");
+  await cdp.evalJs("document.querySelector('[data-action=close-audit-log]').click()");
+  await cdp.waitFor("!document.querySelector('[data-audit-log-drawer]')");
   const cookies = await cdp.send<{ cookies: Array<{ name: string; secure: boolean; httpOnly: boolean; sameSite: string; path: string }> }>(
     "Network.getCookies", { urls: [origin] });
   const session = cookies.cookies.find((cookie) => cookie.name === "__Host-aegispi_session");
@@ -297,6 +344,7 @@ try {
   await cdp.evalJs("document.querySelector('[data-nav-view=approvals]').click()");
   await cdp.waitFor("document.querySelector('[data-nav-approval-badge]')?.textContent === '1'", 40_000);
   await cdp.waitFor("document.querySelector('[data-todo-reminders]')?.textContent.includes(" + JSON.stringify(todoTitle) + ")");
+  const reminderReview = await reviewConsoleThemes(cdp, evidenceDir, "todo-reminder", "[data-todo-reminders]");
   assert.equal(await cdp.evalJs("document.querySelectorAll('[data-todo-reminder] button').length"), 3);
   await cdp.evalJs("document.querySelector('[data-reminder-action=snooze]').click()");
   await cdp.waitFor("!document.querySelector('[data-todo-reminders]')");
@@ -329,6 +377,7 @@ try {
     "const reader = res.body.getReader(); await reader.read(); window.fixtureStreamEnded = reader.read().then(c => c.done); return res.status; })()"), 200);
   await cdp.evalJs("document.querySelector('[data-action=logout]').click()");
   await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+  const logoutReview = await reviewConsoleThemes(cdp, evidenceDir, "logout");
   assert.equal(await cdp.evalJs("window.fixtureStreamEnded"), true);
   assert.equal(await cdp.evalJs("fetch('/api/events').then(r => r.status)"), 401);
   assert.equal(await cdp.evalJs("fetch('/api/todos').then(r => r.status)"), 401);
@@ -346,6 +395,8 @@ try {
   offline = true;
   await navigate("/");
   await cdp.waitFor("document.body?.innerText.includes('本机 AegisPi 服务离线')");
+  await cdp.waitFor("!!window.aegisTheme");
+  const offlineReview = await reviewConsoleThemes(cdp, evidenceDir, "offline");
   assert.equal(await cdp.evalJs("document.body.innerText.includes(" + JSON.stringify(todoTitle) + ")"), false);
   assert.equal(await cdp.evalJs("fetch('/api/todos').then(r => r.status)"), 503);
   assert.deepEqual(await inventory(), cached);
@@ -361,6 +412,7 @@ try {
     hostCommand, viewport: [390, 844], tls: { edge: "fixture SPKI only", node: "fixture CA with IP SAN verification" }, installabilityErrors: [], cspViolations: [],
     cookie: ["__Host-aegispi_session", "Secure", "HttpOnly", "SameSite=Strict"], logoutClosedSse: true,
     tokenRotationOldSessionStatus: 401, cached, offlinePage: true, physicalRequests, smtpReceipts,
+    reviews: { loginReview, paletteReview, settingsReview, auditReview, reminderReview, logoutReview, offlineReview },
   }));
 } finally {
   try {

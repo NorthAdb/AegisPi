@@ -35,6 +35,7 @@ import {
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
 import { findFreeLoopbackPort, launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
+import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const DEMO_HARD_CAP_MS = 600_000;
 const consoleToken = "SYNTHETIC_DEMO_OWNER_TOKEN";
@@ -371,6 +372,7 @@ async function main(): Promise<void> {
     };
 
     await setViewport(1280, 800, false, 1);
+    await watchConsole(browser.cdp);
     await cdp.send("Page.navigate", { url: host.baseUrl });
     await waitForExpr(`document.querySelector('[data-login-token]')`, 10_000, "login input");
     await evalJs(`(() => {
@@ -453,6 +455,7 @@ async function main(): Promise<void> {
     await waitForExpr(`document.querySelector('[data-metric-first-token]') && /\\d/.test(document.querySelector('[data-metric-first-token]').textContent || '')`, 12_000, "first token metric");
     await until(async () => (await snapshot(streamId)).foreground?.running === false ? true : undefined, "streaming settled");
     await waitForExpr(`document.body.innerText.includes('SYNTHETIC_DEMO_STREAM_DONE')`, 10_000, "streamed text rendered");
+    await reviewConsoleThemes(browser.cdp, path.join(evidenceDir, "screenshots"), "conversation");
 
     await clickNewConversation();
     await fakeModel.queue({ clear: true, scripts: [
@@ -645,6 +648,7 @@ async function main(): Promise<void> {
     ] });
     const mailConvId = await sendChat("Propose the demo digest email.");
     await waitForExpr(`document.querySelector('[data-approval-card] [data-field="draft-body"]')`, 15_000, "approval card");
+    await reviewConsoleThemes(browser.cdp, path.join(evidenceDir, "screenshots"), "inline-approval", "[data-approval-card]");
     const finalDraft = "Demo-approved final digest body.";
     await evalJs(`(() => {
       const area = document.querySelector('[data-approval-card] [data-field="draft-body"]');

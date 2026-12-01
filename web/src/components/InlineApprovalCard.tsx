@@ -4,7 +4,7 @@ import { api, type ProposalView } from "../client/api";
 
 export function statusBadgeTone(label: string): string {
   if (label === "远端已确认" || label === "已受理" || label === "INSTALLED" || label === "done") {
-    return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    return "bg-positive-surface text-positive border-line";
   }
   if (
     label === "结果待核对" ||
@@ -13,12 +13,12 @@ export function statusBadgeTone(label: string): string {
     label === "受理待核对" ||
     label === "CONFLICT_SAVED"
   ) {
-    return "bg-amber-50 text-amber-800 border-amber-300";
+    return "bg-caution-surface text-caution border-line";
   }
   if (label === "已拒绝" || label === "已过期" || label === "发送失败" || label === "error") {
-    return "bg-rose-50 text-rose-700 border-rose-200";
+    return "bg-critical-surface text-critical border-line";
   }
-  return "bg-blue-50 text-blue-700 border-blue-200";
+  return "bg-accent-surface text-accent border-line";
 }
 
 interface InlineApprovalCardProps {
@@ -155,7 +155,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="text-xs font-bold text-slate-900">
+          <span className="text-xs font-bold text-ink">
             {proposal.toolName === "send_email"
               ? "外发邮件审批卡 (Tier 2)"
               : proposal.toolName === "github_write_file"
@@ -168,7 +168,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
           >
             {proposal.uiStatusLabel}
           </span>
-          <span className="font-mono text-[10px] text-slate-500">
+          <span className="font-mono text-[10px] text-muted">
             rev {proposal.revision} · hash {proposal.actionHash.slice(0, 12)}
           </span>
         </div>
@@ -177,37 +177,37 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             type="button"
             data-action="jump-conversation"
             onClick={() => onJumpToConversation(proposal.conversationId)}
-            className="text-xs px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+            className="text-xs px-2.5 py-1 rounded-md border border-line bg-surface hover:bg-filled text-ink"
           >
             跳回会话 #{proposal.conversationId}
           </Button>
         )}
       </div>
 
-      <div className="text-xs text-slate-600 space-y-1">
+      <div className="text-xs text-muted space-y-1">
         <div>
-          <span className="font-semibold text-slate-700">目标：</span>
+          <span className="font-semibold text-ink">目标：</span>
           <span className="font-mono break-all">{proposal.target}</span>
         </div>
         {isEmail && initialTo && (
           <div>
-            <span className="font-semibold text-slate-700">收件人：</span>
+            <span className="font-semibold text-ink">收件人：</span>
             <span>{initialTo}</span>
           </div>
         )}
         {isEmail && sender && (
-          <div><span className="font-semibold text-slate-700">发件账号 </span><span>{sender}</span></div>
+          <div><span className="font-semibold text-ink">发件账号 </span><span>{sender}</span></div>
         )}
       </div>
 
       {proposal.draftRedacted ? (
-        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+        <div className="p-2.5 rounded-lg bg-critical-surface border border-line text-xs text-critical">
           来源读取权限已撤销，草稿正文已脱敏并禁止批准。
         </div>
       ) : isEmail ? (
         <div className="space-y-2">
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">邮件主题</label>
+            <label className="block text-[11px] font-medium text-muted mb-1">邮件主题</label>
             <input
               type="text"
               data-field="draft-subject"
@@ -217,11 +217,11 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
                 setSubject(e.target.value);
                 setDirty(true);
               }}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none disabled:opacity-60"
+              className="w-full rounded-lg border border-line px-2.5 py-1.5 text-xs bg-surface focus:bg-canvas focus:border-solid focus:outline-none disabled:opacity-60"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">纯文本正文</label>
+            <label className="block text-[11px] font-medium text-muted mb-1">纯文本正文</label>
             <textarea
               rows={4}
               data-field="draft-body"
@@ -231,18 +231,18 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
                 setBody(e.target.value);
                 setDirty(true);
               }}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none disabled:opacity-60"
+              className="w-full rounded-lg border border-line px-2.5 py-1.5 text-xs bg-surface focus:bg-canvas focus:border-solid focus:outline-none disabled:opacity-60"
             />
           </div>
         </div>
       ) : (
-        <pre className="text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-2.5 whitespace-pre-wrap break-all">
+        <pre className="text-xs font-mono bg-surface border border-line rounded-lg p-2.5 whitespace-pre-wrap break-all">
           {JSON.stringify(payload, null, 2)}
         </pre>
       )}
 
       {dirty && isPending && (
-        <div data-dirty-warning className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+        <div data-dirty-warning className="text-xs text-caution bg-caution-surface border border-line rounded-lg px-2.5 py-1.5">
           草稿存在未保存修改。保存以生成新的 revision、actionHash 与 nonce 后方可批准。
         </div>
       )}
@@ -255,7 +255,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               data-action="save-draft"
               disabled={!dirty || busy}
               onClick={() => void handleSaveDraft()}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium disabled:opacity-40"
+              className="px-3 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink text-xs font-medium disabled:opacity-40"
             >
               保存草稿
             </Button>
@@ -265,7 +265,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             data-action="approve"
             disabled={!canApprove}
             onClick={() => void handleDecide("APPROVE")}
-            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium disabled:opacity-40"
+            className="px-3.5 py-1.5 rounded-lg bg-solid hover:bg-solid-hover text-on-solid text-xs font-medium disabled:opacity-40"
           >
             批准并续跑
           </Button>
@@ -274,7 +274,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             data-action="reject"
             disabled={busy}
             onClick={() => void handleDecide("REJECT")}
-            className="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium disabled:opacity-40"
+            className="px-3 py-1.5 rounded-lg border border-line bg-critical-surface hover:bg-critical-surface text-critical text-xs font-medium disabled:opacity-40"
           >
             拒绝
           </Button>
@@ -282,7 +282,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
       )}
 
       {proposal.effect && (
-        <div className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2 space-y-0.5">
+        <div className="text-[11px] font-mono text-muted bg-surface border border-line rounded-lg p-2 space-y-0.5">
           <div>
             effectId: {proposal.effect.effectId} · state: {proposal.effect.state}
           </div>
@@ -292,8 +292,8 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
       )}
 
       {proposal.effect?.state === "UNKNOWN" && (
-        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
-          <div className="text-xs font-semibold text-amber-900">
+        <div className="p-2.5 rounded-lg bg-caution-surface border border-line space-y-2">
+          <div className="text-xs font-semibold text-caution">
             远端提交结果待核对（禁止自动重发），请人工核查后记录结论：
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -302,13 +302,13 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               placeholder="输入核对依据，如收件箱 Message-ID 或远端日志..."
               value={reconcileEvidence}
               onChange={(e) => setReconcileEvidence(e.target.value)}
-              className="flex-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs"
+              className="flex-1 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs"
             />
             <Button
               type="button"
               disabled={busy}
               onClick={() => void handleReconcile("CONFIRMED_SUCCEEDED")}
-              className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-xs font-medium"
+              className="px-2.5 py-1 rounded-lg bg-solid text-on-solid text-xs font-medium"
             >
               确认已送达
             </Button>
@@ -316,7 +316,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               type="button"
               disabled={busy}
               onClick={() => void handleReconcile("CONFIRMED_NOT_SENT")}
-              className="px-2.5 py-1 rounded-lg bg-slate-700 text-white text-xs font-medium"
+              className="px-2.5 py-1 rounded-lg bg-solid-hover text-on-solid text-xs font-medium"
             >
               确认未发出
             </Button>
@@ -324,7 +324,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         </div>
       )}
 
-      {feedback && <div className="text-xs text-slate-700 font-medium">{feedback}</div>}
+      {feedback && <div className="text-xs text-ink font-medium">{feedback}</div>}
     </Card>
   );
 };

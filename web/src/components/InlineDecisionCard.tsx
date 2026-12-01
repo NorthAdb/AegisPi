@@ -11,13 +11,13 @@ interface InlineDecisionCardProps {
 }
 
 const DELIVERY_LABELS: Record<BusinessDecisionView["deliveryStatus"], { text: string; tone: string }> = {
-  WAITING: { text: "等待你决定", tone: "bg-indigo-50 text-indigo-800 border-indigo-200" },
-  RECORDED: { text: "已记录答复 · 待投递", tone: "bg-amber-50 text-amber-800 border-amber-200" },
+  WAITING: { text: "等待你决定", tone: "bg-accent-surface text-accent border-line" },
+  RECORDED: { text: "已记录答复 · 待投递", tone: "bg-caution-surface text-caution border-line" },
   DELIVERED: { text: "任务已收到", tone: "bg-sky-50 text-sky-800 border-sky-200" },
-  RESUMED: { text: "任务已续跑", tone: "bg-emerald-50 text-emerald-800 border-emerald-200" },
-  NEEDS_REVIEW: { text: "待核对", tone: "bg-rose-50 text-rose-800 border-rose-200" },
-  EXPIRED: { text: "已过期", tone: "bg-slate-100 text-slate-600 border-slate-200" },
-  CANCELLED: { text: "已取消", tone: "bg-slate-100 text-slate-600 border-slate-200" },
+  RESUMED: { text: "任务已续跑", tone: "bg-positive-surface text-positive border-line" },
+  NEEDS_REVIEW: { text: "待核对", tone: "bg-critical-surface text-critical border-line" },
+  EXPIRED: { text: "已过期", tone: "bg-filled text-muted border-line" },
+  CANCELLED: { text: "已取消", tone: "bg-filled text-muted border-line" },
 };
 
 export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
@@ -71,24 +71,24 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-indigo-900">需要你决定</span>
+          <span className="text-xs font-bold text-accent">需要你决定</span>
           <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${badge.tone}`}>
             {badge.text}
           </span>
           {decision.sourceLabel && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600">
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-filled text-muted">
               {decision.sourceLabel}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+        <div className="flex items-center gap-2 text-[11px] text-muted">
           <span>截止：{new Date(decision.expiresAt).toLocaleString()}</span>
           {showJumpButton && onJumpToConversation && (
             <Button
               type="button"
               data-action="jump-decision-conv"
               onClick={() => onJumpToConversation(decision.conversationId)}
-              className="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              className="px-2 py-0.5 rounded border border-line bg-canvas text-ink hover:bg-surface"
             >
               回到会话 #{decision.conversationId}
             </Button>
@@ -96,7 +96,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
         </div>
       </div>
 
-      <p className="text-sm text-slate-900 font-medium whitespace-pre-wrap">{decision.question}</p>
+      <p className="text-sm text-ink font-medium whitespace-pre-wrap">{decision.question}</p>
 
       {isPending ? (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
@@ -107,8 +107,8 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
                   key={opt.id}
                   className={`flex items-start gap-2 p-2.5 rounded-lg border cursor-pointer text-xs ${
                     selectedOption === opt.id
-                      ? "border-indigo-600 bg-indigo-50/70 text-indigo-950"
-                      : "border-slate-200 bg-slate-50/50 text-slate-800 hover:border-slate-300"
+                      ? "border-accent bg-accent-surface text-accent"
+                      : "border-line bg-surface text-ink hover:border-line"
                   }`}
                 >
                   <input
@@ -121,7 +121,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
                   />
                   <div>
                     <div className="font-medium">{opt.label}</div>
-                    {opt.description && <div className="text-[11px] text-slate-500 mt-0.5">{opt.description}</div>}
+                    {opt.description && <div className="text-[11px] text-muted mt-0.5">{opt.description}</div>}
                   </div>
                 </label>
               ))}
@@ -135,12 +135,12 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
               value={answerText}
               onChange={(e) => setAnswerText(e.target.value)}
               placeholder={decision.options.length > 0 ? "补充说明（可选）" : "输入你的决定"}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-indigo-600 focus:outline-none"
+              className="w-full rounded-lg border border-line px-3 py-2 text-xs focus:border-accent focus:outline-none"
             />
           )}
 
           {error && (
-            <div role="alert" className="text-xs text-rose-700">
+            <div role="alert" className="text-xs text-critical">
               {error}
             </div>
           )}
@@ -150,24 +150,24 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
               type="submit"
               data-action="submit-decision"
               disabled={busy || (!selectedOption && !answerText.trim())}
-              className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold"
+              className="px-3.5 py-1.5 rounded-lg bg-solid hover:bg-solid disabled:opacity-40 text-on-solid text-xs font-semibold"
             >
               {busy ? "提交中..." : "提交决定"}
             </Button>
           </div>
         </form>
       ) : (
-        <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5 text-xs text-slate-700 space-y-1">
+        <div className="rounded-lg bg-surface border border-line p-2.5 text-xs text-ink space-y-1">
           {decision.selectedOption && (
             <div>
-              <span className="text-slate-500">已选方案：</span>
-              <span className="font-medium text-slate-900">{decision.selectedOption}</span>
+              <span className="text-muted">已选方案：</span>
+              <span className="font-medium text-ink">{decision.selectedOption}</span>
             </div>
           )}
           {decision.answerText && (
             <div>
-              <span className="text-slate-500">答复内容：</span>
-              <span className="text-slate-900">{decision.answerText}</span>
+              <span className="text-muted">答复内容：</span>
+              <span className="text-ink">{decision.answerText}</span>
             </div>
           )}
           {decision.deliveryStatus === "RECORDED" && (
@@ -182,13 +182,13 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
                   setBusy(false);
                 }
               }}
-              className="mt-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-medium"
+              className="mt-1 px-2.5 py-1 rounded border border-line bg-caution-surface text-caution text-[11px] font-medium"
             >
               重新投递唤醒
             </Button>
           )}
           {decision.deliveryStatus === "NEEDS_REVIEW" && (
-            <div className="text-rose-700">
+            <div className="text-critical">
               任务状态待核对（{decision.deliveryReason ?? "unverified"}）。请回原会话确认或重新发起。
             </div>
           )}

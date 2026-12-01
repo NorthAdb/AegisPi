@@ -568,12 +568,14 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
 
     await cdp.evalJs(`document.querySelector('[data-action="open-settings"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-setting="router-max"]') !== null`, 10_000);
-    const settingsFit = await cdp.evalJs<boolean>(`(() => {
-      const dialog = document.querySelector('[data-settings-dialog]');
+    const settingsBounds = await cdp.evalJs<{ modal: string | null; width: number; left: number; right: number; viewportWidth: number }>(`(() => {
+      const dialog = document.querySelector('[data-settings-dialog]').closest('[role=dialog]');
       const rect = dialog.getBoundingClientRect();
-      return dialog.open && rect.left >= 0 && rect.right <= window.innerWidth;
+      return { modal: dialog.getAttribute("aria-modal"), width: rect.width, left: rect.left,
+        right: rect.right, viewportWidth: window.innerWidth };
     })()`);
-    assert.ok(settingsFit, "Settings must fit the narrow viewport");
+    assert.ok(settingsBounds.modal === "true" && settingsBounds.width > 200 && settingsBounds.left >= 0 &&
+      settingsBounds.right <= settingsBounds.viewportWidth, `Settings must fit the narrow viewport: ${JSON.stringify(settingsBounds)}`);
     await cdp.evalJs(`(() => {
       const select = document.querySelector('[data-setting="router-model"]');
       select.value = 'fake-worker-1';
@@ -593,7 +595,12 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
       method: 'PATCH', headers: {'content-type':'application/json'}, body: JSON.stringify({ gmailMailbox: 'unapproved' })
     }).then(r => r.status)`), 400);
 
-    await cdp.evalJs(`document.querySelector('[data-settings-section="connectors"]').click()`);
+    const pickConnectorSettings = async () => {
+      await cdp.evalJs(`document.querySelector('[aria-label="返回设置分类"]')?.click()`);
+      await cdp.waitFor(`document.querySelector('[data-settings-section="connectors"]')?.getBoundingClientRect().height > 0`, 10_000);
+      await cdp.evalJs(`document.querySelector('[data-settings-section="connectors"]').click()`);
+    };
+    await pickConnectorSettings();
     await cdp.evalJs(`document.querySelector('[data-settings-connector="gmail"]').click()`);
     await cdp.evalJs(`document.querySelector('[data-action="test-settings-connector"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-settings-probe]')?.textContent.includes('IMAP 连通')`, 10_000);
@@ -718,7 +725,7 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     })).status, 403);
     await browserLogin(baseUrl);
     await cdp.evalJs(`document.querySelector('[data-action="open-settings"]').click()`);
-    await cdp.evalJs(`document.querySelector('[data-settings-section="connectors"]').click()`);
+    await pickConnectorSettings();
     await cdp.waitFor(`document.querySelector('[data-settings-connector="gmail"]') !== null`, 10_000);
     await cdp.evalJs(`document.querySelector('[data-settings-connector="gmail"]').click()`);
     await fillAccount("gmail", { email: "owner@s2.local.test", mailbox: "INBOX", secret: imapSecret });

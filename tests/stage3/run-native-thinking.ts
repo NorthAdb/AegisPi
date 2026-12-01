@@ -62,7 +62,9 @@ const transport: typeof fetch = async (_input, init) => {
           chunk({ tool_calls: [{ index: 0, id: "call_synthetic", type: "function",
             function: { name: "tool_search", arguments: '{"query":"synthetic"}' } }] }, null);
           chunk({}, "tool_calls");
-        } else chunk({ content: "synthetic answer" }, "stop");
+        } else chunk({ content: heldStreams.length === 6
+          ? "已完成本地核对。\n\n```text\nfixture: matched\n```\n\n<b data-fixture-html>普通文本</b>\n![合成图片](https://example.invalid/fixture.png)"
+          : "synthetic answer" }, "stop");
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
         controller.close();
       });
@@ -145,6 +147,9 @@ try {
   assert.ok(requests[5]?.messages.some((message) => message.role === "tool"));
   heldStreams[5]!();
   await until(async () => (await host.readConversationMessages(id)).some((message) => message.toolResult?.callId === "call_synthetic"));
+  await cdp.waitFor("!!document.querySelector('[aria-label=复制代码]')");
+  assert.equal(await cdp.evalJs("document.querySelector('[data-chat-stream]').textContent.includes('<b data-fixture-html>普通文本</b>')"), true);
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-chat-stream] [data-fixture-html], [data-chat-stream] img')"), false);
 
   const reviews = [];
   for (const [width, height, mobile] of [[1280, 800, false], [390, 844, true]] as const) {
@@ -163,6 +168,11 @@ try {
       await cdp.waitFor("!document.querySelector('[data-activity-timeline]')");
     }
   }
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await cdp.waitFor("!!document.querySelector('[data-command=thinking-high]')");
+  await cdp.evalJs("document.querySelector('[data-command=thinking-high]').click()");
+  await cdp.waitFor("!document.querySelector('[data-command-panel]') && document.querySelector('[aria-label=思考档位]')?.value === 'high'");
 
   const telemetry = new HostPhaseTelemetry();
   for (const purpose of ["compaction", "summary"] as const) {

@@ -1,6 +1,7 @@
 const CACHE_PREFIX = "aegispi-static-";
 const CACHE_NAME = CACHE_PREFIX + "v1";
 const OFFLINE = "/offline.html";
+const THEME = "/theme-init.js";
 const STATIC_PATH = /^\/(?:assets|icons)\/(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\/)*[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/i;
 
 async function fetchStatic(pathname) {
@@ -18,10 +19,11 @@ function cacheable(response) {
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
-    const offline = await fetchStatic(OFFLINE);
-    if (!cacheable(offline)) throw new Error("Offline page is unavailable");
+    const paths = [OFFLINE, THEME];
+    const responses = await Promise.all(paths.map(fetchStatic));
+    if (!responses.every(cacheable)) throw new Error("Offline assets are unavailable");
     const cache = await caches.open(CACHE_NAME);
-    await cache.put(OFFLINE, offline);
+    await Promise.all(paths.map((pathname, index) => cache.put(pathname, responses[index])));
     await self.skipWaiting();
   })());
 });
@@ -54,6 +56,7 @@ async function serveStatic(pathname) {
   if (cached && (pathname.startsWith("/assets/") || pathname === OFFLINE)) return cached;
   try {
     const response = await fetchStatic(pathname);
+    if (cached && [502, 503, 504].includes(response.status)) return cached;
     if (cache && cacheable(response)) {
       await cache.put(pathname, response.clone()).catch(() => {});
     }
@@ -73,7 +76,7 @@ self.addEventListener("fetch", (event) => {
     // The HTML shell always comes from the network or the static offline page.
     event.respondWith(navigate(request));
   } else if (STATIC_PATH.test(url.pathname) || url.pathname === "/manifest.json" ||
-    url.pathname === "/theme-init.js" || url.pathname === OFFLINE) {
+    url.pathname === THEME || url.pathname === OFFLINE) {
     event.respondWith(serveStatic(url.pathname));
   }
 });

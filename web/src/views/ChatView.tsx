@@ -5,6 +5,7 @@ import {
   formatMicroUsd,
   type ConversationItem,
   type ConversationSnapshot,
+  type ConversationThinking,
   type ConversationRunSummaryView,
   type MemoryModelContext,
 } from "../client/api";
@@ -36,6 +37,7 @@ interface ChatViewProps {
   onOpenMemory: () => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
+  onThinking: (state: { conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null) => void;
   onOpenAuditLog?: (target: { runId: string }) => void;
   runTarget?: { runId?: string; triggerId?: string };
   onGlobalRefresh: () => Promise<void>;
@@ -52,6 +54,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenMemory,
   onOpenConnectors,
   onOpenModelSettings,
+  onThinking,
   onOpenAuditLog,
   runTarget,
   onGlobalRefresh,
@@ -67,6 +70,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [pendingControl, setPendingControl] = useState(false);
   const continueKey = useRef<string | undefined>(undefined);
   const [savingThinking, setSavingThinking] = useState(false);
+  const thinking = snapshot?.thinking;
+  const snapshotConversationId = snapshot?.conversationId;
+  const snapshotEpoch = snapshot?.runtimeEpoch;
+  useEffect(() => {
+    onThinking(thinking && snapshotConversationId && snapshotEpoch
+      ? { conversationId: snapshotConversationId, runtimeEpoch: snapshotEpoch, thinking } : null);
+  }, [thinking, snapshotConversationId, snapshotEpoch, onThinking]);
   const foreground = snapshot?.isActiveEpoch ? snapshot.foreground : undefined;
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
@@ -331,41 +341,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const renderWorkerQueue = () => (
-      <div className="p-3 border-t border-slate-200 bg-slate-50/90">
+      <div className="p-3 border-t border-line bg-surface">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-slate-600">后台 Worker 队列</span>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+          <span className="text-[11px] font-semibold text-muted">后台 Worker 队列</span>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-accent-surface text-accent">
             {(snapshot?.workerTasks.length ?? 0) + background.length} 项
           </span>
         </div>
         <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scroll">
           {background.map((worker) => (
-            <div key={worker.taskId} data-worker-id={worker.taskId} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2 text-[11px]">
+            <div key={worker.taskId} data-worker-id={worker.taskId} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas p-2 text-[11px]">
               <div>
                 <span className="font-semibold">Worker #{worker.taskId}</span>
-                <span className="ml-2 text-slate-600">{WORKER_STATUS[worker.status] ?? worker.status}</span>
+                <span className="ml-2 text-muted">{WORKER_STATUS[worker.status] ?? worker.status}</span>
                 {worker.phase && worker.status === "RUNNING" && WORKER_PHASE[worker.phase] && (
-                  <span className="ml-2 text-slate-500">{WORKER_PHASE[worker.phase]}</span>
+                  <span className="ml-2 text-muted">{WORKER_PHASE[worker.phase]}</span>
                 )}
               </div>
               {worker.canCancel && snapshot?.isActiveEpoch && (
                 <button type="button" disabled={pendingControl} onClick={() => void control("cancel", worker.taskId)}
-                  className="min-h-8 rounded px-2 font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">取消</button>
+                  className="min-h-8 rounded px-2 font-semibold text-ink hover:bg-filled disabled:opacity-50">取消</button>
               )}
             </div>
           ))}
           {(snapshot?.workerTasks ?? []).length + background.length === 0 ? (
-            <div className="text-[11px] text-slate-400">当前无后台 Worker</div>
+            <div className="text-[11px] text-muted">当前无后台 Worker</div>
           ) : (
             (snapshot?.workerTasks ?? []).map((w) => (
-              <div key={w.workerConversationId} className="p-2 rounded-lg bg-white border border-slate-200 text-[11px]">
+              <div key={w.workerConversationId} className="p-2 rounded-lg bg-canvas border border-line text-[11px]">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono font-semibold text-slate-800">Worker #{w.workerConversationId}</span>
+                  <span className="font-mono font-semibold text-ink">Worker #{w.workerConversationId}</span>
                   <span className={`px-1.5 py-0.5 rounded text-[10px] border ${statusBadgeTone(w.status)}`}>
                     {w.status}
                   </span>
                 </div>
-                {w.summary && <div className="text-slate-500 mt-1 line-clamp-2">{w.summary}</div>}
+                {w.summary && <div className="text-muted mt-1 line-clamp-2">{w.summary}</div>}
               </div>
             ))
           )}
@@ -395,16 +405,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const renderInspectorContent = () => (
     <div className="flex flex-col h-full">
-      <div className="h-12 px-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-        <span className="text-xs font-semibold text-slate-800">Pi Durable 检查点与轨迹</span>
-        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-600">commit(tx)</span>
+      <div className="h-12 px-4 border-b border-line flex items-center justify-between shrink-0">
+        <span className="text-xs font-semibold text-ink">Pi Durable 检查点与轨迹</span>
+        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-filled text-muted">commit(tx)</span>
       </div>
       <div data-inspector-body className="flex-1 overflow-y-auto custom-scroll p-4 space-y-4 text-xs">
         {inspectedRun && (
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2" data-inspected-run={inspectedRun.runId}>
+          <div className="p-3 rounded-lg bg-surface border border-line space-y-2" data-inspected-run={inspectedRun.runId}>
             <label className="flex flex-wrap gap-2 items-center">
               本轮运行
-              <select className="max-w-full rounded border border-slate-300 bg-white" value={inspectedRun.runId}
+              <select className="max-w-full rounded border border-line bg-canvas" value={inspectedRun.runId}
                 onChange={(event) => setInspectorRunId(event.target.value)}>
                 {runs.map((run) => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()} · {run.status}</option>)}
               </select>
@@ -412,51 +422,51 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {renderRunDetails(inspectedRun)}
           </div>
         )}
-        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+        <div className="p-3 rounded-lg bg-surface border border-line space-y-1.5">
           <div className="flex justify-between">
-            <span className="text-slate-500">宿主状态</span>
-            <span className="font-mono font-semibold text-emerald-700">{snapshot?.health ?? "-"}</span>
+            <span className="text-muted">宿主状态</span>
+            <span className="font-mono font-semibold text-positive">{snapshot?.health ?? "-"}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-500">SSE 游标</span>
-            <span className="font-mono text-[11px] text-slate-700 truncate max-w-[150px]">{streamCursor || "-"}</span>
+            <span className="text-muted">SSE 游标</span>
+            <span className="font-mono text-[11px] text-ink truncate max-w-[150px]">{streamCursor || "-"}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-500">连接状态</span>
-            <span className="text-slate-800">{sseStatus}</span>
+            <span className="text-muted">连接状态</span>
+            <span className="text-ink">{sseStatus}</span>
           </div>
           {snapshot?.streamMetrics && (
             <>
               <div className="flex justify-between">
-                <span className="text-slate-500">首 Token 延迟</span>
-                <span className="font-mono font-semibold text-blue-700">
+                <span className="text-muted">首 Token 延迟</span>
+                <span className="font-mono font-semibold text-accent">
                   {snapshot.streamMetrics.firstTokenMs !== null ? `${snapshot.streamMetrics.firstTokenMs} ms` : "-"}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">生成总耗时</span>
-                <span className="font-mono text-slate-800">{snapshot.streamMetrics.totalMs} ms</span>
+                <span className="text-muted">生成总耗时</span>
+                <span className="font-mono text-ink">{snapshot.streamMetrics.totalMs} ms</span>
               </div>
             </>
           )}
         </div>
 
         <div>
-          <div className="font-semibold text-slate-700 mb-2">来源与权限继承 ({snapshot?.sources.length ?? 0})</div>
+          <div className="font-semibold text-ink mb-2">来源与权限继承 ({snapshot?.sources.length ?? 0})</div>
           <div className="space-y-1.5">
             {(snapshot?.sources ?? []).length === 0 ? (
-              <div className="text-slate-400">暂无来源记录</div>
+              <div className="text-muted">暂无来源记录</div>
             ) : (
               snapshot!.sources.map((s) => (
                 <details
                   key={s.recordId}
                   data-source-type={s.sourceType}
-                  className="bg-slate-50 border border-slate-200 rounded-lg p-2"
+                  className="bg-surface border border-line rounded-lg p-2"
                 >
-                  <summary className="cursor-pointer font-medium text-slate-800">
+                  <summary className="cursor-pointer font-medium text-ink">
                     [{s.sourceType}] {s.title}
                   </summary>
-                  <div className="mt-1.5 font-mono text-[10px] text-slate-600 space-y-0.5 break-all">
+                  <div className="mt-1.5 font-mono text-[10px] text-muted space-y-0.5 break-all">
                     <div>id: {s.sourceId}</div>
                     <div>ref: {s.versionRef}</div>
                     <div>sha: {s.contentDigest.slice(0, 16)}</div>
@@ -468,20 +478,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         <div>
-          <div className="font-semibold text-slate-700 mb-2">受管文件导入 ({snapshot?.fileImports.length ?? 0})</div>
+          <div className="font-semibold text-ink mb-2">受管文件导入 ({snapshot?.fileImports.length ?? 0})</div>
           <div className="space-y-1.5">
             {(snapshot?.fileImports ?? []).length === 0 ? (
-              <div className="text-slate-400">暂无工作区文件导入</div>
+              <div className="text-muted">暂无工作区文件导入</div>
             ) : (
               snapshot!.fileImports.map((f) => (
-                <div key={f.importId} className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-0.5">
+                <div key={f.importId} className="p-2 rounded-lg bg-surface border border-line space-y-0.5">
                   <div className="flex justify-between gap-2">
-                    <span className="font-mono font-semibold text-slate-800 truncate">{f.targetRelPath}</span>
+                    <span className="font-mono font-semibold text-ink truncate">{f.targetRelPath}</span>
                     <span className={`px-1.5 py-0.5 rounded text-[10px] border ${statusBadgeTone(f.state)}`}>
                       {f.state}
                     </span>
                   </div>
-                  <div className="font-mono text-[10px] text-slate-500">sha: {f.artifactSha256.slice(0, 16)}</div>
+                  <div className="font-mono text-[10px] text-muted">sha: {f.artifactSha256.slice(0, 16)}</div>
                 </div>
               ))
             )}
@@ -489,18 +499,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         <div>
-          <div className="font-semibold text-slate-700 mb-2">会话预算流水 ({snapshot?.budgetReservations.length ?? 0})</div>
+          <div className="font-semibold text-ink mb-2">会话预算流水 ({snapshot?.budgetReservations.length ?? 0})</div>
           <div className="space-y-1.5">
             {(snapshot?.budgetReservations ?? []).length === 0 ? (
-              <div className="text-slate-400">暂无预留记录</div>
+              <div className="text-muted">暂无预留记录</div>
             ) : (
               snapshot!.budgetReservations.map((r) => (
-                <div key={r.request_id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px]">
+                <div key={r.request_id} className="p-2 rounded-lg bg-surface border border-line font-mono text-[11px]">
                   <div className="flex justify-between">
-                    <span className="font-semibold text-slate-800">{r.purpose}</span>
-                    <span className="text-slate-600">{r.state}</span>
+                    <span className="font-semibold text-ink">{r.purpose}</span>
+                    <span className="text-muted">{r.state}</span>
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-muted">
                     上界 {formatMicroUsd(r.upper_mu)} · 实扣 {r.actual_mu !== null ? formatMicroUsd(r.actual_mu) : "-"}
                   </div>
                 </div>
@@ -516,13 +526,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     <section data-view-panel="chat" className="flex-1 min-h-0 flex w-full relative">
       {/* Center Stream */}
       <div className="chat-main flex-1 min-w-0 flex flex-col">
-        <div className="min-h-12 py-1 bg-white border-b border-slate-200 px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 chat-heading">
+        <div className="min-h-12 py-1 bg-canvas border-b border-line px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 chat-heading">
           <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-            <h1 className="text-sm font-semibold text-slate-900 truncate">
+            <h1 className="text-sm font-semibold text-ink truncate">
               {modelTest ? "模型连接测试" : selectedConversationId ? `会话 #${selectedConversationId}` : "未选择会话"}
             </h1>
             {snapshot?.proposals.some((p) => p.approvalState === "PENDING" && !p.expired) && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-caution-surface text-caution border border-line">
                 等待审批挂起 (Park)
               </span>
             )}
@@ -536,7 +546,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   void loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
                 }
               }}
-              className="text-xs px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
             >
               刷新快照
             </button>
@@ -551,7 +561,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   setDesktopInspectorOpen((v) => !v);
                 }
               }}
-              className="text-xs px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+              className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
             >
               轨迹检查器
             </button>
@@ -572,15 +582,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
           className="chat-transcript flex-1 overflow-y-auto custom-scroll"
         >
           {!selectedConversationId && (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 text-center space-y-3">
-              <div className="text-sm font-semibold text-slate-800">开始一次零信任可恢复对话</div>
-              <p className="text-xs text-slate-500">
-                新建会话后，所有模型发送经过宿主预算门，所有外发与写入经过两次 CAS 与唯一提交器。
-              </p>
+            <div className="bg-canvas border border-line rounded-xl p-6 text-center space-y-3">
+              <div className="text-sm font-semibold text-ink">暂无会话</div>
               <button
                 type="button"
                 onClick={() => void onCreateConversation()}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium"
+                className="px-4 py-2 rounded-lg bg-solid text-on-solid text-xs font-medium"
               >
                 + 新建会话
               </button>
@@ -588,9 +595,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
 
           {snapshot?.budgetDenials && snapshot.budgetDenials.length > 0 && (
-            <details className="bg-rose-50 border border-rose-200 rounded-xl p-3 space-y-1">
-              <summary className="cursor-pointer text-xs font-bold text-rose-800">发送拦截记录（{snapshot.budgetDenials.length}）</summary>
-              {snapshot.budgetDenials.map((d) => <div key={d.seq} className="break-words text-xs text-rose-700">[{d.code}] {d.message}</div>)}
+            <details className="bg-critical-surface border border-line rounded-xl p-3 space-y-1">
+              <summary className="cursor-pointer text-xs font-bold text-critical">发送拦截记录（{snapshot.budgetDenials.length}）</summary>
+              {snapshot.budgetDenials.map((d) => <div key={d.seq} className="break-words text-xs text-critical">[{d.code}] {d.message}</div>)}
             </details>
           )}
 
@@ -681,27 +688,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 key={latestRun.runId}
                 ref={latestRun.runId === focusedRunId ? focusedReceipt : undefined}
                 data-work-receipt={latestRun.runId}
-                className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700"
+                className="bg-canvas border border-line rounded-xl p-3 text-xs text-ink"
               >
-                <summary className="cursor-pointer font-semibold text-slate-900 flex flex-wrap items-center justify-between gap-2">
+                <summary className="cursor-pointer font-semibold text-ink flex flex-wrap items-center justify-between gap-2">
                   <span>
                     工作回执 · {latestRun.status}
                     {latestRun.durationMs !== null ? ` · ${(latestRun.durationMs / 1000).toFixed(1)}s` : ""}
                   </span>
-                  <span className="font-mono text-[11px] text-slate-500">
+                  <span className="font-mono text-[11px] text-muted">
                     {latestRun.cost.attributed ? `已归属结算 ${formatMicroUsd(latestRun.cost.settledMu)}` : "费用待核对"}
                     {latestRun.cost.heldMu > 0 ? ` · 冻结 ${formatMicroUsd(latestRun.cost.heldMu)}` : ""}
                     {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${formatMicroUsd(latestRun.cost.conservativeMu)}` : ""}
                   </span>
                 </summary>
-                <div className="mt-2 pt-2 border-t border-slate-100 space-y-1 text-[11px]">
+                <div className="mt-2 pt-2 border-t border-line space-y-1 text-[11px]">
                   {renderRunDetails(latestRun)}
                   {onOpenAuditLog && (
                     <button
                       type="button"
                       data-action="receipt-open-audit"
                       onClick={() => onOpenAuditLog({ runId: latestRun.runId })}
-                      className="text-blue-700 font-semibold hover:underline"
+                      className="text-accent font-semibold hover:underline"
                     >
                       在操作记录中核对
                     </button>
@@ -715,14 +722,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {/* Composer */}
         <div className="chat-composer" onPointerDown={keepComposerFocus}>
           <div className="composer-inner">
-            {showLatest && <button type="button" className="mb-2 text-xs font-semibold text-blue-800"
+            {showLatest && <button type="button" className="mb-2 text-xs font-semibold text-accent"
               onClick={() => {
                 followLatest.current = true;
                 if (chatStream.current) chatStream.current.scrollTop = chatStream.current.scrollHeight;
                 setShowLatest(false);
               }}>跳到最新</button>}
             {disclosureBlocked && (
-              <div role="status" className="mb-2 space-y-1 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
+              <div role="status" className="mb-2 space-y-1 rounded-lg bg-caution-surface p-2 text-xs text-caution">
                 <p>这次请求包含未获准发送给当前模型的资料，已在本机拦截。</p>
                 <div className="flex flex-wrap gap-3">
                   {lastDenial.sourceType === "memory" &&
@@ -735,12 +742,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
             {blocked && !disclosureBlocked && (
-              <p role="alert" className="mb-2 text-xs text-rose-800">
+              <p role="alert" className="mb-2 text-xs text-critical">
                 {lastDenial.code.includes("budget") ? "本次可用预算不足，消息未发给模型。" : "本机拦截了发送。可展开上方记录查看原因。"}
               </p>
             )}
             {memoryContext?.available && !modelTest && selectedScope === memoryContext.scopeId && memoryContext.notes.length > 0 && (
-              <details className="mb-2 text-xs text-slate-600">
+              <details className="mb-2 text-xs text-muted">
                 <summary className="cursor-pointer">自动记忆 · {memoryContext.notes.filter((note) => note.authorized).length} 条已授权</summary>
                 <ul className="mt-1 space-y-1 pl-3">
                   {memoryContext.notes.map((note) => <li key={note.noteId}>{note.title} · {note.authorized ? "可用于当前模型" : "跳过"}</li>)}
@@ -748,17 +755,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <button type="button" className="mt-1 font-semibold underline" onClick={onOpenMemory}>管理记忆授权</button>
               </details>
             )}
-            {chatError && <p role="alert" className="mb-2 text-xs text-rose-800">{chatError}</p>}
+            {chatError && <p role="alert" className="mb-2 text-xs text-critical">{chatError}</p>}
             {(foreground?.running || foreground?.canContinue) && (
               <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
                 {foreground.running && (
                   <>
                     <button type="button" data-action="abort-generation" disabled={pendingControl}
                       onClick={() => void control("abort")}
-                      className="min-h-9 rounded-lg border border-slate-300 px-3 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50">
+                      className="min-h-9 rounded-lg border border-line px-3 font-semibold text-ink hover:bg-filled disabled:opacity-50">
                       停止
                     </button>
-                    <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3">
+                    <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-line px-3">
                       <input type="checkbox" checked={steer} onChange={(event) => setSteer(event.target.checked)} />
                       插话纠偏
                     </label>
@@ -767,7 +774,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {foreground.canContinue && (
                   <button type="button" data-action="continue-generation" disabled={pendingControl}
                     onClick={() => void control("continue")}
-                    className="min-h-9 rounded-lg border border-slate-300 px-3 font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50">
+                    className="min-h-9 rounded-lg border border-line px-3 font-semibold text-ink hover:bg-filled disabled:opacity-50">
                     继续运行
                   </button>
                 )}
@@ -842,7 +849,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {/* Desktop Right Inspector */}
       {desktopInspectorOpen && (
-        <aside className="hidden xl:flex w-80 shrink-0 bg-white border-l border-slate-200 flex-col">
+        <aside className="hidden xl:flex w-80 shrink-0 bg-canvas border-l border-line flex-col">
           {renderInspectorContent()}
         </aside>
       )}
@@ -858,16 +865,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <button
             type="button"
             aria-label="关闭检查器遮罩"
-            className="flex-1 bg-slate-900/40"
+            className="flex-1 bg-overlay"
             onClick={() => setMobileInspectorOpen(false)}
           />
-          <div className="w-80 max-w-[90vw] bg-white shadow-xl border-l border-slate-200 h-full flex flex-col">
-            <div className="p-2 border-b border-slate-200 flex justify-end">
+          <div className="w-80 max-w-[90vw] bg-canvas  border-l border-line h-full flex flex-col">
+            <div className="p-2 border-b border-line flex justify-end">
               <button
                 type="button"
                 data-close-drawer="inspector"
                 onClick={() => setMobileInspectorOpen(false)}
-                className="text-xs px-2.5 py-1 rounded border border-slate-300 text-slate-700"
+                className="text-xs px-2.5 py-1 rounded border border-line text-ink"
               >
                 关闭检查器
               </button>

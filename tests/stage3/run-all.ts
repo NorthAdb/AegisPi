@@ -257,6 +257,7 @@ interface SuiteSpec {
   args?: string[];
   timeoutMs: number;
 }
+const browserEvidenceArgs = ["--evidence-dir", path.join(evidenceDir, "screenshots")];
 const stage3Suites: SuiteSpec[] = [
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
   // Sample watchdog latency before the Docker and browser integration suites.
@@ -264,14 +265,14 @@ const stage3Suites: SuiteSpec[] = [
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
   { key: "stage3Foundation", script: "tests/stage3/run-stage3-foundation.ts", timeoutMs: 20 * 60_000 },
   { key: "todoReminders", script: "tests/stage3/run-todo-reminders.ts", timeoutMs: 120_000 },
-  { key: "pwaHttps", script: "tests/stage3/run-pwa-https.ts", timeoutMs: 150_000 },
-  { key: "nativeThinking", script: "tests/stage3/run-native-thinking.ts", timeoutMs: 60_000 },
+  { key: "pwaHttps", script: "tests/stage3/run-pwa-https.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "nativeThinking", script: "tests/stage3/run-native-thinking.ts", args: browserEvidenceArgs, timeoutMs: 60_000 },
   { key: "operatorWorkspace", script: "tests/stage3/run-operator-workspace.ts", timeoutMs: 90_000 },
   { key: "sandboxPipeline", script: "tests/stage3/run-sandbox-pipeline.ts", timeoutMs: 20 * 60_000 },
   { key: "bgWorker", script: "tests/stage3/run-bg-worker.ts", timeoutMs: 20 * 60_000 },
   { key: "shadowReplay", script: "tests/stage3/run-shadow-replay.ts", timeoutMs: 20 * 60_000 },
-  { key: "skillCandidates", script: "tests/stage3/run-skill-candidates.ts", timeoutMs: 20 * 60_000 },
-  { key: "dreaming", script: "tests/stage3/run-dreaming.ts", timeoutMs: 20 * 60_000 },
+  { key: "skillCandidates", script: "tests/stage3/run-skill-candidates.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
+  { key: "dreaming", script: "tests/stage3/run-dreaming.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
 ];
 const demoSuite: SuiteSpec = {
   key: "demo10min",

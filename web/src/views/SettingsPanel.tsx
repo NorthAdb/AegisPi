@@ -1,14 +1,18 @@
+import { Button, Card, Modal } from "@earendil-works/elanor-react";
+import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
+import { ArrowBackIcon } from "@earendil-works/elanor-icons-react/arrow-back";
+import { Sheet, usePhoneLayout } from "../components/Sheet";
 import { useEffect, useRef, useState } from "react";
 import {
   api, extractPlainMessageText, formatMicroUsd, type ConnectorsStatus, type OperatorDisclosure, type ModelThinkingLevel, type OperatorPreferences, type OperatorSettingsResponse, type WorkspaceDisclosure,
 } from "../client/api";
 import { AccountConnectionForm } from "./AccountConnectionForm";
 
-const action = "rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-50";
-const primary = "rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40";
-const field = "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-cyan-700 focus:outline-none";
-const card = "rounded-xl border border-slate-200 bg-white p-4";
-const detail = "rounded-lg bg-slate-50 px-3 py-2.5";
+const action = "rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:border-muted disabled:opacity-50";
+const primary = "rounded-lg bg-solid px-4 py-2 text-xs font-semibold text-on-solid hover:bg-solid-hover disabled:opacity-40";
+const field = "w-full min-w-0 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none";
+const card = "rounded-xl border border-line bg-canvas p-4";
+const detail = "rounded-lg bg-surface px-3 py-2.5";
 
 type Section = "models" | "connectors" | "persona" | "workspace";
 type Connector = "gmail" | "github_mcp";
@@ -16,7 +20,7 @@ type Probe = { ok?: boolean; tlsVerified?: boolean };
 
 function Credential({ configured, synthetic }: { configured?: boolean; synthetic?: boolean }) {
   return (
-    <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${configured || synthetic ? "bg-teal-50 text-teal-800" : "bg-slate-100 text-slate-600"}`}>
+    <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${configured || synthetic ? "bg-positive-surface text-positive" : "bg-filled text-muted"}`}>
       {synthetic ? "本地替身" : configured ? "凭据已配置" : "凭据未配置"}
     </span>
   );
@@ -29,7 +33,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   onOpenPins: () => void;
   initialSection?: Section;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const phone = usePhoneLayout();
+  const [sectionIndex, setSectionIndex] = useState(false);
   const [section, setSection] = useState<Section>(initialSection);
   const [connector, setConnector] = useState<Connector | null>(null);
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
@@ -60,7 +65,6 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [personaDestLabel, setPersonaDestLabel] = useState("");
 
   useEffect(() => {
-    dialog.current?.showModal();
     return () => modelTestAbort.current?.abort();
   }, []);
   useEffect(() => {
@@ -303,45 +307,41 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     github?.connected ? (accounts?.active.github ? "账号已接入" : "设备已连接 MCP") : credentials?.github ? "未连接" : "待配置";
   const gmailLabel = accounts?.active.gmail ? "账号已接入" : gmail?.configured ? "设备已配置" : "待配置";
 
-  return (
-    <dialog
-      ref={dialog} aria-labelledby="settings-title" data-settings-dialog
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="m-auto h-[min(680px,calc(100dvh-24px))] w-[calc(100%-24px)] max-w-[860px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/45"
-    >
-      <div className="flex h-full flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-950 px-5 py-4 text-white sm:px-6">
-          <h2 id="settings-title" className="text-base font-semibold">设置</h2>
-          <button type="button" aria-label="关闭设置" onClick={onClose} className="rounded-md px-2 py-1 text-xl leading-none text-slate-300 hover:bg-white/10 hover:text-white">×</button>
-        </header>
-        <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav aria-label="设置分类" className="flex shrink-0 gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:w-36 sm:flex-col sm:border-b-0 sm:border-r sm:px-3 sm:py-5">
-            {([["models", "模型"], ["connectors", "连接器"], ["persona", "人设"], ["workspace", "工作区与预算"]] as const).filter(([id]) => id !== "workspace" || settings?.minimumBudgetMu !== undefined).map(([id, label]) => (
-              <button key={id} type="button" data-settings-section={id} aria-pressed={section === id}
-                onClick={() => { setSection(id); setTestResult(""); setNotice(""); }}
-                className={`rounded-lg px-3 py-2 text-left text-sm font-medium ${section === id ? "bg-cyan-100 text-cyan-950" : "text-slate-600 hover:bg-slate-200"}`}>
-                {label}
-              </button>
-            ))}
-          </nav>
-          <main className="custom-scroll min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-            {pending && <div data-settings-restart className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+  const sections = ([["models", "模型"], ["connectors", "连接器"], ["persona", "人设"],
+    ["workspace", "工作区与预算"]] as const).filter(([id]) => id !== "workspace" || settings?.minimumBudgetMu !== undefined);
+  const sectionLabel = sections.find(([id]) => id === section)?.[1] ?? "工作区与预算";
+  const sectionPicker = (
+    <nav aria-label="设置分类" className="settings-sections">
+      {sections.map(([id, label]) => (
+        <Button key={id} hierarchy="tertiary" data-settings-section={id} aria-pressed={section === id}
+          onClick={() => { setSection(id); setSectionIndex(false); setTestResult(""); setNotice(""); }}>
+          {label}<span aria-hidden="true">›</span>
+        </Button>
+      ))}
+    </nav>
+  );
+  const body = (
+    <div data-settings-dialog className="settings-layout">
+      {(!phone || sectionIndex) && sectionPicker}
+      {(!phone || !sectionIndex) && (
+        <div className="settings-content custom-scroll">
+            {pending && <div data-settings-restart className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-caution-surface px-3 py-2 text-xs text-caution">
               <span>有修改已保存，应用时宿主会短暂重启。</span>
-              <button type="button" data-action="apply-settings" className={primary} disabled={busy || testing} onClick={() => void apply()}>应用配置</button>
+              <Button hierarchy="tertiary" type="button" data-action="apply-settings" className={primary} disabled={busy || testing} onClick={() => void apply()}>应用配置</Button>
             </div>}
-            {issue && <p role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">{issue}</p>}
-            {notice && <p role="status" className="mb-4 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-800">{notice}</p>}
+            {issue && <p role="alert" className="mb-4 rounded-lg bg-critical-surface px-3 py-2 text-xs text-critical">{issue}</p>}
+            {notice && <p role="status" className="mb-4 rounded-lg bg-positive-surface px-3 py-2 text-xs text-positive">{notice}</p>}
             {section === "persona" ? (
               <div data-settings-persona-panel className="space-y-4 text-xs">
                 <div className={card + " space-y-3"}>
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900">个人智能体人设 (SOUL.md)</h3>
-                    <span className="font-mono text-[11px] text-slate-500">当前版本 v{personaVersion}</span>
+                    <h3 className="text-sm font-semibold text-ink">个人智能体人设 (SOUL.md)</h3>
+                    <span className="font-mono text-[11px] text-muted">当前版本 v{personaVersion}</span>
                   </div>
-                  <p className="text-slate-600">
+                  <p className="text-muted">
                     由所有者维护称呼、语气与协作偏好。修改后将在下一次用户请求生效；既有运行保留其绑定版本。人设文字按业务数据出站治理。
                   </p>
-                  <div className={detail + " text-[11px] text-slate-700"}>
+                  <div className={detail + " text-[11px] text-ink"}>
                     当前模型目的端：<span className="font-mono">{personaDestLabel || "未配置"}</span>
                   </div>
                   <textarea
@@ -352,7 +352,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     placeholder="例如：称呼我为 Alex，回复简洁直接，先给结论再给步骤。"
                     className={field + " font-mono text-xs"}
                   />
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <label className="flex items-center gap-2 text-xs text-ink">
                     <input
                       type="checkbox"
                       data-persona-authorize
@@ -362,7 +362,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     <span>授权将此人设文本发送至当前模型目的端</span>
                   </label>
                   <div className="flex items-center justify-end gap-2">
-                    <button
+                    <Button hierarchy="tertiary"
                       type="button"
                       data-action="save-persona"
                       disabled={busy}
@@ -389,7 +389,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                       className={primary}
                     >
                       保存人设
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -411,9 +411,9 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   <label className="block">受管写入的相对文件路径（可选，每行一项）
                     <textarea className={field} rows={3} value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
-                  <button type="submit" className={primary} disabled={busy}>保存工作区</button>
+                  <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
                 </form>
-                <form className="space-y-3 border-t border-slate-200 pt-3" onSubmit={(event) => {
+                <form className="space-y-3 border-t border-line pt-3" onSubmit={(event) => {
                   event.preventDefault();
                   if (window.confirm("确认更新本机生产任务预算和当日预算上限？")) {
                     void save({ taskLimitMu: Number(workspace.task), dayLimitMu: Number(workspace.day) });
@@ -426,14 +426,14 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   <label className="block">当日预算（μUSD）
                     <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
                   </label>
-                  <button type="submit" className={primary} disabled={busy}>保存预算</button>
+                  <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存预算</Button>
                 </form>
-                {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <div className="space-y-2 border-t border-slate-200 pt-3">
+                {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <div className="space-y-2 border-t border-line pt-3">
                   <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>
                   <p className="break-all">送模目的端 {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
                   {workspaceDisclosure.files.map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="break-all">{file.relPath} {file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
-                    <button className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
+                    <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
                       const authorize = !file.managedGrant;
                       if (authorize && !window.confirm(`授权将「${file.relPath}」的当前版本发送给 ${workspaceDisclosure.target!.modelId}（${workspaceDisclosure.target!.baseUrl}）？`)) return;
                       setBusy(true);
@@ -442,18 +442,18 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                         await refreshWorkspaceDisclosure();
                         setNotice(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销送模授权。") : "文件或模型已变化，请重新核对。");
                       } catch { setIssue("无法更新工作区送模授权。"); } finally { setBusy(false); }
-                    }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</button>
+                    }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>
                   </div>)}
                 </div>}
               </div>
-            ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-slate-500">正在读取本机设置…</p>) : section === "models" ? (
+            ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-muted">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">
               {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy} onSave={saveConnection} />}
-              {accounts?.active.model && <button type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</button>}
-              {modelTest && <div role="status" className="space-y-2 rounded-lg bg-slate-50 p-3 text-xs">
+              {accounts?.active.model && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</Button>}
+              {modelTest && <div role="status" className="space-y-2 rounded-lg bg-surface p-3 text-xs">
                 <p>{modelTest.message}</p>
-                {modelTest.id && <button type="button" className="font-semibold underline"
-                  onClick={() => onOpenConversation(modelTest.id!)}>查看测试详情</button>}
+                {modelTest.id && <Button hierarchy="tertiary" type="button" className="font-semibold underline"
+                  onClick={() => onOpenConversation(modelTest.id!)}>查看测试详情</Button>}
               </div>}
               {settings.modelChoices.length > 0 && <form className="space-y-4" onSubmit={(event) => {
                 event.preventDefault();
@@ -468,25 +468,25 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               }}>
                 <div>
                   <h3 className="text-lg font-semibold">模型</h3>
-                  <p className="mt-1 text-xs text-slate-600">为两个角色设置输出上限。新对话使用所选模型，已有对话按原模型继续。</p>
+                  <p className="mt-1 text-xs text-muted">为两个角色设置输出上限。新对话使用所选模型，已有对话按原模型继续。</p>
                 </div>
                 {(["router", "worker"] as const).map((role) => {
                   const levels = settings.thinkingLevels[models[role]] ?? ["off"];
                   const model = connections.models.find((slot) => slot.slotName === role);
                   const active = role === "router" ? settings.active.routerMaxTokens : settings.active.workerMaxTokens;
                   return (
-                    <section key={role} className={card}>
+                    <Card key={role} className={card} render={<section />}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div><h4 className="text-sm font-semibold">{role === "router" ? "Router · 对话" : "Worker · 后台"}</h4>
-                          <p className="mt-1 break-all font-mono text-xs text-slate-600">{model?.modelId ?? "未配置"} · {model?.provider ?? "—"}</p></div>
+                          <p className="mt-1 break-all font-mono text-xs text-muted">{model?.modelId ?? "未配置"} · {model?.provider ?? "—"}</p></div>
                         <Credential configured={credentials?.[role]} synthetic={model?.provider === "fake-local"} />
                       </div>
                       <dl className="my-3 grid gap-2 text-xs sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-                        <div className={detail}><dt className="text-slate-500">API 地址</dt><dd className="mt-1 break-all font-mono">{model?.baseUrl ?? "—"}</dd></div>
-                        <div className={detail}><dt className="text-slate-500">价格版本</dt><dd className="mt-1 break-all font-mono">{model?.priceVersion ?? "—"}</dd></div>
+                        <div className={detail}><dt className="text-muted">API 地址</dt><dd className="mt-1 break-all font-mono">{model?.baseUrl ?? "—"}</dd></div>
+                        <div className={detail}><dt className="text-muted">价格版本</dt><dd className="mt-1 break-all font-mono">{model?.priceVersion ?? "—"}</dd></div>
                       </dl>
                       {settings.modelChoices.length > 1 && (
-                        <label className="mb-3 block text-xs font-medium text-slate-700">
+                        <label className="mb-3 block text-xs font-medium text-ink">
                           模型
                           <select data-setting={`${role}-model`} className={`${field} mt-1.5`} value={models[role]}
                             onChange={(event) => setModels({ ...models, [role]: event.target.value })}>
@@ -494,25 +494,25 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                           </select>
                         </label>
                       )}
-                      {settings.saved.routerThinkingLevel !== undefined && <label className="block text-xs font-medium text-slate-700">
+                      {settings.saved.routerThinkingLevel !== undefined && <label className="block text-xs font-medium text-ink">
                         默认思考档位
                         <select className={field} value={levels.includes(thinking[role] ?? "off") ? thinking[role] ?? "off" : "off"}
                           onChange={(event) => setThinking({ ...thinking, [role]: event.target.value as ModelThinkingLevel })}>
                           {levels.map((level) => <option key={level} value={level}>{level}</option>)}
                         </select>
                       </label>}
-                      <label className="block text-xs font-medium text-slate-700" htmlFor={`settings-${role}-max`}>输出上限（token）</label>
+                      <label className="block text-xs font-medium text-ink" htmlFor={`settings-${role}-max`}>输出上限（token）</label>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <input id={`settings-${role}-max`} data-setting={`${role}-max`} className={`${field} max-w-36`} type="number" min={1} max={settings.outputLimits[role]} step={1} required
                           value={limits[role]} onChange={(event) => setLimits({ ...limits, [role]: event.target.value })} />
-                        <span className="text-xs text-slate-500">当前 {active.toLocaleString()} · 上限 {settings.outputLimits[role].toLocaleString()}</span>
+                        <span className="text-xs text-muted">当前 {active.toLocaleString()} · 上限 {settings.outputLimits[role].toLocaleString()}</span>
                       </div>
-                    </section>
+                    </Card>
                   );
                 })}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
-                  <span className="text-xs text-slate-600">每日预算上限 <strong>{formatMicroUsd(dayLimitMu)}</strong></span>
-                  <button type="submit" data-action="save-model-settings" disabled={busy || !(routerChanged || workerChanged || routerModelChanged || workerModelChanged || routerThinkingChanged || workerThinkingChanged)} className={primary}>{busy ? "保存中…" : "保存模型设置"}</button>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+                  <span className="text-xs text-muted">每日预算上限 <strong>{formatMicroUsd(dayLimitMu)}</strong></span>
+                  <Button hierarchy="tertiary" type="submit" data-action="save-model-settings" disabled={busy || !(routerChanged || workerChanged || routerModelChanged || workerModelChanged || routerThinkingChanged || workerThinkingChanged)} className={primary}>{busy ? "保存中…" : "保存模型设置"}</Button>
                 </div>
               </form>}
               </div>
@@ -523,42 +523,42 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   <div className="grid gap-3 md:grid-cols-2">
                     {([["gmail", "Gmail", "@", "读取邮件与审批发送", gmailLabel],
                       ["github_mcp", "GitHub", "GH", "读取仓库与受控写入", githubLabel]] as const).map(([id, title, icon, purpose, status]) => (
-                      <button key={id} type="button" data-settings-connector={id} onClick={() => { setConnector(id); setTestResult(""); setNotice(""); }}
-                        className={`${card} flex items-center gap-3 text-left transition hover:border-cyan-500 hover:bg-cyan-50/40`}>
-                        <span aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg text-sm font-bold ${id === "gmail" ? "bg-rose-100 text-rose-800" : "bg-slate-900 text-white"}`}>{icon}</span>
-                        <span className="min-w-0 flex-1"><strong className="block text-sm">{title}</strong><span className="mt-0.5 block text-xs text-slate-600">{purpose}</span></span>
-                        <span className="text-right text-xs text-teal-800">{status}<span aria-hidden="true" className="ml-1">›</span></span>
-                      </button>
+                      <Button hierarchy="tertiary" key={id} type="button" data-settings-connector={id} onClick={() => { setConnector(id); setTestResult(""); setNotice(""); }}
+                        className={`${card} flex items-center gap-3 text-left transition hover:border-accent hover:bg-accent-surface`}>
+                        <span aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg text-sm font-bold ${id === "gmail" ? "bg-critical-surface text-critical" : "bg-solid text-on-solid"}`}>{icon}</span>
+                        <span className="min-w-0 flex-1"><strong className="block text-sm">{title}</strong><span className="mt-0.5 block text-xs text-muted">{purpose}</span></span>
+                        <span className="text-right text-xs text-positive">{status}<span aria-hidden="true" className="ml-1">›</span></span>
+                      </Button>
                     ))}
                   </div>
                 ) : (
                   <>
-                    <button type="button" data-action="back-to-connectors" onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</button>
+                    <Button hierarchy="tertiary" type="button" data-action="back-to-connectors" onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</Button>
                     {accounts?.available && <AccountConnectionForm key={connector} kind={connector === "gmail" ? "gmail" : "github"}
                       saved={accounts.saved} busy={busy} onSave={saveConnection} />}
                     <section className={`${card} space-y-4`}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-base font-semibold">{connector === "gmail" ? "Gmail · 宿主适配器" : "GitHub · MCP"}</h4>
-                        <button type="button" data-action="test-settings-connector" disabled={testing} onClick={() => void probe(connector)} className={action}>{testing ? "测试中…" : "测试当前连接"}</button>
+                        <Button hierarchy="tertiary" type="button" data-action="test-settings-connector" disabled={testing} onClick={() => void probe(connector)} className={action}>{testing ? "测试中…" : "测试当前连接"}</Button>
                       </div>
                       {connector === "gmail" ? (
-                        accounts?.active.gmail ? <p className="break-words text-xs text-slate-600">网页账号 · {accounts.active.gmail.email} · 只读 {accounts.active.gmail.mailbox}</p>
-                          : gmail?.configured && <p className="text-xs text-slate-600">使用设备预设连接。可在上方连接自己的 Gmail。</p>
+                        accounts?.active.gmail ? <p className="break-words text-xs text-muted">网页账号 · {accounts.active.gmail.email} · 只读 {accounts.active.gmail.mailbox}</p>
+                          : gmail?.configured && <p className="text-xs text-muted">使用设备预设连接。可在上方连接自己的 Gmail。</p>
                       ) : (
-                        accounts?.active.github ? <p className="break-words text-xs text-slate-600">网页账号 · 只读 {accounts.active.github.repoId} / {accounts.active.github.ref} / {accounts.active.github.filePath}</p>
-                          : github?.connected && <p className="text-xs text-slate-600">使用设备预设的 MCP。可在上方接入自己的仓库。</p>
+                        accounts?.active.github ? <p className="break-words text-xs text-muted">网页账号 · 只读 {accounts.active.github.repoId} / {accounts.active.github.ref} / {accounts.active.github.filePath}</p>
+                          : github?.connected && <p className="text-xs text-muted">使用设备预设的 MCP。可在上方接入自己的仓库。</p>
                       )}
-                      {connector === "gmail" && accounts?.active.gmail && <button type="button" className={action} disabled={busy || testing} onClick={() => void verifyRead(connector)}>验证 Gmail 只读与已读标记</button>}
+                      {connector === "gmail" && accounts?.active.gmail && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyRead(connector)}>验证 Gmail 只读与已读标记</Button>}
                       {connector === "github_mcp" && accounts?.active.github && <div className="flex flex-wrap gap-2">
-                        <button type="button" className={action} onClick={onOpenPins}>查看 MCP 工具核准</button>
-                        <button type="button" className={action} disabled={busy || testing} onClick={() => void verifyRead(connector)}>验证授权文件读取</button>
+                        <Button hierarchy="tertiary" type="button" className={action} onClick={onOpenPins}>查看 MCP 工具核准</Button>
+                        <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyRead(connector)}>验证授权文件读取</Button>
                       </div>}
-                      {testResult && <p data-settings-probe role="status" className="rounded-lg bg-slate-100 p-3 text-xs text-slate-800">{testResult}</p>}
+                      {testResult && <p data-settings-probe role="status" className="rounded-lg bg-filled p-3 text-xs text-ink">{testResult}</p>}
                       {connector === "gmail" ? (
                         <>
                           <div className="grid gap-2 text-xs sm:grid-cols-2">
-                            <div className={detail}><strong>IMAP · 只读</strong><p className="my-2 break-words text-slate-600">{gmail?.imapHost ?? "未配置"}</p><Credential configured={credentials?.gmailImap} /></div>
-                            <div className={detail}><strong>SMTP · 逐次审批</strong><p className="my-2 break-words text-slate-600">{gmail?.smtpHost ?? "未配置"} · {gmail?.smtpTlsMode ?? "—"}</p><Credential configured={credentials?.gmailSmtp} /></div>
+                            <div className={detail}><strong>IMAP · 只读</strong><p className="my-2 break-words text-muted">{gmail?.imapHost ?? "未配置"}</p><Credential configured={credentials?.gmailImap} /></div>
+                            <div className={detail}><strong>SMTP · 逐次审批</strong><p className="my-2 break-words text-muted">{gmail?.smtpHost ?? "未配置"} · {gmail?.smtpTlsMode ?? "—"}</p><Credential configured={credentials?.gmailSmtp} /></div>
                           </div>
                           {settings.gmailMailboxes.length > 0 && (
                             <div className="space-y-2">
@@ -566,22 +566,22 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                               <select id="settings-gmail-mailbox" data-setting="gmail-mailbox" className={field} value={mailbox} onChange={(event) => setMailbox(event.target.value)}>
                                 {settings.gmailMailboxes.map((name) => <option key={name} value={name}>{name}</option>)}
                               </select>
-                              <p className="text-xs text-slate-600">当前读取 {settings.active.gmailMailbox ?? "—"}。实际读取仍使用宿主授权。</p>
-                              <button type="button" disabled={busy || !mailbox || mailbox === settings.saved.gmailMailbox} onClick={() => void save({ gmailMailbox: mailbox })} className={primary}>保存邮箱设置</button>
+                              <p className="text-xs text-muted">当前读取 {settings.active.gmailMailbox ?? "—"}。实际读取仍使用宿主授权。</p>
+                              <Button hierarchy="tertiary" type="button" disabled={busy || !mailbox || mailbox === settings.saved.gmailMailbox} onClick={() => void save({ gmailMailbox: mailbox })} className={primary}>保存邮箱设置</Button>
                             </div>
                           )}
                         </>
                       ) : (
                         <>
                           <div className={`${detail} flex flex-wrap items-center justify-between gap-2 text-xs`}><span>{githubLabel} · {github?.serverId ?? "未配置服务"}</span><Credential configured={credentials?.github} /></div>
-                          <p className="text-xs text-slate-600">当前写入 {settings.active.githubWritesEnabled ? "按宿主白名单开放" : "关闭"}，允许目标 {github?.writeAllowlistCount ?? 0} 项。</p>
+                          <p className="text-xs text-muted">当前写入 {settings.active.githubWritesEnabled ? "按宿主白名单开放" : "关闭"}，允许目标 {github?.writeAllowlistCount ?? 0} 项。</p>
                           {github?.writeAllowlistSummary.map((entry, index) => (
-                            <div key={`${entry.repoId}-${index}`} className={`${detail} break-words text-xs`}><strong>{entry.repoId}</strong><p className="mt-1 text-slate-600">{entry.operations.join("、")} · {entry.allowedRefs.join("、")} · {entry.allowedPaths.join("、")}</p></div>
+                            <div key={`${entry.repoId}-${index}`} className={`${detail} break-words text-xs`}><strong>{entry.repoId}</strong><p className="mt-1 text-muted">{entry.operations.join("、")} · {entry.allowedRefs.join("、")} · {entry.allowedPaths.join("、")}</p></div>
                           ))}
                           {settings.githubWritesAvailable && (
                             <div className="space-y-3">
                               <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许宿主已配置的仓库写入</label>
-                              <button type="button" disabled={busy || githubWrites === settings.saved.githubWritesEnabled} onClick={() => void save({ githubWritesEnabled: githubWrites })} className={primary}>保存 GitHub 设置</button>
+                              <Button hierarchy="tertiary" type="button" disabled={busy || githubWrites === settings.saved.githubWritesEnabled} onClick={() => void save({ githubWritesEnabled: githubWrites })} className={primary}>保存 GitHub 设置</Button>
                             </div>
                           )}
                         </>
@@ -594,18 +594,40 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                             <input type="checkbox" checked={confirmDisclosure} onChange={(event) => setConfirmDisclosure(event.target.checked)} />
                             我同意将这里授权读取的内容发给上述模型。
                           </label>}
-                        <button type="button" className={action} disabled={busy || (!disclosure.granted && !confirmDisclosure)} onClick={() => void updateDisclosure()}>
+                        <Button hierarchy="tertiary" type="button" className={action} disabled={busy || (!disclosure.granted && !confirmDisclosure)} onClick={() => void updateDisclosure()}>
                           {disclosure.granted ? "撤销送模授权" : "授权送模"}
-                        </button>
-                      </div> : <p className="text-xs text-slate-600">读取授权只适用于所选范围。把来源内容发送给模型需要独立授权。</p>}
+                        </Button>
+                      </div> : <p className="text-xs text-muted">读取授权只适用于所选范围。把来源内容发送给模型需要独立授权。</p>}
                     </section>
                   </>
                 )}
               </div>
             )}
-          </main>
         </div>
-      </div>
-    </dialog>
+      )}
+    </div>
+  );
+  if (phone) {
+    return <Sheet title={sectionIndex ? "设置" : sectionLabel} open onClose={onClose} closeLabel="关闭设置"
+      leading={!sectionIndex && <Button hierarchy="tertiary" className="panel-close" aria-label="返回设置分类"
+        onClick={() => setSectionIndex(true)}><ArrowBackIcon /></Button>}>
+      {body}
+    </Sheet>;
+  }
+  return (
+    <Modal.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Modal.Portal>
+        <Modal.Backdrop className="sheet-backdrop" />
+        <Modal.Viewport className="settings-viewport">
+          <Modal.Popup className="settings-popup" aria-modal="true">
+            <header className="panel-heading">
+              <Modal.Title>设置</Modal.Title>
+              <Modal.Close className="panel-close" aria-label="关闭设置"><CloseIcon /></Modal.Close>
+            </header>
+            {body}
+          </Modal.Popup>
+        </Modal.Viewport>
+      </Modal.Portal>
+    </Modal.Root>
   );
 }

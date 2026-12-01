@@ -11,19 +11,21 @@ export function usePhoneLayout() {
   return useSyncExternalStore(subscribe, () => phone.matches);
 }
 
-export function Sheet({ title, open, onClose, children }: {
+export function Sheet({ title, open, onClose, children, leading, closeLabel, closeDataAction }: {
   title: string; open: boolean; onClose: () => void; children: ReactNode;
+  leading?: ReactNode; closeLabel?: string; closeDataAction?: string;
 }) {
   return (
     <Drawer.Root open={open} swipeDirection="down" onOpenChange={(next) => { if (!next) onClose(); }}>
       <Drawer.Portal>
         <Drawer.Backdrop className="sheet-backdrop" />
         <Drawer.Viewport className="sheet-viewport">
-          <Drawer.Popup className="console-sheet">
+          <Drawer.Popup className="console-sheet" aria-modal="true">
             <div className="sheet-grip" aria-hidden="true" />
             <header className="panel-heading">
+              {leading}
               <Drawer.Title>{title}</Drawer.Title>
-              <Drawer.Close className="panel-close" aria-label={`关闭${title}`}><CloseIcon /></Drawer.Close>
+              <Drawer.Close className="panel-close" data-action={closeDataAction} aria-label={closeLabel ?? `关闭${title}`}><CloseIcon /></Drawer.Close>
             </header>
             <Drawer.Content className="sheet-body">{children}</Drawer.Content>
           </Drawer.Popup>

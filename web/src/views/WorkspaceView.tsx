@@ -1,3 +1,4 @@
+import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import React, { useEffect, useState } from "react";
 import {
   api,
@@ -8,16 +9,21 @@ import {
   type SkillBodyDetail,
   type SkillCandidateView,
   type SkillIndexItem,
+  type RuleItem,
+  type WorkspaceDisclosure,
 } from "../client/api";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
+import { RememberedRules } from "../components/RememberedRules";
 
 interface WorkspaceViewProps {
   onToast: (msg: string) => void;
   onJumpToConversation?: (conversationId: string, target?: { triggerId: string }) => void;
   onOpenAuditLog?: (target: { triggerId: string }) => void;
+  onOpenWorkspaceSettings?: () => void;
+  settingsOpen: boolean;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToConversation, onOpenAuditLog }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen }) => {
   const [connectors, setConnectors] = useState<ConnectorsStatus | null>(null);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [testing, setTesting] = useState(false);
@@ -31,13 +37,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
   const [routineInput, setRoutineInput] = useState("");
   const [routinePreview, setRoutinePreview] = useState<RoutineDraftView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rules, setRules] = useState<RuleItem[]>([]);
+  const [files, setFiles] = useState<WorkspaceDisclosure["files"]>();
 
   const loadAll = async () => {
-    const [cRes, pRes, sRes, rRes] = await Promise.all([
+    const [cRes, pRes, sRes, rRes, ruleRes, filesRes] = await Promise.all([
       api.getConnectorsStatus(),
       api.getMcpPins(),
       api.listSkills(),
       api.listRoutines(),
+      api.listRules(),
+      onOpenWorkspaceSettings ? api.getWorkspaceDisclosure() : undefined,
     ]);
     if (cRes.data.ok) setConnectors(cRes.data.status);
     if (pRes.data.ok) setPins({ servers: pRes.data.servers, tools: pRes.data.tools });
@@ -46,11 +56,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
       setSkills(sRes.data.skills);
     }
     if (rRes.data.ok) setRoutines(rRes.data.routines);
+    if (ruleRes.data.ok) setRules(ruleRes.data.rules);
+    if (filesRes?.status === 200) setFiles(filesRes.data.files);
   };
 
   useEffect(() => {
-    void loadAll();
-  }, []);
+    if (!settingsOpen) void loadAll().catch(() => onToast("无法加载工作台，请检查本机连接。"));
+  }, [settingsOpen]);
 
   const handleTestConnectivity = async (target: "gmail" | "github_mcp" | "all") => {
     setTesting(true);
@@ -97,95 +109,108 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
   return (
     <section
       data-view-panel="workspace"
-      className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 md:p-8"
+      className="governance-page custom-scroll"
     >
-      <div className="max-w-5xl mx-auto space-y-8">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">能力与自动化中心（连接器 · MCP Pin · Skills · 例程）</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            查看连接状态和工具指纹，管理 Skills 与例程。模型和连接器选项可在「设置」中查看。
-          </p>
-        </div>
+      <div className="governance-content">
+        <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>工作台</PageHeader.Title></PageHeader.Row></PageHeader.Root>
+
+        {onOpenWorkspaceSettings && (
+          <Section.Root className="space-y-3" data-workspace-files>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">工作区文件</h2>
+              <Button hierarchy="tertiary" onClick={onOpenWorkspaceSettings}>管理文件授权</Button>
+            </div>
+            <div className="rounded-xl border border-line divide-y divide-line text-xs">
+              {files?.length ? files.map((file) => (
+                <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                  <span>{file.relPath}</span>
+                  <span className={file.granted ? "text-positive" : "text-muted"}>{file.granted ? "已授权送模" : "待授权送模"}</span>
+                </div>
+              )) : <p className="p-3 text-muted">暂无可列出的文件</p>}
+            </div>
+          </Section.Root>
+        )}
+        <RememberedRules rules={rules} onUpdated={loadAll} onToast={onToast} />
 
         {/* 1. Read-Only Connectors & Connectivity Test */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-800">连接配置只读状态与连通性测试</h3>
-            <button
+            <h3 className="text-sm font-semibold text-ink">连接配置只读状态与连通性测试</h3>
+            <Button hierarchy="tertiary"
               type="button"
               data-action="test-all-connectors"
               disabled={testing}
               onClick={() => void handleTestConnectivity("all")}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium disabled:opacity-40"
+              className="px-3 py-1.5 rounded-lg bg-solid hover:bg-solid-hover text-on-solid text-xs font-medium disabled:opacity-40"
             >
               {testing ? "探测中..." : "测试连通性"}
-            </button>
+            </Button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Gmail Host Adapter */}
-            <div data-connector-card="gmail" className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+            <Card data-connector-card="gmail" className="bg-canvas border border-line rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <div className="font-semibold text-sm text-slate-900">Gmail 宿主适配器</div>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                <div className="font-semibold text-sm text-ink">Gmail 宿主适配器</div>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-filled text-ink border border-line">
                   Host Adapter（非 MCP）
                 </span>
               </div>
-              <div className="text-xs text-slate-600 space-y-1">
+              <div className="text-xs text-muted space-y-1">
                 <div>读取范围：{connectors?.gmail.readScope ?? "-"}</div>
                 <div>发送策略：{connectors?.gmail.writePolicy ?? "-"}</div>
-                <div className="font-mono text-[11px] text-slate-500">
+                <div className="font-mono text-[11px] text-muted">
                   IMAP: {connectors?.gmail.imapHost ?? "未配置"} ({connectors?.gmail.imapMode ?? "-"}) · SMTP:{" "}
                   {connectors?.gmail.smtpHost ?? "-"} ({connectors?.gmail.smtpTlsMode ?? "none"})
                 </div>
               </div>
-              <button
+              <Button hierarchy="tertiary"
                 type="button"
                 data-action="test-gmail"
                 disabled={testing}
                 onClick={() => void handleTestConnectivity("gmail")}
-                className="text-xs px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
               >
                 测试 Gmail 连通性
-              </button>
-            </div>
+              </Button>
+            </Card>
 
             {/* GitHub MCP */}
-            <div data-connector-card="github-mcp" className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+            <Card data-connector-card="github-mcp" className="bg-canvas border border-line rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <div className="font-semibold text-sm text-slate-900">GitHub MCP 连接器</div>
+                <div className="font-semibold text-sm text-ink">GitHub MCP 连接器</div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                     connectors?.githubMcp.connected
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      : "bg-slate-100 text-slate-600 border-slate-200"
+                      ? "bg-positive-surface text-positive border-line"
+                      : "bg-filled text-muted border-line"
                   }`}
                 >
                   {connectors?.githubMcp.connected ? "已连接 · Pin 生效" : "未连接"}
                 </span>
               </div>
-              <div className="text-xs text-slate-600 space-y-1">
+              <div className="text-xs text-muted space-y-1">
                 <div>
                   运行模式：{connectors?.githubMcp.readOnlyMode ? "纯只读 (readOnlyMode=1)" : "受控读写 (按正向白名单)"}
                   {connectors?.githubMcp.admissionPaused ? " · 准入已暂停" : ""}
                 </div>
-                <div className="font-mono text-[11px] text-slate-500">
+                <div className="font-mono text-[11px] text-muted">
                   Server: {connectors?.githubMcp.serverId ?? "-"} · Binary SHA-256:{" "}
                   {connectors?.githubMcp.binarySha256Prefix ?? "-"}
                 </div>
                 <div>写白名单条目：{connectors?.githubMcp.writeAllowlistCount ?? 0} 条</div>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button
+                <Button hierarchy="tertiary"
                   type="button"
                   data-action="test-github-mcp"
                   disabled={testing}
                   onClick={() => void handleTestConnectivity("github_mcp")}
-                  className="text-xs px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                  className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
                 >
                   测试 GitHub MCP
-                </button>
-                <button
+                </Button>
+                <Button hierarchy="tertiary"
                   type="button"
                   data-action="recheck-mcp-pins"
                   onClick={async () => {
@@ -193,18 +218,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                     onToast(r.data.ok ? "已完成 MCP Pin 重检" : `重检失败: ${r.data.error}`);
                     await loadAll();
                   }}
-                  className="text-xs px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                  className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
                 >
                   重检工具指纹 (C4)
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           </div>
 
           {testResult && (
             <pre
               data-connectivity-result
-              className="text-xs font-mono bg-slate-900 text-emerald-300 rounded-xl p-3 overflow-x-auto"
+              className="text-xs font-mono bg-solid text-positive rounded-xl p-3 overflow-x-auto"
             >
               {JSON.stringify(testResult, null, 2)}
             </pre>
@@ -213,10 +238,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
 
         {/* 2. MCP Tool Pins Table */}
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-slate-800">MCP 工具指纹 Pin 准入表 (C4)</h3>
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          <h3 className="text-sm font-semibold text-ink">MCP 工具指纹 Pin 准入表 (C4)</h3>
+          <div className="bg-canvas border border-line rounded-xl divide-y divide-line">
             {pins.tools.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400">暂无已登记 MCP 工具指纹</div>
+              <div className="p-4 text-xs text-muted">暂无已登记 MCP 工具指纹</div>
             ) : (
               pins.tools.map((t) => (
                 <div
@@ -227,39 +252,39 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-semibold text-slate-900">
+                      <span className="font-mono font-semibold text-ink">
                         {t.serverId} / {t.toolName}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           t.state === "APPROVED"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            ? "bg-positive-surface text-positive border-line"
                             : t.state === "QUARANTINED"
-                              ? "bg-amber-50 text-amber-800 border-amber-300"
-                              : "bg-rose-50 text-rose-700 border-rose-200"
+                              ? "bg-caution-surface text-caution border-line"
+                              : "bg-critical-surface text-critical border-line"
                         }`}
                       >
                         {t.state}
                       </span>
                       {t.drifted && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-300">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-caution-surface text-caution border border-line">
                           定义已漂移 · 需审阅新指纹
                         </span>
                       )}
                     </div>
-                    <div className="text-slate-500">{t.description || "(无描述)"}</div>
-                    <div className="font-mono text-[10px] text-slate-500 break-all">
+                    <div className="text-muted">{t.description || "(无描述)"}</div>
+                    <div className="font-mono text-[10px] text-muted break-all">
                       observed_sha256: {t.observedSchemaSha256}
                       {t.drifted ? ` (pinned: ${t.pinnedSchemaSha256.slice(0, 16)})` : ""}
                       {t.reason ? ` · ${t.reason}` : ""}
                     </div>
                     <details className="pt-1">
-                      <summary className="cursor-pointer text-[11px] font-medium text-blue-700 hover:underline">
+                      <summary className="cursor-pointer text-[11px] font-medium text-accent hover:underline">
                         审阅完整规范化工具定义 (canonical_def_json)
                       </summary>
                       <pre
                         data-mcp-pin-canonical-def={`${t.serverId}:${t.toolName}`}
-                        className="mt-1.5 p-2 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[10px] text-slate-700 overflow-x-auto whitespace-pre-wrap break-all"
+                        className="mt-1.5 p-2 rounded-lg bg-surface border border-line font-mono text-[10px] text-ink overflow-x-auto whitespace-pre-wrap break-all"
                       >
                         {t.canonicalDefJson}
                       </pre>
@@ -267,7 +292,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {t.state !== "APPROVED" && (
-                      <button
+                      <Button hierarchy="tertiary"
                         type="button"
                         data-action="approve-mcp-pin"
                         onClick={async () => {
@@ -278,13 +303,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast(r.data.ok ? `已按审阅指纹核准 ${t.toolName}` : `核准失败: ${r.data.error ?? r.data.code}`);
                           await loadAll();
                         }}
-                        className="px-2.5 py-1 rounded-md bg-emerald-700 text-white text-xs"
+                        className="px-2.5 py-1 rounded-md bg-solid text-on-solid text-xs"
                       >
                         按审阅指纹核准
-                      </button>
+                      </Button>
                     )}
                     {t.state !== "REVOKED" && (
-                      <button
+                      <Button hierarchy="tertiary"
                         type="button"
                         data-action="revoke-mcp-pin"
                         onClick={async () => {
@@ -292,10 +317,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast(r.data.ok ? `已撤销 ${t.toolName}` : `撤销失败: ${r.data.error}`);
                           await loadAll();
                         }}
-                        className="px-2.5 py-1 rounded-md border border-rose-300 bg-rose-50 text-rose-700 text-xs"
+                        className="px-2.5 py-1 rounded-md border border-line bg-critical-surface text-critical text-xs"
                       >
                         撤销执行资格
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -309,8 +334,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
         {/* 3. Skills 3-Level Progressive Disclosure */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-800">Skills（三级渐进披露）</h3>
-            <span className="font-mono text-[11px] text-slate-500">
+            <h3 className="text-sm font-semibold text-ink">Skills（三级渐进披露）</h3>
+            <span className="font-mono text-[11px] text-muted">
               skill_set_hash: {skillsHash ? skillsHash.slice(0, 16) : "-"}
             </span>
           </div>
@@ -319,38 +344,38 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
               <div
                 key={s.skillId}
                 data-skill-card={s.skillId}
-                className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs"
+                className="bg-canvas border border-line rounded-xl p-4 space-y-2 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900">
+                  <span className="font-semibold text-ink">
                     {s.name} (v{s.version})
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                       s.state === "ACTIVE"
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : "bg-rose-50 text-rose-700 border-rose-200"
+                        ? "bg-positive-surface text-positive border-line"
+                        : "bg-critical-surface text-critical border-line"
                     }`}
                   >
                     {s.state}
                   </span>
                 </div>
-                <div className="text-slate-600">{s.summary}</div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-muted">{s.summary}</div>
+                <div className="text-[11px] text-muted">
                   L1 索引注入 · L3 审阅脚本数: {s.scriptCount} · 可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button
+                  <Button hierarchy="tertiary"
                     type="button"
                     data-action="inspect-skill"
                     disabled={s.state !== "ACTIVE"}
                     onClick={() => void handleOpenSkill(s.skillId)}
-                    className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 disabled:opacity-40"
+                    className="px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink disabled:opacity-40"
                   >
                     按需披露 L2/L3
-                  </button>
+                  </Button>
                   {s.state === "ACTIVE" ? (
-                    <button
+                    <Button hierarchy="tertiary"
                       type="button"
                       data-action="revoke-skill"
                       onClick={async () => {
@@ -359,22 +384,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                         onToast(`已立即撤销技能 ${s.skillId}`);
                         await loadAll();
                       }}
-                      className="px-2.5 py-1 rounded-md border border-rose-300 bg-rose-50 text-rose-700"
+                      className="px-2.5 py-1 rounded-md border border-line bg-critical-surface text-critical"
                     >
                       撤销技能
-                    </button>
+                    </Button>
                   ) : (
-                    <button
+                    <Button hierarchy="tertiary"
                       type="button"
                       onClick={async () => {
                         await api.activateSkillVersion(s.skillId, s.version);
                         onToast(`已重新启用 ${s.skillId} v${s.version}`);
                         await loadAll();
                       }}
-                      className="px-2.5 py-1 rounded-md bg-slate-900 text-white"
+                      className="px-2.5 py-1 rounded-md bg-solid text-on-solid"
                     >
                       重新启用
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -382,32 +407,32 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
           </div>
 
           {openedSkill && (
-            <div data-skill-disclosure-panel className="bg-white border border-blue-200 rounded-xl p-4 space-y-3 text-xs">
+            <div data-skill-disclosure-panel className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-900">
+                <span className="font-bold text-ink">
                   L2 按需披露：{openedSkill.name} v{openedSkill.version} (sha: {openedSkill.bodySha256.slice(0, 12)})
                 </span>
-                <button
+                <Button hierarchy="tertiary"
                   type="button"
                   onClick={() => setOpenedSkill(null)}
-                  className="text-slate-500 hover:text-slate-800"
+                  className="text-muted hover:text-ink"
                 >
                   关闭
-                </button>
+                </Button>
               </div>
-              <pre className="whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded-lg p-3 font-sans leading-relaxed">
+              <pre className="whitespace-pre-wrap bg-surface border border-line rounded-lg p-3 font-sans leading-relaxed">
                 {openedSkill.body}
               </pre>
               {openedSkill.scripts.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-slate-700">L3 人工审阅脚本引用（无网沙箱独立授权执行）</div>
+                  <div className="font-semibold text-ink">L3 人工审阅脚本引用（无网沙箱独立授权执行）</div>
                   {openedSkill.scripts.map((sc) => (
-                    <div key={sc.scriptId} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px]">
-                      <div className="font-semibold text-slate-800">
+                    <div key={sc.scriptId} className="p-2.5 rounded-lg bg-surface border border-line font-mono text-[11px]">
+                      <div className="font-semibold text-ink">
                         {sc.name} ({sc.runtime}) · 审阅人: {sc.reviewedBy}
                       </div>
-                      <div className="text-slate-500">sha256: {sc.scriptSha256}</div>
-                      <div className="font-sans text-slate-600 mt-0.5">{sc.description}</div>
+                      <div className="text-muted">sha256: {sc.scriptSha256}</div>
+                      <div className="font-sans text-muted mt-0.5">{sc.description}</div>
                     </div>
                   ))}
                 </div>
@@ -418,8 +443,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
 
         {/* 4. Natural Language Routines */}
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-slate-800">自然语言例程与 30 秒幂等轮询 (Routines)</h3>
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+          <h3 className="text-sm font-semibold text-ink">自然语言例程与 30 秒幂等轮询 (Routines)</h3>
+          <div className="bg-canvas border border-line rounded-xl p-4 space-y-3">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
@@ -427,17 +452,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                 value={routineInput}
                 onChange={(e) => setRoutineInput(e.target.value)}
                 placeholder="例如：每周五 17:00 汇总本周邮件与仓库进度生成周报草稿，周末跳过"
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-slate-900 focus:outline-none"
+                className="flex-1 rounded-lg border border-line px-3 py-2 text-xs focus:border-solid focus:outline-none"
               />
-              <button
+              <Button hierarchy="tertiary"
                 type="button"
                 data-action="preview-routine"
                 disabled={busy || !routineInput.trim()}
                 onClick={() => void handlePreviewRoutine()}
-                className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shrink-0 disabled:opacity-40"
+                className="px-4 py-2 rounded-lg bg-solid hover:bg-solid-hover text-on-solid text-xs font-medium shrink-0 disabled:opacity-40"
               >
                 生成确认预览
-              </button>
+              </Button>
             </div>
 
             {routinePreview && (
@@ -456,14 +481,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                       setRoutinePreview(updated);
                     }
                   }} />
-                <button type="button" className="mt-2 text-xs text-slate-600 underline" onClick={() => setRoutinePreview(null)}>关闭草稿</button>
+                <Button hierarchy="tertiary" type="button" className="mt-2 text-xs text-muted underline" onClick={() => setRoutinePreview(null)}>关闭草稿</Button>
               </div>
             )}
           </div>
 
           <div className="space-y-2.5">
             {routines.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs text-slate-400">
+              <div className="bg-canvas border border-line rounded-xl p-4 text-xs text-muted">
                 暂无已启用例程
               </div>
             ) : (
@@ -471,28 +496,28 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                 <div
                   key={r.routineId}
                   data-routine-card={r.routineId}
-                  className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  className="bg-canvas border border-line rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-900">{r.name}</span>
+                      <span className="font-semibold text-ink">{r.name}</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           r.enabled
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            : "bg-slate-100 text-slate-600 border-slate-200"
+                            ? "bg-positive-surface text-positive border-line"
+                            : "bg-filled text-muted border-line"
                         }`}
                       >
                         {r.enabled ? "计划已启用" : r.lastStatus === "PAUSED" ? "已暂停" : "计划已结束"}
                       </span>
                       {r.lastStatus && (
-                        <span className="font-mono text-[10px] text-slate-500">最近状态: {r.lastStatus}</span>
+                        <span className="font-mono text-[10px] text-muted">最近状态: {r.lastStatus}</span>
                       )}
                     </div>
-                    <div className="text-slate-600">
+                    <div className="text-muted">
                       下次运行：{r.nextRunLocalText ?? "无（一次性或已暂停）"} · 时区：{r.timezone}
                     </div>
-                    {r.lastResultSummary && <div className="text-slate-500">最近结果：{r.lastResultSummary}</div>}
+                    {r.lastResultSummary && <div className="text-muted">最近结果：{r.lastResultSummary}</div>}
                     {Array.isArray(r.triggers) && r.triggers.length > 0 && (
                       <div className="pt-1.5 space-y-1">
                         {r.triggers.slice(0, 5).map((trig: {
@@ -507,7 +532,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           <div
                             key={trig.triggerId}
                             data-routine-trigger={trig.triggerId}
-                            className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1"
+                            className="flex flex-wrap items-center gap-2 text-[11px] text-muted bg-surface border border-line rounded px-2 py-1"
                           >
                             <span className="font-mono font-semibold">#{trig.runNumber ?? 1}</span>
                             <span>{trig.state}</span>
@@ -515,18 +540,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                             {trig.actualFiredAt != null && <span>触发 {new Date(trig.actualFiredAt).toLocaleString(undefined, { timeZone: r.timezone })}</span>}
                             {trig.resultSummary && <span className="truncate max-w-[220px]">{trig.resultSummary}</span>}
                             {trig.conversationId && onJumpToConversation && (
-                              <button
+                              <Button hierarchy="tertiary"
                                 type="button"
                                 onClick={() => onJumpToConversation(trig.conversationId!, { triggerId: trig.triggerId })}
-                                className="ml-auto text-blue-700 hover:underline font-medium"
+                                className="ml-auto text-accent hover:underline font-medium"
                               >
                                 本次运行
-                              </button>
+                              </Button>
                             )}
                             {onOpenAuditLog && (
-                              <button type="button" onClick={() => onOpenAuditLog({ triggerId: trig.triggerId })} className="text-blue-700 hover:underline">
+                              <Button hierarchy="tertiary" type="button" onClick={() => onOpenAuditLog({ triggerId: trig.triggerId })} className="text-accent hover:underline">
                                 本次记录
-                              </button>
+                              </Button>
                             )}
                           </div>
                         ))}
@@ -535,17 +560,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {r.lastConversationId && onJumpToConversation && (
-                      <button
+                      <Button hierarchy="tertiary"
                         type="button"
                         data-action="open-routine-result"
                         onClick={() => onJumpToConversation(r.lastConversationId!)}
-                        className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700"
+                        className="px-2.5 py-1.5 rounded-lg border border-line bg-accent-surface hover:bg-accent-surface text-accent"
                       >
                         打开结果会话 #{r.lastConversationId}
-                      </button>
+                      </Button>
                     )}
                     {r.enabled ? (
-                      <button
+                      <Button hierarchy="tertiary"
                         type="button"
                         data-action="pause-routine"
                         onClick={async () => {
@@ -553,12 +578,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast("已暂停例程");
                           await loadAll();
                         }}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                        className="px-3 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink"
                       >
                         暂停
-                      </button>
+                      </Button>
                     ) : (
-                      <button
+                      <Button hierarchy="tertiary"
                         type="button"
                         data-action="resume-routine"
                         onClick={async () => {
@@ -566,10 +591,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast(res.data.ok ? "已确认并恢复例程" : `恢复受阻: ${res.data.error}`);
                           await loadAll();
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-slate-900 text-white"
+                        className="px-3 py-1.5 rounded-lg bg-solid text-on-solid"
                       >
                         确认恢复
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -628,7 +653,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
   };
   useEffect(() => { void load().catch(() => setNotice("技能候选暂不可读。")); }, []);
   if (!data?.ok && !notice) return null;
-  const button = "rounded-md border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-50";
+  const button = "rounded-md border border-line px-3 py-1.5 text-xs disabled:opacity-50";
   const operate = async (...args: Parameters<typeof api.skillCandidateAction>) => {
     setBusy(true);
     setNotice("");
@@ -654,30 +679,30 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
     } finally { setBusy(false); }
   };
   return (
-    <section aria-labelledby="skill-candidates-title" data-skill-candidates className="space-y-3">
+    <Section.Root aria-labelledby="skill-candidates-title" data-skill-candidates className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="skill-candidates-title" className="text-sm font-semibold text-slate-800">技能候选与影子回放</h3>
-        <button type="button" className={button} onClick={() => void load().catch(() => setNotice("技能候选暂不可读。"))} disabled={busy}>刷新状态</button>
+        <h3 id="skill-candidates-title" className="text-sm font-semibold text-ink">技能候选与影子回放</h3>
+        <Button hierarchy="tertiary" type="button" className={button} onClick={() => void load().catch(() => setNotice("技能候选暂不可读。"))} disabled={busy}>刷新状态</Button>
       </div>
-      {notice && <p role="status" className="text-xs text-slate-700">{notice}</p>}
+      {notice && <p role="status" className="text-xs text-ink">{notice}</p>}
       {data?.ok && <>
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 max-w-full text-xs">来源运行
-            <select className="mt-1 block max-w-full rounded border border-slate-300 p-2" value={runId} onChange={(e) => setRunId(e.target.value)}>
+            <select className="mt-1 block max-w-full rounded border border-line p-2" value={runId} onChange={(e) => setRunId(e.target.value)}>
               <option value="">选择已结束运行</option>
               {data.runs.map((run) => <option key={run.runId} value={run.runId}>{run.runId} · {run.status === "DONE" ? "完成" : "失败"}</option>)}
             </select>
           </label>
           <label className="min-w-0 max-w-full text-xs">目标技能
-            <select className="mt-1 block max-w-full rounded border border-slate-300 p-2" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
+            <select className="mt-1 block max-w-full rounded border border-line p-2" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
               <option value="">选择技能</option>
               {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
             </select>
           </label>
-          <button type="button" className={button} disabled={busy || !runId || !skillId}
-            onClick={() => void operate("create", { runId, skillId })}>生成草稿</button>
+          <Button hierarchy="tertiary" type="button" className={button} disabled={busy || !runId || !skillId}
+            onClick={() => void operate("create", { runId, skillId })}>生成草稿</Button>
         </div>
-        {!data.replayAvailable && <p className="text-xs text-slate-600">本机影子模型当前不可用。</p>}
+        {!data.replayAvailable && <p className="text-xs text-muted">本机影子模型当前不可用。</p>}
         {data.candidates.map((candidate) => {
           const { candidateId, digest } = candidate;
           const draft = edits[candidateId];
@@ -688,16 +713,16 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
           const hint = hints[candidateId] ?? "";
           const replaying = candidate.shadowRuns.some((run) => ["PREPARED", "BOUND", "RUNNING"].includes(run.state));
           return (
-            <article key={candidateId} data-candidate-id={candidateId} className="space-y-2 break-words rounded-xl border border-slate-200 bg-white p-3 text-xs">
+            <article key={candidateId} data-candidate-id={candidateId} className="space-y-2 break-words rounded-xl border border-line bg-canvas p-3 text-xs">
               <h4 className="font-semibold">{candidate.skillId} · 修订 {candidate.revision}</h4>
               <p>{candidateStates[candidate.state]} · 当前 v{candidate.activeVersion}{candidate.revoked ? " · 已撤销" : ""}</p>
-              <p className="text-slate-500">来源 {candidate.sourceRunId}{candidate.originalToolCalls !== null && ` · 原运行调用 ${candidate.originalToolCalls} 次`}</p>
+              <p className="text-muted">来源 {candidate.sourceRunId}{candidate.originalToolCalls !== null && ` · 原运行调用 ${candidate.originalToolCalls} 次`}</p>
               {candidate.body === null ? <p>当前披露权限不足，已隐藏正文、原运行步骤与回放对比。</p> : <label className="block">候选正文
-                <textarea data-candidate-body className="mt-1 block w-full rounded border border-slate-300 p-2" rows={5}
+                <textarea data-candidate-body className="mt-1 block w-full rounded border border-line p-2" rows={5}
                   maxLength={12000} readOnly={!editable} value={body}
                   onChange={(event) => setEdits({ ...edits, [candidateId]: { body: event.target.value, digest: draft?.digest ?? digest } })} />
               </label>}
-              {candidate.steps.length > 0 && <details className="rounded bg-slate-50 p-2">
+              {candidate.steps.length > 0 && <details className="rounded bg-surface p-2">
                 <summary className="cursor-pointer">原运行步骤</summary>
                 <ol className="mt-1 list-decimal pl-5">
                   {candidate.steps.map((step) => <li key={step.step}>{step.toolClass} · {{
@@ -706,28 +731,28 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
                 </ol>
               </details>}
               {candidate.shadowRuns.map((run) => (
-                <p className="rounded bg-slate-50 p-2" key={run.runId}>
+                <p className="rounded bg-surface p-2" key={run.runId}>
                   合成回放 · {shadowStates[run.state] ?? run.state}
                   {run.comparison && ` · 预期 ${run.comparison.expected} 次，实际 ${run.comparison.calls} 次，成功 ${run.comparison.success} 次，失败 ${run.comparison.failed} 次`}
                 </p>
               ))}
               {candidate.shadowBatches.map((batch) => (
-                <div key={batch.batchId} className="overflow-x-auto rounded border border-slate-200">
-                  <table className="w-full min-w-max text-left">
-                    <caption className="bg-slate-50 p-2 text-left">配对回放 · 对照 v{batch.controlVersion} · {
+                <div key={batch.batchId} className="shadow-comparison rounded border border-line">
+                  <table role="table">
+                    <caption className="bg-surface p-2 text-left">配对回放 · 对照 v{batch.controlVersion} · {
                       batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"
                     }</caption>
-                    <thead><tr>{["历史运行", "分支", "步骤", "失败率", "用时", "花费（微美元）"].map((label) =>
-                      <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-                    <tbody>{batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
+                    <thead role="rowgroup"><tr role="row">{["历史运行", "分支", "步骤", "失败率", "用时", "花费（微美元）"].map((label) =>
+                      <th key={label} role="columnheader" scope="col" className="p-2">{label}</th>)}</tr></thead>
+                    <tbody role="rowgroup">{batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
                       const metric = pair[variant];
-                      return <tr key={pair.runId + variant} className="border-t border-slate-100">
-                        <td className="p-2" title={pair.runId + " · " + pair.recordingSha256}>{pair.runId.slice(0, 16)}</td>
-                        <td className="p-2">{variant === "control" ? "对照" : "候选"}</td>
-                        <td className="p-2">{metric?.calls ?? "—"}</td>
-                        <td className="p-2">{metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—"}</td>
-                        <td className="p-2">{metric ? metric.elapsedMs + " ms" : "—"}</td>
-                        <td className="p-2">{metric ? metric.costMu + (metric.heldMu ? `（冻结 ${metric.heldMu}）` : "") : "—"}</td>
+                      return <tr role="row" key={pair.runId + variant} className="border-t border-line">
+                        <td role="cell" className="p-2" title={pair.runId + " · " + pair.recordingSha256}>{pair.runId.slice(0, 16)}</td>
+                        <td role="cell" className="p-2">{variant === "control" ? "对照" : "候选"}</td>
+                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">步骤</span>{metric?.calls ?? "—"}</td>
+                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">失败率</span>{metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—"}</td>
+                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">用时</span>{metric ? metric.elapsedMs + " ms" : "—"}</td>
+                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">微美元</span>{metric ? metric.costMu + (metric.heldMu ? `（冻结 ${metric.heldMu}）` : "") : "—"}</td>
                       </tr>;
                     }))}</tbody>
                   </table>
@@ -736,15 +761,15 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
               {editable && candidate.body !== null && data.draftingAvailable && (
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="min-w-40 flex-1">改进提示
-                    <input className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5"
+                    <input className="mt-1 block w-full rounded border border-line px-2 py-1.5"
                       value={hint} maxLength={300} onChange={(event) => setHints({ ...hints, [candidateId]: event.target.value })} />
                   </label>
-                  <button type="button" className={button} disabled={busy || dirty || !hint.trim()}
-                    onClick={() => void operate("draft", { candidateId, digest, hint })}>AI 辅助起草修订</button>
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty || !hint.trim()}
+                    onClick={() => void operate("draft", { candidateId, digest, hint })}>AI 辅助起草修订</Button>
                 </div>
               )}
               {editable && candidate.body !== null && data.batchAvailable && (
-                <details className="rounded border border-slate-200 p-2">
+                <details className="rounded border border-line p-2">
                   <summary className="cursor-pointer">配对影子回放</summary>
                   <fieldset className="my-2 space-y-1" disabled={busy}>
                     <legend>选择 3–5 条同类历史运行（已选 {selected.length} 条）</legend>
@@ -760,41 +785,41 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
                       ))}
                     </div>
                   </fieldset>
-                  <button type="button" className={button} disabled={busy || dirty || selected.length < 3}
-                    onClick={() => void operate("batch", { candidateId, digest, runIds: selected })}>运行 A/B 回放</button>
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty || selected.length < 3}
+                    onClick={() => void operate("batch", { candidateId, digest, runIds: selected })}>运行 A/B 回放</Button>
                 </details>
               )}
               {data.canManage && candidate.state === "SHADOW_VERIFIED" && !candidate.eligible && <p>当前通过回执待核对。</p>}
               <div className="flex flex-wrap gap-2">
                 {editable && candidate.body !== null && <>
-                  <button type="button" className={button} disabled={busy || !dirty}
-                    onClick={() => void operate("edit", { candidateId, digest: draft?.digest ?? digest, body })}>保存修订</button>
-                  <button type="button" className={button} disabled={busy || dirty || replaying || !data.replayAvailable}
-                    onClick={() => void operate("replay", { candidateId, digest })}>运行影子回放</button>
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || !dirty}
+                    onClick={() => void operate("edit", { candidateId, digest: draft?.digest ?? digest, body })}>保存修订</Button>
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty || replaying || !data.replayAvailable}
+                    onClick={() => void operate("replay", { candidateId, digest })}>运行影子回放</Button>
                 </>}
-                {candidate.eligible && <button type="button" className={button} disabled={busy || dirty}
-                  onClick={() => setConfirm({ candidate, action: "promote", key: crypto.randomUUID() })}>晋升…</button>}
+                {candidate.eligible && <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty}
+                  onClick={() => setConfirm({ candidate, action: "promote", key: crypto.randomUUID() })}>晋升…</Button>}
                 {data.canManage && candidate.state === "PROMOTED" && candidate.promotedVersion === candidate.activeVersion &&
-                  <button type="button" className={button} disabled={busy}
-                    onClick={() => setConfirm({ candidate, action: "rollback", key: crypto.randomUUID() })}>回滚…</button>}
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy}
+                    onClick={() => setConfirm({ candidate, action: "rollback", key: crypto.randomUUID() })}>回滚…</Button>}
               </div>
               {confirm?.candidate.candidateId === candidateId && (
-                <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-2">
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-caution-surface p-2">
                   <p>{confirm.action === "promote"
                     ? `确认从在线 v${confirm.candidate.activeVersion} 晋升为新版本？`
                     : `确认从 v${confirm.candidate.activeVersion} 回滚到 v${confirm.candidate.previousVersion}？`}</p>
-                  <button type="button" className={button} disabled={busy} onClick={() => setConfirm(undefined)}>取消</button>
-                  <button type="button" className={button} disabled={busy || dirty}
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy} onClick={() => setConfirm(undefined)}>取消</Button>
+                  <Button hierarchy="tertiary" type="button" className={button} disabled={busy || dirty}
                     onClick={() => void operate(confirm.action, {
                       candidateId, digest: confirm.candidate.digest, expectedVersion: confirm.candidate.activeVersion,
                       operationKey: confirm.key,
-                    })}>确认{confirm.action === "promote" ? "晋升" : "回滚"}</button>
+                    })}>确认{confirm.action === "promote" ? "晋升" : "回滚"}</Button>
                 </div>
               )}
             </article>
           );
         })}
       </>}
-    </section>
+    </Section.Root>
   );
 }

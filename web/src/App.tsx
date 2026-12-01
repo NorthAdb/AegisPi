@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, type ConversationItem, type PersonalTodoView } from "./client/api";
+import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
 import { Button, Card, Input } from "@earendil-works/elanor-react";
 import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
+import { CommandPalette, type Command } from "./components/CommandPalette";
+import { setTheme, themes, type Theme } from "./theme";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
@@ -27,6 +29,10 @@ export const App: React.FC = () => {
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
   const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const [chatThinking, setChatThinking] = useState<{ conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null>(null);
+  const [modelChoices, setModelChoices] = useState<string[]>([]);
+  const switchingModel = useRef(false);
   const [auditTarget, setAuditTarget] = useState<{ runId?: string; triggerId?: string }>();
   const [runTarget, setRunTarget] = useState<{ runId?: string; triggerId?: string }>();
 
@@ -45,6 +51,15 @@ export const App: React.FC = () => {
   const selectionSeqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const creatingConversationRef = useRef(false);
+
+  useEffect(() => {
+    if (!commandsOpen || !canManageSettings) return;
+    let active = true;
+    void api.getOperatorSettings().then(({ data }) => {
+      if (active) setModelChoices(data.settings?.modelChoices.filter((model) => model !== data.settings?.active.routerModelId) ?? []);
+    }).catch(() => { if (active) setModelChoices([]); });
+    return () => { active = false; };
+  }, [commandsOpen, canManageSettings]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -206,6 +221,9 @@ export const App: React.FC = () => {
     setCanManageSettings(false);
     setSettingsSection(null);
     setAuditLogOpen(false);
+    setCommandsOpen(false);
+    setModelChoices([]);
+    setChatThinking(null);
     setAuditTarget(undefined);
     setRunTarget(undefined);
     setConversations([]);
@@ -279,6 +297,44 @@ export const App: React.FC = () => {
   );
 
   const draftKey = `${conversations.find((item) => item.conversationId === selectedConversationId)?.runtimeEpoch ?? activeRuntimeEpoch}:${selectedConversationId}`;
+  const commands: Command[] = [
+    ...views.map(({ id, label }) => ({ id: `view-${id}`, title: label, group: "视图", keywords: id, run: () => changeView(id) })),
+    { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
+    { id: "audit", title: "操作记录", group: "控制台", keywords: "审计 audit", run: () => openAuditLog() },
+    ...(canManageSettings ? [{ id: "settings", title: "打开设置", group: "控制台", keywords: "settings", run: () => setSettingsSection("models") }] : []),
+    ...Object.entries(themes).map(([theme, label]) => ({
+      id: `theme-${theme}`, title: label, group: "主题", keywords: theme, run: () => setTheme(theme as Theme),
+    })),
+    ...conversations.filter((item) => item.conversationId === selectedConversationId || !item.scopeId.startsWith("scope:model-test:"))
+      .reverse().map((item) => ({
+        id: `conversation-${item.runtimeEpoch}-${item.conversationId}`, title: `会话 #${item.conversationId}`,
+        group: item.isActiveEpoch ? "会话" : "旧代际会话", keywords: item.scopeId, run: () => openConversation(item.conversationId),
+      })),
+  ];
+  if (activeView === "chat" && chatThinking?.conversationId === selectedConversationId) {
+    const { conversationId, runtimeEpoch, thinking } = chatThinking;
+    for (const level of thinking.supported) {
+      commands.push({ id: `thinking-${level}`, title: level, group: "思考档位", keywords: "thinking", run: () => {
+        void api.setThinkingLevel(conversationId, runtimeEpoch, level).then(({ data }) => {
+          showToast(data.ok ? `思考档位已切换为 ${level}` : "无法切换思考档位，请重试。");
+        }).catch(() => showToast("无法切换思考档位，请重试。"));
+      } });
+    }
+  }
+  if (canManageSettings) {
+    for (const modelId of modelChoices) {
+      commands.push({ id: `model-${modelId}`, title: `新对话使用 ${modelId}`, group: "模型", keywords: "router model", run: () => {
+        if (switchingModel.current) return;
+        switchingModel.current = true;
+        void api.updateOperatorSettings({ routerModelId: modelId }).then(({ data }) => {
+          if (!data.ok) showToast("无法切换模型，请在设置中核对可用选项。");
+          else if (data.settings?.pendingRestart) setSettingsSection("models");
+          else showToast(`新对话将使用 ${modelId}`);
+        }).catch(() => showToast("无法切换模型，请在设置中核对可用选项。"))
+          .finally(() => { switchingModel.current = false; });
+      } });
+    }
+  }
   return (
     <>
       {toast && (
@@ -295,7 +351,7 @@ export const App: React.FC = () => {
         onCreate={() => void handleCreateConversation()} chargedMu={todayChargedMu} limitMu={todayLimitMu}
         onSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
         onWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
-        onAudit={() => openAuditLog()} onLogout={() => void handleLogout()}>
+        onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
           <ChatView
             key={draftKey}
@@ -315,6 +371,7 @@ export const App: React.FC = () => {
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
+            onThinking={setChatThinking}
             onOpenAuditLog={openAuditLog}
             runTarget={runTarget}
             onGlobalRefresh={refreshGlobalData}
@@ -325,6 +382,8 @@ export const App: React.FC = () => {
             onToast={showToast}
             onJumpToConversation={openConversation}
             onOpenAuditLog={openAuditLog}
+            onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
+            settingsOpen={Boolean(settingsSection)}
           />
         )}
         {activeView === "approvals" && (
@@ -339,6 +398,7 @@ export const App: React.FC = () => {
         )}
         {activeView === "memory" && <MemoryView onToast={showToast} />}
       </ConsoleShell>
+      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen} />
       {auditLogOpen && (
         <AuditLogDrawer
           target={auditTarget}

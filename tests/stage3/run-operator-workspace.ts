@@ -146,7 +146,10 @@ try {
       document.querySelector("[data-workspace-disclosure]").click()`);
     await until(async () => (await getWorkspace()).granted ? true : null);
     assert.match(String(await evaluate("window.reviewedDisclosure")), /fixture\.txt.*fake-router-1/);
-    await evaluate("document.querySelector('button[aria-label=关闭设置]').click(); document.querySelector('[data-nav-view=memory]').click()");
+    await evaluate("document.querySelector('button[aria-label=关闭设置]').click(); document.querySelector('[data-nav-view=workspace]').click()");
+    await until(async () => (await evaluate("document.querySelector('[data-workspace-files]')?.textContent.includes('fixture.txt')")) ? true : null);
+    assert.match(String(await evaluate("document.querySelector('[data-workspace-files]').textContent")), /已授权送模/);
+    await evaluate("document.querySelector('[data-nav-view=memory]').click()");
     await until(async () => (await evaluate("document.querySelectorAll('[data-memory-disclosure]').length")) === 2 ? true : null);
   } finally { await browser.close(); }
 

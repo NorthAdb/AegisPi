@@ -15,8 +15,10 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { ShadowReplay } from "../../src/runtime/shadow-replay.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser } from "../week2/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
+const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
 const dir = mkdtempSync(path.join(tmpdir(), "aegis-candidate-"));
 const fake = await startFakeModelServer(path.join(dir, "model"));
 const principalId = "owner";
@@ -218,6 +220,7 @@ try {
   active.config.onShadowCheckpoint = undefined;
   browser = await launchReliableHeadlessBrowser();
   const cdp = browser.cdp;
+  await watchConsole(cdp);
   await cdp.send("Page.enable", {});
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await cdp.send("Page.navigate", { url: server.baseUrl });
@@ -346,6 +349,7 @@ try {
   assert.equal(snapshots[1], "[redacted recording]");
   await refresh();
   await cdp.waitFor(`document.querySelectorAll('[data-skill-candidates] table tbody tr').length === 6`, 10_000);
+  await reviewConsoleThemes(cdp, evidenceDir, "shadow-comparison", "[data-skill-candidates] table");
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     crossPrincipal: 403, crossDomain: 403, race: [200, 409], oldReplay: 409,
     revokedRollback: true, skillVersionLock: true, pendingReviewVisible: true, disclosureRevokedViewsHidden: true,
@@ -356,4 +360,5 @@ try {
   await web?.close();
   await host?.close();
   await fake.stop();
+  await rmDirWithRetry(dir);
 }

@@ -1,3 +1,5 @@
+import { RememberedRules } from "../components/RememberedRules";
+import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import React, { useEffect, useState } from "react";
 import {
   api,
@@ -96,31 +98,56 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   return (
     <section
       data-view-panel="approvals"
-      className="flex-1 min-h-0 overflow-y-auto custom-scroll p-4 md:p-8"
+      className="governance-page custom-scroll"
     >
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">审批与规则</h2>
-        </div>
+      <div className="governance-content">
+        <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>等你处理</PageHeader.Title></PageHeader.Row></PageHeader.Root>
+
+        {reminders.length > 0 && (
+          <Section.Root className="space-y-2" data-todo-reminders>
+            <h4 className="text-sm font-semibold text-critical">已到期提醒</h4>
+            {reminders.map((todo) => (
+              <Card render={<article />} key={todo.todoId} data-todo-reminder={todo.todoId}
+                className="rounded-xl border border-line bg-critical-surface p-3 text-sm">
+                <div className="font-medium break-words">{todo.title}</div>
+                {todo.notes && <p className="mt-1 break-words text-xs text-ink">{todo.notes}</p>}
+                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  {([
+                    ["done", "已完成"],
+                    ["snooze", "延后 1 小时"],
+                    ["follow-up", "交给 Pi 处理"],
+                  ] as const).map(([action, label]) => (
+                    <Button hierarchy="tertiary" key={action} type="button" disabled={actingOnReminder !== null}
+                      data-reminder-action={action}
+                      onClick={() => void actOnReminder(todo, action)}
+                      className="min-h-9 rounded-md border border-line bg-canvas px-2 text-critical disabled:opacity-50">
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </Card>
+            ))}
+          </Section.Root>
+        )}
 
         <details className="text-xs">
-          <summary className="mb-2 cursor-pointer text-slate-700">哪些操作需要审批？</summary>
+          <summary className="mb-2 cursor-pointer text-ink">哪些操作需要审批？</summary>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 border-t-4 border-t-emerald-600 space-y-1">
-            <div className="font-bold text-emerald-700">Tier 0 · 自动放行与正向清单直通</div>
-            <div className="text-slate-600 leading-relaxed">
+          <div className="bg-canvas border border-line rounded-xl p-4 space-y-1">
+            <div className="font-bold text-positive">Tier 0 · 自动放行与正向清单直通</div>
+            <div className="text-muted leading-relaxed">
               已授权只读；以及命中宿主正向清单（repo ID、操作、ref、path）的 NorthAdb/* 自有公开仓低风险写，由宿主自动签发并走两次 CAS，免弹审批卡。
             </div>
           </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4 border-t-4 border-t-blue-600 space-y-1">
-            <div className="font-bold text-blue-700">Tier 1 · 首次确认 / 记住规则</div>
-            <div className="text-slate-600 leading-relaxed">
+          <div className="bg-canvas border border-line rounded-xl p-4 space-y-1">
+            <div className="font-bold text-accent">Tier 1 · 首次确认 / 记住规则</div>
+            <div className="text-muted leading-relaxed">
               本地受管写、草稿与例程创建启用。支持记住有作用域、有期限且可随时撤销的规则；撤销后页面与聊天均须重新确认。
             </div>
           </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4 border-t-4 border-t-amber-600 space-y-1">
-            <div className="font-bold text-amber-700">Tier 2 · 逐次强校验审批</div>
-            <div className="text-slate-600 leading-relaxed">
+          <div className="bg-canvas border border-line rounded-xl p-4 space-y-1">
+            <div className="font-bold text-caution">Tier 2 · 逐次强校验审批</div>
+            <div className="text-muted leading-relaxed">
               Gmail 发信逐次批准；外仓写入与高危写（受保护分支、工作流、发布、强推、删除）排除出 Tier 0，未入写入白名单默认拒绝。
             </div>
           </div>
@@ -131,25 +158,25 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex flex-wrap gap-2">
-              <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}
-                className={`rounded-md px-2 py-1 text-xs ${!history ? "bg-slate-900 text-white" : "border border-slate-300"}`}>
+              <Button hierarchy="tertiary" type="button" aria-pressed={!history} onClick={() => setHistory(false)}
+                className={`rounded-md px-2 py-1 text-xs ${!history ? "bg-solid text-on-solid" : "border border-line"}`}>
                 待处理 ({pending.length})
-              </button>
-              <button type="button" aria-pressed={history} onClick={() => setHistory(true)}
-                className={`rounded-md px-2 py-1 text-xs ${history ? "bg-slate-900 text-white" : "border border-slate-300"}`}>
+              </Button>
+              <Button hierarchy="tertiary" type="button" aria-pressed={history} onClick={() => setHistory(true)}
+                className={`rounded-md px-2 py-1 text-xs ${history ? "bg-solid text-on-solid" : "border border-line"}`}>
                 历史 ({approvals.length - pending.length})
-              </button>
+              </Button>
             </div>
-            <button
+            <Button hierarchy="tertiary"
               type="button"
               onClick={() => void loadAll()}
-              className="text-xs px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700"
+              className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas text-ink"
             >
               刷新队列
-            </button>
+            </Button>
           </div>
           {displayed.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs text-slate-400">
+            <div className="bg-canvas border border-line rounded-xl p-4 text-xs text-muted">
               {history ? "暂无审批历史" : "没有待处理的审批"}
             </div>
           ) : (
@@ -172,11 +199,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
         {/* Business Decisions Queue (§3.2) */}
         <div className="space-y-3" data-decisions-section>
-          <h3 className="text-sm font-semibold text-slate-800">
+          <h3 className="text-sm font-semibold text-ink">
             待回答事项 ({pendingDecisions.length})
           </h3>
           {decisions.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-4 text-xs text-slate-400">
+            <div className="bg-canvas border border-line rounded-xl p-4 text-xs text-muted">
               当前没有待回答的业务问题
             </div>
           ) : (
@@ -200,35 +227,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
         {/* Personal To-Dos (§3.4) */}
         <div className="space-y-3" data-todos-section>
-          <h3 className="text-sm font-semibold text-slate-800">
+          <h3 className="text-sm font-semibold text-ink">
             个人待办 ({todos.filter((t) => t.status === "OPEN").length} 待完成 / 共 {todos.length})
           </h3>
-          {reminders.length > 0 && (
-            <div className="space-y-2" data-todo-reminders>
-              <h4 className="text-sm font-semibold text-rose-800">已到期提醒</h4>
-              {reminders.map((todo) => (
-                <article key={todo.todoId} data-todo-reminder={todo.todoId}
-                  className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm">
-                  <div className="font-medium break-words">{todo.title}</div>
-                  {todo.notes && <p className="mt-1 break-words text-xs text-slate-700">{todo.notes}</p>}
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
-                    {([
-                      ["done", "已完成"],
-                      ["snooze", "延后 1 小时"],
-                      ["follow-up", "交给 Pi 处理"],
-                    ] as const).map(([action, label]) => (
-                      <button key={action} type="button" disabled={actingOnReminder !== null}
-                        data-reminder-action={action}
-                        onClick={() => void actOnReminder(todo, action)}
-                        className="min-h-9 rounded-md border border-rose-200 bg-white px-2 text-rose-900 disabled:opacity-50">
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -255,7 +256,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 setSavingTodo(false);
               }
             }}
-            className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
+            className="bg-canvas border border-line rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
           >
             <input
               type="text"
@@ -263,31 +264,31 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               value={newTodoTitle}
               onChange={(e) => setNewTodoTitle(e.target.value)}
               placeholder="新增个人待办"
-              className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+              className="flex-1 min-w-[200px] rounded-lg border border-line px-3 py-1.5 text-xs"
             />
             <input
               type="date"
               aria-label="待办到期日期"
               value={newTodoDue}
               onChange={(e) => setNewTodoDue(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+              className="rounded-lg border border-line px-2 py-1.5 text-xs"
             />
             <input
               type="datetime-local"
               aria-label="提醒时间"
               value={newTodoReminder}
               onChange={(e) => setNewTodoReminder(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+              className="rounded-lg border border-line px-2 py-1.5 text-xs"
             />
-            <button
+            <Button hierarchy="tertiary"
               type="submit"
               data-action="add-todo"
               disabled={savingTodo}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-medium"
+              className="px-3 py-1.5 rounded-lg bg-solid text-on-solid font-medium"
             >
               {editingTodo ? "保存待办" : "添加待办"}
-            </button>
-            {editingTodo && <button type="button" onClick={resetTodoForm}>取消编辑</button>}
+            </Button>
+            {editingTodo && <Button hierarchy="tertiary" type="button" onClick={resetTodoForm}>取消编辑</Button>}
           </form>
           {routineDraft && (
             <InlineRoutineDraftCard key={`${routineDraft.draftId}:${routineDraft.version}`} draft={routineDraft} onToast={onToast}
@@ -297,9 +298,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 if (res.data.ok) setRoutineDraft(updated ?? null);
               }} />
           )}
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          <div className="bg-canvas border border-line rounded-xl divide-y divide-line">
             {todos.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400">暂无个人待办</div>
+              <div className="p-4 text-xs text-muted">暂无个人待办</div>
             ) : (
               todos.map((t) => (
                 <div
@@ -309,43 +310,43 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <div className="space-y-0.5 min-w-0">
-                    <div className={`font-medium ${t.status === "DONE" ? "line-through text-slate-400" : "text-slate-900"}`}>
+                    <div className={`font-medium ${t.status === "DONE" ? "line-through text-muted" : "text-ink"}`}>
                       {t.title}
                     </div>
-                    <div className="text-[11px] text-slate-500 flex flex-wrap gap-2">
+                    <div className="text-[11px] text-muted flex flex-wrap gap-2">
                       {t.dueAt && <span>到期：{new Date(t.dueAt).toLocaleDateString()}</span>}
                       {t.remindAt !== null && <span>提醒：{new Date(t.remindAt).toLocaleString()}</span>}
                       {t.sourceLabel && <span>来源：{t.sourceLabel}</span>}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button type="button" className="text-blue-700" data-action="edit-todo" onClick={() => {
+                    <Button hierarchy="tertiary" type="button" className="text-accent" data-action="edit-todo" onClick={() => {
                       setEditingTodo(t);
                       setNewTodoTitle(t.title);
                       setNewTodoReminder(localReminderInput(t.remindAt));
                       setNewTodoDue(t.dueAt === null ? "" : new Date(t.dueAt).toLocaleDateString("sv-SE"));
-                    }}>编辑</button>
-                    <button type="button" className="text-blue-700" onClick={() => void onCreateConversation(t.title)}>
+                    }}>编辑</Button>
+                    <Button hierarchy="tertiary" type="button" className="text-accent" onClick={() => void onCreateConversation(t.title)}>
                       在聊天中处理
-                    </button>
-                    <button type="button" className="text-blue-700" onClick={async () => {
+                    </Button>
+                    <Button hierarchy="tertiary" type="button" className="text-accent" onClick={async () => {
                       const res = await api.upsertRoutineDraft({
                         conversationId: "workspace", scopeId: t.scopeId, sourceKind: "todo", sourceTodoId: t.todoId,
                         name: t.title, text: t.title, prompt: t.notes || t.title,
                       });
                       if (res.data.ok && res.data.draft) setRoutineDraft(res.data.draft);
                       else onToast(res.data.error ?? "无法起草例程");
-                    }}>起草例程</button>
+                    }}>起草例程</Button>
                     {t.canOpenSourceConversation && t.sourceConversationId && (
-                      <button
+                      <Button hierarchy="tertiary"
                         type="button"
                         onClick={() => onJumpToConversation(t.sourceConversationId!)}
-                        className="px-2 py-1 rounded border border-slate-300 text-[11px] text-slate-700"
+                        className="px-2 py-1 rounded border border-line text-[11px] text-ink"
                       >
                         原会话
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button hierarchy="tertiary"
                       type="button"
                       data-action="toggle-todo"
                       onClick={async () => {
@@ -353,10 +354,10 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                         await api.setTodoStatus(t.todoId, next, t.version);
                         await loadAll();
                       }}
-                      className="px-2.5 py-1 rounded border border-slate-300 bg-slate-50 text-slate-800 text-[11px] font-medium"
+                      className="px-2.5 py-1 rounded border border-line bg-surface text-ink text-[11px] font-medium"
                     >
                       {t.status === "OPEN" ? "完成" : "重开"}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               ))
@@ -364,45 +365,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           </div>
         </div>
 
-        {/* Remembered Tier 1 Rules */}
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-slate-800">已记住的 Tier 1 作用域规则 ({rules.length})</h3>
-          <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            {rules.length === 0 ? (
-              <div className="p-4 text-xs text-slate-400">暂无有效记住规则</div>
-            ) : (
-              rules.map((r) => (
-                <div
-                  key={r.ruleId}
-                  data-rule-row={r.ruleId}
-                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-semibold text-slate-900">
-                      {r.toolName} · {r.targetPattern}
-                    </div>
-                    <div className="text-slate-600">{r.actionSummary || "Tier 1 自动放行规则"}</div>
-                    <div className="font-mono text-[10px] text-slate-400">
-                      scope: {r.scopeId} · 到期: {new Date(r.expiresAt).toLocaleString()}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    data-action="revoke-rule"
-                    onClick={async () => {
-                      const res = await api.revokeRule(r.ruleId);
-                      onToast(res.data.ok ? "规则已撤销，下次操作须重新确认" : `撤销失败: ${res.data.error}`);
-                      await loadAll();
-                    }}
-                    className="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 font-medium shrink-0"
-                  >
-                    撤销规则
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        <RememberedRules rules={rules} onUpdated={loadAll} onToast={onToast} />
       </div>
     </section>
   );
