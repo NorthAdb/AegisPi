@@ -22,6 +22,7 @@ import {
   parseNaturalLanguageRoutine,
   pauseRoutine,
   readSkillDisclosure,
+  readWorkspaceFile,
   recallMemory,
   resumeRoutine,
   revokeSkill,
@@ -105,6 +106,7 @@ import {
   listDestinationDisclosureGrants,
   matchesMemoryDisclosureGrant,
   memoryModelSourceId,
+  workspaceModelSourceId,
   revokeModelDisclosureGrant,
   revokeSourceReadGrant,
 } from "../governance/policy.ts";
@@ -200,6 +202,7 @@ export interface WebServerConfig {
   defaultPrincipalId?: string;
   operatorSettings?: ReturnType<typeof openOperatorSettings>;
   hotApplyModelSettings?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[1];
+  configuredWorkspaceReadPaths?: readonly string[];
   operatorConnections?: ReturnType<typeof openOperatorConnections>;
   listOperatorModelCatalog?: typeof listOperatorModelCatalog;
   requestOperatorRestart?: () => void;
@@ -779,6 +782,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       principalId: matchedPrincipal,
       expiresAt: session.expiresAt,
       canManageSettings: canManageSettings(matchedPrincipal),
+      canManageWorkspace: canManageSettings(matchedPrincipal) && config.host.config.egressPolicy?.stage === 3,
     });
   });
 
@@ -810,6 +814,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       uiMode,
       mobileHttpsEnabled: mobileHttps.enabled,
       canManageSettings: canManageSettings(session.principalId),
+      canManageWorkspace: canManageSettings(session.principalId) && config.host.config.egressPolicy?.stage === 3,
     });
   });
 
@@ -1497,10 +1502,82 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       if (!config.operatorSettings!.update(input, config.hotApplyModelSettings)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
-    } catch {
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      if (["invalid_workspace", "invalid_workspace_root", "workspace_write_binding_required", "budget_below_model_reservation"].includes(code)) {
+        return c.json({ ok: false, error: code }, 400);
+      }
       return c.json({ ok: false, error: "settings_write_failed" }, 500);
     }
     return c.json(operatorSettingsResponse());
+  });
+
+  const activeRouterDestination = (principalId: string) => {
+    const slot = config.host.config.modelSlots.find((entry) => entry.slotName === "router" &&
+      (entry.pool ?? "prod") === "prod" && entry.outboundAuthorized);
+    if (!slot) return null;
+    const { provider, modelId, baseUrl } = slot;
+    return { principalId, scopeId: config.host.config.defaultScopeId ?? "scope:default", provider, modelId, baseUrl: baseUrl.replace(/\/+$/, "") };
+  };
+
+  const workspaceDisclosure = (principalId: string, relPath: string) => {
+    const target = activeRouterDestination(principalId);
+    const root = config.host.config.workspaceReadRoot;
+    if (config.host.config.egressPolicy?.stage !== 3 || !root || !target ||
+        !hasActiveScopeAccess(config.host.govDb, target.scopeId, principalId)) return null;
+    const readGrant = checkSourceReadAuthorized(config.host.govDb, { ...target, sourceType: "workspace", resourceId: "workspace",
+      operation: "read", path: relPath });
+    if (!readGrant.ok) return null;
+    const boundRoot = (JSON.parse(readGrant.grant.constraints_json) as { operatorWorkspaceRoot?: string }).operatorWorkspaceRoot;
+    if (boundRoot !== undefined && boundRoot !== root) return null;
+    let contentDigest: string | null = null;
+    try { contentDigest = readWorkspaceFile(root, relPath).contentDigest; } catch { /* A prior grant remains revocable. */ }
+    const sourceKey = "workspace:" + relPath;
+    const sourceId = contentDigest ? workspaceModelSourceId(sourceKey, contentDigest, boundRoot) : null;
+    const grants = listDestinationDisclosureGrants(config.host.govDb, { ...target, slotName: "router" })
+      .filter((grant) => grant.source_type === "workspace_read" && grant.provider === target.provider &&
+        grant.model_id === target.modelId && grant.base_url === target.baseUrl && grant.slot_name === "*" &&
+        grant.source_id.startsWith(sourceKey + "@") && /^[a-f0-9]{64}$/.test(grant.source_id.slice(sourceKey.length + 1)));
+    return { target, sourceId, grants, contentDigest, confirmation: sha256Hex(JSON.stringify({ ...target, root, relPath, contentDigest })),
+      granted: grants.some((grant) => grant.source_id === sourceId) };
+  };
+
+  const workspaceDisclosurePaths = () => {
+    const configured = config.operatorSettings!.get().active.workspace;
+    return configured === undefined ? config.configuredWorkspaceReadPaths ?? [] : configured?.readPaths ?? [];
+  };
+
+  app.get("/api/operator-settings/workspace-disclosure", (c) => {
+    const principalId = c.get("authSession").principalId;
+    const root = config.host.config.workspaceReadRoot;
+    const target = activeRouterDestination(principalId);
+    return c.json({ root, target, files: workspaceDisclosurePaths().flatMap((relPath) => {
+      const item = workspaceDisclosure(principalId, relPath);
+      return item ? [{ relPath, confirmation: item.confirmation, contentDigest: item.contentDigest,
+        granted: item.granted, managedGrant: item.grants.length > 0 }] : [];
+    }) });
+  });
+
+  app.put("/api/operator-settings/workspace-disclosure", bodyLimit({ maxSize: 2048 }), async (c) => {
+    const input = (await c.req.json().catch(() => null)) as { relPath?: unknown; confirmation?: unknown; authorized?: unknown } | null;
+    if (typeof input?.relPath !== "string" || typeof input.authorized !== "boolean" ||
+        !workspaceDisclosurePaths().includes(input.relPath)) {
+      return c.json({ ok: false, error: "workspace_disclosure_unavailable" }, 400);
+    }
+    const item = workspaceDisclosure(c.get("authSession").principalId, input.relPath);
+    if (!item || input.confirmation !== item.confirmation || (input.authorized && !item.sourceId)) {
+      return c.json({ ok: false, error: "workspace_confirmation_required" }, 409);
+    }
+    const now = nowFn();
+    for (const grant of item.grants) {
+      if (!input.authorized || grant.source_id !== item.sourceId) {
+        revokeModelDisclosureGrant(config.host.govDb, { grantId: grant.grant_id, reason: "operator_workspace_disclosure_changed", now });
+      }
+    }
+    if (input.authorized && !item.granted && item.sourceId) {
+      grantModelDisclosure(config.host.govDb, { ...item.target, sourceType: "workspace_read", sourceId: item.sourceId, slotName: "*", now });
+    }
+    return c.json({ ok: true });
   });
 
   app.get("/api/operator-settings/model-catalog", (c) => c.json({ providers: config.listOperatorModelCatalog?.() ?? [] }));
@@ -2873,7 +2950,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   const memoryDisclosureContext = (principalId: string) => {
-    const model = config.operatorConnections?.active.model;
+    const stageThree = config.host.config.egressPolicy?.stage === 3;
+    const model = stageThree ? activeRouterDestination(principalId) : config.operatorConnections?.active.model;
     if (!model || !config.host.config.l0RequiresDisclosure) return null;
     const scopeId = config.host.config.defaultScopeId ?? "scope:default";
     const domain = config.host.config.defaultMemoryDomain ?? "default";
@@ -2881,13 +2959,22 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const target = { principalId, scopeId, provider, modelId, baseUrl };
     const grants = listDestinationDisclosureGrants(config.host.govDb, { ...target, slotName: "router" });
     const snapshot = freezeDomainL0Snapshot(config.host.govDb, { principalId, scopeId, domain, now: nowFn() });
-    const notes = snapshot.notes.map((note) => {
+    const additional = stageThree && hasActiveScopeAccess(config.host.govDb, scopeId, principalId)
+      ? (config.host.govDb.prepare(`
+          SELECT * FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND tier IN ('L1', 'L2')
+            AND deleted_at IS NULL AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)
+          ORDER BY created_at DESC LIMIT 100
+        `).all(principalId, scopeId, nowFn()) as unknown as MemoryNoteRow[])
+        .filter((note) => isNoteAccessible(config.host.govDb, note, { principalId, scopeId, now: nowFn() }))
+        .map((note) => ({ noteId: note.note_id, title: note.title, version: note.version, contentDigest: note.content_digest, tier: note.tier }))
+      : [];
+    const notes = [...snapshot.notes.map((note) => ({ ...note, tier: "L0" })), ...additional].map((note) => {
       const sourceId = memoryModelSourceId(note.noteId, note.version);
       const grant = grants.find((row) => row.source_type === "memory" && row.source_id === sourceId &&
         row.provider === provider && row.model_id === modelId && row.base_url === baseUrl && row.slot_name === "*");
       const authorized = grants.some((row) => matchesMemoryDisclosureGrant(row, `memory:${note.noteId}`, `v${note.version}`));
       const confirmation = sha256Hex(JSON.stringify({ ...target, sourceId, content: note.contentDigest }));
-      return { noteId: note.noteId, title: note.title, version: note.version, authorized, confirmation, sourceId, grant };
+      return { noteId: note.noteId, title: note.title, version: note.version, tier: note.tier, authorized, confirmation, sourceId, grant };
     });
     return { target, notes };
   };
@@ -2901,8 +2988,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     c.header("cache-control", "no-store");
     return c.json({
       available: true, provider, modelId, baseUrl, scopeId, canManage,
-      notes: context.notes.map(({ noteId, title, version, authorized, confirmation, grant }) => ({
-        noteId, title, version, authorized,
+      notes: context.notes.map(({ noteId, title, version, tier, authorized, confirmation, grant }) => ({
+        noteId, title, version, tier, authorized,
         ...(canManage ? { confirmation, managedGrant: Boolean(grant) } : {}),
       })),
     });

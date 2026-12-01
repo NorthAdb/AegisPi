@@ -157,6 +157,7 @@ export interface AegisPolicyExtensionOptions {
   githubWriteMcpBridge?: () => GitHubMcpBridge | null;
   workspaceWriteHandler?: ManagedWorkspaceWriteHandler;
   workspaceReadRoot?: string;
+  workspaceReadPaths?: readonly string[];
   runSandboxJob?: (params: {
     conversationId: string; taskId: string; callId: string; templateId: string; signal: AbortSignal;
   }) => Promise<{ state: string; reason?: string }>;
@@ -1265,7 +1266,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       if (!root || !auth || typeof argument === "string" && argument.length > 512) {
         return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
       }
-      const allowed = (relPath?: string) => checkSourceReadAuthorized(options.govDb, {
+      const allowed = (relPath?: string) =>
+        (!options.workspaceReadPaths || (relPath ? options.workspaceReadPaths.includes(relPath) : options.workspaceReadPaths.length > 0)) &&
+        checkSourceReadAuthorized(options.govDb, {
         ...auth, sourceType: "workspace", resourceId: "workspace", operation: "read", path: relPath,
       }).ok;
       try {
@@ -1275,13 +1278,18 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         }
         const result = name === "workspace_read_file" ? readWorkspaceFile(root, canonical!) :
           listWorkspaceFiles(root, { directory: canonical, mayRead: allowed });
+        const output = JSON.stringify(result);
+        if (scanBufferInMemory(output, options.vault?.registeredSlotMarkersForAudit() ?? []).totalForbiddenHits) {
+          return { isError: true, output: [{ type: "text", text: "workspace_credential_content_blocked" }] };
+        }
         for (const file of Array.isArray(result) ? result : [result]) {
           recordConversationSource(options.govDb, {
             ...auth, sourceType: "workspace_read", sourceId: `workspace:${file.relPath}`,
             versionRef: file.contentDigest, title: file.relPath, contentDigest: file.contentDigest, now: nowFn(),
+            ...(options.workspaceReadPaths ? { metadata: { operatorWorkspaceRoot: root } } : {}),
           });
         }
-        return { output: [{ type: "text", text: JSON.stringify(result) }] };
+        return { output: [{ type: "text", text: output }] };
       } catch (error) {
         return { isError: true, output: [{ type: "text", text: error instanceof WorkspaceReadError ? error.code : "workspace_read_failed" }] };
       }

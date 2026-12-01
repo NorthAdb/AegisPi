@@ -3,7 +3,16 @@ import path from "node:path";
 import type { ModelThinkingLevel } from "./credentials.ts";
 import { atomicOperatorWrite } from "./operator-credentials.ts";
 
+export interface OperatorWorkspace {
+  root: string;
+  readPaths: string[];
+  writePaths: string[];
+}
+
 export interface OperatorPreferences {
+  workspace?: OperatorWorkspace | null;
+  taskLimitMu?: number;
+  dayLimitMu?: number;
   routerModelId: string;
   workerModelId: string;
   routerThinkingLevel?: ModelThinkingLevel;
@@ -21,6 +30,8 @@ interface OperatorSettingsPolicy {
   gmailMailboxes: string[];
   githubWritesAvailable: boolean;
   thinkingLevels?: (modelId: string) => ModelThinkingLevel[];
+  validateWorkspace?: (input: unknown) => OperatorWorkspace | null;
+  minimumBudgetMu?: (next: OperatorPreferences) => number;
   normalizeThinking?: (modelId: string, level: ModelThinkingLevel) => ModelThinkingLevel;
 }
 
@@ -56,13 +67,21 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     active.routerThinkingLevel = policy.normalizeThinking(active.routerModelId, stored.routerThinkingLevel ?? defaults.routerThinkingLevel ?? "off");
     active.workerThinkingLevel = policy.normalizeThinking(active.workerModelId, stored.workerThinkingLevel ?? defaults.workerThinkingLevel ?? "high");
   }
+  if (policy.validateWorkspace) {
+    active.workspace = stored.workspace === undefined ? defaults.workspace : policy.validateWorkspace(stored.workspace);
+    active.taskLimitMu = validLimit(stored.taskLimitMu, Number.MAX_SAFE_INTEGER) ? stored.taskLimitMu : defaults.taskLimitMu;
+    active.dayLimitMu = validLimit(stored.dayLimitMu, Number.MAX_SAFE_INTEGER) ? stored.dayLimitMu : defaults.dayLimitMu;
+  }
   let saved = active;
+  const budgetKeys = ["taskLimitMu", "dayLimitMu"] as const;
+  const hasBudgetOverride = (key: typeof budgetKeys[number]) => Object.hasOwn(stored, key);
 
   const get = () => ({
     active,
     saved,
     pendingRestart: JSON.stringify(saved) !== JSON.stringify(active),
     modelChoices,
+    minimumBudgetMu: policy.minimumBudgetMu?.(saved),
     thinkingLevels: Object.fromEntries(modelChoices.map((id) => [id, policy.thinkingLevels?.(id) ?? ["off"]])),
     outputLimits,
     gmailMailboxes,
@@ -82,6 +101,15 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     if ("githubWritesEnabled" in patch && (typeof patch.githubWritesEnabled !== "boolean" || (patch.githubWritesEnabled && !githubWritesAvailable))) return false;
 
     const next = { ...saved, ...patch } as OperatorPreferences;
+    if ("workspace" in patch) {
+      if (!policy.validateWorkspace) return false;
+      next.workspace = policy.validateWorkspace(patch.workspace);
+    }
+    if ("taskLimitMu" in patch || "dayLimitMu" in patch) {
+      const minimum = policy.minimumBudgetMu?.(next) ?? 1;
+      if (!validLimit(next.taskLimitMu, Number.MAX_SAFE_INTEGER) || !validLimit(next.dayLimitMu, Number.MAX_SAFE_INTEGER) ||
+          next.taskLimitMu < minimum || next.dayLimitMu < minimum) throw new Error("budget_below_model_reservation");
+    }
     const modelKeys = ["routerModelId", "workerModelId", "routerMaxTokens", "workerMaxTokens", "routerThinkingLevel", "workerThinkingLevel"] as const;
     if (policy.normalizeThinking) {
       for (const role of ["router", "worker"] as const) {
@@ -91,7 +119,12 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
         next[key] = policy.normalizeThinking(model, next[key] ?? "off");
       }
     }
-    const persist = () => atomicOperatorWrite(file, JSON.stringify(next, null, 2) + "\n");
+    const persist = () => {
+      const persisted = { ...stored, ...next };
+      for (const key of budgetKeys) if (!hasBudgetOverride(key) && !Object.hasOwn(patch, key)) delete persisted[key];
+      atomicOperatorWrite(file, JSON.stringify(persisted, null, 2) + "\n");
+      stored = persisted;
+    };
     if (hotApply && keys.some((key) => modelKeys.some((modelKey) => modelKey === key))) {
       const running = {
         ...active,
@@ -106,5 +139,5 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     return true;
   }
 
-  return { get, update };
+  return { get, update, hasBudgetOverride };
 }

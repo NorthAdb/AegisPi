@@ -16,7 +16,7 @@ export class WorkspaceReadError extends Error {
   }
 }
 
-function checkedRoot(root: string): string {
+export function validateWorkspaceReadRoot(root: string): string {
   const absolute = path.resolve(root);
   const stats = lstatSync(absolute, { throwIfNoEntry: false });
   const canonical = stats?.isDirectory() && realpathSync.native(absolute);
@@ -31,7 +31,7 @@ function checkedRoot(root: string): string {
 
 function checkOpenFile(root: string, relPath: string, opened: Stats): void {
   // Recheck every parent and compare the still-jailed name to the open handle before accepting bytes.
-  const resolved = validateAndResolveWorkspacePath(checkedRoot(root), relPath);
+  const resolved = validateAndResolveWorkspacePath(validateWorkspaceReadRoot(root), relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
   const named = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
   if (!named?.isFile() || named.nlink !== 1 || named.dev !== opened.dev || named.ino !== opened.ino) {
@@ -78,7 +78,7 @@ function readRegularFile(root: string, relPath: string, maxBytes: number) {
 
 export function readWorkspaceFile(root: string, relPath: string) {
   try {
-    const { bytes, ...metadata } = readRegularFile(checkedRoot(root), relPath, MAX_FILE_BYTES);
+    const { bytes, ...metadata } = readRegularFile(validateWorkspaceReadRoot(root), relPath, MAX_FILE_BYTES);
     let content: string;
     try {
       content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -97,7 +97,7 @@ export function listWorkspaceFiles(
   options: { directory?: string; mayRead?: (relativePath: string) => boolean } = {},
 ): Array<{ relPath: string; sizeBytes: number; contentDigest: string }> {
   try {
-    const base = checkedRoot(root);
+    const base = validateWorkspaceReadRoot(root);
     const directory = options.directory ?? "";
     const selected = directory ? validateAndResolveWorkspacePath(base, directory, "directory") : undefined;
     if (selected?.ok && selected.segments.length > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
@@ -108,9 +108,9 @@ export function listWorkspaceFiles(
     let remaining = MAX_LIST_BYTES;
     function walk(relDir: string, depth: number): void {
       if (depth > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
-      const selected = relDir ? validateAndResolveWorkspacePath(checkedRoot(base), relDir, "directory") : undefined;
+      const selected = relDir ? validateAndResolveWorkspacePath(validateWorkspaceReadRoot(base), relDir, "directory") : undefined;
       if (selected && !selected.ok) throw new WorkspaceReadError(selected.code);
-      const dir = opendirSync(selected?.absolutePath ?? checkedRoot(base));
+      const dir = opendirSync(selected?.absolutePath ?? validateWorkspaceReadRoot(base));
       try {
         for (let item; (item = dir.readSync()) !== null;) {
           if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");

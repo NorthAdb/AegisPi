@@ -292,25 +292,31 @@ $npm  = 'npm'
 无模型配置冷启动时，四视图仍可正常打开并引导所有者进入「设置」面板；通过网页填写的 API Key、Gmail 应用专用密码与 GitHub 细粒度 PAT 均经 **Windows DPAPI `CurrentUser`** 加密存储，配置 JSON 只保留凭据引用，点击「应用配置」可在同端口完成优雅重启生效。
 
 ```powershell
-# 启动阶段三本地控制台（默认仅绑定 127.0.0.1:4310，真实外发默认关闭）
-$env:AEGISPI_CONSOLE_TOKEN = '<your-local-console-token>'
-& $node src/index.ts --stage 3 --data-dir C:\AegisPiData
+# 首次启动时将口令复制到剪贴板，供浏览器登录
+.\scripts\start-local.ps1 -OpenBrowser -CopyConsoleToken
+
+# 后续启动复用本机 DPAPI 口令
+.\scripts\start-local.ps1 -OpenBrowser
 
 # 停机后执行双库配对备份与恢复前防篡改校验
-& $node src/index.ts --data-dir C:\AegisPiData --paired-backup C:\AegisPiBackup\snap-01
+& $node src/index.ts --data-dir "$env:LOCALAPPDATA\AegisPi" --paired-backup C:\AegisPiBackup\snap-01
 & $node src/index.ts --verify-paired-backup C:\AegisPiBackup\snap-01
+# 保持停机并还原已核验的快照
+& $node src/index.ts --data-dir "$env:LOCALAPPDATA\AegisPi" --restore-paired-backup C:\AegisPiBackup\snap-01
 ```
+
+启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
 
 ### 常用启动参数与环境变量速查
 
 | 参数 / 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--stage 1\|2\|3` / `AEGISPI_STAGE` | `1` | 运行档位：`1` 仅环回最小底座，`2` 开启四视图/例程/Skills/C4 Pin，`3` 开启全部两阶段沙箱、后台 Worker、影子回放、Watchdog 与 Dreaming |
-| `--data-dir <dir>` / `AEGISPI_DATA_DIR` | `data` | 双库（`pi-durable.sqlite`、`aegis-gov.sqlite`）与受管工作区根目录；因治理库开启 `WAL + FULL` 同步刷盘，建议置于 SSD（如 `C:\AegisPiData`） |
+| `--data-dir <dir>` / `AEGISPI_DATA_DIR` | Windows 为 `%LOCALAPPDATA%\AegisPi`，其他平台为 `data` | 双库和本机运行配置所在目录 |
 | `--bind-host` / `--port` (`AEGISPI_PORT`) | `127.0.0.1` / `4310` | 控制台监听地址与端口；未配置受信 HTTPS 入口时拒绝外网监听 |
 | `--mobile-https-origin` / `AEGISPI_MOBILE_HTTPS_ORIGIN` | 未启用 | 开启手机同源 HTTPS 接入档（强制 `__Host-` + `Secure` + `SameSite=Strict`） |
 | `AEGISPI_CONSOLE_TOKEN` | 必填 | 本机控制台登录口令；轮换该口令重启后自动撤销旧会话与存量 SSE 连接 |
-| `--paired-backup <dir>` / `--verify-paired-backup <dir>` | 离线维护 | 停机状态下执行双库只读拷贝配对快照与恢复前防篡改完整性校验 |
+| `--paired-backup <dir>` / `--verify-paired-backup <dir>` / `--restore-paired-backup <dir>` | 离线维护 | 停机配对备份、验证快照、停机还原双库 |
 
 ### Windows 自用部署运行环境备注
 

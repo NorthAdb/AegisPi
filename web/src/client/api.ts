@@ -331,7 +331,22 @@ export interface ConnectorsStatus {
 
 export type ModelThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
+export interface OperatorWorkspace {
+  root: string;
+  readPaths: string[];
+  writePaths: string[];
+}
+
+export interface WorkspaceDisclosure {
+  root?: string;
+  target: { provider: string; modelId: string; baseUrl: string } | null;
+  files: Array<{ relPath: string; contentDigest: string | null; confirmation: string; granted: boolean; managedGrant: boolean }>;
+}
+
 export interface OperatorPreferences {
+  workspace?: OperatorWorkspace | null;
+  taskLimitMu?: number;
+  dayLimitMu?: number;
   routerThinkingLevel?: ModelThinkingLevel;
   workerThinkingLevel?: ModelThinkingLevel;
   routerModelId: string;
@@ -348,6 +363,7 @@ export interface OperatorSettings {
   modelChoices: string[];
   thinkingLevels: Record<string, ModelThinkingLevel[]>;
   pendingRestart: boolean;
+  minimumBudgetMu?: number;
   outputLimits: { router: number; worker: number };
   gmailMailboxes: string[];
   githubWritesAvailable: boolean;
@@ -508,6 +524,7 @@ export type MemoryModelContext = { available: false } | {
     noteId: string;
     title: string;
     version: number;
+    tier?: string;
     authorized: boolean;
     confirmation?: string;
     managedGrant?: boolean;
@@ -680,11 +697,11 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: nu
 export const api = {
   health: () => reqJson<HealthInfo>("/api/health"),
   me: () =>
-    reqJson<{ ok: boolean; principalId?: string; activeRuntimeEpoch?: string; mobileHttpsEnabled?: boolean; canManageSettings?: boolean }>(
+    reqJson<{ ok: boolean; principalId?: string; activeRuntimeEpoch?: string; mobileHttpsEnabled?: boolean; canManageSettings?: boolean; canManageWorkspace?: boolean }>(
       "/api/auth/me",
     ),
   login: (token: string) =>
-    reqJson<{ ok: boolean; principalId?: string; error?: string; canManageSettings?: boolean }>("/api/auth/login", {
+    reqJson<{ ok: boolean; principalId?: string; error?: string; canManageSettings?: boolean; canManageWorkspace?: boolean }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ token }),
     }),
@@ -785,6 +802,11 @@ export const api = {
       },
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
+  getWorkspaceDisclosure: () => reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure"),
+  updateWorkspaceDisclosure: (relPath: string, authorized: boolean, confirmation: string) =>
+    reqJson<{ ok: boolean }>("/api/operator-settings/workspace-disclosure", {
+      method: "PUT", body: JSON.stringify({ relPath, authorized, confirmation }),
+    }),
   getOperatorSettings: () => reqJson<OperatorSettingsResponse>("/api/operator-settings"),
   getOperatorModelCatalog: () => reqJson<{ providers: CatalogProvider[] }>("/api/operator-settings/model-catalog"),
   saveOperatorConnection: (fields: Record<string, unknown>) =>

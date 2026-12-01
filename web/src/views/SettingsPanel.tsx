@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  api, extractPlainMessageText, formatMicroUsd, type ConnectorsStatus, type OperatorDisclosure, type ModelThinkingLevel, type OperatorPreferences, type OperatorSettingsResponse,
+  api, extractPlainMessageText, formatMicroUsd, type ConnectorsStatus, type OperatorDisclosure, type ModelThinkingLevel, type OperatorPreferences, type OperatorSettingsResponse, type WorkspaceDisclosure,
 } from "../client/api";
 import { AccountConnectionForm } from "./AccountConnectionForm";
 
@@ -10,7 +10,7 @@ const field = "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 p
 const card = "rounded-xl border border-slate-200 bg-white p-4";
 const detail = "rounded-lg bg-slate-50 px-3 py-2.5";
 
-type Section = "models" | "connectors" | "persona";
+type Section = "models" | "connectors" | "persona" | "workspace";
 type Connector = "gmail" | "github_mcp";
 type Probe = { ok?: boolean; tlsVerified?: boolean };
 
@@ -35,6 +35,12 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
   const [limits, setLimits] = useState({ router: "", worker: "" });
+  const [workspace, setWorkspace] = useState({ root: "", read: "", write: "", task: "", day: "" });
+  const [workspaceDisclosure, setWorkspaceDisclosure] = useState<WorkspaceDisclosure | null>(null);
+  const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure().then(({ data }) => setWorkspaceDisclosure(data));
+  useEffect(() => {
+    if (section === "workspace") void refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
+  }, [section]);
   const [thinking, setThinking] = useState<Partial<Record<"router" | "worker", ModelThinkingLevel>>>({});
   const [models, setModels] = useState({ router: "", worker: "" });
   const [mailbox, setMailbox] = useState("");
@@ -76,6 +82,10 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         return;
       }
       const { saved } = info.data.settings;
+      setWorkspace({
+        root: saved.workspace?.root ?? "", read: saved.workspace?.readPaths.join("\n") ?? "",
+        write: saved.workspace?.writePaths.join("\n") ?? "", task: String(saved.taskLimitMu ?? ""), day: String(saved.dayLimitMu ?? ""),
+      });
       setThinking({ router: saved.routerThinkingLevel, worker: saved.workerThinkingLevel });
       setState(info.data);
       setConnections(status.data.status);
@@ -237,11 +247,23 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     try {
       const { data } = await api.updateOperatorSettings(patch);
       if (!data.settings) {
-        setIssue(data.error === "invalid_settings" ? "请检查输入值是否在宿主支持的范围内。" : "保存失败，请重试。");
+        const issues: Record<string, string> = {
+          invalid_settings: "请检查输入值是否在宿主支持的范围内。",
+          invalid_workspace: "请选择本机现有目录，并检查白名单中的相对路径。",
+          invalid_workspace_root: "请选择可访问且不经过链接的本机目录。",
+          workspace_write_binding_required: "受管写入需要使用已配置沙箱镜像的工作区。",
+          budget_below_model_reservation: "两项预算都不得低于模型单次保守预留上界。",
+        };
+        setIssue(issues[data.error ?? ""] ?? "保存失败，请重试。");
         return;
       }
       setState(data);
-      setNotice(data.settings.pendingRestart ? "已保存。宿主重启后生效。" : "已保存，与当前运行配置一致。");
+      setThinking({ router: data.settings.saved.routerThinkingLevel, worker: data.settings.saved.workerThinkingLevel });
+      if (Object.keys(patch).some((key) => key.startsWith("router") || key.startsWith("worker"))) {
+        const status = await api.getConnectorsStatus().catch(() => null);
+        if (status?.data.ok) setConnections(status.data.status);
+      }
+      setNotice(data.settings.pendingRestart ? "已保存。点击「应用配置」后生效。" : "已保存，当前运行配置已更新。");
     } catch {
       setIssue("无法连接到本机宿主。");
     } finally {
@@ -294,7 +316,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         </header>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav aria-label="设置分类" className="flex shrink-0 gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:w-36 sm:flex-col sm:border-b-0 sm:border-r sm:px-3 sm:py-5">
-            {([["models", "模型"], ["connectors", "连接器"], ["persona", "人设"]] as const).map(([id, label]) => (
+            {([["models", "模型"], ["connectors", "连接器"], ["persona", "人设"], ["workspace", "工作区与预算"]] as const).filter(([id]) => id !== "workspace" || settings?.minimumBudgetMu !== undefined).map(([id, label]) => (
               <button key={id} type="button" data-settings-section={id} aria-pressed={section === id}
                 onClick={() => { setSection(id); setTestResult(""); setNotice(""); }}
                 className={`rounded-lg px-3 py-2 text-left text-sm font-medium ${section === id ? "bg-cyan-100 text-cyan-950" : "text-slate-600 hover:bg-slate-200"}`}>
@@ -370,6 +392,59 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     </button>
                   </div>
                 </div>
+              </div>
+            ) : section === "workspace" && settings ? (
+              <div className="space-y-5 text-xs">
+                <form className="space-y-3" onSubmit={(event) => {
+                  event.preventDefault();
+                  const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+                  if (window.confirm("保存工作区路径和白名单？点击应用配置后，宿主将在同一端口重启。")) {
+                    void save({ workspace: workspace.root.trim() ? { root: workspace.root.trim(), readPaths: lines(workspace.read), writePaths: lines(workspace.write) } : null });
+                  }
+                }}>
+                  <label className="block">本机工作区目录
+                    <input className={field} value={workspace.root} onChange={(event) => setWorkspace({ ...workspace, root: event.target.value })} />
+                  </label>
+                  <label className="block">允许读取的相对文件路径（每行一项）
+                    <textarea className={field} rows={3} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
+                  </label>
+                  <label className="block">受管写入的相对文件路径（可选，每行一项）
+                    <textarea className={field} rows={3} value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
+                  </label>
+                  <button type="submit" className={primary} disabled={busy}>保存工作区</button>
+                </form>
+                <form className="space-y-3 border-t border-slate-200 pt-3" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (window.confirm("确认更新本机生产任务预算和当日预算上限？")) {
+                    void save({ taskLimitMu: Number(workspace.task), dayLimitMu: Number(workspace.day) });
+                  }
+                }}>
+                  <p>单次保守预留上界为 {settings.minimumBudgetMu?.toLocaleString()} μUSD，两项上限都须覆盖该金额。</p>
+                  <label className="block">任务预算（μUSD）
+                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.task} onChange={(event) => setWorkspace({ ...workspace, task: event.target.value })} />
+                  </label>
+                  <label className="block">当日预算（μUSD）
+                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
+                  </label>
+                  <button type="submit" className={primary} disabled={busy}>保存预算</button>
+                </form>
+                {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <div className="space-y-2 border-t border-slate-200 pt-3">
+                  <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>
+                  <p className="break-all">送模目的端 {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
+                  {workspaceDisclosure.files.map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="break-all">{file.relPath} {file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
+                    <button className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
+                      const authorize = !file.managedGrant;
+                      if (authorize && !window.confirm(`授权将「${file.relPath}」的当前版本发送给 ${workspaceDisclosure.target!.modelId}（${workspaceDisclosure.target!.baseUrl}）？`)) return;
+                      setBusy(true);
+                      try {
+                        const { data } = await api.updateWorkspaceDisclosure(file.relPath, authorize, file.confirmation);
+                        await refreshWorkspaceDisclosure();
+                        setNotice(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销送模授权。") : "文件或模型已变化，请重新核对。");
+                      } catch { setIssue("无法更新工作区送模授权。"); } finally { setBusy(false); }
+                    }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</button>
+                  </div>)}
+                </div>}
               </div>
             ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-slate-500">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">

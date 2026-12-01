@@ -30,7 +30,8 @@ export const App: React.FC = () => {
   const [tokenInput, setTokenInput] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [canManageSettings, setCanManageSettings] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | null>(null);
+  const [canManageWorkspace, setCanManageWorkspace] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [auditTarget, setAuditTarget] = useState<{ runId?: string; triggerId?: string }>();
   const [runTarget, setRunTarget] = useState<{ runId?: string; triggerId?: string }>();
@@ -142,6 +143,7 @@ export const App: React.FC = () => {
         if (me.status !== 200 || !me.data.ok || !me.data.principalId) return;
         setPrincipalId(me.data.principalId);
         setCanManageSettings(Boolean(me.data.canManageSettings));
+        setCanManageWorkspace(Boolean(me.data.canManageWorkspace));
         setActiveRuntimeEpoch(me.data.activeRuntimeEpoch ?? "");
         restoreNavigation(me.data.principalId);
         await refreshGlobalData(me.data.principalId);
@@ -164,6 +166,7 @@ export const App: React.FC = () => {
       }
       setPrincipalId(res.data.principalId);
       setCanManageSettings(Boolean(res.data.canManageSettings));
+      setCanManageWorkspace(Boolean(res.data.canManageWorkspace));
       setTokenInput("");
       restoreNavigation(res.data.principalId);
       await refreshGlobalData(res.data.principalId);
@@ -346,6 +349,12 @@ export const App: React.FC = () => {
           >
             <span>操作记录</span>
           </button>
+          {canManageWorkspace && (
+            <button type="button" data-action="open-workspace-settings" onClick={() => setSettingsSection("workspace")}
+              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400">
+              工作区设置
+            </button>
+          )}
           {canManageSettings && (
             <button
               type="button"

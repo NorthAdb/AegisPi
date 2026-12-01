@@ -1,5 +1,6 @@
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   readImapMessageReadOnly,
@@ -12,6 +13,8 @@ import {
   runTaskInDockerSandboxAsync,
   stopAndRemoveContainerAsync,
 } from "./capabilities/workspace/docker-sandbox.ts";
+import { validateWorkspaceReadRoot } from "./capabilities/workspace/reader.ts";
+import { validateAndResolveWorkspacePath } from "./capabilities/workspace/path-jail.ts";
 import { ManagedWorkspaceImporter } from "./capabilities/workspace/importer.ts";
 import {
   assertModelUrlForStage,
@@ -26,19 +29,20 @@ import {
   parseStageProfile,
   resolveConsoleCredentials,
 } from "./governance/credentials.ts";
+import { dayAccountIdFor, formatChargeDay, getBudgetAccount, setBudgetAccountLimit, taskAccountIdFor } from "./governance/budget.ts";
 import { writeAuditEvent } from "./governance/db.ts";
 import {
   createSaltedMarkerCommitments,
   scanBufferInMemory,
 } from "./governance/leak-scanner.ts";
-import { openOperatorSettings, type OperatorPreferences } from "./governance/operator-settings.ts";
+import { openOperatorSettings, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
-import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
+import { checkSourceReadAuthorized, grantSourceRead, revokeSourceReadGrant } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
 import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
 import { AegisHostRuntime, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
-import { listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
+import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
 import { openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
 import { operatorGithubArtifact } from "./runtime/operator-github.ts";
@@ -71,7 +75,7 @@ const uiMode: "stage1" | "stage2" =
   args["ui-mode"] === "stage2" ? "stage2" : args["ui-mode"] === "stage1" ? "stage1" : stageTwo ? "stage2" : "stage1";
 const webDistDir = args["web-dist"] ?? process.env["AEGISPI_WEB_DIST"] ?? path.resolve("web/dist");
 const mobileHttpsOrigin = args["mobile-https-origin"] ?? process.env["AEGISPI_MOBILE_HTTPS_ORIGIN"];
-const dataDir = path.resolve(args["data-dir"] ?? process.env["AEGISPI_DATA_DIR"] ?? "data");
+const dataDir = path.resolve(args["data-dir"] ?? process.env["AEGISPI_DATA_DIR"] ?? (process.platform === "win32" && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "AegisPi") : "data"));
 const backupOperations = ["paired-backup", "verify-paired-backup", "restore-paired-backup"].filter((key) => args[key] !== undefined);
 if (backupOperations.length > 1) {
   throw new Error("Choose a single paired backup operation.");
@@ -93,6 +97,17 @@ if (args["verify-paired-backup"]) {
   process.exit(0);
 }
 const port = Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
+if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <= 65535) {
+  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+  const netstat = spawnSync(path.join(systemRoot, "System32", "netstat.exe"), ["-ano", "-p", "TCP"],
+    { encoding: "utf8", windowsHide: true, timeout: 5000, env: { SystemRoot: systemRoot } });
+  for (const line of (netstat.stdout ?? "").split("\n")) {
+    const [protocol, local, , state, pid] = line.trim().split(/\s+/);
+    if (protocol === "TCP" && local?.endsWith(`:${port}`) && state === "LISTENING" && /^\d+$/.test(pid ?? "")) {
+      throw new Error(`Port ${port} is already listening (PID ${pid}).`);
+    }
+  }
+}
 const bindHost = args["bind-host"] ?? "127.0.0.1";
 const modelBaseUrl = args["model-base-url"] ?? process.env["AEGISPI_MODEL_BASE_URL"] ?? "http://127.0.0.1:4391";
 const smtpHost = args["smtp-host"] ?? process.env["AEGISPI_SMTP_HOST"] ?? "127.0.0.1";
@@ -423,8 +438,42 @@ const configuredGithubWrites = trustedGithub?.writeAllowlist ?? [];
 const githubWritesAvailable = trustedGithub?.readOnlyMode === false && configuredGithubWrites.length > 0;
 const dedicatedGithubWrite = browserGithub && githubWritesAvailable && trustedGithub?.serverId !== connectorsCfg?.githubMcp?.serverId
   ? trustedGithub : undefined;
+function validateOperatorWorkspace(input: unknown): OperatorWorkspace | null {
+  if (input === null) return null;
+  if (!input || typeof input !== "object") throw new Error("invalid_workspace");
+  const value = input as Partial<OperatorWorkspace>;
+  if (typeof value.root !== "string" || !path.isAbsolute(value.root) || value.root.startsWith("\\")) throw new Error("invalid_workspace");
+  const root = validateWorkspaceReadRoot(value.root);
+  const protectedDataDir = existsSync(dataDir) ? realpathSync.native(dataDir) : dataDir;
+  function paths(raw: unknown): string[] {
+    if (!Array.isArray(raw) || raw.length > 100) throw new Error("invalid_workspace");
+    return [...new Set(raw.map((entry) => {
+      if (typeof entry !== "string" || entry.length > 512) throw new Error("invalid_workspace");
+      const resolved = validateAndResolveWorkspacePath(root, entry);
+      if (!resolved.ok) throw new Error("invalid_workspace");
+      const relative = path.relative(protectedDataDir, resolved.absolutePath);
+      if ((!relative || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) ||
+          resolved.segments.some((segment) => /^\.env(?:\.|$)/i.test(segment))) throw new Error("invalid_workspace");
+      return resolved.normalizedRelPath;
+    }))];
+  }
+  const readPaths = paths(value.readPaths);
+  const writePaths = paths(value.writePaths);
+  if (writePaths.length && (!connectorsCfg?.workspace?.approvedImageId ||
+      path.relative(path.resolve(connectorsCfg.workspace.workspaceDir), root) !== "")) throw new Error("workspace_write_binding_required");
+  return { root, readPaths, writePaths };
+}
+const minimumOperatorBudget = (next: OperatorPreferences): number => Math.max(1, ...(["router", "worker"] as const).map((slotName) => {
+  const modelId = next[`${slotName}ModelId`];
+  return estimateModelSlotMaximumMu({
+    slotName, modelId, provider: modelProvider, baseUrl: effectiveModelBaseUrl, credentialSlotId: "",
+    priceSchedule: effectivePriceSchedule, maxTokens: next[`${slotName}MaxTokens`], outboundAuthorized: false,
+    contextWindow: getVerifiedModelBoundContract(modelProvider, modelId)?.publishedContextWindowTokens ?? 128_000,
+  }) ?? 1;
+}));
 const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
   defaults: {
+    ...(stage === 3 ? { workspace: undefined, taskLimitMu, dayLimitMu } : {}),
     routerModelId: configuredRouterModelId,
     workerModelId: configuredWorkerModelId,
     routerMaxTokens: defaultModelMaxTokens,
@@ -434,6 +483,8 @@ const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
   },
   modelChoices,
   ...(stage === 3 ? {
+    validateWorkspace: validateOperatorWorkspace,
+    minimumBudgetMu: minimumOperatorBudget,
     thinkingLevels: (id: string) => operatorThinkingLevels(modelProvider, id),
     normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) => normalizeOperatorThinking(modelProvider, id, level),
   } : {}),
@@ -772,6 +823,8 @@ if (connectorsCfg?.workspace) {
   mkdirSync(taskSnapshotsRootDir, { recursive: true });
 }
 
+const operatorWorkspace = activePreferences?.workspace;
+const workspaceReadRoot = operatorWorkspace === undefined ? connectorsCfg?.workspace?.workspaceDir : operatorWorkspace?.root;
 const host = await AegisHostRuntime.start({
   dataDir,
   vault,
@@ -780,7 +833,8 @@ const host = await AegisHostRuntime.start({
   smtpConfig: configuredSmtpConfig,
   egressPolicy,
   consoleCredentials: resolveConsoleCredentials(defaultPrincipalId, consoleToken, consoleTokens),
-  ...(stage === 3 && connectorsCfg?.workspace ? { workspaceReadRoot: path.resolve(connectorsCfg.workspace.workspaceDir) } : {}),
+  ...(stage === 3 && workspaceReadRoot ? { workspaceReadRoot: path.resolve(workspaceReadRoot) } : {}),
+  workspaceReadPaths: operatorWorkspace?.readPaths,
   ...(stage === 3 && trustedConfig?.stageThreeSandbox ? {
     stageThreeSandbox: {
       managedAcquisition: trustedConfig.stageThreeSandbox.managedAcquisition === true,
@@ -832,8 +886,8 @@ const host = await AegisHostRuntime.start({
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
   l0RequiresDisclosure: stageTwo,
-  defaultTaskLimitMu: taskLimitMu,
-  defaultDayLimitMu: dayLimitMu,
+  defaultTaskLimitMu: activePreferences?.taskLimitMu ?? taskLimitMu,
+  defaultDayLimitMu: activePreferences?.dayLimitMu ?? dayLimitMu,
   approvalTtlMs,
   pauseOutboxDelivery: pauseOutbox,
   managedWorkspaceImporter: managedImporter,
@@ -841,7 +895,28 @@ const host = await AegisHostRuntime.start({
   beforeResume: async (readyHost) => {
     hostRef = readyHost;
     const readPaths = stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined;
-    if (Array.isArray(readPaths) && readPaths.length > 0 && !readyHost.govDb.prepare(`
+    if (stage === 3 && operatorWorkspace !== undefined) {
+      const operatorScope = "scope:default";
+      const now = Date.now();
+      for (const [sourceType, operation, paths] of [
+        ["workspace", "read", operatorWorkspace?.readPaths],
+        ["workspace_write", "write", operatorWorkspace?.writePaths],
+      ] as const) {
+        const constraints = { allowedRelPaths: paths ?? [], operatorWorkspaceRoot: operatorWorkspace?.root };
+        const rows = readyHost.govDb.prepare(`
+          SELECT grant_id, constraints_json FROM source_read_grants
+          WHERE principal_id = ? AND scope_id = ? AND source_type = ? AND resource_id = 'workspace' AND revoked_at IS NULL
+        `).all(defaultPrincipalId, operatorScope, sourceType);
+        const unchanged = rows.length === 1 && rows[0]?.constraints_json === JSON.stringify(constraints);
+        if (!unchanged) {
+          for (const row of rows) revokeSourceReadGrant(readyHost.govDb, { grantId: String(row.grant_id), now, reason: "operator_workspace_changed" });
+          if (paths?.length) grantSourceRead(readyHost.govDb, {
+            principalId: defaultPrincipalId, scopeId: operatorScope, sourceType, resourceId: "workspace",
+            operations: [operation], constraints, now,
+          });
+        }
+      }
+    } else if (Array.isArray(readPaths) && readPaths.length > 0 && !readyHost.govDb.prepare(`
       SELECT 1 FROM source_read_grants WHERE principal_id = ? AND scope_id = 'scope:default'
         AND source_type = 'workspace' AND resource_id = 'workspace' LIMIT 1
     `).get(defaultPrincipalId)) {
@@ -849,6 +924,28 @@ const host = await AegisHostRuntime.start({
         principalId: defaultPrincipalId, scopeId: "scope:default", sourceType: "workspace", resourceId: "workspace",
         operations: ["read"], constraints: { allowedRelPaths: readPaths }, now: Date.now(),
       });
+    }
+    if (stage === 3 && activePreferences?.dayLimitMu !== undefined && operatorSettings?.hasBudgetOverride("dayLimitMu")) {
+      const now = Date.now();
+      const accountId = dayAccountIdFor(formatChargeDay(now));
+      if (getBudgetAccount(readyHost.govDb, accountId)?.limit_mu !== activePreferences.dayLimitMu) {
+        setBudgetAccountLimit(readyHost.govDb, { accountId, kind: "DAY", limitMu: activePreferences.dayLimitMu, now, approvedBy: defaultPrincipalId });
+      }
+    }
+    if (stage === 3 && activePreferences?.taskLimitMu !== undefined && operatorSettings?.hasBudgetOverride("taskLimitMu")) {
+      const limitMu = activePreferences.taskLimitMu;
+      const bindings = readyHost.govDb.prepare(`
+        SELECT DISTINCT b.owner_task_id FROM budget_task_bindings b
+        JOIN conversation_scopes s USING (runtime_epoch, conversation_id)
+        WHERE b.runtime_epoch = ? AND s.principal_id = ? AND s.scope_id = 'scope:default'
+      `).all(readyHost.runtimeEpoch, defaultPrincipalId);
+      for (const row of bindings) {
+        const accountId = taskAccountIdFor(String(row.owner_task_id));
+        const account = getBudgetAccount(readyHost.govDb, accountId);
+        if (account && account.limit_mu !== limitMu) setBudgetAccountLimit(readyHost.govDb, {
+          accountId, kind: "TASK", limitMu, now: Date.now(), approvedBy: defaultPrincipalId,
+        });
+      }
     }
     if (operatorConnections) synchronizeOperatorReadGrants(readyHost.govDb, defaultPrincipalId, operatorConnections.active);
     // W2-S6: Record dynamic verification of scrubbed startup secret env vars on live process.env
@@ -921,6 +1018,9 @@ const host = await AegisHostRuntime.start({
           const cap = importer.captureHostBaseline(wp.relPath);
           if (!cap.ok) {
             return { ok: false, code: cap.code, message: cap.reason };
+          }
+          if (operatorWorkspace !== undefined && !operatorWorkspace?.writePaths.includes(cap.normalizedRelPath)) {
+            return { ok: false, code: "workspace_write_denied", message: "The operator has not approved this managed write path." };
           }
           const preAuth = checkSourceReadAuthorized(currentHost.govDb, {
             principalId: wp.principalId,
@@ -1412,6 +1512,7 @@ const web = await startWebServer({
   defaultPrincipalId,
   ...(operatorSettings ? {
     operatorSettings,
+    configuredWorkspaceReadPaths: stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined,
     ...(stage === 3 && !setupOnly ? { hotApplyModelSettings: (next: OperatorPreferences, persist: () => void) => {
       const live = host.config.modelSlots;
       const selected = (["router", "worker"] as const).map((role) => {
@@ -1547,12 +1648,20 @@ process.stdout.write(
     },
   }) + "\n",
 );
-return { close, port: web.port };
+return { close, port: web.port, baseUrl: web.baseUrl };
 }
 
 let closing = false;
 let restarting = false;
 let running = await runHost(port);
+if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
+  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+  const browser = spawn(path.join(systemRoot, "explorer.exe"), [running.baseUrl], {
+    detached: true, stdio: "ignore", env: { SystemRoot: systemRoot },
+  });
+  browser.on("error", () => process.stderr.write("Could not open the local console in the browser.\n"));
+  browser.unref();
+}
 
 function requestRestart() {
   if (closing || restarting) return;

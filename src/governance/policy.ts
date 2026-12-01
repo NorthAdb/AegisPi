@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { mintId } from "./canonical.ts";
+import { mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export type SourceType = "memory" | "imap" | "github_mcp" | "workspace" | "workspace_write" | "skill";
@@ -626,12 +626,13 @@ export function checkRecordedSourceReadStillAuthorized(
       operation: src.source_type === "workspace_read" ? "read" : "write",
       path: relPath,
     });
-    if (!chk.ok) {
+    const boundRoot = chk.ok ? JSON.parse(chk.grant.constraints_json).operatorWorkspaceRoot : undefined;
+    if (!chk.ok || (src.source_type === "workspace_read" && boundRoot !== meta["operatorWorkspaceRoot"])) {
       return {
         ok: false,
         code: "source_read_revoked",
         blockedSource: { sourceType: src.source_type, sourceId: src.source_id, title: src.title },
-        reason: `Workspace grant revoked for derived file ${relPath}: ${chk.reason}`,
+        reason: "Workspace source grant or root binding no longer matches.",
       };
     }
   }
@@ -875,6 +876,10 @@ export function getSourceReadRevocationWatermark(
  * 1. An active, non-revoked source_read_grant (W2-S2: live read revocation blocks generation/delegation/compaction/retry!)
  * 2. An active, non-revoked model_disclosure_grant for the exact target destination (provider, modelId, baseUrl, slotName).
  */
+export function workspaceModelSourceId(sourceId: string, digest: string, root?: string): string {
+  return `${sourceId}@${root ? sha256Hex(JSON.stringify([root, digest])) : digest}`;
+}
+
 export function memoryModelSourceId(noteId: string, version: number | string): string {
   return `memory:${noteId}@${typeof version === "number" ? `v${version}` : version}`;
 }
@@ -951,7 +956,10 @@ export function checkConversationModelDisclosure(
     if (src.source_type === "worker_output") continue;
 
     // Web-connected accounts require a separate grant for the exact connection and model destination.
-    const connectionId = (JSON.parse(src.metadata_json) as { operatorConnectionId?: string }).operatorConnectionId;
+    const { operatorConnectionId: connectionId, operatorWorkspaceRoot } = JSON.parse(src.metadata_json) as {
+      operatorConnectionId?: string;
+      operatorWorkspaceRoot?: string;
+    };
     const allowed = grants.some((g) => {
       if (connectionId) {
         return g.source_type === src.source_type && g.source_id === `operator-connection:${connectionId}` &&
@@ -967,6 +975,8 @@ export function checkConversationModelDisclosure(
             AND scope_id = ? AND 'v' || version = ? AND content_digest = ? AND deleted_at IS NULL
         `).get(src.source_id.slice("memory:".length), params.principalId, params.scopeId, src.version_ref, src.content_digest));
       }
+      if (src.source_type === "workspace_read" &&
+          g.source_type === "workspace_read" && g.source_id === workspaceModelSourceId(src.source_id, src.content_digest, operatorWorkspaceRoot)) return true;
       if (src.source_type === "persona") return matchesPersonaDisclosureGrant(g, src.source_id, params);
       return (g.source_type === src.source_type || g.source_type === "*") &&
         (g.source_id === src.source_id || g.source_id === "*");

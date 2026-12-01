@@ -143,3 +143,5 @@ export function skillCandidateConsole(host: AegisHostRuntime, principalId: strin
     }),
   };
 }
+
+export { readWorkspaceFile } from "../capabilities/workspace/reader.ts";

@@ -142,6 +142,7 @@ export interface AegisHostConfig {
   egressPolicy?: StageEgressPolicy;
   consoleCredentials?: ReadonlyMap<string, string>;
   workspaceReadRoot?: string;
+  workspaceReadPaths?: readonly string[];
   stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
   stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
   onShadowCheckpoint?: ShadowCheckpoint;
@@ -1194,6 +1195,7 @@ export class AegisHostRuntime {
           githubWriteMcpBridge: config.githubWriteMcpBridge,
           workspaceWriteHandler: config.workspaceWriteHandler,
           workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
+          workspaceReadPaths: config.workspaceReadPaths,
           runSandboxJob: background ? (args) => background!.runSandbox(
             args.conversationId, args.taskId, args.callId, args.templateId, args.signal,
           ) : undefined,

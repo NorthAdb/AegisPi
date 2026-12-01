@@ -253,13 +253,15 @@ interface SuiteSpec {
 }
 const stage3Suites: SuiteSpec[] = [
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
+  // Sample watchdog latency before the Docker and browser integration suites.
+  { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "stage3Foundation", script: "tests/stage3/run-stage3-foundation.ts", timeoutMs: 20 * 60_000 },
   { key: "nativeThinking", script: "tests/stage3/run-native-thinking.ts", timeoutMs: 60_000 },
+  { key: "operatorWorkspace", script: "tests/stage3/run-operator-workspace.ts", timeoutMs: 90_000 },
   { key: "sandboxPipeline", script: "tests/stage3/run-sandbox-pipeline.ts", timeoutMs: 20 * 60_000 },
   { key: "bgWorker", script: "tests/stage3/run-bg-worker.ts", timeoutMs: 20 * 60_000 },
   { key: "shadowReplay", script: "tests/stage3/run-shadow-replay.ts", timeoutMs: 20 * 60_000 },
   { key: "skillCandidates", script: "tests/stage3/run-skill-candidates.ts", timeoutMs: 20 * 60_000 },
-  { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "dreaming", script: "tests/stage3/run-dreaming.ts", timeoutMs: 20 * 60_000 },
 ];
 const demoSuite: SuiteSpec = {

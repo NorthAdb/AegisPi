@@ -63,13 +63,39 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
           data.error === "memory_scan_blocked" ? "内容未通过安全扫描，请修改后再保存。" : "操作未完成，请检查输入和权限。");
       }
       await loadAll(activeQuery.current);
-      await loadModelContext();
+      void loadModelContext().catch(() => setModelContext(null));
     } catch {
       onToast("无法完成操作，请检查本机连接。");
     } finally {
       setBusy(false);
     }
   };
+
+  function disclosureButton(note: Extract<MemoryModelContext, { available: true }>["notes"][number]) {
+    if (!modelContext?.available) return null;
+    return note.confirmation && (!note.authorized || note.managedGrant) && (
+                        <button type="button" data-memory-disclosure={note.noteId} disabled={savingDisclosure}
+                          className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium disabled:opacity-50"
+                          onClick={async () => {
+                            const authorize = !note.authorized;
+                            if (authorize && !window.confirm(
+                              `允许对话将「${note.title}」的当前版本发送给 ${modelContext.provider} / ${modelContext.modelId}（${modelContext.baseUrl}）？`,
+                            )) return;
+                            setSavingDisclosure(true);
+                            try {
+                              const { data } = await api.changeMemoryModelDisclosure(note.noteId, authorize, note.confirmation!);
+                              await loadModelContext();
+                              onToast(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销此版本的送模授权。") : "记忆或模型已变化，请复核后重试。");
+                            } catch {
+                              onToast("无法更新授权，请检查本机连接后重试。");
+                            } finally {
+                              setSavingDisclosure(false);
+                            }
+                          }}>
+                          {note.managedGrant ? "撤销送模授权" : "授权发送给模型"}
+                        </button>
+                      );
+  }
 
   const day = budget?.dayAccount;
   const usedMu = day ? day.chargedMu + day.heldMu : 0;
@@ -231,36 +257,15 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
               <pre className="text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg p-3 text-slate-700 whitespace-pre-wrap leading-relaxed">
                 {memory?.l0Snapshot.renderedText || "(当前域无 L0 冻结快照)"}
               </pre>
-              {modelContext?.available && modelContext.notes.length > 0 && (
+              {modelContext?.available && modelContext.notes.some((note) => !note.tier || note.tier === "L0") && (
                 <div className="space-y-2 text-xs">
                   <p className="break-words text-slate-600">
                     自动记忆 · {modelContext.modelId} · {modelContext.baseUrl}
                   </p>
-                  {modelContext.notes.map((note) => (
+                  {modelContext.notes.filter((note) => !note.tier || note.tier === "L0").map((note) => (
                     <div key={note.noteId} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
                       <span>{note.title} · {note.authorized ? "已授权" : "未授权，聊天时跳过"}</span>
-                      {note.confirmation && (!note.authorized || note.managedGrant) && (
-                        <button type="button" data-memory-disclosure={note.noteId} disabled={savingDisclosure}
-                          className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium disabled:opacity-50"
-                          onClick={async () => {
-                            const authorize = !note.authorized;
-                            if (authorize && !window.confirm(
-                              `允许对话将「${note.title}」的当前版本发送给 ${modelContext.provider} / ${modelContext.modelId}（${modelContext.baseUrl}）？`,
-                            )) return;
-                            setSavingDisclosure(true);
-                            try {
-                              const { data } = await api.changeMemoryModelDisclosure(note.noteId, authorize, note.confirmation!);
-                              await loadModelContext();
-                              onToast(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销此版本的送模授权。") : "记忆或模型已变化，请复核后重试。");
-                            } catch {
-                              onToast("无法更新授权，请检查本机连接后重试。");
-                            } finally {
-                              setSavingDisclosure(false);
-                            }
-                          }}>
-                          {note.managedGrant ? "撤销送模授权" : "授权发送给模型"}
-                        </button>
-                      )}
+                      {disclosureButton(note)}
                     </div>
                   ))}
                 </div>
@@ -306,7 +311,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                 {(memory?.notes ?? []).length === 0 ? (
                   <div className="text-xs text-slate-400">暂无匹配记忆笔记</div>
                 ) : (
-                  memory!.notes.map((n) => (
+                  memory!.notes.map((n) => {
+                    const consent = modelContext?.available ? modelContext.notes.find((note) => note.noteId === n.noteId &&
+                      note.version === n.version && (note.tier === "L1" || note.tier === "L2")) : undefined;
+                    return (
                     <div
                       key={n.noteId}
                       data-memory-note={n.noteId}
@@ -317,6 +325,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                           [{n.tier}] {n.title}
                         </div>
                         <div className="flex flex-wrap gap-2">
+                          {consent && disclosureButton(consent)}
                           {scopeId && !n.noteId.startsWith("dream:") && (
                             <button type="button" className="rounded-md border border-slate-300 px-2.5 py-1"
                               onClick={() => setEditor({ noteId: n.noteId, expectedVersion: n.version, domain: n.domain,
@@ -347,7 +356,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                         id: {n.noteId} · domain: {n.domain} · v{n.version} · sha: {n.contentDigest.slice(0, 12)}
                       </div>
                     </div>
-                  ))
+                    ); })
                 )}
               </div>
             </div>
