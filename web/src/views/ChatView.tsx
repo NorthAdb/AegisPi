@@ -38,7 +38,6 @@ interface ChatViewProps {
   selectedConversationId: string | null;
   draft: string;
   onDraftChange: (content: string, expected?: string) => void;
-  onSelectConversation: (convId: string) => void;
   onCreateConversation: (draft?: string) => Promise<void>;
   onOpenMemory: () => void;
   onOpenConnectors?: () => void;
@@ -54,7 +53,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   selectedConversationId,
   draft: chatInput,
   onDraftChange: setChatInput,
-  onSelectConversation,
   onCreateConversation,
   onOpenMemory,
   onOpenConnectors,
@@ -92,7 +90,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     .filter((item) => item.state !== "HELD").map((item) => item.request_id).join(",");
 
   // Responsive narrow-screen drawers (<1024px)
-  const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
   const [inspectorRunId, setInspectorRunId] = useState<string>();
@@ -322,55 +319,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
-  const renderThreadListContent = (onPicked?: () => void) => (
-    <div className="flex flex-col h-full">
-      <div className="p-3 border-b border-slate-100 flex items-center justify-between">
-        <span className="text-xs font-semibold text-slate-600">工作区会话</span>
-        <button
-          type="button"
-          data-action="new-conversation"
-          onClick={() => {
-            void onCreateConversation().then(() => onPicked?.());
-          }}
-          className="text-xs px-2.5 py-1 rounded-md bg-slate-900 text-white hover:bg-slate-800 transition"
-        >
-          + 新对话
-        </button>
-      </div>
-      <div data-thread-list className="flex-1 overflow-y-auto custom-scroll p-2 space-y-1">
-        {conversations.length === 0 && (
-          <div className="p-3 text-xs text-slate-400 text-center">暂无会话，点击上方新建</div>
-        )}
-        {conversations.filter((c) => c.conversationId === selectedConversationId || !c.scopeId.startsWith("scope:model-test:")).map((c) => {
-          const active = c.conversationId === selectedConversationId;
-          return (
-            <button
-              key={`${c.runtimeEpoch}:${c.conversationId}`}
-              type="button"
-              data-conversation-item={c.conversationId}
-              onClick={() => {
-                onSelectConversation(c.conversationId);
-                onPicked?.();
-              }}
-              className={`w-full text-left px-3 py-2 rounded-lg text-xs transition ${
-                active
-                  ? "bg-slate-900 text-white font-semibold"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="truncate">{c.scopeId.startsWith("scope:model-test:") ? "模型连接测试" : `会话 #${c.conversationId}`}</span>
-                {!c.isActiveEpoch && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">旧代际</span>
-                )}
-              </div>
-              <div className={`text-[10px] font-mono mt-0.5 truncate ${active ? "text-slate-300" : "text-slate-400"}`}>
-                {c.scopeId.startsWith("scope:model-test:") ? "合成内容 · 无账号资料" : c.scopeId}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+  const renderWorkerQueue = () => (
       <div className="p-3 border-t border-slate-200 bg-slate-50/90">
         <div className="flex items-center justify-between mb-2">
           <span className="text-[11px] font-semibold text-slate-600">后台 Worker 队列</span>
@@ -411,7 +360,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
         </div>
       </div>
-    </div>
   );
 
   const renderRunDetails = (run: ConversationRunSummaryView) => (
@@ -555,53 +503,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <section data-view-panel="chat" className="flex-1 min-h-0 flex w-full relative">
-      {/* Desktop Left Rail */}
-      <aside className="hidden lg:flex w-64 shrink-0 bg-white border-r border-slate-200 flex-col">
-        {renderThreadListContent()}
-      </aside>
-
-      {/* Narrow-screen Thread Drawer */}
-      {mobileThreadsOpen && (
-        <div
-          data-mobile-drawer="threads"
-          className="fixed inset-0 z-40 lg:hidden flex"
-          role="dialog"
-          aria-label="会话列表抽屉"
-        >
-          <div className="w-72 max-w-[85vw] bg-white shadow-xl border-r border-slate-200 h-full flex flex-col">
-            <div className="p-2 border-b border-slate-200 flex justify-end">
-              <button
-                type="button"
-                data-close-drawer="threads"
-                onClick={() => setMobileThreadsOpen(false)}
-                className="text-xs px-2.5 py-1 rounded border border-slate-300 text-slate-700"
-              >
-                关闭会话列表
-              </button>
-            </div>
-            <div className="flex-1 min-h-0">{renderThreadListContent(() => setMobileThreadsOpen(false))}</div>
-          </div>
-          <button
-            type="button"
-            aria-label="关闭遮罩"
-            className="flex-1 bg-slate-900/40"
-            onClick={() => setMobileThreadsOpen(false)}
-          />
-        </div>
-      )}
-
       {/* Center Stream */}
       <div className="flex-1 min-w-0 flex flex-col bg-slate-50">
-        <div className="min-h-12 py-2 bg-white border-b border-slate-200 px-3 md:px-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              data-open-drawer="threads"
-              onClick={() => setMobileThreadsOpen(true)}
-              className="lg:hidden text-xs px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-800 font-medium"
-            >
-              会话列表
-            </button>
+        <div className="min-h-12 py-1 bg-white border-b border-slate-200 px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 chat-heading">
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
             <h1 className="text-sm font-semibold text-slate-900 truncate">
               {modelTest ? "模型连接测试" : selectedConversationId ? `会话 #${selectedConversationId}` : "未选择会话"}
             </h1>
@@ -640,6 +545,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </button>
           </div>
         </div>
+
+        {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 
         {/* Stream Body */}
         <div

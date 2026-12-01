@@ -72,7 +72,8 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate" && url.pathname === "/") {
     // The HTML shell always comes from the network or the static offline page.
     event.respondWith(navigate(request));
-  } else if (STATIC_PATH.test(url.pathname) || url.pathname === "/manifest.json" || url.pathname === OFFLINE) {
+  } else if (STATIC_PATH.test(url.pathname) || url.pathname === "/manifest.json" ||
+    url.pathname === "/theme-init.js" || url.pathname === OFFLINE) {
     event.respondWith(serveStatic(url.pathname));
   }
 });

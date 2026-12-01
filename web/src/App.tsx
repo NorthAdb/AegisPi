@@ -1,19 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { api, formatMicroUsd, type ConversationItem, type PersonalTodoView } from "./client/api";
+import { api, type ConversationItem, type PersonalTodoView } from "./client/api";
+import { Button, Card, Input } from "@earendil-works/elanor-react";
+import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsPanel } from "./views/SettingsPanel";
 import { WorkspaceView } from "./views/WorkspaceView";
-
-type ViewId = "chat" | "workspace" | "approvals" | "memory";
-const views = [
-  { id: "chat", label: "对话" },
-  { id: "workspace", label: "工作台" },
-  { id: "approvals", label: "等你处理" },
-  { id: "memory", label: "记忆与成本" },
-] as const;
 
 function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
   try {
@@ -268,160 +262,40 @@ export const App: React.FC = () => {
     await refreshGlobalData();
   };
 
-  if (!authChecked) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-slate-50 text-xs text-slate-500">
-        正在校验本机治理会话...
-      </div>
-    );
-  }
-
-  if (!principalId) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-slate-50 p-4">
-        <form
-          onSubmit={(e) => void handleLogin(e)}
-          className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm">
-              Aπ
-            </div>
-            <div>
-              <div className="font-bold text-sm text-slate-900">AegisPi Web v2</div>
-              <div className="text-[11px] text-slate-500">零信任可恢复单机控制台</div>
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="stage2-token-input" className="block text-xs font-medium text-slate-700">
-              本机控制台口令
-            </label>
-            <input
-              id="stage2-token-input"
-              data-login-token
-              type="password"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="输入本机控制台口令"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-            />
-            <p className="text-xs text-slate-500">使用启动控制台时设置的口令，或向设备所有者获取。</p>
-          </div>
-          {loginError && <div role="alert" className="text-xs text-rose-600">{loginError}</div>}
-          <button
-            type="submit"
-            data-action="login"
-            className="w-full py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium"
-          >
-            登录控制台
-          </button>
+  if (!authChecked) return <div className="login-screen" role="status">正在校验本机会话…</div>;
+  if (!principalId) return (
+    <div className="login-screen">
+      <Card className="login-card">
+        <header><span className="console-mark" aria-hidden="true">π</span><h1>AegisPi</h1><ThemeSelect /></header>
+        <form onSubmit={(event) => void handleLogin(event)}>
+          <label htmlFor="stage2-token-input">本机控制台口令</label>
+          <Input id="stage2-token-input" data-login-token type="password" autoComplete="current-password"
+            value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
+          {loginError && <div role="alert">{loginError}</div>}
+          <Button type="submit" data-action="login" hierarchy="primary">登录控制台</Button>
         </form>
-      </div>
-    );
-  }
+      </Card>
+    </div>
+  );
 
   const draftKey = `${conversations.find((item) => item.conversationId === selectedConversationId)?.runtimeEpoch ?? activeRuntimeEpoch}:${selectedConversationId}`;
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900">
-      {/* Top Shell */}
-      <header className="shrink-0 min-h-14 py-1.5 bg-white border-b border-slate-200 px-3 md:px-4 flex flex-wrap items-center justify-between gap-2 z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center font-bold text-sm shrink-0">
-            Aπ
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-sm text-slate-900 truncate">AegisPi Web v2</span>
-              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                SQLite WAL · {principalId}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* 4 View Switcher */}
-        <nav className="order-last flex w-full items-center gap-1 rounded-lg bg-slate-100 p-1 sm:order-none sm:w-auto" aria-label="四视图切换">
-          {views.map((tab) => {
-            const active = activeView === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-nav-view={tab.id}
-                aria-current={active ? "page" : undefined}
-                onClick={() => changeView(tab.id)}
-                className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-xs font-medium transition whitespace-nowrap sm:min-h-7 sm:flex-none sm:px-2.5 ${
-                  active ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <span>{tab.label}</span>
-                {tab.id === "approvals" && inboxCount > 0 && (
-                  <span
-                    data-nav-approval-badge
-                    aria-label={`等你处理 ${inboxCount} 项`}
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold text-white ${todoReminders.length > 0 ? "bg-rose-700" : "bg-amber-500"}`}
-                  >
-                    {inboxCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Right Quick Status */}
-        <div className="flex items-center gap-2 shrink-0 text-xs">
-          <div className="hidden md:block font-mono text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
-            今日 <span className="font-semibold text-slate-900">{formatMicroUsd(todayChargedMu)}</span> /{" "}
-            {formatMicroUsd(todayLimitMu)}
-          </div>
-          <button
-            type="button"
-            data-action="open-audit-log"
-            onClick={() => openAuditLog()}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400 hover:bg-slate-50"
-          >
-            <span>操作记录</span>
-          </button>
-          {canManageWorkspace && (
-            <button type="button" data-action="open-workspace-settings" onClick={() => setSettingsSection("workspace")}
-              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400">
-              工作区设置
-            </button>
-          )}
-          {canManageSettings && (
-            <button
-              type="button"
-              data-action="open-settings"
-              onClick={() => setSettingsSection("models")}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-slate-700 hover:border-slate-400 hover:bg-slate-50"
-            >
-              <span aria-hidden="true" className="text-sm leading-none">⚙</span>
-              <span>设置</span>
-            </button>
-          )}
-          <button
-            type="button"
-            data-action="logout"
-            onClick={() => void handleLogout()}
-            className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
-          >
-            注销
-          </button>
-        </div>
-      </header>
-
+    <>
       {toast && (
         <div
           data-toast
-          className="fixed bottom-4 right-4 z-50 max-w-sm bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-lg border border-slate-700"
+          className="console-toast" role="status"
         >
           {toast}
         </div>
       )}
 
-      {/* Main Viewport */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <ConsoleShell activeView={activeView} onView={changeView} inboxCount={inboxCount}
+        conversations={conversations} selectedId={selectedConversationId} onConversation={openConversation}
+        onCreate={() => void handleCreateConversation()} chargedMu={todayChargedMu} limitMu={todayLimitMu}
+        onSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
+        onWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
+        onAudit={() => openAuditLog()} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
           <ChatView
             key={draftKey}
@@ -437,7 +311,6 @@ export const App: React.FC = () => {
               delete remaining[draftKey];
               return remaining;
             })}
-            onSelectConversation={openConversation}
             onCreateConversation={handleCreateConversation}
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
@@ -464,7 +337,7 @@ export const App: React.FC = () => {
           />
         )}
         {activeView === "memory" && <MemoryView onToast={showToast} />}
-      </div>
+      </ConsoleShell>
       {auditLogOpen && (
         <AuditLogDrawer
           target={auditTarget}
@@ -485,6 +358,6 @@ export const App: React.FC = () => {
           onOpenPins={() => { setSettingsSection(null); changeView("workspace"); }}
         />
       )}
-    </div>
+    </>
   );
 };

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T12:38:13.915Z",
+  "generatedAt": "2026-12-01T13:22:10.437Z",
   "project": "web/",
   "toolchain": {
     "nodePath": "D:\\AegisPi\\tools\\node-v22.23.5\\node.exe",
@@ -8,39 +8,79 @@
     "platform": "win32",
     "arch": "x64"
   },
-  "packageLockSha256": "3661add865032c97d52fd73626aa3ef7404df72883cd7a5d6eceecf34b8234e3",
-  "totalLockedPackages": 182,
+  "packageLockSha256": "91760c0072602d38735ed242b18a926c2aa49d7df94caa091cdd6ec23162fda4",
+  "totalLockedPackages": 195,
   "directPackages": [
     {
+      "name": "@base-ui/react",
+      "declaredVersion": "1.8.0",
+      "resolvedVersion": "1.8.0",
+      "resolved": "https://registry.npmjs.org/@base-ui/react/-/react-1.8.0.tgz",
+      "integrity": "sha512-P0/1sxo6SBVZOklKMIedvTWqw2s2IQzi9x5bIVsXu980cuSOD4NeuRSs+/L7LZQfDkZP/uRZyGPyfFl/B1oH+Q==",
+      "dev": false
+    },
+    {
+      "name": "@earendil-works/design-tokens",
+      "declaredVersion": "0.1.1",
+      "resolvedVersion": "0.1.1",
+      "resolved": "https://registry.npmjs.org/@earendil-works/design-tokens/-/design-tokens-0.1.1.tgz",
+      "integrity": "sha512-edom/ilO3prKMzqCNHUTWfYn1kKEX0YNdLsGJSDmg44iX7KVqMS5j75DSQ3wJEKZZn/xkGeK/3/uqHvd1t8HpA==",
+      "dev": false
+    },
+    {
+      "name": "@earendil-works/elanor-fonts",
+      "declaredVersion": "0.1.0",
+      "resolvedVersion": "0.1.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/elanor-fonts/-/elanor-fonts-0.1.0.tgz",
+      "integrity": "sha512-FumYoWIhXt8NHIwY8Ku0TecJox0aZ9rcGgu11sgOUhCPREgVkFS3C1Obo7FgT8IdqlFhzG87ryzx7bg5UPpVpQ==",
+      "dev": false
+    },
+    {
+      "name": "@earendil-works/elanor-icons-react",
+      "declaredVersion": "0.1.0",
+      "resolvedVersion": "0.1.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/elanor-icons-react/-/elanor-icons-react-0.1.0.tgz",
+      "integrity": "sha512-Ri6xEWAvuhbKWgKcjphhxOMGAISKAyCAttQx4qlxflSORnGc0nPCA8pD0LsmmSCpdi/GmSJwUibPkwC0xn9BrQ==",
+      "dev": false
+    },
+    {
+      "name": "@earendil-works/elanor-react",
+      "declaredVersion": "0.1.2",
+      "resolvedVersion": "0.1.2",
+      "resolved": "https://registry.npmjs.org/@earendil-works/elanor-react/-/elanor-react-0.1.2.tgz",
+      "integrity": "sha512-5URRgyPfwiocteFBHVDKSuSCOFhkETaANYSH3tAu6T4cUiDbyj/BRnLgA6DD+Xk/z+SFeTP22bHWtdqr2OTVlw==",
+      "dev": false
+    },
+    {
       "name": "react",
-      "declaredVersion": "19.0.0",
-      "resolvedVersion": "19.0.0",
-      "resolved": "https://registry.npmjs.org/react/-/react-19.0.0.tgz",
-      "integrity": "sha512-V8AVnmPIICiWpGfm6GLzCR/W5FXLchHop40W4nXBmdlEceh16rCN8O8LNWm5bh5XUX91fh7KpA+W0TgMKmgTpQ==",
+      "declaredVersion": "19.3.0",
+      "resolvedVersion": "19.3.0",
+      "resolved": "https://registry.npmjs.org/react/-/react-19.3.0.tgz",
+      "integrity": "sha512-E8LUcbtBWt20bbl2YoHfx4ZDBdxVTfOKtCZn9cDSJ4l6/nuoApcpIBcj47t2wZoVX8g2ZHuMHbiShgCR1T5Sog==",
       "dev": false
     },
     {
       "name": "react-dom",
-      "declaredVersion": "19.0.0",
-      "resolvedVersion": "19.0.0",
-      "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-19.0.0.tgz",
-      "integrity": "sha512-4GV5sHFG0e/0AD4X+ySy6UJd3jVl1iNsNHdpad0qhABJ11twS3TTBnseqsKurKcsNqCEFeGL3uLpVChpIO3QfQ==",
+      "declaredVersion": "19.3.0",
+      "resolvedVersion": "19.3.0",
+      "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-19.3.0.tgz",
+      "integrity": "sha512-JDk8dgif51OjFoDE70+OT9ICyYr+69HlmihNwp1+Nsfbna3t5sIiCa9ZJktDmQ4/1b/rn26hIAR2uYXDMr5r0Q==",
       "dev": false
     },
     {
       "name": "@types/react",
-      "declaredVersion": "19.0.10",
-      "resolvedVersion": "19.0.10",
-      "resolved": "https://registry.npmjs.org/@types/react/-/react-19.0.10.tgz",
-      "integrity": "sha512-JuRQ9KXLEjaUNjTWpzuR231Z2WpIwczOkBEIvbHNCzQefFIT0L8IqE6NV6ULLyC1SI/i234JnDoMkfg+RjQj2g==",
+      "declaredVersion": "19.2.14",
+      "resolvedVersion": "19.2.14",
+      "resolved": "https://registry.npmjs.org/@types/react/-/react-19.2.14.tgz",
+      "integrity": "sha512-ilcTH/UniCkMdtexkoCN0bI7pMcJDvmQFPvuPvmEaYA/NSfFTAgdUSLAoVjaRJm7+6PvcM+q1zYOwS4wTYMF9w==",
       "dev": true
     },
     {
       "name": "@types/react-dom",
-      "declaredVersion": "19.0.4",
-      "resolvedVersion": "19.0.4",
-      "resolved": "https://registry.npmjs.org/@types/react-dom/-/react-dom-19.0.4.tgz",
-      "integrity": "sha512-4fSQ8vWFkg+TGhePfUzVmat3eC14TXYSsiiDSLI0dVLsrm9gZFABjPy/Qu6TKgl1tq1Bu1yDsuQgY3A3DOjCcg==",
+      "declaredVersion": "19.2.3",
+      "resolvedVersion": "19.2.3",
+      "resolved": "https://registry.npmjs.org/@types/react-dom/-/react-dom-19.2.3.tgz",
+      "integrity": "sha512-jp2L/eY6fn+KgVVQAOqYItbF0VY/YApe5Mz2F0aykSO8gx31bYCZyvSeYxCHKvzHG5eZjc+zyaS5BrBWya2+kQ==",
       "dev": true
     },
     {

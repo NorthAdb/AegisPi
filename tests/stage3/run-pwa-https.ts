@@ -203,10 +203,17 @@ try {
   assert.match(sw.headers["content-type"]!, /^application\/javascript/);
   assert.equal(sw.headers["cache-control"], "no-cache");
   assert.equal(sw.headers["set-cookie"], undefined);
+  const themeScript = await request("/theme-init.js");
+  assert.equal(themeScript.status, 200);
+  assert.equal(themeScript.headers["x-aegispi-static"], "1");
+  assert.match(String(themeScript.headers["cache-control"]), /^public(?:,|$)/);
   const shell = await request("/");
   assert.equal(shell.headers["cache-control"], "no-store");
   assert.match(String(shell.headers["content-security-policy"]), /(?:^|; )manifest-src 'self'(?:;|$)/);
   assert.match(String(shell.headers["content-security-policy"]), /(?:^|; )worker-src 'self'(?:;|$)/);
+  assert.match(String(shell.headers["content-security-policy"]), /(?:^|; )script-src 'self'(?:;|$)/);
+  assert.match(shell.body.toString(), /<script src="\/theme-init\.js"><\/script>/);
+  assert.doesNotMatch(shell.body.toString(), /<script\b[^>]*>\s*[^<\s]/);
   for (const href of shell.body.toString().matchAll(/(?:src|href)="([^"]+)"/g)) {
     assert.ok(href[1]?.startsWith("/") && !href[1].startsWith("//"));
   }
@@ -238,6 +245,22 @@ try {
   await cdp.evalJs("Promise.all([caches.open('aegispi-static-fixture-old'), caches.open('fixture-unrelated')]).then(() => true)");
   await navigate("/");
   await cdp.waitFor("!!document.querySelector('[data-login-token]') && !!navigator.serviceWorker.controller", 20_000);
+  const setTheme = (theme: string) => cdp.evalJs(`(() => {
+    const select = document.querySelector('select[aria-label="颜色主题"]');
+    select.value = ${JSON.stringify(theme)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return document.documentElement.dataset.theme;
+  })()`);
+  assert.equal(await setTheme("dark"), "dark");
+  await navigate("/");
+  await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+  assert.equal(await cdp.evalJs("document.documentElement.dataset.colorScheme"), "dark");
+  assert.equal(await cdp.evalJs("document.querySelector('meta[name=theme-color]').content"), "#151413");
+  assert.equal(await setTheme("light"), "light");
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  assert.equal(await setTheme("system"), "dark");
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await cdp.waitFor("document.documentElement.dataset.theme === 'light'");
   assert.deepEqual((await cdp.evalJs<string[]>("caches.keys()")).sort(), ["aegispi-static-v1", "fixture-unrelated"]);
   const appManifest = await cdp.send<{ url: string; errors: unknown[] }>("Page.getAppManifest");
   assert.equal(appManifest.url, origin + "/manifest.json");
@@ -295,8 +318,8 @@ try {
   const cached = await inventory();
   assert.ok(cached.some((entry) => entry.startsWith("/assets/") && entry.endsWith(".js")));
   assert.ok(cached.some((entry) => entry.startsWith("/assets/") && entry.endsWith(".css")));
-  for (const item of ["/offline.html", "/manifest.json", ...iconPaths]) assert.ok(cached.includes(item), item);
-  assert.ok(cached.every((entry) => entry === "/offline.html" || entry === "/manifest.json" ||
+  for (const item of ["/offline.html", "/manifest.json", "/theme-init.js", ...iconPaths]) assert.ok(cached.includes(item), item);
+  assert.ok(cached.every((entry) => entry === "/offline.html" || entry === "/manifest.json" || entry === "/theme-init.js" ||
     entry.startsWith("/icons/") || (entry.startsWith("/assets/") && entry !== privatePath)));
   assert.deepEqual(await cdp.evalJs("window.cspViolations"), []);
   assert.deepEqual(await cdp.evalJs(

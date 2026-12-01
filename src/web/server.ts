@@ -719,7 +719,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.html(renderMinimalView1Html());
   });
 
-  for (const route of ["/assets/*", "/icons/*", "/manifest.json", "/sw.js", "/offline.html"]) {
+  for (const route of ["/assets/*", "/icons/*", "/manifest.json", "/sw.js", "/offline.html", "/theme-init.js"]) {
     app.get(route, (c) => {
       if (uiMode !== "stage2") return c.text("Not found", 404);
       const assetRel = c.req.path.slice(1);

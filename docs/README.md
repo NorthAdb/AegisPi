@@ -10,6 +10,7 @@
 4. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)：封存 v1、以 `@earendil-works/pi-durable@1.6.0` 纯 TypeScript 重建的架构裁决。
 5. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)：整数微美元预算归属与轨迹防回退机制。
 6. [ADR-0004 · 阶段三工作区与运行边界](adr/0004-stage3-workspace-and-boundaries.md)：逐作业一次性无网容器定案、纯确定性 Watchdog/Dreaming、SQLite 只读副本核验、Windows `reader.ts` 同用户信任边界及磁盘介质/沙箱耗时备注。
+7. [ADR-0005 · Web 控制台采用 Elanor](adr/0005-web-elanor-native-ui.md)：独立前端依赖解冻与重新固定、同源三态主题及宿主权限边界。
 
 ### 规划与各阶段验收记录
 

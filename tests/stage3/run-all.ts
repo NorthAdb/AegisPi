@@ -16,15 +16,15 @@ import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { reapNewLegacyWeek2Resources, snapshotLegacyWeek2Resources } from "./docker-test-cleanup.ts";
 
 const EXPECTED_ROOT_LOCK_SHA256 = "795485bdfbf93215f07ba67e2185bc513cca3f39879cebff6830b79d0cd8d291";
-const EXPECTED_WEB_LOCK_SHA256 = "3661add865032c97d52fd73626aa3ef7404df72883cd7a5d6eceecf34b8234e3";
+// ADR-0005 re-pins the two frontend files independently of the performance baseline.
+const EXPECTED_WEB_LOCK_SHA256 = "91760c0072602d38735ed242b18a926c2aa49d7df94caa091cdd6ec23162fda4";
+const EXPECTED_WEB_MANIFEST_SHA256 = "d4eaf24730a2251a115bfab9a517e6e3f5932a09a077d9f6e9b68b6539617308";
 const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
 const FROZEN_PATHS = [
   "src/governance/approvals.ts",
   "src/governance/effects.ts",
   "package.json",
   "package-lock.json",
-  "web/package.json",
-  "web/package-lock.json",
   "tests/week1",
   "tests/week2",
 ];
@@ -223,10 +223,16 @@ setStatic("layerBoundary", { status: boundary.ok ? "PASS" : "FAIL", violations: 
 
 const frozenBaselineDiff = gitOutput(["diff", "--stat", `${PERF_BASELINE_SHA}..HEAD`, "--", ...FROZEN_PATHS]);
 const frozenWorkingTree = gitOutput(["status", "--porcelain", "--", ...FROZEN_PATHS]);
+const webManifestSha256 = createHash("sha256").update(readFileSync("web/package.json")).digest("hex");
+const webFilesPinned = webManifestSha256 === EXPECTED_WEB_MANIFEST_SHA256 &&
+  webLockSha256 === EXPECTED_WEB_LOCK_SHA256;
 setStatic("frozenPaths", {
-  status: frozenBaselineDiff === "" && frozenWorkingTree === "" ? "PASS" : "FAIL",
+  status: frozenBaselineDiff === "" && frozenWorkingTree === "" && webFilesPinned ? "PASS" : "FAIL",
   baselineToHeadDiffEmpty: frozenBaselineDiff === "",
   workingTreeClean: frozenWorkingTree === "",
+  webFilesPinned,
+  webManifestSha256,
+  expectedWebManifestSha256: EXPECTED_WEB_MANIFEST_SHA256,
   baselineSha,
   headSha,
 });
