@@ -706,6 +706,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       const idx = readStaticDistFile(webDistDir, "index.html");
       if (idx.ok) {
         c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+        c.header("cache-control", "no-store");
         c.header("x-content-type-options", "nosniff");
         return c.body(new Uint8Array(idx.body), 200, { "content-type": idx.contentType });
       }
@@ -718,18 +719,29 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.html(renderMinimalView1Html());
   });
 
-  app.get("/assets/*", (c) => {
-    if (uiMode !== "stage2") {
-      return c.text("Not found", 404);
-    }
-    const assetRel = c.req.path.replace(/^\/+/, "");
-    const file = readStaticDistFile(webDistDir, assetRel);
-    if (!file.ok) {
-      return c.text("Asset not found", 404);
-    }
-    c.header("x-content-type-options", "nosniff");
-    c.header("cache-control", "public, max-age=31536000, immutable");
-    return c.body(new Uint8Array(file.body), 200, { "content-type": file.contentType });
+  for (const route of ["/assets/*", "/icons/*", "/manifest.json", "/sw.js", "/offline.html"]) {
+    app.get(route, (c) => {
+      if (uiMode !== "stage2") return c.text("Not found", 404);
+      const assetRel = c.req.path.slice(1);
+      const file = readStaticDistFile(webDistDir, assetRel);
+      if (!file.ok) return c.text("Asset not found", 404);
+      c.header("x-content-type-options", "nosniff");
+      if (assetRel === "sw.js") {
+        c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+        c.header("cache-control", "no-cache");
+      } else {
+        c.header("x-aegispi-static", "1");
+        c.header("cache-control", assetRel.startsWith("assets/")
+          ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate");
+        if (assetRel === "offline.html") c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+      }
+      return c.body(new Uint8Array(file.body), 200, { "content-type": file.contentType });
+    });
+  }
+
+  app.use("/api/*", async (c, next) => {
+    c.header("cache-control", "no-store");
+    await next();
   });
 
   app.get("/api/health", (c) => {
