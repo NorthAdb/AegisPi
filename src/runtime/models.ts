@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   createAssistantMessageEventStream,
   createModels,
+  clampThinkingLevel,
+  getSupportedThinkingLevels,
   createProvider,
   type Api,
   type AssistantMessage,
@@ -39,6 +41,7 @@ import {
   type HostCredentialVault,
   getVerifiedModelBoundContract,
   type ModelPriceSchedule,
+  type ModelThinkingLevel,
   type StageEgressPolicy,
   type VerifiedModelBoundContract,
 } from "../governance/credentials.ts";
@@ -55,6 +58,7 @@ export interface ModelSlotConfig {
   credentialSlotId: string;
   contextWindow: number;
   maxTokens: number;
+  thinkingLevel?: ModelThinkingLevel;
   priceSchedule: ModelPriceSchedule | null;
   outboundAuthorized: boolean;
 }
@@ -71,6 +75,8 @@ export interface HostModelsConfig {
   vault: HostCredentialVault;
   telemetry: HostPhaseTelemetry;
   slots: ModelSlotConfig[];
+  followActiveSlots?: boolean;
+  hasExplicitThinkingOff?: (conversationId: string) => boolean;
   resolveBudgetOwner: (attr: PhaseAttribution, model: Model<Api>) => ResolvedBudgetOwner | null;
   resolveTaskConversation?: (taskId: number) => string | undefined;
   allowShadowModel?: (conversationId: string, taskName: string) => boolean;
@@ -99,6 +105,7 @@ export interface HostModelsConfig {
     requestId: string;
     delta: string;
     accumulatedText: string;
+    accumulatedThinking: string;
     firstTokenMs: number;
     elapsedMs: number;
   }) => void;
@@ -260,6 +267,12 @@ function estimateUpperBoundMu(
     modelId: model.id,
   });
   if (!scheduleCheck.ok || !schedule) return null;
+  const contract = scheduleCheck.contract;
+  if (reasoningOption !== undefined && reasoningOption !== "off" &&
+      (contract?.requiredWireThinkingMode !== "allowed" || !contract.maxTokensIncludesReasoning ||
+        !contract.allowedThinkingLevels?.includes(reasoningOption as ModelThinkingLevel))) {
+    return null;
+  }
 
   if (
     scheduleCheck.isExplicitFake &&
@@ -272,7 +285,6 @@ function estimateUpperBoundMu(
   if (!schedule.allowTokenBoundEstimation) {
     return null;
   }
-  const contract = scheduleCheck.contract;
   if (!contract) {
     // Explicit fake-local without syntheticFixedUpperMu OR any unproven model MUST fail closed!
     return null;
@@ -284,22 +296,6 @@ function estimateUpperBoundMu(
     !Number.isFinite(model.contextWindow) ||
     model.contextWindow <= 0 ||
     model.contextWindow > contract.publishedContextWindowTokens
-  ) {
-    return null;
-  }
-  if (
-    contract.requiredWireThinkingMode === "disabled" &&
-    reasoningOption !== undefined &&
-    reasoningOption !== null &&
-    reasoningOption !== "off"
-  ) {
-    return null;
-  }
-  if (
-    reasoningOption !== undefined &&
-    reasoningOption !== null &&
-    reasoningOption !== "off" &&
-    !contract.maxTokensIncludesReasoning
   ) {
     return null;
   }
@@ -334,11 +330,12 @@ export function estimateModelSlotMaximumMu(slot: ModelSlotConfig): number | null
   return estimateUpperBoundMu({ messages: [] }, identity, slot.priceSchedule, slot.baseUrl, slot.maxTokens, "off")?.upperMu ?? null;
 }
 
-function validateOutgoingWireRequestForContract(
+export function validateOutgoingWireRequestForContract(
   rawBody: string | undefined,
   expectedModelId: string,
   expectedMaxTokens: number,
   contract: VerifiedModelBoundContract,
+  expectedLevel: ModelThinkingLevel = "off",
 ): { ok: true } | { ok: false; code: string } {
   if (typeof rawBody !== "string" || rawBody.trim().length === 0) {
     return { ok: false, code: "wire_missing_json_body" };
@@ -356,27 +353,32 @@ function validateOutgoingWireRequestForContract(
   if (parsed["model"] !== expectedModelId) {
     return { ok: false, code: "wire_model_mismatch" };
   }
+  if (expectedLevel !== "off" && (contract.requiredWireThinkingMode !== "allowed" ||
+      !contract.maxTokensIncludesReasoning || !contract.allowedThinkingLevels?.includes(expectedLevel))) {
+    return { ok: false, code: "wire_thinking_level_unverified" };
+  }
   const wireMaxTokens = parsed["max_tokens"];
   if (
     typeof wireMaxTokens !== "number" ||
     !Number.isSafeInteger(wireMaxTokens) ||
     wireMaxTokens <= 0 ||
-    wireMaxTokens > expectedMaxTokens
+    wireMaxTokens > expectedMaxTokens || wireMaxTokens > contract.maxTokensHardCeiling
   ) {
     return { ok: false, code: "wire_max_tokens_mismatch" };
   }
-  if (contract.requiredWireThinkingMode === "disabled") {
+  if (contract.requiredWireThinkingMode !== "none") {
+    const enabled = expectedLevel !== "off";
     const thinking = parsed["thinking"];
     if (
       !thinking ||
       typeof thinking !== "object" ||
       Array.isArray(thinking) ||
-      (thinking as Record<string, unknown>)["type"] !== "disabled"
+      (thinking as Record<string, unknown>)["type"] !== (enabled ? "enabled" : "disabled")
     ) {
-      return { ok: false, code: "wire_thinking_disabled_required" };
+      return { ok: false, code: enabled ? "wire_thinking_enabled_required" : "wire_thinking_disabled_required" };
     }
-    if (parsed["reasoning_effort"] !== undefined) {
-      return { ok: false, code: "wire_reasoning_effort_forbidden" };
+    if (parsed["reasoning_effort"] !== (enabled ? expectedLevel : undefined)) {
+      return { ok: false, code: enabled ? "wire_reasoning_effort_mismatch" : "wire_reasoning_effort_forbidden" };
     }
   }
   return { ok: true };
@@ -505,7 +507,7 @@ export function createStage1GuardedFetch(
 export interface HostModelsController {
   models: Models;
   isWrappedEgress: true;
-  updateSlots: (slots: ModelSlotConfig[]) => void;
+  swapModelSlots: (slots: ModelSlotConfig[], beforeCommit?: () => void) => void;
 }
 
 let cachedBuiltinProviders: Map<string, Provider> | null = null;
@@ -566,18 +568,39 @@ export function resolveOperatorModel(provider: string, modelId: string, rawBaseU
  * endpoint/disclosure/billing admission, T6 atomic reservation, maxRetries=0, wire
  * contract verification, error reduction, and T7 settlement strictly under host control.
  */
+export function operatorThinkingLevels(provider: string, modelId: string): ModelThinkingLevel[] {
+  const model = getBuiltinProviderById(provider)?.getModels().find((entry) => entry.id === modelId);
+  const contract = getVerifiedModelBoundContract(provider, modelId);
+  if (!model || !contract?.maxTokensIncludesReasoning || contract.requiredWireThinkingMode !== "allowed") return ["off"];
+  return getSupportedThinkingLevels(model).filter((level) => contract.allowedThinkingLevels?.includes(level));
+}
+
+export function normalizeOperatorThinking(provider: string, modelId: string, level: ModelThinkingLevel): ModelThinkingLevel {
+  const model = getBuiltinProviderById(provider)?.getModels().find((entry) => entry.id === modelId);
+  if (!model) return "off";
+  const clamped = clampThinkingLevel(model, level);
+  return operatorThinkingLevels(provider, modelId).includes(clamped) ? clamped : "off";
+}
+
 export function createHostModelsEgress(config: HostModelsConfig): HostModelsController {
   const nowFn = config.now ?? (() => Date.now());
   const egressPolicy = config.egressPolicy ?? { stage: 1 };
-  const inner = createModels();
-  let slotList: ModelSlotConfig[] = [];
+  let inner = createModels();
+  let activeSlotMapRef: ReadonlyMap<string, ModelSlotConfig> = new Map();
 
-  const applySlots = (slots: ModelSlotConfig[]): void => {
+  const applySlots = (slots: ModelSlotConfig[], verify: boolean, beforeCommit?: () => void): void => {
     for (const s of slots) {
       assertModelUrlForStage(s.baseUrl, egressPolicy);
+      if (verify && (estimateModelSlotMaximumMu(s) === null ||
+          !config.vault.validateBinding({ slotId: s.credentialSlotId, provider: s.provider, modelId: s.modelId, baseUrl: s.baseUrl }, egressPolicy).ok ||
+          config.vault.getBinding(s.credentialSlotId)?.priceVersion !== s.priceSchedule?.priceVersion ||
+          !config.vault.resolveSecretInMemory(s.credentialSlotId))) throw new Error("invalid_model_slot");
     }
-    slotList = [...slots];
-    inner.clearProviders();
+    const nextModels = createModels();
+    const nextSlots = new Map(slots.map((slot, index) => [
+      `${slot.pool ?? "prod"}:${slot.slotName}:${index}`,
+      Object.freeze({ ...slot, priceSchedule: slot.priceSchedule && Object.freeze({ ...slot.priceSchedule }) }),
+    ]));
     const byProvider = new Map<string, ModelSlotConfig[]>();
     for (const s of slots) {
       const list = byProvider.get(s.provider) ?? [];
@@ -648,7 +671,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       };
 
       const usesBuiltinModels = Boolean(builtin && providerSlots.every((s) => builtinModelsById.has(s.modelId)));
-      inner.setProvider(
+      nextModels.setProvider(
         createProvider({
           id: providerId,
           name: builtin?.name ?? providerId,
@@ -668,14 +691,22 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         }),
       );
     }
+    beforeCommit?.();
+    inner = nextModels;
+    activeSlotMapRef = nextSlots;
   };
 
-  applySlots(config.slots);
+  applySlots(config.slots, false);
 
   const findSlot = (model: Model<Api>, purpose: BudgetPurpose, pool: BudgetPool): ModelSlotConfig | undefined => {
-    const candidates = slotList.filter((slot) =>
+    const allSlots = [...activeSlotMapRef.values()];
+    const candidates = allSlots.filter((slot) =>
       (slot.pool ?? "prod") === pool && slot.provider === model.provider && slot.modelId === model.id);
     const explicit = candidates.find((slot) => slot.slotName === purpose);
+    if (explicit && config.followActiveSlots && pool === "prod" && (purpose === "router" || purpose === "worker")) {
+      return allSlots.find((slot) => (slot.pool ?? "prod") === pool && slot.slotName === purpose &&
+        slot.provider === explicit.provider && slot.credentialSlotId === explicit.credentialSlotId) ?? explicit;
+    }
     if (explicit || pool !== "prod" || purpose === "summary" || purpose === "classify") return explicit;
     return candidates.find((slot) => slot.slotName === "router" || slot.slotName === "worker");
   };
@@ -704,6 +735,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     options: ModelsSimpleStreamOptions | undefined,
     entryMethod: "streamSimple" | "completeSimple",
   ): AssistantMessageEventStream => {
+    const modelsForRequest = inner;
     const now = nowFn();
     const requestId = mintId("mreq");
 
@@ -773,6 +805,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         purpose: owner.purpose,
       });
       return createImmediateErrorStream(model, msg, now);
+    }
+    if (model.id !== slot.modelId || (config.followActiveSlots && model.baseUrl !== slot.baseUrl && !isolated)) {
+      model = modelsForRequest.getModel(slot.provider, slot.modelId) ?? model;
     }
     if (!slot.outboundAuthorized) {
       const msg = `Blocked model send (${requestId}): outbound data authorization denied for ${slot.provider}/${slot.modelId}`;
@@ -848,13 +883,18 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       requestedMaxTokens !== undefined && modelMaxTokens > 0
         ? Math.min(requestedMaxTokens, modelMaxTokens)
         : modelMaxTokens;
+    const configuredLevel = config.followActiveSlots && pool === "prod" && !config.hasExplicitThinkingOff?.(owner.conversationId)
+      ? slot.thinkingLevel : undefined;
+    const rawLevel = options?.reasoning ?? configuredLevel ?? "off";
+    const expectedLevel = owner.purpose === "compaction" || owner.purpose === "summary" ? "off" :
+      model.reasoning ? clampThinkingLevel(model, rawLevel) : rawLevel;
     const boundEst = estimateUpperBoundMu(
       ctx,
       model,
       slot.priceSchedule,
       effectiveBaseUrl,
       effectiveMaxTokens,
-      options?.reasoning,
+      expectedLevel,
     );
     if (boundEst === null) {
       const msg = `Blocked model send (${requestId}): cannot determine provable conservative microUSD upper bound for ${model.provider}/${model.id}`;
@@ -948,7 +988,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         ...(contract
           ? {
               wireValidator: (rawBody: string | undefined) =>
-                validateOutgoingWireRequestForContract(rawBody, model.id, effectiveMaxTokens, contract),
+                validateOutgoingWireRequestForContract(rawBody, model.id, effectiveMaxTokens, contract, expectedLevel),
             }
           : {}),
         onBoundaryOutcome: (outcome: ModelFetchBoundaryOutcome) => {
@@ -958,22 +998,23 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     );
     // Resolve this exact slot's secret strictly in host memory (S6 per-slot credential separation)
     const slotApiKey = config.vault.resolveSecretInMemory(slot.credentialSlotId);
-    const enforceDisableThinking = !model.reasoning || contract?.requiredWireThinkingMode === "disabled";
     const enforcedOptions: ModelsSimpleStreamOptions = {
       ...options,
-      ...(enforceDisableThinking ? { reasoning: undefined } : {}),
+      reasoning: expectedLevel === "off" ? undefined : expectedLevel,
       ...(slotApiKey ? { apiKey: slotApiKey } : {}),
       maxTokens: effectiveMaxTokens,
       maxRetries: 0,
       fetch: guardedFetch,
     };
     const streamStartedAt = performance.now();
-    const underlyingStream = inner.streamSimple(model, ctx, enforcedOptions);
+    const underlyingStream = modelsForRequest.streamSimple(model, ctx, enforcedOptions);
 
     // Non-invasive streaming delta tap + S2-P0-4 authoritative host-side error reducer
     // Reduces any remote error event/result strictly from host fetch outcome + closed enums (NEVER remote text!)
     let firstTokenMs: number | null = null;
     let accumulatedText = "";
+    let accumulatedThinking = "";
+    let lastKind: string | undefined;
     let lastEmitAt = 0;
     const origPush = underlyingStream.push.bind(underlyingStream);
     const origEnd = underlyingStream.end.bind(underlyingStream);
@@ -992,20 +1033,23 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           fetchBoundaryOutcome,
           event.message.stopReason,
         );
-      } else if (event.type === "text_delta" && typeof event.delta === "string" && event.delta.length > 0) {
+      } else if ((event.type === "text_delta" || event.type === "thinking_delta") && typeof event.delta === "string" && event.delta.length > 0) {
         const elapsedMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isFirst = firstTokenMs === null;
         if (isFirst) firstTokenMs = elapsedMs;
-        accumulatedText += event.delta;
+        if (event.type === "text_delta") accumulatedText += event.delta;
+        else accumulatedThinking += event.delta;
         const nowPerf = performance.now();
-        if (config.onStreamTextDelta && (isFirst || nowPerf - lastEmitAt >= 40)) {
+        if (config.onStreamTextDelta && (isFirst || lastKind !== event.type || nowPerf - lastEmitAt >= 40)) {
           lastEmitAt = nowPerf;
+          lastKind = event.type;
           config.onStreamTextDelta({
             conversationId: owner.conversationId,
             ownerTaskId: owner.ownerTaskId,
             requestId,
             delta: event.delta,
             accumulatedText,
+            accumulatedThinking,
             firstTokenMs: firstTokenMs!,
             elapsedMs,
           });
@@ -1082,7 +1126,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
   };
 
   const proxy = new Proxy(inner, {
-    get(target, prop, receiver) {
+    get(_target, prop) {
       if (prop === "streamSimple") {
         return (model: Model<Api>, ctx: AiContext, options?: ModelsSimpleStreamOptions) =>
           guardedStreamSimple(model, ctx, options, "streamSimple");
@@ -1096,14 +1140,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           throw new Error(`Direct Models.${String(prop)} is disabled; use streamSimple/completeSimple egress`);
         };
       }
-      const val = Reflect.get(target, prop, receiver);
-      return typeof val === "function" ? val.bind(target) : val;
+      const val = Reflect.get(inner, prop, inner);
+      return typeof val === "function" ? val.bind(inner) : val;
     },
   });
 
   return {
     models: proxy,
     isWrappedEgress: true,
-    updateSlots: applySlots,
+    swapModelSlots: (slots, beforeCommit) => applySlots(slots, true, beforeCommit),
   };
 }

@@ -199,6 +199,7 @@ export interface WebServerConfig {
   consoleTokens?: Record<string, string>;
   defaultPrincipalId?: string;
   operatorSettings?: ReturnType<typeof openOperatorSettings>;
+  hotApplyModelSettings?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[1];
   operatorConnections?: ReturnType<typeof openOperatorConnections>;
   listOperatorModelCatalog?: typeof listOperatorModelCatalog;
   requestOperatorRestart?: () => void;
@@ -629,6 +630,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       budgetDenials,
       messages: safeMessages,
       livePartial: safeLivePartial,
+      thinking: isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null,
       activeTools: live.activeTools,
       workerTasks: safeWorkerTasks,
       ...(config.host.config.egressPolicy?.stage === 3 ? { foreground: "foreground" in live ? live.foreground : undefined } : {}),
@@ -1008,6 +1010,20 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: result.status === 200, code: result.code }, result.status);
     });
   }
+
+  app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {
+    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false }, 503);
+    const conversationId = c.req.param("id");
+    const principalId = c.get("authSession").principalId;
+    const body = (await c.req.json().catch(() => null)) as { runtimeEpoch?: unknown; thinkingLevel?: unknown } | null;
+    if (body?.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(conversationId, principalId)) {
+      return c.json({ ok: false, code: "forbidden" }, 403);
+    }
+    if (typeof body.thinkingLevel !== "string") return c.json({ ok: false, code: "invalid_thinking_level" }, 400);
+    const thinking = await config.host.conversationThinking(conversationId, body.thinkingLevel);
+    return thinking ? c.json({ ok: true, thinking }) : c.json({ ok: false, code: "invalid_thinking_level" }, 400);
+  });
 
   app.post("/api/workers/:taskId/cancel", async (c) => {
     if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
@@ -1478,7 +1494,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     try {
-      if (!config.operatorSettings!.update(input)) {
+      if (!config.operatorSettings!.update(input, config.hotApplyModelSettings)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
     } catch {

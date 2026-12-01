@@ -31,14 +31,14 @@ import {
   createSaltedMarkerCommitments,
   scanBufferInMemory,
 } from "./governance/leak-scanner.ts";
-import { openOperatorSettings } from "./governance/operator-settings.ts";
+import { openOperatorSettings, type OperatorPreferences } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
 import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
 import { AegisHostRuntime, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
-import { listOperatorModelCatalog, resolveOperatorModel } from "./runtime/models.ts";
+import { listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
 import { openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
 import { operatorGithubArtifact } from "./runtime/operator-github.ts";
@@ -433,6 +433,10 @@ const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
     githubWritesEnabled: githubWritesAvailable,
   },
   modelChoices,
+  ...(stage === 3 ? {
+    thinkingLevels: (id: string) => operatorThinkingLevels(modelProvider, id),
+    normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) => normalizeOperatorThinking(modelProvider, id, level),
+  } : {}),
   outputLimits: { router: outputLimit, worker: outputLimit },
   gmailMailboxes: connectorsCfg?.imap ? (connectorsCfg.imap.allowedMailboxes ?? [connectorsCfg.imap.mailbox]) : [],
   githubWritesAvailable,
@@ -688,6 +692,7 @@ const modelSlots: ModelSlotConfig[] = setupOnly ? [] : [
       routerContract?.publishedContextWindowTokens ??
       128_000,
     maxTokens: activePreferences?.routerMaxTokens ?? defaultModelMaxTokens,
+    thinkingLevel: activePreferences?.routerThinkingLevel,
     priceSchedule: effectivePriceSchedule,
     outboundAuthorized: fakeModelProvider || routerModelCredentialConfigured,
   },
@@ -702,6 +707,7 @@ const modelSlots: ModelSlotConfig[] = setupOnly ? [] : [
       workerContract?.publishedContextWindowTokens ??
       128_000,
     maxTokens: activePreferences?.workerMaxTokens ?? defaultModelMaxTokens,
+    thinkingLevel: activePreferences?.workerThinkingLevel,
     priceSchedule: effectivePriceSchedule,
     outboundAuthorized: fakeModelProvider || workerModelCredentialConfigured,
   },
@@ -770,6 +776,7 @@ const host = await AegisHostRuntime.start({
   dataDir,
   vault,
   modelSlots,
+  followActiveModelSlots: stage === 3,
   smtpConfig: configuredSmtpConfig,
   egressPolicy,
   consoleCredentials: resolveConsoleCredentials(defaultPrincipalId, consoleToken, consoleTokens),
@@ -1405,6 +1412,24 @@ const web = await startWebServer({
   defaultPrincipalId,
   ...(operatorSettings ? {
     operatorSettings,
+    ...(stage === 3 && !setupOnly ? { hotApplyModelSettings: (next: OperatorPreferences, persist: () => void) => {
+      const live = host.config.modelSlots;
+      const selected = (["router", "worker"] as const).map((role) => {
+        const slot = live.find((entry) => entry.slotName === role && entry.credentialSlotId === `slot:model-${role}` && entry.modelId === next[`${role}ModelId`]);
+        if (!slot) throw new Error("invalid_model_slot");
+        return { ...slot, maxTokens: next[`${role}MaxTokens`], thinkingLevel: next[`${role}ThinkingLevel`] };
+      });
+      const remaining = live.filter((slot) => !selected.some((active) =>
+        slot.credentialSlotId === active.credentialSlotId && slot.modelId === active.modelId && (slot.pool ?? "prod") === "prod"));
+      const slots = [...selected, ...remaining];
+      host.modelsController.swapModelSlots(slots, persist);
+      host.config.modelSlots = slots;
+      writeAuditEvent(host.govDb, {
+        entityType: "operator_settings", entityId: defaultPrincipalId, eventKey: crypto.randomUUID(),
+        eventType: "model_slots_hot_swapped", occurredAt: Date.now(),
+        details: { slots: selected.map(({ slotName, modelId, thinkingLevel, maxTokens }) => ({ slotName, modelId, thinkingLevel, maxTokens })) },
+      });
+    } } : {}),
     operatorCredentialStatus: {
       router: routerModelCredentialConfigured,
       worker: workerModelCredentialConfigured,

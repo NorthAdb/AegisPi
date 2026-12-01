@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
 import {
+  AgentDoc,
   ConversationBusy,
   createRegistry,
   Harness,
@@ -124,6 +125,7 @@ import {
   estimateModelSlotMaximumMu,
   type HostModelsController,
   type ModelSlotConfig,
+  operatorThinkingLevels,
   type ResolvedBudgetOwner,
 } from "./models.ts";
 import type { EmailSubmissionPayload, SmtpEndpointConfig } from "./submitter.ts";
@@ -135,6 +137,7 @@ export interface AegisHostConfig {
   dataDir: string;
   vault: HostCredentialVault;
   modelSlots: ModelSlotConfig[];
+  followActiveModelSlots?: boolean;
   smtpConfig: SmtpEndpointConfig;
   egressPolicy?: StageEgressPolicy;
   consoleCredentials?: ReadonlyMap<string, string>;
@@ -300,7 +303,7 @@ export interface ConversationLiveChange {
 
 export interface ConversationLiveSummary {
   messages: Array<{ role: string; content: unknown; failed?: boolean }>;
-  livePartial: { text: string; attempt: number } | null;
+  livePartial: { text: string; thinking?: string; attempt: number } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean };
   workerTasks: Array<{
@@ -411,6 +414,7 @@ export class AegisHostRuntime {
   readonly harness: HarnessInstance;
   readonly telemetry: HostPhaseTelemetry;
   readonly modelsController: HostModelsController;
+  #explicitThinkingOff = new Set<string>();
   readonly lock: InstanceLockHandle;
   readonly startupReport: StartupReport;
   readonly tracePath: string;
@@ -452,7 +456,7 @@ export class AegisHostRuntime {
   #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
   readonly #now: () => number;
-  readonly #liveStreamOverlay: Map<string, { text: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
+  readonly #liveStreamOverlay: Map<string, { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
   readonly #lastStreamMetrics: Map<
     string,
     {
@@ -494,7 +498,7 @@ export class AegisHostRuntime {
       }>
     >;
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
-    liveStreamOverlay: Map<string, { text: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
+    liveStreamOverlay: Map<string, { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
     lastStreamMetrics: Map<
       string,
       {
@@ -1029,7 +1033,7 @@ export class AegisHostRuntime {
 
       const liveStreamOverlay = new Map<
         string,
-        { text: string; attempt: number; firstTokenMs: number; updatedAt: number }
+        { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }
       >();
       const lastStreamMetrics = new Map<
         string,
@@ -1043,12 +1047,15 @@ export class AegisHostRuntime {
         }
       >();
 
+      const explicitThinkingOff = new Set<string>();
       const modelsController = createHostModelsEgress({
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         vault: config.vault,
         telemetry,
         slots: config.modelSlots,
+        followActiveSlots: config.followActiveModelSlots,
+        hasExplicitThinkingOff: (id) => explicitThinkingOff.has(id),
         egressPolicy,
         resolveBudgetOwner,
         resolveTaskConversation: (id) => knownTaskConversation.get(id)?.toString(),
@@ -1082,6 +1089,7 @@ export class AegisHostRuntime {
         onStreamTextDelta: (info) => {
           liveStreamOverlay.set(info.conversationId, {
             text: info.accumulatedText,
+            thinking: info.accumulatedThinking,
             attempt: 1,
             firstTokenMs: info.firstTokenMs,
             updatedAt: nowFn(),
@@ -1124,9 +1132,8 @@ export class AegisHostRuntime {
         return latestCmd ? `${conversationId}#cmd:${latestCmd.command_id}` : conversationId;
       };
 
-      const workerSlot = config.modelSlots.find((s) => s.slotName === "worker") ?? config.modelSlots[0];
-      const routerSlot = config.modelSlots.find((s) => s.slotName === "router") ?? config.modelSlots[0];
-      const multipleModelProviders = config.modelSlots.some((slot) => slot.provider !== routerSlot?.provider);
+      const currentSlot = (role: "router" | "worker") =>
+        config.modelSlots.find((slot) => slot.slotName === role && (slot.pool ?? "prod") === "prod") ?? config.modelSlots[0];
       const registry = createRegistry();
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
@@ -1201,11 +1208,12 @@ export class AegisHostRuntime {
           onBeforeClaim: config.onBeforeClaim,
           tamperFinalPayloadForTest: config.tamperFinalPayloadForTest,
           runWorkerDelegation: async ({ parentConversationId, parentTaskId, prompt, api, context }) => {
+            const workerSlot = currentSlot("worker");
             if (!harnessRef || !workerSlot) {
               return { ok: false, text: "", error: "Harness or worker slot unavailable" };
             }
             let delegatedSlot = workerSlot;
-            if (multipleModelProviders) {
+            if (config.modelSlots.some((slot) => slot.provider !== currentSlot("router")?.provider)) {
               const parent = await harnessRef.conversation(Number(parentConversationId) as ConversationId, BACKGROUND_CONTEXT);
               const parentModel = (await parent?.agent(BACKGROUND_CONTEXT))?.model;
               const matchingSlot = config.modelSlots.find((slot) => slot.slotName === "worker" && slot.provider === parentModel?.provider);
@@ -1394,7 +1402,7 @@ export class AegisHostRuntime {
           resolveModelDestinationForConversation: (conversationId) => {
             const cidNum = Number(conversationId);
             const binding = Number.isFinite(cidNum) ? conversationBudgetOwner.get(cidNum) : undefined;
-            const slot = binding?.purpose === "worker" ? workerSlot : routerSlot;
+            const slot = currentSlot(binding?.purpose === "worker" ? "worker" : "router");
             if (!slot) return null;
             return {
               provider: slot.provider,
@@ -2024,6 +2032,15 @@ export class AegisHostRuntime {
         if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
       }
       await background?.sweep(true);
+      if (config.followActiveModelSlots) {
+        host.#explicitThinkingOff = explicitThinkingOff;
+        const scoped = govDb.prepare("SELECT conversation_id FROM conversation_scopes WHERE runtime_epoch = ?").all(epochBox.current);
+        for (const row of scoped) {
+          const id = String(row.conversation_id);
+          const state = await harness.snapshot(AgentDoc, Number(id) as ConversationId, BACKGROUND_CONTEXT);
+          if (state?.thinkingLevel === "off") explicitThinkingOff.add(id);
+        }
+      }
       if (config.beforeResume) {
         await config.beforeResume(host);
       }
@@ -2141,6 +2158,7 @@ export class AegisHostRuntime {
         ownership: { kind: "ownerless" },
         agent: {
           model: { provider: slot.provider, modelId: slot.modelId },
+          thinkingLevel: opts?.modelProbeOnly ? "off" : this.config.followActiveModelSlots ? undefined : slot.thinkingLevel,
           ...(opts?.modelProbeOnly ? { modelTools: [] } : {}),
         },
       },
@@ -2153,10 +2171,34 @@ export class AegisHostRuntime {
       runtimeEpoch: this.#epochBox.current,
       now: this.#now(),
     });
+    if (opts?.modelProbeOnly) this.#explicitThinkingOff.add(String(conv.id));
     const effectiveBudgetTaskId = opts?.budgetTaskId ?? `host-task:${this.#epochBox.current}:conv:${conv.id}`;
     this.bindConversationBudgetOwner(conv.id, effectiveBudgetTaskId, opts?.slotName ?? "router", { overwrite: true });
     await this.syncPairedManifestWatermark();
     return conv;
+  }
+
+  async conversationThinking(conversationId: string, requested?: unknown) {
+    if (this.config.egressPolicy?.stage !== 3 || !this.#allowsProduction(conversationId)) return null;
+    const conv = await this.harness.conversation(Number(conversationId) as ConversationId, BACKGROUND_CONTEXT);
+    if (!conv) return null;
+    const agent = await this.harness.snapshot(AgentDoc, conv.id, BACKGROUND_CONTEXT);
+    const purpose = getPersistedBudgetBinding(this.govDb, {
+      runtimeEpoch: this.runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: conversationId,
+    })?.purpose;
+    const slot = this.config.modelSlots.find((entry) => entry.provider === agent?.model?.provider &&
+      entry.slotName === (purpose === "worker" ? "worker" : "router") && (entry.pool ?? "prod") === "prod");
+    const supported = slot ? operatorThinkingLevels(slot.provider, slot.modelId) : ["off"] as const;
+    if (requested !== undefined) {
+      const level = supported.find((value) => value === requested);
+      if (!level) return null;
+      await conv.configure({ thinkingLevel: level }, BACKGROUND_CONTEXT);
+      if (level === "off") this.#explicitThinkingOff.add(conversationId);
+      else this.#explicitThinkingOff.delete(conversationId);
+      this.emitConversationChange({ conversationId, kind: "pi_view" });
+      return { level, supported };
+    }
+    return { level: supported.find((value) => value === (agent?.thinkingLevel ?? slot?.thinkingLevel)) ?? "off", supported };
   }
 
   getConversationBudgetTaskId(conversationId: string, runtimeEpoch?: string): string | null {
@@ -2588,7 +2630,7 @@ export class AegisHostRuntime {
     if (!Number.isFinite(cid)) {
       return { messages, livePartial: null, activeTools: [], workerTasks };
     }
-    let livePartial: { text: string; attempt: number } | null = null;
+    let livePartial: { text: string; thinking?: string; attempt: number } | null = null;
     let foreground: ConversationLiveSummary["foreground"];
     const activeTools: Array<{ callId: string; name: string; status: string }> = [];
     try {
@@ -2604,7 +2646,7 @@ export class AegisHostRuntime {
             | {
                 generation?: {
                   attempt?: number;
-                  message?: { content?: Array<{ type?: string; text?: string }> };
+                  message?: { content?: Array<{ type?: string; text?: string; thinking?: string }> };
                 };
                 tools?: Array<{ callId: string; name: string; status: string }>;
                 run?: unknown;
@@ -2626,8 +2668,10 @@ export class AegisHostRuntime {
             const text = liveDoc.generation.message.content
               .map((c) => (c.type === "text" && typeof c.text === "string" ? c.text : ""))
               .join("");
-            if (text.length > 0) {
-              livePartial = { text, attempt: liveDoc.generation.attempt ?? 1 };
+            const thinking = liveDoc.generation.message.content
+              .map((block) => block.type === "thinking" ? (block.thinking ?? "") : "").join("");
+            if (text || thinking) {
+              livePartial = { text, thinking, attempt: liveDoc.generation.attempt ?? 1 };
             }
           }
           if (Array.isArray(liveDoc?.tools)) {
@@ -2643,8 +2687,10 @@ export class AegisHostRuntime {
       // ignore if conversation not active
     }
     const overlay = this.#liveStreamOverlay.get(conversationId);
-    if (overlay && overlay.text.length > 0 && (!livePartial || overlay.text.length >= livePartial.text.length)) {
-      livePartial = { text: overlay.text, attempt: overlay.attempt };
+    if (overlay) {
+      const text = (livePartial?.text.length ?? 0) > overlay.text.length ? livePartial!.text : overlay.text;
+      const thinking = (livePartial?.thinking?.length ?? 0) > (overlay.thinking?.length ?? 0) ? livePartial!.thinking : overlay.thinking;
+      livePartial = { text, thinking, attempt: livePartial?.attempt ?? overlay.attempt };
     }
     return { messages, livePartial, activeTools, workerTasks, foreground };
   }

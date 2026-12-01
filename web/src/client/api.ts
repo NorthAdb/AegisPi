@@ -267,7 +267,8 @@ export interface ConversationSnapshot {
     sourceType?: string;
   }>;
   messages: Array<{ role: string; content: unknown; failed?: boolean }>;
-  livePartial: { text: string; attempt: number } | null;
+  livePartial: { text: string; thinking?: string; attempt: number } | null;
+  thinking?: { level: ModelThinkingLevel; supported: ModelThinkingLevel[] } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean };
   backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null; canCancel: boolean }>;
@@ -328,7 +329,11 @@ export interface ConnectorsStatus {
   }>;
 }
 
+export type ModelThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface OperatorPreferences {
+  routerThinkingLevel?: ModelThinkingLevel;
+  workerThinkingLevel?: ModelThinkingLevel;
   routerModelId: string;
   workerModelId: string;
   routerMaxTokens: number;
@@ -341,6 +346,7 @@ export interface OperatorSettings {
   active: OperatorPreferences;
   saved: OperatorPreferences;
   modelChoices: string[];
+  thinkingLevels: Record<string, ModelThinkingLevel[]>;
   pendingRestart: boolean;
   outputLimits: { router: number; worker: number };
   gmailMailboxes: string[];
@@ -604,6 +610,12 @@ export function formatMicroUsd(mu: number): string {
   return `$${usd.toFixed(4)}`;
 }
 
+export function extractThinking(content: unknown): string {
+  return Array.isArray(content) ? content
+    .filter((block) => block?.type === "thinking" && typeof block.thinking === "string")
+    .map((block) => block.thinking).join("\n") : "";
+}
+
 export function extractPlainMessageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -612,6 +624,7 @@ export function extractPlainMessageText(content: unknown): string {
         if (typeof part === "string") return part;
         if (part && typeof part === "object") {
           const obj = part as Record<string, unknown>;
+          if (obj["type"] === "thinking") return "";
           if (obj["type"] === "text" && typeof obj["text"] === "string") return obj["text"];
           if (obj["type"] === "toolCall") {
             return `[调用工具 ${String(obj["name"] ?? "unknown")}] ${JSON.stringify(obj["arguments"] ?? {})}`;
@@ -688,6 +701,11 @@ export const api = {
   getSnapshot: (conversationId: string, epoch?: string) =>
     reqJson<ConversationSnapshot>(
       `/api/conversations/${encodeURIComponent(conversationId)}/snapshot${epoch ? `?epoch=${encodeURIComponent(epoch)}` : ""}`,
+    ),
+  setThinkingLevel: (conversationId: string, runtimeEpoch: string, thinkingLevel: string) =>
+    reqJson<{ ok: boolean; thinking?: ConversationSnapshot["thinking"] }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/thinking-level`,
+      { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
   sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer" }) =>
     reqJson<{

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   api,
   extractPlainMessageText,
+  extractThinking,
   formatMicroUsd,
   type ConversationItem,
   type ConversationSnapshot,
@@ -71,6 +72,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [steer, setSteer] = useState(false);
   const [pendingControl, setPendingControl] = useState(false);
   const continueKey = useRef<string | undefined>(undefined);
+  const [savingThinking, setSavingThinking] = useState(false);
   const foreground = snapshot?.isActiveEpoch ? snapshot.foreground : undefined;
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
@@ -688,7 +690,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             >
               <div className="text-[10px] uppercase tracking-wide opacity-60 mb-1">{msg.role}</div>
               {msg.failed ? <p role="alert" className="text-xs text-rose-800">模型生成失败。请检查设置中的连接测试，或重新发送。</p> : msg.role === "assistant" ?
-                <ChatMarkdown text={extractPlainMessageText(msg.content)} /> :
+                <><ThinkingDetails text={extractThinking(msg.content)} /><ChatMarkdown text={extractPlainMessageText(msg.content)} /></> :
                 <pre className="whitespace-pre-wrap break-words font-sans text-xs md:text-sm leading-relaxed m-0">
                   {extractPlainMessageText(msg.content)}
                 </pre>}
@@ -696,7 +698,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )))}
 
           {/* Live Progressive Streaming Partial */}
-          {snapshot?.livePartial?.text && (
+          {snapshot?.livePartial && (
             <div
               data-live-partial
               className="rounded-xl p-3.5 bg-amber-50 border border-dashed border-amber-400 text-slate-900 mr-4 md:mr-12"
@@ -705,6 +707,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                 <span>实时流式生成中（重连后以权威快照为准）</span>
               </div>
+              <ThinkingDetails text={snapshot.livePartial.thinking ?? ""} />
               <pre data-live-partial-text className="whitespace-pre-wrap break-words font-sans text-xs md:text-sm m-0">
                 {snapshot.livePartial.text}
               </pre>
@@ -900,6 +903,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+              {snapshot?.thinking && snapshot.thinking.supported.length > 1 && <label className="rounded-full border border-slate-300 px-2.5 py-1">
+                思考档位 <select aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
+                  onChange={async (event) => {
+                    const id = snapshot.conversationId;
+                    setSavingThinking(true);
+                    try {
+                      const response = await api.setThinkingLevel(id, snapshot.runtimeEpoch, event.target.value);
+                      if (!response.data.thinking) throw new Error("thinking_level_failed");
+                      setSnapshot((current) => current?.conversationId === id ? { ...current, thinking: response.data.thinking } : current);
+                    } catch {
+                      setChatError("无法切换思考档位，请重试。");
+                    } finally { setSavingThinking(false); }
+                  }}>
+                  {snapshot.thinking.supported.map((level) => <option key={level} value={level}>{level}</option>)}
+                </select>
+              </label>}
               {chatFeedback && !chatError && !blocked && !snapshot?.livePartial &&
                 snapshot?.messages.at(-1)?.role !== "assistant" && <span role="status">{chatFeedback}</span>}
             </div>
@@ -946,3 +965,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     </section>
   );
 };
+
+function ThinkingDetails({ text }: { text: string }) {
+  return text ? <details className="mb-2 text-xs text-slate-600" data-thinking>
+    <summary className="cursor-pointer">思考过程</summary>
+    <div className="mt-1 whitespace-pre-wrap break-words">{text}</div>
+  </details> : null;
+}

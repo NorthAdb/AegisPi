@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  api, extractPlainMessageText, formatMicroUsd, type ConnectorsStatus, type OperatorDisclosure, type OperatorPreferences, type OperatorSettingsResponse,
+  api, extractPlainMessageText, formatMicroUsd, type ConnectorsStatus, type OperatorDisclosure, type ModelThinkingLevel, type OperatorPreferences, type OperatorSettingsResponse,
 } from "../client/api";
 import { AccountConnectionForm } from "./AccountConnectionForm";
 
@@ -35,6 +35,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
   const [limits, setLimits] = useState({ router: "", worker: "" });
+  const [thinking, setThinking] = useState<Partial<Record<"router" | "worker", ModelThinkingLevel>>>({});
   const [models, setModels] = useState({ router: "", worker: "" });
   const [mailbox, setMailbox] = useState("");
   const [githubWrites, setGithubWrites] = useState(false);
@@ -75,6 +76,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         return;
       }
       const { saved } = info.data.settings;
+      setThinking({ router: saved.routerThinkingLevel, worker: saved.workerThinkingLevel });
       setState(info.data);
       setConnections(status.data.status);
       setLimits({ router: String(saved.routerMaxTokens), worker: String(saved.workerMaxTokens) });
@@ -267,6 +269,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     }
   }
 
+  const routerThinkingChanged = thinking.router !== settings?.saved.routerThinkingLevel;
+  const workerThinkingChanged = thinking.worker !== settings?.saved.workerThinkingLevel;
   const routerChanged = Number(limits.router) !== settings?.saved.routerMaxTokens;
   const workerChanged = Number(limits.worker) !== settings?.saved.workerMaxTokens;
   const routerModelChanged = models.router !== settings?.saved.routerModelId;
@@ -381,6 +385,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 void save({
                   ...(routerChanged ? { routerMaxTokens: Number(limits.router) } : {}),
                   ...(workerChanged ? { workerMaxTokens: Number(limits.worker) } : {}),
+                  ...(routerThinkingChanged && thinking.router ? { routerThinkingLevel: thinking.router } : {}),
+                  ...(workerThinkingChanged && thinking.worker ? { workerThinkingLevel: thinking.worker } : {}),
                   ...(routerModelChanged ? { routerModelId: models.router } : {}),
                   ...(workerModelChanged ? { workerModelId: models.worker } : {}),
                 });
@@ -390,6 +396,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   <p className="mt-1 text-xs text-slate-600">为两个角色设置输出上限。新对话使用所选模型，已有对话按原模型继续。</p>
                 </div>
                 {(["router", "worker"] as const).map((role) => {
+                  const levels = settings.thinkingLevels[models[role]] ?? ["off"];
                   const model = connections.models.find((slot) => slot.slotName === role);
                   const active = role === "router" ? settings.active.routerMaxTokens : settings.active.workerMaxTokens;
                   return (
@@ -412,6 +419,13 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                           </select>
                         </label>
                       )}
+                      {settings.saved.routerThinkingLevel !== undefined && <label className="block text-xs font-medium text-slate-700">
+                        默认思考档位
+                        <select className={field} value={levels.includes(thinking[role] ?? "off") ? thinking[role] ?? "off" : "off"}
+                          onChange={(event) => setThinking({ ...thinking, [role]: event.target.value as ModelThinkingLevel })}>
+                          {levels.map((level) => <option key={level} value={level}>{level}</option>)}
+                        </select>
+                      </label>}
                       <label className="block text-xs font-medium text-slate-700" htmlFor={`settings-${role}-max`}>输出上限（token）</label>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <input id={`settings-${role}-max`} data-setting={`${role}-max`} className={`${field} max-w-36`} type="number" min={1} max={settings.outputLimits[role]} step={1} required
@@ -423,7 +437,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 })}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
                   <span className="text-xs text-slate-600">每日预算上限 <strong>{formatMicroUsd(dayLimitMu)}</strong></span>
-                  <button type="submit" data-action="save-model-settings" disabled={busy || !(routerChanged || workerChanged || routerModelChanged || workerModelChanged)} className={primary}>{busy ? "保存中…" : "保存模型设置"}</button>
+                  <button type="submit" data-action="save-model-settings" disabled={busy || !(routerChanged || workerChanged || routerModelChanged || workerModelChanged || routerThinkingChanged || workerThinkingChanged)} className={primary}>{busy ? "保存中…" : "保存模型设置"}</button>
                 </div>
               </form>}
               </div>

@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import type { ModelThinkingLevel } from "./credentials.ts";
 import { atomicOperatorWrite } from "./operator-credentials.ts";
 
 export interface OperatorPreferences {
   routerModelId: string;
   workerModelId: string;
+  routerThinkingLevel?: ModelThinkingLevel;
+  workerThinkingLevel?: ModelThinkingLevel;
   routerMaxTokens: number;
   workerMaxTokens: number;
   gmailMailbox: string | null;
@@ -17,6 +20,8 @@ interface OperatorSettingsPolicy {
   outputLimits: { router: number; worker: number };
   gmailMailboxes: string[];
   githubWritesAvailable: boolean;
+  thinkingLevels?: (modelId: string) => ModelThinkingLevel[];
+  normalizeThinking?: (modelId: string, level: ModelThinkingLevel) => ModelThinkingLevel;
 }
 
 function validLimit(value: unknown, limit: number): value is number {
@@ -39,7 +44,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
   }
 
   const { defaults, modelChoices, outputLimits, gmailMailboxes, githubWritesAvailable } = policy;
-  const active: OperatorPreferences = {
+  let active: OperatorPreferences = {
     routerModelId: stored.routerModelId && modelChoices.includes(stored.routerModelId) ? stored.routerModelId : defaults.routerModelId,
     workerModelId: stored.workerModelId && modelChoices.includes(stored.workerModelId) ? stored.workerModelId : defaults.workerModelId,
     routerMaxTokens: validLimit(stored.routerMaxTokens, outputLimits.router) ? stored.routerMaxTokens : defaults.routerMaxTokens,
@@ -47,6 +52,10 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     gmailMailbox: stored.gmailMailbox && gmailMailboxes.includes(stored.gmailMailbox) ? stored.gmailMailbox : defaults.gmailMailbox,
     githubWritesEnabled: githubWritesAvailable && (stored.githubWritesEnabled ?? defaults.githubWritesEnabled) === true,
   };
+  if (policy.normalizeThinking) {
+    active.routerThinkingLevel = policy.normalizeThinking(active.routerModelId, stored.routerThinkingLevel ?? defaults.routerThinkingLevel ?? "off");
+    active.workerThinkingLevel = policy.normalizeThinking(active.workerModelId, stored.workerThinkingLevel ?? defaults.workerThinkingLevel ?? "high");
+  }
   let saved = active;
 
   const get = () => ({
@@ -54,12 +63,13 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     saved,
     pendingRestart: JSON.stringify(saved) !== JSON.stringify(active),
     modelChoices,
+    thinkingLevels: Object.fromEntries(modelChoices.map((id) => [id, policy.thinkingLevels?.(id) ?? ["off"]])),
     outputLimits,
     gmailMailboxes,
     githubWritesAvailable,
   });
 
-  function update(input: unknown): boolean {
+  function update(input: unknown, hotApply?: (next: OperatorPreferences, persist: () => void) => void): boolean {
     if (!input || typeof input !== "object" || Array.isArray(input)) return false;
     const patch = input as Record<string, unknown>;
     const keys = Object.keys(patch);
@@ -72,7 +82,26 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     if ("githubWritesEnabled" in patch && (typeof patch.githubWritesEnabled !== "boolean" || (patch.githubWritesEnabled && !githubWritesAvailable))) return false;
 
     const next = { ...saved, ...patch } as OperatorPreferences;
-    atomicOperatorWrite(file, JSON.stringify(next, null, 2) + "\n");
+    const modelKeys = ["routerModelId", "workerModelId", "routerMaxTokens", "workerMaxTokens", "routerThinkingLevel", "workerThinkingLevel"] as const;
+    if (policy.normalizeThinking) {
+      for (const role of ["router", "worker"] as const) {
+        const key = `${role}ThinkingLevel` as const;
+        const model = next[`${role}ModelId`];
+        if (key in patch && !(policy.thinkingLevels?.(model) ?? ["off"]).includes(next[key]!)) return false;
+        next[key] = policy.normalizeThinking(model, next[key] ?? "off");
+      }
+    }
+    const persist = () => atomicOperatorWrite(file, JSON.stringify(next, null, 2) + "\n");
+    if (hotApply && keys.some((key) => modelKeys.some((modelKey) => modelKey === key))) {
+      const running = {
+        ...active,
+        routerModelId: next.routerModelId, workerModelId: next.workerModelId,
+        routerMaxTokens: next.routerMaxTokens, workerMaxTokens: next.workerMaxTokens,
+        routerThinkingLevel: next.routerThinkingLevel, workerThinkingLevel: next.workerThinkingLevel,
+      };
+      hotApply(running, persist);
+      active = running;
+    } else persist();
     saved = next;
     return true;
   }

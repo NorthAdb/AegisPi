@@ -57,6 +57,7 @@ const emptyMount = path.join(root, "empty-mount");
 mkdirSync(emptyMount);
 const config: AegisHostConfig = {
   dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 }, workspaceReadRoot: workspace,
+  followActiveModelSlots: true,
   managedWorkspaceImporter: importer,
   async workspaceWriteHandler(request) {
     const target = importer.captureHostBaseline(request.relPath);
@@ -154,12 +155,40 @@ try {
   assert.equal((await post(`/api/conversations/${id}/abort`, { runtimeEpoch })).status, 200);
   assert.notEqual(active.listBackgroundWorkers(runtimeEpoch, id)[0]?.status, "CANCELLED");
   assert.equal((await post(`/api/workers/${workerBeforeAbort.taskId}/cancel`, { runtimeEpoch }, otherCookie)).status, 403);
+  const hotRouterId = "stage3-hot-router";
+  const hotVersion = "stage3-hot-fixture";
+  vault.registerSlot({ slotId: "slot:s3-hot", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
+    allowedModelIds: [hotRouterId], priceVersion: hotVersion }, "SYNTHETIC_STAGE3_HOT_MODEL");
+  const previousSlots = active.config.modelSlots;
+  const hotSlot = { ...previousSlots[0]!, modelId: hotRouterId, credentialSlotId: "slot:s3-hot",
+    priceSchedule: { ...previousSlots[0]!.priceSchedule!, priceVersion: hotVersion, syntheticFixedActualMu: 75 } };
+  const hotSlots = [hotSlot, ...previousSlots];
+  active.modelsController.swapModelSlots(hotSlots);
+  active.config.modelSlots = hotSlots;
+  const hotConversation = await active.createManagedConversation({ principalId });
+  await model.queue({ scripts: [scripts.text("SYNTHETIC_HOT_ROUTER_REPLY", hotRouterId)] });
+  await chat(String(hotConversation.id), "hot-router", "Request while the worker is held.");
+  const paid = await until(() => active.govDb.prepare(`
+    SELECT actual_mu FROM budget_reservations WHERE conversation_id = ? AND state = 'SETTLED'
+    AND json_extract(binding_json, '$.priceVersion') = ?
+  `).get(String(hotConversation.id), hotVersion), "hot router settlement");
+  assert.equal(paid.actual_mu, 75);
+  assert.equal(active.listBackgroundWorkers(runtimeEpoch, id)[0]?.status, "RUNNING");
+  active.modelsController.swapModelSlots(previousSlots);
+  active.config.modelSlots = previousSlots;
   await web.close();
   web = undefined;
   await model.releaseBarrier("worker-one");
   const completed = await until(() => active.listBackgroundWorkers(runtimeEpoch, id).find((worker) =>
     worker.status === "COMPLETED"), "worker report while Web closed");
   assert.equal(completed.taskId, workerBeforeAbort.taskId);
+  const workerLedger = active.govDb.prepare(`
+    SELECT r.actual_mu, json_extract(r.binding_json, '$.priceVersion') AS version
+    FROM budget_reservations r JOIN background_worker_bindings w ON r.conversation_id = w.child_conversation_id
+    WHERE w.runtime_epoch = ? AND w.task_id = ? AND r.state = 'SETTLED'
+  `).get(runtimeEpoch, completed.taskId);
+  assert.equal(workerLedger?.actual_mu, 60);
+  assert.equal(workerLedger?.version, priceVersion);
   const stored = active.govDb.prepare("SELECT report_request_id, receipt_json FROM background_worker_bindings WHERE task_id = ?")
     .get(completed.taskId)!;
   assert.equal(JSON.parse(String(stored["receipt_json"])).reported, true);
@@ -436,6 +465,7 @@ try {
   const sandbox = await runDockerWorker(config, runtimeEpoch);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     foregroundBeforeWorker: true, workerSurvivedAbortAndWebClose: true, reportSubmissions: 1,
+    hotSwapWhileWorkerInFlight: { routerActualMu: paid.actual_mu, workerActualMu: workerLedger?.actual_mu },
     steerAndContinue: true, toolSearchMonotonic: true, crossPrincipalCancelStatus: 403, idempotentCancel: true,
     modelRequests: (await model.stats()).totalPhysicalRequests, imapLogins: stats.totalLogins, imapBodyFetches: 0,
     imapFlagsChanged: false, routineRecovery: true, routineRevocationRedacted: true, budgetWithheldReport: true,

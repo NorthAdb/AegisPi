@@ -203,6 +203,8 @@ export interface CredentialSlotBinding {
   priceVersion: string;
 }
 
+export type ModelThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface VerifiedModelBoundContract {
   provider: string;
   modelId: string;
@@ -219,7 +221,8 @@ export interface VerifiedModelBoundContract {
   minCacheReadPerMTokMu: number;
   minCacheWritePerMTokMu: number;
   /** Required wire thinking mode enforced in outgoing HTTP JSON body ("disabled" -> { thinking: { type: "disabled" } }). */
-  requiredWireThinkingMode: "disabled" | "none";
+  requiredWireThinkingMode: "disabled" | "allowed" | "none";
+  allowedThinkingLevels?: ReadonlyArray<ModelThinkingLevel>;
   /** Whether enforced max_tokens covers all billed output tokens. */
   maxTokensIncludesReasoning: boolean;
   supportsNonTextInput: false;
@@ -235,7 +238,7 @@ export interface VerifiedModelBoundContract {
  * - Context window: 1,000,000 tokens (used as conservative input upper bound without fragile tokenizer/framing estimates)
  * - Max output ceiling: 384,000 tokens (bounded per request by explicit wire `max_tokens`)
  * - Peak USD rates: $0.30/1M input (cache miss), $1.20/1M output, $0.006/1M cache hit (Off-Peak is 50% lower)
- * - Thinking mode enabled by default on DeepSeek V4.1; host enforces wire `"thinking": { "type": "disabled" }`
+ * - Thinking mode enabled by default on DeepSeek V4.1; host enforces an explicit mode and checks the effort against the verified levels
  */
 const VERIFIED_MODEL_BOUND_CONTRACTS: ReadonlyArray<VerifiedModelBoundContract> = [
   {
@@ -249,7 +252,8 @@ const VERIFIED_MODEL_BOUND_CONTRACTS: ReadonlyArray<VerifiedModelBoundContract> 
     minOutputPerMTokMu: 1_200_000,
     minCacheReadPerMTokMu: 6_000,
     minCacheWritePerMTokMu: 0,
-    requiredWireThinkingMode: "disabled",
+    requiredWireThinkingMode: "allowed",
+    allowedThinkingLevels: ["off", "low", "high", "max"],
     maxTokensIncludesReasoning: true,
     supportsNonTextInput: false,
   },
