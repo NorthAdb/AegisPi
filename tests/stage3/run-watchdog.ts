@@ -1,35 +1,40 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { grantModelDisclosure, grantSourceRead } from "../../src/governance/policy.ts";
+import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
-import { WATCHDOG_STEER } from "../../src/runtime/watchdog.ts";
+import { stableWatchdogOutput, WatchdogDoc, WATCHDOG_STEER, updateWatchdogReads } from "../../src/runtime/watchdog.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
 
 const router = "watchdog-router";
 const worker = "watchdog-worker";
+const summary = "watchdog-summary";
 const provider = "fake-local";
 type Phase = "before_steer" | "after_steer";
-type Fixture = { dataDir: string; baseUrl: string; checkpoint?: Phase };
+type Fixture = { dataDir: string; baseUrl: string; checkpoint?: Phase; classifier?: boolean };
 function config(fixture: Fixture): AegisHostConfig {
   const vault = new HostCredentialVault();
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [fixture.baseUrl],
-    allowedModelIds: [router, worker], priceVersion: "fixture" }, "SYNTHETIC_WATCHDOG_KEY");
+    allowedModelIds: [router, worker, summary], priceVersion: "fixture" }, "SYNTHETIC_WATCHDOG_KEY");
   return {
     dataDir: fixture.dataDir, vault, egressPolicy: { stage: 3 },
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
-    modelSlots: (["router", "worker"] as const).map((slotName) => ({
-      slotName, provider, modelId: slotName === "router" ? router : worker, baseUrl: fixture.baseUrl,
+    modelSlots: (["router", "worker", "summary"] as const).map((slotName) => ({
+      slotName, pool: slotName === "summary" ? "summary" : "prod", provider,
+      modelId: { router, worker, summary }[slotName], baseUrl: fixture.baseUrl,
       contextWindow: 8192, maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
       priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
     })),
+    watchdogClassifier: fixture.classifier,
     watchdogFixture: { checkpoint(phase) {
       if (phase !== fixture.checkpoint) return;
       writeFileSync(path.join(fixture.dataDir, phase), "reached");
@@ -50,9 +55,10 @@ async function submit(host: AegisHostRuntime, content: string) {
   return conversation;
 }
 
-async function awaitReceipt(host: AegisHostRuntime) {
+async function awaitReceipt(host: AegisHostRuntime, after = 0) {
   for (let i = 0; i < 400; i++) {
-    const row = host.govDb.prepare("SELECT status, receipt_json FROM background_worker_bindings ORDER BY CAST(task_id AS INTEGER) DESC").get();
+    const row = host.govDb.prepare(`SELECT status, receipt_json, CAST(task_id AS INTEGER) AS id
+      FROM background_worker_bindings WHERE CAST(task_id AS INTEGER) > ? ORDER BY CAST(task_id AS INTEGER) DESC`).get(after);
     if (row && ["COMPLETED", "FAILED", "CANCELLED"].includes(String(row.status))) return row;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -61,6 +67,13 @@ async function awaitReceipt(host: AegisHostRuntime) {
 
 function count(host: AegisHostRuntime, eventType: string): number {
   return Number(host.govDb.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = ?").get(eventType)?.n);
+}
+
+function allowReads(host: AegisHostRuntime) {
+  grantSourceRead(host.govDb, {
+    principalId: "owner", scopeId: "scope:default", sourceType: "memory",
+    resourceId: "memory:*", operations: ["read"], now: Date.now(),
+  });
 }
 
 if (process.argv[2] === "--crash-fixture") {
@@ -79,6 +92,15 @@ loopRounds[5]!.text = "Synthetic unfinished tool response.";
 const loopScripts = [launch, text(), ...loopRounds];
 
 try {
+  const prior = Array.from({ length: 64 }, (_, i) => String(i));
+  const updated = updateWatchdogReads(prior, ["0", "64"]);
+  assert.equal(updated.seenReads.length, 64);
+  assert.equal(updated.seenReads.includes("0"), true);
+  assert.equal(updated.seenReads.includes("1"), false);
+  assert.equal(updateWatchdogReads(updated.seenReads, ["64"]).explored, false);
+  assert.deepEqual(stableWatchdogOutput('{"id":"kept","timestamp":1,"requestId":"first"}'),
+    stableWatchdogOutput('{"id":"kept","timestamp":2,"requestId":"second"}'));
+  assert.notDeepEqual(stableWatchdogOutput('{"id":"first"}'), stableWatchdogOutput('{"id":"second"}'));
   const suite = [];
   for (const phase of ["loop", "before_steer", "after_steer"] as const) {
     const fixture = { dataDir: path.join(root, phase), baseUrl: model.baseUrl };
@@ -124,23 +146,94 @@ try {
     } finally { await host.close(); }
   }
 
-  const observe = await AegisHostRuntime.start(config({ dataDir: path.join(root, "observe"), baseUrl: model.baseUrl }));
+  const observeConfig = config({ dataDir: path.join(root, "observe"), baseUrl: model.baseUrl });
+  const previous = await AegisHostRuntime.start(observeConfig);
+  let legacyId: ConversationId;
+  try {
+    const legacy = await previous.createManagedConversation({ principalId: "owner" });
+    legacyId = legacy.id;
+    await legacy.commit(async (tx) => {
+      Object.assign(await tx.doc(WatchdogDoc, legacy.id), { first: 17, round: 2, inputs: [17],
+        fingerprint: "legacy", progress: 0, consecutive: 2, steered: false });
+    }, context);
+  } finally { await previous.close(); }
+  const observe = await AegisHostRuntime.start(observeConfig);
   try {
     const before = (await model.stats()).totalPhysicalRequests;
     await model.queue({ clear: true, scripts: [...reads(6, router), text()] });
-    const front = await submit(observe, "Foreground fixture.");
+    const front = await observe.harness.conversation(legacyId, context);
+    assert.ok(front);
+    assert.equal((await observe.harness.snapshot(WatchdogDoc, legacyId, context))?.window, undefined);
+    await front.submit({ type: "input", content: "Foreground fixture." }, context);
     await front.waitForIdle(context);
     assert.equal((await model.stats()).totalPhysicalRequests - before, 7);
     assert.equal(count(observe, "watchdog_observed"), 1);
     assert.equal(count(observe, "watchdog_terminated"), 0);
+    allowReads(observe);
     await model.queue({ clear: true, scripts: [launch, text(), ...reads(6, worker, (index) => `page${index}`), text(worker), text()] });
     await submit(observe, "Launch progressing fixture.");
-    assert.equal((await awaitReceipt(observe)).status, "COMPLETED");
+    const progressing = await awaitReceipt(observe);
+    assert.equal(progressing.status, "COMPLETED", JSON.stringify({
+      progressing, events: observe.govDb.prepare("SELECT event_type FROM audit_events WHERE entity_type = 'watchdog'").all(),
+    }));
     assert.equal(count(observe, "watchdog_terminated"), 0);
+    await model.queue({ clear: true, scripts: [launch, text(), ...reads(5, worker, (i) => i % 2 ? "beta" : "alpha"), text(worker), text()] });
+    await submit(observe, "Oscillating fixture.");
+    assert.equal((await awaitReceipt(observe, Number(progressing.id))).status, "COMPLETED");
+    assert.equal(count(observe, "watchdog_loop"), 1);
   } finally { await observe.close(); }
+
+  const files = ["a.ts", "b.ts", "c.ts"];
+  const workspace = path.join(root, "workspace");
+  mkdirSync(workspace);
+  for (const file of files) writeFileSync(path.join(workspace, file), "Synthetic read fixture.");
+  const reader = await AegisHostRuntime.start({
+    ...config({ dataDir: path.join(root, "multi-file"), baseUrl: model.baseUrl }), workspaceReadRoot: workspace,
+  });
+  try {
+    const actor = { principalId: "owner", scopeId: "scope:default", now: Date.now() };
+    grantSourceRead(reader.govDb, { ...actor, sourceType: "workspace", resourceId: "workspace", operations: ["read"] });
+    for (const slotName of ["worker", "router"] as const) for (const file of files) {
+      grantModelDisclosure(reader.govDb, { ...actor, sourceType: "workspace_read", sourceId: `workspace:${file}`,
+        provider, modelId: slotName === "worker" ? worker : router, baseUrl: model.baseUrl, slotName });
+    }
+    await model.queue({ clear: true, scripts: [launch, text(), ...files.map((file, i) => tool("workspace_read_file", { path: file }, i)),
+      text(worker), text()] });
+    await submit(reader, "Read the authorized files.");
+    assert.equal((await awaitReceipt(reader)).status, "COMPLETED");
+    assert.equal(count(reader, "watchdog_loop"), 0);
+    assert.equal(count(reader, "watchdog_errors"), 0);
+    assert.equal(reader.govDb.prepare("SELECT count(DISTINCT source_id) AS n FROM conversation_sources WHERE source_type = 'workspace_read'").get()?.n, 3);
+  } finally { await reader.close(); }
+
+  const bounded = await AegisHostRuntime.start({
+    ...config({ dataDir: path.join(root, "budget"), baseUrl: model.baseUrl }), defaultTaskLimitMu: 400,
+  });
+  try {
+    const before = (await model.stats()).totalPhysicalRequests;
+    await model.queue({ clear: true, scripts: [launch, text(), ...reads(2), text(worker), text()] });
+    await submit(bounded, "Bounded fixture.");
+    assert.equal((await awaitReceipt(bounded)).status, "COMPLETED");
+    assert.equal(count(bounded, "watchdog_budget"), 1);
+    assert.equal(count(bounded, "watchdog_errors"), 0);
+    assert.match((await model.stats()).records.slice(before)[4]!.lastUserPreview, /请总结已有发现/);
+  } finally { await bounded.close(); }
+
+  const productive = await AegisHostRuntime.start({
+    ...config({ dataDir: path.join(root, "durable-progress"), baseUrl: model.baseUrl }), defaultTaskLimitMu: 400,
+  });
+  try {
+    await model.queue({ clear: true, scripts: [launch, text(),
+      tool("todo_create", { title: "Synthetic persisted progress" }, 0), ...reads(1), text(worker), text()] });
+    await submit(productive, "Record a to-do and finish.");
+    assert.equal((await awaitReceipt(productive)).status, "COMPLETED");
+    assert.equal(productive.govDb.prepare("SELECT count(*) AS n FROM personal_todos WHERE source_runtime_epoch = ?").get(productive.runtimeEpoch)?.n, 1);
+    assert.equal(count(productive, "watchdog_budget"), 0);
+  } finally { await productive.close(); }
 
   const parked = await AegisHostRuntime.start(config({ dataDir: path.join(root, "park"), baseUrl: model.baseUrl }));
   try {
+    allowReads(parked);
     const deadline = Date.now() + 1700;
     const park = tool("ask_user_decision", { question: "Synthetic choice?", deadlineMs: deadline }, 22);
     const mixed = { ...park, toolCalls: [park.toolCall!, reads(1)[0]!.toolCall!] };
@@ -185,6 +278,50 @@ try {
     assert.equal((await model.stats()).totalPhysicalRequests - beforeCancel, 5);
     assert.equal(count(parked, "watchdog_terminated"), 0);
   } finally { await parked.close(); }
+
+  for (const [name, verdict, delayMs] of [
+    ["classified", '{"action":"terminate"}', 0],
+    ["bad-json", "{", 0],
+    ["timeout", '{"action":"continue"}', 5_300],
+    ["disclosure-denied", '{"action":"continue"}', 0],
+  ] as const) {
+    const tested = await AegisHostRuntime.start(config({
+      dataDir: path.join(root, name), baseUrl: model.baseUrl, classifier: true,
+    }));
+    try {
+      if (name === "disclosure-denied") {
+        allowReads(tested);
+        const actor = { principalId: "owner", scopeId: "scope:default", now: Date.now() };
+        upsertMemoryNote(tested.govDb, { ...actor, noteId: "fixture", domain: "default", tier: "L2",
+          title: "fixture", body: "Synthetic memory.", operator: true });
+        grantModelDisclosure(tested.govDb, { ...actor, sourceType: "memory", sourceId: "memory:fixture@v1",
+          provider, modelId: worker, baseUrl: model.baseUrl, slotName: "worker" });
+      }
+      const before = (await model.stats()).totalPhysicalRequests;
+      await model.queue({ clear: true, scripts: [...loopScripts.slice(0, 8),
+        { kind: "text", modelId: summary, text: verdict, delayMs }] });
+      await submit(tested, "Classifier fixture.");
+      if (name === "timeout") {
+        const started = performance.now();
+        while (!(await model.stats()).records.slice(before).some((request) => request.model === summary)) {
+          assert.ok(performance.now() - started < 8_000, "Classifier never reached the fake transport");
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        const independent = await tested.createManagedConversation({ principalId: "owner" });
+        assert.ok(independent.id);
+        assert.equal(count(tested, "watchdog_classifier_fallback"), 0, "Pi writes must finish while the classifier transport is still pending");
+      }
+      assert.equal((await awaitReceipt(tested)).status, "FAILED");
+      assert.equal(count(tested, "watchdog_classify_claimed"), 1);
+      assert.equal(count(tested, "watchdog_classifier_fallback"), name === "classified" ? 0 : 1);
+      assert.equal(count(tested, "watchdog_terminated"), 1);
+      const childId = Number(tested.govDb.prepare("SELECT child_conversation_id FROM background_worker_bindings").get()?.child_conversation_id);
+      assert.equal((await tested.harness.snapshot(WatchdogDoc, childId as ConversationId, context))?.classified, true);
+      const summaryRequests = name === "disclosure-denied" ? 0 : 1;
+      assert.equal((await model.stats()).records.slice(before).filter((r) => r.model === summary).length, summaryRequests);
+      assert.equal(tested.govDb.prepare("SELECT count(*) AS n FROM budget_reservations WHERE purpose = 'summary'").get()?.n, summaryRequests);
+    } finally { await tested.close(); }
+  }
 
   const times: number[][] = [[], []];
   const hosts = await Promise.all([true, false].map((disabled) => AegisHostRuntime.start({

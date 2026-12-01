@@ -231,6 +231,7 @@ interface TrustedConnectorsConfig {
   };
   stageThreeSandbox?: AegisHostConfig["stageThreeSandbox"];
   dreamingQuietHours?: AegisHostConfig["dreamingQuietHours"];
+  watchdogClassifier?: boolean;
   workspace?: {
     allowedReadRelPaths?: string[];
     workspaceDir: string;
@@ -885,6 +886,7 @@ const host = await AegisHostRuntime.start({
   defaultPrincipalId,
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
+  ...(stage === 3 && trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
   l0RequiresDisclosure: stageTwo,
   defaultTaskLimitMu: activePreferences?.taskLimitMu ?? taskLimitMu,
   defaultDayLimitMu: activePreferences?.dayLimitMu ?? dayLimitMu,

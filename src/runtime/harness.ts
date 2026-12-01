@@ -71,8 +71,10 @@ import {
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
-import { createWatchdog } from "./watchdog.ts";
-import { BackgroundWorkers, listBackgroundWorkerReceipts } from "./background-workers.ts";
+import { createWatchdog, parseWatchdogVerdict } from "./watchdog.ts";
+import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } from "./background-workers.ts";
+import { scanBufferInMemory } from "../governance/leak-scanner.ts";
+import { scanMemoryText } from "../governance/scanner.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { DreamingPoller, recoverDreamingReservations, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
@@ -115,6 +117,7 @@ import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { ManagedWorkspaceImporter } from "../capabilities/workspace/importer.ts";
 import {
   getWorkerExecutionRoot,
+  checkConversationModelDisclosure,
   inheritConversationSources,
   listWorkerExecutionRoots,
   persistWorkerExecutionRoot,
@@ -148,6 +151,7 @@ export interface AegisHostConfig {
   stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
   onShadowCheckpoint?: ShadowCheckpoint;
   watchdogFixture?: { disabled?: boolean; checkpoint?: Parameters<typeof createWatchdog>[0]["checkpoint"] };
+  watchdogClassifier?: boolean;
   onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report" | "after_report_commit", taskId: string) => void | Promise<void>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
@@ -1168,6 +1172,50 @@ export class AegisHostRuntime {
         registry.install(background.extension);
         if (!config.watchdogFixture?.disabled) registry.install(createWatchdog({
           db: govDb, epoch: () => epochBox.current, now: nowFn, checkpoint: config.watchdogFixture?.checkpoint,
+          workerMaxTurns: WORKER_MAX_TURNS,
+          classify: config.watchdogClassifier === true ? async (req, context) => {
+            const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
+            const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
+            if (!slot || !model) throw new Error("watchdog_summary_slot_unavailable");
+            const { principalId, scopeId, conversationId, workerTaskId, taskId, rounds } = req;
+            const runtimeEpoch = epochBox.current;
+            if (!workerTaskId || !background?.watchdogTarget(conversationId) ||
+                !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
+                  provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
+              throw new Error("watchdog_summary_disclosure_denied");
+            }
+            const ownerTaskId = `watchdog-summary:${workerTaskId}`;
+            govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
+              VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
+            const payload = canonicalJson(rounds);
+            const markers = config.vault.registeredSlotMarkersForAudit();
+            if (scanBufferInMemory(payload, markers).totalForbiddenHits) throw new Error("watchdog_summary_scan_blocked");
+            knownTaskConversation.set(taskId, Number(conversationId));
+            taskBudgetOwner.set(taskId, { conversationId, ownerTaskId, purpose: "summary" });
+            const timeout = AbortSignal.timeout(5_000);
+            const signal = context.abortSignal ? AbortSignal.any([timeout, context.abortSignal]) : timeout;
+            let onAbort: (() => void) | undefined;
+            try {
+              signal.throwIfAborted();
+              const cancelled = new Promise<never>((_, reject) => {
+                onAbort = () => reject(signal.reason);
+                signal.addEventListener("abort", onAbort, { once: true });
+              });
+              const answer = await Promise.race([cancelled, modelsController.models.completeSimple(model, {
+                systemPrompt: 'Classify repeated tool rounds. Return only JSON with action "continue", "steer", or "terminate", and an optional short hint.',
+                messages: [{ role: "user", content: payload, timestamp: nowFn() }],
+              }, { telemetry: context.telemetry, signal, maxTokens: 256 })]);
+              if (answer.stopReason !== "stop") throw new Error("watchdog_summary_incomplete");
+              const raw = answer.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+              if (scanBufferInMemory(raw, markers).totalForbiddenHits || !scanMemoryText(raw).clean) {
+                throw new Error("watchdog_verdict_scan_blocked");
+              }
+              return parseWatchdogVerdict(raw);
+            } finally {
+              if (onAbort) signal.removeEventListener("abort", onAbort);
+              taskBudgetOwner.delete(taskId);
+            }
+          } : undefined,
           workerAuthorized: (taskId, input) => background?.watchdogWorkerAuthorized(taskId, input) === true,
           target: (conversationId) => {
             const target = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };

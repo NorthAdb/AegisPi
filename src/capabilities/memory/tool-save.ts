@@ -43,7 +43,10 @@ function record(db: DatabaseSync, id: string, key: string, now: number, details:
 function persist(db: DatabaseSync, id: string, draft: Draft, now: number) {
   const noteId = `saved:${id}`;
   writeMemoryNote(db, { ...draft, ...draft.input, noteId, now, conversation: draft, rejectUnclean: true });
-  record(db, id, "approved", now, { noteId, principalId: draft.principalId, scopeId: draft.scopeId, revision: draft.revision });
+  record(db, id, "approved", now, {
+    noteId, principalId: draft.principalId, scopeId: draft.scopeId, revision: draft.revision,
+    conversationId: draft.conversationId, runtimeEpoch: draft.runtimeEpoch,
+  });
   return noteId;
 }
 

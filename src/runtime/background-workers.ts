@@ -18,6 +18,7 @@ import type { SandboxJobService } from "../capabilities/sandbox/index.ts";
 import type { ModelSlotConfig } from "./models.ts";
 
 const TASK_KIND = "aegis.stage3.worker";
+export const WORKER_MAX_TURNS = 8;
 const SETTLED_KEY = "worker-settled";
 const LIVE_STATES = ["pending", "running", "sleeping", "waiting", "completing"] as const;
 const LIVE_GOVERNANCE = ["PREPARED", "RUNNING", "REPORT_READY"];
@@ -90,7 +91,7 @@ export class BackgroundWorkers {
           }
           const child = await tx.createConversation({ ownership: { kind: "task", taskId: task.id } });
           await configure(tx, child.id, {
-            model: { provider: task.input.provider, modelId: task.input.modelId }, maxTurns: 8,
+            model: { provider: task.input.provider, modelId: task.input.modelId }, maxTurns: WORKER_MAX_TURNS,
           });
           return { status: "running", checkpoint: { phase: "dispatch", child: child.id } };
         }, ctx);
