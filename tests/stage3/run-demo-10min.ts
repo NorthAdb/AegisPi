@@ -631,6 +631,7 @@ async function main(): Promise<void> {
     }, "managed import installed", 60_000);
     assert.equal(readFileSync(path.join(workspaceDir, "managed.txt"), "utf8"), demoManagedText);
     await waitForExpr(`document.body.innerText.includes('MANAGED_WRITE_DONE')`, 25_000, "managed write answer");
+    await evalJs(`document.querySelector('[data-open-drawer="inspector"]').click()`);
     await waitForExpr(`document.querySelector('[data-inspector-body]') && document.querySelector('[data-inspector-body]').textContent.includes('managed.txt')`, 12_000, "inspector file import forensics");
     mark("B.end");
 

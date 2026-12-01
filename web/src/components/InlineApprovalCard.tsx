@@ -1,3 +1,4 @@
+import { Button, Card } from "@earendil-works/elanor-react";
 import React, { useState } from "react";
 import { api, type ProposalView } from "../client/api";
 
@@ -145,12 +146,12 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
   };
 
   return (
-    <div
+    <Card
       data-approval-card={proposal.approvalId}
       data-proposal-id={proposal.proposalId}
       data-approval-state={proposal.approvalState}
       data-effect-state={proposal.effect?.state ?? ""}
-      className="bg-white border border-amber-300 rounded-xl p-4 shadow-sm space-y-3"
+      className="inline-governance space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -172,14 +173,14 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
           </span>
         </div>
         {showJumpButton && onJumpToConversation && (
-          <button
+          <Button
             type="button"
             data-action="jump-conversation"
             onClick={() => onJumpToConversation(proposal.conversationId)}
             className="text-xs px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
           >
             跳回会话 #{proposal.conversationId}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -249,7 +250,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
       {isPending && !proposal.draftRedacted && (
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {isEmail && (
-            <button
+            <Button
               type="button"
               data-action="save-draft"
               disabled={!dirty || busy}
@@ -257,9 +258,9 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-medium disabled:opacity-40"
             >
               保存草稿
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             type="button"
             data-action="approve"
             disabled={!canApprove}
@@ -267,8 +268,8 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium disabled:opacity-40"
           >
             批准并续跑
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             data-action="reject"
             disabled={busy}
@@ -276,7 +277,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             className="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium disabled:opacity-40"
           >
             拒绝
-          </button>
+          </Button>
         </div>
       )}
 
@@ -303,27 +304,27 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               onChange={(e) => setReconcileEvidence(e.target.value)}
               className="flex-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs"
             />
-            <button
+            <Button
               type="button"
               disabled={busy}
               onClick={() => void handleReconcile("CONFIRMED_SUCCEEDED")}
               className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-xs font-medium"
             >
               确认已送达
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={busy}
               onClick={() => void handleReconcile("CONFIRMED_NOT_SENT")}
               className="px-2.5 py-1 rounded-lg bg-slate-700 text-white text-xs font-medium"
             >
               确认未发出
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
       {feedback && <div className="text-xs text-slate-700 font-medium">{feedback}</div>}
-    </div>
+    </Card>
   );
 };

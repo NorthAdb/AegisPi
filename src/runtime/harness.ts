@@ -321,7 +321,15 @@ export interface ConversationLiveChange {
 }
 
 export interface ConversationLiveSummary {
-  messages: Array<{ role: string; content: unknown; failed?: boolean }>;
+  messages: Array<{
+    role: string;
+    content: unknown;
+    failed?: boolean;
+    timestamp?: number;
+    durationMs?: number;
+    toolResult?: { callId: string; name: string; failed: boolean };
+    usage?: { modelId: string; input: number; output: number; cacheRead: number; cacheWrite: number };
+  }>;
   livePartial: { text: string; thinking?: string; attempt: number } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean };
@@ -2372,6 +2380,7 @@ export class AegisHostRuntime {
     })?.purpose;
     const slot = this.config.modelSlots.find((entry) => entry.provider === agent?.model?.provider &&
       entry.slotName === (purpose === "worker" ? "worker" : "router") && (entry.pool ?? "prod") === "prod");
+    const model = slot ? { slotName: slot.slotName, modelId: slot.modelId, contextWindow: slot.contextWindow } : null;
     const supported = slot ? operatorThinkingLevels(slot.provider, slot.modelId) : ["off"] as const;
     if (requested !== undefined) {
       const level = supported.find((value) => value === requested);
@@ -2380,9 +2389,9 @@ export class AegisHostRuntime {
       if (level === "off") this.#explicitThinkingOff.add(conversationId);
       else this.#explicitThinkingOff.delete(conversationId);
       this.emitConversationChange({ conversationId, kind: "pi_view" });
-      return { level, supported };
+      return { level, supported, model };
     }
-    return { level: supported.find((value) => value === (agent?.thinkingLevel ?? slot?.thinkingLevel)) ?? "off", supported };
+    return { level: supported.find((value) => value === (agent?.thinkingLevel ?? slot?.thinkingLevel)) ?? "off", supported, model };
   }
 
   getConversationBudgetTaskId(conversationId: string, runtimeEpoch?: string): string | null {
@@ -2959,7 +2968,14 @@ export class AegisHostRuntime {
     return ctxView.messages.map((m) => ({
       role: m.role,
       content: m.content,
+      ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
+      ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
       ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
+      ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
+        usage: { modelId: m.model, input: m.usage.input, output: m.usage.output,
+          cacheRead: m.usage.cacheRead ?? 0, cacheWrite: m.usage.cacheWrite ?? 0 },
+      } : {}),
+      ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
     }));
   }
 

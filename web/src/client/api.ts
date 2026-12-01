@@ -204,6 +204,22 @@ export interface PersonaResponse {
   willSendOnNextRequest: boolean;
 }
 
+export interface ChatMessage {
+  role: string;
+  content: unknown;
+  failed?: boolean;
+  timestamp?: number;
+  durationMs?: number;
+  toolResult?: { callId: string; name: string; failed: boolean };
+  usage?: { modelId: string; input: number; output: number; cacheRead: number; cacheWrite: number };
+}
+
+export interface ConversationThinking {
+  level: ModelThinkingLevel;
+  supported: ModelThinkingLevel[];
+  model?: { slotName: string; modelId: string; contextWindow: number } | null;
+}
+
 export interface ConversationSnapshot {
   conversationId: string;
   scopeId: string;
@@ -269,9 +285,9 @@ export interface ConversationSnapshot {
     message: string;
     sourceType?: string;
   }>;
-  messages: Array<{ role: string; content: unknown; failed?: boolean }>;
+  messages: ChatMessage[];
   livePartial: { text: string; thinking?: string; attempt: number } | null;
-  thinking?: { level: ModelThinkingLevel; supported: ModelThinkingLevel[] } | null;
+  thinking?: ConversationThinking | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean };
   backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null; canCancel: boolean }>;

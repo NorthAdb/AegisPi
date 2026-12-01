@@ -560,7 +560,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
             m.role === "user" && !isWorkerConversation
               ? m
               : {
-                  ...m,
+                  role: m.role,
+                  ...(m.failed ? { failed: true } : {}),
                   content: "[restricted_content_redacted_after_source_revocation]",
                 },
           )

@@ -1,8 +1,7 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   extractPlainMessageText,
-  extractThinking,
   formatMicroUsd,
   type ConversationItem,
   type ConversationSnapshot,
@@ -14,13 +13,8 @@ import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 
-const TOOL_LABELS: Record<string, string> = {
-  ask_user_decision: "询问用户", routine_draft_propose: "编辑例程草稿", send_email: "准备邮件",
-  run_worker: "委派子任务", memory_recall: "查找记忆", mail_read_latest: "读取邮件",
-  github_read_file: "读取仓库文件", workspace_write_managed: "保存工作区文件",
-  workspace_read_file: "读取工作区文件", workspace_list_files: "列出工作区文件",
-  mail_list_recent: "列出近期邮件", worker_run_sandbox_job: "运行沙箱作业", tool_search: "查找工具",
-};
+import { Button, Composer, TextArea } from "@earendil-works/elanor-react";
+import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS } from "../components/ChatActivity";
 
 const WORKER_STATUS: Record<string, string> = {
   PREPARED: "准备中", RUNNING: "运行中", REPORT_READY: "待回流", COMPLETED: "已完成",
@@ -41,6 +35,7 @@ interface ChatViewProps {
   onCreateConversation: (draft?: string) => Promise<void>;
   onOpenMemory: () => void;
   onOpenConnectors?: () => void;
+  onOpenModelSettings?: () => void;
   onOpenAuditLog?: (target: { runId: string }) => void;
   runTarget?: { runId?: string; triggerId?: string };
   onGlobalRefresh: () => Promise<void>;
@@ -56,6 +51,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onCreateConversation,
   onOpenMemory,
   onOpenConnectors,
+  onOpenModelSettings,
   onOpenAuditLog,
   runTarget,
   onGlobalRefresh,
@@ -76,6 +72,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const inFlight = useRef(false);
   const chatStream = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
+  const [activityTurn, setActivityTurn] = useState<number>();
+  const turns = useMemo(() => chatTurns(snapshot), [snapshot]);
+  const focusedActivity = turns.find((turn) => turn.id === activityTurn);
+  const model = snapshot?.thinking?.model;
+  const usage = [...(snapshot?.messages ?? [])].reverse().find((message) => message.usage)?.usage;
+  const totalInput = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
+  const modelUsage = usage?.modelId === model?.modelId ? usage : undefined;
+  const contextUsed = modelUsage ? totalInput + modelUsage.output : undefined;
+  const settledMu = snapshot?.budgetReservations.reduce((sum, item) => sum + (item.actual_mu ?? 0), 0);
+  const keepComposerFocus = (event: React.PointerEvent<HTMLElement>) => {
+    if (document.activeElement === composerInput.current &&
+      (event.target as HTMLElement).closest("button")) event.preventDefault();
+  };
   const [showLatest, setShowLatest] = useState(false);
   const selectedScope = conversations.find((c) => c.conversationId === selectedConversationId)?.scopeId;
   const modelTest = selectedScope?.startsWith("scope:model-test:") ?? false;
@@ -91,7 +101,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   // Responsive narrow-screen drawers (<1024px)
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
-  const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(true);
+  const [desktopInspectorOpen, setDesktopInspectorOpen] = useState(false);
   const [inspectorRunId, setInspectorRunId] = useState<string>();
   const runs = snapshot?.runs ?? [];
   const focusedRunId = runTarget?.runId ?? (runTarget?.triggerId
@@ -223,6 +233,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const epoch = conv?.runtimeEpoch ?? activeRuntimeEpoch;
     void loadSnapshotAndStream(selectedConversationId, epoch);
     return () => {
+      selectionGenRef.current += 1;
       closeStream();
     };
   }, [selectedConversationId, activeRuntimeEpoch]);
@@ -418,7 +429,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <>
               <div className="flex justify-between">
                 <span className="text-slate-500">首 Token 延迟</span>
-                <span data-metric-first-token className="font-mono font-semibold text-blue-700">
+                <span className="font-mono font-semibold text-blue-700">
                   {snapshot.streamMetrics.firstTokenMs !== null ? `${snapshot.streamMetrics.firstTokenMs} ms` : "-"}
                 </span>
               </div>
@@ -504,7 +515,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   return (
     <section data-view-panel="chat" className="flex-1 min-h-0 flex w-full relative">
       {/* Center Stream */}
-      <div className="flex-1 min-w-0 flex flex-col bg-slate-50">
+      <div className="chat-main flex-1 min-w-0 flex flex-col">
         <div className="min-h-12 py-1 bg-white border-b border-slate-200 px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 chat-heading">
           <div className="flex items-center gap-2 min-w-0 overflow-hidden">
             <h1 className="text-sm font-semibold text-slate-900 truncate">
@@ -533,6 +544,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               data-open-drawer="inspector"
               onClick={() => {
+                setActivityTurn(undefined);
                 if (window.innerWidth < 1280) {
                   setMobileInspectorOpen(true);
                 } else {
@@ -557,7 +569,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             followLatest.current = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
             setShowLatest(!followLatest.current);
           }}
-          className="flex-1 overflow-y-auto custom-scroll p-3 md:p-6 space-y-4 max-w-4xl w-full mx-auto"
+          className="chat-transcript flex-1 overflow-y-auto custom-scroll"
         >
           {!selectedConversationId && (
             <div className="bg-white border border-slate-200 rounded-xl p-6 text-center space-y-3">
@@ -582,54 +594,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </details>
           )}
 
-          {(snapshot?.messages ?? []).map((msg, idx) => (
-            (msg.role === "system" && !extractPlainMessageText(msg.content).trim()) || (msg.failed && blocked) ? null : (
-            <div
-              key={idx}
-              data-message-role={msg.role}
-              className={`rounded-xl p-3.5 text-sm border ${
-                msg.role === "user"
-                  ? "bg-slate-900 text-white border-slate-900 ml-6 md:ml-16"
-                  : msg.role === "toolResult"
-                    ? "bg-slate-100 text-slate-700 border-slate-200 font-mono text-xs"
-                    : "bg-white text-slate-900 border-slate-200 mr-4 md:mr-12"
-              }`}
-            >
-              <div className="text-[10px] uppercase tracking-wide opacity-60 mb-1">{msg.role}</div>
-              {msg.failed ? <p role="alert" className="text-xs text-rose-800">模型生成失败。请检查设置中的连接测试，或重新发送。</p> : msg.role === "assistant" ?
-                <><ThinkingDetails text={extractThinking(msg.content)} /><ChatMarkdown text={extractPlainMessageText(msg.content)} /></> :
-                <pre className="whitespace-pre-wrap break-words font-sans text-xs md:text-sm leading-relaxed m-0">
-                  {extractPlainMessageText(msg.content)}
-                </pre>}
+          {turns.map((turn) => (
+            <div className="chat-turn" key={turn.id}>
+              {turn.user && <div className="chat-user-message" data-message-role="user">
+                {extractPlainMessageText(turn.user.content)}
+              </div>}
+              {(turn.live || turn.steps.length > 0) && <ActivityTicker turn={turn} open={activityTurn === turn.id}
+                onOpen={() => {
+                  setDesktopInspectorOpen(false);
+                  setMobileInspectorOpen(false);
+                  setActivityTurn((current) => current === turn.id ? undefined : turn.id);
+                }} />}
+              {turn.answers.map((message, index) => {
+                if (message.failed && blocked) return null;
+                const content = extractPlainMessageText(Array.isArray(message.content)
+                  ? message.content.filter((part) => part?.type === "text") : message.content);
+                if (!message.failed && !content.trim()) return null;
+                return <div className="chat-answer" data-message-role={message.role} key={index}>
+                  {message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
+                    <ChatMarkdown text={content} />}
+                </div>;
+              })}
             </div>
-          )))}
-
-          {/* Live Progressive Streaming Partial */}
+          ))}
           {snapshot?.livePartial && (
-            <div
-              data-live-partial
-              className="rounded-xl p-3.5 bg-amber-50 border border-dashed border-amber-400 text-slate-900 mr-4 md:mr-12"
-            >
-              <div className="flex items-center gap-2 text-[11px] font-semibold text-amber-800 mb-1">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                <span>实时流式生成中（重连后以权威快照为准）</span>
-              </div>
-              <ThinkingDetails text={snapshot.livePartial.thinking ?? ""} />
-              <pre data-live-partial-text className="whitespace-pre-wrap break-words font-sans text-xs md:text-sm m-0">
-                {snapshot.livePartial.text}
-              </pre>
-            </div>
-          )}
-
-          {/* Active Running Tools */}
-          {snapshot?.activeTools && snapshot.activeTools.length > 0 && (
-            <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 space-y-1">
-              <div className="text-xs font-semibold text-blue-800">进行中的工具步骤</div>
-              {snapshot.activeTools.map((t) => (
-                <div key={t.callId} className="text-xs font-mono text-blue-700">
-                  {t.name} ({t.status})
-                </div>
-              ))}
+            <div data-live-partial className="chat-answer" aria-label="实时流式生成中">
+              <div data-live-partial-text><ChatMarkdown text={snapshot.livePartial.text} /></div>
             </div>
           )}
 
@@ -723,8 +713,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         {/* Composer */}
-        <div className="shrink-0 bg-white border-t border-slate-200 p-3 md:px-6">
-          <div className="max-w-4xl mx-auto">
+        <div className="chat-composer" onPointerDown={keepComposerFocus}>
+          <div className="composer-inner">
             {showLatest && <button type="button" className="mb-2 text-xs font-semibold text-blue-800"
               onClick={() => {
                 followLatest.current = true;
@@ -783,11 +773,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
               </div>
             )}
-            <div className="flex items-end gap-2">
-              <textarea
+            <div className="composer-frame">
+              <TextArea
                 data-chat-input
-                rows={2}
-                disabled={!selectedConversationId || sending}
+                ref={composerInput}
+                aria-label="消息"
+                rows={1}
+                disabled={!selectedConversationId}
+                readOnly={sending}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -796,22 +789,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     void handleSend();
                   }
                 }}
-                placeholder="输入指令（Enter 发送，Shift+Enter 换行）..."
-                className="flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none px-3 py-2 text-sm text-slate-900"
+                placeholder="输入消息…"
+                className="composer-prompt"
               />
-              <button
-                type="button"
+              <Button
+                type="button" hierarchy="primary"
                 data-action="send-chat"
                 disabled={!selectedConversationId || !chatInput.trim() || sending}
                 onClick={() => void handleSend()}
-                className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shrink-0 disabled:opacity-40"
+                className="composer-send"
               >
                 {steer && foreground?.running ? "发送纠偏" : "发送"}
-              </button>
+              </Button>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-              {snapshot?.thinking && snapshot.thinking.supported.length > 1 && <label className="rounded-full border border-slate-300 px-2.5 py-1">
-                思考档位 <select aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
+            <Composer.Footer className="composer-footer">
+              {snapshot?.thinking && snapshot.thinking.supported.length > 1 && <label className="thinking-control">
+                思考 <select aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
                   onChange={async (event) => {
                     const id = snapshot.conversationId;
                     setSavingThinking(true);
@@ -826,12 +819,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {snapshot.thinking.supported.map((level) => <option key={level} value={level}>{level}</option>)}
                 </select>
               </label>}
+              {model && <button className="composer-model" title={model.modelId} type="button"
+                onClick={onOpenModelSettings} disabled={!onOpenModelSettings}>
+                <span>{model.modelId}</span><small>{model.slotName}</small>
+              </button>}
+              {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
+              {settledMu !== undefined && <span title={`会话已结算 ${settledMu} 微美元`}>{settledMu.toLocaleString()} μ$</span>}
+              {model && contextUsed !== undefined && <progress aria-label="最近一次上下文使用量" title={`${contextUsed} / ${model.contextWindow} Token`}
+                value={contextUsed} max={model.contextWindow} />}
+            </Composer.Footer>
+            <div className="composer-status" role="status">
+              {snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token>首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
+              {selectedConversationId && <span>{sseStatus}</span>}
               {chatFeedback && !chatError && !blocked && !snapshot?.livePartial &&
-                snapshot?.messages.at(-1)?.role !== "assistant" && <span role="status">{chatFeedback}</span>}
+                snapshot?.messages.at(-1)?.role !== "assistant" && <span>{chatFeedback}</span>}
             </div>
           </div>
         </div>
       </div>
+
+      <ActivityPanel turn={focusedActivity} onClose={() => setActivityTurn(undefined)} />
 
       {/* Desktop Right Inspector */}
       {desktopInspectorOpen && (
@@ -872,10 +879,3 @@ export const ChatView: React.FC<ChatViewProps> = ({
     </section>
   );
 };
-
-function ThinkingDetails({ text }: { text: string }) {
-  return text ? <details className="mb-2 text-xs text-slate-600" data-thinking>
-    <summary className="cursor-pointer">思考过程</summary>
-    <div className="mt-1 whitespace-pre-wrap break-words">{text}</div>
-  </details> : null;
-}

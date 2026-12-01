@@ -12,4 +12,6 @@ AegisPi 采用 Elanor 的公开设计 token、字体、图标和 React 组件，
 
 同步主题脚本通过同源静态路由在样式与 React 入口之前执行。字体由 Vite 打包随站点分发。Service Worker 通过现有的静态响应头检查后才缓存主题脚本。根页面和 API 继续使用网络响应，离线进入静态离线页。Markdown 以安全文本和受控 React 元素呈现。
 
+活动时间线使用授权会话快照中的可选时间、工具调用标识和用量计数。工具调用标识用于关联输入与输出，错误步骤只展示状态。撤权时，宿主将这些附加字段与对应消息内容一并移出快照。缓存比例与上下文占用来自已完成响应的计数，成本来自宿主结算账本。
+
 上游展示参考：[Pi max-roam](https://github.com/earendil-works/pi/tree/b05dec16801916dbe5007a90cbb3bd946486a2a7/apps/p3/plugins/max-roam)。

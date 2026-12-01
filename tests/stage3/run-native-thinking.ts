@@ -8,6 +8,10 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { createHostModelsEgress, resolveOperatorModel, validateOutgoingWireRequestForContract, type ModelSlotConfig } from "../../src/runtime/models.ts";
 import { HostPhaseTelemetry } from "../../src/runtime/telemetry.ts";
 import { startWebServer } from "../../src/web/server.ts";
+import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
+import { captureConsole, watchConsole } from "./elanor-browser-evidence.ts";
+
+const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
 
 const baseUrl = "https://api.deepseek.com";
 const contract = getVerifiedModelBoundContract("deepseek", "deepseek-flash")!;
@@ -72,6 +76,7 @@ const host = await AegisHostRuntime.start({
 });
 const token = "SYNTHETIC_OPERATOR_THINKING_TOKEN";
 const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 async function until(check: () => boolean | Promise<boolean>) {
   const deadline = Date.now() + 10_000;
   while (!await check()) {
@@ -98,6 +103,18 @@ try {
     streamed += new TextDecoder().decode(frame.value);
   }
   await reader.cancel();
+  edge = await launchReliableHeadlessBrowser();
+  const { cdp } = edge;
+  const browserVersion = await cdp.send<{ product: string }>("Browser.getVersion");
+  await watchConsole(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Network.setCookie", { url: web.baseUrl, name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1),
+    httpOnly: true, sameSite: "Strict" });
+  await cdp.send("Page.navigate", { url: web.baseUrl });
+  await cdp.waitFor("document.querySelector('[data-activity-ticker]')?.textContent.includes('正在思考')");
+  await cdp.evalJs("document.querySelector('[data-activity-ticker]').click()");
+  await cdp.waitFor("document.querySelector('[data-thinking]')?.textContent.includes('synthetic reasoning')");
+  await captureConsole(cdp, evidenceDir, "u2-desktop-live-thinking");
   assert.throws(() => host.modelsController.swapModelSlots([router, { ...next, credentialSlotId: "missing" }]), /invalid_model_slot/);
   host.modelsController.swapModelSlots([router, next, old]);
   host.config.modelSlots = [router, next, old];
@@ -127,6 +144,25 @@ try {
   assert.ok(requests[5]?.messages.some((message) => message.role === "assistant" && message.reasoning_content === "synthetic reasoning"));
   assert.ok(requests[5]?.messages.some((message) => message.role === "tool"));
   heldStreams[5]!();
+  await until(async () => (await host.readConversationMessages(id)).some((message) => message.toolResult?.callId === "call_synthetic"));
+
+  const reviews = [];
+  for (const [width, height, mobile] of [[1280, 800, false], [390, 844, true]] as const) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: mobile });
+    for (const theme of ["light", "dark"]) {
+      await cdp.evalJs(`window.aegisTheme.set(${JSON.stringify(theme)})`);
+      await cdp.evalJs(`Array.from(document.querySelectorAll('[data-activity-ticker]')).at(-1).click()`);
+      await cdp.waitFor(`Array.from(document.querySelectorAll('[data-activity-timeline] .timeline-trigger')).some(el => el.textContent.includes('查找工具'))`);
+      await cdp.evalJs(`(() => { const trigger = Array.from(document.querySelectorAll('.timeline-trigger')).find(el =>
+        el.textContent.includes('查找工具')); if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click(); })()`);
+      await cdp.waitFor(`document.querySelector('[data-activity-timeline]').innerText.includes('输入 · Input') &&
+        document.querySelector('[data-activity-timeline]').innerText.includes('输出 · Output')`);
+      reviews.push(await captureConsole(cdp, evidenceDir, `u2-${width}-${theme}-timeline`));
+      await cdp.evalJs(`document.querySelector('[aria-label="关闭活动时间线"]:not([tabindex="-1"])').click()`);
+      await cdp.waitFor("!document.querySelector('[data-activity-timeline]')");
+    }
+  }
 
   const telemetry = new HostPhaseTelemetry();
   for (const purpose of ["compaction", "summary"] as const) {
@@ -153,8 +189,10 @@ try {
   }
   assert.equal(JSON.parse(readFileSync(path.join(dir, "fixture-count.json"), "utf8")), 8);
   console.log(JSON.stringify({ status: "PASS", wireLevels: ["high", "off", "low", "max"], fixtureRequests: requests.length,
-    isolatedSettlements: rows.length, preservedToolHistory: true, forcedOff: ["compaction", "summary"] }));
+    isolatedSettlements: rows.length, preservedToolHistory: true, forcedOff: ["compaction", "summary"],
+    edge: browserVersion.product, reviews }));
 } finally {
+  await edge?.close();
   await web.close();
   await host.close();
   rmSync(dir, { recursive: true, force: true });

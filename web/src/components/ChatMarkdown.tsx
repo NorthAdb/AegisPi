@@ -1,9 +1,10 @@
 import { Fragment } from "react";
+import { CodeSnippet, CopyButton, Prose } from "@earendil-works/elanor-react";
 
 function inline(text: string) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((part, index) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return <code key={index} className="rounded bg-slate-100 px-1">{part.slice(1, -1)}</code>;
+      return <code key={index}>{part.slice(1, -1)}</code>;
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return <strong key={index}>{part.slice(2, -2)}</strong>;
@@ -24,7 +25,8 @@ export function ChatMarkdown({ text }: { text: string }) {
       const code = [];
       while (index < lines.length && !/^\s{0,3}```\s*$/.test(lines[index]!)) code.push(lines[index++]!);
       if (index < lines.length) index++;
-      blocks.push(<pre key={start} className="whitespace-pre-wrap break-words rounded-lg bg-slate-100 p-2.5"><code>{code.join("\n")}</code></pre>);
+      const value = code.join("\n");
+      blocks.push(<CodeSnippet key={start} actions={<CopyButton aria-label="复制代码" value={value} />}>{value}</CodeSnippet>);
       continue;
     }
     const heading = /^#{1,6}\s+(.+)$/.exec(line);
@@ -54,5 +56,5 @@ export function ChatMarkdown({ text }: { text: string }) {
       !/^\s{0,3}(```|#{1,6}\s+)/.test(lines[index]!) && !item.test(lines[index]!)) paragraph.push(lines[index++]!);
     blocks.push(<p key={start} className="whitespace-pre-wrap">{inline(paragraph.join("\n"))}</p>);
   }
-  return <div className="min-w-0 space-y-2 break-words text-xs leading-relaxed md:text-sm">{blocks}</div>;
+  return <Prose className="chat-prose">{blocks}</Prose>;
 }

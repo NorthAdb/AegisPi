@@ -1,3 +1,4 @@
+import { Button, Card } from "@earendil-works/elanor-react";
 import React, { useRef, useState } from "react";
 import { api, type BusinessDecisionView } from "../client/api";
 
@@ -62,11 +63,11 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
   };
 
   return (
-    <div
+    <Card
       data-decision-card={decision.decisionId}
       data-decision-state={decision.state}
       data-decision-delivery={decision.deliveryStatus}
-      className="bg-white border border-indigo-200 rounded-xl p-4 shadow-sm space-y-3"
+      className="inline-governance space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -83,14 +84,14 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
         <div className="flex items-center gap-2 text-[11px] text-slate-500">
           <span>截止：{new Date(decision.expiresAt).toLocaleString()}</span>
           {showJumpButton && onJumpToConversation && (
-            <button
+            <Button
               type="button"
               data-action="jump-decision-conv"
               onClick={() => onJumpToConversation(decision.conversationId)}
               className="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
             >
               回到会话 #{decision.conversationId}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -145,14 +146,14 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
           )}
 
           <div className="flex items-center justify-end gap-2">
-            <button
+            <Button
               type="submit"
               data-action="submit-decision"
               disabled={busy || (!selectedOption && !answerText.trim())}
               className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-semibold"
             >
               {busy ? "提交中..." : "提交决定"}
-            </button>
+            </Button>
           </div>
         </form>
       ) : (
@@ -170,7 +171,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
             </div>
           )}
           {decision.deliveryStatus === "RECORDED" && (
-            <button
+            <Button
               type="button"
               onClick={async () => {
                 setBusy(true);
@@ -184,7 +185,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
               className="mt-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-medium"
             >
               重新投递唤醒
-            </button>
+            </Button>
           )}
           {decision.deliveryStatus === "NEEDS_REVIEW" && (
             <div className="text-rose-700">
@@ -193,6 +194,6 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
           )}
         </div>
       )}
-    </div>
+    </Card>
   );
 };

@@ -314,6 +314,7 @@ export const App: React.FC = () => {
             onCreateConversation={handleCreateConversation}
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
+            onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
             onOpenAuditLog={openAuditLog}
             runTarget={runTarget}
             onGlobalRefresh={refreshGlobalData}

@@ -74,12 +74,12 @@ export function ConsoleShell(props: Props) {
               <Sidebar.Trigger className="desktop-collapse" aria-label={collapsed ? "展开侧栏" : "收起侧栏"}>
                 {collapsed ? <LeftPanelOpenIcon /> : <LeftPanelCloseIcon />}
               </Sidebar.Trigger>
-              <Button ref={closer} className="mobile-close" aria-label="关闭会话列表" data-close-drawer="threads" onClick={dismiss}>
+              <Button hierarchy="tertiary" ref={closer} className="mobile-close" aria-label="关闭会话列表" data-close-drawer="threads" onClick={dismiss}>
                 <LeftPanelCloseIcon />
               </Button>
             </Sidebar.Header>
             <Sidebar.Content className="console-navigation-content">
-              <Button className="new-conversation" data-action="new-conversation" aria-label="新建对话"
+              <Button hierarchy="secondary" className="new-conversation" data-action="new-conversation" aria-label="新建对话"
                 onClick={() => { dismiss(); props.onCreate(); }}>
                 <AddIcon /><span>新建对话</span>
               </Button>
@@ -118,14 +118,14 @@ export function ConsoleShell(props: Props) {
                 <progress aria-label="今日预算" value={props.chargedMu} max={Math.max(1, props.limitMu)} />
               </div>
               <ThemeSelect />
-              {props.onSettings && <Button aria-label="设置" data-action="open-settings"
+              {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"
                 onClick={() => { dismiss(); props.onSettings?.(); }}><SettingsIcon /><span>设置</span></Button>}
-              {props.onWorkspaceSettings && <Button aria-label="工作区设置" data-action="open-workspace-settings"
+              {props.onWorkspaceSettings && <Button hierarchy="tertiary" aria-label="工作区设置" data-action="open-workspace-settings"
                 onClick={() => { dismiss(); props.onWorkspaceSettings?.(); }}><FolderIcon /><span>工作区设置</span></Button>}
-              <Button aria-label="操作记录" data-action="open-audit-log" onClick={() => { dismiss(); props.onAudit(); }}>
+              <Button hierarchy="tertiary" aria-label="操作记录" data-action="open-audit-log" onClick={() => { dismiss(); props.onAudit(); }}>
                 <HistoryIcon /><span>操作记录</span>
               </Button>
-              <Button aria-label="注销" data-action="logout" onClick={props.onLogout}><LogoutIcon /><span>注销</span></Button>
+              <Button hierarchy="tertiary" aria-label="注销" data-action="logout" onClick={props.onLogout}><LogoutIcon /><span>注销</span></Button>
             </Sidebar.Footer>
           </Sidebar.Root>
           {!collapsed && <div className="console-resize" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度"
@@ -145,7 +145,7 @@ export function ConsoleShell(props: Props) {
         </Layout.Aside>
         <Layout.Main className="console-main">
           <Layout.Header className="mobile-header">
-            <Button ref={opener} data-open-drawer="threads" aria-label="打开导航" aria-controls="console-navigation"
+            <Button hierarchy="tertiary" ref={opener} data-open-drawer="threads" aria-label="打开导航" aria-controls="console-navigation"
               aria-expanded={drawer} onClick={() => { setDrawer(true); requestAnimationFrame(() => closer.current?.focus()); }}>
               <MenuIcon />
             </Button>

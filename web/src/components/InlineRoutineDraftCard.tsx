@@ -1,3 +1,4 @@
+import { Button, Card } from "@earendil-works/elanor-react";
 import React, { useState } from "react";
 import { api, type RoutineDraftView } from "../client/api";
 
@@ -74,11 +75,11 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
   };
 
   return (
-    <div
+    <Card
       data-routine-draft-card={draft.draftId}
       data-draft-version={draft.version}
       data-draft-state={draft.state}
-      className="bg-white border border-blue-200 rounded-xl p-4 shadow-sm space-y-2.5 text-xs"
+      className="inline-governance space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -125,21 +126,21 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
             aria-label="修改计划" placeholder="修改计划，例如每周五 16:30"
             className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
           <div className="flex justify-end gap-2">
-            <button
+            <Button
               type="button"
               onClick={() => setEditing(false)}
               className="px-2.5 py-1 rounded border border-slate-300 text-slate-700"
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               disabled={busy}
               onClick={() => void handleSaveEdit()}
               className="px-3 py-1 rounded bg-slate-900 text-white font-medium"
             >
               保存修改
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -172,15 +173,15 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
             <span>记住此类例程启用规则 (Tier 1)</span>
           </label>
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
               data-action="edit-routine-draft"
               onClick={() => setEditing(true)}
               className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-700"
             >
               修改草稿
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               data-action={confirmAction}
               disabled={busy}
@@ -188,10 +189,10 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
               className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-40"
             >
               {busy ? "启用中..." : "确认启用例程"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 };
