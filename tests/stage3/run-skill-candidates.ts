@@ -5,11 +5,14 @@ import path from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { getOrLockConversationSkillSet } from "../../src/capabilities/skills/store.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
+import { dayAccountIdFor, DEFAULT_TIME_ZONE, formatChargeDay, setBudgetAccountLimit } from "../../src/governance/budget.ts";
+import { sha256Hex } from "../../src/governance/canonical.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { grantModelDisclosure, grantSourceRead, recordConversationSource, revokeModelDisclosureGrant,
   revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { finishConversationRun, startOrUpdateConversationRun } from "../../src/governance/runs.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
+import { ShadowReplay } from "../../src/runtime/shadow-replay.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser } from "../week2/cli-helpers.ts";
@@ -32,12 +35,22 @@ vault.registerSlot({
 let host: AegisHostRuntime | undefined;
 let web: Awaited<ReturnType<typeof startWebServer>> | undefined;
 let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
+const draftPayloads: object[] = [];
 try {
   const active = host = await AegisHostRuntime.start({
-    dataDir: path.join(dir, "host"), vault, egressPolicy: { stage: 3 }, skillsEnabled: true,
+    dataDir: path.join(dir, "host"), vault, egressPolicy: { stage: 3 }, skillsEnabled: true, skillDrafting: true,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
-    modelSlots: (["prod", "shadow"] as const).map((pool) => ({
-      pool, slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl,
+    fetchImpl(input, init) {
+      if (typeof init?.body === "string") {
+        const wire = JSON.parse(init.body) as { messages?: Array<{ role: string; content: string }> };
+        if (wire.messages?.some(({ role, content }) => role === "system" && content.startsWith("Write a revised Skill"))) {
+          draftPayloads.push(JSON.parse(wire.messages.find(({ role }) => role === "user")!.content));
+        }
+      }
+      return fetch(input, init);
+    },
+    modelSlots: (["prod", "shadow", "summary"] as const).map((pool) => ({
+      pool, slotName: pool === "summary" ? "summary" : "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl,
       credentialSlotId: "slot:fake", contextWindow: 128_000, maxTokens: 1024, outboundAuthorized: true,
       priceSchedule: { priceVersion: "candidate-fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
@@ -69,7 +82,7 @@ try {
   disclose("http://127.0.0.1:9");
   const call = (action: string, body: object, loginCookie = cookie) => post("/api/skill-candidates/" + action, body, loginCookie);
   const get = () => fetch(server.baseUrl + "/api/skill-candidates", { headers: { cookie } });
-  const makeRun = async () => {
+  const makeRun = async (capturedOutput?: string) => {
     const parent = await active.createManagedConversation();
     const entry = await parent.commit((tx) => tx.appendEntry(parent.id, {
       kind: "synthetic.original", data: { attachment: raw },
@@ -83,8 +96,22 @@ try {
       ...source, runtimeEpoch: active.runtimeEpoch, conversationId: String(parent.id), principalId,
       versionRef: "synthetic-v1", title: "synthetic.txt", contentDigest: "a".repeat(64), now: Date.now(),
     });
+    const recorded = capturedOutput === undefined ? null : await parent.commit(async (tx) => {
+      await tx.appendEntry(parent.id, {
+        kind: "synthetic.original-tool-call", model: [{ role: "assistant",
+          content: [{ type: "toolCall", name: "workspace_read_file", id: "history-read", arguments: { path: "synthetic.txt" } }],
+          api: "openai-completions", provider: "fake-local", model: modelId, stopReason: "toolUse",
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, timestamp: Date.now() }],
+      });
+      return tx.appendEntry(parent.id, {
+        kind: "synthetic.original-tool-result", model: [{ role: "toolResult", toolCallId: "history-read",
+          toolName: "workspace_read_file", content: [{ type: "text", text: capturedOutput }], isError: false, timestamp: Date.now() }],
+      });
+    }, context);
     finishConversationRun(active.govDb, {
       runId: run.run_id, status: "DONE", failureReason: raw, artifacts: [raw], toolsUsed: [raw],
+      lastEntryId: recorded?.id,
       steps: [{ name: "workspace_read_file", callId: raw, status: "DONE" }, { name: raw, callId: raw, status: "UNKNOWN" }],
       toolCallsCount: 1, now: Date.now(),
     });
@@ -231,10 +258,99 @@ try {
   await cdp.waitFor(`${panel}.textContent.includes('已回滚 · 当前 v1')`, 10_000);
   assert.equal(await cdp.evalJs(`${panel}.scrollWidth <= ${panel}.clientWidth`), true);
   assert.ok((await get()).ok);
+
+  const recordedMarker = "SYNTHETIC_CANDIDATE_VAULT_MARKER";
+  const batchRuns = [
+    await makeRun("fixture@local.test " + "长".repeat(1800)),
+    await makeRun(recordedMarker),
+    await makeRun("Synthetic stable file result."),
+  ];
+  const batchCandidate = await replay(await create(batchRuns[0]!));
+  const draftReq = { candidateId: batchCandidate.candidateId, digest: batchCandidate.digest, hint: "Use a concise availability summary." };
+  const beforeDraft = (await fake.stats()).totalPhysicalRequests;
+  assert.equal((await call("draft", draftReq, otherCookie)).status, 403);
+  assert.equal((await call("draft", draftReq)).status, 403);
+  assert.equal((await fake.stats()).totalPhysicalRequests, beforeDraft);
+  grantModelDisclosure(active.govDb, { principalId, scopeId, ...source, provider: "fake-local", modelId,
+    baseUrl: fake.baseUrl, slotName: "summary", now: Date.now() });
+  const draft = async (text: string) => {
+    await fake.queue({ clear: true, watchMarkers: [raw, recordedMarker, draftReq.hint], scripts: [{ kind: "text", modelId, text }] });
+    return call("draft", draftReq);
+  };
+  assert.equal((await draft("```sh\nFake script\n```")).status, 400);
+  assert.equal((await draft(recordedMarker)).status, 400);
+  const suggested = await draft("# Availability summary\nRead the authorized file and summarize availability.");
+  assert.equal(suggested.status, 200, await suggested.clone().text());
+  const revised = (await suggested.json()).candidate;
+  assert.equal(revised.revision, batchCandidate.revision + 1);
+  assert.equal(revised.state, "DRAFT");
+  assert.equal(revised.matchedShadowRunId, null);
+  const drafts = (await fake.stats()).records.slice(beforeDraft);
+  assert.equal(drafts.length, 3);
+  assert.equal(draftPayloads.length, 3);
+  assert.deepEqual(Object.keys(draftPayloads[0]!).sort(), ["hint", "skill", "steps", "watchdog"]);
+  assert.ok(drafts.every((item) => item.markerHits?.[draftReq.hint] === 1 &&
+    !item.markerHits?.[raw] && !item.markerHits?.[recordedMarker]));
+
+  const batchReq = { candidateId: revised.candidateId, digest: revised.digest, runIds: batchRuns };
+  const dayAccount = dayAccountIdFor(formatChargeDay(Date.now(), DEFAULT_TIME_ZONE), DEFAULT_TIME_ZONE, "shadow", principalId);
+  const beforeBatch = (await fake.stats()).totalPhysicalRequests;
+  assert.equal((await call("batch", { ...batchReq, runIds: batchRuns.slice(1) })).status, 400);
+  const shadowSlot = active.config.modelSlots.find((slot) => slot.pool === "shadow")!;
+  for (const bad of [{ ...shadowSlot, pool: "prod" as const }, { ...shadowSlot, outboundAuthorized: false },
+    { ...shadowSlot, provider: "unverified-fixture" }]) {
+    assert.equal(new ShadowReplay(active.govDb, () => active.runtimeEpoch, Date.now, [bad]).batchSlot, undefined);
+  }
+  const third = String(active.govDb.prepare("SELECT conversation_id FROM conversation_runs WHERE run_id = ?").get(batchRuns[2]!)?.conversation_id);
+  const otherSource = { sourceType: "workspace_read" as const, sourceId: "workspace:third-only.txt" };
+  recordConversationSource(active.govDb, { ...otherSource, runtimeEpoch: active.runtimeEpoch, conversationId: third, principalId,
+    versionRef: "fixture", title: "Third-only fixture", contentDigest: "a".repeat(64), now: Date.now() });
+  assert.equal((await call("batch", batchReq)).status, 403);
+  assert.equal((await fake.stats()).totalPhysicalRequests, beforeBatch);
+  grantModelDisclosure(active.govDb, { principalId, scopeId, ...otherSource, provider: "fake-local", modelId,
+    baseUrl: fake.baseUrl, slotName: "router", now: Date.now() });
+  active.govDb.prepare("UPDATE budget_accounts SET frozen = 1 WHERE account_id = ?").run(dayAccount);
+  const denied = await call("batch", batchReq);
+  assert.equal(denied.status, 409);
+  assert.equal((await denied.json()).error, "shadow_batch_budget");
+  assert.equal((await fake.stats()).totalPhysicalRequests, beforeBatch);
+  active.govDb.prepare("UPDATE budget_accounts SET frozen = 0 WHERE account_id = ?").run(dayAccount);
+  setBudgetAccountLimit(active.govDb, { accountId: dayAccount, kind: "DAY", limitMu: 50_000, now: Date.now(), approvedBy: principalId });
+  let branchCount = 0;
+  let maxBranches = 0;
+  active.config.onShadowCheckpoint = (phase) => {
+    if (phase === "after_fork") maxBranches = Math.max(maxBranches, ++branchCount);
+    if (phase === "before_receipt") branchCount--;
+  };
+  const shadowTool = { kind: "tool_call" as const, modelId, delayMs: 150,
+    toolCall: { name: "workspace_read_file", arguments: { path: "synthetic.txt" }, id: "replay-read" } };
+  const shadowText = { kind: "text" as const, modelId, text: "Synthetic comparison ready." };
+  await fake.queue({ clear: true, watchMarkers: [raw, recordedMarker, "fixture@local.test"],
+    scripts: batchRuns.flatMap(() => [shadowTool, shadowTool, shadowText, shadowText]) });
+  const result = await call("batch", batchReq);
+  assert.equal(result.status, 200, await result.clone().text());
+  active.config.onShadowCheckpoint = undefined;
+  const compared = (await result.json()).candidate;
+  assert.equal(maxBranches, 2);
+  assert.equal(compared.shadowBatches[0].state, "COMPLETED");
+  assert.equal(compared.shadowBatches[0].pairs.length, 3);
+  assert.ok(compared.shadowBatches[0].pairs.every((pair: { control: object; treatment: object }) => pair.control && pair.treatment));
+  assert.equal((await fake.stats()).totalPhysicalRequests - beforeBatch, 12);
+  assert.ok((await fake.stats()).records.slice(beforeBatch).every((item) => !Object.keys(item.markerHits ?? {}).length));
+  const recordings = active.govDb.prepare("SELECT recording_json, recording_sha256 FROM shadow_recordings ORDER BY rowid").all();
+  assert.equal(recordings.length, 3);
+  assert.ok(recordings.every((row) => sha256Hex(String(row.recording_json)) === row.recording_sha256));
+  const snapshots = recordings.map((row) => JSON.parse(String(row.recording_json)).steps[0].output as string);
+  assert.ok(Buffer.byteLength(snapshots[0]!) <= 4096 && Buffer.byteLength(snapshots[0]!) > 4000);
+  assert.ok(!snapshots[0]!.includes("fixture@local.test"));
+  assert.equal(snapshots[1], "[redacted recording]");
+  await refresh();
+  await cdp.waitFor(`document.querySelectorAll('[data-skill-candidates] table tbody tr').length === 6`, 10_000);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     crossPrincipal: 403, crossDomain: 403, race: [200, 409], oldReplay: 409,
     revokedRollback: true, skillVersionLock: true, pendingReviewVisible: true, disclosureRevokedViewsHidden: true,
-    disclosureRevokedModelRequests: 0, rawMarkerEgress: 0, scriptsGenerated: 0, narrowBrowserPx: 390 }));
+    disclosureRevokedModelRequests: 0, rawMarkerEgress: 0, scriptsGenerated: 0, narrowBrowserPx: 390,
+    summaryRequests: 3, batchRequests: 12, shadowPairs: 3, maxBranches }));
 } finally {
   await browser?.close();
   await web?.close();

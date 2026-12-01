@@ -466,6 +466,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateStageThreeSchema(db);
     migrateTodoReminderSchema(db);
     migrateDreamingEnhancement(db);
+    migrateShadowBatches(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1175,6 +1176,44 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateShadowBatches(db: DatabaseSync): void {
+  const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version() >= 14) return;
+  withImmediateTx(db, () => {
+    if (version() >= 14) return;
+    db.exec(`
+      CREATE TABLE shadow_batch_runs (
+        batch_id TEXT PRIMARY KEY,
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        candidate_sha256 TEXT NOT NULL,
+        control_version INTEGER NOT NULL,
+        slot_json TEXT NOT NULL,
+        upper_mu INTEGER NOT NULL CHECK(upper_mu >= 0),
+        state TEXT NOT NULL CHECK(state IN ('RUNNING','COMPLETED','QUARANTINED')),
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX idx_shadow_batch_actor ON shadow_batch_runs(runtime_epoch, principal_id, scope_id, candidate_sha256);
+      CREATE TABLE shadow_recordings (
+        recording_id TEXT PRIMARY KEY,
+        batch_id TEXT NOT NULL REFERENCES shadow_batch_runs(batch_id),
+        source_run_id TEXT NOT NULL REFERENCES conversation_runs(run_id),
+        recording_sha256 TEXT NOT NULL,
+        recording_json TEXT NOT NULL CHECK(length(CAST(recording_json AS BLOB)) <= 512000),
+        UNIQUE(batch_id, source_run_id)
+      );
+      CREATE TABLE shadow_batch_branches (
+        shadow_run_id TEXT PRIMARY KEY REFERENCES shadow_runs(shadow_run_id),
+        recording_id TEXT NOT NULL REFERENCES shadow_recordings(recording_id),
+        variant TEXT NOT NULL CHECK(variant IN ('control','treatment')),
+        UNIQUE(recording_id, variant)
+      );
+      PRAGMA user_version = 14;
     `);
   });
 }

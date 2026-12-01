@@ -77,6 +77,7 @@ import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } fro
 import { scanBufferInMemory } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
+import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DreamingPoller, recoverDreamingReservations, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
@@ -141,6 +142,10 @@ import { HostPhaseTelemetry, type PhaseAttribution } from "./telemetry.ts";
 
 export type HostHealthState = "RECOVERING" | "READY" | "NEEDS_ATTENTION" | "STOPPED";
 
+type CandidateSummaryRequest = {
+  principalId: string; scopeId: string; conversationId: string; candidateId: string; payload: string;
+};
+
 export interface AegisHostConfig {
   dataDir: string;
   vault: HostCredentialVault;
@@ -179,6 +184,7 @@ export interface AegisHostConfig {
   dreamingQuietHours?: QuietHours;
   dreamingSummary?: { nightlyLimitMu: number };
   dreamingStaleDays?: number;
+  skillDrafting?: boolean;
   onDreamingReserved?: () => void;
   l0RequiresDisclosure?: boolean;
   allowedEmailTargets?: string[];
@@ -439,6 +445,8 @@ export class AegisHostRuntime {
   #maintenanceTimer: ReturnType<typeof setInterval> | null = null;
   #background: BackgroundWorkers | undefined;
   #dreaming: DreamingPoller | undefined;
+  #draftCandidateSummary?: (req: CandidateSummaryRequest) => Promise<string>;
+  readonly #draftingCandidates = new Map<string, Promise<string>>();
   #sandboxJobs: SandboxJobService | undefined;
   #workerSweepAt = 0;
   #schedulingReleased = false;
@@ -801,7 +809,10 @@ export class AegisHostRuntime {
       const { epoch, manifest } = ensureActiveEpochAndManifest(govDb, nowFn());
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
-      const shadow = stageThree ? new ShadowReplay(govDb, () => epochBox.current, nowFn, config.modelSlots) : undefined;
+      const shadow = stageThree ? new ShadowReplay(govDb, () => epochBox.current, nowFn, config.modelSlots, {
+        zone: config.zone, defaultTaskLimitMu: config.defaultTaskLimitMu, defaultDayLimitMu: config.defaultDayLimitMu,
+        markers: () => config.vault.registeredSlotMarkersForAudit(),
+      }) : undefined;
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
       const sandboxJobs = stageThree ? new SandboxJobService({
         db: govDb, dataDir: absDataDir,
@@ -975,7 +986,7 @@ export class AegisHostRuntime {
 
       const telemetry = new HostPhaseTelemetry();
       // Host-issued offline invocations have an ephemeral identity and no Pi task or tools.
-      const offlineSummaries = new Map<number, { owner: ResolvedBudgetOwner; principalId: string; scopeId: string; epoch: string }>();
+      const offlineSummaries = new Map<number, { owner: ResolvedBudgetOwner; principalId: string; scopeId: string; epoch: string; dreaming: boolean }>();
       let offlineSequence = 0;
       const resolveBudgetOwner = (attr: PhaseAttribution, _model: Model<Api>): ResolvedBudgetOwner | null => {
         const offline = offlineSummaries.get(attr.taskId);
@@ -1087,7 +1098,7 @@ export class AegisHostRuntime {
         resolveTaskConversation: (id) => offlineSummaries.get(id)?.owner.conversationId ?? knownTaskConversation.get(id)?.toString(),
         allowOfflineSummary: (id, owner) => {
           const session = offlineSummaries.get(id);
-          return session?.owner === owner && session.epoch === epochBox.current &&
+          return session?.dreaming === true && session.owner === owner && session.epoch === epochBox.current &&
             hasActiveScopeAccess(govDb!, session.scopeId, session.principalId);
         },
         allowShadowModel: (conversationId, taskName) => Boolean(shadow?.modelOwner(conversationId, taskName)),
@@ -1175,7 +1186,7 @@ export class AegisHostRuntime {
           ensureBudgetAccount(govDb!, { accountId: taskAccountIdFor(ownerTaskId, "summary"), kind: "TASK", limitMu: limit });
           const taskId = --offlineSequence;
           offlineSummaries.set(taskId, { owner: { conversationId, ownerTaskId, purpose: "summary" },
-            principalId, scopeId, epoch: runtimeEpoch });
+            principalId, scopeId, epoch: runtimeEpoch, dreaming: true });
           try {
             const timeout = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
             timeout.throwIfAborted();
@@ -2143,6 +2154,39 @@ export class AegisHostRuntime {
       // STRICTLY BEFORE harness.resume() releases any suspended/recovered Pi tasks!
       await shadow?.reconcile(storage, harness);
       host.#shadow = shadow;
+      if (stageThree && config.skillDrafting === true) host.#draftCandidateSummary = async (req) => {
+        const { principalId, scopeId, conversationId, candidateId, payload } = req;
+        const runtimeEpoch = epochBox.current;
+        const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
+        const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
+        if (!slot || !model) throw new Error("candidate_model_unavailable");
+        if (principalId !== defaultPrincipalId || !hasProductionConversation(govDb!, { runtimeEpoch, principalId, scopeId, conversationId }) ||
+            !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
+              provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
+          throw new Error("candidate_summary_disclosure_denied");
+        }
+        if (scanBufferInMemory(payload, config.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) throw new Error("candidate_summary_scan_blocked");
+        const ownerTaskId = `candidate-summary:${candidateId}`;
+        govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
+          VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
+        const taskId = --offlineSequence;
+        offlineSummaries.set(taskId, { owner: { conversationId, ownerTaskId, purpose: "summary" }, principalId, scopeId, epoch: runtimeEpoch, dreaming: false });
+        try {
+          return await telemetry.startSpan({
+            name: "pi.durable.phase",
+            attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
+          }, async (span) => {
+            const result = await modelsController.models.completeSimple(model, {
+              systemPrompt: "Write a revised Skill as plain Markdown using the four JSON fields as reference data. Return Markdown only. Omit scripts, executable commands and code fences.",
+              messages: [{ role: "user", content: payload, timestamp: nowFn() }],
+            }, { telemetry: span, signal: AbortSignal.timeout(15_000), maxTokens: 2048 });
+            if (result.stopReason !== "stop") throw new Error("candidate_summary_failed");
+            return result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("").trim();
+          });
+        } finally {
+          offlineSummaries.delete(taskId);
+        }
+      };
       host.#background = background;
       host.#sandboxJobs = sandboxJobs;
       if (stageThree) {
@@ -2360,6 +2404,50 @@ export class AegisHostRuntime {
 
   get shadowReplayAvailable(): boolean {
     return Boolean(this.#shadow?.slot) && this.isAcceptingCommands;
+  }
+
+  get shadowBatchAvailable(): boolean {
+    return Boolean(this.#shadow?.batchSlot) && this.isAcceptingCommands;
+  }
+
+  get skillDraftingAvailable(): boolean {
+    return Boolean(this.#draftCandidateSummary) && this.isAcceptingCommands &&
+      this.config.modelSlots.some((slot) => slot.pool === "summary" && slot.slotName === "summary" && slot.outboundAuthorized);
+  }
+
+  canReviewCandidateDraftSource(source: Parameters<ShadowReplay["canReviewSource"]>[0]) {
+    if (!this.skillDraftingAvailable || source.principalId !== this.#defaultPrincipalId ||
+        source.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, source)) return false;
+    const slot = this.config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
+    return Boolean(slot && checkConversationModelDisclosure(this.govDb, {
+      ...source, provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: this.config.now?.() ?? Date.now(),
+    }).ok);
+  }
+
+  async draftCandidate(actor: { principalId: string; scopeId: string; runtimeEpoch: string }, candidateId: string, digest: string, hint: string) {
+    if (!this.skillDraftingAvailable || !this.#draftCandidateSummary) throw new Error("candidate_model_unavailable");
+    if (actor.principalId !== this.#defaultPrincipalId) throw new SkillCandidateError(403, "candidate_management_forbidden");
+    if (this.#draftingCandidates.has(candidateId)) throw new Error("candidate_drafting_busy");
+    const markers = () => this.config.vault.registeredSlotMarkersForAudit();
+    const request = candidateDraftRequest(this.govDb, actor, candidateId, digest, hint, markers());
+    const promise = this.#draftCandidateSummary({ ...actor, candidateId, conversationId: request.conversationId,
+      payload: JSON.stringify(request.payload) });
+    this.#draftingCandidates.set(candidateId, promise);
+    try {
+      const body = await promise;
+      const current = candidateDraftRequest(this.govDb, actor, candidateId, digest, hint, markers());
+      if (current.activeVersion !== request.activeVersion) throw new SkillCandidateError(409, "candidate_version_conflict");
+      return editSkillCandidate(this.govDb, actor, candidateId, digest, body, markers());
+    } finally { this.#draftingCandidates.delete(candidateId); }
+  }
+
+  reviewShadowBatches(input: Parameters<ShadowReplay["reviewBatches"]>[0]) {
+    return this.#shadow?.reviewBatches(input) ?? [];
+  }
+
+  replayShadowBatch(input: Parameters<ShadowReplay["startBatch"]>[1]) {
+    if (!this.#shadow || !this.isAcceptingCommands) throw new Error("shadow_unavailable");
+    return this.#shadow.startBatch(this.harness, input, this.config.onShadowCheckpoint);
   }
 
   reviewShadow(input: Parameters<ShadowReplay["review"]>[0]) {
@@ -3220,7 +3308,8 @@ export class AegisHostRuntime {
       clearInterval(this.#maintenanceTimer);
       this.#maintenanceTimer = null;
     }
-    await Promise.allSettled([this.#dreaming?.stop(), this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep]);
+    await Promise.allSettled([this.#dreaming?.stop(), this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep,
+      this.#shadow?.waitForBatch(), ...this.#draftingCandidates.values()]);
     try {
       await this.syncPairedManifestWatermark();
     } catch {

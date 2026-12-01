@@ -76,7 +76,7 @@ export { listManagedFileImportsForConversation } from "../capabilities/workspace
 import type { AegisHostRuntime } from "./harness.ts";
 import type { ShadowRecording } from "./shadow-replay.ts";
 import {
-  candidateReplayInput, candidateView, changeCandidateVersion, createSkillCandidate, editSkillCandidate,
+  candidateBatchInput, candidateReplayInput, candidateView, changeCandidateVersion, createSkillCandidate, editSkillCandidate,
   listSkillCandidates, recordCandidateReplay, SkillCandidateError,
 } from "../capabilities/skills/candidates.ts";
 
@@ -88,31 +88,67 @@ export function skillCandidateConsole(host: AegisHostRuntime, principalId: strin
   const canManage = principalId === (host.config.defaultPrincipalId ?? "owner");
   const markers = () => host.config.vault.registeredSlotMarkersForAudit();
   const review = ({ sourceConversationId, ...candidate }: ReturnType<typeof candidateView>) => {
-    if (!host.canReviewShadowSource({ ...actor, conversationId: sourceConversationId })) {
+    const source = { ...actor, conversationId: sourceConversationId };
+    const canReviewShadow = host.canReviewShadowSource(source);
+    if (!canReviewShadow && !host.canReviewCandidateDraftSource(source)) {
       const state = candidate.state === "DRAFT" || candidate.state === "SHADOW_VERIFIED"
         ? "DISCLOSURE_RESTRICTED" as const : candidate.state;
       return { ...candidate, state, body: null, steps: [], originalToolCalls: null, matchedShadowRunId: null,
-        shadowRuns: [], eligible: false };
+        shadowRuns: [], shadowBatches: [], eligible: false };
     }
-    const runs = db.prepare(`
-      SELECT shadow_run_id FROM shadow_runs WHERE runtime_epoch = ? AND principal_id = ? AND scope_id = ?
-        AND candidate_sha256 = ? ORDER BY rowid DESC LIMIT 8
+    const runs = canReviewShadow ? db.prepare(`
+      SELECT s.shadow_run_id FROM shadow_runs s WHERE s.runtime_epoch = ? AND s.principal_id = ? AND s.scope_id = ?
+        AND s.candidate_sha256 = ? AND NOT EXISTS (SELECT 1 FROM shadow_batch_branches b WHERE b.shadow_run_id = s.shadow_run_id)
+        ORDER BY s.rowid DESC LIMIT 8
     `).all(actor.runtimeEpoch, principalId, scopeId, candidate.digest).flatMap(({ shadow_run_id }) => {
       const run = host.reviewShadow({ ...actor, runId: String(shadow_run_id), candidateSha256: candidate.digest });
       return run ? [run] : [];
-    });
-    const verified = candidate.matchedShadowRunId && host.reviewShadow({
+    }) : [];
+    const batchMatch = candidate.matchedShadowRunId && db.prepare(`SELECT b.control_version FROM shadow_batch_branches br
+      JOIN shadow_recordings r USING(recording_id) JOIN shadow_batch_runs b USING(batch_id) WHERE br.shadow_run_id = ?`).get(candidate.matchedShadowRunId);
+    const verified = (!batchMatch || batchMatch.control_version === candidate.activeVersion) && candidate.matchedShadowRunId && host.reviewShadow({
       ...actor, runId: candidate.matchedShadowRunId, candidateSha256: candidate.digest,
     })?.comparison?.passed === true;
-    return { ...candidate, shadowRuns: runs, eligible: canManage && Boolean(verified) && candidate.state === "SHADOW_VERIFIED" && !candidate.revoked };
+    return { ...candidate, shadowRuns: runs, shadowBatches: canReviewShadow
+      ? host.reviewShadowBatches({ ...actor, candidateSha256: candidate.digest }) : [],
+      eligible: canManage && Boolean(verified) && candidate.state === "SHADOW_VERIFIED" && !candidate.revoked };
   };
   return {
     list: () => {
       const { candidates, runs } = listSkillCandidates(db, actor);
-      return { candidates: candidates.map(review), runs, replayAvailable: host.shadowReplayAvailable, canManage };
+      return { candidates: candidates.map(review), runs, replayAvailable: host.shadowReplayAvailable,
+        batchAvailable: host.shadowBatchAvailable, draftingAvailable: canManage && host.skillDraftingAvailable, canManage };
     },
     create: (skillId: string, runId: string) => review(createSkillCandidate(db, actor, skillId, runId, markers())),
     edit: (id: string, digest: string, body: string) => review(editSkillCandidate(db, actor, id, digest, body, markers())),
+    draft: async (id: string, digest: string, hint: string) => {
+      if (!canManage) throw new SkillCandidateError(403, "candidate_management_forbidden");
+      try {
+        return review(await host.draftCandidate(actor, id, digest, hint));
+      } catch (error) {
+        if (error instanceof SkillCandidateError) throw error;
+        const code = error instanceof Error && error.message.startsWith("candidate_") ? error.message : "candidate_summary_failed";
+        throw new SkillCandidateError(code === "candidate_summary_disclosure_denied" ? 403 : 409, code);
+      }
+    },
+    batch: async (id: string, digest: string, runIds: string[]) => {
+      if (!host.shadowBatchAvailable) throw new SkillCandidateError(409, "shadow_model_unavailable");
+      const input = candidateBatchInput(db, actor, id, digest, runIds, markers());
+      let result;
+      try {
+        result = await host.replayShadowBatch(input);
+      } catch (error) {
+        const code = error instanceof Error && error.message.startsWith("shadow_") ? error.message : "shadow_batch_failed";
+        throw new SkillCandidateError(code === "shadow_forbidden" ? 403 : 409, code);
+      }
+      const current = candidateBatchInput(db, actor, id, digest, runIds, markers());
+      if (current.controlVersion !== input.controlVersion) throw new SkillCandidateError(409, "candidate_version_conflict");
+      const original = result.treatment.find((branch) => branch.runId === input.sourceRunId);
+      if (original && result.treatment.every((branch) => branch.passed)) {
+        return review(recordCandidateReplay(db, actor, id, digest, original.shadowRunId));
+      }
+      return review(candidateView(db, actor, id));
+    },
     replay: async (id: string, digest: string) => {
       if (!host.shadowReplayAvailable) throw new SkillCandidateError(409, "shadow_model_unavailable");
       const input = candidateReplayInput(db, actor, id, digest, markers());

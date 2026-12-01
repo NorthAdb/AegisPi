@@ -606,6 +606,8 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
   const [runId, setRunId] = useState("");
   const [skillId, setSkillId] = useState("");
   const [edits, setEdits] = useState<Record<string, { body: string; digest: string }>>({});
+  const [hints, setHints] = useState<Record<string, string>>({});
+  const [selectedRuns, setSelectedRuns] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [confirm, setConfirm] = useState<{
@@ -682,6 +684,8 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
           const body = draft?.body ?? candidate.body ?? "";
           const dirty = candidate.body !== null && body !== candidate.body;
           const editable = candidate.state === "DRAFT" || candidate.state === "SHADOW_VERIFIED";
+          const selected = selectedRuns[candidateId] ?? [];
+          const hint = hints[candidateId] ?? "";
           const replaying = candidate.shadowRuns.some((run) => ["PREPARED", "BOUND", "RUNNING"].includes(run.state));
           return (
             <article key={candidateId} data-candidate-id={candidateId} className="space-y-2 break-words rounded-xl border border-slate-200 bg-white p-3 text-xs">
@@ -707,6 +711,59 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
                   {run.comparison && ` · 预期 ${run.comparison.expected} 次，实际 ${run.comparison.calls} 次，成功 ${run.comparison.success} 次，失败 ${run.comparison.failed} 次`}
                 </p>
               ))}
+              {candidate.shadowBatches.map((batch) => (
+                <div key={batch.batchId} className="overflow-x-auto rounded border border-slate-200">
+                  <table className="w-full min-w-max text-left">
+                    <caption className="bg-slate-50 p-2 text-left">配对回放 · 对照 v{batch.controlVersion} · {
+                      batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"
+                    }</caption>
+                    <thead><tr>{["历史运行", "分支", "步骤", "失败率", "用时", "花费（微美元）"].map((label) =>
+                      <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
+                    <tbody>{batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
+                      const metric = pair[variant];
+                      return <tr key={pair.runId + variant} className="border-t border-slate-100">
+                        <td className="p-2" title={pair.runId + " · " + pair.recordingSha256}>{pair.runId.slice(0, 16)}</td>
+                        <td className="p-2">{variant === "control" ? "对照" : "候选"}</td>
+                        <td className="p-2">{metric?.calls ?? "—"}</td>
+                        <td className="p-2">{metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—"}</td>
+                        <td className="p-2">{metric ? metric.elapsedMs + " ms" : "—"}</td>
+                        <td className="p-2">{metric ? metric.costMu + (metric.heldMu ? `（冻结 ${metric.heldMu}）` : "") : "—"}</td>
+                      </tr>;
+                    }))}</tbody>
+                  </table>
+                </div>
+              ))}
+              {editable && candidate.body !== null && data.draftingAvailable && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="min-w-40 flex-1">改进提示
+                    <input className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5"
+                      value={hint} maxLength={300} onChange={(event) => setHints({ ...hints, [candidateId]: event.target.value })} />
+                  </label>
+                  <button type="button" className={button} disabled={busy || dirty || !hint.trim()}
+                    onClick={() => void operate("draft", { candidateId, digest, hint })}>AI 辅助起草修订</button>
+                </div>
+              )}
+              {editable && candidate.body !== null && data.batchAvailable && (
+                <details className="rounded border border-slate-200 p-2">
+                  <summary className="cursor-pointer">配对影子回放</summary>
+                  <fieldset className="my-2 space-y-1" disabled={busy}>
+                    <legend>选择 3–5 条同类历史运行（已选 {selected.length} 条）</legend>
+                    <div className="max-h-40 space-y-1 overflow-y-auto">
+                      {data.runs.map((run) => (
+                        <label key={run.runId} className="flex items-center gap-2">
+                          <input type="checkbox" checked={selected.includes(run.runId)}
+                            disabled={!selected.includes(run.runId) && selected.length >= 5}
+                            onChange={(event) => setSelectedRuns({ ...selectedRuns, [candidateId]: event.target.checked
+                              ? [...selected, run.runId] : selected.filter((id) => id !== run.runId) })} />
+                          <span>{run.runId} · {run.status === "DONE" ? "已完成" : "失败"}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <button type="button" className={button} disabled={busy || dirty || selected.length < 3}
+                    onClick={() => void operate("batch", { candidateId, digest, runIds: selected })}>运行 A/B 回放</button>
+                </details>
+              )}
               {data.canManage && candidate.state === "SHADOW_VERIFIED" && !candidate.eligible && <p>当前通过回执待核对。</p>}
               <div className="flex flex-wrap gap-2">
                 {editable && candidate.body !== null && <>

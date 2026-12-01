@@ -7,7 +7,7 @@ import { scanBufferInMemory, type SlotMarkerSpec } from "../../governance/leak-s
 import { checkSourceReadAuthorized, verifyAllConversationSourcesReadAuthorized } from "../../governance/policy.ts";
 import type { ConversationRunRow } from "../../governance/runs.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
-import { insertReviewedSkillVersionInTx, switchSkillVersionInTx, type SkillRow } from "./store.ts";
+import { insertReviewedSkillVersionInTx, readSkillDisclosure, switchSkillVersionInTx, type SkillRow } from "./store.ts";
 
 interface CandidateActor {
   principalId: string;
@@ -55,7 +55,7 @@ function fail(status: SkillCandidateError["status"], code: string): never {
 }
 
 function checkDraft(body: string, markers: SlotMarkerSpec[]): void {
-  if (!body.trim() || Buffer.byteLength(body) > 12_000 || /^\s*```/m.test(body) ||
+  if (!body.trim() || Buffer.byteLength(body) > 12_000 || /^\s*(?:```|~~~)/m.test(body) ||
       quarantinedReasons(scanMemoryText(body, { label: "skill_candidate_body" })).length ||
       scanBufferInMemory(body, markers).totalForbiddenHits) fail(400, "candidate_body_rejected");
 }
@@ -181,11 +181,64 @@ export function candidateReplayInput(db: DatabaseSync, actor: CandidateActor, ca
     steps: draft.steps, originalToolCalls: run.tool_calls_count };
 }
 
+function activeCandidateSkill(db: DatabaseSync, actor: CandidateActor, skill: SkillRow, markers: SlotMarkerSpec[]) {
+  const active = readSkillDisclosure(db, { ...actor, skillId: skill.skill_id, requestedVersion: skill.active_version });
+  if (!active.ok || skill.state !== "ACTIVE") fail(403, "candidate_skill_forbidden");
+  if (Buffer.byteLength(active.body) > 12_000 || !scanMemoryText(active.body).clean ||
+      scanBufferInMemory(active.body, markers).totalForbiddenHits) fail(400, "candidate_skill_scan_blocked");
+  return active;
+}
+
+export function candidateDraftRequest(db: DatabaseSync, actor: CandidateActor, candidateId: string, digest: string,
+  hint: string, markers: SlotMarkerSpec[]) {
+  const { row, run, draft, skill } = load(db, actor, candidateId);
+  if (row.candidate_sha256 !== digest || !["DRAFT", "SHADOW_VERIFIED"].includes(row.state)) fail(409, "candidate_revision_conflict");
+  if (!hint.trim() || hint.length > 300 || /[\r\n]/.test(hint) || !scanMemoryText(hint).clean ||
+      scanBufferInMemory(hint, markers).totalForbiddenHits) fail(400, "candidate_hint_rejected");
+  const active = activeCandidateSkill(db, actor, skill, markers);
+  const watchdog = db.prepare(`SELECT event_type FROM audit_events WHERE entity_type = 'watchdog'
+    AND event_type IN ('watchdog_loop','watchdog_errors','watchdog_budget')
+    AND json_extract(details_json, '$.runtimeEpoch') = ? AND (
+      json_extract(details_json, '$.conversationId') = ? OR json_extract(details_json, '$.workerTaskId') IN
+        (SELECT task_id FROM background_worker_bindings WHERE runtime_epoch = ? AND parent_conversation_id = ?))
+    AND occurred_at BETWEEN ? AND ? ORDER BY seq DESC LIMIT 1`)
+    .get(actor.runtimeEpoch, run.conversation_id, actor.runtimeEpoch, run.conversation_id, run.started_at, run.updated_at);
+  const steps = draft.steps.slice(0, 100).flatMap(({ toolClass, code }, index) => {
+    if (![...toolClasses.values()].includes(toolClass) || !["ok", "failed", "unknown"].includes(code)) return [];
+    return [{ step: index + 1, toolClass, status: code, ...(code === "failed" ? { reducedHostErrorCode: "tool_failed" } : {}) }];
+  });
+  return { conversationId: run.conversation_id, activeVersion: active.version, payload: {
+    skill: active.body, steps, watchdog: watchdog?.event_type ?? null, hint: hint.trim(),
+  } };
+}
+
+export function candidateBatchInput(db: DatabaseSync, actor: CandidateActor, candidateId: string, digest: string,
+  runIds: string[], markers: SlotMarkerSpec[]) {
+  const { row, draft, skill } = load(db, actor, candidateId);
+  if (!["DRAFT", "SHADOW_VERIFIED"].includes(row.state) || row.candidate_sha256 !== digest) fail(409, "candidate_revision_conflict");
+  if (runIds.length < 3 || runIds.length > 5 || new Set(runIds).size !== runIds.length) fail(400, "shadow_batch_size");
+  checkDraft(draft.body, markers);
+  const active = activeCandidateSkill(db, actor, skill, markers);
+  const runs = runIds.map((id) => {
+    const run = source(db, actor, id);
+    if (!run.first_entry_id || !run.last_entry_id || !["DONE", "FAILED"].includes(run.status)) fail(409, "candidate_source_not_finished");
+    return { runId: id, conversationId: run.conversation_id, first: run.first_entry_id, last: run.last_entry_id };
+  });
+  if (new Set(runs.map(({ conversationId }) => conversationId)).size !== runs.length) fail(400, "shadow_batch_duplicate_conversation");
+  return { ...actor, runs, candidateSha256: digest, control: active.body, treatment: draft.body,
+    controlVersion: active.version, sourceRunId: row.source_run_id };
+}
+
 function matchingShadow(db: DatabaseSync, actor: CandidateActor, row: CandidateRow, run: ConversationRunRow, runId: string): boolean {
   return Boolean(db.prepare(`
-    SELECT 1 FROM shadow_runs WHERE shadow_run_id = ? AND runtime_epoch = ? AND parent_conversation_id = ?
-      AND fork_entry_id = ? AND principal_id = ? AND scope_id = ? AND candidate_sha256 = ? AND state = 'COMPLETED'
-  `).get(runId, actor.runtimeEpoch, run.conversation_id, run.first_entry_id, actor.principalId, actor.scopeId, row.candidate_sha256));
+    SELECT 1 FROM shadow_runs s WHERE s.shadow_run_id = ? AND s.runtime_epoch = ? AND s.parent_conversation_id = ?
+      AND s.fork_entry_id = ? AND s.principal_id = ? AND s.scope_id = ? AND s.candidate_sha256 = ? AND s.state = 'COMPLETED'
+      AND NOT EXISTS (
+        SELECT 1 FROM shadow_batch_branches br JOIN shadow_recordings r USING(recording_id) JOIN shadow_batch_runs b USING(batch_id)
+        JOIN skills k ON k.skill_id = ? WHERE br.shadow_run_id = s.shadow_run_id AND
+          (br.variant <> 'treatment' OR b.state <> 'COMPLETED' OR b.control_version <> k.active_version)
+      )
+  `).get(runId, actor.runtimeEpoch, run.conversation_id, run.first_entry_id, actor.principalId, actor.scopeId, row.candidate_sha256, row.skill_id));
 }
 
 export function recordCandidateReplay(db: DatabaseSync, actor: CandidateActor, candidateId: string, digest: string, runId: string) {

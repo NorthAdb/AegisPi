@@ -11,7 +11,7 @@ import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harnes
 import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
 
 const baseline = "3b9d215";
-const expected = Number(process.argv[2] ?? 13);
+const expected = Number(process.argv[2] ?? 14);
 const root = mkdtempSync(path.join(tmpdir(), "aegis-post-stage3-migration-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
@@ -50,6 +50,7 @@ try {
         priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60,
       } }],
   };
+  config.modelSlots.push({ ...config.modelSlots[0]!, pool: "shadow" });
   const noteId = "legacy-memory";
   const schema = (host: AegisHostRuntime) => Number(host.govDb.prepare("PRAGMA user_version").get()?.user_version);
   const legacy = open = await BaselineHost.start(config) as AegisHostRuntime;
@@ -60,10 +61,21 @@ try {
   const conversation = await legacy.createManagedConversation();
   await (await conversation.submit({ type: "input", content: "Synthetic migration input." }, context)).wait(context);
   const epoch = legacy.runtimeEpoch;
-  const ledger = legacy.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all();
   const conversationId = conversation.id;
-  const entries = (await conversation.entries({}, 30, undefined, context)).items;
+  const entries = (await conversation.entries({ order: "ascending" }, 30, undefined, context)).items;
   assert.ok(entries.length > 0);
+  await model.queue({ scripts: [
+    { kind: "tool_call", modelId, toolCall: { name: "workspace_read_file", arguments: { path: "legacy.txt" }, id: "legacy-read" } },
+    { kind: "text", modelId, text: "Synthetic legacy replay." },
+  ] });
+  const shadow = await legacy.replayShadow({ principalId: "owner", scopeId: "scope:default",
+    parentConversationId: String(conversationId), forkEntryId: entries[0]!.id, candidateSha256: "a".repeat(64),
+    instructions: "Replay the legacy fixture.", recording: {
+      steps: [{ tool: "workspace_read_file", request: { path: "legacy.txt" }, result: "available" }],
+    } });
+  assert.equal(shadow.passed, true);
+  const shadowRow = legacy.govDb.prepare("SELECT * FROM shadow_runs WHERE shadow_run_id = ?").get(shadow.runId);
+  const ledger = legacy.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all();
   assert.ok(ledger.some(({ charged_mu }) => Number(charged_mu) > 0));
   await legacy.close();
   open = undefined;
@@ -92,13 +104,16 @@ try {
     assert.deepEqual(host.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all(), ledger);
     const restored = await host.harness.conversation(conversationId, context);
     assert.ok(restored);
-    assert.deepEqual((await restored.entries({}, 30, undefined, context)).items, entries);
+    assert.deepEqual((await restored.entries({ order: "ascending" }, 30, undefined, context)).items, entries);
+    assert.deepEqual(host.govDb.prepare("SELECT * FROM shadow_runs WHERE shadow_run_id = ?").get(shadow.runId), shadowRow);
+    assert.equal(host.reviewShadow({ principalId: "owner", scopeId: "scope:default",
+      runId: shadow.runId, candidateSha256: "a".repeat(64) })?.comparison?.passed, true);
     await host.close();
     open = undefined;
   }
-  assert.equal((await model.stats()).totalPhysicalRequests, 1);
-  console.log(JSON.stringify({ schema: [12, expected, 12], baseline, commands, snapshots, physicalRequests: 1,
-    preserved: ["memory", "ledger", "epoch", "Pi trace"], node: process.version, sqlite: process.versions.sqlite }));
+  assert.equal((await model.stats()).totalPhysicalRequests, 3);
+  console.log(JSON.stringify({ schema: [12, expected, 12], baseline, commands, snapshots, physicalRequests: 3,
+    preserved: ["memory", "ledger", "epoch", "Pi trace", "single-session shadow"], node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await open?.close();
   await model.stop();

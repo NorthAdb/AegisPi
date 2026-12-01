@@ -235,6 +235,8 @@ interface TrustedConnectorsConfig {
   dreamingSummary?: AegisHostConfig["dreamingSummary"];
   dreamingStaleDays?: number;
   summaryModelSlot?: "router" | "worker";
+  shadowModelSlot?: "router" | "worker";
+  skillDrafting?: boolean;
   workspace?: {
     allowedReadRelPaths?: string[];
     workspaceDir: string;
@@ -813,6 +815,11 @@ if (stage === 3) {
     const selected = modelSlots.find((slot) => slot.slotName === summaryRole && (slot.pool ?? "prod") === "prod");
     if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "summary", pool: "summary", thinkingLevel: "off" });
   }
+  const shadowRole = trustedConfig?.shadowModelSlot;
+  if (shadowRole === "router" || shadowRole === "worker") {
+    const selected = modelSlots.find((slot) => slot.slotName === shadowRole && (slot.pool ?? "prod") === "prod");
+    if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "router", pool: "shadow", thinkingLevel: "off" });
+  }
   const replaySlot = modelSlots.find((slot) => slot.slotName === "router" && slot.provider === "fake-local" &&
     isLoopbackHost(new URL(slot.baseUrl).hostname));
   if (replaySlot) modelSlots.push({ ...replaySlot, pool: "shadow" });
@@ -895,6 +902,7 @@ const host = await AegisHostRuntime.start({
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
   ...(stage === 3 && trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
+  ...(stage === 3 && trustedConfig?.skillDrafting === true ? { skillDrafting: true } : {}),
   ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
     trustedConfig!.dreamingSummary!.nightlyLimitMu > 0 ? { dreamingSummary: trustedConfig!.dreamingSummary } : {}),
   ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingStaleDays) &&

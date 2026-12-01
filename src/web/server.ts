@@ -1939,7 +1939,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     }
   });
 
-  app.post("/api/skill-candidates/:action", async (c) => {
+  app.post("/api/skill-candidates/:action", bodyLimit({ maxSize: 16_384 }), async (c) => {
     c.header("cache-control", "no-store");
     if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_not_ready" }, 503);
@@ -1960,6 +1960,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           return c.json({ ok: true, candidate: candidates.edit(candidateId, digest, value.body) });
         }
         if (action === "replay") return c.json({ ok: true, candidate: await candidates.replay(candidateId, digest) });
+        if (action === "draft" && typeof value.hint === "string") {
+          return c.json({ ok: true, candidate: await candidates.draft(candidateId, digest, value.hint) });
+        }
+        if (action === "batch" && Array.isArray(value.runIds) && value.runIds.every((id) => typeof id === "string")) {
+          return c.json({ ok: true, candidate: await candidates.batch(candidateId, digest, value.runIds) });
+        }
         if ((action === "promote" || action === "rollback") && typeof value.expectedVersion === "number" &&
             typeof value.operationKey === "string") {
           return c.json({ ok: true, receipt: candidates.change({

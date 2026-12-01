@@ -664,6 +664,15 @@ export function extractPlainMessageText(content: unknown): string {
   return String(content ?? "");
 }
 
+export interface ShadowBatchMetric {
+  calls: number;
+  failureRate: number;
+  elapsedMs: number;
+  costMu: number;
+  heldMu: number;
+  passed: boolean;
+}
+
 export interface SkillCandidateView {
   candidateId: string;
   skillId: string;
@@ -683,6 +692,10 @@ export interface SkillCandidateView {
     runId: string;
     state: string;
     comparison: { passed: boolean; expected: number; calls: number; success: number; failed: number } | null;
+  }>;
+  shadowBatches: Array<{
+    batchId: string; state: string; controlVersion: number; upperMu: number;
+    pairs: Array<{ runId: string; recordingSha256: string; control: ShadowBatchMetric | null; treatment: ShadowBatchMetric | null }>;
   }>;
 }
 
@@ -854,12 +867,12 @@ export const api = {
     ),
   listSkillCandidates: () => reqJson<{
     ok: boolean; candidates: SkillCandidateView[]; runs: Array<{ runId: string; status: string }>;
-    replayAvailable: boolean; canManage: boolean; error?: string;
+    replayAvailable: boolean; batchAvailable: boolean; draftingAvailable: boolean; canManage: boolean; error?: string;
   }>("/api/skill-candidates"),
   skillCandidateAction: (
-    action: "create" | "edit" | "replay" | "promote" | "rollback",
+    action: "create" | "edit" | "replay" | "draft" | "batch" | "promote" | "rollback",
     body: { skillId: string; runId: string } | { candidateId: string; digest: string; body?: string;
-      expectedVersion?: number; operationKey?: string },
+      expectedVersion?: number; operationKey?: string; hint?: string; runIds?: string[] },
   ) => reqJson<{ ok: boolean; candidate?: SkillCandidateView; error?: string }>("/api/skill-candidates/" + action, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   }),
