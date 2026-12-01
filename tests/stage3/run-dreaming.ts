@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { createQuietWindow, DreamingPoller } from "../../src/capabilities/memory/dreaming.ts";
-import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
+import { createQuietWindow, decideDreamingSuggestion, DreamingPoller, listDreamingSuggestions } from "../../src/capabilities/memory/dreaming.ts";
+import { freezeDomainL0Snapshot, recallMemory, restoreArchivedMemory, saveOperatorMemory, upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { dayAccountIdFor, ensureBudgetAccount, formatChargeDay } from "../../src/governance/budget.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { withImmediateTx } from "../../src/governance/db.ts";
-import { grantSourceRead, revokeSourceReadGrant } from "../../src/governance/policy.ts";
+import { grantModelDisclosure, grantSourceRead, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { scanMemoryText, SCANNER_CLASSES } from "../../src/governance/scanner.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
@@ -57,6 +57,7 @@ function grant(host: Host, domain: string, now: number, owner = principalId, sco
 
 function seed(host: Host, domain: string, suffix: string, now: number, extra: {
   title?: string; body?: string; expiresAt?: number; principalId?: string; scopeId?: string;
+  tier?: "L0" | "L1" | "L2";
 } = {}) {
   return upsertMemoryNote(host.govDb, { principalId, scopeId, domain, tier: "L1", title: `${domain} record`,
     body: "Synthetic authorized notes.", noteId: `${domain}-${suffix}`, now, operator: true, ...extra }).note.note_id;
@@ -315,6 +316,73 @@ try {
   await active.close();
   host = undefined;
 
+  const enhanced = await AegisHostRuntime.start(config({ dataDir: path.join(root, "enhanced"), baseUrl: fake.baseUrl }, () => quiet));
+  try {
+    const actor = { principalId, scopeId, runtimeEpoch: enhanced.runtimeEpoch, now: quiet };
+    const db = enhanced.govDb;
+    grant(enhanced, "cjk", quiet);
+    grant(enhanced, "old", quiet);
+    grant(enhanced, "index", quiet);
+    const cjk = "每月复核供应商交付日期并更新跟踪记录和处理状态。";
+    seed(enhanced, "cjk", "a", quiet, { title: "交付跟踪", body: cjk });
+    seed(enhanced, "cjk", "b", quiet, { title: "月度检查", body: cjk + "核对原件。" });
+    const old = seed(enhanced, "old", "a", quiet - 61 * 86_400_000, { body: "Ancientfixture" });
+    const long = seed(enhanced, "index", "a", quiet, { tier: "L0", body: "Legacy fixture ".repeat(200) });
+    const hot = seed(enhanced, "index", "b", quiet, { tier: "L2", body: "Hotfixture" });
+    for (let i = 0; i < 3; i++) recallMemory(db, { ...actor, domain: "index", query: "Hotfixture" });
+    assert.equal(db.prepare("SELECT recall_count FROM memory_notes WHERE note_id = ?").get(hot)?.recall_count, 3);
+    assert.equal(freezeDomainL0Snapshot(db, { ...actor, domain: "index" }).notes.length, 0);
+    assert.throws(() => saveOperatorMemory(db, actor, { tier: "L0", domain: "index", title: "New", body: "Entry" }),
+      /memory_l0_budget_exceeded/);
+    new DreamingPoller({ db, epoch: () => actor.runtimeEpoch, now: () => quiet, hours }).tick();
+    const suggestions = listDreamingSuggestions(db, actor, quiet);
+    assert.ok(suggestions.some((item) => item.domain === "cjk" && item.kind === "CONFLICT"));
+    const accept = (kind: string) => {
+      const item = suggestions.find((suggestion) => suggestion.kind === kind)!;
+      assert.ok(item);
+      return decideDreamingSuggestion(db, actor, item.id, { action: "accept", revision: item.revision, now: quiet });
+    };
+    assert.equal(accept("STALE_ARCHIVE").noteId, old);
+    assert.equal(recallMemory(db, { ...actor, domain: "old", query: "Ancientfixture" }).items.length, 0);
+    assert.equal(count(enhanced, "SELECT count(*) AS n FROM memory_tombstones"), 0);
+    restoreArchivedMemory(db, actor, old, 1);
+    assert.equal(recallMemory(db, { ...actor, domain: "old", query: "Ancientfixture" }).items[0]?.noteId, old);
+    accept("DEMOTE_TO_L2");
+    assert.equal(db.prepare("SELECT tier FROM memory_notes WHERE note_id = ?").get(long)?.tier, "L2");
+    accept("PROMOTE_TO_L0");
+    assert.equal(freezeDomainL0Snapshot(db, { ...actor, domain: "index" }).notes.length, 2);
+  } finally { await enhanced.close(); }
+
+  const optIn = config({ dataDir: path.join(root, "opt-in"), baseUrl: fake.baseUrl }, () => quiet);
+  const summarized = await AegisHostRuntime.start({
+    ...optIn, dreamingSummary: { nightlyLimitMu: 100 },
+    modelSlots: [...optIn.modelSlots, { ...optIn.modelSlots[0]!, slotName: "summary", pool: "summary" }],
+  });
+  try {
+    const before = (await fake.stats()).totalPhysicalRequests;
+    const actor = { principalId, scopeId, runtimeEpoch: summarized.runtimeEpoch, now: quiet };
+    for (const domain of ["allowed", "denied", "secret"]) {
+      grant(summarized, domain, quiet);
+      for (const suffix of ["a", "b"]) {
+        const noteId = seed(summarized, domain, suffix, quiet, domain === "secret" ? { body: marker } : {});
+        if (domain === "denied" && suffix === "b") continue;
+        grantModelDisclosure(summarized.govDb, { ...actor, sourceType: "memory", sourceId: `memory:${noteId}@v1`,
+          provider: "fake-local", modelId, baseUrl: fake.baseUrl, slotName: "summary" });
+      }
+    }
+    await fake.queue({ clear: true, scripts: [{ kind: "text", modelId, text: '{"title":"Review draft","body":"Synthetic recap."}' }] });
+    await until(() => count(summarized, "SELECT count(*) AS n FROM memory_dirty_queue") === 0 ? true : undefined);
+    assert.equal((await fake.stats()).totalPhysicalRequests - before, 1);
+    const proposal = listDreamingSuggestions(summarized.govDb, actor, quiet).find(({ proposal }) => proposal);
+    assert.ok(proposal);
+    assert.equal(proposal.domain, "allowed");
+    const decide = { action: "accept" as const, revision: proposal.revision, now: quiet };
+    assert.throws(() => decideDreamingSuggestion(summarized.govDb, actor, proposal.id, {
+      ...decide, markers: [{ slotId: "rotated", marker: "Synthetic recap." }],
+    }), /memory_scan_blocked/);
+    assert.ok(decideDreamingSuggestion(summarized.govDb, actor, proposal.id, decide).noteId);
+  } finally { await summarized.close(); }
+
   const bench = await AegisHostRuntime.start(config({ dataDir: path.join(root, "bench"), baseUrl: fake.baseUrl }, () => quiet));
   const times = [];
   let clock = quiet;
@@ -364,9 +432,9 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests - requestsBeforeRecovery, 0);
   } finally { await recovered.close(); }
   const physicalFixtureRequests = (await fake.stats()).totalPhysicalRequests;
-  assert.equal(physicalFixtureRequests, 12, "only the interactive and shadow test calls reach the provider");
+  assert.equal(physicalFixtureRequests, 13, "12 stage-three calls and 1 explicitly enabled summary reach the provider");
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite, scannerClasses: 13,
-    quietWindow: true, summaryModelRequests: 0, physicalFixtureRequests,
+    quietWindow: true, summaryModelRequestsDefault: 0, summaryModelRequestsOptIn: 1, physicalFixtureRequests,
     hono: "closed", forceKillExit: 0, shadowMemoryWrites: 0, narrowBrowserPx: 390 }));
 } finally {
   await browser?.close();

@@ -10,7 +10,7 @@ export {
   type MemoryNoteRow,
 } from "../capabilities/memory/store.ts";
 
-import { MemoryWriteError, saveOperatorMemory, validateMemoryEditorInput } from "../capabilities/memory/store.ts";
+import { listArchivedMemory, MemoryWriteError, restoreArchivedMemory, saveOperatorMemory, validateMemoryEditorInput } from "../capabilities/memory/store.ts";
 import { decideDreamingSuggestion, listDreamingSuggestions } from "../capabilities/memory/dreaming.ts";
 import { approveToolMemoryDraft, listToolMemoryDrafts } from "../capabilities/memory/tool-save.ts";
 import { scanBufferInMemory } from "../governance/leak-scanner.ts";
@@ -21,7 +21,12 @@ export function memoryConsole(host: AegisHostRuntime, principalId: string, scope
   const actor = { principalId, scopeId, runtimeEpoch: host.runtimeEpoch, now };
   const db = host.govDb;
   return {
-    review: () => ({ suggestions: listDreamingSuggestions(db, actor, now), drafts: listToolMemoryDrafts(db, actor) }),
+    review: () => ({
+      suggestions: listDreamingSuggestions(db, actor, now), drafts: listToolMemoryDrafts(db, actor),
+      archived: listArchivedMemory(db, actor).map((note) => ({
+        noteId: note.note_id, version: note.version, title: note.title, domain: note.domain, archivedAt: note.archived_at,
+      })),
+    }),
     write: (raw: unknown) => {
       if (raw && typeof raw === "object" && "draftId" in raw) {
         const { draftId, revision, remember } = raw as { draftId: unknown; revision?: unknown; remember?: unknown };
@@ -37,7 +42,8 @@ export function memoryConsole(host: AegisHostRuntime, principalId: string, scope
       return { noteId: note.note_id, version: note.version, contentDigest: note.content_digest };
     },
     decide: (id: string, action: "accept" | "ignore", revision: string) =>
-      decideDreamingSuggestion(db, actor, id, { action, revision, now }),
+      decideDreamingSuggestion(db, actor, id, { action, revision, now, markers: host.config.vault.registeredSlotMarkersForAudit() }),
+    restore: (id: string, version: number) => restoreArchivedMemory(db, actor, id, version),
   };
 }
 

@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
+import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
+
+const baseline = "3b9d215";
+const expected = Number(process.argv[2] ?? 13);
+const root = mkdtempSync(path.join(tmpdir(), "aegis-post-stage3-migration-"));
+const dataDir = path.join(root, "data");
+const backup = path.join(root, "backup");
+const archive = path.join(root, "baseline.tar");
+const baselineDir = path.join(root, "baseline");
+const commands: Array<{ command: string[]; exitCode: number }> = [];
+const run = (exe: string, args: string[]) => {
+  const result = spawnSync(exe, args, { encoding: "utf8", timeout: 45_000, windowsHide: true });
+  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  commands.push({ command: [exe, ...args], exitCode: result.status });
+};
+const maintenance = (entry: string, action: string) =>
+  run(LOCKED_NODE_EXE, [entry, "--stage", "3", "--data-dir", dataDir, action, backup]);
+const hashes = (dir: string) => ["aegis-gov.sqlite", "pi-durable.sqlite"].map((file) =>
+  createHash("sha256").update(readFileSync(path.join(dir, file))).digest("hex"));
+
+const model = await startFakeModelServer(path.join(root, "model"));
+let open: AegisHostRuntime | undefined;
+try {
+  mkdirSync(baselineDir);
+  run("git", ["archive", "--format=tar", "-o", archive, baseline, "src", "package.json"]);
+  run("tar", ["-xf", archive, "-C", baselineDir]);
+  symlinkSync(path.resolve("node_modules"), path.join(baselineDir, "node_modules"), "junction");
+  const oldEntry = path.join(baselineDir, "src", "index.ts");
+  const { AegisHostRuntime: BaselineHost } = await import(pathToFileURL(path.join(baselineDir, "src", "runtime", "harness.ts")).href);
+  const { upsertMemoryNote } = await import(pathToFileURL(path.join(baselineDir, "src", "capabilities", "memory", "store.ts")).href);
+  const modelId = "migration-fixture";
+  const vault = new HostCredentialVault();
+  vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
+    allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_MIGRATION_MODEL");
+  const config: AegisHostConfig = { dataDir, vault, now: () => Date.parse("2026-12-01T12:00:00Z"),
+    zone: "UTC", egressPolicy: { stage: 3 },
+    smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
+    modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: model.baseUrl, contextWindow: 8192,
+      maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true, priceSchedule: {
+        priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60,
+      } }],
+  };
+  const noteId = "legacy-memory";
+  const schema = (host: AegisHostRuntime) => Number(host.govDb.prepare("PRAGMA user_version").get()?.user_version);
+  const legacy = open = await BaselineHost.start(config) as AegisHostRuntime;
+  assert.equal(schema(legacy), 12);
+  const note = upsertMemoryNote(legacy.govDb, { noteId, principalId: "owner", scopeId: "scope:default", domain: "default",
+    tier: "L2", title: "Legacy memory fixture", body: "Synthetic migration data", now: config.now!(), operator: true }).note;
+  await model.queue({ scripts: [{ kind: "text", modelId, text: "Synthetic rollback trace." }] });
+  const conversation = await legacy.createManagedConversation();
+  await (await conversation.submit({ type: "input", content: "Synthetic migration input." }, context)).wait(context);
+  const epoch = legacy.runtimeEpoch;
+  const ledger = legacy.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all();
+  const conversationId = conversation.id;
+  const entries = (await conversation.entries({}, 30, undefined, context)).items;
+  assert.ok(entries.length > 0);
+  assert.ok(ledger.some(({ charged_mu }) => Number(charged_mu) > 0));
+  await legacy.close();
+  open = undefined;
+  maintenance(oldEntry, "--paired-backup");
+  const currentEntry = path.resolve("src/index.ts");
+  maintenance(currentEntry, "--verify-paired-backup");
+  const snapshots = hashes(backup);
+
+  for (const [label, version] of [["forward", expected], ["rollback", 12]] as const) {
+    if (label === "rollback") {
+      maintenance(currentEntry, "--restore-paired-backup");
+      assert.deepEqual(hashes(dataDir), snapshots);
+      assert.deepEqual(hashes(backup), snapshots);
+    }
+    const host = open = label === "forward" ? await AegisHostRuntime.start(config) : await BaselineHost.start(config);
+    assert.equal(schema(host), version);
+    assert.equal(host.runtimeEpoch, epoch);
+    assert.equal(host.startupReport.pairedCheck.ok, true);
+    const row = host.govDb.prepare("SELECT * FROM memory_notes WHERE note_id = ?").get(noteId)!;
+    if (label === "forward") {
+      assert.equal(row.recall_count, 0);
+      assert.equal(row.archived_at, null);
+      assert.ok(host.govDb.prepare("SELECT 1 FROM memory_dirty_queue WHERE note_id = ?").get(noteId));
+    }
+    assert.deepEqual(Object.fromEntries(Object.keys(note).map((key) => [key, row[key]])), { ...note });
+    assert.deepEqual(host.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all(), ledger);
+    const restored = await host.harness.conversation(conversationId, context);
+    assert.ok(restored);
+    assert.deepEqual((await restored.entries({}, 30, undefined, context)).items, entries);
+    await host.close();
+    open = undefined;
+  }
+  assert.equal((await model.stats()).totalPhysicalRequests, 1);
+  console.log(JSON.stringify({ schema: [12, expected, 12], baseline, commands, snapshots, physicalRequests: 1,
+    preserved: ["memory", "ledger", "epoch", "Pi trace"], node: process.version, sqlite: process.versions.sqlite }));
+} finally {
+  await open?.close();
+  await model.stop();
+  rmSync(root, { recursive: true, force: true });
+}

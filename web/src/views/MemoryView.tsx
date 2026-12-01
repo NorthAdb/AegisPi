@@ -190,7 +190,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
             {memory.review.suggestions.map((item) => (
               <article key={item.id} data-dreaming-id={item.id} data-dreaming-state={item.state} className="rounded-lg border border-slate-200 p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-medium">{item.kind === "DUPLICATE" ? "重复记忆" : "记忆冲突"} · {item.domain}</h4>
+                  <h4 className="font-medium">{{ DUPLICATE: "重复记忆", CONFLICT: "记忆冲突", STALE_ARCHIVE: "低热度归档",
+                    PROMOTE_TO_L0: "添加 L0 索引", DEMOTE_TO_L2: "正文移至 L2" }[item.kind]} · {item.domain}</h4>
                   <span className="text-xs text-slate-600">
                     {{ PENDING: "待审阅", ACCEPTED: "已接受", IGNORED: "已忽略", INVALIDATED: "来源已失效" }[item.state]}
                   </span>
@@ -207,16 +208,46 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                     ))}
                   </details>
                 )}
+                {item.proposal && (
+                  <details className="rounded-md bg-slate-50 p-2">
+                    <summary className="cursor-pointer font-medium">对比原文与提案</summary>
+                    <div className="grid gap-2 pt-2 sm:grid-cols-2">
+                      <div className="min-w-0 rounded border border-slate-200 p-2">
+                        <h5 className="font-medium">原文</h5>
+                        {item.sources.map((note) => (
+                          <p key={note.noteId} className="whitespace-pre-wrap break-words">{note.title}{"\n"}{note.body}</p>
+                        ))}
+                      </div>
+                      <div className="min-w-0 rounded border border-emerald-200 bg-emerald-50 p-2">
+                        <h5 className="font-medium">提案</h5>
+                        <p className="whitespace-pre-wrap break-words">{item.proposal.title}{"\n"}{item.proposal.body}</p>
+                      </div>
+                    </div>
+                  </details>
+                )}
                 {item.state === "PENDING" && (
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={busy} className="rounded-lg bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
-                      onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "accept"), "已生成审阅记忆。")}>接受</button>
+                      onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "accept"),
+                        item.kind === "STALE_ARCHIVE" ? "记忆已归档。" : "已采纳记忆建议。")}>接受</button>
                     <button type="button" disabled={busy} className="rounded-lg border border-slate-300 px-3 py-2"
                       onClick={() => void mutate(() => api.decideDreaming(scopeId, item.id, item.revision, "ignore"), "已忽略建议。")}>忽略</button>
                   </div>
                 )}
               </article>
             ))}
+            {memory.review.archived.length > 0 && (
+              <section className="space-y-2">
+                <h4 className="font-medium">已归档的记忆</h4>
+                {memory.review.archived.map((note) => (
+                  <div key={note.noteId} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 p-2">
+                    <span className="break-words">{note.title} · {note.domain}</span>
+                    <button type="button" disabled={busy} className="rounded-md border border-slate-300 px-2 py-1"
+                      onClick={() => void mutate(() => api.restoreMemory(scopeId, note.noteId, note.version), "记忆已还原。")}>还原</button>
+                  </div>
+                ))}
+              </section>
+            )}
             {memory.review.drafts.map((draft) => (
               <article key={draft.id} className="rounded-lg border border-slate-200 p-3 space-y-2" data-memory-save-draft>
                 <h4 className="font-medium">工具保存请求 · {draft.domain} · {draft.tier}</h4>

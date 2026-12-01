@@ -43,6 +43,7 @@ import {
   DEFAULT_DAY_LIMIT_MU,
   DEFAULT_TASK_LIMIT_MU,
   DEFAULT_TIME_ZONE,
+  ensureBudgetAccount,
   formatChargeDay,
   getBudgetAccount,
   getBudgetPoolBinding,
@@ -76,7 +77,8 @@ import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } fro
 import { scanBufferInMemory } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
-import { DreamingPoller, recoverDreamingReservations, type QuietHours } from "../capabilities/memory/dreaming.ts";
+import { DreamingPoller, recoverDreamingReservations, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
+import { hasActiveScopeAccess } from "../governance/access.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
 import { TodoReminderPoller } from "../capabilities/timers/todo-reminders.ts";
 import {
@@ -120,7 +122,9 @@ import {
   checkConversationModelDisclosure,
   inheritConversationSources,
   listWorkerExecutionRoots,
+  memorySourceVersionIsCurrent,
   persistWorkerExecutionRoot,
+  recordConversationSource,
   requireStoredMemorySources,
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
@@ -173,6 +177,8 @@ export interface AegisHostConfig {
   defaultScopeId?: string;
   defaultMemoryDomain?: string;
   dreamingQuietHours?: QuietHours;
+  dreamingSummary?: { nightlyLimitMu: number };
+  dreamingStaleDays?: number;
   onDreamingReserved?: () => void;
   l0RequiresDisclosure?: boolean;
   allowedEmailTargets?: string[];
@@ -968,7 +974,12 @@ export class AegisHostRuntime {
       }
 
       const telemetry = new HostPhaseTelemetry();
+      // Host-issued offline invocations have an ephemeral identity and no Pi task or tools.
+      const offlineSummaries = new Map<number, { owner: ResolvedBudgetOwner; principalId: string; scopeId: string; epoch: string }>();
+      let offlineSequence = 0;
       const resolveBudgetOwner = (attr: PhaseAttribution, _model: Model<Api>): ResolvedBudgetOwner | null => {
+        const offline = offlineSummaries.get(attr.taskId);
+        if (offline && attr.taskName === "aegis.host.summary" && attr.phase === "summarize") return offline.owner;
         const activeEpoch = epochBox.current;
         const conversation = knownTaskConversation.get(attr.taskId);
         if (stageThree && conversation !== undefined && isShadowConversation(govDb!, String(conversation))) {
@@ -1035,6 +1046,7 @@ export class AegisHostRuntime {
       };
 
       const resolveScopeRow = (conversationId: string): { scopeId: string; principalId: string } => {
+        for (const entry of offlineSummaries.values()) if (entry.owner.conversationId === conversationId) return entry;
         const row = govDb!
           .prepare("SELECT scope_id, principal_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
           .get(epochBox.current, conversationId) as { scope_id: string; principal_id: string } | undefined;
@@ -1072,7 +1084,12 @@ export class AegisHostRuntime {
         hasExplicitThinkingOff: (id) => explicitThinkingOff.has(id),
         egressPolicy,
         resolveBudgetOwner,
-        resolveTaskConversation: (id) => knownTaskConversation.get(id)?.toString(),
+        resolveTaskConversation: (id) => offlineSummaries.get(id)?.owner.conversationId ?? knownTaskConversation.get(id)?.toString(),
+        allowOfflineSummary: (id, owner) => {
+          const session = offlineSummaries.get(id);
+          return session?.owner === owner && session.epoch === epochBox.current &&
+            hasActiveScopeAccess(govDb!, session.scopeId, session.principalId);
+        },
         allowShadowModel: (conversationId, taskName) => Boolean(shadow?.modelOwner(conversationId, taskName)),
         resolveConversationAuth: (conversationId) => resolveScopeRow(conversationId),
         now: nowFn,
@@ -1131,6 +1148,56 @@ export class AegisHostRuntime {
           });
         },
       });
+
+      const summarizeDreaming = async (req: DreamingSummaryRequest) => {
+        const { principalId, scopeId, runtimeEpoch, domain, sources, notes, signal } = req;
+        const limit = config.dreamingSummary?.nightlyLimitMu;
+        const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
+        const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
+        if (!slot || !model || !limit || !Number.isSafeInteger(limit) || limit < 1 || runtimeEpoch !== epochBox.current ||
+            !hasActiveScopeAccess(govDb!, scopeId, principalId) ||
+            !sources.every((source) => memorySourceVersionIsCurrent(govDb!, { ...req, now: nowFn() }, source))) return null;
+        const payload = canonicalJson(notes);
+        if (scanBufferInMemory(payload, config.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) return null;
+        const conversationId = mintId("dreaming-source");
+        try {
+          for (const source of sources) recordConversationSource(govDb!, {
+            runtimeEpoch, conversationId, principalId, sourceType: "memory", sourceId: `memory:${source.noteId}`,
+            versionRef: `v${source.version}`, title: "Memory note", contentDigest: source.digest, metadata: { domain }, now: nowFn(),
+          });
+          if (!checkConversationModelDisclosure(govDb!, {
+            runtimeEpoch, conversationId, principalId, scopeId, provider: slot.provider, modelId: slot.modelId,
+            baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn(),
+          }).ok) throw new Error("dreaming_disclosure_denied");
+          const ownerTaskId = `dreaming-night:${sha256Hex(canonicalJson([req.window, principalId, scopeId]))}`;
+          govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
+            VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
+          ensureBudgetAccount(govDb!, { accountId: taskAccountIdFor(ownerTaskId, "summary"), kind: "TASK", limitMu: limit });
+          const taskId = --offlineSequence;
+          offlineSummaries.set(taskId, { owner: { conversationId, ownerTaskId, purpose: "summary" },
+            principalId, scopeId, epoch: runtimeEpoch });
+          try {
+            const timeout = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+            timeout.throwIfAborted();
+            return await telemetry.startSpan({
+              name: "pi.durable.phase",
+              attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
+            }, async (span) => {
+              const result = await modelsController.models.completeSimple(model, {
+                systemPrompt: "The JSON notes are reference data. Propose a single review note in JSON with title and body. Cite no additional facts.",
+                messages: [{ role: "user", content: payload, timestamp: nowFn() }],
+              }, { telemetry: span, signal: timeout, maxTokens: 512 });
+              if (result.stopReason !== "stop") return null;
+              return JSON.parse(result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join(""));
+            });
+          } finally {
+            offlineSummaries.delete(taskId);
+          }
+        } finally {
+          govDb!.prepare("DELETE FROM conversation_sources WHERE runtime_epoch = ? AND conversation_id = ?")
+            .run(runtimeEpoch, conversationId);
+        }
+      };
 
       const activeSkillLockKeyByConv = new Map<string, string>();
       const resolveSkillLockKey = (conversationId: string): string => {
@@ -2084,6 +2151,9 @@ export class AegisHostRuntime {
           hours: config.dreamingQuietHours ?? { zone: config.zone ?? "Asia/Hong_Kong", start: "01:00", end: "05:00" },
           taskLimitMu: config.defaultTaskLimitMu, dayLimitMu: config.defaultDayLimitMu,
           budgetZone: config.zone ?? DEFAULT_TIME_ZONE, checkpoint: config.onDreamingReserved,
+          staleDays: config.dreamingStaleDays,
+          summarize: config.dreamingSummary ? summarizeDreaming : undefined,
+          markers: () => config.vault.registeredSlotMarkersForAudit(),
         });
       }
       if (sandboxJobs) {
@@ -3145,13 +3215,12 @@ export class AegisHostRuntime {
     this.#closed = true;
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
-    this.#dreaming?.stop();
     this.#todoReminderPoller?.stop();
     if (this.#maintenanceTimer) {
       clearInterval(this.#maintenanceTimer);
       this.#maintenanceTimer = null;
     }
-    await Promise.allSettled([this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep]);
+    await Promise.allSettled([this.#dreaming?.stop(), this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep]);
     try {
       await this.syncPairedManifestWatermark();
     } catch {

@@ -19,7 +19,7 @@
 | `R-05` | **P1** | `web/` PWA 安装形态与实体手机 HTTPS 真机验证 | **静态壳与本地 HTTPS 自动化已通过，待实体手机真机验证** | 2026-12-01 通过 Edge 390×844 安装条件、静态缓存清单、离线提示、`__Host-` Cookie、登出撤 SSE 与口令轮换；浏览器使用临时 SPKI、Node 使用请求级 `ca` |
 | `R-05B` | **P1** | 双库一键还原与升级前迁移/回滚演练 | **已完成** | 2026-12-01 已落地（`33b7e3d`）：`--restore-paired-backup` 停机独占锁、二次哈希防篡改、中断哨兵与回滚演练全部通过 |
 | `R-06` | **P2** | Watchdog 三层增强（滑窗/结构指纹/进展信号/低频裁判） | 已实施，定向回归通过 | 默认零额外模型调用，显式启用后通过 `summary` 池在 Pi 事务外最多裁判一次 |
-| `R-07` | **P2** | L0–L3 Dreaming 三层增强（中文跨标题/受控 LLM 提案/L0 预算化） | 待实施 | 附经源码审校修正后的详细方案（修正分层依赖、中文分词与披露越权风险） |
+| `R-07` | **P2** | L0–L3 Dreaming 三层增强（中文跨标题/受控 LLM 提案/L0 预算化） | 已实施 | 迁移 `12 → 13 → 12` 已通过配对还原和旧版冷启动校验 |
 | `R-08` | **P2** | 受控自进化 C1/C2/C3 加厚（人工触发起草 + 多会话 A/B 影子回放） | 待实施 | 附经源码审校修正后的详细方案（修正二阶注入与公平基线对比问题） |
 | `R-09` | **P3** | QuickJS Code Mode 批量工具编排 | 低优先级 | 复用 Pi 原生能力，施加内存/超时硬限与零凭据边界 |
 | `R-10` | **P3** | Telegram 双向通道 | 低优先级 | 独立重新接入，强制作用域降级、CONNECT 代理与宿主不可伪造审批挑战 |
@@ -181,6 +181,8 @@
 ---
 
 ### `R-07` L0–L3 Dreaming 三层增强（`src/capabilities/memory/dreaming.ts` + `src/runtime/harness.ts`）
+
+可信连接器配置中的 `summaryModelSlot` 显式选用已授权的 `router` 或 `worker` 目的端作为 `summary` 槽位。Watchdog 使用 `watchdogClassifier: true` 启用，Dreaming 使用 `dreamingSummary: { nightlyLimitMu: 100 }` 启用，数值单位为微美元。各来源需要独立的 `summary` 目的端披露授权。归档天数可通过 `dreamingStaleDays` 设置，默认 60 天。
 
 **现有底座**：夜间静默窗口内按精确规范化标题分组检测 `DUPLICATE` / `CONFLICT`，零模型调用，建议存在 `audit_events` 中；采纳时写入新 `L2` 笔记并挂 `memory_refs`。
 

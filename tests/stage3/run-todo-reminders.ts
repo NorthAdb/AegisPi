@@ -155,7 +155,9 @@ try {
   const backupHashes = hashes(backup);
 
   const active = host = await AegisHostRuntime.start(config);
-  assert.equal(schema(active.govDb), 12);
+  const activeSchema = schema(active.govDb);
+  assert.ok(activeSchema >= 12);
+  assert.ok(active.govDb.prepare("PRAGMA table_info(personal_todos)").all().some(({ name }) => name === "remind_at"));
   assert.equal(active.runtimeEpoch, epoch);
   assert.equal(active.startupReport.pairedCheck.ok, true);
   assert.deepEqual({ ...row(active.govDb) }, { ...original, remind_at: null, reminded_at: null });
@@ -279,7 +281,7 @@ try {
   assert.equal(smtpReceipts, 0);
   console.log(JSON.stringify({
     status: "PASS", node: process.version, sqlite: process.versions.sqlite, baseline, commands,
-    schema: [11, 12, 11], backupHashes, sameEpoch: true, legacyTodoAndTracePreserved: true,
+    schema: [11, activeSchema, 11], backupHashes, sameEpoch: true, legacyTodoAndTracePreserved: true,
     reminderClaims: 2, completedTodoClaims: 0, crossPrincipal: 403, snapshotAndDeltas: true,
     snoozeMs: 3_600_000, physicalRequests, smtpReceipts,
   }));

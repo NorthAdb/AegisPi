@@ -465,6 +465,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateGovernanceSchema(db);
     migrateStageThreeSchema(db);
     migrateTodoReminderSchema(db);
+    migrateDreamingEnhancement(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1174,6 +1175,40 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateDreamingEnhancement(db: DatabaseSync): void {
+  const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version() >= 13) return;
+  withImmediateTx(db, () => {
+    if (version() >= 13) return;
+    db.exec(`
+      ALTER TABLE memory_notes ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE memory_notes ADD COLUMN last_recalled_at INTEGER;
+      ALTER TABLE memory_notes ADD COLUMN archived_at INTEGER;
+      CREATE TABLE memory_dirty_queue (
+        note_id TEXT PRIMARY KEY REFERENCES memory_notes(note_id),
+        generation INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO memory_dirty_queue(note_id) SELECT note_id FROM memory_notes WHERE deleted_at IS NULL;
+      CREATE TRIGGER memory_dirty_insert AFTER INSERT ON memory_notes BEGIN
+        INSERT INTO memory_dirty_queue(note_id) VALUES (NEW.note_id);
+      END;
+      CREATE TRIGGER memory_dirty_update AFTER UPDATE OF version, tier, archived_at, deleted_at, body, title ON memory_notes BEGIN
+        INSERT INTO memory_dirty_queue(note_id) VALUES (NEW.note_id)
+          ON CONFLICT(note_id) DO UPDATE SET generation = generation + 1;
+      END;
+      CREATE TABLE dreaming_proposals (
+        suggestion_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK(kind IN ('DUPLICATE','CONFLICT','STALE_ARCHIVE','PROMOTE_TO_L0','DEMOTE_TO_L2')),
+        proposed_title TEXT,
+        proposed_body TEXT,
+        evidence_refs_json TEXT NOT NULL,
+        proposal_sha256 TEXT NOT NULL
+      );
+      PRAGMA user_version = 13;
     `);
   });
 }

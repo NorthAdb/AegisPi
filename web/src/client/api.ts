@@ -541,11 +541,13 @@ export interface MemoryResponse {
       id: string;
       revision: string;
       domain: string;
-      kind: "DUPLICATE" | "CONFLICT";
+      kind: "DUPLICATE" | "CONFLICT" | "STALE_ARCHIVE" | "PROMOTE_TO_L0" | "DEMOTE_TO_L2";
+      proposal: { title: string; body: string } | null;
       state: "PENDING" | "ACCEPTED" | "IGNORED" | "INVALIDATED";
       sources: Array<{ noteId: string; version: number; title: string; body: string }>;
     }>;
     drafts: Array<{ id: string; revision: string; title: string; body: string; tier: MemoryTier; domain: string }>;
+    archived: Array<{ noteId: string; version: number; title: string; domain: string; archivedAt: number }>;
   };
   l0Snapshot: {
     domain: string;
@@ -922,6 +924,10 @@ export const api = {
   decideDreaming: (scopeId: string, id: string, revision: string, action: "accept" | "ignore") =>
     reqJson<{ ok: boolean; error?: string }>(`/api/memory/dreaming/suggestions/${encodeURIComponent(id)}/decide`, {
       method: "POST", body: JSON.stringify({ scopeId, revision, action }),
+    }),
+  restoreMemory: (scopeId: string, id: string, version: number) =>
+    reqJson<{ ok: boolean; error?: string }>(`/api/memory/${encodeURIComponent(id)}/restore`, {
+      method: "POST", body: JSON.stringify({ scopeId, version }),
     }),
   getMemoryModelContext: () => reqJson<MemoryModelContext>("/api/memory/model-context"),
   changeMemoryModelDisclosure: (noteId: string, authorized: boolean, confirmation: string) =>

@@ -232,6 +232,9 @@ interface TrustedConnectorsConfig {
   stageThreeSandbox?: AegisHostConfig["stageThreeSandbox"];
   dreamingQuietHours?: AegisHostConfig["dreamingQuietHours"];
   watchdogClassifier?: boolean;
+  dreamingSummary?: AegisHostConfig["dreamingSummary"];
+  dreamingStaleDays?: number;
+  summaryModelSlot?: "router" | "worker";
   workspace?: {
     allowedReadRelPaths?: string[];
     workspaceDir: string;
@@ -805,6 +808,11 @@ if (browserModel && syntheticOptIn) {
 }
 
 if (stage === 3) {
+  const summaryRole = trustedConfig?.summaryModelSlot;
+  if (summaryRole === "router" || summaryRole === "worker") {
+    const selected = modelSlots.find((slot) => slot.slotName === summaryRole && (slot.pool ?? "prod") === "prod");
+    if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "summary", pool: "summary", thinkingLevel: "off" });
+  }
   const replaySlot = modelSlots.find((slot) => slot.slotName === "router" && slot.provider === "fake-local" &&
     isLoopbackHost(new URL(slot.baseUrl).hostname));
   if (replaySlot) modelSlots.push({ ...replaySlot, pool: "shadow" });
@@ -887,6 +895,10 @@ const host = await AegisHostRuntime.start({
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
   ...(stage === 3 && trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
+  ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
+    trustedConfig!.dreamingSummary!.nightlyLimitMu > 0 ? { dreamingSummary: trustedConfig!.dreamingSummary } : {}),
+  ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingStaleDays) &&
+    trustedConfig!.dreamingStaleDays! > 0 ? { dreamingStaleDays: trustedConfig!.dreamingStaleDays } : {}),
   l0RequiresDisclosure: stageTwo,
   defaultTaskLimitMu: activePreferences?.taskLimitMu ?? taskLimitMu,
   defaultDayLimitMu: activePreferences?.dayLimitMu ?? dayLimitMu,

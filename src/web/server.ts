@@ -3198,6 +3198,21 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     }
   });
 
+  app.post("/api/memory/:noteId/restore", bodyLimit({ maxSize: 2048 }), async (c) => {
+    if (!stageThreeMemory) return c.json({ ok: false, error: "stage3_required" }, 404);
+    const body = await c.req.json<{ scopeId?: unknown; version?: unknown }>().catch(() => null);
+    if (!body || typeof body.scopeId !== "string" || typeof body.version !== "number" ||
+        !Number.isSafeInteger(body.version) || body.version < 1) return c.json({ ok: false, error: "invalid_memory" }, 400);
+    try {
+      memoryConsole(config.host, c.get("authSession").principalId, body.scopeId, nowFn()).restore(c.req.param("noteId"), body.version);
+      await projectionHub.notifyAllActive("memory_restored");
+      return c.json({ ok: true });
+    } catch (error) {
+      if (!(error instanceof MemoryWriteError)) throw error;
+      return c.json({ ok: false, error: error.message }, error.status);
+    }
+  });
+
   app.get("/api/memory", (c) => {
     const session = c.get("authSession");
     const query = (c.req.query("q") ?? "").trim();
@@ -3252,7 +3267,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       const rawRows = config.host.govDb
         .prepare(
           `SELECT * FROM memory_notes
-            WHERE principal_id = ? AND scope_id = ? AND deleted_at IS NULL AND quarantined = 0
+            WHERE principal_id = ? AND scope_id = ? AND deleted_at IS NULL AND archived_at IS NULL AND quarantined = 0
               AND (expires_at IS NULL OR expires_at > ?)
             ORDER BY created_at DESC
             LIMIT 100`,

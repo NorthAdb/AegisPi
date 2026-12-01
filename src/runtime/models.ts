@@ -80,6 +80,7 @@ export interface HostModelsConfig {
   resolveBudgetOwner: (attr: PhaseAttribution, model: Model<Api>) => ResolvedBudgetOwner | null;
   resolveTaskConversation?: (taskId: number) => string | undefined;
   allowShadowModel?: (conversationId: string, taskName: string) => boolean;
+  allowOfflineSummary?: (taskId: number, owner: ResolvedBudgetOwner) => boolean;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string } | null;
   now?: () => number;
   zone?: string;
@@ -778,9 +779,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       `).get(runtimeEpoch, owner.conversationId);
       const identity = { runtimeEpoch, conversationId: owner.conversationId, ...convAuth };
       const correctConversation = config.resolveTaskConversation?.(attr.taskId) === owner.conversationId;
+      const offlineSummary = pool === "summary" && owner.purpose === "summary" &&
+        config.allowOfflineSummary?.(attr.taskId, owner) === true;
       const allowed = correctConversation && convAuth && (pool === "shadow"
         ? config.allowShadowModel?.(owner.conversationId, attr.taskName) && !worker
-        : hasProductionConversation(config.govDb, { ...identity, principalId: convAuth.principalId })) &&
+        : offlineSummary || hasProductionConversation(config.govDb, { ...identity, principalId: convAuth.principalId })) &&
         (!worker || (worker["status"] === "RUNNING" && worker["cancelled_at"] === null && worker["current_scope"] === 1 &&
           hasConversationAccess(config.govDb, {
             ...identity, principalId: convAuth.principalId, conversationId: String(worker["parent_conversation_id"]),

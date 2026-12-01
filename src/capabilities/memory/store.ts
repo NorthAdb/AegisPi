@@ -21,6 +21,9 @@ export interface MemoryNoteRow {
   quarantined: number;
   quarantine_reasons_json: string;
   created_at: number;
+  recall_count: number;
+  last_recalled_at: number | null;
+  archived_at: number | null;
 }
 
 export interface UpsertMemoryNoteResult {
@@ -81,11 +84,22 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
     const tombstoned = db.prepare("SELECT 1 FROM memory_tombstones WHERE note_id = ?").get(params.noteId);
     if (previous && (previous.principal_id !== params.principalId || previous.scope_id !== params.scopeId ||
         previous.domain !== params.domain || previous.tier !== params.tier)) throw new MemoryWriteError(403, "memory_forbidden");
-    if (tombstoned || previous?.deleted_at != null || previous?.version !== params.expectedVersion ||
+    if (tombstoned || previous?.deleted_at != null || previous?.archived_at != null || previous?.version !== params.expectedVersion ||
         (previous && db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'dreaming_output' AND entity_id = ?")
           .get(params.noteId))) throw new MemoryWriteError(409, "memory_version_conflict");
     if (previous) invalidateDreamingReferences(db, { noteId: params.noteId }, params.now);
     if (previous && expiresAt === undefined) expiresAt = previous.expires_at;
+    if (params.tier === "L0" && !isQuarantined && (expiresAt == null || expiresAt > params.now)) {
+      const usage = db.prepare(`SELECT count(*) AS count,
+        coalesce(sum(length(note_id) + length(version) + length(title) + length(body) + 10),0) AS chars
+        FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND tier = 'L0' AND note_id <> ?
+          AND archived_at IS NULL AND deleted_at IS NULL AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)
+      `).get(params.principalId, params.scopeId, params.noteId, params.now)!;
+      const chars = [...l0Line(params.noteId, version, params.title, params.body)].length + 1;
+      if (Number(usage.count) >= L0_MAX_NOTES || Number(usage.chars) + chars > L0_MAX_CHARS) {
+        throw new MemoryWriteError(409, "memory_l0_budget_exceeded");
+      }
+    }
   }
   db.prepare(
     `INSERT INTO memory_notes(
@@ -217,11 +231,12 @@ export function deleteMemoryNoteWithTombstone(
 export function isNoteAccessible(
   db: DatabaseSync,
   note: MemoryNoteRow,
-  params: { principalId: string; scopeId: string; now: number },
+  params: { principalId: string; scopeId: string; now: number; includeArchived?: boolean },
 ): boolean {
   if (note.principal_id !== params.principalId) return false;
   if (note.scope_id !== params.scopeId) return false;
   if (note.deleted_at !== null) return false;
+  if (note.archived_at != null && !params.includeArchived) return false;
   if (note.quarantined !== 0) return false;
   if (note.expires_at !== null && params.now >= note.expires_at) return false;
   const tomb = db.prepare("SELECT 1 AS t FROM memory_tombstones WHERE note_id = ?").get(note.note_id);
@@ -236,6 +251,37 @@ export interface FrozenL0Snapshot {
   frozenAt: number;
   notes: Array<{ noteId: string; title: string; body: string; version: number; contentDigest: string }>;
   renderedText: string;
+}
+
+export const L0_MAX_CHARS = 2200;
+export const L0_MAX_NOTES = 12;
+export function l0Line(noteId: string, version: number, title: string, body: string) {
+  return `[L0:${noteId}@v${version}] ${title}: ${body}`;
+}
+
+export function listArchivedMemory(db: DatabaseSync, actor: { principalId: string; scopeId: string; now: number }) {
+  if (!hasActiveScopeAccess(db, actor.scopeId, actor.principalId)) throw new MemoryWriteError(403, "memory_forbidden");
+  return (db.prepare(`SELECT * FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND archived_at IS NOT NULL
+    AND deleted_at IS NULL ORDER BY archived_at DESC LIMIT 100`).all(actor.principalId, actor.scopeId) as unknown as MemoryNoteRow[])
+    .filter((note) => isNoteAccessible(db, note, { ...actor, includeArchived: true }) &&
+      checkSourceReadAuthorized(db, { ...actor, sourceType: "memory", resourceId: `memory:${note.domain}`, operation: "read" }).ok);
+}
+
+export function restoreArchivedMemory(db: DatabaseSync, actor: { principalId: string; scopeId: string; now: number }, noteId: string, version: number) {
+  withImmediateTx(db, () => {
+    const note = db.prepare("SELECT * FROM memory_notes WHERE note_id = ?").get(noteId) as MemoryNoteRow | undefined;
+    if (!note || !hasActiveScopeAccess(db, actor.scopeId, actor.principalId) ||
+        !isNoteAccessible(db, note, { ...actor, includeArchived: true }) ||
+        !checkSourceReadAuthorized(db, { ...actor, sourceType: "memory", resourceId: `memory:${note.domain}`, operation: "read" }).ok) {
+      throw new MemoryWriteError(403, "memory_forbidden");
+    }
+    if (note.version !== version) throw new MemoryWriteError(409, "memory_version_conflict");
+    if (note.archived_at === null) return;
+    db.prepare("UPDATE memory_notes SET archived_at = NULL, last_recalled_at = ? WHERE note_id = ?").run(actor.now, noteId);
+    db.prepare("INSERT INTO memory_notes_fts(note_id, title, body) VALUES (?, ?, ?)").run(noteId, note.title, note.body);
+    writeAuditEvent(db, { entityType: "memory_note", entityId: noteId, eventKey: `restored:${note.archived_at}`,
+      eventType: "memory_note_restored", occurredAt: actor.now });
+  });
 }
 
 export function freezeDomainL0Snapshot(
@@ -269,18 +315,27 @@ export function freezeDomainL0Snapshot(
       `SELECT * FROM memory_notes
         WHERE principal_id = ?
           AND scope_id = ?
-          AND domain = ?
           AND tier = 'L0'
+          AND archived_at IS NULL
           AND deleted_at IS NULL
           AND quarantined = 0
           AND (expires_at IS NULL OR expires_at > ?)
           AND note_id NOT IN (SELECT note_id FROM memory_tombstones)
         ORDER BY note_id ASC`,
     )
-    .all(params.principalId, params.scopeId, params.domain, params.now) as unknown as MemoryNoteRow[];
+    .all(params.principalId, params.scopeId, params.now) as unknown as MemoryNoteRow[];
 
+  let chars = 0;
+  let count = 0;
   const cleanNotes = rows
-    .filter((n) => isNoteAccessible(db, n, params))
+    .filter((n) => {
+      if (!isNoteAccessible(db, n, params) || count >= L0_MAX_NOTES) return false;
+      const next = [...l0Line(n.note_id, n.version, n.title, n.body)].length + 1;
+      if (chars + next > L0_MAX_CHARS) return false;
+      chars += next;
+      count++;
+      return n.domain === params.domain;
+    })
     .map((n) => ({
       noteId: n.note_id,
       title: n.title,
@@ -293,7 +348,7 @@ export function freezeDomainL0Snapshot(
   const renderedText =
     cleanNotes.length === 0
       ? ""
-      : cleanNotes.map((n) => `[L0:${n.noteId}@v${n.version}] ${n.title}: ${n.body}`).join("\n");
+      : cleanNotes.map((n) => l0Line(n.noteId, n.version, n.title, n.body)).join("\n");
 
   return {
     domain: params.domain,
@@ -395,6 +450,7 @@ export function recallMemory(
               AND n.scope_id = ?
               AND (? IS NULL OR n.domain = ?)
               AND n.deleted_at IS NULL
+              AND n.archived_at IS NULL
               AND n.quarantined = 0
               AND (n.expires_at IS NULL OR n.expires_at > ?)
               AND n.note_id NOT IN (SELECT note_id FROM memory_tombstones)
@@ -424,6 +480,7 @@ export function recallMemory(
             AND scope_id = ?
             AND (? IS NULL OR domain = ?)
             AND deleted_at IS NULL
+            AND archived_at IS NULL
             AND quarantined = 0
             AND (expires_at IS NULL OR expires_at > ?)
             AND note_id NOT IN (SELECT note_id FROM memory_tombstones)
@@ -523,7 +580,8 @@ export function recallMemory(
           continue;
         }
         const tomb = db.prepare("SELECT 1 AS t FROM memory_tombstones WHERE note_id = ?").get(target.note_id);
-        if (target.deleted_at !== null || tomb || (target.expires_at !== null && params.now >= target.expires_at)) {
+        if (target.archived_at !== null || target.deleted_at !== null || tomb ||
+            (target.expires_at !== null && params.now >= target.expires_at) || !isNoteAccessible(db, target, params)) {
           filteredCounts.expiredOrTombstonedExcluded++;
           continue;
         }
@@ -545,6 +603,15 @@ export function recallMemory(
     frontier = nextFrontier;
   }
 
+  if (items.length) withImmediateTx(db, () => {
+    const bump = db.prepare(`UPDATE memory_notes SET recall_count = recall_count + 1,
+      last_recalled_at = max(coalesce(last_recalled_at, 0), ?) WHERE note_id = ? AND version = ? RETURNING recall_count`);
+    const dirty = db.prepare(`INSERT INTO memory_dirty_queue(note_id) VALUES (?)
+      ON CONFLICT(note_id) DO UPDATE SET generation = generation + 1`);
+    for (const item of items) {
+      if (Number(bump.get(params.now, item.noteId, item.version)?.recall_count) === 3) dirty.run(item.noteId);
+    }
+  });
   return { ok: true, code: "ok", items, filteredCounts };
 }
 
