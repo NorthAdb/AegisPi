@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -329,6 +329,49 @@ try {
   host = undefined;
 
   const backup = path.join(directory, "backup");
+  const maintenance = (...args: string[]) => spawnSync(process.execPath, [
+    path.resolve("src/index.ts"), "--stage", "3", "--data-dir", dataDir, ...args,
+  ], { encoding: "utf8" });
+  const drill = path.join(directory, "restore-drill");
+  for (const args of [["--paired-backup", drill], ["--verify-paired-backup", drill]]) {
+    const result = maintenance(...args);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  host = await AegisHostRuntime.start(config);
+  const upgraded = await host.createManagedConversation({ principalId, slotName: "router" });
+  const busy = maintenance("--restore-paired-backup", drill);
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /already owned/);
+  await host.close();
+  host = undefined;
+  const changed = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"));
+  const ledgerBefore = changed.prepare("SELECT count(*) AS n FROM budget_reservations").get();
+  changed.exec("CREATE TABLE synthetic_upgrade (value INTEGER)");
+  changed.close();
+  const originals = ["aegis-gov.sqlite", "pi-durable.sqlite"].map((name) => path.join(dataDir, name));
+  const originalBytes = originals.map((file) => readFileSync(file));
+  const obstructedSidecar = path.join(dataDir, "pi-durable.sqlite-shm");
+  mkdirSync(obstructedSidecar);
+  try {
+    const failed = maintenance("--restore-paired-backup", drill);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /non-regular database file/);
+    assert.deepEqual(originals.map((file) => readFileSync(file)), originalBytes);
+  } finally { rmdirSync(obstructedSidecar); }
+  const restored = maintenance("--restore-paired-backup", drill);
+  assert.equal(restored.status, 0, restored.stderr);
+  const rollback = new DatabaseSync(path.join(JSON.parse(restored.stdout).rollbackDirectory, "aegis-gov.sqlite"));
+  assert.ok(rollback.prepare("SELECT name FROM sqlite_master WHERE name = 'synthetic_upgrade'").get());
+  rollback.close();
+  host = await AegisHostRuntime.start(config);
+  assert.equal(host.runtimeEpoch, runtimeEpoch);
+  assert.deepEqual(host.govDb.prepare("SELECT count(*) AS n FROM budget_reservations").get(), ledgerBefore);
+  assert.equal(host.govDb.prepare("SELECT name FROM sqlite_master WHERE name = 'synthetic_upgrade'").get(), undefined);
+  const restoredConversation = host.govDb.prepare("SELECT 1 FROM conversation_scopes WHERE conversation_id = ? AND runtime_epoch = ?");
+  assert.ok(restoredConversation.get(conversationId, runtimeEpoch));
+  assert.equal(restoredConversation.get(String(upgraded.id), runtimeEpoch), undefined);
+  await host.close();
+  host = undefined;
   const manifest = await createPairedBackupSnapshot(dataDir, backup, inspectPairedBackupTraceIdentity);
   assert.equal(manifest.runtime_epoch, runtimeEpoch);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
@@ -337,6 +380,9 @@ try {
   bytes[100] = bytes[100]! ^ 1;
   writeFileSync(govBackup, bytes);
   await assert.rejects(verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), /digest mismatch/);
+  const corrupt = maintenance("--restore-paired-backup", backup);
+  assert.equal(corrupt.status, 1);
+  assert.match(corrupt.stderr, /digest mismatch/);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     migrationRollback: true, budgetPools: reservations.length, oldCookieStatus: 401, oldSseClosed: true,
     downgradeBlocked: true, inventoryConflictPersisted: true, inFlightPollDrained: true, orphanCleanupCount: await orphanCount(), tamperedPairRejected: true,

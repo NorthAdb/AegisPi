@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
@@ -40,8 +40,8 @@ export function lockPipePathForDataDir(dataDir: string): string {
  * immediately closes the handle so the next instance can acquire ownership cleanly.
  */
 export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockHandle> {
-  const absDir = path.resolve(dataDir);
-  mkdirSync(absDir, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+  const absDir = realpathSync.native(dataDir);
   const pipePath = lockPipePathForDataDir(absDir);
   const metaPath = path.join(absDir, ".aegispi-instance.json");
 
@@ -70,6 +70,11 @@ export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockH
   // Unref so lock server alone does not hang a clean exit if caller closes properly,
   // though explicit release() is always called during graceful shutdown.
   server.unref();
+
+  if (existsSync(path.join(absDir, ".paired-restore-pending"))) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    throw new Error("An interrupted paired restore requires recovery from the rollback directory before opening these databases.");
+  }
 
   try {
     writeFileSync(

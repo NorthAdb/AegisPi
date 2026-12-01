@@ -35,7 +35,7 @@ import { openOperatorSettings } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
-import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
+import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
 import { AegisHostRuntime, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
 import { listOperatorModelCatalog, resolveOperatorModel } from "./runtime/models.ts";
@@ -72,11 +72,17 @@ const uiMode: "stage1" | "stage2" =
 const webDistDir = args["web-dist"] ?? process.env["AEGISPI_WEB_DIST"] ?? path.resolve("web/dist");
 const mobileHttpsOrigin = args["mobile-https-origin"] ?? process.env["AEGISPI_MOBILE_HTTPS_ORIGIN"];
 const dataDir = path.resolve(args["data-dir"] ?? process.env["AEGISPI_DATA_DIR"] ?? "data");
-if (args["paired-backup"] && args["verify-paired-backup"]) {
+const backupOperations = ["paired-backup", "verify-paired-backup", "restore-paired-backup"].filter((key) => args[key] !== undefined);
+if (backupOperations.length > 1) {
   throw new Error("Choose a single paired backup operation.");
 }
-if (args["paired-backup"] === "true" || args["verify-paired-backup"] === "true") {
+if (backupOperations.some((key) => !args[key] || args[key] === "true")) {
   throw new Error("A paired backup directory is required.");
+}
+if (args["restore-paired-backup"]) {
+  if (!args["data-dir"] || args["data-dir"] === "true") throw new Error("Restore requires an explicit --data-dir.");
+  console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity)));
+  process.exit(0);
 }
 if (args["paired-backup"]) {
   console.log(JSON.stringify(await createPairedBackupSnapshot(dataDir, path.resolve(args["paired-backup"]), inspectPairedBackupTraceIdentity)));

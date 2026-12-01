@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { acquireDataDirLock } from "./lock.ts";
@@ -472,6 +472,68 @@ export async function createPairedBackupSnapshot(
     };
     writeFileSync(path.join(directory, BACKUP_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
     return manifest;
+  } finally {
+    await lock.release();
+  }
+}
+
+export async function restorePairedBackupSnapshot(
+  dataDir: string,
+  directory: string,
+  inspectTraceIdentity: InspectTraceIdentity,
+): Promise<{ manifest: PairedBackupManifest; rollbackDirectory: string }> {
+  const lock = await acquireDataDirLock(dataDir);
+  try {
+    const manifest = await verifyPairedBackupManifest(directory, inspectTraceIdentity);
+    const files = [GOVERNANCE_BACKUP_FILE, TRACE_BACKUP_FILE];
+    const rollbackDirectory = mkdtempSync(path.join(lock.dataDir, `paired-rollback-${Date.now()}-`));
+    const incoming = path.join(rollbackDirectory, "incoming");
+    mkdirSync(incoming);
+    const staged: string[] = [];
+    const moved: string[] = [];
+    const installed: string[] = [];
+    const pending = path.join(lock.dataDir, ".paired-restore-pending");
+    let marked = false;
+    try {
+      for (const file of files) {
+        const destination = path.join(incoming, file);
+        staged.push(destination);
+        copyFileSync(path.join(directory, file), destination);
+      }
+      if (await hashBackupFile(staged[0]!) !== manifest.governance_sha256 ||
+          await hashBackupFile(staged[1]!) !== manifest.trace_sha256) {
+        throw new Error("Paired backup changed during staging.");
+      }
+      writeFileSync(pending, path.basename(rollbackDirectory), { flag: "wx", flush: true });
+      marked = true;
+      for (const file of files.flatMap((name) => [name, `${name}-wal`, `${name}-shm`])) {
+        const source = path.join(lock.dataDir, file);
+        const entry = lstatSync(source, { throwIfNoEntry: false });
+        if (!entry) continue;
+        if (!entry.isFile()) throw new Error("Restore destination contains a non-regular database file.");
+        renameSync(source, path.join(rollbackDirectory, file));
+        moved.push(file);
+      }
+      for (const file of files) {
+        renameSync(path.join(incoming, file), path.join(lock.dataDir, file));
+        installed.push(file);
+      }
+      rmdirSync(incoming);
+      unlinkSync(pending);
+      return { manifest, rollbackDirectory };
+    } catch (error) {
+      try {
+        for (const file of installed.reverse()) unlinkSync(path.join(lock.dataDir, file));
+        for (const file of moved.reverse()) renameSync(path.join(rollbackDirectory, file), path.join(lock.dataDir, file));
+        if (marked) unlinkSync(pending);
+        for (const file of staged) if (existsSync(file)) unlinkSync(file);
+        if (existsSync(incoming)) rmdirSync(incoming);
+        rmdirSync(rollbackDirectory);
+      } catch (rollbackError) {
+        throw new AggregateError([error, rollbackError], `Restore rollback failed. Retained files at ${rollbackDirectory}.`);
+      }
+      throw error;
+    }
   } finally {
     await lock.release();
   }
