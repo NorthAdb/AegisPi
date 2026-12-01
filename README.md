@@ -69,7 +69,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 ### 永久非目标与低优先级后续演进
 
 - **永久红线（绝不打破）**：不把密钥交由容器、MCP 公共环境、双库/WAL 或模型检查点处理；不做无人值守的自主脚本生成、自动技能晋升或自动覆写长期记忆；不堆叠 4,000+ SaaS OAuth、不做桌面 GUI Computer Use 或重型 Electron 壳。
-- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B` 一键启动与界面工作区授权、`R-02` 原生思考档位、`R-03` 无重启双槽位热切、`R-04` 待办到期提醒、`R-05` 安全 PWA 静态壳、`R-05B` 双库配对还原、以及 `R-06`–`R-08` Watchdog / Dreaming / 受控自进化三层加厚）已全部落地；剩余外部真机联调（`R-01`）与 P3 生态拓展（QuickJS Code Mode、Telegram、CalDAV、第二家模型供应商）见 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
+- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B` 一键启动与界面工作区授权、`R-02` 原生思考档位、`R-03` 无重启双槽位热切、`R-04` 待办到期提醒、`R-05` 安全 PWA 静态壳、`R-05B` 双库配对还原、以及 `R-06`–`R-08` Watchdog / Dreaming / 受控自进化三层加厚）已全部落地；下一优先项为 `R-08B`（Web 控制台向 Pi 官方原生 Elanor UI 过渡，方案 A），其余外部真机联调（`R-01`）与 P3 生态拓展（QuickJS Code Mode、Telegram、CalDAV、第二家模型供应商）见 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
 
 ---
 

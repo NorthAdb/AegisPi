@@ -21,6 +21,7 @@
 | `R-06` | **P2** | Watchdog 三层增强（滑窗/结构指纹/进展信号/低频裁判） | **已完成** | 2026-12-01 已落地（`b493a8a`）并通过全量验收 `stage3_70da87e1`：默认零额外模型调用（附加延迟 p95 `10.5 ms`），显式启用后经 `summary` 池在 Pi 事务外最多裁判一次 |
 | `R-07` | **P2** | L0–L3 Dreaming 三层增强（中文跨标题/受控 LLM 提案/L0 预算化） | **已完成** | 2026-12-01 已落地（`1dfdd2a`）并通过全量验收 `stage3_70da87e1`：中文跨标题匹配、可恢复归档、L0 硬预算与增量巡检通过，默认摘要请求 `0`，迁移 `12 → 13 → 12` 回滚演练通过 |
 | `R-08` | **P2** | 受控自进化 C1/C2/C3 加厚（人工触发起草 + 多会话 A/B 影子回放） | **已完成** | 2026-12-01 已落地（`e762be6`）并通过全量验收 `stage3_70da87e1`：手动起草白名单、3 组配对 A/B 回放并发峰值 2 且生产副作用全 `0`，迁移 `12 → 14 → 12` 回滚演练通过 |
+| `R-08B` | **P2** | Web 控制台向 Pi 官方原生 Elanor UI 过渡（方案 A） | **待实施（下一优先项）** | 经 ADR-0005 仅解冻 `web/` 依赖引入锁定版 `@earendil-works/elanor-*` 与 React `19.3.0`，移植 `apps/p3/plugins/max-roam/ui/` 纯展示对话/时间线原语，100% 保留 AegisPi 后端与零信任治理边界 |
 | `R-09` | **P3** | QuickJS Code Mode 批量工具编排 | 低优先级 | 复用 Pi 原生能力，施加内存/超时硬限与零凭据边界 |
 | `R-10` | **P3** | Telegram 双向通道 | 低优先级 | 独立重新接入，强制作用域降级、CONNECT 代理与宿主不可伪造审批挑战 |
 | `R-11` | **P3** | CalDAV 日历只读与草稿适配 | 低优先级 | 只读优先，写入走 Tier 1/2 审批 |
@@ -220,6 +221,40 @@
    - **放开真实低成本 `shadow` 模型槽位的前置门禁**：放宽 `shadow-replay.ts:48` 的 `syntheticSlot` 限制时，必须同时满足：(1) 槽位标记 `pool === "shadow"` 且 `outboundAuthorized === true`、(2) 通过 `VerifiedModelBoundContract`（`S2-P0-2`）、(3) 全部所选历史会话的来源均通过针对该 `shadow` 目的端的 `checkConversationModelDisclosure()`、(4) 三层生产隔离墙（`ShadowMetaDoc`、`scanConversations()` 双向对账、禁用 `tool_search`/压缩/提交器/写工具）100% 保持不变。
    - **配对 A/B 对比（新增 `shadow_batch_runs` 表，关键纠偏）**：一次允许选择 `3–5` 条同类历史会话（并发上限 `2`，启动前做整批 `shadow` 预算上界预检），每条会话在**同一 `shadow` 模型与同一 `recording_sha256`** 下并行分叉两条影子：`control`（当前生效 Skill 版本）vs `treatment`（候选修订版），在视图②输出步数、工具失败率、耗时与 `shadow` 微美元花费对照表，辅助人工在 C3 决策。保持既有单会话 `shadow_runs` 与阶段三全部测试 100% 向后兼容。
 3. **永久禁区**：**永不恢复**自动生成可执行脚本、无人值守自动晋升或自动补偿删除。
+
+---
+
+### `R-08B` Web 控制台向 Pi 官方原生 Elanor UI 过渡（方案 A，`web/`）
+
+**调研前提与架构边界（已核验官方 `earendil-works/pi` `main` 仓库）**：
+
+- 官方仓库 `packages/coding-agent` 不含 Web UI；`apps/` 下的 `p2`、`p3`、`p4` 及原生壳（`p2-mac`、`p3-mac`、`p3-windows`）均面向 `@earendil-works/pi-durable` + `@earendil-works/chord` 构建。其中 `p3` 已冻结、`p4` 尚无完整页面 chrome，且两者均强制要求 Node `>= 26.3.1` 与 POSIX Socket（拒绝在 Windows 启动）；`p2` 为官方标记即将淘汰的原型，且本身不含权限与审批边界。
+- 但三代官方界面共享同一套**已公开发布在 npm、零 Chord 耦合、许可宽松的 Elanor 设计系统**（`@earendil-works/design-tokens`、`@earendil-works/elanor-fonts`、`@earendil-works/elanor-icons-react`、`@earendil-works/elanor-react`），且 `apps/p3/plugins/max-roam/ui/`（91 个文件）已将新版 p2 Elanor 对话界面解耦为纯展示 React 组件（`Message`、`ToolCall`、`Timeline`、`Ticker`、`StepLabel`、`Composer`、`SidePanel`、`Sheet` 等），对 `p3` 的唯一依赖仅为图标 re-export。
+- **方案 A 核心原则**：不引入 `@earendil-works/chord`，不改动后端 `src/web/server.ts` 的 HTTP + SSE + `__Host-` Cookie + 严格 CSP（`script-src 'self'`、零外链 CDN）与全部零信任治理语义；仅在独立前端 `web/` 中接入锁定版官方 Elanor 底座与移植后的 `max-roam` 展示原语，实现原生 Pi 暖石编辑风视觉与流畅交互，同时无损承接 AegisPi 全部治理能力（内联审批/决策/例程草稿卡、微美元预算条、记忆 L0–L3 与 Dreaming 提案、工作区授权与受控自进化、审计抽屉）。
+
+**前置 ADR 与依赖门禁（强制要求）**：
+
+1. **新增 [ADR-0005](../adr/0005-web-elanor-native-ui.md)**：仅授权解冻并更新独立前端 `web/package.json` 与 `web/package-lock.json`；**根目录 `package.json`、`package-lock.json`、`@earendil-works/pi-*@1.6.0`、`src/governance/approvals.ts`、`src/governance/effects.ts`、`tests/week1/`、`tests/week2/` 继续 100% 冻结**。
+2. **精确锁版（零 `^`/`~`，使用锁定 Node `22.23.5` + npm `10.9.9` 执行 `npm --prefix web install --ignore-scripts`）**：
+   - 新增 `@earendil-works/design-tokens` (`0.1.1`)、`@earendil-works/elanor-fonts` (`0.1.0`)、`@earendil-works/elanor-icons-react` (`0.1.0`)、`@earendil-works/elanor-react` (`0.1.2`)；若移植 `max-roam/ui/` 直接导入 `@base-ui/react`，显式声明 `@base-ui/react` (`1.8.0`) 避免隐式传递依赖。
+   - 同步将 `web/` 的 `react` / `react-dom` 从 `19.0.0` 升级至 `19.3.0`（`@types/react` `19.2.14`、`@types/react-dom` `19.2.3`）以满足 `@earendil-works/elanor-react` 的 `peerDependencies: "^19.2.0"`。
+   - 同步刷新 `docs/v2/web-dependency-integrity.json` 与 `tests/stage3/run-all.ts` 中的 `EXPECTED_WEB_LOCK_SHA256` 及 `web` 锁文件冻结基线校验。
+3. **严格 CSP 与 PWA 安全不降级**：自托管字体（`.woff2`）经 Vite 打包至 `web/dist/assets/`（`src/web/static.ts` 已支持 `font/woff2` 与 `font-src 'self' data:`）；浅/深/跟随系统无闪烁主题初始化**禁止**在 `index.html` 中写内联 `<script>`（严禁放宽 `script-src 'self'`），应使用静态外链脚本（如 allowlist 的 `/theme-init.js` 或同步入口模块）；`web/public/sw.js` 仍仅缓存带 `x-aegispi-static: 1` 的静态资产与离线页，绝不缓存 `/` 或 `/api/*`。
+
+**分三波落地清单**：
+
+1. **Wave U1（底座、主题与外壳）**：
+   - 落地 ADR-0005 与锁定依赖；建立 `@layer reset, elanor;` 样式层（加载 `pi.css`、`mallos-serif.css`、`commit-mono.css`、`elanor.min.css` 并做好中英文混排字体回退）；实现 `system / light / dark` 三态主题切换（同步写 `<html data-color-scheme>` 与 `<meta name="theme-color">`）。
+   - 用 Elanor `Layout` + `Sidebar` + `SideNavigation` 重构主外壳：左侧可折叠/拖拽宽度的侧边栏承接「+ 新建对话」、会话列表、带红点计数的「等你处理」、以及「工作台」「记忆与成本」入口，底部固定「设置」、三态主题切换与今日微美元预算摘要；`390×844` 窄屏自动切换为抽屉导航。
+2. **Wave U2（原生对话流、活动时间线与内联治理卡）**：
+   - 移植 `max-roam` 纯展示原语重构 `web/src/views/ChatView.tsx`：用户消息采用右对齐暖底气泡，助手回答采用左对齐无框 `Prose` + `CodeSnippet`（含复制按钮与安全 Markdown 渲染，严禁放开原始 HTML）。
+   - 将当前折叠式思考与工具状态升级为原生 **Activity 滚轮（单行状态 + 步数 + 耗时）+ 桌面右侧 `SidePanel` / 手机全宽底部拖拽 `Sheet` 时间线**，按时间顺序展开流式 `thinking_delta`、工具调用 `Input/Output` 与脱敏错误；保留前台停止（Abort）、纠偏（Steer）与后台 Worker 进度呈现。
+   - 升级底部 `Composer`（自动增高、键盘不失焦、思考档位与模型选择器、缓存命中率/微美元花费与上下文进度条），并将 `InlineApprovalCard`、`InlineDecisionCard`、`InlineRoutineDraftCard` 统一重塑为 Elanor 暖石风格卡片。
+3. **Wave U3（治理视图统一与 `Ctrl+K` 命令面板）**：
+   - 将 `ApprovalsView`、`WorkspaceView`（含 Skill 候选与 A/B 影子对比）、`MemoryView`（含 L0–L3 与 Dreaming Diff 提案）、`SettingsPanel`（分节钻取式 Sheet/Modal）、`AuditLogDrawer` 统一迁至 Elanor 组件与语义 token，清理冗余手写样式。
+   - 接入 Elanor `SearchDialog` 实现全局 `Ctrl+K` 命令面板（快速切换会话/视图、切换模型与思考档位、打开设置与审计抽屉、触发主题切换）。
+
+**验收标准**：前后端 `typecheck`、`web` 构建、全量 `tests/stage3/run-all.ts`（含全部既有 Edge 桌面与 `390×844` 窄屏验收、PWA 静态壳、锁文件摘要与分层门禁）全部退出码 `0`；浅/深色切换无闪烁、零 `ResizeObserver` 控制台报错、零 CSP 违规、零外部网络请求；桌面与 `390×844` 窄屏人工走查通过。
 
 ---
 
