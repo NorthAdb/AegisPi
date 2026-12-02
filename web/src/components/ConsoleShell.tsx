@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Button, Layout, Sidebar, SideNavigation } from "@earendil-works/elanor-react";
+import { Button, Layout, Menu, Sidebar, SideNavigation } from "@earendil-works/elanor-react";
 import { AddIcon, BookIcon, ChatBubbleIcon, FolderIcon, HistoryIcon, InboxIcon, LeftPanelCloseIcon,
   LeftPanelOpenIcon, LogoutIcon, MenuIcon, SettingsIcon } from "@earendil-works/elanor-icons-react";
-import type { ConversationItem } from "../client/api";
+import { MoreHorizIcon } from "@earendil-works/elanor-icons-react/more-horiz";
+import { api, type ConversationItem } from "../client/api";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { SearchIcon } from "@earendil-works/elanor-icons-react/search";
 
@@ -28,6 +29,8 @@ interface Props {
   conversations: ConversationItem[];
   selectedId: string | null;
   onConversation: (id: string) => void;
+  conversationManagement: boolean;
+  onManageConversation: (item: ConversationItem, action: "rename" | "archive" | "delete") => void;
   onCreate: () => void;
   onSettings?: () => void;
   onWorkspaceSettings?: () => void;
@@ -43,13 +46,16 @@ interface Props {
 export function ConsoleShell(props: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<string>();
+  const [showArchived, setShowArchived] = useState(false);
   const [width, setWidth] = useState(264);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
-  const visible = props.conversations.filter((item) =>
-    item.conversationId === props.selectedId || !item.scopeId.startsWith("scope:model-test:"));
+  const visible = props.conversations.filter((item) => Boolean(item.archived) === showArchived &&
+    (item.conversationId === props.selectedId || !item.scopeId.startsWith("scope:model-test:")));
   function dismiss() {
+    setActiveMenu(undefined);
     if (drawer) opener.current?.focus();
     setDrawer(false);
   }
@@ -106,16 +112,52 @@ export function ConsoleShell(props: Props) {
                 </SideNavigation.List>
               </SideNavigation.Root>
               <div className="console-threads" data-thread-list>
-                <h2>最近会话</h2>
-                {!visible.length && <p>暂无会话</p>}
+                <div className="thread-list-heading">
+                  <h2>{showArchived ? "已归档会话" : "最近会话"}</h2>
+                  {props.conversationManagement && <Button hierarchy="tertiary" data-action="toggle-archived"
+                    aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>
+                    {showArchived ? "查看最近" : "查看已归档"}
+                  </Button>}
+                </div>
+                {!visible.length && <p>{showArchived ? "暂无归档" : "暂无会话"}</p>}
                 {[...visible].reverse().map((item) => {
-                  const label = item.scopeId.startsWith("scope:model-test:") ? "模型连接测试" : `会话 #${item.conversationId}`;
-                  return <button key={`${item.runtimeEpoch}:${item.conversationId}`} type="button"
-                    data-conversation-item={item.conversationId} aria-current={item.conversationId === props.selectedId ? "true" : undefined}
-                    onClick={() => { dismiss(); props.onConversation(item.conversationId); }}>
-                    <span title={label}>{label}</span>
-                    {!item.isActiveEpoch && <small>旧代际</small>}
-                  </button>;
+                  const probe = item.scopeId.startsWith("scope:model-test:");
+                  const label = probe ? "模型连接测试" : item.title || `会话 #${item.conversationId}`;
+                  return <div className="thread-row" key={`${item.runtimeEpoch}:${item.conversationId}`}>
+                    <button type="button" className="thread-link" data-conversation-item={item.conversationId}
+                      aria-current={item.conversationId === props.selectedId ? "true" : undefined}
+                      onClick={() => { dismiss(); props.onConversation(item.conversationId); }}>
+                      <span title={label}>{label}</span>
+                      {!item.isActiveEpoch && <small>旧代际</small>}
+                    </button>
+                    {props.conversationManagement && item.isActiveEpoch && !probe && <Menu.Root
+                      open={activeMenu === item.conversationId}
+                      onOpenChange={(open) => setActiveMenu((current) =>
+                        open ? item.conversationId : current === item.conversationId ? undefined : current)}>
+                      <Menu.Trigger className="thread-more" aria-label={`会话操作 ${label}`} data-thread-menu={item.conversationId}>
+                        <MoreHorizIcon />
+                      </Menu.Trigger>
+                      <Menu.Portal>
+                        <Menu.Positioner align="end" side="bottom" sideOffset={5} className="thread-menu-position">
+                          <Menu.Popup className="thread-menu" data-thread-popup={item.conversationId}>
+                            <Menu.Item data-thread-action="rename" onClick={() => {
+                              dismiss(); props.onManageConversation(item, "rename");
+                            }}>重命名</Menu.Item>
+                            <Menu.Item data-thread-action="archive" onClick={() => {
+                              setActiveMenu(undefined); props.onManageConversation(item, "archive");
+                            }}>
+                              {item.archived ? "还原" : "归档"}
+                            </Menu.Item>
+                            <Menu.LinkItem data-thread-action="export" href={api.conversationExportUrl(item)}
+                              download onClick={() => setActiveMenu(undefined)}>导出 Markdown</Menu.LinkItem>
+                            <Menu.Item data-thread-action="delete" onClick={() => {
+                              dismiss(); props.onManageConversation(item, "delete");
+                            }}>删除</Menu.Item>
+                          </Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.Root>}
+                  </div>;
                 })}
               </div>
             </Sidebar.Content>

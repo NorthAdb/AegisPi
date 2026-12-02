@@ -3,6 +3,7 @@ import { api, type ConversationItem, type ConversationThinking, type PersonalTod
 import { Button, Card, Input } from "@earendil-works/elanor-react";
 import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
 import { CommandPalette, type Command } from "./components/CommandPalette";
+import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView } from "./views/ApprovalsView";
@@ -39,6 +40,8 @@ export const App: React.FC = () => {
 
   const [activeView, setActiveView] = useState<ViewId>("chat");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [conversationManagement, setConversationManagement] = useState(false);
+  const [conversationDialog, setConversationDialog] = useState<{ item: ConversationItem; action: "rename" | "delete" }>();
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
@@ -91,6 +94,7 @@ export const App: React.FC = () => {
     if (myRefreshSeq !== refreshSeqRef.current) return;
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
+      setConversationManagement(Boolean(cRes.data.conversationManagement));
       const selectionChangedInFlight = selectionSeqRef.current !== selSeqAtStart;
       setConversations((current) => {
         const pinnedId = selectionChangedInFlight ? selectedIdRef.current : null;
@@ -109,7 +113,7 @@ export const App: React.FC = () => {
         const wanted = restoreFor && !prev ? readNavigation(restoreFor).conversationId : prev;
         const next = wanted && incoming.some((x) => x.conversationId === wanted)
           ? wanted
-          : incoming.filter((item) => !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
+          : incoming.filter((item) => !item.archived && !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
         selectedIdRef.current = next;
         return next;
       });
@@ -151,6 +155,28 @@ export const App: React.FC = () => {
     setSelectedConversationId(id);
     setActiveView("chat");
     rememberNavigation("chat", id);
+  };
+
+  const saveConversation = async (item: ConversationItem, patch: { title?: string; archived?: boolean }) => {
+    const { data } = await api.updateConversation(item, patch);
+    if (!data.ok) return "无法更新会话，请刷新后重试。";
+    setConversations((current) => current.map((entry) => entry.conversationId === item.conversationId &&
+      entry.runtimeEpoch === item.runtimeEpoch ? { ...entry, title: data.title, archived: data.archived } : entry));
+    return undefined;
+  };
+
+  const deleteConversation = async (item: ConversationItem) => {
+    const { data } = await api.deleteConversation(item);
+    if (!data.ok) return data.code === "conversation_busy" ? "会话仍有运行或待处理事项，完成后可删除。" : "无法删除会话，请刷新后重试。";
+    setConversations((current) => current.filter((entry) => entry.conversationId !== item.conversationId || entry.runtimeEpoch !== item.runtimeEpoch));
+    if (selectedIdRef.current === item.conversationId) {
+      selectionSeqRef.current++;
+      selectedIdRef.current = null;
+      setSelectedConversationId(null);
+    }
+    void refreshGlobalData().catch(() => {});
+    showToast("会话已删除。");
+    return undefined;
   };
 
   const openAuditLog = (target?: { runId?: string; triggerId?: string }) => {
@@ -231,6 +257,8 @@ export const App: React.FC = () => {
     setPrincipalId(null);
     setCanManageSettings(false);
     setCanManageWorkspace(false);
+    setConversationManagement(false);
+    setConversationDialog(undefined);
     setSettingsSection(null);
     setAuditLogOpen(false);
     setCommandsOpen(false);
@@ -317,9 +345,10 @@ export const App: React.FC = () => {
     ...Object.entries(themes).map(([theme, label]) => ({
       id: `theme-${theme}`, title: label, group: "主题", keywords: theme, run: () => setTheme(theme as Theme),
     })),
-    ...conversations.filter((item) => item.conversationId === selectedConversationId || !item.scopeId.startsWith("scope:model-test:"))
+    ...conversations.filter((item) => !item.archived &&
+      (item.conversationId === selectedConversationId || !item.scopeId.startsWith("scope:model-test:")))
       .reverse().map((item) => ({
-        id: `conversation-${item.runtimeEpoch}-${item.conversationId}`, title: `会话 #${item.conversationId}`,
+        id: `conversation-${item.runtimeEpoch}-${item.conversationId}`, title: item.title || `会话 #${item.conversationId}`,
         group: item.isActiveEpoch ? "会话" : "旧代际会话", keywords: item.scopeId, run: () => openConversation(item.conversationId),
       })),
   ];
@@ -360,6 +389,12 @@ export const App: React.FC = () => {
 
       <ConsoleShell activeView={activeView} onView={changeView} inboxCount={inboxCount}
         conversations={conversations} selectedId={selectedConversationId} onConversation={openConversation}
+        conversationManagement={conversationManagement} onManageConversation={(item, action) => {
+          if (action !== "archive") setConversationDialog({ item, action });
+          else void saveConversation(item, { archived: !item.archived }).then((issue) => {
+            showToast(issue ?? (item.archived ? "会话已还原。" : "会话已归档。"));
+          }).catch(() => showToast("本机连接中断，请重试。"));
+        }}
         onCreate={() => void handleCreateConversation()} chargedMu={todayChargedMu} limitMu={todayLimitMu}
         onSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
         workspaceWarning={workspaceWarning}
@@ -416,7 +451,11 @@ export const App: React.FC = () => {
         )}
         {activeView === "memory" && <MemoryView onToast={showToast} />}
       </ConsoleShell>
-      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen} />
+      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen}
+        conversationSearch={conversationManagement} onConversation={openConversation} />
+      {conversationDialog && <ConversationDialog {...conversationDialog} onClose={() => setConversationDialog(undefined)}
+        onSave={(title) => title === undefined ? deleteConversation(conversationDialog.item) :
+          saveConversation(conversationDialog.item, { title })} />}
       {auditLogOpen && (
         <AuditLogDrawer
           target={auditTarget}

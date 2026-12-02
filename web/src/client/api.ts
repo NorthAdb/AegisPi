@@ -14,7 +14,17 @@ export interface ConversationItem {
   runtimeEpoch: string;
   isActiveEpoch: boolean;
   createdAt: number;
+  title?: string | null;
+  archived?: boolean;
 }
+
+export type ConversationSearchResult = {
+  conversationId: string;
+  runtimeEpoch: string;
+  title: string | null;
+  archived: boolean;
+  snippet: string;
+};
 
 export interface ProposalView {
   proposalId: string;
@@ -746,9 +756,19 @@ export const api = {
     }),
   logout: () => reqJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   listConversations: () =>
-    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[] }>(
+    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; conversationManagement?: boolean }>(
       "/api/conversations",
     ),
+  searchConversations: (query: string, signal: AbortSignal) =>
+    reqJson<{ ok: boolean; results?: ConversationSearchResult[] }>(`/api/conversations/search?q=${encodeURIComponent(query)}`, { signal }),
+  updateConversation: (item: ConversationItem, patch: { title?: string; archived?: boolean }) =>
+    reqJson<{ ok: boolean; title?: string | null; archived?: boolean }>(`/api/conversations/${encodeURIComponent(item.conversationId)}`,
+      { method: "PATCH", body: JSON.stringify({ ...patch, runtimeEpoch: item.runtimeEpoch }) }),
+  deleteConversation: (item: ConversationItem) =>
+    reqJson<{ ok: boolean; code: string }>(`/api/conversations/${encodeURIComponent(item.conversationId)}?epoch=${encodeURIComponent(item.runtimeEpoch)}`,
+      { method: "DELETE" }),
+  conversationExportUrl: (item: ConversationItem) =>
+    `/api/conversations/${encodeURIComponent(item.conversationId)}/export?epoch=${encodeURIComponent(item.runtimeEpoch)}`,
   createConversation: (slotName: "router" | "worker" = "router") =>
     reqJson<{ ok: boolean; conversationId: string; runtimeEpoch: string }>("/api/conversations", {
       method: "POST",

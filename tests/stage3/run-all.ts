@@ -263,6 +263,7 @@ const stage3Suites: SuiteSpec[] = [
   // Sample watchdog latency before the Docker and browser integration suites.
   { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
+  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["15", "14"], timeoutMs: 5 * 60_000 },
   { key: "stage3Foundation", script: "tests/stage3/run-stage3-foundation.ts", timeoutMs: 20 * 60_000 },
   { key: "todoReminders", script: "tests/stage3/run-todo-reminders.ts", timeoutMs: 120_000 },
   { key: "pwaHttps", script: "tests/stage3/run-pwa-https.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
@@ -271,6 +272,7 @@ const stage3Suites: SuiteSpec[] = [
   { key: "r08cWeb", script: "tests/stage3/run-r08c-web.ts", timeoutMs: 90_000 },
   { key: "r08cOperations", script: "tests/stage3/run-r08c-operations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r08cChat", script: "tests/stage3/run-r08c-chat.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "r08cConversations", script: "tests/stage3/run-r08c-conversations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "sandboxPipeline", script: "tests/stage3/run-sandbox-pipeline.ts", timeoutMs: 20 * 60_000 },
   { key: "bgWorker", script: "tests/stage3/run-bg-worker.ts", timeoutMs: 20 * 60_000 },
   { key: "shadowReplay", script: "tests/stage3/run-shadow-replay.ts", timeoutMs: 20 * 60_000 },

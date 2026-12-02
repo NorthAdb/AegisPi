@@ -16,7 +16,8 @@ export function hasProductionConversation(
   if (isShadowConversation(db, target.conversationId)) return false;
   const row = db.prepare(`
     SELECT c.principal_id FROM conversation_scopes c JOIN runtime_epochs e USING (runtime_epoch)
-    WHERE c.runtime_epoch = ? AND c.conversation_id = ? AND e.status = 'ACTIVE'
+      LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)
+    WHERE c.runtime_epoch = ? AND c.conversation_id = ? AND e.status = 'ACTIVE' AND m.deleted_at IS NULL
   `).get(target.runtimeEpoch, target.conversationId);
   return typeof row?.principal_id === "string" && hasConversationAccess(db, {
     ...target, principalId: target.principalId ?? row.principal_id,

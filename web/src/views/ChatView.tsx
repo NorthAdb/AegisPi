@@ -88,7 +88,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const foreground = snapshot?.isActiveEpoch ? snapshot.foreground : undefined;
   const canChangeHistory = Boolean(foreground && !foreground.running && !foreground.compacting && !sending && !pendingControl &&
     !messageAction && snapshot?.revokedSourceCount === 0 && !snapshot.proposals.some((proposal) =>
-      proposal.approvalState === "PENDING" || proposal.effect?.state === "READY" || proposal.effect?.state === "SUBMITTING") &&
+      proposal.approvalState === "PENDING" || ["READY", "SUBMITTING", "UNKNOWN"].includes(proposal.effect?.state ?? "")) &&
     !snapshot.businessDecisions?.some((decision) => decision.state === "PENDING"));
   const lastBranchable = snapshot?.messages.filter((message) => message.canBranch).at(-1);
   const background = snapshot?.backgroundWorkers ?? [];
@@ -110,7 +110,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       (event.target as HTMLElement).closest("button")) event.preventDefault();
   };
   const [showLatest, setShowLatest] = useState(false);
-  const selectedScope = conversations.find((c) => c.conversationId === selectedConversationId)?.scopeId;
+  const selected = conversations.find((c) => c.conversationId === selectedConversationId);
+  const selectedScope = selected?.scopeId;
   const modelTest = selectedScope?.startsWith("scope:model-test:") ?? false;
   const lastUserIndex = snapshot?.messages.map((message) => message.role).lastIndexOf("user") ?? -1;
   const lastUser = snapshot?.messages[lastUserIndex];
@@ -583,7 +584,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="min-h-12 py-1 bg-canvas border-b border-line px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 chat-heading">
           <div className="flex items-center gap-2 min-w-0 overflow-hidden">
             <h1 className="text-sm font-semibold text-ink truncate">
-              {modelTest ? "模型连接测试" : selectedConversationId ? `会话 #${selectedConversationId}` : "未选择会话"}
+              {modelTest ? "模型连接测试" : selectedConversationId ? selected?.title || `会话 #${selectedConversationId}` : "未选择会话"}
             </h1>
             {snapshot?.proposals.some((p) => p.approvalState === "PENDING" && !p.expired) && (
               <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-caution-surface text-caution border border-line">
@@ -697,7 +698,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     <ChatMarkdown text={content} />}
                   <div className="chat-message-actions">
-                    {!message.failed && <CopyButton aria-label="复制 Markdown" value={content} />}
+                    {!message.failed && (message.entryId !== undefined || !snapshot?.revokedSourceCount) &&
+                      <CopyButton aria-label="复制 Markdown" value={content} />}
                     {turn.user?.canBranch && turn.user.entryId !== undefined && message.entryId !== undefined &&
                       <Button hierarchy="tertiary" data-action="retry-message" disabled={!canChangeHistory}
                         onClick={() => void branch(turn.user!.entryId!)}>重新生成</Button>}

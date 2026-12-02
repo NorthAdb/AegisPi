@@ -74,6 +74,13 @@ import {
 } from "../governance/rules.ts";
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
+import {
+  advanceConversationIndex, changeConversationMetadata, findConversationMatches, getConversationMetadata,
+  normalizeConversationSearch, purgeConversationSearch,
+} from "../governance/conversation-metadata.ts";
+import {
+  conversationMarkdown, defaultConversationTitle, readTranscriptEntries, RESTRICTED_CONVERSATION_TEXT, sanitizeConversationText,
+} from "./conversation-transcript.ts";
 import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
 import { createWatchdog, parseWatchdogVerdict } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } from "./background-workers.ts";
@@ -126,6 +133,7 @@ import type { ManagedWorkspaceImporter } from "../capabilities/workspace/importe
 import {
   getWorkerExecutionRoot,
   findRelatedConversationIdsByOwnerTask,
+  getSourceReadRevocationWatermark,
   checkConversationModelDisclosure,
   inheritConversationSources,
   listWorkerExecutionRoots,
@@ -499,6 +507,7 @@ export class AegisHostRuntime {
   readonly #knownTaskConversation = new Map<number, number>();
   readonly #inFlightChatAdmissions = new Map<string, Promise<SubmitChatCommandResult>>();
   readonly #conversationActions = new Set<string>();
+  readonly #conversationIndexing = new Map<string, Promise<void>>();
   readonly #changeListeners = new Set<(ev: ConversationLiveChange) => void>();
   readonly #workerTasksByParent: Map<
     string,
@@ -1598,6 +1607,7 @@ export class AegisHostRuntime {
           workspacePolicyEnabled: stageThree && Boolean(config.workspaceReadRoot || config.managedWorkspaceImporter),
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
+            if (stageThree) void host.#queueConversationIndex(conversationId);
             emitChange({
               conversationId,
               kind: "governance",
@@ -2516,6 +2526,154 @@ export class AegisHostRuntime {
     }));
   }
 
+  #conversationIdentity(conversationId: string, principalId?: string) {
+    const runtimeEpoch = this.runtimeEpoch;
+    const row = this.govDb.prepare(`
+      SELECT c.principal_id, c.scope_id, c.created_at
+      FROM conversation_scopes c LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)
+      WHERE c.runtime_epoch = ? AND c.conversation_id = ? AND m.deleted_at IS NULL
+    `).get(runtimeEpoch, conversationId) as { principal_id: string; scope_id: string; created_at: number } | undefined;
+    if (!row || (principalId !== undefined && principalId !== row.principal_id) || row.scope_id.startsWith(MODEL_PROBE_SCOPE_PREFIX)) return null;
+    const target = { runtimeEpoch, conversationId, principalId: row.principal_id, scopeId: row.scope_id, createdAt: row.created_at };
+    return hasProductionConversation(this.govDb, target) ? target : null;
+  }
+
+  #hasReadableConversationSources(target: ConversationTarget & { scopeId: string }): boolean {
+    return verifyAllConversationSourcesReadAuthorized(this.govDb, {
+      ...target, conversationIds: findRelatedConversationIdsByOwnerTask(this.govDb, target.runtimeEpoch, target.conversationId),
+      now: this.#now(),
+    }).ok;
+  }
+
+  getConversationTitle(target: ConversationTarget, scopeId: string): string | null {
+    const metadata = getConversationMetadata(this.govDb, target);
+    if (!metadata?.title || metadata.deleted_at !== null) return null;
+    if (!this.#hasReadableConversationSources({ ...target, scopeId })) return null;
+    return metadata.title;
+  }
+
+  #transcriptSanitizer() {
+    const markers = [...this.config.vault.registeredSecretMarkersForAudit(), ...(this.config.consoleCredentials?.values() ?? [])];
+    return (value: string): string => {
+      try { this.config.webSearch?.guard(value); } catch { return "[credential_redacted]"; }
+      return sanitizeConversationText(value, markers);
+    };
+  }
+
+  #queueConversationIndex(conversationId: string): Promise<void> {
+    if (this.#closed || this.config.egressPolicy?.stage !== 3) return Promise.resolve();
+    const previous = this.#conversationIndexing.get(conversationId) ?? Promise.resolve();
+    const task = previous.then(() => this.#indexConversation(conversationId)).catch(() => {
+      // Search can retry indexing without changing the outcome of an already admitted chat.
+    }).finally(() => {
+      if (this.#conversationIndexing.get(conversationId) === task) this.#conversationIndexing.delete(conversationId);
+    });
+    this.#conversationIndexing.set(conversationId, task);
+    return task;
+  }
+
+  async #indexConversation(conversationId: string) {
+    if (this.#closed) return;
+    const target = this.#conversationIdentity(conversationId);
+    if (!target) return;
+    const metadata = getConversationMetadata(this.govDb, target);
+    if (!this.#hasReadableConversationSources(target)) {
+      if (metadata?.indexed_through_id != null) purgeConversationSearch(this.govDb, target);
+      return;
+    }
+    const { principalId, scopeId } = target;
+    const watermark = getSourceReadRevocationWatermark(this.govDb, principalId, scopeId);
+    const after = metadata?.indexed_through_id ?? 0;
+    const conv = await this.harness.conversation(Number(conversationId) as ConversationId, BACKGROUND_CONTEXT);
+    if (!conv) return;
+    const transcript = await readTranscriptEntries(conv, after);
+    if (target.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) ||
+        watermark !== getSourceReadRevocationWatermark(this.govDb, principalId, scopeId)) return;
+    if (!this.#hasReadableConversationSources(target)) {
+      if (metadata?.indexed_through_id != null) purgeConversationSearch(this.govDb, target);
+      return;
+    }
+    const current = getConversationMetadata(this.govDb, target);
+    if ((current?.indexed_through_id ?? null) !== (metadata?.indexed_through_id ?? null) ||
+        (current?.indexed_through_id !== null && transcript.latest === after && metadata)) return;
+    const sanitize = this.#transcriptSanitizer();
+    const rows = transcript.messages.map((message) => ({ ...message, text: sanitize(message.text) }));
+    const firstUser = rows.find(({ role }) => role === "user");
+    advanceConversationIndex(this.govDb, target, { cursor: transcript.latest, now: this.#now(),
+      reset: current?.indexed_through_id == null, rows: rows.filter(({ text }) => text.trim() && text !== "[credential_redacted]"),
+      title: !current?.title && firstUser ? defaultConversationTitle(firstUser.text) : undefined });
+  }
+
+  async searchConversations(principalId: string, query: string) {
+    const runtimeEpoch = this.runtimeEpoch;
+    const owned = this.govDb.prepare(`
+      SELECT c.conversation_id, m.indexed_through_id
+      FROM conversation_scopes c LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)
+      WHERE c.runtime_epoch = ? AND c.principal_id = ? AND m.deleted_at IS NULL AND c.scope_id NOT LIKE 'scope:model-test:%'
+    `).all(runtimeEpoch, principalId);
+    for (const row of owned) {
+      const id = String(row.conversation_id);
+      if (row.indexed_through_id == null) await this.#queueConversationIndex(id);
+      else await this.#conversationIndexing.get(id);
+    }
+    if (runtimeEpoch !== this.runtimeEpoch) return [];
+    const terms = [...new Set(normalizeConversationSearch(query).split(/\s+/u).filter(Boolean))];
+    if (!terms.length) return [];
+    const results: Array<{ conversationId: string; runtimeEpoch: string; title: string | null; archived: boolean; snippet: string }> = [];
+    for (const match of findConversationMatches(this.govDb, { runtimeEpoch, principalId }, terms)) {
+      const target = { runtimeEpoch, principalId, scopeId: match.scope_id, conversationId: match.conversation_id };
+      if (!hasProductionConversation(this.govDb, target)) continue;
+      if (!this.#hasReadableConversationSources(target)) {
+        purgeConversationSearch(this.govDb, target);
+        continue;
+      }
+      const text = match.message.replace(/\s+/gu, " ").trim();
+      const position = normalizeConversationSearch(text).indexOf(terms[0]!);
+      const start = Math.max(0, position - 40);
+      const snippet = (start ? "…" : "") + text.slice(start, start + 142) + (text.length > start + 142 ? "…" : "");
+      results.push({ conversationId: match.conversation_id, title: match.title, snippet,
+        archived: match.archived_at !== null, runtimeEpoch });
+      if (results.length === 25) break;
+    }
+    return results;
+  }
+
+  updateConversationDetails(target: ConversationTarget, patch: { title?: string; archived?: boolean }) {
+    const owned = this.#conversationIdentity(target.conversationId, target.principalId);
+    if (!owned || owned.runtimeEpoch !== target.runtimeEpoch) return null;
+    if (patch.title !== undefined && this.#transcriptSanitizer()(patch.title) !== patch.title) return null;
+    return changeConversationMetadata(this.govDb, target, patch, this.#now());
+  }
+
+  async deleteConversation(target: ConversationTarget): Promise<ConversationActionResult> {
+    if (target.runtimeEpoch === this.runtimeEpoch && getConversationMetadata(this.govDb, target)?.deleted_at != null) {
+      return { status: 200, code: "deleted" };
+    }
+    return this.#idleConversationAction(target, async () => {
+      if (!this.#conversationIdentity(target.conversationId, target.principalId)) return { status: 403, code: "forbidden" };
+      changeConversationMetadata(this.govDb, target, { delete: true }, this.#now());
+      return { status: 200, code: "deleted" };
+    });
+  }
+
+  async exportConversation(target: ConversationTarget): Promise<string | null> {
+    const owned = this.#conversationIdentity(target.conversationId, target.principalId);
+    if (!owned || owned.runtimeEpoch !== target.runtimeEpoch) return null;
+    const conv = await this.harness.conversation(Number(target.conversationId) as ConversationId, BACKGROUND_CONTEXT);
+    if (!conv) return null;
+    const { messages } = await readTranscriptEntries(conv);
+    if (owned.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target)) return null;
+    const allowed = this.#hasReadableConversationSources(owned);
+    const worker = getPersistedBudgetBinding(this.govDb, {
+      runtimeEpoch: target.runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: target.conversationId,
+    })?.purpose === "worker";
+    const sanitize = this.#transcriptSanitizer();
+    const title = this.getConversationTitle(target, owned.scopeId) ?? `会话 #${target.conversationId}`;
+    return conversationMarkdown(title, owned.createdAt, messages.map((message) => ({
+      ...message, text: allowed || (message.role === "user" && !worker) ? sanitize(message.text) : RESTRICTED_CONVERSATION_TEXT,
+    })));
+  }
+
   async #idleConversationAction(target: ConversationTarget, action: (conv: Conversation, scopeId: string) => Promise<ConversationActionResult>): Promise<ConversationActionResult> {
     if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
     if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
@@ -2539,7 +2697,7 @@ export class AegisHostRuntime {
         SELECT 1 FROM proposals p JOIN approvals a ON a.proposal_id = p.proposal_id
           LEFT JOIN effects e ON e.approval_id = a.approval_id, target
           WHERE p.runtime_epoch = target.epoch AND p.conversation_id IN (SELECT value FROM json_each(target.ids))
-            AND (a.state = 'PENDING' OR e.state IN ('READY', 'SUBMITTING'))
+            AND (a.state = 'PENDING' OR e.state IN ('READY', 'SUBMITTING', 'UNKNOWN'))
         UNION ALL SELECT 1 FROM business_decisions d, target
           WHERE d.runtime_epoch = target.epoch AND d.conversation_id IN (SELECT value FROM json_each(target.ids)) AND d.state = 'PENDING'
         UNION ALL SELECT 1 FROM background_worker_bindings w, target
@@ -2820,6 +2978,7 @@ export class AegisHostRuntime {
         kind: "governance",
         detail: { commandId: cmd.command_id, status: "ADMITTED", submissionId },
       });
+      await this.#queueConversationIndex(params.conversationId);
 
       if (this.config.onAfterChatGovReceiptBeforeHttp) {
         await this.config.onAfterChatGovReceiptBeforeHttp({
@@ -3509,7 +3668,7 @@ export class AegisHostRuntime {
       this.#maintenanceTimer = null;
     }
     await Promise.allSettled([this.#dreaming?.stop(), this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep,
-      this.#shadow?.waitForBatch(), ...this.#draftingCandidates.values()]);
+      this.#shadow?.waitForBatch(), ...this.#draftingCandidates.values(), ...this.#conversationIndexing.values()]);
     try {
       await this.syncPairedManifestWatermark();
     } catch {

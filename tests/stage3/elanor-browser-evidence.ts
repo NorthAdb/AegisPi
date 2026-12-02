@@ -45,7 +45,7 @@ export async function captureConsole(cdp: MinimalCdpClient, out: string | undefi
       new Promise(resolve => setTimeout(resolve, 400)),
     ]);
     const viewport = [innerWidth, innerHeight];
-    const panels = document.querySelectorAll('[data-view-panel], .chat-heading, [data-command-panel], [data-settings-dialog], [data-audit-log-drawer]');
+    const panels = document.querySelectorAll('[data-view-panel], .chat-heading, [data-command-panel], [data-settings-dialog], [data-audit-log-drawer], [data-conversation-dialog], .thread-menu');
     const overflow = Math.max(document.documentElement.scrollWidth - innerWidth,
       ...Array.from(panels, panel => panel.scrollWidth - panel.clientWidth));
     const overflowingElements = overflow > 0 ? Array.from(document.querySelectorAll('[data-view-panel] *'))

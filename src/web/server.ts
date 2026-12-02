@@ -316,6 +316,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   }
 
   const nowFn = config.now ?? (() => Date.now());
+  const hasConversationMetadata = Boolean(config.host.govDb.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE name = 'conversation_metadata' AND type = 'table'",
+  ).get());
+  const conversationManagement = hasConversationMetadata && config.host.config.egressPolicy?.stage === 3;
+  const conversationMetadataJoin = hasConversationMetadata ? "LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)" : "";
+  const visibleConversation = hasConversationMetadata ? "AND m.deleted_at IS NULL" : "";
   if (!config.host.config.consoleCredentials) {
     synchronizeConsoleTokenFingerprints(config.host.govDb, new Map(
       principalCredentials.map(({ principalId, token }) => [principalId, token]),
@@ -328,7 +334,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (isShadowConversation(config.host.govDb, convIdStr)) return false;
     const convScope = config.host.govDb
       .prepare(
-        "SELECT scope_id, principal_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",
+        `SELECT c.scope_id, c.principal_id FROM conversation_scopes c ${conversationMetadataJoin}
+          WHERE c.runtime_epoch = ? AND c.conversation_id = ? ${visibleConversation}`,
       )
       .get(targetEpoch, convIdStr) as { scope_id: string; principal_id: string } | undefined;
     if (!convScope || convScope.principal_id !== principalId) {
@@ -362,7 +369,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
     const convScope = config.host.govDb
       .prepare(
-        "SELECT scope_id, principal_id, runtime_epoch FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",
+        `SELECT c.scope_id, c.principal_id, c.runtime_epoch FROM conversation_scopes c ${conversationMetadataJoin}
+          WHERE c.runtime_epoch = ? AND c.conversation_id = ? ${visibleConversation}`,
       )
       .get(targetEpoch, convIdStr) as { scope_id: string; principal_id: string; runtime_epoch: string } | undefined;
     if (!convScope || convScope.principal_id !== principalId) {
@@ -380,7 +388,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       ? await config.host.readConversationLiveState(convIdStr)
       : { messages: [], livePartial: null, activeTools: [], workerTasks: [] };
     const thinking = isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null;
-    if (activeEpoch !== config.host.runtimeEpoch) return null;
+    if (activeEpoch !== config.host.runtimeEpoch || !verifyConversationAccess(targetEpoch, convIdStr, principalId)) return null;
     const now = nowFn();
     const boundTask = config.host.getConversationBudgetTaskId(convIdStr, targetEpoch);
     const relatedConvIds = new Set<string>([convIdStr]);
@@ -852,10 +860,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const activeEpoch = config.host.runtimeEpoch;
     const rows = config.host.govDb
       .prepare(
-        `SELECT conversation_id, scope_id, principal_id, runtime_epoch, created_at
-           FROM conversation_scopes
-          WHERE principal_id = ?
-          ORDER BY created_at ASC`,
+        `SELECT c.conversation_id, c.scope_id, c.principal_id, c.runtime_epoch, c.created_at,
+            ${hasConversationMetadata ? "m.archived_at" : "NULL AS archived_at"}
+           FROM conversation_scopes c ${conversationMetadataJoin}
+          WHERE c.principal_id = ? ${visibleConversation}
+          ORDER BY c.created_at ASC`,
       )
       .all(session.principalId) as Array<{
       conversation_id: string;
@@ -863,10 +872,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       principal_id: string;
       runtime_epoch: string;
       created_at: number;
+      archived_at: number | null;
     }>;
     return c.json({
       principalId: session.principalId,
       activeRuntimeEpoch: activeEpoch,
+      conversationManagement,
       conversations: rows.filter((r) => !isShadowConversation(config.host.govDb, r.conversation_id)).map((r) => ({
         conversationId: r.conversation_id,
         scopeId: r.scope_id,
@@ -874,7 +885,66 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         runtimeEpoch: r.runtime_epoch,
         isActiveEpoch: r.runtime_epoch === activeEpoch,
         createdAt: r.created_at,
+        ...(conversationManagement ? {
+          title: config.host.getConversationTitle({
+            runtimeEpoch: r.runtime_epoch, conversationId: r.conversation_id, principalId: session.principalId,
+          }, r.scope_id),
+          archived: r.archived_at !== null,
+        } : {}),
       })),
+    });
+  });
+
+  app.get("/api/conversations/search", async (c) => {
+    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
+    const query = c.req.query("q")?.trim() ?? "";
+    if (!query || Array.from(query).length > 128 || /[\u0000-\u001f\u007f]/u.test(query)) {
+      return c.json({ ok: false, code: "invalid_query" }, 400);
+    }
+    const results = await config.host.searchConversations(c.get("authSession").principalId, query);
+    return c.json({ ok: true, results });
+  });
+
+  app.patch("/api/conversations/:id", bodyLimit({ maxSize: 2048 }), async (c) => {
+    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ ok: false, code: "invalid_metadata" }, 400);
+    const { title, archived, runtimeEpoch = config.host.runtimeEpoch, ...unknown } = body as Record<string, unknown>;
+    if (Object.keys(unknown).length || (title === undefined && archived === undefined) ||
+        typeof runtimeEpoch !== "string" || (title !== undefined && (typeof title !== "string" || !title.trim() ||
+          Array.from(title.trim()).length > 80 || /[\u0000-\u001f\u007f]/u.test(title))) ||
+        (archived !== undefined && typeof archived !== "boolean")) return c.json({ ok: false, code: "invalid_metadata" }, 400);
+    const metadata = config.host.updateConversationDetails({
+      runtimeEpoch, principalId: c.get("authSession").principalId, conversationId: c.req.param("id"),
+    }, { title: typeof title === "string" ? title.trim().normalize("NFKC") : undefined, archived: archived as boolean | undefined });
+    if (!metadata) return c.json({ ok: false, code: "forbidden" }, 403);
+    return c.json({ ok: true, title: metadata.title, titleSource: metadata.title_source, archived: metadata.archived_at !== null });
+  });
+
+  app.delete("/api/conversations/:id", async (c) => {
+    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
+    const target = {
+      runtimeEpoch: c.req.query("epoch") ?? config.host.runtimeEpoch, conversationId: c.req.param("id"),
+      principalId: c.get("authSession").principalId,
+    };
+    const result = await config.host.deleteConversation(target);
+    if (result.status === 200) projectionHub.invalidateConversation(target, "conversation_deleted");
+    return c.json({ ok: result.status === 200, code: result.code }, result.status);
+  });
+
+  app.get("/api/conversations/:id/export", async (c) => {
+    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
+    const conversationId = c.req.param("id");
+    const markdown = await config.host.exportConversation({
+      runtimeEpoch: c.req.query("epoch") ?? config.host.runtimeEpoch, conversationId,
+      principalId: c.get("authSession").principalId,
+    });
+    if (markdown === null) return c.json({ ok: false, code: "forbidden_or_not_found" }, 403);
+    return c.body(markdown, 200, {
+      "content-type": "text/markdown; charset=utf-8",
+      "content-disposition": `attachment; filename="aegispi-conversation-${conversationId}.md"`,
+      "x-content-type-options": "nosniff",
     });
   });
 

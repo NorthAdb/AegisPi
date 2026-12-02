@@ -467,6 +467,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateTodoReminderSchema(db);
     migrateDreamingEnhancement(db);
     migrateShadowBatches(db);
+    migrateConversationManagement(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1176,6 +1177,68 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateConversationManagement(db: DatabaseSync): void {
+  const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version() >= 15) return;
+  withImmediateTx(db, () => {
+    if (version() >= 15) return;
+    db.exec(`
+      CREATE TABLE conversation_metadata (
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        conversation_id TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        title TEXT,
+        title_source TEXT CHECK(title_source IN ('auto','manual')),
+        archived_at INTEGER,
+        deleted_at INTEGER,
+        updated_at INTEGER NOT NULL,
+        indexed_through_id INTEGER,
+        PRIMARY KEY (runtime_epoch, conversation_id),
+        CHECK ((title IS NULL) = (title_source IS NULL))
+      );
+      CREATE INDEX conversation_metadata_principal ON conversation_metadata(principal_id, runtime_epoch, updated_at);
+      CREATE INDEX conversation_metadata_scope ON conversation_metadata(scope_id, principal_id);
+      CREATE VIRTUAL TABLE conversation_messages_fts USING fts5(
+        normalized, message UNINDEXED, runtime_epoch UNINDEXED, conversation_id UNINDEXED,
+        principal_id UNINDEXED, entry_id UNINDEXED, tokenize='trigram'
+      );
+      INSERT INTO conversation_messages_fts(conversation_messages_fts, rank) VALUES('secure-delete', 1);
+
+      CREATE TRIGGER conversation_search_source_revoked AFTER UPDATE OF revoked_at ON source_read_grants
+      WHEN OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
+      BEGIN
+        DELETE FROM conversation_messages_fts
+          WHERE principal_id = NEW.principal_id AND (runtime_epoch, conversation_id) IN (
+            SELECT runtime_epoch, conversation_id FROM conversation_metadata
+             WHERE principal_id = NEW.principal_id AND scope_id = NEW.scope_id
+          );
+        UPDATE conversation_metadata SET indexed_through_id = NULL
+          WHERE principal_id = NEW.principal_id AND scope_id = NEW.scope_id;
+      END;
+      CREATE TRIGGER conversation_search_scope_revoked AFTER UPDATE OF scope_epoch ON scopes
+      WHEN NEW.scope_epoch <> OLD.scope_epoch
+      BEGIN
+        DELETE FROM conversation_messages_fts WHERE (runtime_epoch, conversation_id) IN (
+          SELECT runtime_epoch, conversation_id FROM conversation_metadata WHERE scope_id = NEW.scope_id
+        );
+        UPDATE conversation_metadata SET indexed_through_id = NULL WHERE scope_id = NEW.scope_id;
+      END;
+      CREATE TRIGGER conversation_search_deleted AFTER UPDATE OF deleted_at ON conversation_metadata
+      WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
+      BEGIN
+        DELETE FROM conversation_messages_fts WHERE runtime_epoch = NEW.runtime_epoch AND conversation_id = NEW.conversation_id;
+      END;
+      CREATE TRIGGER conversation_search_epoch_retired AFTER UPDATE OF status ON runtime_epochs
+      WHEN OLD.status = 'ACTIVE' AND NEW.status = 'RETIRED'
+      BEGIN
+        DELETE FROM conversation_messages_fts WHERE runtime_epoch = NEW.runtime_epoch;
+      END;
+      PRAGMA user_version = 15;
     `);
   });
 }

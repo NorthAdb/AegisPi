@@ -85,6 +85,16 @@ button, a, input, select, textarea { outline-offset: 2px; }
 }
 .console-threads button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .console-threads small { flex: none; color: var(--muted); }
+.thread-list-heading, .thread-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.thread-list-heading h2 { flex: 1; }
+.console-threads .thread-list-heading button { width: auto; min-height: 44px; white-space: nowrap; }
+.console-threads .thread-link { flex: 1; min-width: 0; min-height: 44px; }
+.console-threads .thread-more { flex: 0 0 44px; width: 44px; height: 44px; justify-content: center; color: var(--muted); }
+.thread-more svg { width: 20px; height: 20px; }
+.thread-menu-position { z-index: 66; }
+.thread-menu-position .thread-menu { min-width: 156px; background: var(--canvas); color: var(--ink); border: 1px solid var(--line); }
+.thread-menu :is([role="menuitem"], a) { min-height: 44px; padding-inline: 12px; color: var(--ink); }
+.thread-menu [data-highlighted] { background: var(--filled); }
 .console-footer { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; }
 .console-footer button { justify-content: flex-start; gap: 8px; }
 .console-budget { display: grid; gap: 3px; color: var(--muted); padding: 3px 8px 8px; font-size: 12px; }
@@ -341,6 +351,8 @@ select[aria-label="颜色主题"] {
   padding: 0 12px; overflow-wrap: anywhere;
 }
 .command-result .command-title { font: 550 14px/1.4 var(--sans); }
+.command-result-text { display: grid; min-width: 0; gap: 3px; padding-block: 5px; }
+.command-result .command-excerpt { color: var(--muted); white-space: normal; font-size: 12px; }
 .command-result .command-group { flex: none; color: var(--muted); font: 12px/1.4 var(--sans); }
 .command-panel a[data-highlighted] { background: var(--filled); }
 .console-sidebar button, .console-body .mobile-header button { color: var(--ink); }
@@ -379,6 +391,15 @@ select[aria-label="颜色主题"] {
   position: fixed; inset: 0; z-index: 61; display: grid; padding: 12px;
 }
 .settings-viewport { place-items: center; }
+.settings-viewport > .conversation-dialog {
+  width: min(420px, 100%); max-width: 100%; padding: 18px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--canvas); color: var(--ink); overflow-wrap: anywhere;
+}
+.conversation-dialog form { display: grid; gap: 14px; margin-top: 12px; }
+.conversation-dialog label { display: grid; gap: 6px; font-size: 13px; }
+.conversation-dialog :is(button, input) { min-height: 44px; }
+.conversation-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: end; }
+.conversation-dialog [role="alert"] { color: var(--critical); }
 .settings-viewport > .settings-popup, .audit-viewport > .audit-popup {
   display: flex; flex-direction: column; min-height: 0; padding: 0; gap: 0;
   max-width: 100%; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
