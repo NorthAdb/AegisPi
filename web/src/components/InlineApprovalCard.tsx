@@ -255,7 +255,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               data-action="save-draft"
               disabled={!dirty || busy}
               onClick={() => void handleSaveDraft()}
-              className="px-3 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink text-xs font-medium disabled:opacity-40"
+              className="px-3 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink text-xs font-medium disabled:opacity-55"
             >
               保存草稿
             </Button>

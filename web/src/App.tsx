@@ -219,6 +219,7 @@ export const App: React.FC = () => {
     selectedIdRef.current = null;
     setPrincipalId(null);
     setCanManageSettings(false);
+    setCanManageWorkspace(false);
     setSettingsSection(null);
     setAuditLogOpen(false);
     setCommandsOpen(false);
