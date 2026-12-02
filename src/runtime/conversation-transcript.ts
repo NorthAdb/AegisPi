@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AssistantEntry, UserEntry, type Conversation, type Cursor, type EntryId } from "@earendil-works/pi-durable";
+import { readAttachmentReferences } from "../capabilities/attachments/store.ts";
 
 export const RESTRICTED_CONVERSATION_TEXT = "[restricted_content_redacted_after_source_revocation]";
 
@@ -23,7 +24,7 @@ export async function readTranscriptEntries(conversation: Conversation, after = 
       for (const message of entry.model ?? []) {
         if (message.role !== "user" && message.role !== "assistant") continue;
         if (message.role === "assistant" && (message.stopReason === "aborted" || message.stopReason === "error")) continue;
-        const text = typeof message.content === "string" ? message.content :
+        const text = typeof message.content === "string" ? readAttachmentReferences(message.content).text :
           message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
         if (text.trim()) messages.push({ entryId: Number(entry.id), role: message.role, timestamp: message.timestamp, text });
       }

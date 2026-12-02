@@ -48,7 +48,7 @@ afterFailure.close();
 const first = openGovernanceDb(legacyPath).db;
 const second = openGovernanceDb(legacyPath).db;
 for (const db of [first, second]) {
-  assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 15);
+  assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 16);
   assert.equal(db.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.["n"], 0);
   assert.equal(db.prepare("SELECT event_type FROM audit_events WHERE event_key = 'migration-10'").get()?.["event_type"], "fixture_preserved");
   db.close();

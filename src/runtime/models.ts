@@ -40,11 +40,14 @@ import {
   validateModelPriceScheduleForEndpoint,
   type HostCredentialVault,
   getVerifiedModelBoundContract,
+  isLoopbackHost,
   type ModelPriceSchedule,
   type ModelThinkingLevel,
   type StageEgressPolicy,
   type VerifiedModelBoundContract,
 } from "../governance/credentials.ts";
+import { decodeImageBase64, IMAGE_INPUT_LIMITS, type ImageInputContract } from "../governance/image-input.ts";
+import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
@@ -82,6 +85,7 @@ export interface HostModelsConfig {
   allowShadowModel?: (conversationId: string, taskName: string) => boolean;
   allowOfflineSummary?: (taskId: number, owner: ResolvedBudgetOwner) => boolean;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string } | null;
+  resolveAttachmentInputs?: (context: AiContext, owner: ResolvedBudgetOwner, slot: ModelSlotConfig, textOnly: boolean) => AiContext;
   now?: () => number;
   zone?: string;
   defaultTaskLimitMu?: number;
@@ -160,7 +164,29 @@ function createImmediateErrorStream(model: Model<Api>, errorMessage: string, now
   return stream;
 }
 
-function hasUnboundedNonTextContent(context: AiContext): boolean {
+const fixtureImages: ImageInputContract = { ...IMAGE_INPUT_LIMITS, verifiedLiveWire: true };
+
+export function allowedModelImages(slot: Pick<ModelSlotConfig, "provider" | "modelId" | "baseUrl">, stage: number | undefined) {
+  if (stage !== 3) return undefined;
+  const allowed = slot.provider === "fake-local" && isLoopbackHost(new URL(slot.baseUrl).hostname)
+    ? fixtureImages : getVerifiedModelBoundContract(slot.provider, slot.modelId)?.allowedImageInput;
+  return allowed?.verifiedLiveWire ? allowed : undefined;
+}
+
+function validImageInput(mime: unknown, data: unknown, allowed: ImageInputContract | undefined): boolean {
+  if (!allowed?.verifiedLiveWire) return false;
+  const verifiedMime = allowed.mimeTypes.find((candidate) => candidate === mime);
+  if (!verifiedMime) return false;
+  const bytes = decodeImageBase64(data, allowed.maxBytesPerImage);
+  if (!bytes) return false;
+  try {
+    const image = validateAttachmentImage(verifiedMime, bytes);
+    return image.width <= allowed.maxDimensionPx && image.height <= allowed.maxDimensionPx && image.bytes.equals(bytes);
+  } catch { return false; }
+}
+
+export function hasUnboundedNonTextContent(context: AiContext, allowed?: ImageInputContract): boolean {
+  let imageCount = 0;
   for (const msg of context.messages) {
     const content = (msg as { content?: unknown }).content;
     if (typeof content === "string" || content === undefined || content === null) continue;
@@ -168,6 +194,11 @@ function hasUnboundedNonTextContent(context: AiContext): boolean {
     for (const block of content) {
       if (!block || typeof block !== "object") return true;
       const t = (block as { type?: unknown }).type;
+      if (t === "image") {
+        const image = block as { mimeType?: unknown; data?: unknown };
+        if (!allowed || ++imageCount > allowed.maxImagesPerMessage || !validImageInput(image.mimeType, image.data, allowed)) return true;
+        continue;
+      }
       if (t !== "text" && t !== "thinking" && t !== "toolCall" && t !== "tool_use" && t !== "tool_result") {
         return true;
       }
@@ -262,12 +293,14 @@ function estimateUpperBoundMu(
   effectiveBaseUrl: string,
   effectiveMaxTokens: number,
   reasoningOption?: unknown,
+  allowedImages?: ImageInputContract,
 ): { upperMu: number; contract: VerifiedModelBoundContract | null } | null {
   const scheduleCheck = validateModelPriceScheduleForEndpoint(effectiveBaseUrl, schedule, {
     provider: model.provider,
     modelId: model.id,
   });
   if (!scheduleCheck.ok || !schedule) return null;
+  if (hasUnboundedNonTextContent(context, allowedImages)) return null;
   const contract = scheduleCheck.contract;
   if (reasoningOption !== undefined && reasoningOption !== "off" &&
       (contract?.requiredWireThinkingMode !== "allowed" || !contract.maxTokensIncludesReasoning ||
@@ -300,10 +333,6 @@ function estimateUpperBoundMu(
   ) {
     return null;
   }
-  if (!contract.supportsNonTextInput && hasUnboundedNonTextContent(context)) {
-    return null;
-  }
-
   // Provable conservative input upper bound = provider's published hard context window limit!
   const provableMaxInputTokens = contract.publishedContextWindowTokens;
   const provableMaxOutputTokens = effectiveMaxTokens;
@@ -337,6 +366,7 @@ export function validateOutgoingWireRequestForContract(
   expectedMaxTokens: number,
   contract: VerifiedModelBoundContract,
   expectedLevel: ModelThinkingLevel = "off",
+  textOnly = false,
 ): { ok: true } | { ok: false; code: string } {
   if (typeof rawBody !== "string" || rawBody.trim().length === 0) {
     return { ok: false, code: "wire_missing_json_body" };
@@ -353,6 +383,10 @@ export function validateOutgoingWireRequestForContract(
   }
   if (parsed["model"] !== expectedModelId) {
     return { ok: false, code: "wire_model_mismatch" };
+  }
+  const allowedImages = !textOnly && contract.allowedImageInput?.verifiedLiveWire ? contract.allowedImageInput : undefined;
+  if (!validateWireImageBlocks(parsed, allowedImages)) {
+    return { ok: false, code: "wire_non_text_input_forbidden" };
   }
   if (expectedLevel !== "off" && (contract.requiredWireThinkingMode !== "allowed" ||
       !contract.maxTokensIncludesReasoning || !contract.allowedThinkingLevels?.includes(expectedLevel))) {
@@ -383,6 +417,26 @@ export function validateOutgoingWireRequestForContract(
     }
   }
   return { ok: true };
+}
+
+function validateWireImageBlocks(body: Record<string, unknown>, allowed?: ImageInputContract): boolean {
+  if (body["messages"] === undefined) return true;
+  if (!Array.isArray(body["messages"])) return false;
+  let count = 0;
+  for (const message of body["messages"]) {
+    if (!message || typeof message !== "object") return false;
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (part && typeof part === "object" && part.type === "text") continue;
+      if (!allowed || message.role !== "user" || part?.type !== "image_url" || typeof part.image_url?.url !== "string" ||
+          ++count > allowed.maxImagesPerMessage) return false;
+      const url: string = part.image_url.url;
+      if (url.length > Math.ceil(allowed.maxBytesPerImage / 3) * 4 + 40) return false;
+      const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(url);
+      if (!match || !validImageInput(match[1], match[2], allowed)) return false;
+    }
+  }
+  return true;
 }
 
 function computeActualMu(
@@ -632,11 +686,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         const builtinModel = builtinModelsById.get(s.modelId);
         if (builtinModel) {
           // Reuse pi-ai's authoritative built-in model definition (api, reasoning, thinkingLevelMap, compat, headers)
-          // while overriding ONLY host-governed endpoint, text-only input boundary, caps, and cost schedule.
+          // while overriding the host-governed endpoint, input boundary, caps, and cost schedule.
           return {
             ...builtinModel,
             baseUrl: s.baseUrl,
-            input: ["text"],
+            input: allowedModelImages(s, egressPolicy.stage) ? ["text", "image"] : ["text"],
             contextWindow: s.contextWindow,
             maxTokens: catalogOutputLimits.get(s.modelId)!,
             ...(hostCost ? { cost: hostCost } : {}),
@@ -649,7 +703,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           provider: s.provider,
           baseUrl: s.baseUrl,
           reasoning: false,
-          input: ["text"],
+          input: allowedModelImages(s, egressPolicy.stage) ? ["text", "image"] : ["text"],
           cost: hostCost ?? { input: 0.3, output: 1.2, cacheRead: 0, cacheWrite: 0 },
           contextWindow: s.contextWindow,
           maxTokens: catalogOutputLimits.get(s.modelId)!,
@@ -891,6 +945,17 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const rawLevel = options?.reasoning ?? configuredLevel ?? "off";
     const expectedLevel = owner.purpose === "compaction" || owner.purpose === "summary" ? "off" :
       model.reasoning ? clampThinkingLevel(model, rawLevel) : rawLevel;
+    const attachmentsTextOnly = owner.purpose !== "router" && owner.purpose !== "worker" || pool !== "prod";
+    const imageInput = attachmentsTextOnly ? undefined : allowedModelImages(slot, egressPolicy.stage);
+    try {
+      ctx = config.resolveAttachmentInputs?.(ctx, owner, slot, attachmentsTextOnly) ?? ctx;
+    } catch {
+      const msg = "Attachment disclosure is unavailable for this model destination.";
+      recordEgressDenial(requestId, "disclosure_denied", msg, {
+        conversationId: owner.conversationId, ownerTaskId: owner.ownerTaskId, purpose: owner.purpose,
+      });
+      return createImmediateErrorStream(model, msg, now);
+    }
     const boundEst = estimateUpperBoundMu(
       ctx,
       model,
@@ -898,6 +963,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       effectiveBaseUrl,
       effectiveMaxTokens,
       expectedLevel,
+      imageInput,
     );
     if (boundEst === null) {
       const msg = `Blocked model send (${requestId}): cannot determine provable conservative microUSD upper bound for ${model.provider}/${model.id}`;
@@ -991,9 +1057,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         ...(contract
           ? {
               wireValidator: (rawBody: string | undefined) =>
-                validateOutgoingWireRequestForContract(rawBody, model.id, effectiveMaxTokens, contract, expectedLevel),
+                validateOutgoingWireRequestForContract(rawBody, model.id, effectiveMaxTokens, contract, expectedLevel, attachmentsTextOnly),
             }
-          : {}),
+          : imageInput ? { wireValidator(rawBody: string | undefined) {
+            try {
+              if (rawBody && validateWireImageBlocks(JSON.parse(rawBody), imageInput)) return { ok: true as const };
+            } catch { /* malformed wire */ }
+            return { ok: false as const, code: "wire_non_text_input_forbidden" };
+          } } : {}),
         onBoundaryOutcome: (outcome: ModelFetchBoundaryOutcome) => {
           fetchBoundaryOutcome = outcome;
         },

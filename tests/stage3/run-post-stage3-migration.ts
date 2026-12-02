@@ -11,10 +11,10 @@ import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harnes
 import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
 
 const baselineVersion = Number(process.argv[3] ?? 12);
-assert.ok(baselineVersion === 12 || baselineVersion === 14);
-const baseline = baselineVersion === 14 ? "ddeba96" : "3b9d215";
-const expected = Number(process.argv[2] ?? 15);
-const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-migration-"));
+assert.ok(baselineVersion === 12 || baselineVersion === 14 || baselineVersion === 15);
+const baseline = baselineVersion === 15 ? "6a6cea8f6a40237a92edd9953d02a78e042b0760" : baselineVersion === 14 ? "ddeba96" : "3b9d215";
+const expected = Number(process.argv[2] ?? 16);
+const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-migration-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
 const archive = path.join(root, "baseline.tar");
@@ -64,6 +64,11 @@ try {
   await (await conversation.submit({ type: "input", content: "Synthetic migration input." }, context)).wait(context);
   const epoch = legacy.runtimeEpoch;
   const conversationId = conversation.id;
+  if (baselineVersion === 15) {
+    legacy.updateConversationDetails({ principalId: "owner", runtimeEpoch: epoch, conversationId: String(conversationId) }, {
+      title: "Synthetic version 15 title",
+    });
+  }
   const entries = (await conversation.entries({ order: "ascending" }, 30, undefined, context)).items;
   assert.ok(entries.length > 0);
   await model.queue({ scripts: [
@@ -101,16 +106,27 @@ try {
       assert.equal(row.recall_count, 0);
       assert.equal(row.archived_at, null);
       assert.ok(host.govDb.prepare("SELECT 1 FROM memory_dirty_queue WHERE note_id = ?").get(noteId));
-      if (version === 15) {
+      if (version >= 15) {
         const target = { principalId: "owner", runtimeEpoch: epoch, conversationId: String(conversationId) };
         assert.equal(host.updateConversationDetails(target, { title: "Synthetic rollback title" })?.title_source, "manual");
         const [match] = await host.searchConversations("owner", "rollback trace");
         assert.equal(match?.conversationId, target.conversationId);
         assert.equal(match.title, "Synthetic rollback title");
         assert.ok(Number(host.govDb.prepare("SELECT count(*) AS n FROM conversation_messages_fts").get()?.n) > 0);
+        if (version === 16 && baselineVersion === 15) {
+          const attachment = host.uploadAttachment(target, "migration.txt", "text/plain", Buffer.from("Synthetic migration attachment"));
+          assert.ok(attachment && "attachmentId" in attachment);
+          assert.equal(host.govDb.prepare("SELECT count(*) AS n FROM conversation_attachments").get()?.n, 1);
+        }
       }
     } else {
-      assert.equal(host.govDb.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'conversation_metadata'").get(), undefined);
+      if (baselineVersion === 15) {
+        assert.equal(host.govDb.prepare("SELECT title FROM conversation_metadata WHERE conversation_id = ?").get(String(conversationId))?.title,
+          "Synthetic version 15 title");
+      } else {
+        assert.equal(host.govDb.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'conversation_metadata'").get(), undefined);
+      }
+      assert.equal(host.govDb.prepare("SELECT 1 FROM sqlite_schema WHERE name IN ('conversation_attachments', 'custom_mcp_servers')").get(), undefined);
     }
     assert.deepEqual(Object.fromEntries(Object.keys(note).map((key) => [key, row[key]])), { ...note });
     assert.deepEqual(host.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all(), ledger);
@@ -125,7 +141,7 @@ try {
   }
   assert.equal((await model.stats()).totalPhysicalRequests, 3);
   console.log(JSON.stringify({ schema: [baselineVersion, expected, baselineVersion], baseline, commands, snapshots, physicalRequests: 3,
-    titleAndSearchWritten: expected === 15, restoredPairByteIdentical: true,
+    titleAndSearchWritten: expected >= 15, attachmentWritten: expected === 16 && baselineVersion === 15, restoredPairByteIdentical: true,
     preserved: ["memory", "ledger", "epoch", "Pi trace", "single-session shadow"], node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await open?.close();

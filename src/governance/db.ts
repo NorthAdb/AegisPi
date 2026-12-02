@@ -468,6 +468,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateDreamingEnhancement(db);
     migrateShadowBatches(db);
     migrateConversationManagement(db);
+    migrateAttachmentsAndCustomMcp(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1177,6 +1178,71 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateAttachmentsAndCustomMcp(db: DatabaseSync): void {
+  withImmediateTx(db, () => {
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 16) return;
+    db.exec(`
+      CREATE TABLE conversation_attachments (
+        attachment_id TEXT PRIMARY KEY,
+        runtime_epoch TEXT NOT NULL REFERENCES runtime_epochs(runtime_epoch),
+        conversation_id TEXT NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        kind TEXT NOT NULL CHECK(kind IN ('image','text_document')),
+        filename TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL CHECK(size_bytes > 0),
+        width INTEGER,
+        height INTEGER,
+        sha256 TEXT NOT NULL CHECK(length(sha256) = 64),
+        storage_rel_path TEXT NOT NULL UNIQUE,
+        extracted_text_preview TEXT,
+        warnings_json TEXT NOT NULL,
+        model_destination TEXT,
+        chat_key_digest TEXT,
+        created_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        purged_at INTEGER
+      );
+      CREATE INDEX conversation_attachment_owner ON conversation_attachments(runtime_epoch, conversation_id, principal_id);
+      CREATE INDEX conversation_attachment_scope ON conversation_attachments(scope_id, principal_id) WHERE deleted_at IS NULL;
+      CREATE INDEX conversation_attachment_purge ON conversation_attachments(deleted_at) WHERE purged_at IS NULL;
+      CREATE TRIGGER conversation_attachments_deleted AFTER UPDATE OF deleted_at ON conversation_metadata
+      WHEN OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
+      BEGIN
+        UPDATE conversation_attachments SET deleted_at = NEW.deleted_at, extracted_text_preview = NULL
+        WHERE runtime_epoch = NEW.runtime_epoch AND conversation_id = NEW.conversation_id AND deleted_at IS NULL;
+      END;
+      CREATE TRIGGER conversation_attachments_scope_revoked AFTER UPDATE OF scope_epoch ON scopes
+      WHEN NEW.scope_epoch <> OLD.scope_epoch
+      BEGIN
+        UPDATE conversation_attachments SET deleted_at = unixepoch() * 1000, extracted_text_preview = NULL
+        WHERE scope_id = NEW.scope_id AND deleted_at IS NULL;
+      END;
+      CREATE TRIGGER conversation_attachments_epoch_retired AFTER UPDATE OF status ON runtime_epochs
+      WHEN OLD.status = 'ACTIVE' AND NEW.status = 'RETIRED'
+      BEGIN
+        UPDATE conversation_attachments SET deleted_at = NEW.retired_at, extracted_text_preview = NULL
+        WHERE runtime_epoch = NEW.runtime_epoch AND deleted_at IS NULL;
+      END;
+      CREATE TABLE custom_mcp_servers (
+        server_id TEXT PRIMARY KEY CHECK(server_id GLOB 'custom-*'),
+        display_name TEXT NOT NULL,
+        command TEXT NOT NULL,
+        args_json TEXT NOT NULL,
+        pinned_artifact_path TEXT NOT NULL,
+        env_keys_json TEXT NOT NULL,
+        credential_refs_json TEXT NOT NULL,
+        risk_mode TEXT NOT NULL DEFAULT 'read_only' CHECK(risk_mode IN ('read_only','approved_write')),
+        enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      PRAGMA user_version = 16;
     `);
   });
 }

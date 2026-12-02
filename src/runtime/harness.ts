@@ -88,6 +88,12 @@ import { scanBufferInMemory } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 import type { openWebSearch } from "../capabilities/web/search.ts";
 import type { WebHttpFixture } from "../capabilities/web/http.ts";
+import {
+  ATTACHMENT_ID, containsAttachmentReference, ConversationAttachments, encodeAttachmentReferences, publicAttachment,
+  readAttachmentReferences, type AttachmentTarget,
+} from "../capabilities/attachments/store.ts";
+import { AttachmentError } from "../capabilities/attachments/images.ts";
+import { attachmentBelongsTo, attachmentDestination, hydrateAttachmentInputs } from "./conversation-attachments.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DreamingPoller, recoverDreamingReservations, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
@@ -138,6 +144,7 @@ import {
   inheritConversationSources,
   listWorkerExecutionRoots,
   memorySourceVersionIsCurrent,
+  onSourceReadGrantRevoked,
   persistWorkerExecutionRoot,
   recordConversationSource,
   requireStoredMemorySources,
@@ -146,6 +153,7 @@ import {
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import {
   createHostModelsEgress,
+  allowedModelImages,
   estimateModelSlotMaximumMu,
   type HostModelsController,
   type ModelSlotConfig,
@@ -339,6 +347,8 @@ export interface ConversationLiveChange {
 
 export interface ConversationLiveSummary {
   messages: Array<{
+    attachments?: ReturnType<typeof publicAttachment>[];
+    attachmentRedacted?: boolean;
     role: string;
     content: unknown;
     entryId?: number;
@@ -475,6 +485,7 @@ function verifyDuplicateSignalValue(
 
 export class AegisHostRuntime {
   readonly config: AegisHostConfig;
+  readonly #attachments?: ConversationAttachments;
   readonly govDb: DatabaseSync;
   readonly harness: HarnessInstance;
   readonly telemetry: HostPhaseTelemetry;
@@ -489,6 +500,7 @@ export class AegisHostRuntime {
   readonly #epochBox: { current: string };
   #outboxDeliveryEnabled: boolean;
   #maintenanceTimer: ReturnType<typeof setInterval> | null = null;
+  #attachmentsSweepAt = 0;
   #background: BackgroundWorkers | undefined;
   #dreaming: DreamingPoller | undefined;
   #draftCandidateSummary?: (req: CandidateSummaryRequest) => Promise<string>;
@@ -570,6 +582,7 @@ export class AegisHostRuntime {
     >;
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
     liveStreamOverlay: Map<string, { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
+    attachments?: ConversationAttachments;
     lastStreamMetrics: Map<
       string,
       {
@@ -585,6 +598,7 @@ export class AegisHostRuntime {
     now: () => number;
   }) {
     this.config = params.config;
+    this.#attachments = params.attachments;
     this.govDb = params.govDb;
     this.harness = params.harness;
     this.telemetry = params.telemetry;
@@ -799,6 +813,18 @@ export class AegisHostRuntime {
       }
       const stageThree = egressPolicy.stage === 3;
       if (stageThree) requireStoredMemorySources(govDb, nowFn());
+      const attachments = stageThree ? new ConversationAttachments(absDataDir, govDb, (value) => {
+        const asText = typeof value === "string" ? value : value.toString("latin1");
+        const markers = config.vault.registeredSecretMarkersForAudit().concat([...(config.consoleCredentials?.values() ?? [])]);
+        try { config.webSearch?.guard(asText); }
+        catch { throw new AttachmentError("attachment_sensitive_data"); }
+        if (markers.some((secret) => secret && (asText.includes(secret) || asText.includes(encodeURIComponent(secret)) ||
+          asText.includes(Buffer.from(secret).toString("base64")))) ||
+          (typeof value === "string" && sanitizeConversationText(value, []) !== value)) {
+          throw new AttachmentError("attachment_sensitive_data");
+        }
+      }) : undefined;
+      attachments?.recover(nowFn());
       const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
       const defaultScopeId = config.defaultScopeId ?? "scope:default";
       const defaultAllowedTools =
@@ -1152,6 +1178,9 @@ export class AegisHostRuntime {
         },
         allowShadowModel: (conversationId, taskName) => Boolean(shadow?.modelOwner(conversationId, taskName)),
         resolveConversationAuth: (conversationId) => resolveScopeRow(conversationId),
+        resolveAttachmentInputs: attachments && ((context, owner, slot, textOnly) =>
+          hydrateAttachmentInputs(context, attachments, { runtimeEpoch: epochBox.current, conversationId: owner.conversationId,
+            ...resolveScopeRow(owner.conversationId) }, attachmentDestination(slot), textOnly)),
         now: nowFn,
         zone: config.zone,
         defaultTaskLimitMu: config.defaultTaskLimitMu,
@@ -2099,6 +2128,7 @@ export class AegisHostRuntime {
 
       const host = new AegisHostRuntime({
         config: effectiveConfig,
+        attachments,
         govDb,
         harness,
         telemetry,
@@ -2309,6 +2339,7 @@ export class AegisHostRuntime {
         });
         host.#todoReminderPoller.start();
       }
+      if (attachments) onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner));
       return host;
     } catch (err) {
       if (harness) {
@@ -2545,6 +2576,52 @@ export class AegisHostRuntime {
     }).ok;
   }
 
+  get attachmentsAvailable() { return Boolean(this.#attachments); }
+
+  uploadAttachment(target: ConversationTarget, filename: string, mime: string, bytes: Buffer) {
+    const owned = this.#conversationIdentity(target.conversationId, target.principalId);
+    if (!this.isAcceptingCommands || !this.#attachments || !owned || owned.runtimeEpoch !== target.runtimeEpoch ||
+        !this.#hasReadableConversationSources(owned)) return null;
+    try { return this.#attachments.upload(owned, filename, mime, bytes, this.#now()); }
+    catch (error) { return { error: error instanceof AttachmentError ? error.message : "attachment_upload_failed" }; }
+  }
+
+  accessAttachment(attachmentId: string, principalId: string, discard = false) {
+    const row = this.#attachments?.get(attachmentId);
+    if (!this.#attachments || !row || row.principal_id !== principalId) return null;
+    const owned = this.#conversationIdentity(row.conversation_id, principalId);
+    if (!owned || !attachmentBelongsTo(row, owned) || !this.#hasReadableConversationSources(owned)) return null;
+    if (discard) {
+      if (row.chat_key_digest !== null) return null;
+      this.#attachments.discardStaged(row, this.#now());
+      return { metadata: publicAttachment(row), bytes: Buffer.alloc(0) };
+    }
+    try { return { metadata: publicAttachment(row), bytes: this.#attachments.read(row) }; }
+    catch { return null; }
+  }
+
+  sweepAttachments(scope?: { principalId: string; scopeId: string }) {
+    if (!this.#attachments) return;
+    const db = this.govDb;
+    const epoch = this.runtimeEpoch;
+    const owners = db.prepare(`
+      SELECT DISTINCT conversation_id, principal_id FROM conversation_attachments
+      WHERE deleted_at IS NULL AND runtime_epoch = ? ${scope ? "AND principal_id = ? AND scope_id = ?" : ""}
+    `).all(epoch, ...(scope ? [scope.principalId, scope.scopeId] : []));
+    const revoke = db.prepare(`
+      UPDATE conversation_attachments SET deleted_at = ?, extracted_text_preview = NULL
+      WHERE runtime_epoch = ? AND conversation_id = ? AND principal_id = ? AND deleted_at IS NULL
+    `);
+    const now = this.#now();
+    for (const owner of owners) {
+      const id = String(owner.conversation_id);
+      const principalId = String(owner.principal_id);
+      const target = this.#conversationIdentity(id, principalId);
+      if (!target || !this.#hasReadableConversationSources(target)) revoke.run(now, epoch, id, principalId);
+    }
+    this.#attachments.purge(now);
+  }
+
   getConversationTitle(target: ConversationTarget, scopeId: string): string | null {
     const metadata = getConversationMetadata(this.govDb, target);
     if (!metadata?.title || metadata.deleted_at !== null) return null;
@@ -2652,6 +2729,7 @@ export class AegisHostRuntime {
     return this.#idleConversationAction(target, async () => {
       if (!this.#conversationIdentity(target.conversationId, target.principalId)) return { status: 403, code: "forbidden" };
       changeConversationMetadata(this.govDb, target, { delete: true }, this.#now());
+      this.#attachments?.purge(this.#now());
       return { status: 200, code: "deleted" };
     });
   }
@@ -2726,6 +2804,10 @@ export class AegisHostRuntime {
       }).ok;
       if (!sourceAccess()) return { status: 403, code: "source_read_revoked" };
       const view = await parent.context(BACKGROUND_CONTEXT);
+      if (view.messages.some((message) => message.role === "user" &&
+          typeof message.content === "string" && containsAttachmentReference(message.content))) {
+        return { status: 409, code: "branch_attachments_require_new_upload" };
+      }
       const userEntries = view.entries.flatMap((entry, index) => UserEntry.is(entry) && view.contributions[index]?.length ?
         [{ id: entry.id, message: view.contributions[index]![0]! }] : []);
       const chosen = userEntries.find((entry) => entry.id === entryId);
@@ -2790,6 +2872,8 @@ export class AegisHostRuntime {
     chatKey: string;
     content: string;
     whenBusy?: "followUp" | "steer";
+    attachmentIds?: unknown;
+    authorizeAttachments?: unknown;
   }): Promise<SubmitChatCommandResult> {
     if (!this.isAcceptingCommands) {
       return {
@@ -2820,7 +2904,8 @@ export class AegisHostRuntime {
     if (!params.chatKey || params.chatKey.trim().length === 0) {
       return { ok: false, httpStatus: 400, code: "missing_chat_key" };
     }
-    if (!params.content || typeof params.content !== "string") {
+    if (typeof params.content !== "string" || containsAttachmentReference(params.content) ||
+        (!params.content && !Array.isArray(params.attachmentIds))) {
       return { ok: false, httpStatus: 400, code: "missing_content" };
     }
 
@@ -2849,13 +2934,39 @@ export class AegisHostRuntime {
       return { ok: false, httpStatus: 404, code: "unknown_budget_owner" };
     }
 
+    let durableContent = params.content;
+    let attachmentBinding: { target: AttachmentTarget; ids: string[]; destination: string } | undefined;
+    if (params.attachmentIds !== undefined) {
+      if (!this.#attachments || !Array.isArray(params.attachmentIds) || !params.attachmentIds.length ||
+          params.attachmentIds.length > 4 || params.authorizeAttachments !== true ||
+          params.attachmentIds.some((id) => typeof id !== "string" || !ATTACHMENT_ID.test(id)) ||
+          new Set(params.attachmentIds).size !== params.attachmentIds.length) {
+        return { ok: false, httpStatus: 400, code: "invalid_attachment_selection" };
+      }
+      const target = this.#conversationIdentity(params.conversationId, params.principalId);
+      const purpose = getPersistedBudgetBinding(this.govDb, {
+        runtimeEpoch: activeEpoch, bindingKind: "CONVERSATION", bindingKey: params.conversationId,
+      })?.purpose ?? "router";
+      const slot = this.config.modelSlots.find((entry) => entry.slotName === purpose && (entry.pool ?? "prod") === "prod");
+      if (!target || !slot?.outboundAuthorized || !this.#hasReadableConversationSources(target)) {
+        return { ok: false, httpStatus: 403, code: "attachment_disclosure_denied" };
+      }
+      const ids: string[] = params.attachmentIds;
+      const rows = ids.map((id) => this.#attachments!.get(id));
+      if (rows.some((row) => !attachmentBelongsTo(row, target))) return { ok: false, httpStatus: 403, code: "attachment_unavailable" };
+      if (rows.some((row) => row?.kind === "image") && !allowedModelImages(slot, this.config.egressPolicy?.stage)) {
+        return { ok: false, httpStatus: 409, code: "model_image_input_unverified" };
+      }
+      attachmentBinding = { target, ids, destination: attachmentDestination(slot) };
+      durableContent = encodeAttachmentReferences(params.content || "请阅读我发送的附件。", ids);
+    }
     const inflightKey = `${params.principalId}|${activeEpoch}|${params.conversationId}|${params.chatKey}`;
     const reg = registerOrLookupChatCommand(this.govDb, {
       principalId: params.principalId,
       runtimeEpoch: activeEpoch,
       conversationId: params.conversationId,
       chatKey: params.chatKey,
-      content: params.content,
+      content: durableContent,
       whenBusy: params.whenBusy,
       now: this.#now(),
     });
@@ -2920,6 +3031,13 @@ export class AegisHostRuntime {
 
     const admitPromise = (async (): Promise<SubmitChatCommandResult> => {
       const cmd = reg.command;
+      if (attachmentBinding) {
+        try {
+          this.#attachments!.bind(attachmentBinding.target, attachmentBinding.ids, attachmentBinding.destination, params.chatKey, this.#now());
+        } catch {
+          return { ok: false, httpStatus: 409, code: "attachment_unavailable" };
+        }
+      }
       // S2-P1-2: Advance active skill lock key per admitted task/command so in-flight tasks stay locked
       // while subsequent new tasks in the SAME conversation acquire newly activated skill versions!
       this.#activeSkillLockKeyByConv.set(params.conversationId, `${params.conversationId}#cmd:${cmd.command_id}`);
@@ -2941,7 +3059,7 @@ export class AegisHostRuntime {
       const sub = await conv.submit(
         {
           type: "input",
-          content: params.content,
+          content: durableContent,
           requestId: cmd.pi_request_id,
           ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
         },
@@ -3306,10 +3424,18 @@ export class AegisHostRuntime {
       batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
     return ctxView.messages.map((m) => {
       const entry = entries?.get(m);
+      const attachmentInput = this.#attachments && m.role === "user" && typeof m.content === "string" ?
+        readAttachmentReferences(m.content) : undefined;
+      const attachments = attachmentInput?.ids.flatMap((id) => {
+        const row = this.#attachments!.get(id);
+        return row && row.deleted_at === null && row.runtime_epoch === this.runtimeEpoch &&
+          row.conversation_id === conversationId ? [publicAttachment(row)] : [];
+      });
       return {
         role: m.role,
-        content: m.content,
-        ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) ? { canBranch: true as const } : {}) } : {}),
+        content: attachmentInput?.text ?? m.content,
+        ...(attachmentInput?.ids.length ? { attachments, attachmentRedacted: attachments?.length !== attachmentInput.ids.length } : {}),
+        ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && !attachmentInput?.ids.length ? { canBranch: true as const } : {}) } : {}),
         ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
         ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
         ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
@@ -3637,6 +3763,10 @@ export class AegisHostRuntime {
         // ignore transient contention / shutdown race
       }
       const now = this.#now();
+      if (this.#attachments && now >= this.#attachmentsSweepAt) {
+        this.#attachmentsSweepAt = now + 500;
+        try { this.sweepAttachments(); } catch { /* retry on the next maintenance tick */ }
+      }
       if (this.#background && !this.#workerSweep && now >= this.#workerSweepAt) {
         this.#workerSweepAt = now + 500;
         void this.revokeBackgroundWorkerAccess().catch(() => {});

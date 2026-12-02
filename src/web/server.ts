@@ -513,7 +513,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       contentPreview:
         revokedSourceCount > 0 && isWorkerConversation
           ? "[restricted_content_redacted_after_source_revocation]"
-          : c.content_preview,
+          : c.content_preview.split("[aegis_attachment_refs:")[0]!.trimEnd(),
       uiStatusLabel: chatCommandUiStatusLabel(c.status),
       createdAt: c.created_at,
       updatedAt: c.updated_at,
@@ -567,7 +567,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       revokedSourceCount > 0
         ? live.messages.map((m) =>
             m.role === "user" && !isWorkerConversation
-              ? { role: m.role, content: m.content, timestamp: m.timestamp }
+              ? { role: m.role, content: m.content, timestamp: m.timestamp,
+                ...(m.attachments?.length || m.attachmentRedacted ? { attachmentRedacted: true } : {}) }
               : {
                   role: m.role,
                   ...(m.failed ? { failed: true } : {}),
@@ -644,6 +645,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       budgetReservations: reservations,
       budgetDenials,
       messages: safeMessages,
+      ...(config.host.attachmentsAvailable && isActiveEpoch ? { attachmentsAvailable: true } : {}),
       livePartial: safeLivePartial,
       thinking,
       activeTools: live.activeTools,
@@ -995,9 +997,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       targetDecisionId?: string;
       selectedOption?: string | null;
       expectedVersion?: number;
+      attachmentIds?: unknown;
+      authorizeAttachments?: unknown;
     };
     // §3.2.2: Targeted chat answer explicitly identifying a pending decision card
     if (typeof body.targetDecisionId === "string" && body.targetDecisionId.trim().length > 0) {
+      if (body.attachmentIds !== undefined) return c.json({ error: "invalid_attachment_selection" }, 400);
       if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
       if (body.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(convIdStr, session.principalId)) {
         return c.json({ error: "forbidden" }, 403);
@@ -1030,7 +1035,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         decision: decRes.decision,
       });
     }
-    if (!body.content || typeof body.content !== "string") {
+    if (typeof body.content !== "string" || (!body.content && !Array.isArray(body.attachmentIds))) {
       return c.json({ error: "missing_content" }, 400);
     }
     if (!body.chatKey || typeof body.chatKey !== "string" || body.chatKey.trim().length === 0) {
@@ -1046,6 +1051,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       conversationId: convIdStr,
       chatKey: body.chatKey.trim(),
       content: body.content,
+      attachmentIds: body.attachmentIds,
+      authorizeAttachments: body.authorizeAttachments,
       whenBusy: config.host.config.egressPolicy?.stage === 3 ? body.whenBusy : undefined,
     });
 
@@ -1564,6 +1571,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       now: nowFn(),
     });
     if (res.ok) {
+      config.host.sweepAttachments?.();
       await config.host.revokeBackgroundWorkerAccess();
       await projectionHub.notifyAllActive("scope_revoked");
     }
@@ -1592,6 +1600,45 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     });
     await projectionHub.notifyAllActive("source_read_revoked");
     return c.json({ ok: true, revoked, grantId });
+  });
+
+  app.post("/api/conversations/:id/attachments", bodyLimit({ maxSize: 4_718_592 }), async (c) => {
+    if (!config.host.attachmentsAvailable) return c.json({ error: "attachments_unavailable" }, 404);
+    let filename: string;
+    try { filename = decodeURIComponent(c.req.header("x-attachment-filename") ?? ""); }
+    catch { return c.json({ error: "invalid_attachment_filename" }, 400); }
+    const target = { runtimeEpoch: c.req.header("x-runtime-epoch") ?? "",
+      conversationId: c.req.param("id"), principalId: c.get("authSession").principalId };
+    if (target.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(target.conversationId, target.principalId)) {
+      return c.json({ error: "attachment_forbidden" }, 403);
+    }
+    const file = config.host.uploadAttachment(target, filename, c.req.header("content-type") ?? "",
+      Buffer.from(await c.req.arrayBuffer()));
+    if (!file) return c.json({ error: "attachment_forbidden" }, 403);
+    if ("error" in file) return c.json(file, file.error === "attachment_upload_failed" ? 500 : 400);
+    return c.json({ ok: true, attachment: file }, 201);
+  });
+
+  app.get("/api/attachments/:id", (c) => {
+    if (!config.host.attachmentsAvailable) return c.json({ error: "attachments_unavailable" }, 404);
+    const file = config.host.accessAttachment(c.req.param("id"), c.get("authSession").principalId);
+    if (!file) return c.json({ error: "attachment_forbidden" }, 403);
+    const image = file.metadata.kind === "image";
+    return c.body(new Uint8Array(file.bytes), 200, {
+      "content-type": image ? file.metadata.mimeType : "application/octet-stream",
+      "content-disposition": image ? "inline" : `attachment; filename*=UTF-8''${encodeURIComponent(file.metadata.filename).replace(/['()*]/g, (s) => "%" + s.charCodeAt(0).toString(16))}`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    });
+  });
+
+  app.delete("/api/attachments/:id", (c) => {
+    if (!config.host.attachmentsAvailable) return c.json({ error: "attachments_unavailable" }, 404);
+    if (!config.host.accessAttachment(c.req.param("id"), c.get("authSession").principalId, true)) {
+      return c.json({ error: "attachment_forbidden" }, 403);
+    }
+    return c.json({ ok: true });
   });
 
   // =========================================================================

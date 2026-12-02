@@ -176,6 +176,21 @@ select[aria-label="颜色主题"] {
 .chat-prose [aria-label="复制代码"] { min-height: 44px; min-width: 44px; }
 .chat-prose > :first-child { margin-top: 0; }
 .chat-prose > :last-child { margin-bottom: 0; }
+.chat-attachment-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-block: 5px; }
+.chat-attachment-card {
+  display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%;
+  padding: 4px 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.chat-attachment-card > div { min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.chat-attachment-card small { display: block; color: var(--muted); }
+.chat-attachment-thumbnail { width: 48px; height: 48px; flex: none; padding: 0; }
+.chat-attachment-thumbnail img { width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
+.attachment-viewer { display: grid; gap: 10px; width: min(620px, 100%); padding: 14px; color: var(--ink); background: var(--canvas); }
+.attachment-viewer img { width: 100%; max-height: 65dvh; object-fit: contain; }
+.attachment-warning, .attachment-drop-hint { color: var(--muted); font-size: 12px; }
+.chat-composer[data-attachment-drop] .composer-inner { outline: 2px dashed var(--muted); outline-offset: -2px; }
+.attachment-authorize { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; font-size: 12px; }
+.composer-frame [data-action="add-attachment"] { flex: none; padding-inline: 7px; font-size: 12px; }
 .chat-prose a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .chat-prose blockquote { border-inline-start: 3px solid var(--line); color: var(--muted); padding-inline-start: 14px; }
 .chat-prose hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 1em; }

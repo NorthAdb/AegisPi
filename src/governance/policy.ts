@@ -112,15 +112,21 @@ export function grantSourceRead(
   });
 }
 
+const sourceRevocationListeners = new WeakMap<DatabaseSync, (owner: { principalId: string; scopeId: string }) => void>();
+
+export function onSourceReadGrantRevoked(db: DatabaseSync, listener: (owner: { principalId: string; scopeId: string }) => void) {
+  sourceRevocationListeners.set(db, listener);
+}
+
 export function revokeSourceReadGrant(
   db: DatabaseSync,
   params: { grantId: string; reason: string; now: number },
 ): boolean {
-  return withImmediateTx(db, () => {
+  const owner = withImmediateTx(db, () => {
     const res = db
-      .prepare("UPDATE source_read_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL")
-      .run(params.now, params.grantId);
-    if (Number(res.changes) === 1) {
+      .prepare("UPDATE source_read_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL RETURNING principal_id, scope_id")
+      .get(params.now, params.grantId);
+    if (res) {
       invalidateDreamingReferences(db, { grantId: params.grantId }, params.now);
       writeAuditEvent(db, {
         entityType: "source_read_grant",
@@ -130,10 +136,12 @@ export function revokeSourceReadGrant(
         occurredAt: params.now,
         details: { reason: params.reason },
       });
-      return true;
+      return { principalId: String(res.principal_id), scopeId: String(res.scope_id) };
     }
-    return false;
+    return undefined;
   });
+  if (owner) sourceRevocationListeners.get(db)?.(owner);
+  return Boolean(owner);
 }
 
 export function checkSourceReadAuthorized(

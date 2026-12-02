@@ -13,6 +13,8 @@ import { InlineApprovalCard, statusBadgeTone } from "../components/InlineApprova
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
+import { ChatAttachmentCards, normalizeChatAttachment } from "../components/ChatAttachments";
+import type { ChatAttachment } from "../client/api";
 
 import { Button, Composer, CopyButton, TextArea } from "@earendil-works/elanor-react";
 import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS } from "../components/ChatActivity";
@@ -93,6 +95,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const lastBranchable = snapshot?.messages.filter((message) => message.canBranch).at(-1);
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [authorizedAttachments, setAuthorizedAttachments] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const uploadInProgress = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const attachmentDraft = useRef<ChatAttachment[]>([]);
+  const attachmentEnabled = Boolean(snapshot?.attachmentsAvailable && snapshot.isActiveEpoch && !snapshot.revokedSourceCount);
+  useEffect(() => () => {
+    for (const item of attachmentDraft.current) void api.discardChatAttachment(item.attachmentId).catch(() => {});
+    attachmentDraft.current = [];
+  }, []);
   const chatStream = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -341,7 +355,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSend = async () => {
     const content = chatInput.trim();
-    if (!content || !selectedConversationId || inFlight.current || messageActionInFlight.current) return;
+    const attachmentIds = attachmentDraft.current.map((item) => item.attachmentId);
+    if ((!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
+        !selectedConversationId || uploadInProgress.current || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
     const epoch = snapshot?.runtimeEpoch ?? activeRuntimeEpoch;
     setSending(true);
@@ -353,8 +369,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     try {
       const saved = sessionStorage.getItem(storageKey);
       if (saved) {
-        const p = JSON.parse(saved) as { key?: string; content?: string };
-        if (p.key && p.content === content) chatKey = p.key;
+        const p = JSON.parse(saved) as { key?: string; content?: string; attachmentIds?: string[] };
+        if (p.key && p.content === content && JSON.stringify(p.attachmentIds ?? []) === JSON.stringify(attachmentIds)) chatKey = p.key;
       }
     } catch {
       // ignore
@@ -362,7 +378,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (!chatKey) {
       chatKey = `ui2-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
       try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ key: chatKey, content }));
+        sessionStorage.setItem(storageKey, JSON.stringify({ key: chatKey, content, attachmentIds }));
       } catch {
         // ignore
       }
@@ -373,6 +389,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         chatKey,
         runtimeEpoch: epoch,
         whenBusy,
+        ...(attachmentIds.length ? { attachmentIds, authorizeAttachments: true } : {}),
       });
       if (res.data.ok) {
         try {
@@ -381,10 +398,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
           // ignore
         }
         setChatInput("", chatInput);
+        attachmentDraft.current = [];
+        setAttachments([]);
+        setAuthorizedAttachments(false);
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onGlobalRefresh().catch(() => {});
       } else {
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
+          res.data.code === "model_image_input_unverified" ? "当前模型尚未核验图片输入。可移除图片后发送。" :
           `提交失败：${res.data.message ?? "本机暂时无法受理，请重试。"}`);
       }
     } catch {
@@ -392,6 +413,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } finally {
       inFlight.current = false;
       setSending(false);
+    }
+  };
+
+  const addAttachments = async (files: File[]) => {
+    if (!snapshot || !attachmentEnabled || !files.length || uploadInProgress.current || inFlight.current) return;
+    if (files.length + attachmentDraft.current.length > 4) {
+      setChatError("每条消息最多添加 4 个附件。");
+      return;
+    }
+    const selected = selectionGenRef.current;
+    uploadInProgress.current = true;
+    setUploading(true);
+    setAuthorizedAttachments(false);
+    setChatError(null);
+    try {
+      for (const file of files) {
+        const normalized = await normalizeChatAttachment(file);
+        if (selectionGenRef.current !== selected) break;
+        const { data, status } = await api.uploadChatAttachment(snapshot.conversationId, snapshot.runtimeEpoch, normalized);
+        if (!data.attachment) {
+          throw new Error(data.error === "pdf_no_extractable_text" ? "PDF 没有可提取的文本。可以截图后作为图片粘贴。" :
+            status === 413 ? "附件超过大小限制。" : "附件格式、内容或权限校验失败。");
+        }
+        if (selectionGenRef.current !== selected) {
+          void api.discardChatAttachment(data.attachment.attachmentId).catch(() => {});
+          break;
+        }
+        attachmentDraft.current = [...attachmentDraft.current, data.attachment];
+        setAttachments(attachmentDraft.current);
+      }
+    } catch (error) {
+      if (selectionGenRef.current === selected) setChatError(error instanceof Error ? error.message : "附件上传失败。");
+    } finally {
+      uploadInProgress.current = false;
+      setUploading(false);
     }
   };
 
@@ -662,7 +718,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {turns.map((turn) => (
             <div className="chat-turn" key={turn.id}>
               {turn.user && <>
-                <div className="chat-user-message" data-message-role="user">{extractPlainMessageText(turn.user.content)}</div>
+                <div className="chat-user-message" data-message-role="user">
+                  {extractPlainMessageText(turn.user.content)}
+                  {!!turn.user.attachments?.length && <ChatAttachmentCards items={turn.user.attachments} />}
+                  {turn.user.attachmentRedacted && <p className="attachment-warning">附件已脱敏</p>}
+                </div>
                 {turn.user === lastBranchable && turn.user.entryId !== undefined && (edit?.entryId === turn.user.entryId ? (
                   <form className="chat-message-edit" onSubmit={(event) => {
                     event.preventDefault();
@@ -804,8 +864,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         {/* Composer */}
-        <div className="chat-composer" onPointerDown={keepComposerFocus}>
+        <div className="chat-composer" data-attachment-drop={draggingFiles || undefined} onPointerDown={keepComposerFocus}
+          onDragOver={(event) => {
+            if (!attachmentEnabled || !event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            setDraggingFiles(true);
+          }} onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false);
+          }} onDrop={(event) => {
+            if (!attachmentEnabled || !event.dataTransfer.files.length) return;
+            event.preventDefault();
+            setDraggingFiles(false);
+            void addAttachments(Array.from(event.dataTransfer.files));
+          }}>
           <div className="composer-inner">
+            {draggingFiles && <p className="attachment-drop-hint" role="status">松开以添加附件</p>}
+            {attachments.length > 0 && <ChatAttachmentCards items={attachments} disabled={sending} removed={(id) => {
+              attachmentDraft.current = attachmentDraft.current.filter((item) => item.attachmentId !== id);
+              setAttachments(attachmentDraft.current);
+              setAuthorizedAttachments(false);
+              void api.discardChatAttachment(id).catch(() => {});
+            }} />}
+            {attachments.length > 0 && <label className="attachment-authorize">
+              <input type="checkbox" checked={authorizedAttachments} disabled={!attachmentEnabled || sending}
+                onChange={(event) => setAuthorizedAttachments(event.target.checked)} />
+              将附件内容发送给当前模型 {model?.modelId ?? ""}
+            </label>}
             {showLatest && <button type="button" className="mb-2 text-xs font-semibold text-accent"
               onClick={() => {
                 followLatest.current = true;
@@ -865,6 +949,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
             <div className="composer-frame">
+              {attachmentEnabled && <>
+                <input type="file" multiple hidden ref={fileInput} data-attachment-input onChange={(event) => {
+                  void addAttachments(Array.from(event.target.files ?? []));
+                  event.target.value = "";
+                }} />
+                <Button hierarchy="tertiary" type="button" aria-label="添加附件" data-action="add-attachment"
+                  onClick={() => fileInput.current?.click()} disabled={uploading || sending}>{uploading ? "上传中…" : "添加附件"}</Button>
+              </>}
               <TextArea
                 data-chat-input
                 ref={composerInput}
@@ -874,6 +966,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 readOnly={sending}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
+                onPaste={(event) => {
+                  if (!attachmentEnabled) return;
+                  const files = Array.from(event.clipboardData.files);
+                  if (files.length) {
+                    event.preventDefault();
+                    void addAttachments(files);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                     e.preventDefault();
@@ -886,7 +986,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <Button
                 type="button" hierarchy="primary"
                 data-action="send-chat"
-                disabled={!selectedConversationId || !chatInput.trim() || sending || Boolean(messageAction)}
+                disabled={!selectedConversationId || (!chatInput.trim() && !attachments.length) || uploading || sending || Boolean(messageAction) ||
+                  (attachments.length > 0 && (!attachmentEnabled || !authorizedAttachments))}
                 onClick={() => void handleSend()}
                 className="composer-send"
               >

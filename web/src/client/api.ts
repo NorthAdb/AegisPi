@@ -215,7 +215,22 @@ export interface PersonaResponse {
   willSendOnNextRequest: boolean;
 }
 
+export type ChatAttachment = {
+  attachmentId: string;
+  kind: "image" | "text_document";
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number | null;
+  height?: number | null;
+  warnings: string[];
+};
+
+export const chatAttachmentUrl = (id: string) => `/api/attachments/${encodeURIComponent(id)}`;
+
 export interface ChatMessage {
+  attachments?: ChatAttachment[];
+  attachmentRedacted?: boolean;
   role: string;
   content: unknown;
   entryId?: number;
@@ -234,6 +249,7 @@ export interface ConversationThinking {
 }
 
 export interface ConversationSnapshot {
+  attachmentsAvailable?: boolean;
   conversationId: string;
   scopeId: string;
   runtimeEpoch: string;
@@ -789,7 +805,8 @@ export const api = {
       `/api/conversations/${encodeURIComponent(conversationId)}/thinking-level`,
       { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
-  sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer" }) =>
+  sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
+    attachmentIds?: string[]; authorizeAttachments?: boolean }) =>
     reqJson<{
       ok: boolean;
       code?: string;
@@ -801,6 +818,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     }),
+  uploadChatAttachment: (conversationId: string, runtimeEpoch: string, file: File) =>
+    reqJson<{ ok?: true; attachment?: ChatAttachment; error?: string }>(
+      `/api/conversations/${encodeURIComponent(conversationId)}/attachments`, {
+        method: "POST", body: file, headers: { "content-type": file.type || "application/octet-stream",
+          "x-attachment-filename": encodeURIComponent(file.name), "x-runtime-epoch": runtimeEpoch },
+      }),
+  discardChatAttachment: (id: string) =>
+    reqJson<{ ok?: true }>(chatAttachmentUrl(id), { method: "DELETE" }),
   controlForeground: (conversationId: string, action: "abort" | "continue", runtimeEpoch: string, requestKey?: string) =>
     reqJson<{ ok: boolean; code: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/${action}`, {
       method: "POST", body: JSON.stringify({ runtimeEpoch, requestKey }),

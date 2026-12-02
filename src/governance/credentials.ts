@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
+import { IMAGE_INPUT_LIMITS, type ImageInputContract } from "./image-input.ts";
 
 export function resolveConsoleCredentials(
   defaultPrincipalId: string,
@@ -225,7 +226,7 @@ export interface VerifiedModelBoundContract {
   allowedThinkingLevels?: ReadonlyArray<ModelThinkingLevel>;
   /** Whether enforced max_tokens covers all billed output tokens. */
   maxTokensIncludesReasoning: boolean;
-  supportsNonTextInput: false;
+  allowedImageInput?: ImageInputContract;
 }
 
 /**
@@ -255,7 +256,7 @@ const VERIFIED_MODEL_BOUND_CONTRACTS: ReadonlyArray<VerifiedModelBoundContract> 
     requiredWireThinkingMode: "allowed",
     allowedThinkingLevels: ["off", "low", "high", "max"],
     maxTokensIncludesReasoning: true,
-    supportsNonTextInput: false,
+    allowedImageInput: { ...IMAGE_INPUT_LIMITS, verifiedLiveWire: false },
   },
 ];
 
