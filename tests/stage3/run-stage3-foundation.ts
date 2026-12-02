@@ -15,7 +15,7 @@ import { HostCredentialVault, parseStageProfile, synchronizeConsoleTokenFingerpr
 import { GOV_SCHEMA_SQL, openGovernanceDb } from "../../src/governance/db.ts";
 import { checkRecordedSourceReadStillAuthorized, grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "../../src/governance/recovery.ts";
-import { AegisHostRuntime, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "../../src/runtime/harness.ts";
+import { AegisHostRuntime, checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 
@@ -372,7 +372,7 @@ try {
   assert.equal(restoredConversation.get(String(upgraded.id), runtimeEpoch), undefined);
   await host.close();
   host = undefined;
-  const manifest = await createPairedBackupSnapshot(dataDir, backup, inspectPairedBackupTraceIdentity);
+  const manifest = await createPairedBackupSnapshot(dataDir, backup, inspectPairedBackupTraceIdentity, checkpointPairedBackupTrace);
   assert.equal(manifest.runtime_epoch, runtimeEpoch);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
   const govBackup = path.join(backup, "aegis-gov.sqlite");

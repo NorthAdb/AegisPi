@@ -1,0 +1,90 @@
+import { quarantinedReasons, scanMemoryText, type ScannerControlClass } from "../../governance/scanner.ts";
+import { parseWebUrl, readWebResponse, WebReadError, type WebHttpFixture } from "./http.ts";
+
+const htmlEntities: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–",
+  mdash: "—", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", copy: "©",
+};
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (matched, id: string) => {
+    if (!id.startsWith("#")) return Object.hasOwn(htmlEntities, id) ? htmlEntities[id]! : matched;
+    const hex = id[1]?.toLowerCase() === "x";
+    const code = Number.parseInt(id.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : "�";
+  });
+}
+
+export function cleanWebText(html: string): { title: string; text: string } {
+  const skipped = new Set(["script", "style", "noscript", "iframe", "object", "embed", "template"]);
+  const blocks = new Set(["article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "h1", "h2",
+    "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "p", "pre", "section", "table", "td", "th", "tr"]);
+  const text: string[] = [];
+  const title: string[] = [];
+  let start = 0;
+  let hidden: string | null = null;
+  let inTitle = false;
+  for (const tag of html.matchAll(/<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)\b[^<>]*>|<![^<>]*>/gi)) {
+    const name = tag[1]?.toLowerCase() ?? "";
+    const closing = tag[0].startsWith("</");
+    if (!hidden) (inTitle ? title : text).push(html.slice(start, tag.index));
+    start = tag.index + tag[0].length;
+    if (hidden) {
+      if (hidden === name && closing) hidden = null;
+    } else if (!closing && skipped.has(name) && name !== "embed") {
+      hidden = name;
+    } else if (name === "title") {
+      inTitle = !closing;
+    } else if (blocks.has(name) && !inTitle) {
+      text.push(" ");
+    }
+  }
+  if (!hidden) (inTitle ? title : text).push(html.slice(start));
+  const normalize = (value: string) => decodeEntities(value).replace(/\s+/gu, " ").trim();
+  return { title: normalize(title.join("")), text: normalize(text.join("")) };
+}
+
+export function clipWebText(value: string, limit: number): string {
+  const bytes = Buffer.from(value);
+  if (bytes.length <= limit) return value;
+  return new TextDecoder().decode(bytes.subarray(0, limit), { stream: true });
+}
+
+export function scanWebText(...values: string[]): ScannerControlClass[] {
+  const reasons = new Set<ScannerControlClass>();
+  for (const value of values) {
+    if (value.length > 8_000) reasons.add("capacity_overflow");
+    for (let i = 0; i < value.length; i += 32_000) {
+      for (const reason of quarantinedReasons(scanMemoryText(value.slice(i, i + 32_512), { capacityChars: 32_512 }))) {
+        reasons.add(reason);
+      }
+    }
+  }
+  return [...reasons];
+}
+
+export async function fetchWebPage(rawUrl: string, opts: {
+  signal?: AbortSignal; fixture?: WebHttpFixture; guard?: (value: string) => void;
+} = {}) {
+  const page = await readWebResponse(parseWebUrl(rawUrl), {
+    signal: opts.signal, fixture: opts.fixture, maxRedirects: 3,
+    checkUrl: (url) => opts.guard?.(url.href),
+  });
+  opts.guard?.(page.body);
+  const { title, text } = ["text/html", "application/xhtml+xml", "application/xml", "text/xml"].includes(page.contentType)
+    ? cleanWebText(page.body) : { title: "", text: page.body.replace(/\s+/gu, " ").trim() };
+  opts.guard?.(title + "\n" + text);
+  const shortened = clipWebText(text, 16 * 1024);
+  const warnings = scanWebText(page.url, page.body, title + "\n" + text);
+  return {
+    url: page.url, status: page.status, contentType: page.contentType, title: clipWebText(title, 512),
+    truncated: page.truncated || shortened !== text, text: shortened,
+    trust: "untrusted_external_web_data",
+    ...(warnings.length ? { injectionWarning: warnings } : {}),
+  };
+}
+
+export function rejectWebSecret(value: string, secrets: readonly string[]) {
+  if (secrets.some((secret) => secret && (value.includes(secret) || value.includes(encodeURIComponent(secret)) ||
+      value.includes(Buffer.from(secret).toString("base64"))))) throw new WebReadError("web_sensitive_data_blocked");
+}

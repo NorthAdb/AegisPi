@@ -306,6 +306,12 @@ select[aria-label="颜色主题"] {
 .console-sidebar .command-trigger { width: 100%; justify-content: flex-start; gap: 8px; }
 .command-trigger kbd { margin-inline-start: auto; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; font: 11px var(--mono); }
 .mobile-header .mobile-search { margin-inline-start: auto; }
+.workspace-warning {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+  padding: 6px 16px; background: var(--caution-surface); color: var(--ink);
+  border-block-end: 1px solid var(--line);
+}
+.workspace-warning button { min-height: 44px; }
 .console-rail[data-compact] .command-trigger kbd,
 .console-rail[data-compact] .command-trigger span:not(:has(svg)) { display: none; }
 .console-rail[data-compact] .command-trigger { padding-inline: 7px; }

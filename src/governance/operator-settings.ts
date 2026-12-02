@@ -31,6 +31,7 @@ interface OperatorSettingsPolicy {
   githubWritesAvailable: boolean;
   thinkingLevels?: (modelId: string) => ModelThinkingLevel[];
   validateWorkspace?: (input: unknown) => OperatorWorkspace | null;
+  isInvalidWorkspaceRoot?: (error: unknown) => boolean;
   minimumBudgetMu?: (next: OperatorPreferences) => number;
   normalizeThinking?: (modelId: string, level: ModelThinkingLevel) => ModelThinkingLevel;
 }
@@ -67,8 +68,15 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     active.routerThinkingLevel = policy.normalizeThinking(active.routerModelId, stored.routerThinkingLevel ?? defaults.routerThinkingLevel ?? "off");
     active.workerThinkingLevel = policy.normalizeThinking(active.workerModelId, stored.workerThinkingLevel ?? defaults.workerThinkingLevel ?? "high");
   }
+  let workspaceWarning: "invalid_workspace_root" | undefined;
   if (policy.validateWorkspace) {
-    active.workspace = stored.workspace === undefined ? defaults.workspace : policy.validateWorkspace(stored.workspace);
+    try {
+      active.workspace = stored.workspace === undefined ? defaults.workspace : policy.validateWorkspace(stored.workspace);
+    } catch (error) {
+      if (!policy.isInvalidWorkspaceRoot?.(error)) throw error;
+      active.workspace = undefined;
+      workspaceWarning = "invalid_workspace_root";
+    }
     active.taskLimitMu = validLimit(stored.taskLimitMu, Number.MAX_SAFE_INTEGER) ? stored.taskLimitMu : defaults.taskLimitMu;
     active.dayLimitMu = validLimit(stored.dayLimitMu, Number.MAX_SAFE_INTEGER) ? stored.dayLimitMu : defaults.dayLimitMu;
   }
@@ -86,6 +94,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     outputLimits,
     gmailMailboxes,
     githubWritesAvailable,
+    workspaceWarning,
   });
 
   function update(input: unknown, hotApply?: (next: OperatorPreferences, persist: () => void) => void): boolean {
@@ -121,6 +130,7 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     }
     const persist = () => {
       const persisted = { ...stored, ...next };
+      if (workspaceWarning && !("workspace" in patch) && next.workspace === undefined) persisted.workspace = stored.workspace;
       for (const key of budgetKeys) if (!hasBudgetOverride(key) && !Object.hasOwn(patch, key)) delete persisted[key];
       atomicOperatorWrite(file, JSON.stringify(persisted, null, 2) + "\n");
       stored = persisted;

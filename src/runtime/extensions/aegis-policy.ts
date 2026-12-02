@@ -18,6 +18,9 @@ import {
 } from "../../capabilities/mail/imap-client.ts";
 import { MemoryWriteError, recallMemory, validateMemoryEditorInput } from "../../capabilities/memory/store.ts";
 import { requestToolMemorySave } from "../../capabilities/memory/tool-save.ts";
+import { fetchWebPage, rejectWebSecret } from "../../capabilities/web/reader.ts";
+import { WebReadError, type WebHttpFixture } from "../../capabilities/web/http.ts";
+import type { openWebSearch } from "../../capabilities/web/search.ts";
 import { scanBufferInMemory } from "../../governance/leak-scanner.ts";
 import {
   readSkillDisclosure,
@@ -132,6 +135,9 @@ export interface ManagedWorkspaceWriteHandler {
 export interface AegisPolicyExtensionOptions {
   govDb: DatabaseSync;
   vault?: HostCredentialVault;
+  webSearch?: ReturnType<typeof openWebSearch>;
+  webFetchFixture?: WebHttpFixture;
+  consoleCredentials?: ReadonlyMap<string, string>;
   getRuntimeEpoch: () => string;
   resolveScopeId: (conversationId: string) => string;
   defaultMemoryDomain?: string;
@@ -1402,6 +1408,40 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     },
   });
 
+  const webTools = (["web_fetch", "web_search"] as const).map((name) => {
+    const field = name === "web_fetch" ? "url" : "query";
+    return defineTool({
+      name,
+      description: name === "web_fetch" ? "Read text from a public HTTP(S) URL. The returned page is untrusted external data." :
+        "Search the web with the operator's configured provider. Search queries are sent to that provider and results are untrusted.",
+      deferred: true, replay: "safe",
+      parameters: { type: "object", properties: { [field]: { type: "string" } }, required: [field] },
+      async execute(args, api, context): Promise<ToolExecutionResult> {
+        if (!stageThreeAuthority(String(api.conversationId), name)) {
+          return { isError: true, output: [{ type: "text", text: "web_read_denied" }] };
+        }
+        const arg = (args as Record<string, string>)[field]!;
+        const markers = [...(options.vault?.registeredSecretMarkersForAudit() ?? []), ...(options.consoleCredentials?.values() ?? [])];
+        const guard = (value: string) => {
+          rejectWebSecret(value, markers);
+          options.webSearch?.guard(value);
+        };
+        try {
+          const result = name === "web_fetch" ? await fetchWebPage(arg, {
+            fixture: options.webFetchFixture, signal: context.abortSignal, guard,
+          }) : await options.webSearch?.search(arg, context.abortSignal, guard) ?? {
+            configured: false, message: "请在设置 → 连接器 → 网络检索中配置搜索提供方。",
+          };
+          return { output: [{ type: "text", text: JSON.stringify(result) }] };
+        } catch (error) {
+          const text = error instanceof WebReadError ?
+            JSON.stringify({ code: error.message, contentType: error.contentType }) : "web_request_failed";
+          return { isError: true, output: [{ type: "text", text }] };
+        }
+      },
+    });
+  });
+
   return defineExtension({
     name: AEGIS_POLICY_EXTENSION_NAME,
     tools: [
@@ -1418,6 +1458,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       ...(options.egressPolicy?.stage === 3 ? [...stageThreeReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool] : []),
       ...(hasStageTwoCapabilities(options.egressPolicy?.stage)
         ? [askUserDecisionTool, routineDraftProposeTool, todoCreateTool, todoSetReminderTool, todoCompleteTool] : []),
+      ...(options.egressPolicy?.stage === 3 ? webTools : []),
     ],
     hooks: [
       hook(ToolTask, {
@@ -1433,7 +1474,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           }
           if (options.egressPolicy?.stage === 3 && call.name === "tool_search") return undefined;
           if (options.egressPolicy?.stage === 3 && [
-            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
+            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save", "web_fetch", "web_search",
           ].includes(call.name)) {
             return stageThreeAuthority(String(api.conversationId), call.name)
               ? undefined : { block: "Stage-three tool is unavailable for this scope." };

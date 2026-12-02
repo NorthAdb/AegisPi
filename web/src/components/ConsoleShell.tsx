@@ -31,6 +31,7 @@ interface Props {
   onCreate: () => void;
   onSettings?: () => void;
   onWorkspaceSettings?: () => void;
+  workspaceWarning?: boolean;
   onAudit: () => void;
   onCommands: () => void;
   onLogout: () => void;
@@ -159,6 +160,12 @@ export function ConsoleShell(props: Props) {
             {props.inboxCount > 0 && <span className="inbox-count" aria-label={`等你处理 ${props.inboxCount} 项`}>{props.inboxCount}</span>}
             <Button hierarchy="tertiary" className="mobile-search" aria-label="搜索命令或会话" onClick={props.onCommands}><SearchIcon /></Button>
           </Layout.Header>
+          {props.workspaceWarning && (
+            <div className="workspace-warning" role="status">
+              <span>原工作区目录已失效。请重新绑定目录以恢复工作区访问。</span>
+              <Button hierarchy="secondary" onClick={props.onWorkspaceSettings}>工作区设置</Button>
+            </div>
+          )}
           <div className="console-viewport">{props.children}</div>
         </Layout.Main>
       </Layout.Body>

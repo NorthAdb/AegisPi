@@ -19,7 +19,7 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ensureScope,
   expireOverdueApprovals,
@@ -76,6 +76,8 @@ import { createWatchdog, parseWatchdogVerdict } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } from "./background-workers.ts";
 import { scanBufferInMemory } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
+import type { openWebSearch } from "../capabilities/web/search.ts";
+import type { WebHttpFixture } from "../capabilities/web/http.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DreamingPoller, recoverDreamingReservations, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
@@ -156,6 +158,8 @@ export interface AegisHostConfig {
   consoleCredentials?: ReadonlyMap<string, string>;
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
+  webSearch?: ReturnType<typeof openWebSearch>;
+  webFetchFixture?: WebHttpFixture;
   stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
   stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
   onShadowCheckpoint?: ShadowCheckpoint;
@@ -365,6 +369,17 @@ export interface SubmitChatCommandResult {
  * (never truncated at page 1 / 200 items), returning total entry count and any
  * aegis.lineage_anchor traceIdentity found.
  */
+export async function checkpointPairedBackupTrace(tracePath: string): Promise<void> {
+  // The SDK's database facade opens a connection without running storage migrations.
+  const database = await openNodeSqliteDatabase(tracePath, { busyTimeoutMs: 0 });
+  try {
+    const result = await database.get<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)");
+    if (result?.busy !== 0) throw new Error("Paired backup requires checkpointed databases.");
+  } finally {
+    await database.close();
+  }
+}
+
 export async function inspectPairedBackupTraceIdentity(tracePath: string): Promise<string | null> {
   const scratch = mkdtempSync(path.join(tmpdir(), "aegis-trace-verification-"));
   const copiedTrace = path.join(scratch, "pi-durable.sqlite");
@@ -774,7 +789,8 @@ export class AegisHostRuntime {
               "skill_read_body",
               "skill_run_script",
               "routine_create",
-              ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save"] : []),
+              ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
+                "web_fetch", "web_search"] : []),
             ]
           : ["send_email", "run_worker"];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -1339,6 +1355,9 @@ export class AegisHostRuntime {
           workspaceWriteHandler: config.workspaceWriteHandler,
           workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
           workspaceReadPaths: config.workspaceReadPaths,
+          webSearch: config.webSearch,
+          webFetchFixture: config.webFetchFixture,
+          consoleCredentials: config.consoleCredentials,
           runSandboxJob: background ? (args) => background!.runSandbox(
             args.conversationId, args.taskId, args.callId, args.templateId, args.signal,
           ) : undefined,

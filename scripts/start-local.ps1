@@ -4,6 +4,7 @@ param(
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [switch] $OpenBrowser,
+    [ValidatePattern('^[a-f0-9]{32}$')] [string] $BackgroundManagementId,
     [switch] $RotateConsoleToken,
     [switch] $CopyConsoleToken
 )
@@ -48,6 +49,9 @@ try {
     $repo = Split-Path -Parent $PSScriptRoot
     $nodeArgs = @((Join-Path $repo 'src/index.ts'), '--stage', '3', '--data-dir', $directory, '--port', [string]$Port)
     if ($OpenBrowser) { $nodeArgs += '--open-browser' }
+    if ($BackgroundManagementId) {
+        $nodeArgs += @('--windows-management-id', $BackgroundManagementId)
+    }
     Push-Location -LiteralPath $repo
     try {
         $env:AEGISPI_CONSOLE_TOKEN = [BitConverter]::ToString($secret).Replace('-', '').ToLowerInvariant()
@@ -58,8 +62,14 @@ try {
         } elseif ($firstLaunch -or $RotateConsoleToken) {
             Write-Host 'Use -CopyConsoleToken to copy the protected console token when signing in.'
         }
-        & $NodeExe @nodeArgs
-        $nodeExit = $LASTEXITCODE
+        if ($BackgroundManagementId) {
+            $arguments = $nodeArgs | ForEach-Object { '"' + ($_ -replace '(\\+)$', '$1$1') + '"' }
+            Start-Process -FilePath $NodeExe -ArgumentList $arguments -WorkingDirectory $repo -WindowStyle Hidden -PassThru
+            $nodeExit = 0
+        } else {
+            & $NodeExe @nodeArgs
+            $nodeExit = $LASTEXITCODE
+        }
     } finally { Pop-Location }
 } finally {
     [Environment]::SetEnvironmentVariable('AEGISPI_CONSOLE_TOKEN', $previous, 'Process')

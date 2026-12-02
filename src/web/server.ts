@@ -1509,13 +1509,21 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.use("/api/operator-settings", checkOperatorSettings);
   app.use("/api/operator-settings/*", checkOperatorSettings);
 
-  const operatorSettingsResponse = () => ({
-    ok: true,
-    settings: config.operatorSettings!.get(),
-    credentials: config.operatorCredentialStatus,
-    connections: config.operatorConnections?.status(),
-  });
+  const operatorSettingsResponse = () => {
+    const { workspaceWarning, ...settings } = config.operatorSettings!.get();
+    return { ok: true, settings, workspaceWarning,
+      credentials: config.operatorCredentialStatus, connections: config.operatorConnections?.status(),
+      webSearch: config.host.config.webSearch?.status() };
+  };
   app.get("/api/operator-settings", (c) => c.json(operatorSettingsResponse()));
+  app.put("/api/operator-settings/web-search", bodyLimit({ maxSize: 4096 }), async (c) => {
+    const search = config.host.config.webSearch;
+    if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
+    const input: unknown = await c.req.json().catch(() => null);
+    const error = search.save(input);
+    if (error) return c.json({ ok: false, error }, error === "search_settings_write_failed" ? 500 : 400);
+    return c.json(operatorSettingsResponse());
+  });
   app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     try {

@@ -27,6 +27,7 @@ export const App: React.FC = () => {
   const [loginError, setLoginError] = useState<string | null>(null);
   const [canManageSettings, setCanManageSettings] = useState(false);
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
+  const [workspaceWarning, setWorkspaceWarning] = useState(false);
   const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
@@ -51,6 +52,16 @@ export const App: React.FC = () => {
   const selectionSeqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const creatingConversationRef = useRef(false);
+
+  useEffect(() => {
+    setWorkspaceWarning(false);
+    if (!principalId || !canManageWorkspace) return;
+    let current = true;
+    void api.getOperatorSettings().then(({ data }) => {
+      if (current) setWorkspaceWarning(data.workspaceWarning === "invalid_workspace_root");
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [principalId, canManageWorkspace]);
 
   useEffect(() => {
     if (!commandsOpen || !canManageSettings) return;
@@ -351,6 +362,7 @@ export const App: React.FC = () => {
         conversations={conversations} selectedId={selectedConversationId} onConversation={openConversation}
         onCreate={() => void handleCreateConversation()} chargedMu={todayChargedMu} limitMu={todayLimitMu}
         onSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
+        workspaceWarning={workspaceWarning}
         onWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
         onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (

@@ -396,9 +396,12 @@ export interface PairedBackupManifest {
 
 type InspectTraceIdentity = (traceFilePath: string) => Promise<string | null>;
 
+function hasPendingWal(file: string): boolean {
+  return (statSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0;
+}
+
 async function hashBackupFile(file: string): Promise<string> {
-  const wal = `${file}-wal`;
-  if (existsSync(wal) && statSync(wal).size !== 0) throw new Error("Paired backup requires checkpointed databases.");
+  if (hasPendingWal(file)) throw new Error("Paired backup requires checkpointed databases.");
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
@@ -449,13 +452,29 @@ export async function createPairedBackupSnapshot(
   dataDir: string,
   directory: string,
   inspectTraceIdentity: InspectTraceIdentity,
+  checkpointTrace: (file: string) => Promise<void>,
 ): Promise<PairedBackupManifest> {
   const lock = await acquireDataDirLock(dataDir);
   try {
-    const govSource = path.join(dataDir, GOVERNANCE_BACKUP_FILE);
-    const traceSource = path.join(dataDir, TRACE_BACKUP_FILE);
+    const govSource = path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE);
+    const traceSource = path.join(lock.dataDir, TRACE_BACKUP_FILE);
+    for (const source of [govSource, traceSource]) {
+      if (!lstatSync(source).isFile()) throw new Error("Backup requires regular database files.");
+    }
+    if (hasPendingWal(govSource)) {
+      const db = new DatabaseSync(govSource);
+      try {
+        db.exec("PRAGMA synchronous=FULL");
+        const result = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+        if (result?.busy !== 0) throw new Error("Paired backup requires checkpointed databases.");
+      } finally {
+        db.close();
+      }
+    }
+    if (hasPendingWal(traceSource)) await checkpointTrace(traceSource);
     const governance_sha256 = await hashBackupFile(govSource);
     const trace_sha256 = await hashBackupFile(traceSource);
+    mkdirSync(path.dirname(directory), { recursive: true });
     mkdirSync(directory);
     const govPath = path.join(directory, GOVERNANCE_BACKUP_FILE);
     const tracePath = path.join(directory, TRACE_BACKUP_FILE);

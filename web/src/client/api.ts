@@ -389,6 +389,8 @@ export interface OperatorSettings {
 }
 
 export interface OperatorSettingsResponse {
+  workspaceWarning?: "invalid_workspace_root";
+  webSearch?: { provider: "brave" | "tavily" | "searxng" | null; endpoint?: string; allowPrivate?: boolean; credentialConfigured: boolean };
   ok: boolean;
   settings?: OperatorSettings;
   credentials?: {
@@ -842,6 +844,8 @@ export const api = {
       method: "PUT", body: JSON.stringify({ relPath, authorized, confirmation }),
     }),
   getOperatorSettings: () => reqJson<OperatorSettingsResponse>("/api/operator-settings"),
+  updateWebSearch: (fields: Record<string, unknown>) =>
+    reqJson<OperatorSettingsResponse>("/api/operator-settings/web-search", { method: "PUT", body: JSON.stringify(fields) }),
   getOperatorModelCatalog: () => reqJson<{ providers: CatalogProvider[] }>("/api/operator-settings/model-catalog"),
   saveOperatorConnection: (fields: Record<string, unknown>) =>
     reqJson<OperatorSettingsResponse>("/api/operator-settings/connections", { method: "PUT", body: JSON.stringify(fields) }),

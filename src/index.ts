@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { createServer } from "node:net";
 import {
   readImapMessageReadOnly,
   type ImapEndpointConfig,
@@ -13,9 +14,10 @@ import {
   runTaskInDockerSandboxAsync,
   stopAndRemoveContainerAsync,
 } from "./capabilities/workspace/docker-sandbox.ts";
-import { validateWorkspaceReadRoot } from "./capabilities/workspace/reader.ts";
+import { validateWorkspaceReadRoot, WorkspaceReadError } from "./capabilities/workspace/reader.ts";
 import { validateAndResolveWorkspacePath } from "./capabilities/workspace/path-jail.ts";
 import { ManagedWorkspaceImporter } from "./capabilities/workspace/importer.ts";
+import { openWebSearch } from "./capabilities/web/search.ts";
 import {
   assertModelUrlForStage,
   assertSmtpHostForStage,
@@ -40,7 +42,7 @@ import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead, revokeSourceReadGrant } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
 import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
-import { AegisHostRuntime, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
+import { AegisHostRuntime, checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
 import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
@@ -89,7 +91,7 @@ if (args["restore-paired-backup"]) {
   process.exit(0);
 }
 if (args["paired-backup"]) {
-  console.log(JSON.stringify(await createPairedBackupSnapshot(dataDir, path.resolve(args["paired-backup"]), inspectPairedBackupTraceIdentity)));
+  console.log(JSON.stringify(await createPairedBackupSnapshot(dataDir, path.resolve(args["paired-backup"]), inspectPairedBackupTraceIdentity, checkpointPairedBackupTrace)));
   process.exit(0);
 }
 if (args["verify-paired-backup"]) {
@@ -114,6 +116,10 @@ const smtpHost = args["smtp-host"] ?? process.env["AEGISPI_SMTP_HOST"] ?? "127.0
 const smtpPort = Number(args["smtp-port"] ?? process.env["AEGISPI_SMTP_PORT"] ?? "4392");
 const defaultPrincipalId = args["default-principal"] ?? process.env["AEGISPI_DEFAULT_PRINCIPAL"] ?? "owner";
 const consoleToken = args["console-token"] ?? process.env["AEGISPI_CONSOLE_TOKEN"];
+const managementId = args["windows-management-id"];
+if (managementId !== undefined && (process.platform !== "win32" || !/^[a-f0-9]{32}$/.test(managementId) || !consoleToken)) {
+  throw new Error("Invalid Windows management configuration.");
+}
 const principalTokensRaw = args["principal-tokens-json"] ?? process.env["AEGISPI_PRINCIPAL_TOKENS_JSON"];
 
 let consoleTokens: Record<string, string> | undefined = undefined;
@@ -490,6 +496,7 @@ const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
   modelChoices,
   ...(stage === 3 ? {
     validateWorkspace: validateOperatorWorkspace,
+    isInvalidWorkspaceRoot: (error: unknown) => error instanceof WorkspaceReadError && error.code === "invalid_workspace_root",
     minimumBudgetMu: minimumOperatorBudget,
     thinkingLevels: (id: string) => operatorThinkingLevels(modelProvider, id),
     normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) => normalizeOperatorThinking(modelProvider, id, level),
@@ -499,6 +506,7 @@ const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
   githubWritesAvailable,
 }) : undefined;
 const activePreferences = operatorSettings?.get().active;
+const workspaceWarning = operatorSettings?.get().workspaceWarning;
 const routerModelId = activePreferences?.routerModelId ?? configuredRouterModelId;
 const workerModelId = activePreferences?.workerModelId ?? configuredWorkerModelId;
 const routerContract = getVerifiedModelBoundContract(modelProvider, routerModelId);
@@ -833,19 +841,21 @@ let mcpBridge: GitHubMcpBridge | null = null;
 let githubWriteBridge: GitHubMcpBridge | null = null;
 const taskSnapshotsRootDir = path.join(dataDir, "sandbox-task-snapshots");
 
-if (connectorsCfg?.workspace) {
+if (connectorsCfg?.workspace && !workspaceWarning) {
   const wc = connectorsCfg.workspace;
   managedImporter = new ManagedWorkspaceImporter(path.resolve(wc.workspaceDir));
   mkdirSync(taskSnapshotsRootDir, { recursive: true });
 }
 
 const operatorWorkspace = activePreferences?.workspace;
-const workspaceReadRoot = operatorWorkspace === undefined ? connectorsCfg?.workspace?.workspaceDir : operatorWorkspace?.root;
+const workspaceReadRoot = workspaceWarning ? undefined :
+  operatorWorkspace === undefined ? connectorsCfg?.workspace?.workspaceDir : operatorWorkspace?.root;
 const host = await AegisHostRuntime.start({
   dataDir,
   vault,
   modelSlots,
   followActiveModelSlots: stage === 3,
+  webSearch: stage === 3 ? openWebSearch(dataDir) : undefined,
   smtpConfig: configuredSmtpConfig,
   egressPolicy,
   consoleCredentials: resolveConsoleCredentials(defaultPrincipalId, consoleToken, consoleTokens),
@@ -864,7 +874,7 @@ const host = await AegisHostRuntime.start({
   routinesEnabled: stageTwo ? (connectorsCfg?.routinesEnabled ?? true) : false,
   routinePollIntervalMs: connectorsCfg?.routinePollIntervalMs ?? 30_000,
   // S2-P0-3d: L3 skill script execution requires explicit skills.allowScriptExecution=true AND live execute_script grant!
-  ...(stageTwo && connectorsCfg?.workspace && connectorsCfg?.skills?.allowScriptExecution === true
+  ...(stageTwo && !workspaceWarning && connectorsCfg?.workspace && connectorsCfg?.skills?.allowScriptExecution === true
     ? {
         skillScriptRunner: async (sp) => {
           const currentHost = hostRef!;
@@ -917,7 +927,14 @@ const host = await AegisHostRuntime.start({
   beforeResume: async (readyHost) => {
     hostRef = readyHost;
     const readPaths = stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined;
-    if (stage === 3 && operatorWorkspace !== undefined) {
+    if (workspaceWarning) {
+      writeAuditEvent(readyHost.govDb, {
+        entityType: "operator_settings", entityId: defaultPrincipalId, eventKey: crypto.randomUUID(),
+        eventType: "operator_workspace_invalid_on_startup", occurredAt: Date.now(),
+        details: { reason: workspaceWarning, hint: "rebind_workspace_in_settings" },
+      });
+    }
+    if (stage === 3 && (operatorWorkspace !== undefined || workspaceWarning)) {
       const operatorScope = "scope:default";
       const now = Date.now();
       for (const [sourceType, operation, paths] of [
@@ -1674,7 +1691,7 @@ return { close, port: web.port, baseUrl: web.baseUrl };
 }
 
 let closing = false;
-let restarting = false;
+let restartTask: Promise<void> | undefined;
 let running = await runHost(port);
 if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
@@ -1686,32 +1703,61 @@ if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbac
 }
 
 function requestRestart() {
-  if (closing || restarting) return;
-  restarting = true;
-  setTimeout(() => {
-    void (async () => {
-      const listenPort = running.port;
-      await running.close();
-      if (closing) return;
-      running = await runHost(listenPort);
-      restarting = false;
-    })().catch(() => {
-      process.stderr.write("Could not apply operator settings.\n");
-      process.exit(1);
-    });
-  }, 250);
+  if (closing || restartTask) return;
+  restartTask = (async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    if (closing) return;
+    const listenPort = running.port;
+    await running.close();
+    if (closing) return;
+    running = await runHost(listenPort);
+  })().catch(() => {
+    process.stderr.write("Could not apply operator settings.\n");
+    process.exit(1);
+  }).finally(() => {
+    restartTask = undefined;
+  });
 }
 
-const shutdown = async () => {
-  if (closing) return;
+let shutdownTask: Promise<void> | undefined;
+const shutdown = () => shutdownTask ??= (async () => {
   closing = true;
-  try {
-    await running.close();
-    process.exit(0);
-  } catch {
-    process.stderr.write("Could not close the host cleanly.\n");
-    process.exit(1);
-  }
-};
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
+  await restartTask;
+  await running.close();
+})();
+function exitAfterShutdown() {
+  void shutdown().then(() => process.exit(0), shutdownFailed);
+}
+function shutdownFailed() {
+  process.stderr.write("Could not close the host cleanly.\n");
+  process.exit(1);
+}
+process.on("SIGINT", exitAfterShutdown);
+process.on("SIGTERM", exitAfterShutdown);
+
+if (managementId && consoleToken) {
+  const proof = Buffer.from(createHmac("sha256", consoleToken).update(managementId).digest("hex") + "\n");
+  const management = createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    socket.setTimeout(2000, () => socket.destroy());
+    let received = Buffer.alloc(0);
+    const read = (chunk: Buffer) => {
+      if (received.length + chunk.length > proof.length) return socket.destroy();
+      received = Buffer.concat([received, chunk]);
+      if (received.length !== proof.length) return;
+      socket.off("data", read);
+      if (!timingSafeEqual(received, proof)) return socket.destroy();
+      socket.setTimeout(0);
+      void shutdown().then(() => {
+        socket.end("stopped\n", () => process.exit(0));
+        setTimeout(() => process.exit(0), 1000).unref();
+      }, shutdownFailed);
+    };
+    socket.on("data", read);
+  });
+  management.on("error", () => {
+    void shutdown().then(() => process.exit(1), shutdownFailed);
+  });
+  management.listen(`\\\\.\\pipe\\aegispi-manage-${managementId}`);
+  management.unref();
+}
