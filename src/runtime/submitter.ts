@@ -22,11 +22,47 @@ import {
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
+import type { CustomMcpAuthority, CustomMcpSelection } from "./custom-mcp-registry.ts";
 
 function sanitizeControlledCode(raw: string | undefined, fallback: string): string {
   if (!raw) return fallback;
   const trimmed = raw.trim();
   return /^[A-Za-z0-9_.:-]{1,80}$/.test(trimmed) ? trimmed : fallback;
+}
+
+export async function submitApprovedCustomMcpEffect(params: {
+  govDb: DatabaseSync; auth: CustomMcpAuthority; effectId: string; toolTaskId: string; callId: string;
+  selection: CustomMcpSelection; args: Record<string, unknown>; now: () => number;
+  stillAllowed: () => boolean; signal?: AbortSignal;
+}) {
+  const { selection, auth, effectId, govDb, now } = params;
+  const payload = customMcpEffectPayload(selection, params.args);
+  if (selection.tool.readOnly || !hasProductionConversation(govDb, auth) ||
+      !await selection.bridge.prepareTool(selection.tool.name, selection.tool.schemaSha256)) {
+    return { ok: false, state: "REFUSED", code: "mcp_tool_denied" };
+  }
+  const claim = claimEffectForSubmission(govDb, {
+    effectId, runtimeEpoch: auth.runtimeEpoch, conversationId: auth.conversationId, toolTaskId: params.toolTaskId,
+    callId: params.callId, toolName: selection.name, finalTarget: selection.target, finalPayload: payload,
+    now: now(), precondition: () => !params.signal?.aborted && params.stillAllowed(),
+  });
+  if (!claim.claimed) return { ok: false, state: claim.state ?? "REFUSED", code: claim.code };
+  try {
+    const result = await selection.bridge.call(selection.tool.name, params.args, selection.tool.schemaSha256, true, params.signal);
+    const outcome = result.ok ? "SUCCEEDED" : result.outcome === "failed_local" ? "FAILED" : "UNKNOWN";
+    const receiptRef = "mcp:" + selection.server.serverId + ":completed";
+    const record = recordEffectResult(govDb, { effectId, outcome, now: now(),
+      ...(outcome === "SUCCEEDED" ? { receiptRef } : { reason: sanitizeControlledCode(result.code, "mcp_write_unconfirmed") }) });
+    return { ok: result.ok, state: record.state, code: result.code, text: result.text };
+  } catch {
+    const record = recordEffectResult(govDb, { effectId, outcome: "UNKNOWN", reason: "mcp_write_unconfirmed", now: now() });
+    return { ok: false, state: record.state, code: "mcp_write_unconfirmed" };
+  }
+}
+
+export function customMcpEffectPayload(selection: CustomMcpSelection, args: Record<string, unknown>) {
+  return { mcpServerId: selection.server.serverId, mcpToolName: selection.tool.name,
+    mcpSchemaSha256: selection.tool.schemaSha256, mcpConfigurationHash: selection.configurationHash, arguments: args };
 }
 
 function parseSafeGithubCommitReceipt(rawText: string | undefined): string {

@@ -66,7 +66,11 @@ import {
 import { markOutboxObservedByReentry } from "../../governance/signal-outbox.ts";
 import { createPersonalTodo, setPersonalTodoStatus, updatePersonalTodo } from "../../governance/todos.ts";
 import type { GitHubMcpBridge } from "../mcp-bridge.ts";
+import { isCustomMcpToolName, type CustomMcpRegistry, type CustomMcpSelection } from "../custom-mcp-registry.ts";
+import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
 import {
+  customMcpEffectPayload,
+  submitApprovedCustomMcpEffect,
   submitApprovedEmailEffect,
   submitApprovedGithubWriteEffect,
   type EmailSubmissionPayload,
@@ -87,6 +91,58 @@ export const AegisApprovalSignal = defineSignal({
     required: ["approvalId", "decision", "revision"],
   },
 });
+
+export function createCustomMcpExtension(tools: CustomMcpSelection[], options: Pick<AegisPolicyExtensionOptions,
+  "govDb" | "getRuntimeEpoch" | "resolveConversationAuth" | "now" | "onGovernanceMutated">, registry: CustomMcpRegistry) {
+  const now = options.now ?? Date.now;
+  return defineExtension({
+    name: "custom-mcp-tools",
+    tools: tools.map((declaration) => {
+      const { name, tool } = declaration;
+      const description = quarantinedReasons(scanMemoryText(tool.description)).length ? "" : tool.description;
+      return defineTool({
+        name, description: "Custom MCP tool " + tool.name + (description ? ". " + description : ""),
+        deferred: true,
+        replay: tool.readOnly ? "safe" : "unsafe",
+        parameters: tool.inputSchema,
+        async execute(args, api, context): Promise<ToolExecutionResult> {
+          const reply = (code: string, text?: string, ok = false, state?: string): ToolExecutionResult => ({
+            isError: !ok, output: [{ type: "text", text: text ?? code }], details: { code, ...(state ? { effectState: state } : {}) },
+          });
+          const conversationId = String(api.conversationId);
+          const auth = options.resolveConversationAuth?.(conversationId);
+          if (!auth) return reply("mcp_tool_denied");
+          const target = { ...auth, conversationId, runtimeEpoch: options.getRuntimeEpoch() };
+          const toolArgs = args as Record<string, unknown>;
+          const selection = registry.select(name, target);
+          if (!selection || selection.tool.schemaSha256 !== tool.schemaSha256 ||
+              selection.configurationHash !== declaration.configurationHash) return reply("mcp_tool_denied");
+          try { registry.guardArguments(selection, toolArgs); } catch { return reply("mcp_input_denied"); }
+          const identity = { runtimeEpoch: target.runtimeEpoch, conversationId, toolTaskId: String(api.taskId), callId: api.callId };
+          const proposal = readProposalGovernanceState(options.govDb, identity);
+          if (!proposal && selection.tool.readOnly) {
+            const admitted = await selection.bridge.prepareTool(tool.name, tool.schemaSha256);
+            if (!admitted || registry.select(name, target)?.bridge !== selection.bridge || context.abortSignal?.aborted) return reply("mcp_tool_denied");
+            const result = await selection.bridge.call(tool.name, toolArgs, tool.schemaSha256, false, context.abortSignal);
+            return registry.select(name, target)?.bridge === selection.bridge ?
+              reply(result.code, result.text, result.ok) : reply("mcp_result_revoked");
+          }
+          if (!proposal || proposal.state !== "APPROVED" || !proposal.effectId || proposal.effectState !== "READY" || selection.tool.readOnly) {
+            return reply("mcp_write_approval_required");
+          }
+          markOutboxObservedByReentry(options.govDb, proposal.approvalId, now());
+          const effect = await submitApprovedCustomMcpEffect({
+            govDb: options.govDb, auth: target, effectId: proposal.effectId, toolTaskId: identity.toolTaskId, callId: identity.callId,
+            selection, args: toolArgs, now, signal: context.abortSignal,
+            stillAllowed: () => registry.select(name, target)?.bridge === selection.bridge,
+          });
+          options.onGovernanceMutated?.(conversationId, "custom_mcp_write_effect_updated");
+          return reply(effect.code, effect.text, effect.ok, effect.state);
+        },
+      });
+    }),
+  });
+}
 
 export const AegisDecisionSignal = defineSignal({
   name: "aegis.decision.v1",
@@ -136,6 +192,7 @@ export interface AegisPolicyExtensionOptions {
   govDb: DatabaseSync;
   vault?: HostCredentialVault;
   webSearch?: ReturnType<typeof openWebSearch>;
+  customMcp?: CustomMcpRegistry;
   webFetchFixture?: WebHttpFixture;
   consoleCredentials?: ReadonlyMap<string, string>;
   getRuntimeEpoch: () => string;
@@ -1473,6 +1530,25 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
               ? undefined : { block: "Workflow tool is unavailable for this conversation" };
           }
           if (options.egressPolicy?.stage === 3 && call.name === "tool_search") return undefined;
+          if (isCustomMcpToolName(call.name)) {
+            const registry = options.customMcp;
+            const auth = { ...resolveAuth(id), conversationId: id, runtimeEpoch: options.getRuntimeEpoch() };
+            const selection = registry?.select(call.name, auth);
+            if (!registry || !selection) return { block: "mcp_tool_denied" };
+            const args = call.arguments as Record<string, unknown>;
+            try { registry.guardArguments(selection, args); } catch { return { block: "mcp_input_denied" }; }
+            if (selection.tool.readOnly) return undefined;
+            if (!await selection.bridge.prepareTool(selection.tool.name, selection.tool.schemaSha256) ||
+                registry.select(call.name, auth)?.bridge !== selection.bridge) return { block: "mcp_tool_denied" };
+            const now = nowFn();
+            const identity = { runtimeEpoch: auth.runtimeEpoch, conversationId: id, toolTaskId: String(api.taskId), callId: call.id };
+            proposeOrGetApproval(options.govDb, { ...identity, scopeId: auth.scopeId, toolName: call.name, target: selection.target,
+              payload: customMcpEffectPayload(selection, args), expiresAt: now + ttlMs, now });
+            options.onGovernanceMutated?.(id, "custom_mcp_write_proposal");
+            const proposal = readProposalGovernanceState(options.govDb, identity);
+            if (proposal?.state === "PENDING") return { sleep: { signals: [AegisApprovalSignal.key(proposal.signalKey)] } };
+            return proposal?.state === "APPROVED" && proposal.effectState === "READY" ? undefined : { block: "mcp_write_approval_required" };
+          }
           if (options.egressPolicy?.stage === 3 && [
             "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save", "web_fetch", "web_search",
           ].includes(call.name)) {

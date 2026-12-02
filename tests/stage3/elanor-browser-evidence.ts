@@ -3,6 +3,24 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { MinimalCdpClient } from "../week2/cli-helpers.ts";
 
+export async function clickConsole(cdp: MinimalCdpClient, selector: string, last = false) {
+  const element = `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).at(${last ? -1 : 0})`;
+  await cdp.evalJs(`${element}?.scrollIntoView({block: "center", inline: "nearest"})`);
+  const point = `(() => {
+    const node = ${element};
+    if (!node || node.disabled) return null;
+    const rect = node.getBoundingClientRect();
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+    const found = document.elementFromPoint(x, y);
+    return found && node.contains(found) ? { x, y } : null;
+  })()`;
+  await cdp.waitFor(`Boolean(${point})`);
+  const position = await cdp.evalJs<{ x: number; y: number }>(point);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...position, button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...position, button: "left", clickCount: 1 });
+}
+
 export async function watchConsole(cdp: MinimalCdpClient) {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const issues = window.aegisUiIssues = { consoleErrors: [], resizeObserver: [], csp: [], external: [] };
@@ -45,7 +63,7 @@ export async function captureConsole(cdp: MinimalCdpClient, out: string | undefi
       new Promise(resolve => setTimeout(resolve, 400)),
     ]);
     const viewport = [innerWidth, innerHeight];
-    const panels = document.querySelectorAll('[data-view-panel], .chat-heading, [data-command-panel], [data-settings-dialog], [data-audit-log-drawer], [data-conversation-dialog], .thread-menu');
+    const panels = document.querySelectorAll('[data-view-panel], .chat-heading, [data-command-panel], [data-settings-dialog], [data-audit-log-drawer], [data-conversation-dialog], .thread-menu, [data-attachment-viewer], [data-workspace-preview-dialog], [data-workspace-directory-dialog], [data-custom-mcp-settings], [data-mcp-pin-panel]');
     const overflow = Math.max(document.documentElement.scrollWidth - innerWidth,
       ...Array.from(panels, panel => panel.scrollWidth - panel.clientWidth));
     const overflowingElements = overflow > 0 ? Array.from(document.querySelectorAll('[data-view-panel] *'))

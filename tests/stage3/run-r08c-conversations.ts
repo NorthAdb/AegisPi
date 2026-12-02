@@ -10,7 +10,7 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
-import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
+import { clickConsole, reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-conversations-"));
 const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
@@ -125,10 +125,11 @@ try {
   edge = await launchReliableHeadlessBrowser();
   const cdp = edge.cdp;
   await watchConsole(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const sep = owner.indexOf("=");
   await cdp.send("Network.setCookie", { url: origin, name: owner.slice(0, sep), value: owner.slice(sep + 1), httpOnly: true });
   await cdp.send("Page.navigate", { url: origin });
-  const click = (selector: string) => cdp.evalJs(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const click = (selector: string) => clickConsole(cdp, selector);
   const has = (selector: string) => cdp.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
   const row = `[data-conversation-item="${id}"]`;
   await has(row);

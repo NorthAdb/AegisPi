@@ -21,7 +21,7 @@ import {
   type SubmissionId,
   type TaskId,
 } from "@earendil-works/pi-durable";
-import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
+import { createToolSearchExtension, createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ensureScope,
@@ -131,6 +131,7 @@ import {
   AegisApprovalSignal,
   AegisDecisionSignal,
   createAegisPolicyExtension,
+  createCustomMcpExtension,
   type ManagedWorkspaceWriteHandler,
 } from "./extensions/aegis-policy.ts";
 import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
@@ -151,6 +152,7 @@ import {
   verifyAllConversationSourcesReadAuthorized,
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
+import { CustomMcpError, CustomMcpRegistry, isCustomMcpToolName } from "./custom-mcp-registry.ts";
 import {
   createHostModelsEgress,
   allowedModelImages,
@@ -486,6 +488,7 @@ function verifyDuplicateSignalValue(
 export class AegisHostRuntime {
   readonly config: AegisHostConfig;
   readonly #attachments?: ConversationAttachments;
+  readonly customMcp?: CustomMcpRegistry;
   readonly govDb: DatabaseSync;
   readonly harness: HarnessInstance;
   readonly telemetry: HostPhaseTelemetry;
@@ -583,6 +586,7 @@ export class AegisHostRuntime {
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
     liveStreamOverlay: Map<string, { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
     attachments?: ConversationAttachments;
+    customMcp?: CustomMcpRegistry;
     lastStreamMetrics: Map<
       string,
       {
@@ -599,6 +603,7 @@ export class AegisHostRuntime {
   }) {
     this.config = params.config;
     this.#attachments = params.attachments;
+    this.customMcp = params.customMcp;
     this.govDb = params.govDb;
     this.harness = params.harness;
     this.telemetry = params.telemetry;
@@ -793,6 +798,7 @@ export class AegisHostRuntime {
 
     let govDb: DatabaseSync | null = null;
     let harness: HarnessInstance | null = null;
+    let customMcp: CustomMcpRegistry | undefined;
 
     try {
       // STEP 2: Open Governance DB (WAL + FULL + FK) & exclusive recovery
@@ -1305,6 +1311,16 @@ export class AegisHostRuntime {
       const currentSlot = (role: "router" | "worker") =>
         config.modelSlots.find((slot) => slot.slotName === role && (slot.pool ?? "prod") === "prod") ?? config.modelSlots[0];
       const registry = createRegistry();
+      if (stageThree) customMcp = new CustomMcpRegistry({
+        db: govDb, dataDir: absDataDir, principalId: defaultPrincipalId, scopeId: defaultScopeId, now: nowFn,
+        guard: (value) => {
+          const markers = [...config.vault.registeredSecretMarkersForAudit(), ...(config.consoleCredentials?.values() ?? [])];
+          try { config.webSearch?.guard(value); } catch { throw new CustomMcpError("mcp_secret_detected"); }
+          if (sanitizeConversationText(value, markers) !== value ||
+              markers.some((secret) => secret && (value.includes(encodeURIComponent(secret)) ||
+                value.includes(Buffer.from(secret).toString("base64"))))) throw new CustomMcpError("mcp_secret_detected");
+        },
+      });
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
       background = stageThree ? new BackgroundWorkers({
@@ -1379,7 +1395,24 @@ export class AegisHostRuntime {
             return background?.watchdogTarget(conversationId) ?? target;
           },
         }));
-        registry.install(createToolSearchExtension());
+        const searchExtension = createToolSearchExtension();
+        const search = createToolSearchTool();
+        registry.install({
+          ...searchExtension, tools: [{ ...search,
+            execute(args, api, context) {
+              const conversationId = String(api.conversationId);
+              const auth = { ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId };
+              const request = args as Parameters<typeof search.execute>[0];
+              if (customMcp?.authorized(auth)) return search.execute(request, api, context);
+              const filtered: typeof api = Object.create(api);
+              filtered.agent = async (ctx) => {
+                const agent = await api.agent(ctx);
+                return { ...agent, deferred: agent.deferred.filter((tool) => !isCustomMcpToolName(tool.name)) };
+              };
+              return search.execute(request, filtered, context);
+            },
+          }],
+        });
       }
 
         let contextExtRef: ReturnType<typeof createAegisContextExtension> | null = null;
@@ -1410,6 +1443,7 @@ export class AegisHostRuntime {
           workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
           workspaceReadPaths: config.workspaceReadPaths,
           webSearch: config.webSearch,
+          customMcp,
           webFetchFixture: config.webFetchFixture,
           consoleCredentials: config.consoleCredentials,
           runSandboxJob: background ? (args) => background!.runSandbox(
@@ -1609,6 +1643,15 @@ export class AegisHostRuntime {
           },
         });
         registry.install(policyExt);
+        if (customMcp) {
+          const controlled = customMcp;
+          const install = (selection: Parameters<typeof createCustomMcpExtension>[0]) => registry.install(createCustomMcpExtension(selection, {
+            govDb: govDb!, getRuntimeEpoch: () => epochBox.current, resolveConversationAuth: resolveScopeRow, now: nowFn,
+            onGovernanceMutated: (conversationId, reason) => emitChange({ conversationId, kind: "governance", detail: { reason } }),
+          }, controlled));
+          install([]);
+          controlled.onChanged(install);
+        }
 
         const contextExt = createAegisContextExtension({
           govDb,
@@ -2129,6 +2172,7 @@ export class AegisHostRuntime {
       const host = new AegisHostRuntime({
         config: effectiveConfig,
         attachments,
+        customMcp,
         govDb,
         harness,
         telemetry,
@@ -2300,6 +2344,7 @@ export class AegisHostRuntime {
       if (config.beforeResume) {
         await config.beforeResume(host);
       }
+      await customMcp?.reconnectEnabled();
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
       harness.resume();
@@ -2342,6 +2387,7 @@ export class AegisHostRuntime {
       if (attachments) onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner));
       return host;
     } catch (err) {
+      await customMcp?.close().catch(() => {});
       if (harness) {
         await harness.close(BACKGROUND_CONTEXT).catch(() => {});
       }
@@ -3806,6 +3852,7 @@ export class AegisHostRuntime {
     }
     try {
       await this.#sandboxJobs?.close();
+      await this.customMcp?.close();
       await this.harness.close(BACKGROUND_CONTEXT);
       if (this.#sandboxJobs) {
         const reconciled = await this.#sandboxJobs.reconcile();

@@ -440,6 +440,7 @@ export interface OperatorSettings {
 }
 
 export interface OperatorSettingsResponse {
+  customMcpAvailable?: boolean;
   workspaceWarning?: "invalid_workspace_root";
   webSearch?: { provider: "brave" | "tavily" | "searxng" | null; endpoint?: string; allowPrivate?: boolean; credentialConfigured: boolean };
   ok: boolean;
@@ -488,6 +489,10 @@ export interface McpPinsResponse {
     readOnlyMode: boolean;
     approvedBy: string;
     approvedAt: number;
+    displayName?: string;
+    connected?: boolean;
+    connectionCode?: string;
+    executableSha256?: string;
   }>;
   tools: Array<{
     serverId: string;
@@ -502,8 +507,27 @@ export interface McpPinsResponse {
     state: "APPROVED" | "QUARANTINED" | "REVOKED";
     reason: string | null;
     updatedAt: number;
+    readOnly?: boolean;
+    presentInLastList?: boolean;
   }>;
 }
+
+export type CustomMcpServer = {
+  serverId: string;
+  displayName: string;
+  command: string;
+  args: string[];
+  pinnedArtifactPath: string;
+  envKeys: string[];
+  riskMode: "read_only" | "approved_write";
+  enabled: boolean;
+  connected?: boolean;
+  code?: string;
+};
+
+type CustomMcpSettingsInput = Partial<Pick<CustomMcpServer, "displayName" | "command" | "args" | "pinnedArtifactPath" | "riskMode" | "enabled">> & {
+  credentialEnv?: Record<string, string | null>;
+};
 
 export interface SkillIndexItem {
   skillId: string;
@@ -955,6 +979,15 @@ export const api = {
       body: JSON.stringify({ connector }),
     }),
   getMcpPins: () => reqJson<{ ok: boolean } & McpPinsResponse>("/api/mcp/pins"),
+  getCustomMcpServers: () => reqJson<{ ok: boolean; servers: CustomMcpServer[] }>("/api/mcp/servers"),
+  saveCustomMcpServer: (input: CustomMcpSettingsInput, serverId?: string) =>
+    reqJson<{ ok: boolean; server?: CustomMcpServer; error?: string }>("/api/mcp/servers" + (serverId ? "/" + encodeURIComponent(serverId) : ""), {
+      method: serverId ? "PATCH" : "POST", body: JSON.stringify(input),
+    }),
+  deleteCustomMcpServer: (serverId: string) =>
+    reqJson<{ ok: boolean; error?: string }>("/api/mcp/servers/" + encodeURIComponent(serverId), { method: "DELETE" }),
+  connectCustomMcpServer: (serverId: string) =>
+    reqJson<{ ok: boolean; code?: string; error?: string }>("/api/mcp/servers/" + encodeURIComponent(serverId) + "/connect", { method: "POST" }),
   recheckMcpPins: () => reqJson<{ ok: boolean; error?: string }>("/api/mcp/pins/recheck", { method: "POST" }),
   approveMcpPin: (
     serverId: string,

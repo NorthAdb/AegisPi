@@ -36,6 +36,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
 }) => {
   const payload = (proposal.snapshot?.["payload"] as Record<string, unknown> | undefined) ?? {};
   const isEmail = proposal.toolName === "send_email";
+  const isCustomMcp = proposal.toolName.startsWith("mcp_custom-");
   const initialSubject = String(payload["subject"] ?? "");
   const initialBody = String(payload["body"] ?? "");
   const initialTo = Array.isArray(payload["to"]) ? (payload["to"] as unknown[]).map(String).join(", ") : "";
@@ -160,7 +161,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               ? "外发邮件审批卡 (Tier 2)"
               : proposal.toolName === "github_write_file"
                 ? `GitHub 写入 (${proposal.autoIssuedTier0 ? "Tier 0 宿主直通" : "Tier 2"})`
-                : `操作审批 (${proposal.toolName})`}
+                : isCustomMcp ? "MCP 写入审批 (Tier 2)" : `操作审批 (${proposal.toolName})`}
           </span>
           <span
             data-ui-status-label
@@ -265,7 +266,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             data-action="approve"
             disabled={!canApprove}
             onClick={() => void handleDecide("APPROVE")}
-            className="px-3.5 py-1.5 rounded-lg bg-solid hover:bg-solid-hover text-on-solid text-xs font-medium disabled:opacity-40"
+            className={`px-3.5 py-1.5 rounded-lg bg-solid hover:bg-solid-hover text-on-solid text-xs font-medium disabled:opacity-40 ${isCustomMcp ? "workspace-touch" : ""}`}
           >
             批准并续跑
           </Button>
@@ -274,7 +275,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             data-action="reject"
             disabled={busy}
             onClick={() => void handleDecide("REJECT")}
-            className="px-3 py-1.5 rounded-lg border border-line bg-critical-surface hover:bg-critical-surface text-critical text-xs font-medium disabled:opacity-40"
+            className={`px-3 py-1.5 rounded-lg border border-line bg-critical-surface hover:bg-critical-surface text-critical text-xs font-medium disabled:opacity-40 ${isCustomMcp ? "workspace-touch" : ""}`}
           >
             拒绝
           </Button>

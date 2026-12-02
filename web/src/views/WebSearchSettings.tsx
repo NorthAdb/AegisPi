@@ -12,7 +12,7 @@ export function WebSearchSettings({ initial }: { initial: Status }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   return (
-    <form className="space-y-3 rounded-xl border border-line bg-canvas p-4" onSubmit={(event) => {
+    <form data-web-search-settings className="space-y-3 rounded-xl border border-line bg-canvas p-4" onSubmit={(event) => {
       event.preventDefault();
       const form = event.currentTarget;
       const fields = new FormData(form);

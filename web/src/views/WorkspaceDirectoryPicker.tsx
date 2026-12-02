@@ -35,8 +35,8 @@ export function WorkspaceDirectoryPicker({ initialPath, onClose, onPick }: {
   }, [location]);
   return <Modal.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
     <Modal.Portal>
-      <Modal.Backdrop className="sheet-backdrop" />
-      <Modal.Viewport className="settings-viewport">
+      <Modal.Backdrop className="sheet-backdrop workspace-directory-backdrop" />
+      <Modal.Viewport className="settings-viewport workspace-directory-viewport">
         <Modal.Popup className="workspace-file-dialog" data-workspace-directory-dialog>
           <header className="panel-heading">
             <Modal.Title>选择工作区目录</Modal.Title>

@@ -9,6 +9,7 @@ import {
 import { AccountConnectionForm } from "./AccountConnectionForm";
 import { WebSearchSettings } from "./WebSearchSettings";
 import { WorkspaceDirectoryPicker } from "./WorkspaceDirectoryPicker";
+import { CustomMcpSettings } from "./CustomMcpSettings";
 
 const action = "rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:border-muted disabled:opacity-50";
 const primary = "rounded-lg bg-solid px-4 py-2 text-xs font-semibold text-on-solid hover:bg-solid-hover disabled:opacity-40";
@@ -534,6 +535,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold">连接器</h3>
                 {!connector && state?.webSearch && <WebSearchSettings initial={state.webSearch} />}
+                {!connector && state?.customMcpAvailable && <CustomMcpSettings onOpenPins={onOpenPins} />}
                 {!connector ? (
                   <div className="grid gap-3 md:grid-cols-2">
                     {([["gmail", "Gmail", "@", "读取邮件与审批发送", gmailLabel],

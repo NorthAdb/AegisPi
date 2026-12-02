@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { runWindowsPowerShell } from "../../src/governance/operator-credentials.ts";
 import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
-import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
+import { clickConsole, reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-operations-"));
 const dataDir = path.join(root, "data with spaces");
@@ -111,13 +111,26 @@ try {
   } finally { database.close(); }
   edge = await launchReliableHeadlessBrowser();
   await watchConsole(edge.cdp);
+  await edge.cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const split = cookie.indexOf("=");
   await edge.cdp.send("Network.setCookie", { url: origin, name: cookie.slice(0, split), value: cookie.slice(split + 1), httpOnly: true });
   await edge.cdp.send("Page.navigate", { url: origin });
   await until(() => edge!.cdp.evalJs("!!document.querySelector('.workspace-warning')"));
   const screenshots = await reviewConsoleThemes(edge.cdp, evidenceDir && path.join(evidenceDir, "r08c"), "workspace-warning");
-  await edge.cdp.evalJs("document.querySelector('.workspace-warning button').click()");
+  await clickConsole(edge.cdp, ".workspace-warning button");
   await until(() => edge!.cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"));
+  await clickConsole(edge.cdp, '[data-settings-section="connectors"]');
+  await until(() => edge!.cdp.evalJs("Boolean(document.querySelector('[data-web-search-settings] input[type=password]'))"));
+  const searchScreens = await reviewConsoleThemes(edge.cdp, evidenceDir && path.join(evidenceDir, "r08c"),
+    "web-search-settings", "[data-web-search-settings]");
+  await edge.cdp.evalJs(`(() => {
+    const select = document.querySelector('[data-web-search-settings] select');
+    select.value = '';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await clickConsole(edge.cdp, '[data-web-search-settings] button[type="submit"]');
+  await until(() => edge!.cdp.evalJs("document.querySelector('[data-web-search-settings] [role=status]')?.textContent.includes('已保存')"));
+  assert.deepEqual((await (await fetch(api, { headers })).json()).webSearch, { provider: null, credentialConfigured: false });
   await edge.close();
   edge = undefined;
 
@@ -149,7 +162,7 @@ try {
   assert.match(run("rejectOverwrite", process.execPath, args, 1).stderr, /EEXIST/);
   assert.equal(readFileSync(manifestPath, "utf8"), manifest);
   console.log(JSON.stringify({ status: "PASS", commands, strictPatch: strict.status, startupAuditEvents: 1, badPipeProofRejected: true,
-    gracefulStopWals: [0, 0], forcedShutdownWals: pending, backupWals: wals(), screenshots, modelRequests: 0 }));
+    gracefulStopWals: [0, 0], forcedShutdownWals: pending, backupWals: wals(), screenshots: [...screenshots, ...searchScreens], modelRequests: 0 }));
 } finally {
   if (edge) await edge.close();
   if (reserve.listening) await new Promise<void>((resolve) => reserve.close(() => resolve()));

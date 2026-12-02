@@ -54,7 +54,7 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
   return <Section.Root className="space-y-3" data-workspace-files>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-sm font-semibold">工作区文件</h2>
-      <Button hierarchy="tertiary" className="workspace-touch" onClick={openSettings}>管理文件授权</Button>
+      <Button hierarchy="tertiary" className="workspace-touch" data-workspace-settings onClick={openSettings}>管理文件授权</Button>
     </div>
     <div className="rounded-xl border border-line divide-y divide-line text-xs">
       {inventory?.files.length ? inventory.files.map(({ relPath, sizeBytes }) => {

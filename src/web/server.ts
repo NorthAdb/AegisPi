@@ -7,6 +7,7 @@ import {
   browseWorkspaceDirectories, MAX_WORKSPACE_UPLOAD_BYTES, workspaceFileConsole, WorkspaceFileConflict, WorkspaceReadError,
 } from "../runtime/workspace-console.ts";
 import { bodyLimit } from "hono/body-limit";
+import { CustomMcpError, isCustomMcpServerId, isCustomMcpToolName } from "../runtime/custom-mcp-registry.ts";
 import { streamSSE } from "hono/streaming";
 import {
   computeActiveSkillSetHash,
@@ -1306,6 +1307,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           403,
         );
       }
+      if (isCustomMcpToolName(existingProposal.tool_name)) {
+        return c.json({ ok: false, code: "custom_mcp_approval_immutable" }, 409);
+      }
 
       // S2-P0-1: Apply IDENTICAL plain-text, single-line header, and SMTP recipient allowlist validation on draft edit!
       if (existingProposal.tool_name === "send_email") {
@@ -1718,7 +1722,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const { workspaceWarning, ...settings } = config.operatorSettings!.get();
     return { ok: true, settings, workspaceWarning,
       credentials: config.operatorCredentialStatus, connections: config.operatorConnections?.status(),
-      webSearch: config.host.config.webSearch?.status() };
+      webSearch: config.host.config.webSearch?.status(), customMcpAvailable: Boolean(config.host.customMcp) };
   };
   app.get("/api/operator-settings", (c) => c.json(operatorSettingsResponse()));
   app.put("/api/operator-settings/web-search", bodyLimit({ maxSize: 4096 }), async (c) => {
@@ -2020,17 +2024,78 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json(result);
   });
 
+  const customMcpRoute: typeof checkOperatorSettings = async (c, next) => {
+    if (!canManageSettings(c.get("authSession").principalId)) return c.json({ ok: false, error: "settings_forbidden" }, 403);
+    if (!config.host.customMcp) return c.json({ ok: false, error: "stage3_required" }, 404);
+    c.header("cache-control", "no-store");
+    await next();
+  };
+  const customMcpFailure = (error: unknown) => {
+    const failure = error instanceof CustomMcpError ? error : new CustomMcpError("mcp_request_failed", 409);
+    return { status: failure.status, body: { ok: false as const, error: failure.message } };
+  };
+  app.use("/api/mcp/servers", customMcpRoute);
+  app.use("/api/mcp/servers/*", customMcpRoute);
+  app.get("/api/mcp/servers", (c) => c.json({ ok: true, servers: config.host.customMcp!.list() }));
+  app.post("/api/mcp/servers", bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
+    try {
+      const server = await config.host.customMcp!.save(await c.req.json().catch(() => null), c.get("authSession").principalId);
+      return c.json({ ok: true, server }, 201);
+    } catch (error) {
+      const { status, body } = customMcpFailure(error);
+      return c.json(body, status);
+    }
+  });
+  app.patch("/api/mcp/servers/:id", bodyLimit({ maxSize: 32 * 1024 }), async (c) => {
+    try {
+      const server = await config.host.customMcp!.save(await c.req.json().catch(() => null), c.get("authSession").principalId, c.req.param("id"));
+      return c.json({ ok: true, server });
+    } catch (error) {
+      const { status, body } = customMcpFailure(error);
+      return c.json(body, status);
+    }
+  });
+  app.delete("/api/mcp/servers/:id", async (c) => {
+    try {
+      await config.host.customMcp!.delete(c.req.param("id"), c.get("authSession").principalId);
+      return c.json({ ok: true });
+    } catch (error) {
+      const { status, body } = customMcpFailure(error);
+      return c.json(body, status);
+    }
+  });
+  app.post("/api/mcp/servers/:id/connect", async (c) => {
+    try {
+      const status = await config.host.customMcp!.connect(c.req.param("id"));
+      return c.json({ ok: status.connected, ...status }, status.connected ? 200 : 409);
+    } catch (error) {
+      const { status, body } = customMcpFailure(error);
+      return c.json(body, status);
+    }
+  });
+
   app.get("/api/mcp/pins", (c) => {
-    const servers = listMcpServerPins(config.host.govDb).map((s) => ({
+    const canManage = canManageSettings(c.get("authSession").principalId);
+    const custom = new Map((canManage ? config.host.customMcp?.list() ?? [] : []).map((item) => [item.serverId, item]));
+    const builtIn = [config.host.config.githubMcpBridge, config.host.config.githubWriteMcpBridge]
+      .map((bridge) => typeof bridge === "function" ? bridge() : bridge);
+    const visible = (id: string) => !isCustomMcpServerId(id) || custom.has(id);
+    c.header("cache-control", "private, no-store");
+    const servers = listMcpServerPins(config.host.govDb).filter((s) => visible(s.server_id)).map((s) => ({
       serverId: s.server_id,
       executablePath: path.basename(s.executable_path),
       executableSha256Prefix: s.executable_sha256.slice(0, 16),
       readOnlyMode: s.read_only_mode === 1,
       approvedBy: s.approved_by,
       approvedAt: s.approved_at,
+      ...(custom.has(s.server_id) ? {
+        displayName: custom.get(s.server_id)!.displayName, connected: custom.get(s.server_id)!.connected ?? false,
+        connectionCode: custom.get(s.server_id)!.code, executableSha256: s.executable_sha256,
+      } : { ...(canManage ? { executableSha256: s.executable_sha256 } : {}),
+        connected: builtIn.some((bridge) => bridge?.serverId === s.server_id && bridge.isConnected && !bridge.isAdmissionPaused) }),
     }));
     // S2-P0-3b: Expose FULL canonical definition & observed fingerprint so humans review exact schema before approving!
-    const tools = listMcpToolPins(config.host.govDb).map((t) => {
+    const tools = listMcpToolPins(config.host.govDb).filter((t) => visible(t.server_id)).map((t) => {
       const view = inspectStoredMcpToolPin(t);
       return {
         serverId: view.serverId,
@@ -2043,6 +2108,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         drifted: view.drifted,
         presentInLastList: view.presentInLastList,
         description: view.description,
+        ...(view.readOnly !== undefined ? { readOnly: view.readOnly } : {}),
         state: view.state,
         reason: view.reason,
         updatedAt: view.updatedAt,
@@ -2053,26 +2119,35 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   app.post("/api/mcp/pins/recheck", async (c) => {
     try {
+      const serverId = c.req.query("serverId");
+      if (serverId && isCustomMcpServerId(serverId)) {
+        if (!canManageSettings(c.get("authSession").principalId)) return c.json({ ok: false, error: "settings_forbidden" }, 403);
+        if (!config.host.customMcp) return c.json({ ok: false, error: "stage3_required" }, 404);
+        const result = await config.host.customMcp.connect(serverId);
+        return c.json({ ok: result.connected, ...result }, result.connected ? 200 : 409);
+      }
+      const custom = canManageSettings(c.get("authSession").principalId) ? await config.host.customMcp?.reconnectEnabled() : undefined;
       if (config.recheckMcpPins) {
         const res = await config.recheckMcpPins();
-        return c.json({ ok: true, ...res });
+        return c.json({ ok: true, ...res, ...(custom?.length ? { custom } : {}) });
       }
       const bridge =
         typeof config.host.config.githubMcpBridge === "function"
           ? config.host.config.githubMcpBridge()
           : (config.host.config.githubMcpBridge ?? null);
       if (!bridge) {
-        return c.json({ ok: false, error: "mcp_not_configured" }, 404);
+        return custom?.length ? c.json({ ok: custom.every((item) => item.connected), custom }) :
+          c.json({ ok: false, error: "mcp_not_configured" }, 404);
       }
       const res = await bridge.recheckToolPins();
-      return c.json({ ok: true, ...res });
+      return c.json({ ok: true, ...res, ...(custom?.length ? { custom } : {}) });
     } catch {
       return c.json({ ok: false, error: "mcp_recheck_failed" }, 409);
     }
   });
 
   // S2-P0-3b: Human Pin approval MUST bind to the reviewed observed fingerprint & canonical definition!
-  app.post("/api/mcp/pins/:serverId/:toolName/approve", async (c) => {
+  app.post("/api/mcp/pins/:serverId/:toolName/approve", bodyLimit({ maxSize: 24 * 1024 }), async (c) => {
     const session = c.get("authSession");
     const serverId = c.req.param("serverId");
     if ((serverId.startsWith("operator-github-") || serverId === config.operatorWriteMcpServerId) &&
@@ -2080,6 +2155,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: false, code: "forbidden" }, 403);
     }
     const toolName = c.req.param("toolName");
+    const custom = isCustomMcpServerId(serverId);
+    if (custom && !canManageSettings(session.principalId)) return c.json({ ok: false, code: "forbidden" }, 403);
     const body = (await c.req.json().catch(() => ({}))) as {
       expectedSchemaSha256?: string;
       expectedCanonicalDefJson?: string;
@@ -2094,6 +2171,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         400,
       );
     }
+    if (custom && (typeof body.expectedCanonicalDefJson !== "string" ||
+        !await config.host.customMcp?.canApprove(serverId, toolName))) {
+      return c.json({ ok: false, code: "mcp_tool_review_unavailable" }, 409);
+    }
     const res = approveStoredMcpToolPin(config.host.govDb, {
       serverId,
       toolName,
@@ -2107,6 +2188,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!res.ok) {
       return c.json({ ok: false, code: res.code, error: res.reason }, res.httpStatus);
     }
+    if (custom) config.host.customMcp!.pinChanged(serverId, toolName, true);
     return c.json({
       ok: true,
       pin: {
@@ -2127,16 +2209,19 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: false, code: "forbidden" }, 403);
     }
     const toolName = c.req.param("toolName");
+    const custom = isCustomMcpServerId(serverId);
+    if (custom && !canManageSettings(session.principalId)) return c.json({ ok: false, code: "forbidden" }, 403);
     const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
     const revoked = revokeMcpTool(config.host.govDb, {
       serverId,
       toolName,
-      reason: body.reason ?? "revoked_by_user_in_console",
+      reason: custom ? "revoked_by_user_in_console" : body.reason ?? "revoked_by_user_in_console",
       now: nowFn(),
     });
     if (!revoked) {
       return c.json({ ok: false, error: "mcp_tool_not_found" }, 404);
     }
+    if (custom) config.host.customMcp?.pinChanged(serverId, toolName, false);
     return c.json({ ok: true, serverId, toolName, state: "REVOKED" });
   });
 
@@ -3182,7 +3267,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
             .get(apr.approval_id),
         );
       const autoIssuedTier0 = typeof apr.decision_key === "string" && apr.decision_key.startsWith("auto:tier0:");
-      const tier = autoIssuedTier0 ? 0 : p.tool_name === "send_email" || p.tool_name === "github_write_file" ? 2 : 1;
+      const tier = autoIssuedTier0 ? 0 : p.tool_name === "send_email" || p.tool_name === "github_write_file" || isCustomMcpToolName(p.tool_name) ? 2 : 1;
       return [
         {
           proposalId: p.proposal_id,

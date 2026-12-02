@@ -16,7 +16,7 @@ import { allowedModelImages, estimateModelSlotMaximumMu, hasUnboundedNonTextCont
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
-import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
+import { clickConsole, reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 function docx(xml: string, name = "word/document.xml"): Buffer {
   const content = Buffer.from(xml);
@@ -138,6 +138,7 @@ try {
   edge = await launchReliableHeadlessBrowser();
   const { cdp } = edge;
   await watchConsole(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const sep = owner.indexOf("=");
   await cdp.send("Network.setCookie", { url: origin, name: owner.slice(0, sep), value: owner.slice(sep + 1), httpOnly: true });
   await cdp.send("Page.navigate", { url: origin });
@@ -225,11 +226,11 @@ try {
 
   const row = '[data-conversation-item="' + id + '"]';
   await cdp.waitFor("Boolean(document.querySelector(" + JSON.stringify(row) + "))");
-  await cdp.evalJs("document.querySelector(" + JSON.stringify(row) + ").click()");
+  await clickConsole(cdp, row);
   await cdp.waitFor("Boolean(document.querySelector('[data-attachment-kind=image] img')?.naturalWidth)");
   const screenshotsDir = evidence && path.join(evidence, "r08d");
   const previews = await reviewConsoleThemes(cdp, screenshotsDir, "attachments-message");
-  await cdp.evalJs("document.querySelector('[data-attachment-kind=image] button').click()");
+  await clickConsole(cdp, "[data-attachment-kind=image] button");
   await cdp.waitFor("Boolean(document.querySelector('[data-attachment-viewer] img')?.naturalWidth)");
   const viewer = await reviewConsoleThemes(cdp, screenshotsDir, "attachments-viewer");
   await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -240,7 +241,7 @@ try {
     "input.dispatchEvent(new ClipboardEvent('paste', { bubbles:true, cancelable:true, clipboardData:data })); })()");
   await cdp.waitFor("Boolean(document.querySelector('[aria-label=\"移除 paste.png\"]'))");
   const composer = await reviewConsoleThemes(cdp, screenshotsDir, "attachments-composer");
-  await cdp.evalJs("document.querySelector('[aria-label=\"移除 paste.png\"]').click()");
+  await clickConsole(cdp, '[aria-label="移除 paste.png"]');
   const cacheHits = await cdp.evalJs<number>("(async () => { let n = 0; for (const name of await caches.keys()) {" +
     "const c = await caches.open(name); n += (await c.keys()).filter(x => new URL(x.url).pathname.startsWith('/api/attachments/')).length; } return n; })()");
   assert.equal(cacheHits, 0);
@@ -255,6 +256,8 @@ try {
   assert.equal((await call(link(pngRef))).status, 403);
   for (const file of [pngRef, jpegRef, webpRef, ...docs]) assert.equal(existsSync(stored(file)), false);
   assert.doesNotMatch(await (await call(uri + "/snapshot")).text(), new RegExp(pngRef.attachmentId));
+  await cdp.waitFor("document.querySelector('[data-chat-stream]')?.textContent.includes('附件已脱敏') && !document.querySelector('[data-attachment-kind=image] img')");
+  const revoked = await reviewConsoleThemes(cdp, screenshotsDir, "attachments-revoked", ".attachment-warning");
 
   const separate = await host.createManagedConversation();
   const separateUri = "/api/conversations/" + separate.id;
@@ -265,7 +268,7 @@ try {
   const result = { status: "PASS", validImageTypes: 3, documentTypes: 4, rejected, exifRemoved: true,
     unknownBlocksDenied: true, externalImageDenied: true, conservativeUpperMu: 300_020, foreignStatus: 403,
     imageWireBlocks: images.length, requests: requests.length, cacheHits, revokedFiles: 7, deletedFiles: 1,
-    screenshots: [...previews, ...viewer, ...composer] };
+    screenshots: [...previews, ...viewer, ...composer, ...revoked] };
   if (screenshotsDir) {
     mkdirSync(screenshotsDir, { recursive: true });
     writeFileSync(path.join(screenshotsDir, "attachments.json"), JSON.stringify(result, null, 2));

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { openOperatorSettings } from "../../src/governance/operator-settings.ts";
 import { grantSourceRead } from "../../src/governance/policy.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
-import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
+import { clickConsole, reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-workspace-"));
 const dataDir = path.join(root, "data");
@@ -17,7 +18,7 @@ const inbox = path.join(workspace, "inbox");
 const outside = path.join(root, "outside");
 const tokens = { owner: "SYNTHETIC_R08D_WORKSPACE_OWNER", observer: "SYNTHETIC_R08D_WORKSPACE_VIEWER" };
 const content = "<b data-r08d-raw>合成工作区文本</b>\n" + "预".repeat(45_000);
-const readPaths = ["notes.html", "payload.bin", "alias/report.txt", "linked.txt", "NUL.txt", "inbox/new.txt"];
+const readPaths = ["notes.html", "payload.bin", "alias/report.txt", "linked.txt", "NUL.txt", "inbox/new.txt", "inbox/drop.txt"];
 const writePaths = ["inbox/"];
 let host: AegisHostRuntime | undefined;
 let web: Awaited<ReturnType<typeof startWebServer>> | undefined;
@@ -121,20 +122,29 @@ try {
   edge = await launchReliableHeadlessBrowser();
   const { cdp } = edge;
   await watchConsole(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const sep = owner.indexOf("=");
   await cdp.send("Network.setCookie", { url: origin, name: owner.slice(0, sep), value: owner.slice(sep + 1), httpOnly: true });
   await cdp.send("Page.navigate", { url: origin });
   const has = (selector: string) => cdp.waitFor("Boolean(document.querySelector(" + JSON.stringify(selector) + "))");
-  const click = (selector: string) => cdp.evalJs("document.querySelector(" + JSON.stringify(selector) + ").click()");
+  const click = (selector: string) => clickConsole(cdp, selector);
   await has('[data-nav-view="workspace"]');
   await click('[data-nav-view="workspace"]');
   await has('[data-workspace-preview="notes.html"]');
   await click('[data-workspace-preview="notes.html"]');
   await has("[data-workspace-preview-dialog]");
+  assert.match(await cdp.evalJs<string>("getComputedStyle(document.querySelector('[data-workspace-preview-dialog]')).backgroundColor"), /^rgb\(/);
   assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-r08d-raw]'))"), false);
   const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
   const out = evidence && path.join(evidence, "r08d");
   const previewScreens = await reviewConsoleThemes(cdp, out, "workspace-preview");
+  const downloadDir = path.join(root, "downloads");
+  mkdirSync(downloadDir);
+  await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloadDir });
+  await click("[data-workspace-preview-dialog] a[download]");
+  const downloadPath = path.join(downloadDir, "notes.html");
+  for (let attempt = 0; attempt < 40 && !existsSync(downloadPath); attempt++) await delay(100);
+  assert.equal(readFileSync(downloadPath, "utf8"), content);
   await click('[aria-label="关闭预览"]');
   const drop = (name: string, body: string) => cdp.evalJs("(() => { const data = new DataTransfer();" +
     "data.items.add(new File([" + JSON.stringify(body) + "]," + JSON.stringify(name) + ",{type:'text/plain'}));" +
@@ -143,20 +153,20 @@ try {
   await has("[data-workspace-conflict]");
   const conflictScreens = await reviewConsoleThemes(cdp, out, "workspace-overwrite");
   await click("[data-workspace-overwrite]");
-  await cdp.waitFor("!document.querySelector('[data-workspace-conflict]')");
+  await cdp.waitFor("!document.querySelector('[data-workspace-conflict]') && Boolean(document.querySelector('[data-workspace-drop] select:not(:disabled)'))");
   assert.equal(readFileSync(path.join(inbox, "new.txt"), "utf8"), "Edge drop with confirmation");
   await drop("drop.txt", "Edge new file");
-  await cdp.waitFor("document.body.textContent.includes('工作区文件已上传。')");
+  await has('[data-workspace-preview="inbox/drop.txt"]');
   assert.equal(readFileSync(path.join(inbox, "drop.txt"), "utf8"), "Edge new file");
-  await cdp.evalJs("[...document.querySelectorAll('[data-workspace-files] button')].find(b => b.textContent.includes('管理文件授权')).click()");
+  await click("[data-workspace-settings]");
   await has("[data-workspace-browse]");
   await click("[data-workspace-browse]");
   await has("[data-workspace-directory-confirm]");
+  assert.match(await cdp.evalJs<string>("getComputedStyle(document.querySelector('[data-workspace-directory-dialog]')).backgroundColor"), /^rgb\(/);
   const directoryScreens = await reviewConsoleThemes(cdp, out, "workspace-directory-picker");
   await cdp.waitFor("[...document.querySelectorAll('[data-workspace-directory]')].some(b => b.dataset.workspaceDirectory === " +
     JSON.stringify(inbox) + " && !b.disabled)");
-  await cdp.evalJs("[...document.querySelectorAll('[data-workspace-directory]')].find(b => b.dataset.workspaceDirectory === " +
-    JSON.stringify(inbox) + ").click()");
+  await click("[data-workspace-directory]");
   await cdp.waitFor("document.querySelector('[data-workspace-directory-dialog] nav').textContent.includes('inbox')");
   await click("[data-workspace-directory-confirm]");
   await cdp.waitFor("!document.querySelector('[data-workspace-directory-dialog]')");

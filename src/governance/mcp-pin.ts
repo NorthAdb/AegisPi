@@ -32,6 +32,7 @@ export interface McpToolDefinitionInput {
   name: string;
   description?: string;
   inputSchema?: unknown;
+  readOnly?: boolean;
 }
 
 export function sha256File(filePath: string): string {
@@ -47,6 +48,7 @@ export function computeMcpToolFingerprint(def: McpToolDefinitionInput): {
     name: def.name,
     description: def.description ?? "",
     inputSchema: def.inputSchema ?? {},
+    ...(typeof def.readOnly === "boolean" ? { readOnly: def.readOnly } : {}),
   });
   return {
     canonicalDefJson,
@@ -543,6 +545,7 @@ export function inspectStoredMcpToolPin(row: McpToolPinRow): {
   canonicalDefJson: string;
   description: string;
   inputSchema: Record<string, unknown> | null;
+  readOnly?: boolean;
   drifted: boolean;
   presentInLastList: boolean;
   state: McpToolPinRow["state"];
@@ -551,11 +554,13 @@ export function inspectStoredMcpToolPin(row: McpToolPinRow): {
 } {
   let description = "";
   let inputSchema: Record<string, unknown> | null = null;
+  let readOnly: boolean | undefined;
   let canonicalDefJson = row.canonical_def_json;
   let observedSchemaSha256 = row.observed_schema_sha256 ?? row.schema_sha256;
   try {
     const parsed = JSON.parse(row.canonical_def_json) as McpToolDefinitionInput;
     description = typeof parsed.description === "string" ? parsed.description : "";
+    readOnly = typeof parsed.readOnly === "boolean" ? parsed.readOnly : undefined;
     inputSchema =
       parsed.inputSchema && typeof parsed.inputSchema === "object"
         ? (parsed.inputSchema as Record<string, unknown>)
@@ -574,6 +579,7 @@ export function inspectStoredMcpToolPin(row: McpToolPinRow): {
     canonicalDefJson,
     description,
     inputSchema,
+    ...(readOnly !== undefined ? { readOnly } : {}),
     drifted: observedSchemaSha256 !== row.schema_sha256,
     presentInLastList: row.present_in_last_list === 1,
     state: row.state,

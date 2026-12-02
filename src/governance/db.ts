@@ -1233,6 +1233,7 @@ function migrateAttachmentsAndCustomMcp(db: DatabaseSync): void {
         server_id TEXT PRIMARY KEY CHECK(server_id GLOB 'custom-*'),
         display_name TEXT NOT NULL,
         command TEXT NOT NULL,
+        command_sha256 TEXT NOT NULL CHECK(length(command_sha256) = 64),
         args_json TEXT NOT NULL,
         pinned_artifact_path TEXT NOT NULL,
         env_keys_json TEXT NOT NULL,

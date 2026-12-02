@@ -18,6 +18,11 @@ export const TOOL_LABELS: Record<string, string> = {
   web_fetch: "读取网页", web_search: "搜索网页",
 };
 
+export function toolActivityLabel(name: string) {
+  const custom = /^mcp_(custom-[a-z0-9-]+)__(.+)$/.exec(name);
+  return custom ? `MCP · ${custom[1]} · ${custom[2]}` : TOOL_LABELS[name] ?? name;
+}
+
 type Step = {
   id: string;
   title: string;
@@ -60,7 +65,7 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
             turn.steps.push({ id: `thought-${index}-${offset}`, title: "思考过程", kind: "thinking", status: "done", output: block.thinking });
           } else if (block?.type === "toolCall" && typeof block.id === "string" && typeof block.name === "string") {
             const step: Step = {
-              id: block.id, title: TOOL_LABELS[block.name] ?? block.name, kind: "tool", status: "unknown",
+              id: block.id, title: toolActivityLabel(block.name), kind: "tool", status: "unknown",
               input: JSON.stringify(block.arguments ?? {}, null, 2),
             };
             calls.set(block.id, step);
@@ -81,7 +86,7 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
         call.status = status;
       } else if (result || output) {
         turn.steps.push({
-          id: `tool-result-${index}`, title: result ? TOOL_LABELS[result.name] ?? result.name : "工具结果",
+          id: `tool-result-${index}`, title: result ? toolActivityLabel(result.name) : "工具结果",
           kind: "tool", status, output: status === "done" ? output : undefined,
         });
       }
@@ -103,7 +108,7 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
     const call = calls.get(tool.callId);
     if (call) call.status = "active";
     else turn.steps.push({
-      id: tool.callId, title: TOOL_LABELS[tool.name] ?? tool.name, kind: "tool", status: "active",
+      id: tool.callId, title: toolActivityLabel(tool.name), kind: "tool", status: "active",
     });
   }
   if (turn.user || turn.answers.length || turn.steps.length || turn.live) turns.push(turn);

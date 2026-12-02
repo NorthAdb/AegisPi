@@ -229,8 +229,18 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
         </div>
 
         {/* 2. MCP Tool Pins Table */}
-        <div className="space-y-3">
+        <div className="space-y-3" data-mcp-pin-panel>
           <h3 className="text-sm font-semibold text-ink">MCP 工具指纹 Pin 准入表 (C4)</h3>
+          {pins.servers.length > 0 && <ul className="rounded-xl border border-line divide-y divide-line">
+            {pins.servers.map((server) => <li key={server.serverId} data-mcp-server-summary={server.serverId} className="p-3 text-xs space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="break-all">{server.displayName ?? server.serverId}</strong>
+                <span className={server.connected ? "text-positive" : "text-muted"}>{server.connected ? "已连接" : "未连接"}</span>
+              </div>
+              <p className="break-all font-mono text-muted">SHA-256 {server.executableSha256 ?? server.executableSha256Prefix}</p>
+              {!server.connected && server.connectionCode && <p role="status" className="break-all text-caution">{server.connectionCode}</p>}
+            </li>)}
+          </ul>}
           <div className="bg-canvas border border-line rounded-xl divide-y divide-line">
             {pins.tools.length === 0 ? (
               <div className="p-4 text-xs text-muted">暂无已登记 MCP 工具指纹</div>
@@ -244,7 +254,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-semibold text-ink">
+                      <span className="font-mono font-semibold text-ink break-all">
                         {t.serverId} / {t.toolName}
                       </span>
                       <span
@@ -264,7 +274,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                         </span>
                       )}
                     </div>
-                    <div className="text-muted">{t.description || "(无描述)"}</div>
+                    <div className="text-muted break-all">{t.description || "(无描述)"} {t.readOnly !== undefined && (t.readOnly ? "· 只读" : "· 写入需审批")}</div>
                     <div className="font-mono text-[10px] text-muted break-all">
                       observed_sha256: {t.observedSchemaSha256}
                       {t.drifted ? ` (pinned: ${t.pinnedSchemaSha256.slice(0, 16)})` : ""}
@@ -282,11 +292,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                       </pre>
                     </details>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     {t.state !== "APPROVED" && (
                       <Button hierarchy="tertiary"
                         type="button"
                         data-action="approve-mcp-pin"
+                        disabled={t.presentInLastList === false || (t.readOnly === false && pins.servers.find((server) => server.serverId === t.serverId)?.readOnlyMode)}
                         onClick={async () => {
                           const r = await api.approveMcpPin(t.serverId, t.toolName, {
                             expectedSchemaSha256: t.observedSchemaSha256,
@@ -295,7 +306,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast(r.data.ok ? `已按审阅指纹核准 ${t.toolName}` : `核准失败: ${r.data.error ?? r.data.code}`);
                           await loadAll();
                         }}
-                        className="px-2.5 py-1 rounded-md bg-solid text-on-solid text-xs"
+                        className="workspace-touch px-2.5 py-1 rounded-md bg-solid text-on-solid text-xs"
                       >
                         按审阅指纹核准
                       </Button>
@@ -309,7 +320,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast(r.data.ok ? `已撤销 ${t.toolName}` : `撤销失败: ${r.data.error}`);
                           await loadAll();
                         }}
-                        className="px-2.5 py-1 rounded-md border border-line bg-critical-surface text-critical text-xs"
+                        className="workspace-touch px-2.5 py-1 rounded-md border border-line bg-critical-surface text-critical text-xs"
                       >
                         撤销执行资格
                       </Button>

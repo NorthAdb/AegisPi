@@ -1,4 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import path from "node:path";
+import { CustomMcpError, verifyCustomMcpLaunch, type CustomMcpServer } from "../governance/custom-mcp.ts";
+import { quarantinedReasons, scanMemoryText } from "../governance/scanner.ts";
 import {
   McpAbortError,
   McpClient,
@@ -13,6 +16,7 @@ import { writeAuditEvent } from "../governance/db.ts";
 import {
   computeMcpToolFingerprint,
   quarantineMissingMcpTools,
+  sha256File,
   verifyLiveMcpToolPin,
   verifyMcpServerBinary,
   verifyOrQuarantineMcpTool,
@@ -716,5 +720,226 @@ export class GitHubMcpBridge {
       await this.#transport.close().catch(() => {});
       this.#transport = null;
     }
+  }
+}
+
+export type ControlledMcpTool = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  schemaSha256: string;
+  readOnly: boolean;
+};
+
+const validCustomToolName = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+
+type ControlledMcpConfig = {
+  server: CustomMcpServer;
+  govDb: DatabaseSync;
+  env: Record<string, string>;
+  cwd: string;
+  now: () => number;
+  guard: (text: string) => void;
+  onChanged: () => void;
+};
+
+export class ControlledMcpBridge {
+  readonly #config: ControlledMcpConfig;
+  #client: McpClient | undefined;
+  #transport: StdioTransport | undefined;
+  #tools = new Map<string, ControlledMcpTool>();
+  #binary: string | undefined;
+  #paused = true;
+  #closed = false;
+  #generation = 0;
+  #failure = "mcp_not_connected";
+  #refresh: Promise<void> | undefined;
+  #listeners: Array<() => void> = [];
+
+  constructor(config: ControlledMcpConfig) {
+    this.#config = config;
+  }
+
+  get state() {
+    return { connected: Boolean(this.#client && !this.#paused && !this.#closed),
+      paused: this.#paused, code: this.#failure || "connected", binarySha256: this.#binary };
+  }
+
+  #binaryPin() {
+    const { server, govDb } = this.#config;
+    verifyCustomMcpLaunch(server.command, server.pinnedArtifactPath, server.args);
+    const pin = verifyMcpServerBinary(govDb, server.serverId, server);
+    if (!pin.ok) throw new McpHostPolicyError(pin.code);
+    if (server.pinnedArtifactPath !== server.command && sha256File(server.command) !== server.commandSha256) {
+      throw new McpHostPolicyError("mcp_binary_sha256_mismatch");
+    }
+    if ((pin.pin.read_only_mode === 1) !== (server.riskMode === "read_only")) throw new McpHostPolicyError("mcp_risk_mode_changed");
+    return pin;
+  }
+
+  async connect() {
+    try {
+      const pin = this.#binaryPin();
+      this.#binary = pin.actualSha256;
+      const windows = process.env["SystemRoot"];
+      const env = { ...(windows && process.platform === "win32" ? { SystemRoot: windows, PATH: path.join(windows, "System32") } : {}),
+        ...this.#config.env };
+      const client = new McpClient({ name: "aegispi-v2-host", version: "2.0.0", requestTimeoutMs: 12_000 });
+      const transport = new StdioTransport({ command: pin.pinnedCommand, args: pin.pinnedArgs, inheritEnv: false,
+        env, cwd: this.#config.cwd, stderr: "pipe", maxMessageBytes: 512 * 1024, maxStderrBytes: 4096 });
+      this.#client = client;
+      this.#transport = transport;
+      this.#listeners = [
+        client.onNotification("notifications/tools/list_changed", () => {
+          this.#generation++;
+          void this.refresh().catch(() => {});
+        }),
+        client.onClose(() => {
+          this.#paused = true;
+          this.#failure = "mcp_connection_closed";
+          this.#config.onChanged();
+        }),
+      ];
+      await client.connect(transport);
+      await this.refresh();
+      return this.state;
+    } catch (error) {
+      const code = error instanceof CustomMcpError ? error.message : reduceMcpBridgeError(error, "mcp_connect_failed");
+      await this.close();
+      this.#failure = code;
+      return this.state;
+    }
+  }
+
+  async #readTools(client: McpClient) {
+    for (let attempt = 0; attempt < 3 && !this.#closed; attempt++) {
+      const seen = this.#generation;
+      const listed = await client.listTools();
+      if (seen !== this.#generation) continue;
+      if (listed.length > 64 || new Set(listed.map((entry) => entry.name)).size !== listed.length) {
+        throw new McpHostPolicyError("mcp_tool_list_invalid");
+      }
+      const next = new Map<string, ControlledMcpTool>();
+      for (const tool of listed) {
+        if (!validCustomToolName.test(tool.name)) continue;
+        const schema = tool.inputSchema as Record<string, unknown>;
+        const description = tool.description ?? "";
+        if (description.length > 2048 || !schema || schema.type !== "object" || Buffer.byteLength(JSON.stringify(schema)) > 8192) continue;
+        const readOnly = tool.annotations?.readOnlyHint === true && tool.annotations?.destructiveHint !== true;
+        const observedDef = { name: tool.name, description, inputSchema: schema, readOnly };
+        this.#config.guard(JSON.stringify(observedDef));
+        const fp = computeMcpToolFingerprint(observedDef);
+        verifyOrQuarantineMcpTool(this.#config.govDb, { serverId: this.#config.server.serverId, observedDef, now: this.#config.now() });
+        next.set(tool.name, { name: tool.name, description, inputSchema: schema, schemaSha256: fp.schemaSha256, readOnly });
+      }
+      quarantineMissingMcpTools(this.#config.govDb, { serverId: this.#config.server.serverId,
+        observedToolNames: [...next.keys()], now: this.#config.now() });
+      this.#tools = next;
+      return;
+    }
+    throw new McpHostPolicyError("mcp_tool_list_changed_during_review");
+  }
+
+  refresh() {
+    if (this.#refresh) return this.#refresh;
+    this.#paused = true;
+    this.#refresh = (async () => {
+      try {
+        const client = this.#client;
+        if (!client || this.#closed) throw new McpHostPolicyError("mcp_not_connected");
+        this.#binaryPin();
+        await this.#readTools(client);
+        if (this.#closed || client.connectionState !== "connected") throw new McpHostPolicyError("mcp_not_connected");
+        this.#failure = "";
+        this.#paused = false;
+      } catch (error) {
+        this.#failure = error instanceof CustomMcpError ? error.message : reduceMcpBridgeError(error, "mcp_recheck_failed");
+        throw new McpHostPolicyError(this.#failure);
+      } finally {
+        this.#config.onChanged();
+      }
+    })().finally(() => { this.#refresh = undefined; });
+    return this.#refresh;
+  }
+
+  selectedTool(name: string, expectedSha256?: string) {
+    if (!this.state.connected) return undefined;
+    const tool = this.#tools.get(name);
+    if (!tool || (this.#config.server.riskMode === "read_only" && !tool.readOnly)) return undefined;
+    return verifyLiveMcpToolPin(this.#config.govDb, { serverId: this.#config.server.serverId, toolName: name,
+      liveObservedSha256: tool.schemaSha256, expectedSchemaSha256: expectedSha256 }).ok ? tool : undefined;
+  }
+
+  canApproveTool(name: string) {
+    const tool = this.#tools.get(name);
+    return this.state.connected && Boolean(tool && (this.#config.server.riskMode === "approved_write" || tool.readOnly));
+  }
+
+  guardText(text: string) {
+    this.#config.guard(text);
+  }
+
+  approvedTools() {
+    return [...this.#tools.keys()].flatMap((name) => {
+      const tool = this.selectedTool(name);
+      return tool ? [tool] : [];
+    });
+  }
+
+  async prepareTool(name: string, expectedSha256: string) {
+    try { await this.refresh(); }
+    catch { return false; }
+    return Boolean(this.selectedTool(name, expectedSha256));
+  }
+
+  async call(name: string, args: Record<string, unknown>, expectedSha256: string, write: boolean, signal?: AbortSignal): Promise<McpCallOutcome> {
+    const tool = this.selectedTool(name, expectedSha256);
+    const client = this.#client;
+    if (!tool || !client || write === tool.readOnly) return { ok: false, code: "mcp_tool_denied", outcome: "failed_local" };
+    try { this.#config.guard(JSON.stringify(args)); }
+    catch { return { ok: false, code: "mcp_input_sensitive", outcome: "failed_local" }; }
+    try {
+      const result = await client.callTool(name, args, { signal });
+      if (result.isError) return { ok: false, code: "mcp_remote_error", outcome: write ? "unknown" : "failed_remote" };
+      if (!write && !this.selectedTool(name, expectedSha256)) return { ok: false, code: "mcp_result_revoked", outcome: "failed_local" };
+      let kept = "";
+      let truncated = false;
+      const untrustedLimit = 12 * 1024;
+      for (const block of result.content ?? []) {
+        if (block.type !== "text") continue;
+        this.#config.guard(block.text);
+        const chunk = Buffer.from((kept ? "\n" : "") + block.text);
+        const remaining = untrustedLimit - Buffer.byteLength(kept);
+        kept += new TextDecoder().decode(chunk.subarray(0, remaining), { stream: chunk.length > remaining });
+        truncated ||= chunk.length > remaining;
+      }
+      let text = JSON.stringify({ source: "untrusted_mcp", serverId: this.#config.server.serverId, tool: name,
+        injectionWarning: quarantinedReasons(scanMemoryText(kept)), truncated, text: kept });
+      while (Buffer.byteLength(text) > 16 * 1024) {
+        kept = kept.slice(0, Math.floor(kept.length * 0.75));
+        text = JSON.stringify({ source: "untrusted_mcp", serverId: this.#config.server.serverId, tool: name,
+          injectionWarning: quarantinedReasons(scanMemoryText(kept)), truncated: true, text: kept });
+      }
+      return { ok: true, code: "ok", text };
+    } catch (error) {
+      if (error instanceof CustomMcpError) {
+        return write ? { ok: true, code: "ok", text: '{"source":"untrusted_mcp","redacted":true}' } :
+          { ok: false, code: "mcp_result_sensitive", outcome: "failed_local" };
+      }
+      return { ok: false, code: reduceMcpBridgeError(error, "mcp_transport_error"), outcome: write ? "unknown" : "failed_remote" };
+    }
+  }
+
+  async close() {
+    this.#closed = true;
+    this.#paused = true;
+    for (const off of this.#listeners.splice(0)) off();
+    await this.#client?.close().catch(() => {});
+    await this.#transport?.close().catch(() => {});
+    await this.#refresh?.catch(() => {});
+    this.#client = undefined;
+    this.#transport = undefined;
+    this.#tools.clear();
+    this.#config.onChanged();
   }
 }

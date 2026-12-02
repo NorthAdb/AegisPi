@@ -16,12 +16,13 @@ export function attachmentBelongsTo(row: AttachmentRow | undefined, target: Atta
 export function hydrateAttachmentInputs(context: ModelContext, store: ConversationAttachments, target: AttachmentTarget,
   destination: string, textOnly: boolean): ModelContext {
   let changed = false;
-  const messages = context.messages.map((msg) => {
+  const latestUser = context.messages.findLastIndex((message) => message.role === "user");
+  const messages = context.messages.map((msg, index) => {
     if (msg.role !== "user" || typeof msg.content !== "string") return msg;
     const { text, ids } = readAttachmentReferences(msg.content);
     if (!ids.length) return msg;
     changed = true;
-    if (textOnly) return { ...msg, content: text };
+    if (textOnly || index !== latestUser) return { ...msg, content: text };
     const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
     for (const id of ids) {
       const row = store.get(id);

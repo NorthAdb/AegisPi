@@ -11,7 +11,7 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../week2/cli-helpers.ts";
-import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
+import { clickConsole, reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-chat-"));
 const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
@@ -115,15 +115,21 @@ try {
   edge = await launchReliableHeadlessBrowser();
   const cdp = edge.cdp;
   await watchConsole(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const sep = cookie.indexOf("=");
   await cdp.send("Network.setCookie", { url: origin, name: cookie.slice(0, sep), value: cookie.slice(sep + 1), httpOnly: true });
   await cdp.send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await cdp.send("Page.navigate", { url: origin });
   await cdp.send("Page.bringToFront");
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-  const click = (selector: string) => cdp.evalJs(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const click = (selector: string) => clickConsole(cdp, selector);
   const parentSelector = `[data-conversation-item="${id}"]`;
-  await until(() => cdp.evalJs(`Boolean(document.querySelector(${JSON.stringify(parentSelector)}))`));
+  try { await until(() => cdp.evalJs(`Boolean(document.querySelector(${JSON.stringify(parentSelector)}))`)); }
+  catch (error) {
+    console.error(await cdp.evalJs(`({ location: location.pathname, viewport: [innerWidth, innerHeight],
+      text: document.body.innerText.slice(0, 300), issues: window.aegisUiIssues })`));
+    throw error;
+  }
   await click(parentSelector);
   await until(() => cdp.evalJs("Boolean(document.querySelector('.chat-prose table'))"));
   const shape = await cdp.evalJs(`(() => {
@@ -147,12 +153,12 @@ try {
     return table.scrollWidth > table.clientWidth && document.documentElement.scrollWidth === innerWidth;
   })()`), true);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await cdp.evalJs(`Array.from(document.querySelectorAll('[aria-label="复制 Markdown"]')).at(-1).click()`);
+  await clickConsole(cdp, '[aria-label="复制 Markdown"]', true);
   const copied = await until(async () => (await cdp.evalJs<string>("navigator.clipboard.readText()")) || undefined);
   assert.equal(copied.replace(/\r\n/g, "\n"), markdown);
 
   await fake.queue({ scripts: [text("Pi 分支重新生成完成")] });
-  await cdp.evalJs(`Array.from(document.querySelectorAll('[data-action="retry-message"]')).at(-1).click()`);
+  await clickConsole(cdp, '[data-action="retry-message"]', true);
   await until(() => cdp.evalJs("document.querySelector('[data-chat-stream]')?.textContent.includes('Pi 分支重新生成完成')"));
   const selectedBranch = await cdp.evalJs<string>("document.querySelector('[data-conversation-item][aria-current=true]').dataset.conversationItem");
   assert.notEqual(selectedBranch, id);
@@ -187,6 +193,7 @@ try {
   assert.equal((await call(at(editBranch, "branch-retry"), "POST", branchBody)).status, 409);
   await fake.releaseBarrier("compact");
   await until(() => cdp.evalJs("document.querySelector('[data-toast]')?.textContent.includes('上下文已压缩')"));
+  const compactScreenshots = await reviewConsoleThemes(cdp, screenshotsDir, "chat-compact");
   assert.equal(host.govDb.prepare("SELECT count(*) AS n FROM budget_reservations WHERE conversation_id = ? AND purpose = 'compaction'").get(editBranch)?.n, 1);
 
   const source = grantSourceRead(host.govDb, { principalId: "owner", scopeId: "scope:default",
@@ -203,7 +210,7 @@ try {
   assert.equal(modelRequests, 6);
   console.log(JSON.stringify({ status: "PASS", modelRequests, nativeForks: 2, emptyPrefixBranches: 1,
     originalEntriesEqual: true, originalLedgerEqual: true, copyExactMarkdown: true, compacted: true, personaPreserved: true,
-    revokedIdsRemoved: true, screenshots: [...markdownScreenshots, ...editScreenshots] }));
+    revokedIdsRemoved: true, screenshots: [...markdownScreenshots, ...editScreenshots, ...compactScreenshots] }));
 } finally {
   await edge?.close();
   await server?.close();
