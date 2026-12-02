@@ -10,9 +10,12 @@ import {
   createRegistry,
   Harness,
   LiveDoc,
+  UserEntry,
+  type CompactionResult,
   type Conversation,
   type ConversationId,
   type Cursor,
+  type EntryId,
   type Harness as HarnessInstance,
   type HarnessInspection,
   type SubmissionId,
@@ -89,7 +92,7 @@ import {
   listPendingDecisionOutboxItems,
   recordDecisionOutboxOutcome,
 } from "../governance/decisions.ts";
-import { openGovernanceDb, type GovDbPragmas } from "../governance/db.ts";
+import { openGovernanceDb, withImmediateTx, writeAuditEvent, type GovDbPragmas } from "../governance/db.ts";
 import { bindConversationRunTask, bindWorkerConversationToRun, conversationRunId, finishConversationRun, getConversationRunForTask } from "../governance/runs.ts";
 import {
   quarantineReadyEffect,
@@ -122,6 +125,7 @@ import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { ManagedWorkspaceImporter } from "../capabilities/workspace/importer.ts";
 import {
   getWorkerExecutionRoot,
+  findRelatedConversationIdsByOwnerTask,
   checkConversationModelDisclosure,
   inheritConversationSources,
   listWorkerExecutionRoots,
@@ -129,6 +133,7 @@ import {
   persistWorkerExecutionRoot,
   recordConversationSource,
   requireStoredMemorySources,
+  verifyAllConversationSourcesReadAuthorized,
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import {
@@ -328,6 +333,8 @@ export interface ConversationLiveSummary {
   messages: Array<{
     role: string;
     content: unknown;
+    entryId?: number;
+    canBranch?: true;
     failed?: boolean;
     timestamp?: number;
     durationMs?: number;
@@ -336,7 +343,7 @@ export interface ConversationLiveSummary {
   }>;
   livePartial: { text: string; thinking?: string; attempt: number } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
-  foreground?: { running: boolean; canContinue: boolean };
+  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
   workerTasks: Array<{
     workerConversationId: string;
     parentConversationId: string;
@@ -363,6 +370,14 @@ export interface SubmitChatCommandResult {
   conversationId?: string;
   runtimeEpoch?: string;
 }
+
+type ConversationTarget = { principalId: string; runtimeEpoch: string; conversationId: string };
+type ConversationActionResult = {
+  status: 200 | 202 | 400 | 403 | 404 | 409 | 503;
+  code: string;
+  conversationId?: string;
+  compactionTaskId?: number;
+};
 
 /**
  * Paginates through ALL committed entries of a conversation using cursor pagination
@@ -483,6 +498,7 @@ export class AegisHostRuntime {
   readonly #conversationBudgetOwner = new Map<number, { ownerTaskId: string; purpose: BudgetPurpose }>();
   readonly #knownTaskConversation = new Map<number, number>();
   readonly #inFlightChatAdmissions = new Map<string, Promise<SubmitChatCommandResult>>();
+  readonly #conversationActions = new Set<string>();
   readonly #changeListeners = new Set<(ev: ConversationLiveChange) => void>();
   readonly #workerTasksByParent: Map<
     string,
@@ -2500,6 +2516,115 @@ export class AegisHostRuntime {
     }));
   }
 
+  async #idleConversationAction(target: ConversationTarget, action: (conv: Conversation, scopeId: string) => Promise<ConversationActionResult>): Promise<ConversationActionResult> {
+    if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
+    if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
+    const { principalId, runtimeEpoch, conversationId } = target;
+    const authorized = () => runtimeEpoch === this.runtimeEpoch && hasProductionConversation(this.govDb, target);
+    if (!authorized()) return { status: 403, code: "forbidden" };
+    if (this.#conversationActions.has(conversationId) ||
+        [...this.#inFlightChatAdmissions.keys()].some((key) => key.startsWith(`${principalId}|${runtimeEpoch}|${conversationId}|`))) {
+      return { status: 409, code: "conversation_busy" };
+    }
+    this.#conversationActions.add(conversationId);
+    try {
+      const id = Number(conversationId) as ConversationId;
+      const conv = await this.harness.conversation(id, BACKGROUND_CONTEXT);
+      const live = conv && await this.harness.snapshot(LiveDoc, id, BACKGROUND_CONTEXT);
+      if (!authorized()) return { status: 403, code: "forbidden" };
+      if (!conv) return { status: 404, code: "conversation_not_found" };
+      const related = JSON.stringify(findRelatedConversationIdsByOwnerTask(this.govDb, runtimeEpoch, conversationId));
+      const pending = this.govDb.prepare(`
+        WITH target(epoch, ids) AS (VALUES (?, ?))
+        SELECT 1 FROM proposals p JOIN approvals a ON a.proposal_id = p.proposal_id
+          LEFT JOIN effects e ON e.approval_id = a.approval_id, target
+          WHERE p.runtime_epoch = target.epoch AND p.conversation_id IN (SELECT value FROM json_each(target.ids))
+            AND (a.state = 'PENDING' OR e.state IN ('READY', 'SUBMITTING'))
+        UNION ALL SELECT 1 FROM business_decisions d, target
+          WHERE d.runtime_epoch = target.epoch AND d.conversation_id IN (SELECT value FROM json_each(target.ids)) AND d.state = 'PENDING'
+        UNION ALL SELECT 1 FROM background_worker_bindings w, target
+          WHERE w.runtime_epoch = target.epoch AND w.parent_conversation_id IN (SELECT value FROM json_each(target.ids))
+            AND w.status IN ('PREPARED', 'RUNNING', 'REPORT_READY')
+        LIMIT 1
+      `).get(runtimeEpoch, related);
+      if (live?.run || live?.compactions?.length || pending) return { status: 409, code: "conversation_busy" };
+      const scopeId = this.govDb.prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
+        .get(runtimeEpoch, conversationId)?.scope_id;
+      if (typeof scopeId !== "string") return { status: 403, code: "forbidden" };
+      return await action(conv, scopeId);
+    } finally {
+      this.#conversationActions.delete(conversationId);
+    }
+  }
+
+  async branchRetry(target: ConversationTarget & {
+    entryId: number; requestKey: string; editedContent?: string;
+  }): Promise<ConversationActionResult> {
+    return this.#idleConversationAction(target, async (parent, scopeId) => {
+      const { runtimeEpoch, principalId, conversationId, requestKey, entryId, editedContent } = target;
+      const conversationIds = findRelatedConversationIdsByOwnerTask(this.govDb, runtimeEpoch, conversationId);
+      const sourceAccess = () => verifyAllConversationSourcesReadAuthorized(this.govDb, {
+        ...target, conversationIds, scopeId, now: this.#now(),
+      }).ok;
+      if (!sourceAccess()) return { status: 403, code: "source_read_revoked" };
+      const view = await parent.context(BACKGROUND_CONTEXT);
+      const userEntries = view.entries.flatMap((entry, index) => UserEntry.is(entry) && view.contributions[index]?.length ?
+        [{ id: entry.id, message: view.contributions[index]![0]! }] : []);
+      const chosen = userEntries.find((entry) => entry.id === entryId);
+      if (!chosen || chosen.message.role !== "user" || (editedContent !== undefined && chosen !== userEntries.at(-1))) {
+        return { status: 409, code: "invalid_branch_entry" };
+      }
+      const original = chosen.message.content;
+      if (typeof original !== "string" && original.some((block) => block.type !== "text")) {
+        return { status: 409, code: "branch_requires_text" };
+      }
+      const content = editedContent ?? (typeof original === "string" ? original : original.map((block) => block.type === "text" ? block.text : "").join(""));
+      const eventKey = sha256Hex(canonicalJson([runtimeEpoch, principalId, requestKey]));
+      const fingerprint = sha256Hex(canonicalJson([entryId, editedContent ?? null]));
+      const receipt = this.govDb.prepare(`
+        SELECT details_json FROM audit_events
+        WHERE entity_type = 'conversation_branch' AND entity_id = ? AND event_key = ?
+      `).get(conversationId, eventKey);
+      let branchId: string;
+      if (receipt) {
+        const saved = JSON.parse(String(receipt.details_json)) as { branchId: string; fingerprint: string };
+        if (saved.fingerprint !== fingerprint) return { status: 409, code: "branch_key_conflict" };
+        branchId = saved.branchId;
+      } else {
+        const prior = await parent.entries({ maxEntryId: (entryId - 1) as EntryId }, 1, undefined, BACKGROUND_CONTEXT);
+        const predecessor = prior.items[0]?.id;
+        const settings = await this.harness.snapshot(AgentDoc, parent.id, BACKGROUND_CONTEXT);
+        const purpose = getPersistedBudgetBinding(this.govDb, {
+          runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: conversationId,
+        })?.purpose === "worker" ? "worker" : "router";
+        const branch = predecessor === undefined ?
+          await this.harness.createConversation({
+            ownership: { kind: "ownerless" }, agent: { model: settings?.model, thinkingLevel: settings?.thinkingLevel },
+          }, BACKGROUND_CONTEXT) :
+          await parent.fork(predecessor, { ownership: { kind: "ownerless" } }, BACKGROUND_CONTEXT);
+        if (runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) || !sourceAccess()) {
+          return { status: 403, code: "source_read_revoked" };
+        }
+        branchId = String(branch.id);
+        for (const fromConversationId of conversationIds) {
+          inheritConversationSources(this.govDb, { runtimeEpoch, principalId, fromConversationId,
+            toConversationId: branchId, now: this.#now() });
+        }
+        this.bindConversationBudgetOwner(branch.id, `host-task:${runtimeEpoch}:conv:${branchId}`, purpose);
+        withImmediateTx(this.govDb, () => {
+          registerConversationScope(this.govDb, { runtimeEpoch, principalId, scopeId, conversationId: branchId, now: this.#now() });
+          writeAuditEvent(this.govDb, { entityType: "conversation_branch", entityId: conversationId, eventKey,
+            eventType: "conversation_branched", occurredAt: this.#now(), details: { branchId, entryId, fingerprint } });
+        });
+        if (settings?.thinkingLevel === "off") this.#explicitThinkingOff.add(branchId);
+      }
+      if (!sourceAccess()) return { status: 403, code: "source_read_revoked" };
+      const submitted = await this.submitChatCommand({ runtimeEpoch, principalId, conversationId: branchId,
+        content, chatKey: `branch:${eventKey}` });
+      return { status: submitted.httpStatus, code: submitted.code, conversationId: branchId };
+    });
+  }
+
   async submitChatCommand(params: {
     principalId: string;
     runtimeEpoch: string;
@@ -2542,6 +2667,7 @@ export class AegisHostRuntime {
     }
 
     if (!this.#allowsProduction(params.conversationId)) return { ok: false, httpStatus: 403, code: "forbidden" };
+    if (this.#conversationActions.has(params.conversationId)) return { ok: false, httpStatus: 409, code: "conversation_busy" };
     const convScope = this.govDb
       .prepare(
         "SELECT scope_id, principal_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",
@@ -2737,12 +2863,14 @@ export class AegisHostRuntime {
     if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
+    if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
     const cid = Number(params.conversationId) as ConversationId;
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
     if (!conv) return { status: 404, code: "conversation_not_found" };
     if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
+    if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
     if (params.action === "abort") {
       await conv.abort(BACKGROUND_CONTEXT);
       return { status: 200, code: "aborted" };
@@ -2762,6 +2890,7 @@ export class AegisHostRuntime {
     if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
+    if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
     try {
       await conv.submit({ type: "continue", requestId }, BACKGROUND_CONTEXT);
       return { status: 200, code: "continued" };
@@ -2906,12 +3035,14 @@ export class AegisHostRuntime {
                 };
                 tools?: Array<{ callId: string; name: string; status: string }>;
                 run?: unknown;
+                compactions?: unknown[];
                 runFailure?: { first?: number; taskId: number; reason: string };
               }
             | undefined;
           const failure = liveDoc?.runFailure;
           if (this.config.egressPolicy?.stage === 3) {
-            foreground = { running: Boolean(liveDoc?.run), canContinue: !liveDoc?.run && Boolean(failure) };
+            foreground = { running: Boolean(liveDoc?.run), canContinue: !liveDoc?.run && Boolean(failure),
+              compacting: Boolean(liveDoc?.compactions?.length) };
           }
           if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
             const epoch = this.#epochBox.current;
@@ -2960,6 +3091,7 @@ export class AegisHostRuntime {
     const cid = Number(params.conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return { ok: false, code: "invalid_conversation_id" };
     if (!this.#allowsProduction(params.conversationId)) return { ok: false, code: "forbidden" };
+    if (this.#conversationActions.has(params.conversationId)) return { ok: false, code: "conversation_busy" };
     const effectiveOwner =
       params.budgetTaskId ?? this.getConversationBudgetTaskId(params.conversationId, this.#epochBox.current);
     if (!effectiveOwner) {
@@ -2967,12 +3099,39 @@ export class AegisHostRuntime {
     }
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
     if (!conv) return { ok: false, code: "conversation_not_found" };
-    const compactTaskId = await conv.compact(
-      params.instructions ?? "Summarize conversation",
-      BACKGROUND_CONTEXT,
-    );
-    this.bindPiTaskBudgetOwner(compactTaskId, cid, effectiveOwner, "compaction", { overwrite: true });
+    if (this.#conversationActions.has(params.conversationId)) return { ok: false, code: "conversation_busy" };
+    const compactTaskId = await this.#scheduleCompaction(conv, effectiveOwner, params.instructions);
     return { ok: true, compactionTaskId: Number(compactTaskId) };
+  }
+
+  async #scheduleCompaction(conv: Conversation, owner: string, instructions?: string): Promise<TaskId<CompactionResult>> {
+    const taskId = await conv.compact(instructions ?? "Summarize conversation", BACKGROUND_CONTEXT);
+    this.bindPiTaskBudgetOwner(taskId, conv.id, owner, "compaction", { overwrite: true });
+    return taskId;
+  }
+
+  async compactIdleConversation(
+    target: ConversationTarget, signal: AbortSignal, instructions?: string,
+  ): Promise<ConversationActionResult> {
+    return this.#idleConversationAction(target, async (conv, scopeId) => {
+      const view = await conv.context(BACKGROUND_CONTEXT);
+      if (!view.messages.some(({ role }) => role === "user" || role === "assistant")) {
+        return { status: 409, code: "no_messages" };
+      }
+      if (target.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) ||
+          !verifyAllConversationSourcesReadAuthorized(this.govDb, { ...target, scopeId,
+            conversationIds: findRelatedConversationIdsByOwnerTask(this.govDb, target.runtimeEpoch, target.conversationId),
+            now: this.#now(),
+          }).ok) return { status: 403, code: "source_read_revoked" };
+      const owner = this.getConversationBudgetTaskId(target.conversationId, target.runtimeEpoch);
+      if (!owner) return { status: 404, code: "unknown_budget_owner" };
+      const id = await this.#scheduleCompaction(conv, owner, instructions);
+      const receipt = await this.harness.waitForTask(id, { ...BACKGROUND_CONTEXT, abortSignal: signal });
+      const outcome = receipt.state.outcome;
+      if (outcome.status !== "completed") return { status: 409, code: "compaction_failed", compactionTaskId: Number(id) };
+      return { status: 200, code: outcome.result.entryId || outcome.result.submissionId ? "compacted" : "nothing_to_compact",
+        compactionTaskId: Number(id) };
+    });
   }
 
   async readConversationMessages(
@@ -2984,18 +3143,24 @@ export class AegisHostRuntime {
     if (!conv) return [];
     if (!this.#allowsProduction(conversationId)) return [];
     const ctxView = await conv.context(BACKGROUND_CONTEXT);
-    return ctxView.messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-      ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
-      ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
-      ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
-      ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
-        usage: { modelId: m.model, input: m.usage.input, output: m.usage.output,
-          cacheRead: m.usage.cacheRead ?? 0, cacheWrite: m.usage.cacheWrite ?? 0 },
-      } : {}),
-      ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
-    }));
+    const entries = this.config.egressPolicy?.stage === 3 ? new Map(ctxView.contributions.flatMap((batch, index) =>
+      batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
+    return ctxView.messages.map((m) => {
+      const entry = entries?.get(m);
+      return {
+        role: m.role,
+        content: m.content,
+        ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) ? { canBranch: true as const } : {}) } : {}),
+        ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
+        ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
+        ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
+        ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
+          usage: { modelId: m.model, input: m.usage.input, output: m.usage.output,
+            cacheRead: m.usage.cacheRead ?? 0, cacheWrite: m.usage.cacheWrite ?? 0 },
+        } : {}),
+        ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
+      };
+    });
   }
 
   async syncPairedManifestWatermark(): Promise<void> {

@@ -185,6 +185,7 @@ export interface AuthorizedAuditLogItem {
 
 export interface PersonaResponse {
   ok: boolean;
+  templateText?: string;
   persona: {
     personaId: string;
     principalId: string;
@@ -207,6 +208,8 @@ export interface PersonaResponse {
 export interface ChatMessage {
   role: string;
   content: unknown;
+  entryId?: number;
+  canBranch?: true;
   failed?: boolean;
   timestamp?: number;
   durationMs?: number;
@@ -289,7 +292,7 @@ export interface ConversationSnapshot {
   livePartial: { text: string; thinking?: string; attempt: number } | null;
   thinking?: ConversationThinking | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
-  foreground?: { running: boolean; canContinue: boolean };
+  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
   backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null; canCancel: boolean }>;
   workerTasks: Array<{
     workerConversationId: string;
@@ -755,6 +758,12 @@ export const api = {
     reqJson<ConversationSnapshot>(
       `/api/conversations/${encodeURIComponent(conversationId)}/snapshot${epoch ? `?epoch=${encodeURIComponent(epoch)}` : ""}`,
     ),
+  branchRetry: (conversationId: string, fields: { runtimeEpoch: string; entryId: number; requestKey: string; editedContent?: string }) =>
+    reqJson<{ ok: boolean; code: string; conversationId?: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/branch-retry`,
+      { method: "POST", body: JSON.stringify(fields) }),
+  compactConversation: (conversationId: string, runtimeEpoch: string) =>
+    reqJson<{ ok: boolean; code: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/compact`,
+      { method: "POST", body: JSON.stringify({ runtimeEpoch }) }),
   setThinkingLevel: (conversationId: string, runtimeEpoch: string, thinkingLevel: string) =>
     reqJson<{ ok: boolean; thinking?: ConversationSnapshot["thinking"] }>(
       `/api/conversations/${encodeURIComponent(conversationId)}/thinking-level`,

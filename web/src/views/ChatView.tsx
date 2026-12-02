@@ -14,7 +14,7 @@ import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 
-import { Button, Composer, TextArea } from "@earendil-works/elanor-react";
+import { Button, Composer, CopyButton, TextArea } from "@earendil-works/elanor-react";
 import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS } from "../components/ChatActivity";
 
 const WORKER_STATUS: Record<string, string> = {
@@ -34,6 +34,8 @@ interface ChatViewProps {
   draft: string;
   onDraftChange: (content: string, expected?: string) => void;
   onCreateConversation: (draft?: string) => Promise<void>;
+  onBranchCreated: (from: string, id: string) => void;
+  onToast: (message: string) => void;
   onOpenMemory: () => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
@@ -51,6 +53,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   draft: chatInput,
   onDraftChange: setChatInput,
   onCreateConversation,
+  onBranchCreated,
+  onToast,
   onOpenMemory,
   onOpenConnectors,
   onOpenModelSettings,
@@ -68,6 +72,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [sending, setSending] = useState(false);
   const [steer, setSteer] = useState(false);
   const [pendingControl, setPendingControl] = useState(false);
+  const [messageAction, setMessageAction] = useState<"branch" | "compact" | null>(null);
+  const messageActionInFlight = useRef(false);
+  const branchRequest = useRef<{ entryId: number; editedContent?: string; requestKey: string } | undefined>(undefined);
+  const [edit, setEdit] = useState<{ entryId: number; content: string }>();
   const continueKey = useRef<string | undefined>(undefined);
   const [savingThinking, setSavingThinking] = useState(false);
   const thinking = snapshot?.thinking;
@@ -78,6 +86,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
       ? { conversationId: snapshotConversationId, runtimeEpoch: snapshotEpoch, thinking } : null);
   }, [thinking, snapshotConversationId, snapshotEpoch, onThinking]);
   const foreground = snapshot?.isActiveEpoch ? snapshot.foreground : undefined;
+  const canChangeHistory = Boolean(foreground && !foreground.running && !foreground.compacting && !sending && !pendingControl &&
+    !messageAction && snapshot?.revokedSourceCount === 0 && !snapshot.proposals.some((proposal) =>
+      proposal.approvalState === "PENDING" || proposal.effect?.state === "READY" || proposal.effect?.state === "SUBMITTING") &&
+    !snapshot.businessDecisions?.some((decision) => decision.state === "PENDING"));
+  const lastBranchable = snapshot?.messages.filter((message) => message.canBranch).at(-1);
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
   const chatStream = useRef<HTMLDivElement>(null);
@@ -284,9 +297,50 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } finally { setPendingControl(false); }
   };
 
+  const branch = async (entryId: number, editedContent?: string) => {
+    if (!selectedConversationId || !snapshot || !canChangeHistory || messageActionInFlight.current) return;
+    let request = branchRequest.current;
+    if (request?.entryId !== entryId || request.editedContent !== editedContent) {
+      request = { entryId, editedContent, requestKey: crypto.randomUUID() };
+      branchRequest.current = request;
+    }
+    messageActionInFlight.current = true;
+    setMessageAction("branch");
+    try {
+      const { data } = await api.branchRetry(selectedConversationId, { ...request, runtimeEpoch: snapshot.runtimeEpoch });
+      if (data.ok && data.conversationId) {
+        branchRequest.current = undefined;
+        setEdit(undefined);
+        onBranchCreated(selectedConversationId, data.conversationId);
+      } else onToast(data.code === "conversation_busy" ? "会话正在处理任务，稍后再试。" : "当前消息无法创建分支，请刷新后重试。");
+    } catch {
+      onToast("连接中断，可重试同一条消息。");
+    } finally {
+      messageActionInFlight.current = false;
+      setMessageAction(null);
+    }
+  };
+
+  const compact = async () => {
+    if (!selectedConversationId || !snapshot || !canChangeHistory || messageActionInFlight.current) return;
+    const generation = selectionGenRef.current;
+    messageActionInFlight.current = true;
+    setMessageAction("compact");
+    try {
+      const { data } = await api.compactConversation(selectedConversationId, snapshot.runtimeEpoch);
+      onToast(data.ok ? (data.code === "compacted" ? "上下文已压缩。" : "当前没有需要压缩的上下文。") : "压缩未完成，请查看会话状态。");
+      if (selectionGenRef.current === generation) await loadSnapshotAndStream(selectedConversationId, snapshot.runtimeEpoch);
+    } catch {
+      onToast("连接中断，请刷新会话以确认压缩状态。");
+    } finally {
+      messageActionInFlight.current = false;
+      setMessageAction(null);
+    }
+  };
+
   const handleSend = async () => {
     const content = chatInput.trim();
-    if (!content || !selectedConversationId || inFlight.current) return;
+    if (!content || !selectedConversationId || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
     const epoch = snapshot?.runtimeEpoch ?? activeRuntimeEpoch;
     setSending(true);
@@ -538,6 +592,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {foreground && <Button hierarchy="tertiary" data-action="compact-context"
+              disabled={!canChangeHistory || !snapshot?.messages.some(({ role }) => role === "user" || role === "assistant")}
+              onClick={() => void compact()}>{messageAction === "compact" || foreground.compacting ? "压缩中…" : "压缩上下文"}</Button>}
             <button
               type="button"
               data-action="refresh-snapshot"
@@ -603,9 +660,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
           {turns.map((turn) => (
             <div className="chat-turn" key={turn.id}>
-              {turn.user && <div className="chat-user-message" data-message-role="user">
-                {extractPlainMessageText(turn.user.content)}
-              </div>}
+              {turn.user && <>
+                <div className="chat-user-message" data-message-role="user">{extractPlainMessageText(turn.user.content)}</div>
+                {turn.user === lastBranchable && turn.user.entryId !== undefined && (edit?.entryId === turn.user.entryId ? (
+                  <form className="chat-message-edit" onSubmit={(event) => {
+                    event.preventDefault();
+                    if (edit.content.trim()) void branch(edit.entryId, edit.content);
+                  }}>
+                    <TextArea aria-label="编辑上一条用户消息" value={edit.content} rows={3}
+                      onChange={(event) => setEdit({ ...edit, content: event.target.value })} />
+                    <div className="chat-message-actions">
+                      <Button hierarchy="tertiary" type="button" onClick={() => setEdit(undefined)}>取消</Button>
+                      <Button hierarchy="secondary" type="submit" data-action="resend-edited" disabled={!canChangeHistory || !edit.content.trim()}>在新分支重发</Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="chat-message-actions chat-user-actions">
+                    <Button hierarchy="tertiary" data-action="edit-last-message" disabled={!canChangeHistory}
+                      onClick={() => setEdit({ entryId: turn.user!.entryId!, content: extractPlainMessageText(turn.user!.content) })}>编辑重发</Button>
+                  </div>
+                ))}
+              </>}
               {(turn.live || turn.steps.length > 0) && <ActivityTicker turn={turn} open={activityTurn === turn.id}
                 onOpen={() => {
                   setDesktopInspectorOpen(false);
@@ -614,12 +689,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 }} />}
               {turn.answers.map((message, index) => {
                 if (message.failed && blocked) return null;
-                const content = extractPlainMessageText(Array.isArray(message.content)
-                  ? message.content.filter((part) => part?.type === "text") : message.content);
+                const content = Array.isArray(message.content)
+                  ? message.content.filter((part) => part?.type === "text").map((part) => String(part.text ?? "")).join("")
+                  : extractPlainMessageText(message.content);
                 if (!message.failed && !content.trim()) return null;
                 return <div className="chat-answer" data-message-role={message.role} key={index}>
                   {message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     <ChatMarkdown text={content} />}
+                  <div className="chat-message-actions">
+                    {!message.failed && <CopyButton aria-label="复制 Markdown" value={content} />}
+                    {turn.user?.canBranch && turn.user.entryId !== undefined && message.entryId !== undefined &&
+                      <Button hierarchy="tertiary" data-action="retry-message" disabled={!canChangeHistory}
+                        onClick={() => void branch(turn.user!.entryId!)}>重新生成</Button>}
+                  </div>
                 </div>;
               })}
             </div>
@@ -802,7 +884,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <Button
                 type="button" hierarchy="primary"
                 data-action="send-chat"
-                disabled={!selectedConversationId || !chatInput.trim() || sending}
+                disabled={!selectedConversationId || !chatInput.trim() || sending || Boolean(messageAction)}
                 onClick={() => void handleSend()}
                 className="composer-send"
               >

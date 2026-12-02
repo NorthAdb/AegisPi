@@ -61,6 +61,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [disclosure, setDisclosure] = useState<OperatorDisclosure | null>(null);
   const [confirmDisclosure, setConfirmDisclosure] = useState(false);
   const [personaText, setPersonaText] = useState("");
+  const [personaTemplate, setPersonaTemplate] = useState("");
   const [personaVersion, setPersonaVersion] = useState(0);
   const [personaDestAuthorized, setPersonaDestAuthorized] = useState(false);
   const [personaDestLabel, setPersonaDestLabel] = useState("");
@@ -74,6 +75,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
       if (!alive) return;
       if (personaRes.data.ok) {
         setPersonaText(personaRes.data.persona.contentText);
+        setPersonaTemplate(personaRes.data.templateText ?? "");
         setPersonaVersion(personaRes.data.persona.version);
         setPersonaDestAuthorized(personaRes.data.destinationAuthorized);
         setPersonaDestLabel(
@@ -350,7 +352,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     rows={6}
                     value={personaText}
                     onChange={(e) => setPersonaText(e.target.value)}
-                    placeholder="例如：称呼我为 Alex，回复简洁直接，先给结论再给步骤。"
+                    placeholder={personaVersion === 0 && personaTemplate ? personaTemplate : "例如：称呼我为 Alex，回复简洁直接，先给结论再给步骤。"}
                     className={field + " font-mono text-xs"}
                   />
                   <label className="flex items-center gap-2 text-xs text-ink">

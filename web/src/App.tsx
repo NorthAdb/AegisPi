@@ -381,6 +381,11 @@ export const App: React.FC = () => {
               return remaining;
             })}
             onCreateConversation={handleCreateConversation}
+            onBranchCreated={(from, id) => {
+              if (selectedIdRef.current === from) openConversation(id);
+              void refreshGlobalData().catch(() => showToast("会话已创建，列表稍后刷新。"));
+            }}
+            onToast={showToast}
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}

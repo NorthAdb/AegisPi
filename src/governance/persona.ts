@@ -4,6 +4,8 @@ import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { listDestinationDisclosureGrants, matchesPersonaDisclosureGrant } from "./policy.ts";
 
 export const DEFAULT_PERSONA_ID = "default";
+export const DEFAULT_REPLY_LANGUAGE = "默认使用与用户提问一致的语言。用户使用中文时，全程使用中文回复，避免先输出英文开场再切换到中文。";
+export const DEFAULT_SOUL_TEMPLATE = "# SOUL.md\n\n" + DEFAULT_REPLY_LANGUAGE;
 
 export interface AgentPersonaRow {
   persona_id: string;

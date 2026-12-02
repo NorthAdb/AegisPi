@@ -18,6 +18,7 @@ import {
   bindPersonaToRun,
   isPersonaAuthorizedForDestination,
   personaSourceId,
+  DEFAULT_REPLY_LANGUAGE,
 } from "../../governance/persona.ts";
 import {
   checkConversationModelDisclosure,
@@ -181,10 +182,15 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
         options.resolveConversationAuth(String(input.conversationId)).scopeId.startsWith(MODEL_PROBE_SCOPE_PREFIX)) return undefined;
     return "Workspace paths must be relative to the workspace root. Use forward slashes and stay inside authorized paths. Absolute paths, parent traversal, alternate streams, and links are forbidden.";
   });
+  const languageSection = section("aegis-reply-language", (input) =>
+    options.resolveConversationAuth(String(input.conversationId)).scopeId.startsWith(MODEL_PROBE_SCOPE_PREFIX) ?
+      undefined : DEFAULT_REPLY_LANGUAGE);
 
   return defineExtension({
     name: AEGIS_CONTEXT_EXTENSION_NAME,
-    sections: [l0Section, skillsSection, ...(options.workspacePolicyEnabled ? [workspaceSection] : []), ...(options.workflowEnabled ? [personaSection] : [])],
+    sections: [l0Section, skillsSection, ...(options.workspacePolicyEnabled ? [workspaceSection] : []),
+      ...(options.productionAuthorityRequired ? [languageSection] : []),
+      ...(options.workflowEnabled ? [personaSection] : [])],
     hooks: [
       hook(GenerationTask, {
         afterRun: async (run, api, context) => {

@@ -72,6 +72,7 @@ import {
 } from "../governance/effects.ts";
 import {
   DEFAULT_PERSONA_ID,
+  DEFAULT_SOUL_TEMPLATE,
   getAgentPersona,
   isPersonaAuthorizedForDestination,
   personaSourceId,
@@ -374,6 +375,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return null;
     }
 
+    const isActiveEpoch = targetEpoch === activeEpoch;
+    const live = isActiveEpoch
+      ? await config.host.readConversationLiveState(convIdStr)
+      : { messages: [], livePartial: null, activeTools: [], workerTasks: [] };
+    const thinking = isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null;
+    if (activeEpoch !== config.host.runtimeEpoch) return null;
     const now = nowFn();
     const boundTask = config.host.getConversationBudgetTaskId(convIdStr, targetEpoch);
     const relatedConvIds = new Set<string>([convIdStr]);
@@ -535,12 +542,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
     const budgetDenials = listBudgetDenialsForConversation(config.host.govDb, convIdStr, targetEpoch);
 
-    // R3/G1: ONLY read live Pi trace DB when inspecting the ACTIVE epoch!
-    const isActiveEpoch = targetEpoch === activeEpoch;
-    const live = isActiveEpoch
-      ? await config.host.readConversationLiveState(convIdStr)
-      : { messages: [], livePartial: null, activeTools: [], workerTasks: [] };
-
     const sources = authorizedSources.map((s) => ({
       recordId: s.record_id,
       sourceType: s.source_type,
@@ -558,7 +559,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       revokedSourceCount > 0
         ? live.messages.map((m) =>
             m.role === "user" && !isWorkerConversation
-              ? m
+              ? { role: m.role, content: m.content, timestamp: m.timestamp }
               : {
                   role: m.role,
                   ...(m.failed ? { failed: true } : {}),
@@ -636,7 +637,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       budgetDenials,
       messages: safeMessages,
       livePartial: safeLivePartial,
-      thinking: isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null,
+      thinking,
       activeTools: live.activeTools,
       workerTasks: safeWorkerTasks,
       ...(config.host.config.egressPolicy?.stage === 3 ? { foreground: "foreground" in live ? live.foreground : undefined } : {}),
@@ -1050,6 +1051,24 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return thinking ? c.json({ ok: true, thinking }) : c.json({ ok: false, code: "invalid_thinking_level" }, 400);
   });
 
+  app.post("/api/conversations/:id/branch-retry", bodyLimit({ maxSize: 131_072 }), async (c) => {
+    const body = await c.req.json().catch(() => null) as {
+      runtimeEpoch?: unknown; entryId?: unknown; requestKey?: unknown; editedContent?: unknown;
+    } | null;
+    if (!body || typeof body.runtimeEpoch !== "string" || typeof body.entryId !== "number" ||
+        !Number.isSafeInteger(body.entryId) || body.entryId < 1 || typeof body.requestKey !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestKey) || (body.editedContent !== undefined &&
+        (typeof body.editedContent !== "string" || !body.editedContent.trim() || Buffer.byteLength(body.editedContent) > 64 * 1024))) {
+      return c.json({ ok: false, code: "invalid_branch_request" }, 400);
+    }
+    const result = await config.host.branchRetry({
+      runtimeEpoch: body.runtimeEpoch, entryId: body.entryId, requestKey: body.requestKey,
+      editedContent: body.editedContent as string | undefined, conversationId: c.req.param("id"),
+      principalId: c.get("authSession").principalId,
+    });
+    return c.json({ ok: result.status < 300, code: result.code, conversationId: result.conversationId }, result.status);
+  });
+
   app.post("/api/workers/:taskId/cancel", async (c) => {
     if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
@@ -1069,7 +1088,17 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!verifyActiveEpochConversationAccess(convIdStr, session.principalId)) {
       return c.json({ error: "forbidden" }, 403);
     }
-    const body = (await c.req.json().catch(() => ({}))) as { instructions?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { instructions?: string; runtimeEpoch?: string };
+    if (body.runtimeEpoch !== undefined) {
+      if (typeof body.runtimeEpoch !== "string" ||
+          (body.instructions !== undefined && (typeof body.instructions !== "string" || body.instructions.length > 4096))) {
+        return c.json({ ok: false, code: "invalid_compaction_request" }, 400);
+      }
+      const result = await config.host.compactIdleConversation({
+        runtimeEpoch: body.runtimeEpoch, principalId: session.principalId, conversationId: convIdStr,
+      }, c.req.raw.signal, body.instructions);
+      return c.json({ ok: result.status === 200, code: result.code, compactionTaskId: result.compactionTaskId }, result.status);
+    }
     const res = await config.host.triggerCompaction({
       conversationId: convIdStr,
       instructions: body.instructions,
@@ -2810,6 +2839,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         updatedBy: session.principalId,
         updatedAt: 0,
       },
+      ...(config.host.config.egressPolicy?.stage === 3 && !persona ? { templateText: DEFAULT_SOUL_TEMPLATE } : {}),
       destination,
       destinationAuthorized,
       willSendOnNextRequest: Boolean(persona && persona.contentText.length > 0 && destinationAuthorized),

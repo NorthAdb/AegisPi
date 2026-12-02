@@ -270,6 +270,7 @@ const stage3Suites: SuiteSpec[] = [
   { key: "operatorWorkspace", script: "tests/stage3/run-operator-workspace.ts", timeoutMs: 90_000 },
   { key: "r08cWeb", script: "tests/stage3/run-r08c-web.ts", timeoutMs: 90_000 },
   { key: "r08cOperations", script: "tests/stage3/run-r08c-operations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "r08cChat", script: "tests/stage3/run-r08c-chat.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "sandboxPipeline", script: "tests/stage3/run-sandbox-pipeline.ts", timeoutMs: 20 * 60_000 },
   { key: "bgWorker", script: "tests/stage3/run-bg-worker.ts", timeoutMs: 20 * 60_000 },
   { key: "shadowReplay", script: "tests/stage3/run-shadow-replay.ts", timeoutMs: 20 * 60_000 },
