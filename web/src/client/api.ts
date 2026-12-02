@@ -391,6 +391,28 @@ export interface WorkspaceDisclosure {
   files: Array<{ relPath: string; contentDigest: string | null; confirmation: string; granted: boolean; managedGrant: boolean }>;
 }
 
+export type WorkspaceFilesResponse = {
+  files: Array<{ relPath: string; sizeBytes: number }>;
+  writePaths: string[];
+};
+
+export type WorkspaceFilePreview = {
+  relPath: string;
+  sizeBytes: number;
+  isBinary: boolean;
+  content: string | null;
+  truncated: boolean;
+};
+
+export type WorkspaceDirectories = {
+  path: string | null;
+  parent: string | null;
+  entries: Array<{ label: string; path: string }>;
+  truncated: boolean;
+};
+
+export const workspaceDownloadUrl = (relPath: string) => "/api/workspace/files/download?path=" + encodeURIComponent(relPath);
+
 export interface OperatorPreferences {
   workspace?: OperatorWorkspace | null;
   taskLimitMu?: number;
@@ -893,6 +915,15 @@ export const api = {
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
   getWorkspaceDisclosure: () => reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure"),
+  getWorkspaceFiles: () => reqJson<WorkspaceFilesResponse>("/api/workspace/files"),
+  previewWorkspaceFile: (relPath: string) => reqJson<WorkspaceFilePreview>("/api/workspace/files/preview?path=" + encodeURIComponent(relPath)),
+  uploadWorkspaceFile: (relPath: string, file: File, confirmation?: string) =>
+    reqJson<{ ok?: boolean; error?: string; confirmation?: string }>("/api/workspace/files/upload?path=" + encodeURIComponent(relPath), {
+      method: "POST", body: file, headers: { "content-type": "application/octet-stream",
+        ...(confirmation ? { "x-workspace-overwrite": confirmation } : {}) },
+    }),
+  browseWorkspaceDirectories: (directory?: string) => reqJson<WorkspaceDirectories>("/api/operator-settings/browse-dirs" +
+    (directory ? "?path=" + encodeURIComponent(directory) : "")),
   updateWorkspaceDisclosure: (relPath: string, authorized: boolean, confirmation: string) =>
     reqJson<{ ok: boolean }>("/api/operator-settings/workspace-disclosure", {
       method: "PUT", body: JSON.stringify({ relPath, authorized, confirmation }),

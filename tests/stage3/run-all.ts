@@ -275,6 +275,7 @@ const stage3Suites: SuiteSpec[] = [
   { key: "r08cChat", script: "tests/stage3/run-r08c-chat.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r08cConversations", script: "tests/stage3/run-r08c-conversations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r08dAttachments", script: "tests/stage3/run-r08d-attachments.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "r08dWorkspace", script: "tests/stage3/run-r08d-workspace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "sandboxPipeline", script: "tests/stage3/run-sandbox-pipeline.ts", timeoutMs: 20 * 60_000 },
   { key: "bgWorker", script: "tests/stage3/run-bg-worker.ts", timeoutMs: 20 * 60_000 },
   { key: "shadowReplay", script: "tests/stage3/run-shadow-replay.ts", timeoutMs: 20 * 60_000 },

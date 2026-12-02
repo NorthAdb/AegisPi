@@ -39,12 +39,12 @@ function checkOpenFile(root: string, relPath: string, opened: Stats): void {
   }
 }
 
-function readRegularFile(root: string, relPath: string, maxBytes: number) {
+function readRegularFile(root: string, relPath: string, maxBytes: number, prefixOnly = false) {
   const resolved = validateAndResolveWorkspacePath(root, relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
   const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
   if (!before?.isFile()) throw new WorkspaceReadError("workspace_file_missing");
-  if (before.size > maxBytes) throw new WorkspaceReadError("workspace_file_too_large");
+  if (!prefixOnly && before.size > maxBytes) throw new WorkspaceReadError("workspace_file_too_large");
   const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
   const fd = openSync(resolved.absolutePath, flags);
   try {
@@ -54,7 +54,8 @@ function readRegularFile(root: string, relPath: string, maxBytes: number) {
       throw new WorkspaceReadError("workspace_file_changed");
     }
     checkOpenFile(root, resolved.normalizedRelPath, actual);
-    const buffer = Buffer.alloc(actual.size + 1);
+    const expected = Math.min(actual.size, maxBytes);
+    const buffer = Buffer.alloc(expected + 1);
     let length = 0;
     while (length < buffer.length) {
       const count = readSync(fd, buffer, length, buffer.length - length, null);
@@ -62,18 +63,38 @@ function readRegularFile(root: string, relPath: string, maxBytes: number) {
       length += count;
     }
     const after = fstatSync(fd);
-    if (length !== actual.size || after.mtimeMs !== actual.mtimeMs || after.ctimeMs !== actual.ctimeMs) {
+    const truncated = actual.size > maxBytes;
+    if (length !== expected + Number(truncated) || after.size !== actual.size ||
+        after.mtimeMs !== actual.mtimeMs || after.ctimeMs !== actual.ctimeMs) {
       throw new WorkspaceReadError("workspace_file_changed");
     }
     checkOpenFile(root, resolved.normalizedRelPath, after);
-    const bytes = buffer.subarray(0, length);
+    const bytes = buffer.subarray(0, expected);
     return {
-      relPath: resolved.normalizedRelPath, bytes, sizeBytes: length,
+      relPath: resolved.normalizedRelPath, bytes, sizeBytes: actual.size,
       contentDigest: createHash("sha256").update(bytes).digest("hex"),
     };
   } finally {
     closeSync(fd);
   }
+}
+
+export function readOperatorWorkspaceFile(root: string, relPath: string, purpose: "preview" | "download") {
+  try {
+    return readRegularFile(validateWorkspaceReadRoot(root), relPath,
+      purpose === "preview" ? 128 * 1024 : 16 * 1024 * 1024, purpose === "preview");
+  } catch (error) {
+    if (error instanceof WorkspaceReadError) throw error;
+    throw new WorkspaceReadError("workspace_read_failed");
+  }
+}
+
+export function statOperatorWorkspaceFile(root: string, relPath: string) {
+  const resolved = validateAndResolveWorkspacePath(validateWorkspaceReadRoot(root), relPath);
+  if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
+  const info = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
+  if (!info?.isFile() || info.nlink !== 1 || info.isSymbolicLink()) throw new WorkspaceReadError("workspace_file_missing");
+  return { relPath: resolved.normalizedRelPath, sizeBytes: info.size };
 }
 
 export function readWorkspaceFile(root: string, relPath: string) {

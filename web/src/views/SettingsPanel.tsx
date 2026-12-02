@@ -8,6 +8,7 @@ import {
 } from "../client/api";
 import { AccountConnectionForm } from "./AccountConnectionForm";
 import { WebSearchSettings } from "./WebSearchSettings";
+import { WorkspaceDirectoryPicker } from "./WorkspaceDirectoryPicker";
 
 const action = "rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:border-muted disabled:opacity-50";
 const primary = "rounded-lg bg-solid px-4 py-2 text-xs font-semibold text-on-solid hover:bg-solid-hover disabled:opacity-40";
@@ -43,6 +44,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [limits, setLimits] = useState({ router: "", worker: "" });
   const [workspace, setWorkspace] = useState({ root: "", read: "", write: "", task: "", day: "" });
   const [workspaceDisclosure, setWorkspaceDisclosure] = useState<WorkspaceDisclosure | null>(null);
+  const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
   const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure().then(({ data }) => setWorkspaceDisclosure(data));
   useEffect(() => {
     if (section === "workspace") void refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
@@ -405,13 +407,22 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     void save({ workspace: workspace.root.trim() ? { root: workspace.root.trim(), readPaths: lines(workspace.read), writePaths: lines(workspace.write) } : null });
                   }
                 }}>
-                  <label className="block">本机工作区目录
-                    <input className={field} value={workspace.root} onChange={(event) => setWorkspace({ ...workspace, root: event.target.value })} />
-                  </label>
+                  <div className="space-y-2">
+                    <label className="block">本机工作区目录
+                      <input className={field} value={workspace.root} onChange={(event) => setWorkspace({ ...workspace, root: event.target.value })} />
+                    </label>
+                    <Button type="button" hierarchy="tertiary" className="workspace-touch" data-workspace-browse
+                      onClick={() => setBrowsingWorkspace(true)}>浏览文件夹</Button>
+                    {browsingWorkspace && <WorkspaceDirectoryPicker initialPath={workspace.root.trim() || undefined}
+                      onClose={() => setBrowsingWorkspace(false)} onPick={(root) => {
+                      setWorkspace({ ...workspace, root });
+                      setBrowsingWorkspace(false);
+                    }} />}
+                  </div>
                   <label className="block">允许读取的相对文件路径（每行一项）
                     <textarea className={field} rows={3} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
                   </label>
-                  <label className="block">受管写入的相对文件路径（可选，每行一项）
+                  <label className="block">写入白名单（每行一项，网页上传目录以 / 结尾）
                     <textarea className={field} rows={3} value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>

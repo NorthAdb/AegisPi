@@ -11,9 +11,11 @@ import {
   type SkillIndexItem,
   type RuleItem,
   type WorkspaceDisclosure,
+  type WorkspaceFilesResponse,
 } from "../client/api";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { RememberedRules } from "../components/RememberedRules";
+import { WorkspaceFiles } from "./WorkspaceFiles";
 
 interface WorkspaceViewProps {
   onToast: (msg: string) => void;
@@ -39,15 +41,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
   const [busy, setBusy] = useState(false);
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [files, setFiles] = useState<WorkspaceDisclosure["files"]>();
+  const [inventory, setInventory] = useState<WorkspaceFilesResponse>();
 
   const loadAll = async () => {
-    const [cRes, pRes, sRes, rRes, ruleRes, filesRes] = await Promise.all([
+    const [cRes, pRes, sRes, rRes, ruleRes, filesRes, inventoryRes] = await Promise.all([
       api.getConnectorsStatus(),
       api.getMcpPins(),
       api.listSkills(),
       api.listRoutines(),
       api.listRules(),
       onOpenWorkspaceSettings ? api.getWorkspaceDisclosure() : undefined,
+      onOpenWorkspaceSettings ? api.getWorkspaceFiles() : undefined,
     ]);
     if (cRes.data.ok) setConnectors(cRes.data.status);
     if (pRes.data.ok) setPins({ servers: pRes.data.servers, tools: pRes.data.tools });
@@ -58,6 +62,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
     if (rRes.data.ok) setRoutines(rRes.data.routines);
     if (ruleRes.data.ok) setRules(ruleRes.data.rules);
     if (filesRes?.status === 200) setFiles(filesRes.data.files);
+    if (inventoryRes?.status === 200) setInventory(inventoryRes.data);
   };
 
   useEffect(() => {
@@ -115,20 +120,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>工作台</PageHeader.Title></PageHeader.Row></PageHeader.Root>
 
         {onOpenWorkspaceSettings && (
-          <Section.Root className="space-y-3" data-workspace-files>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">工作区文件</h2>
-              <Button hierarchy="tertiary" onClick={onOpenWorkspaceSettings}>管理文件授权</Button>
-            </div>
-            <div className="rounded-xl border border-line divide-y divide-line text-xs">
-              {files?.length ? files.map((file) => (
-                <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                  <span>{file.relPath}</span>
-                  <span className={file.granted ? "text-positive" : "text-muted"}>{file.granted ? "已授权送模" : "待授权送模"}</span>
-                </div>
-              )) : <p className="p-3 text-muted">暂无可列出的文件</p>}
-            </div>
-          </Section.Root>
+          <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
         )}
         <RememberedRules rules={rules} onUpdated={loadAll} onToast={onToast} />
 

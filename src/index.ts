@@ -457,21 +457,22 @@ function validateOperatorWorkspace(input: unknown): OperatorWorkspace | null {
   if (typeof value.root !== "string" || !path.isAbsolute(value.root) || value.root.startsWith("\\")) throw new Error("invalid_workspace");
   const root = validateWorkspaceReadRoot(value.root);
   const protectedDataDir = existsSync(dataDir) ? realpathSync.native(dataDir) : dataDir;
-  function paths(raw: unknown): string[] {
+  function paths(raw: unknown, directoryRules = false): string[] {
     if (!Array.isArray(raw) || raw.length > 100) throw new Error("invalid_workspace");
     return [...new Set(raw.map((entry) => {
       if (typeof entry !== "string" || entry.length > 512) throw new Error("invalid_workspace");
-      const resolved = validateAndResolveWorkspacePath(root, entry);
+      const directory = directoryRules && /[/\\]$/.test(entry);
+      const resolved = validateAndResolveWorkspacePath(root, directory ? entry.slice(0, -1) : entry, directory ? "directory" : "file");
       if (!resolved.ok) throw new Error("invalid_workspace");
       const relative = path.relative(protectedDataDir, resolved.absolutePath);
       if ((!relative || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) ||
           resolved.segments.some((segment) => /^\.env(?:\.|$)/i.test(segment))) throw new Error("invalid_workspace");
-      return resolved.normalizedRelPath;
+      return resolved.normalizedRelPath + (directory ? "/" : "");
     }))];
   }
   const readPaths = paths(value.readPaths);
-  const writePaths = paths(value.writePaths);
-  if (writePaths.length && (!connectorsCfg?.workspace?.approvedImageId ||
+  const writePaths = paths(value.writePaths, true);
+  if (writePaths.some((entry) => !entry.endsWith("/")) && (!connectorsCfg?.workspace?.approvedImageId ||
       path.relative(path.resolve(connectorsCfg.workspace.workspaceDir), root) !== "")) throw new Error("workspace_write_binding_required");
   return { root, readPaths, writePaths };
 }

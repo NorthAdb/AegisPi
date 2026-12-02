@@ -93,7 +93,8 @@ export function validateAndResolveWorkspacePath(
     const seg = segments[i]!;
     currentAbs = path.join(currentAbs, seg);
     const isLast = i === segments.length - 1;
-    if (!existsSync(currentAbs)) {
+    const st = lstatSync(currentAbs, { throwIfNoEntry: false });
+    if (!st) {
       // Non-existent intermediate or final component is allowed for creation; verify prefix containment
       const relCheck = path.relative(realRoot, currentAbs);
       if (relCheck.startsWith("..") || path.isAbsolute(relCheck)) {
@@ -102,7 +103,6 @@ export function validateAndResolveWorkspacePath(
       continue;
     }
 
-    const st = lstatSync(currentAbs);
     if (st.isSymbolicLink()) {
       return { ok: false, code: "symlink_rejected", reason: `Symlink rejected at component '${seg}'` };
     }

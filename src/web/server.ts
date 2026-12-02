@@ -3,6 +3,9 @@ import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleT
 import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
 import { Hono, type MiddlewareHandler } from "hono";
+import {
+  browseWorkspaceDirectories, MAX_WORKSPACE_UPLOAD_BYTES, workspaceFileConsole, WorkspaceFileConflict, WorkspaceReadError,
+} from "../runtime/workspace-console.ts";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import {
@@ -1654,6 +1657,62 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   };
   app.use("/api/operator-settings", checkOperatorSettings);
   app.use("/api/operator-settings/*", checkOperatorSettings);
+  const checkWorkspaceOperator: typeof checkOperatorSettings = async (c, next) => {
+    if (!canManageSettings(c.get("authSession").principalId) || config.host.config.egressPolicy?.stage !== 3) {
+      return c.json({ error: "workspace_forbidden" }, 403);
+    }
+    c.header("cache-control", "private, no-store");
+    await next();
+  };
+  app.use("/api/workspace/files", checkWorkspaceOperator);
+  app.use("/api/workspace/files/*", checkWorkspaceOperator);
+  const workspaceFiles = (principalId: string) => workspaceFileConsole(config.host, principalId,
+    config.operatorSettings!.get().active.workspace, config.configuredWorkspaceReadPaths);
+  const workspaceFileError = (error: unknown) => {
+    const code = error instanceof WorkspaceReadError ? error.code : "workspace_file_unavailable";
+    const status = ["workspace_unbound", "workspace_path_forbidden"].includes(code) ? 403 as const :
+      code === "workspace_file_missing" ? 404 as const : code === "workspace_file_too_large" ? 413 as const :
+        code === "workspace_file_changed" ? 409 as const : 400 as const;
+    return { code, status };
+  };
+  app.get("/api/workspace/files", (c) => c.json(workspaceFiles(c.get("authSession").principalId).list()));
+  app.get("/api/workspace/files/preview", (c) => {
+    try { return c.json(workspaceFiles(c.get("authSession").principalId).preview(c.req.query("path") ?? "")); }
+    catch (error) {
+      const { code, status } = workspaceFileError(error);
+      return c.json({ error: code }, status);
+    }
+  });
+  app.get("/api/workspace/files/download", (c) => {
+    try {
+      const file = workspaceFiles(c.get("authSession").principalId).download(c.req.query("path") ?? "");
+      const filename = encodeURIComponent(path.posix.basename(file.relPath)).replace(/['()*]/g, (s) => "%" + s.charCodeAt(0).toString(16));
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": "application/octet-stream", "content-disposition": "attachment; filename*=UTF-8''" + filename,
+        "x-content-type-options": "nosniff", "cache-control": "private, no-store",
+      });
+    } catch (error) {
+      const { code, status } = workspaceFileError(error);
+      return c.json({ error: code }, status);
+    }
+  });
+  app.post("/api/workspace/files/upload", bodyLimit({ maxSize: MAX_WORKSPACE_UPLOAD_BYTES }), async (c) => {
+    const confirmation = c.req.header("x-workspace-overwrite");
+    if (confirmation !== undefined && !/^[a-f0-9]{64}$/.test(confirmation)) return c.json({ error: "workspace_confirmation_invalid" }, 400);
+    try {
+      const file = workspaceFiles(c.get("authSession").principalId).upload(c.req.query("path") ?? "",
+        Buffer.from(await c.req.arrayBuffer()), nowFn(), confirmation);
+      return c.json({ ok: true, ...file }, file.overwritten ? 200 : 201);
+    } catch (error) {
+      if (error instanceof WorkspaceFileConflict) return c.json({ error: error.message, confirmation: error.confirmation }, 409);
+      const { code, status } = workspaceFileError(error);
+      return c.json({ error: code }, status);
+    }
+  });
+  app.get("/api/operator-settings/browse-dirs", checkWorkspaceOperator, (c) => {
+    try { return c.json(browseWorkspaceDirectories(c.req.query("path"), config.host.config.dataDir)); }
+    catch { return c.json({ error: "directory_unavailable" }, 400); }
+  });
 
   const operatorSettingsResponse = () => {
     const { workspaceWarning, ...settings } = config.operatorSettings!.get();
