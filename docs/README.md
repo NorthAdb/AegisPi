@@ -19,7 +19,8 @@
 3. **工作流体验改造（UX-Next）**：[UX-Next 实施规划](v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [UX-Next 交接与审计报告](v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md)（候选 `dd62e1e` / `9515438`）。
 4. **阶段三（第 5–6 周 · v2 收官）**：[任务书 3](v2/TASKBOOK-3-STAGE3.md) · [阶段三统一验收总清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [R-01 真实 DeepSeek 联调报告](v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md) · [脱敏证据目录](v2/stage3-audit/evidence/stage3-summary.json)（候选 `72a9142`）。
 5. **后续演进路线（Post-Stage-3）**：[后续演进路线与待做清单（POST-STAGE3-ROADMAP）](v2/POST-STAGE3-ROADMAP.md)（P1 `R-01B`–`R-05B`、P2 `R-06`–`R-08B` 及日常可用性补齐 `R-08C` / `R-08D` 均已落地签收，另含 P0 真实联调进度与 P3 生态拓展）。
-6. **依赖完整性记录**：[根目录依赖完整性](v2/dependency-integrity.json) · [独立前端依赖完整性](v2/web-dependency-integrity.json)。
+6. **自用目录与工作区指南**：[自用目录结构与工作区机制指南（SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE）](v2/SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE.md)（代码仓、锁定工具链、运行数据目录与零侵入工作区写入边界说明）。
+7. **依赖完整性记录**：[根目录依赖完整性](v2/dependency-integrity.json) · [独立前端依赖完整性](v2/web-dependency-integrity.json)。
 
 ---
 

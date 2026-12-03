@@ -356,7 +356,7 @@ aegis-pi/ (branch: v2)
 - [文档总索引](docs/README.md)：全部 ADR、任务书、体验调研与各阶段审计报告导航。
 - [工程约束（AGENTS.md）](AGENTS.md)：锁定工具链、四层单向依赖、双库分权与阶段边界。
 - 架构决议：[ADR-0001](docs/adr/0001-model-path-pi-host-execution.md) · [ADR-0002（v2 迁移与锁版本）](docs/adr/0002-v2-pi-durable-migration.md) · [ADR-0003（预算归属与配对恢复）](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md) · [ADR-0004（阶段三工作区与边界）](docs/adr/0004-stage3-workspace-and-boundaries.md)。
-- 交付与审计：[阶段三任务书](docs/v2/TASKBOOK-3-STAGE3.md) · [阶段三验收总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md) · [阶段二审计报告](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 实施方案](docs/v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [体验参考调研](docs/v2/UX-REFERENCE-RESEARCH.md) · [v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md)。
+- 交付与审计：[阶段三任务书](docs/v2/TASKBOOK-3-STAGE3.md) · [阶段三验收总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md) · [自用目录结构与工作区指南](docs/v2/SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE.md) · [阶段二审计报告](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 实施方案](docs/v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [体验参考调研](docs/v2/UX-REFERENCE-RESEARCH.md) · [v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md)。
 
 ### 参考资料与设计致谢
 
