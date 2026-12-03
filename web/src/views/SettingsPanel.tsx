@@ -544,7 +544,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                         className={`${card} flex items-center gap-3 text-left transition hover:border-accent hover:bg-accent-surface`}>
                         <span aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg text-sm font-bold ${id === "gmail" ? "bg-critical-surface text-critical" : "bg-solid text-on-solid"}`}>{icon}</span>
                         <span className="min-w-0 flex-1"><strong className="block text-sm">{title}</strong><span className="mt-0.5 block text-xs text-muted">{purpose}</span></span>
-                        <span className="text-right text-xs text-positive">{status}<span aria-hidden="true" className="ml-1">›</span></span>
+                        <span className={`text-right text-xs ${status === "待配置" || status === "未连接" ? "text-muted" : status === "工具准入暂停" ? "text-caution" : "text-positive"}`}>{status}<span aria-hidden="true" className="ml-1">›</span></span>
                       </Button>
                     ))}
                   </div>

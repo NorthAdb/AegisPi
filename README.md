@@ -305,7 +305,7 @@ $npm  = 'npm'
 & $node src/index.ts --data-dir "$env:LOCALAPPDATA\AegisPi" --restore-paired-backup C:\AegisPiBackup\snap-01
 ```
 
-启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`，另提供 `.\scripts\manage-local.ps1 -Action start|status|stop` 支持 Windows 后台常驻与经命名管道鉴权的优雅停机（自动合并 WAL）。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
+启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`，另提供 `.\scripts\manage-local.ps1 -Action start|status|stop|open|backup|install-autostart|autostart-status|uninstall-autostart` 支持 Windows 后台常驻、经命名管道鉴权的优雅停机（自动合并 WAL）、免管理员权限登录自启，以及停机配对备份校验与最近 N 份自动轮转。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
 
 ### 常用启动参数与环境变量速查
 

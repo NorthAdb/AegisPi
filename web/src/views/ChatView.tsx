@@ -13,7 +13,8 @@ import { InlineApprovalCard, statusBadgeTone } from "../components/InlineApprova
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
-import { ChatAttachmentCards, normalizeChatAttachment } from "../components/ChatAttachments";
+import { ChatAttachmentCards, normalizeChatAttachmentWithMeta, type AttachmentNormalizationMeta } from "../components/ChatAttachments";
+import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../components/ChatWorkspaceBridge";
 import type { ChatAttachment } from "../client/api";
 
 import { Button, Composer, CopyButton, TextArea } from "@earendil-works/elanor-react";
@@ -27,6 +28,20 @@ const WORKER_PHASE: Record<string, string> = {
   pending: "待调度", running: "执行步骤", sleeping: "等待回执", waiting: "等待子任务", completing: "收束中",
 };
 const STEP_LABELS: Record<string, string> = { DONE: "已完成", FAILED: "失败", UNKNOWN: "待核对" };
+const COMPACTION_PREFIX = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
+const COMPACTION_SUFFIX = "\n</summary>";
+const REDACTED_MARKER = "[restricted_content_redacted_after_source_revocation]";
+
+function extractCompactionSummary(text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith(COMPACTION_PREFIX) || !trimmed.endsWith(COMPACTION_SUFFIX)) return null;
+  return trimmed.slice(COMPACTION_PREFIX.length, -COMPACTION_SUFFIX.length).trim();
+}
+
+function deriveNoteTitle(markdown: string, fallback: string): string {
+  const firstLine = markdown.split(/\r?\n/).map((line) => line.replace(/^#+\s*/, "").trim()).find(Boolean) ?? fallback;
+  return firstLine.slice(0, 60);
+}
 
 interface ChatViewProps {
   principalId: string;
@@ -96,6 +111,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [attachmentMeta, setAttachmentMeta] = useState<Record<string, AttachmentNormalizationMeta>>({});
+  const [workspaceRefOpen, setWorkspaceRefOpen] = useState(false);
+  const [saveToWorkspaceText, setSaveToWorkspaceText] = useState<string | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
   const [authorizedAttachments, setAuthorizedAttachments] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
@@ -429,7 +448,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setChatError(null);
     try {
       for (const file of files) {
-        const normalized = await normalizeChatAttachment(file);
+        const { file: normalized, meta } = await normalizeChatAttachmentWithMeta(file);
         if (selectionGenRef.current !== selected) break;
         const { data, status } = await api.uploadChatAttachment(snapshot.conversationId, snapshot.runtimeEpoch, normalized);
         if (!data.attachment) {
@@ -439,6 +458,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         if (selectionGenRef.current !== selected) {
           void api.discardChatAttachment(data.attachment.attachmentId).catch(() => {});
           break;
+        }
+        if (meta) {
+          const id = data.attachment.attachmentId;
+          setAttachmentMeta((prev) => ({ ...prev, [id]: meta }));
         }
         attachmentDraft.current = [...attachmentDraft.current, data.attachment];
         setAttachments(attachmentDraft.current);
@@ -715,11 +738,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </details>
           )}
 
-          {turns.map((turn) => (
+          {turns.map((turn) => {
+            const userPlainText = turn.user ? extractPlainMessageText(turn.user.content) : "";
+            const compactionSummary = turn.user ? extractCompactionSummary(userPlainText) : null;
+            const userRedacted = userPlainText.trim() === REDACTED_MARKER;
+            return (
             <div className="chat-turn" key={turn.id}>
-              {turn.user && <>
+              {turn.user && (compactionSummary !== null ? (
+                <details className="chat-compaction-card" data-compaction-summary>
+                  <summary>上下文已压缩（点击查看摘要）</summary>
+                  <div className="chat-compaction-body"><ChatMarkdown text={compactionSummary} /></div>
+                </details>
+              ) : <>
                 <div className="chat-user-message" data-message-role="user">
-                  {extractPlainMessageText(turn.user.content)}
+                  {userRedacted ? (
+                    <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span>
+                  ) : userPlainText}
                   {!!turn.user.attachments?.length && <ChatAttachmentCards items={turn.user.attachments} />}
                   {turn.user.attachmentRedacted && <p className="attachment-warning">附件已脱敏</p>}
                 </div>
@@ -738,10 +772,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ) : (
                   <div className="chat-message-actions chat-user-actions">
                     <Button hierarchy="tertiary" data-action="edit-last-message" disabled={!canChangeHistory}
-                      onClick={() => setEdit({ entryId: turn.user!.entryId!, content: extractPlainMessageText(turn.user!.content) })}>编辑重发</Button>
+                      onClick={() => setEdit({ entryId: turn.user!.entryId!, content: userPlainText })}>编辑重发</Button>
                   </div>
                 ))}
-              </>}
+              </>)}
               {(turn.live || turn.steps.length > 0) && <ActivityTicker turn={turn} open={activityTurn === turn.id}
                 onOpen={() => {
                   setDesktopInspectorOpen(false);
@@ -754,12 +788,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   ? message.content.filter((part) => part?.type === "text").map((part) => String(part.text ?? "")).join("")
                   : extractPlainMessageText(message.content);
                 if (!message.failed && !content.trim()) return null;
+                const answerRedacted = content.trim() === REDACTED_MARKER;
                 return <div className="chat-answer" data-message-role={message.role} key={index}>
                   {message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
+                    answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
                   <div className="chat-message-actions">
-                    {!message.failed && (message.entryId !== undefined || !snapshot?.revokedSourceCount) &&
-                      <CopyButton aria-label="复制 Markdown" value={content} />}
+                    {!message.failed && !answerRedacted && (message.entryId !== undefined || !snapshot?.revokedSourceCount) && <>
+                      <CopyButton aria-label="复制 Markdown" value={content} />
+                      <Button hierarchy="tertiary" type="button" data-action="save-answer-memory" disabled={savingNote}
+                        onClick={() => {
+                          setSavingNote(true);
+                          const scope = selectedScope ?? "scope:default";
+                          const title = deriveNoteTitle(content, selected?.title || `会话 #${selectedConversationId ?? ""}`);
+                          void api.saveMemory(scope, {
+                            title, body: content.slice(0, 8000), tier: "L2", domain: "general",
+                          }).then(({ data }) => {
+                            onToast(data.ok ? `已存入 L2 记忆：${title}` : "存入记忆失败，可能触发内容拦截或权限限制。");
+                          }).catch(() => onToast("连接中断，未能存入记忆。")).finally(() => setSavingNote(false));
+                        }}>存为笔记</Button>
+                      <Button hierarchy="tertiary" type="button" data-action="save-answer-workspace"
+                        onClick={() => setSaveToWorkspaceText(content)}>存到工作区</Button>
+                    </>}
                     {turn.user?.canBranch && turn.user.entryId !== undefined && message.entryId !== undefined &&
                       <Button hierarchy="tertiary" data-action="retry-message" disabled={!canChangeHistory}
                         onClick={() => void branch(turn.user!.entryId!)}>重新生成</Button>}
@@ -767,7 +817,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </div>;
               })}
             </div>
-          ))}
+          );})}
           {snapshot?.livePartial && (
             <div data-live-partial className="chat-answer" aria-label="实时流式生成中">
               <div data-live-partial-text><ChatMarkdown text={snapshot.livePartial.text} /></div>
@@ -879,9 +929,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
           }}>
           <div className="composer-inner">
             {draggingFiles && <p className="attachment-drop-hint" role="status">松开以添加附件</p>}
-            {attachments.length > 0 && <ChatAttachmentCards items={attachments} disabled={sending} removed={(id) => {
+            {attachments.length > 0 && <ChatAttachmentCards items={attachments} metaById={attachmentMeta} disabled={sending} removed={(id) => {
               attachmentDraft.current = attachmentDraft.current.filter((item) => item.attachmentId !== id);
               setAttachments(attachmentDraft.current);
+              setAttachmentMeta((prev) => { const next = { ...prev }; delete next[id]; return next; });
               setAuthorizedAttachments(false);
               void api.discardChatAttachment(id).catch(() => {});
             }} />}
@@ -956,6 +1007,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 }} />
                 <Button hierarchy="tertiary" type="button" aria-label="添加附件" data-action="add-attachment"
                   onClick={() => fileInput.current?.click()} disabled={uploading || sending}>{uploading ? "上传中…" : "添加附件"}</Button>
+                <Button hierarchy="tertiary" type="button" aria-label="引用工作区文件" data-action="reference-workspace-file"
+                  onClick={() => setWorkspaceRefOpen(true)} disabled={sending}>工作区</Button>
               </>}
               <TextArea
                 data-chat-input
@@ -1031,6 +1084,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
       </div>
 
       <ActivityPanel turn={focusedActivity} onClose={() => setActivityTurn(undefined)} />
+
+      {workspaceRefOpen && (
+        <WorkspaceReferenceModal
+          onClose={() => setWorkspaceRefOpen(false)}
+          onSelect={(relPath) => {
+            const prefix = chatInput.trim() ? `${chatInput}\n` : "";
+            setChatInput(`${prefix}请先读取工作区文件 \`${relPath}\`：`);
+            setWorkspaceRefOpen(false);
+            requestAnimationFrame(() => composerInput.current?.focus());
+          }}
+        />
+      )}
+      {saveToWorkspaceText !== null && (
+        <SaveAnswerToWorkspaceModal
+          content={saveToWorkspaceText}
+          onClose={() => setSaveToWorkspaceText(null)}
+          onSaved={(relPath) => {
+            setSaveToWorkspaceText(null);
+            onToast(`已保存到工作区：${relPath}`);
+          }}
+        />
+      )}
 
       {/* Desktop Right Inspector */}
       {desktopInspectorOpen && (

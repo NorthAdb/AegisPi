@@ -1733,6 +1733,25 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (error) return c.json({ ok: false, error }, error === "search_settings_write_failed" ? 500 : 400);
     return c.json(operatorSettingsResponse());
   });
+  app.post("/api/operator-settings/web-search/test", async (c) => {
+    const search = config.host.config.webSearch;
+    if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
+    const current = search.status();
+    if (!current.provider) return c.json({ ok: false, error: "search_not_configured" }, 400);
+    try {
+      const result = await search.search("AegisPi", c.req.raw.signal);
+      if (!result.configured) return c.json({ ok: false, error: "search_not_configured" }, 400);
+      return c.json({
+        ok: true,
+        provider: current.provider,
+        resultCount: result.results.length,
+        sampleTitle: result.results[0]?.title ?? null,
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "search_provider_failed";
+      return c.json({ ok: false, error: code }, 502);
+    }
+  });
   app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     try {

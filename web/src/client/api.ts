@@ -955,6 +955,9 @@ export const api = {
   getOperatorSettings: () => reqJson<OperatorSettingsResponse>("/api/operator-settings"),
   updateWebSearch: (fields: Record<string, unknown>) =>
     reqJson<OperatorSettingsResponse>("/api/operator-settings/web-search", { method: "PUT", body: JSON.stringify(fields) }),
+  testWebSearch: () =>
+    reqJson<{ ok: boolean; provider?: string; resultCount?: number; sampleTitle?: string | null; error?: string }>(
+      "/api/operator-settings/web-search/test", { method: "POST" }),
   getOperatorModelCatalog: () => reqJson<{ providers: CatalogProvider[] }>("/api/operator-settings/model-catalog"),
   saveOperatorConnection: (fields: Record<string, unknown>) =>
     reqJson<OperatorSettingsResponse>("/api/operator-settings/connections", { method: "PUT", body: JSON.stringify(fields) }),

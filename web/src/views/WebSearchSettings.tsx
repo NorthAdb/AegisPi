@@ -10,7 +10,21 @@ export function WebSearchSettings({ initial }: { initial: Status }) {
   const [active, setActive] = useState(initial);
   const [provider, setProvider] = useState(initial.provider ?? "");
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState("");
+  const testConnection = () => {
+    if (!active.provider || busy || testing) return;
+    setTesting(true);
+    setMessage("");
+    void api.testWebSearch().then(({ data }) => {
+      if (data.ok) {
+        const name = labels[(data.provider as keyof typeof labels) ?? ""] || data.provider || "搜索服务";
+        setMessage(`搜索连接正常（${name}）：返回 ${data.resultCount ?? 0} 条结果。`);
+      } else {
+        setMessage(`搜索连接测试失败：${data.error === "web_address_blocked" ? "端点地址被私网策略拦截" : data.error ?? "请检查端点与凭据"}。`);
+      }
+    }).catch(() => setMessage("无法连接控制台执行搜索测试。")).finally(() => setTesting(false));
+  };
   return (
     <form data-web-search-settings className="space-y-3 rounded-xl border border-line bg-canvas p-4" onSubmit={(event) => {
       event.preventDefault();
@@ -52,9 +66,17 @@ export function WebSearchSettings({ initial }: { initial: Status }) {
       {provider && <label className="flex items-start gap-2 text-xs">
         <input key={provider} type="checkbox" name="authorize" required />授权向所选服务发送搜索词。
       </label>}
-      <Button hierarchy="secondary" type="submit" disabled={busy || (!provider && !active.provider)} className="min-h-11">
-        {busy ? "保存中…" : "保存网络检索设置"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button hierarchy="secondary" type="submit" disabled={busy || testing || (!provider && !active.provider)} className="min-h-11 btn-framed">
+          {busy ? "保存中…" : "保存网络检索设置"}
+        </Button>
+        {active.provider && (
+          <Button hierarchy="secondary" type="button" data-action="test-web-search" disabled={busy || testing}
+            onClick={testConnection} className="min-h-11 btn-framed">
+            {testing ? "测试中…" : "测试搜索连接"}
+          </Button>
+        )}
+      </div>
       {message && <p role="status" className="text-xs text-muted">{message}</p>}
     </form>
   );

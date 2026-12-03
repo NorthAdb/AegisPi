@@ -225,7 +225,20 @@ select[aria-label="颜色主题"] {
 .attachment-warning, .attachment-drop-hint { color: var(--muted); font-size: 12px; }
 .chat-composer[data-attachment-drop] .composer-inner { outline: 2px dashed var(--muted); outline-offset: -2px; }
 .attachment-authorize { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; font-size: 12px; }
-.composer-frame [data-action="add-attachment"] { flex: none; padding-inline: 7px; font-size: 12px; }
+.chat-compaction-card {
+  width: min(100%, 40rem); margin-inline: auto; padding: 8px 14px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  color: var(--muted); font-size: 13px;
+}
+.chat-compaction-card summary { cursor: pointer; font-weight: 550; color: var(--ink); min-height: 36px; align-content: center; }
+.chat-compaction-body { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); font-size: 13px; }
+.chat-redacted-pill {
+  display: inline-flex; align-items: center; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  color: var(--muted); font-size: 12px; word-break: keep-all; overflow-wrap: break-word;
+}
+.composer-frame [data-action="add-attachment"],
+.composer-frame [data-action="reference-workspace-file"] { flex: none; padding-inline: 7px; font-size: 12px; }
 .chat-prose a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .chat-prose blockquote { border-inline-start: 3px solid var(--line); color: var(--muted); padding-inline-start: 14px; }
 .chat-prose hr { border: 0; border-block-start: 1px solid var(--line); margin-block: 1em; }
@@ -518,10 +531,13 @@ select[aria-label="颜色主题"] {
   display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface);
 }
-.workspace-file-body { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 12px 12px 18px; }
+.workspace-file-body { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; padding: 12px; }
 .workspace-plain-text {
+  flex: 1;
+  min-height: 0;
   max-width: 100%;
   margin: 0;
+  overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   padding: .75rem;

@@ -1,18 +1,98 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('start', 'status', 'stop')] [string] $Action,
+    [Parameter(Mandatory)]
+    [ValidateSet('start', 'status', 'stop', 'open', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
+    [string] $Action,
     [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [ValidateRange(1, 600)] [int] $TimeoutSec = 45,
+    [string] $BackupDir = (Join-Path $env:LOCALAPPDATA 'AegisPi-backups'),
+    [ValidateRange(1, 100)] [int] $KeepBackups = 7,
+    [switch] $RestartAfterBackup,
+    [ValidatePattern('^[A-Za-z0-9._-]{1,64}$')] [string] $AutostartName = 'AegisPi-LocalHost',
+    [string] $StartupDir = ([Environment]::GetFolderPath('Startup')),
     [switch] $OpenBrowser,
     [switch] $Force
 )
 $ErrorActionPreference = 'Stop'
 $directory = [IO.Path]::GetFullPath($DataDir)
+$repo = Split-Path -Parent $PSScriptRoot
 $recordFile = Join-Path $directory 'managed-host.json'
-if ($Action -eq 'start') { [void] [IO.Directory]::CreateDirectory($directory) }
+
+function Get-AutostartShortcutPath() {
+    if (-not $StartupDir) { throw 'Startup directory path is unavailable.' }
+    return Join-Path ([IO.Path]::GetFullPath($StartupDir)) ($AutostartName + '.lnk')
+}
+
+if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart')) {
+    $shortcutPath = Get-AutostartShortcutPath
+    if ($Action -eq 'autostart-status') {
+        if (-not [IO.File]::Exists($shortcutPath)) {
+            [pscustomobject] @{ Installed = $false; Shortcut = $shortcutPath }
+            return
+        }
+        $shell = New-Object -ComObject WScript.Shell
+        try {
+            $link = $shell.CreateShortcut($shortcutPath)
+            [pscustomobject] @{
+                Installed = $true
+                Shortcut = $shortcutPath
+                Target = $link.TargetPath
+                Arguments = $link.Arguments
+            }
+        } finally {
+            [void] [Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        }
+        return
+    }
+    if ($Action -eq 'uninstall-autostart') {
+        $removed = $false
+        if ([IO.File]::Exists($shortcutPath)) {
+            [IO.File]::Delete($shortcutPath)
+            $removed = $true
+        }
+        [pscustomobject] @{ Installed = $false; Removed = $removed; Shortcut = $shortcutPath }
+        return
+    }
+    if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
+    [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($shortcutPath))
+    $sysRoot = if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\Windows' }
+    $psExe = Join-Path $sysRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not [IO.File]::Exists($psExe)) { $psExe = 'powershell.exe' }
+    $manageScript = Join-Path $PSScriptRoot 'manage-local.ps1'
+    $argsList = @(
+        '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass',
+        '-File', ('"' + $manageScript + '"'),
+        '-Action', 'start',
+        '-NodeExe', ('"' + [IO.Path]::GetFullPath($NodeExe) + '"'),
+        '-DataDir', ('"' + $directory + '"'),
+        '-Port', [string]$Port
+    )
+    $shell = New-Object -ComObject WScript.Shell
+    try {
+        $link = $shell.CreateShortcut($shortcutPath)
+        $link.TargetPath = $psExe
+        $link.Arguments = ($argsList -join ' ')
+        $link.WorkingDirectory = $repo
+        $link.WindowStyle = 7
+        $link.Description = 'AegisPi v2 Local Background Host'
+        $link.Save()
+    } finally {
+        [void] [Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+    }
+    [pscustomobject] @{
+        Installed = $true
+        Shortcut = $shortcutPath
+        DataDir = $directory
+        Port = $Port
+    }
+    return
+}
+
+if ($Action -in @('start', 'open')) { [void] [IO.Directory]::CreateDirectory($directory) }
 if (-not [IO.Directory]::Exists($directory)) {
+    if ($Action -eq 'backup') { throw "Data directory does not exist: $directory" }
     [pscustomobject] @{ State = 'Stopped' }
     return
 }
@@ -64,6 +144,48 @@ function Request-ManagedStop($Record, [Diagnostics.Stopwatch] $Clock) {
     }
 }
 
+function Start-ManagedInstance([int] $LaunchPort, [bool] $ShouldOpenBrowser) {
+    $id = [Guid]::NewGuid().ToString('N')
+    $launch = @{ NodeExe = $NodeExe; DataDir = $directory; Port = $LaunchPort; BackgroundManagementId = $id; OpenBrowser = $ShouldOpenBrowser }
+    $started = & (Join-Path $PSScriptRoot 'start-local.ps1') @launch
+    $rec = [pscustomobject] @{
+        Id = $id; Pid = $started.Id; Port = $LaunchPort; Started = $started.StartTime.ToUniversalTime().Ticks.ToString()
+    }
+    [IO.File]::WriteAllText($recordFile, ($rec | ConvertTo-Json -Compress))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $health = $null
+    do {
+        if ($started.HasExited) {
+            [IO.File]::Delete($recordFile)
+            throw "AegisPi exited during startup (code $($started.ExitCode))."
+        }
+        $health = Get-ManagedHealth $rec
+        if ($health) { break }
+        Start-Sleep -Milliseconds 200
+    } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec)
+    if (-not $health) { throw 'Timed out waiting for the managed host health check. Use -Action status or stop.' }
+    return [pscustomobject] @{ Record = $rec; Health = $health }
+}
+
+function Stop-ManagedInstance($Record, $Process, [bool] $AllowForce) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $confirmed = $false
+    try { $confirmed = Request-ManagedStop $Record $clock } catch [TimeoutException] { }
+    if (-not $Process.WaitForExit([Math]::Max(1, $TimeoutSec * 1000 - [int] $clock.ElapsedMilliseconds))) {
+        if (-not $AllowForce) { throw 'Graceful shutdown timed out. Retry stop with -Force to terminate the managed host.' }
+        $Process.Kill()
+        $Process.WaitForExit()
+        [IO.File]::Delete($recordFile)
+        throw 'Graceful shutdown timed out and the host was terminated. WAL checkpoint is unconfirmed.'
+    }
+    [IO.File]::Delete($recordFile)
+    if (-not $confirmed) { throw 'The host exited without confirming graceful shutdown.' }
+    foreach ($name in @('aegis-gov.sqlite-wal', 'pi-durable.sqlite-wal')) {
+        $wal = [IO.FileInfo]::new((Join-Path $directory $name))
+        if ($wal.Exists -and $wal.Length -gt 0) { throw 'The stopped host left an uncheckpointed WAL.' }
+    }
+}
+
 $lock = [IO.File]::Open((Join-Path $directory 'managed-host.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     $record = $null
@@ -82,44 +204,74 @@ try {
 
     if ($Action -eq 'start') {
         if ($process) { throw "AegisPi is already managed (PID $($process.Id))." }
-        $id = [Guid]::NewGuid().ToString('N')
-        $launch = @{ NodeExe = $NodeExe; DataDir = $directory; Port = $Port; BackgroundManagementId = $id; OpenBrowser = $OpenBrowser }
-        $process = & (Join-Path $PSScriptRoot 'start-local.ps1') @launch
-        $record = [pscustomobject] @{
-            Id = $id; Pid = $process.Id; Port = $Port; Started = $process.StartTime.ToUniversalTime().Ticks.ToString()
-        }
-        [IO.File]::WriteAllText($recordFile, ($record | ConvertTo-Json -Compress))
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        do {
-            if ($process.HasExited) {
-                [IO.File]::Delete($recordFile)
-                throw "AegisPi exited during startup (code $($process.ExitCode))."
-            }
+        $started = Start-ManagedInstance $Port ([bool]$OpenBrowser)
+        $record = $started.Record
+        $health = $started.Health
+    } elseif ($Action -eq 'open') {
+        if ($process) {
             $health = Get-ManagedHealth $record
-            if ($health) { break }
-            Start-Sleep -Milliseconds 200
-        } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec)
-        if (-not $health) { throw 'Timed out waiting for the managed host health check. Use -Action status or stop.' }
+            Start-Process ("http://127.0.0.1:$($record.Port)/")
+        } else {
+            $started = Start-ManagedInstance $Port $true
+            $record = $started.Record
+            $health = $started.Health
+        }
+    } elseif ($Action -eq 'backup') {
+        if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
+        $wasRunning = [bool]$process
+        $previousPort = if ($record) { [int]$record.Port } else { $Port }
+        if ($process) {
+            Stop-ManagedInstance $record $process $false
+            $process = $null
+        }
+        $backupRoot = [IO.Path]::GetFullPath($BackupDir)
+        [void] [IO.Directory]::CreateDirectory($backupRoot)
+        $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+        $snapshotDir = Join-Path $backupRoot ("snap-$stamp")
+        $suffix = 1
+        while ([IO.Directory]::Exists($snapshotDir)) {
+            $snapshotDir = Join-Path $backupRoot ("snap-$stamp-$suffix")
+            $suffix++
+        }
+        Push-Location -LiteralPath $repo
+        try {
+            $backupOut = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --paired-backup $snapshotDir 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Paired backup failed (code $LASTEXITCODE): $($backupOut -join ' ')" }
+            $verifyOut = & $NodeExe (Join-Path $repo 'src/index.ts') --verify-paired-backup $snapshotDir 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Paired backup verification failed (code $LASTEXITCODE): $($verifyOut -join ' ')" }
+        } finally {
+            Pop-Location
+        }
+        $managedSnapshots = @(Get-ChildItem -LiteralPath $backupRoot -Directory -Force |
+            Where-Object { $_.Name -match '^snap-\d{8}-\d{6}(?:-\d+)?$' } |
+            Sort-Object -Property Name -Descending)
+        $pruned = 0
+        if ($managedSnapshots.Count -gt $KeepBackups) {
+            foreach ($old in $managedSnapshots | Select-Object -Skip $KeepBackups) {
+                Remove-Item -LiteralPath $old.FullName -Recurse -Force
+                $pruned++
+            }
+        }
+        $retained = [Math]::Min($managedSnapshots.Count, $KeepBackups)
+        $hostState = 'Stopped'
+        if ($wasRunning -and $RestartAfterBackup) {
+            $restarted = Start-ManagedInstance $previousPort $false
+            $hostState = "Running (PID $($restarted.Record.Pid))"
+        }
+        [pscustomobject] @{
+            Action = 'backup'
+            Snapshot = $snapshotDir
+            Verified = $true
+            Retained = $retained
+            Pruned = $pruned
+            HostState = $hostState
+        }
+        return
     } elseif (-not $process) {
         [pscustomobject] @{ State = 'Stopped' }
         return
     } elseif ($Action -eq 'stop') {
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        $confirmed = $false
-        try { $confirmed = Request-ManagedStop $record $clock } catch [TimeoutException] { }
-        if (-not $process.WaitForExit([Math]::Max(1, $TimeoutSec * 1000 - [int] $clock.ElapsedMilliseconds))) {
-            if (-not $Force) { throw 'Graceful shutdown timed out. Retry stop with -Force to terminate the managed host.' }
-            $process.Kill()
-            $process.WaitForExit()
-            [IO.File]::Delete($recordFile)
-            throw 'Graceful shutdown timed out and the host was terminated. WAL checkpoint is unconfirmed.'
-        }
-        [IO.File]::Delete($recordFile)
-        if (-not $confirmed) { throw 'The host exited without confirming graceful shutdown.' }
-        foreach ($name in @('aegis-gov.sqlite-wal', 'pi-durable.sqlite-wal')) {
-            $wal = [IO.FileInfo]::new((Join-Path $directory $name))
-            if ($wal.Exists -and $wal.Length -gt 0) { throw 'The stopped host left an uncheckpointed WAL.' }
-        }
+        Stop-ManagedInstance $record $process ([bool]$Force)
         [pscustomobject] @{ State = 'Stopped'; Pid = $record.Pid; Checkpointed = $true }
         return
     } else {

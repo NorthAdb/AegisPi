@@ -76,10 +76,16 @@ export async function fetchWebPage(rawUrl: string, opts: {
   opts.guard?.(title + "\n" + text);
   const shortened = clipWebText(text, 16 * 1024);
   const warnings = scanWebText(page.url, page.body, title + "\n" + text);
+  const hint = page.status === 401 || page.status === 403
+    ? `目标站点拒绝直接抓取或需要登录（HTTP ${page.status}），建议由用户直接粘贴正文或截图。`
+    : page.status === 429
+      ? "目标站点触发了频率限制（HTTP 429），请稍后重试或由用户直接提供内容。"
+      : undefined;
   return {
     url: page.url, status: page.status, contentType: page.contentType, title: clipWebText(title, 512),
     truncated: page.truncated || shortened !== text, text: shortened,
     trust: "untrusted_external_web_data",
+    ...(hint ? { hint } : {}),
     ...(warnings.length ? { injectionWarning: warnings } : {}),
   };
 }
