@@ -469,6 +469,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateShadowBatches(db);
     migrateConversationManagement(db);
     migrateAttachmentsAndCustomMcp(db);
+    migrateBudgetTokenUsage(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1178,6 +1179,20 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateBudgetTokenUsage(db: DatabaseSync): void {
+  withImmediateTx(db, () => {
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 17) return;
+    db.exec(`
+      ALTER TABLE budget_reservations ADD COLUMN input_tokens INTEGER CHECK (input_tokens >= 0);
+      ALTER TABLE budget_reservations ADD COLUMN output_tokens INTEGER CHECK (output_tokens >= 0);
+      ALTER TABLE budget_reservations ADD COLUMN cache_read_tokens INTEGER CHECK (cache_read_tokens >= 0);
+      ALTER TABLE budget_reservations ADD COLUMN cache_write_tokens INTEGER CHECK (cache_write_tokens >= 0);
+      ALTER TABLE memory_notes ADD COLUMN updated_at INTEGER;
+      PRAGMA user_version = 17;
     `);
   });
 }

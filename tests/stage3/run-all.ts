@@ -263,8 +263,10 @@ const stage3Suites: SuiteSpec[] = [
   // Sample watchdog latency before the Docker and browser integration suites.
   { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
-  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["16", "14"], timeoutMs: 5 * 60_000 },
-  { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["16", "15"], timeoutMs: 5 * 60_000 },
+  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["17", "14"], timeoutMs: 5 * 60_000 },
+  { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["17", "15"], timeoutMs: 5 * 60_000 },
+  { key: "r08eMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["17", "16"], timeoutMs: 5 * 60_000 },
+  { key: "r08eCacheMemory", script: "tests/stage3/run-r08e-cache-memory.ts", timeoutMs: 120_000 },
   { key: "stage3Foundation", script: "tests/stage3/run-stage3-foundation.ts", timeoutMs: 20 * 60_000 },
   { key: "todoReminders", script: "tests/stage3/run-todo-reminders.ts", timeoutMs: 120_000 },
   { key: "pwaHttps", script: "tests/stage3/run-pwa-https.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },

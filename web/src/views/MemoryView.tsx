@@ -1,6 +1,6 @@
 import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
 import React, { useEffect, useRef, useState } from "react";
-import { api, formatMicroUsd, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
+import { api, formatMicroUsd, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
 
 interface MemoryViewProps {
   onToast: (msg: string) => void;
@@ -286,6 +286,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
               <pre className="text-xs font-mono bg-surface border border-line rounded-lg p-3 text-ink whitespace-pre-wrap leading-relaxed">
                 {memory?.l0Snapshot.renderedText || "(当前域无 L0 冻结快照)"}
               </pre>
+              {memory?.l0Snapshot.budgetStatus && <div data-l0-budget>{memory.l0Snapshot.budgetStatus}</div>}
               {modelContext?.available && modelContext.notes.some((note) => !note.tier || note.tier === "L0") && (
                 <div className="space-y-2 text-xs">
                   <p className="break-words text-muted">
@@ -432,6 +433,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
               </dl>
             )}
             <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
+              {budget?.promptCache && <div data-budget-prompt-cache>{formatPromptCache(budget.promptCache)}</div>}
               <div className="font-bold text-ink">
                 当日预算账本 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"})
               </div>

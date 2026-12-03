@@ -10,6 +10,7 @@ import {
   type AssistantMessageEventStream,
   type Context as AiContext,
   type Model,
+  type CacheRetention,
   type Models,
   type ModelsSimpleStreamOptions,
   type Provider,
@@ -33,7 +34,7 @@ import {
 } from "../governance/budget.ts";
 import { hasConversationAccess } from "../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
-import { mintId } from "../governance/canonical.ts";
+import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
   Stage1EgressBlockedError,
@@ -51,6 +52,8 @@ import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
+import { protectModelStream } from "./model-stream-secrets.ts";
+import type { SlotMarkerSpec } from "../governance/leak-scanner.ts";
 
 export interface ModelSlotConfig {
   slotName: BudgetPurpose;
@@ -62,6 +65,7 @@ export interface ModelSlotConfig {
   contextWindow: number;
   maxTokens: number;
   thinkingLevel?: ModelThinkingLevel;
+  cacheRetention?: "short" | "long";
   priceSchedule: ModelPriceSchedule | null;
   outboundAuthorized: boolean;
 }
@@ -76,6 +80,7 @@ export interface HostModelsConfig {
   govDb: DatabaseSync;
   getRuntimeEpoch: () => string;
   vault: HostCredentialVault;
+  additionalSecretMarkers?: () => SlotMarkerSpec[];
   telemetry: HostPhaseTelemetry;
   slots: ModelSlotConfig[];
   followActiveSlots?: boolean;
@@ -367,6 +372,7 @@ export function validateOutgoingWireRequestForContract(
   contract: VerifiedModelBoundContract,
   expectedLevel: ModelThinkingLevel = "off",
   textOnly = false,
+  cacheRetention: CacheRetention = "short",
 ): { ok: true } | { ok: false; code: string } {
   if (typeof rawBody !== "string" || rawBody.trim().length === 0) {
     return { ok: false, code: "wire_missing_json_body" };
@@ -383,6 +389,14 @@ export function validateOutgoingWireRequestForContract(
   }
   if (parsed["model"] !== expectedModelId) {
     return { ok: false, code: "wire_model_mismatch" };
+  }
+  if (parsed["prompt_cache_retention"] !== undefined &&
+      (parsed["prompt_cache_retention"] !== "24h" || cacheRetention !== "long" ||
+       contract.promptCacheWire !== "openai-24h")) {
+    return { ok: false, code: "wire_cache_retention_unverified" };
+  }
+  if (parsed["prompt_cache_key"] !== undefined && contract.promptCacheWire !== "openai-24h") {
+    return { ok: false, code: "wire_cache_key_unverified" };
   }
   const allowedImages = !textOnly && contract.allowedImageInput?.verifiedLiveWire ? contract.allowedImageInput : undefined;
   if (!validateWireImageBlocks(parsed, allowedImages)) {
@@ -417,6 +431,19 @@ export function validateOutgoingWireRequestForContract(
     }
   }
   return { ok: true };
+}
+
+export function selectCacheRetention(
+  slot: Pick<ModelSlotConfig, "cacheRetention">,
+  model: Model<Api>,
+  purpose: BudgetPurpose,
+  pool: BudgetPool,
+  contract: VerifiedModelBoundContract | null,
+): CacheRetention {
+  return purpose === "router" && pool === "prod" && slot.cacheRetention === "long" &&
+    model.api === "openai-completions" && model.promptCache?.long !== undefined &&
+    (model.compat as { supportsLongCacheRetention?: boolean } | undefined)?.supportsLongCacheRetention !== false &&
+    contract?.promptCacheWire === "openai-24h" ? "long" : "short";
 }
 
 function validateWireImageBlocks(body: Record<string, unknown>, allowed?: ImageInputContract): boolean {
@@ -563,6 +590,7 @@ export interface HostModelsController {
   models: Models;
   isWrappedEgress: true;
   swapModelSlots: (slots: ModelSlotConfig[], beforeCommit?: () => void) => void;
+  getCacheAffinity: (conversationId: string) => { sessionId: string; prefix: string } | undefined;
 }
 
 let cachedBuiltinProviders: Map<string, Provider> | null = null;
@@ -642,6 +670,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
   const egressPolicy = config.egressPolicy ?? { stage: 1 };
   let inner = createModels();
   let activeSlotMapRef: ReadonlyMap<string, ModelSlotConfig> = new Map();
+  const affinities = new Map<string, { sessionId: string; prefix: string }>();
 
   const applySlots = (slots: ModelSlotConfig[], verify: boolean, beforeCommit?: () => void): void => {
     for (const s of slots) {
@@ -1048,6 +1077,24 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       provider: model.provider,
       modelId: model.id,
     });
+    const cacheRetention = selectCacheRetention(slot, model, owner.purpose, pool, contract);
+    let sessionId = options?.sessionId;
+    if (sessionId && pool === "prod" && (owner.purpose === "router" || owner.purpose === "worker")) {
+      const prefix = sha256Hex(canonicalJson(JSON.parse(JSON.stringify([
+        slot.provider, slot.modelId, effectiveBaseUrl, slot.credentialSlotId, expectedLevel,
+        ctx.messages.filter((message) => message.role === "system")
+          .map(({ content, sections, toolsAdded, toolsRemoved }) => ({ content, sections, toolsAdded, toolsRemoved })),
+      ]))));
+      const expectedPrefix = config.govDb.prepare(`SELECT json_extract(details_json, '$.prefix') AS prefix
+        FROM audit_events WHERE entity_type = 'conversation_fork_cache' AND entity_id = ? AND event_key = ?`)
+        .get(owner.conversationId, config.getRuntimeEpoch())?.prefix;
+      if (expectedPrefix !== undefined && expectedPrefix !== prefix) sessionId = undefined;
+      if (sessionId) {
+        affinities.delete(owner.conversationId);
+        affinities.set(owner.conversationId, { sessionId, prefix });
+        if (affinities.size > 512) affinities.delete(affinities.keys().next().value!);
+      }
+    }
     let fetchBoundaryOutcome: ModelFetchBoundaryOutcome | null = null;
     const guardedFetch = createGuardedModelFetch(
       config.fetchImpl ?? globalThis.fetch,
@@ -1057,7 +1104,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         ...(contract
           ? {
               wireValidator: (rawBody: string | undefined) =>
-                validateOutgoingWireRequestForContract(rawBody, model.id, effectiveMaxTokens, contract, expectedLevel, attachmentsTextOnly),
+                validateOutgoingWireRequestForContract(rawBody, model.id, effectiveMaxTokens, contract, expectedLevel, attachmentsTextOnly, cacheRetention),
             }
           : imageInput ? { wireValidator(rawBody: string | undefined) {
             try {
@@ -1078,6 +1125,8 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       ...(slotApiKey ? { apiKey: slotApiKey } : {}),
       maxTokens: effectiveMaxTokens,
       maxRetries: 0,
+      cacheRetention,
+      sessionId,
       fetch: guardedFetch,
     };
     const streamStartedAt = performance.now();
@@ -1137,6 +1186,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       }
       return origEnd(result);
     }) as AssistantMessageEventStream["end"];
+    protectModelStream(underlyingStream, [
+      ...config.vault.registeredSlotMarkersForAudit(), ...(config.additionalSecretMarkers?.() ?? []),
+    ]);
 
     // 7. Observe terminal AssistantMessage for idempotent settlement (T7)
     // Missing usage or transport error leaves reservation HELD for CHARGED_BOUND timeout!
@@ -1183,6 +1235,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           settleBudgetReservation(config.govDb, {
             requestId,
             actualMu,
+            usage: finalMsg.usage,
             eventKey: `provider_usage:${requestId}`,
             evidenceRef: `usage:in=${finalMsg.usage.input},out=${finalMsg.usage.output},cacheRead=${finalMsg.usage.cacheRead ?? 0},cacheWrite=${finalMsg.usage.cacheWrite ?? 0}`,
             now: nowFn(),
@@ -1223,5 +1276,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     models: proxy,
     isWrappedEgress: true,
     swapModelSlots: (slots, beforeCommit) => applySlots(slots, true, beforeCommit),
+    getCacheAffinity: (conversationId) => affinities.get(conversationId),
   };
 }

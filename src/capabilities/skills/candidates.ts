@@ -3,7 +3,7 @@ import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { canonicalJson, mintId, sha256Hex } from "../../governance/canonical.ts";
 import { hasProductionConversation } from "../../governance/conversation-authority.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
-import { scanBufferInMemory, type SlotMarkerSpec } from "../../governance/leak-scanner.ts";
+import { CREDENTIAL_REDACTION, scanBufferInMemory, type SlotMarkerSpec } from "../../governance/leak-scanner.ts";
 import { checkSourceReadAuthorized, verifyAllConversationSourcesReadAuthorized } from "../../governance/policy.ts";
 import type { ConversationRunRow } from "../../governance/runs.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
@@ -57,7 +57,7 @@ function fail(status: SkillCandidateError["status"], code: string): never {
 function checkDraft(body: string, markers: SlotMarkerSpec[]): void {
   if (!body.trim() || Buffer.byteLength(body) > 12_000 || /^\s*(?:```|~~~)/m.test(body) ||
       quarantinedReasons(scanMemoryText(body, { label: "skill_candidate_body" })).length ||
-      scanBufferInMemory(body, markers).totalForbiddenHits) fail(400, "candidate_body_rejected");
+      body.includes(CREDENTIAL_REDACTION) || scanBufferInMemory(body, markers).totalForbiddenHits) fail(400, "candidate_body_rejected");
 }
 
 function source(db: DatabaseSync, actor: CandidateActor, runId: string): ConversationRunRow {

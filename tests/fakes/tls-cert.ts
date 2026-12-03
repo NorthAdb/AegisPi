@@ -100,7 +100,8 @@ export function generateSelfSignedTlsCert(params: {
   const keyPem = privateKey.export({ type: "pkcs8", format: "pem" }) as string;
 
   const serial = randomBytes(12);
-  serial[0] = serial[0]! & 0x7f;
+  // Keep the serial positive and nonzero without redundant DER INTEGER padding.
+  serial[0] = (serial[0]! & 0x7f) || 1;
 
   // sha256WithRSAEncryption: 1.2.840.113549.1.1.11
   const algId = derSeq(derOid("1.2.840.113549.1.1.11"), Buffer.from([0x05, 0x00]));

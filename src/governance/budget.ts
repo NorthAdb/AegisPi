@@ -50,7 +50,27 @@ export interface BudgetReservationRow {
   actual_mu: number | null;
   reserved_at: number;
   settle_due_at: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
   state: ReservationState;
+}
+
+export function summarizePromptCache(rows: Array<Pick<BudgetReservationRow,
+  "state" | "input_tokens" | "cache_read_tokens" | "cache_write_tokens">>) {
+  let inputTokens = 0;
+  let cacheReadTokens = 0;
+  let lowHitRequests = 0;
+  for (const row of rows) {
+    if (row.state !== "SETTLED" || row.input_tokens == null ||
+        row.cache_read_tokens == null || row.cache_write_tokens == null) continue;
+    const total = row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+    inputTokens += total;
+    cacheReadTokens += row.cache_read_tokens;
+    if (total > 0 && row.cache_read_tokens * 2 < total) lowHitRequests++;
+  }
+  return { inputTokens, cacheReadTokens, lowHitRequests, cachedPercent: inputTokens ? cacheReadTokens / inputTokens * 100 : null };
 }
 
 export type BudgetDenialCode =
@@ -429,6 +449,7 @@ export function settleBudgetReservation(
   params: {
     requestId: string;
     actualMu: number;
+    usage?: { input: number; output: number; cacheRead: number; cacheWrite: number };
     eventKey: string;
     evidenceRef?: string | null;
     now: number;
@@ -436,6 +457,11 @@ export function settleBudgetReservation(
 ): SettleBudgetResult {
   if (!Number.isSafeInteger(params.actualMu) || params.actualMu < 0) {
     throw new Error(`actualMu must be a non-negative integer, got ${String(params.actualMu)}`);
+  }
+  const usage = params.usage;
+  if (usage && ![usage.input, usage.output, usage.cacheRead, usage.cacheWrite]
+      .every((value) => Number.isSafeInteger(value) && value >= 0)) {
+    throw new Error("Budget usage requires non-negative integer token counts");
   }
   return withImmediateTx(db, () => {
     const row = db
@@ -501,9 +527,11 @@ export function settleBudgetReservation(
 
     db.prepare(
       `UPDATE budget_reservations
-         SET state = 'SETTLED', actual_mu = ?
+         SET state = 'SETTLED', actual_mu = ?, input_tokens = ?, output_tokens = ?,
+             cache_read_tokens = ?, cache_write_tokens = ?
        WHERE request_id = ? AND state = 'HELD'`,
-    ).run(params.actualMu, params.requestId);
+    ).run(params.actualMu, usage?.input ?? null, usage?.output ?? null,
+      usage?.cacheRead ?? null, usage?.cacheWrite ?? null, params.requestId);
 
     const overcharged = params.actualMu > row.upper_mu;
     if (overcharged) {

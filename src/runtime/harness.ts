@@ -10,6 +10,7 @@ import {
   createRegistry,
   Harness,
   LiveDoc,
+  ProviderDoc,
   UserEntry,
   type CompactionResult,
   type Conversation,
@@ -84,7 +85,7 @@ import {
 import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
 import { createWatchdog, parseWatchdogVerdict } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } from "./background-workers.ts";
-import { scanBufferInMemory } from "../governance/leak-scanner.ts";
+import { CREDENTIAL_REDACTION, scanBufferInMemory } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 import type { openWebSearch } from "../capabilities/web/search.ts";
 import type { WebHttpFixture } from "../capabilities/web/http.ts";
@@ -172,6 +173,8 @@ type CandidateSummaryRequest = {
 };
 
 export interface AegisHostConfig {
+  /** Retain provider affinity when a user branch inherits exactly the current agent configuration. */
+  reuseForkProviderSession?: boolean;
   dataDir: string;
   vault: HostCredentialVault;
   modelSlots: ModelSlotConfig[];
@@ -1170,6 +1173,8 @@ export class AegisHostRuntime {
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         vault: config.vault,
+        additionalSecretMarkers: () => [...(config.consoleCredentials?.values() ?? [])]
+          .map((marker) => ({ slotId: "console", marker })),
         telemetry,
         slots: config.modelSlots,
         followActiveSlots: config.followActiveModelSlots,
@@ -1283,7 +1288,8 @@ export class AegisHostRuntime {
                 messages: [{ role: "user", content: payload, timestamp: nowFn() }],
               }, { telemetry: span, signal: timeout, maxTokens: 512 });
               if (result.stopReason !== "stop") return null;
-              return JSON.parse(result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join(""));
+              const text = result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("");
+              return text.includes(CREDENTIAL_REDACTION) ? null : JSON.parse(text);
             });
           } finally {
             offlineSummaries.delete(taskId);
@@ -1379,7 +1385,7 @@ export class AegisHostRuntime {
               }, { telemetry: context.telemetry, signal, maxTokens: 256 })]);
               if (answer.stopReason !== "stop") throw new Error("watchdog_summary_incomplete");
               const raw = answer.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
-              if (scanBufferInMemory(raw, markers).totalForbiddenHits || !scanMemoryText(raw).clean) {
+              if (raw.includes(CREDENTIAL_REDACTION) || scanBufferInMemory(raw, markers).totalForbiddenHits || !scanMemoryText(raw).clean) {
                 throw new Error("watchdog_verdict_scan_blocked");
               }
               return parseWatchdogVerdict(raw);
@@ -2883,11 +2889,25 @@ export class AegisHostRuntime {
         const purpose = getPersistedBudgetBinding(this.govDb, {
           runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: conversationId,
         })?.purpose === "worker" ? "worker" : "router";
+        const affinity = this.modelsController.getCacheAffinity(conversationId);
+        let reusedPrefix: string | undefined;
         const branch = predecessor === undefined ?
           await this.harness.createConversation({
             ownership: { kind: "ownerless" }, agent: { model: settings?.model, thinkingLevel: settings?.thinkingLevel },
           }, BACKGROUND_CONTEXT) :
-          await parent.fork(predecessor, { ownership: { kind: "ownerless" } }, BACKGROUND_CONTEXT);
+          await parent.fork(predecessor, {
+            ownership: { kind: "ownerless" },
+            init: async (tx, id) => {
+              if (this.config.reuseForkProviderSession === false || !settings?.model || !affinity || !sourceAccess()) return;
+              const inherited = await tx.doc(AgentDoc, id);
+              const current = await tx.doc(AgentDoc, parent.id);
+              if (canonicalJson(inherited) !== canonicalJson(current) || canonicalJson(current) !== canonicalJson(settings)) return;
+              const session = await tx.doc(ProviderDoc, parent.id);
+              if (affinity.sessionId !== session.sessionId) return;
+              (await tx.doc(ProviderDoc, id)).sessionId = session.sessionId;
+              reusedPrefix = affinity.prefix;
+            },
+          }, BACKGROUND_CONTEXT);
         if (runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) || !sourceAccess()) {
           return { status: 403, code: "source_read_revoked" };
         }
@@ -2899,6 +2919,10 @@ export class AegisHostRuntime {
         this.bindConversationBudgetOwner(branch.id, `host-task:${runtimeEpoch}:conv:${branchId}`, purpose);
         withImmediateTx(this.govDb, () => {
           registerConversationScope(this.govDb, { runtimeEpoch, principalId, scopeId, conversationId: branchId, now: this.#now() });
+          if (reusedPrefix) writeAuditEvent(this.govDb, {
+            entityType: "conversation_fork_cache", entityId: branchId, eventKey: runtimeEpoch,
+            eventType: "conversation_fork_cache_bound", occurredAt: this.#now(), details: { prefix: reusedPrefix },
+          });
           writeAuditEvent(this.govDb, { entityType: "conversation_branch", entityId: conversationId, eventKey,
             eventType: "conversation_branched", occurredAt: this.#now(), details: { branchId, entryId, fingerprint } });
         });

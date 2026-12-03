@@ -58,6 +58,7 @@ import {
   DEFAULT_TIME_ZONE,
   formatChargeDay,
   listBudgetDenialsForConversation,
+  summarizePromptCache,
   type BudgetAccountRow,
   type BudgetReservationRow,
 } from "../governance/budget.ts";
@@ -3637,6 +3638,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       l0Snapshot: {
         domain: l0.domain,
         noteCount: l0.notes.length,
+        budgetStatus: l0.budgetStatus,
         renderedText: l0.renderedText,
         snapshotDigest: sha256Hex(l0.renderedText),
       },
@@ -3703,6 +3705,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .prepare("SELECT * FROM budget_accounts ORDER BY kind ASC, account_id ASC")
       .all() as unknown as BudgetAccountRow[];
     const dayAccountId = dayAccountIdFor(today, zone);
+    const dayIds = stageThree ? BUDGET_POOLS.map((pool) => dayAccountIdFor(today, zone, pool, principalId)) : [dayAccountId];
     const reservationOwner = stageThree ? `
       LEFT JOIN budget_pool_bindings b ON b.runtime_epoch = r.runtime_epoch AND b.owner_task_id = r.owner_task_id
       LEFT JOIN conversation_scopes cs ON cs.runtime_epoch = r.runtime_epoch AND cs.conversation_id = r.conversation_id
@@ -3710,8 +3713,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const ownReservation = stageThree ? " AND coalesce(b.principal_id, cs.principal_id) = ?" : "";
     const ownerArgs = stageThree ? [principalId] : [];
     const todayReservations = config.host.govDb
-      .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner} WHERE r.day_account = ?${ownReservation}`)
-      .all(dayAccountId, ...ownerArgs) as unknown as BudgetReservationRow[];
+      .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner}
+        WHERE r.day_account IN (${dayIds.map(() => "?").join(",")})${ownReservation}`)
+      .all(...dayIds, ...ownerArgs) as unknown as BudgetReservationRow[];
     const reservations = config.host.govDb
       .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner} WHERE r.runtime_epoch = ?${ownReservation}
         ORDER BY r.reserved_at DESC LIMIT 100`)
@@ -3729,6 +3733,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const byPurpose: Record<string, { count: number; chargedMu: number; heldMu: number; boundMu: number }> = {};
 
     for (const r of todayReservations) {
+      if (r.day_account !== dayAccountId) continue;
       const bucket = byPurpose[r.purpose] ?? { count: 0, chargedMu: 0, heldMu: 0, boundMu: 0 };
       bucket.count++;
       if (r.state === "SETTLED") {
@@ -3748,19 +3753,17 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const poolTotals = stageThree ? BUDGET_POOLS.map((pool) => {
       const accountId = dayAccountIdFor(today, zone, pool, principalId);
       const account = accounts.find((candidate) => candidate.account_id === accountId);
-      const totals = config.host.govDb.prepare(`
-        SELECT
-          coalesce(sum(CASE WHEN r.state = 'SETTLED' THEN r.actual_mu END), 0) AS settledMu,
-          coalesce(sum(CASE WHEN r.state = 'HELD' THEN r.upper_mu END), 0) AS heldMu,
-          coalesce(sum(CASE WHEN r.state = 'CHARGED_BOUND' THEN coalesce(r.actual_mu, r.upper_mu) END), 0) AS chargedBoundMu
-          FROM budget_reservations r
-          LEFT JOIN budget_pool_bindings b ON b.runtime_epoch = r.runtime_epoch AND b.owner_task_id = r.owner_task_id
-          LEFT JOIN conversation_scopes cs ON cs.runtime_epoch = r.runtime_epoch AND cs.conversation_id = r.conversation_id
-         WHERE r.day_account = ? AND coalesce(b.principal_id, cs.principal_id) = ?
-      `).get(accountId, principalId) as { settledMu: number; heldMu: number; chargedBoundMu: number };
+      const rows = todayReservations.filter((row) => row.day_account === accountId);
+      const totals = { settledMu: 0, heldMu: 0, chargedBoundMu: 0 };
+      for (const row of rows) {
+        if (row.state === "SETTLED") totals.settledMu += row.actual_mu ?? 0;
+        if (row.state === "HELD") totals.heldMu += row.upper_mu;
+        if (row.state === "CHARGED_BOUND") totals.chargedBoundMu += row.actual_mu ?? row.upper_mu;
+      }
       return {
         pool,
         ...totals,
+        promptCache: summarizePromptCache(rows),
         availableMu: pool === "prod" && !canViewSharedAccount ? null :
           account ? availableMu(account) : config.host.config.defaultDayLimitMu ?? 5_000_000,
       };
@@ -3769,6 +3772,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       ok: true,
       zone,
       poolTotals,
+      promptCache: summarizePromptCache(todayReservations),
       chargeDay: today,
       runtimeEpoch: activeEpoch,
       dayAccount: dayAccount
@@ -3811,6 +3815,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         chargeDay: r.charge_day,
         upperMu: r.upper_mu,
         actualMu: r.actual_mu,
+        inputTokens: r.input_tokens,
+        outputTokens: r.output_tokens,
+        cacheReadTokens: r.cache_read_tokens,
+        cacheWriteTokens: r.cache_write_tokens,
         state: r.state,
         reservedAt: r.reserved_at,
       })),

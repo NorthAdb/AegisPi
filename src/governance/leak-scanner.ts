@@ -5,6 +5,52 @@ export interface SlotMarkerSpec {
   marker: string;
 }
 
+export const CREDENTIAL_REDACTION = "[credential_redacted]";
+
+export function createStreamingSecretScanner(markers: readonly SlotMarkerSpec[], opts?: { excludeSlots?: readonly string[] }) {
+  const excluded = new Set(opts?.excludeSlots);
+  const secrets = [...new Set(markers.filter(({ slotId }) => !excluded.has(slotId))
+    .map(({ marker }) => marker).filter(Boolean))].sort((a, b) => b.length - a.length);
+  let held = "";
+
+  function redact(input: string, streaming: boolean): string {
+    let end = input.length;
+    if (streaming) {
+      for (const secret of secrets) {
+        for (let length = Math.min(secret.length - 1, input.length); length > input.length - end; length--) {
+          if (input.endsWith(secret.slice(0, length))) {
+            end = input.length - length;
+            break;
+          }
+        }
+      }
+    }
+    let cursor = 0;
+    let output = "";
+    while (cursor < end) {
+      let start = end;
+      let size = 0;
+      for (const secret of secrets) {
+        const index = input.indexOf(secret, cursor);
+        if (index !== -1 && index < start) {
+          start = index;
+          size = secret.length;
+        }
+      }
+      output += input.slice(cursor, start);
+      if (size) output += CREDENTIAL_REDACTION;
+      cursor = start + size;
+    }
+    held = input.slice(cursor);
+    return output;
+  }
+
+  return {
+    write: (chunk: string) => redact(held + chunk, true),
+    flush: () => redact(held, false),
+  };
+}
+
 export interface BufferSecretScanResult {
   scannedBytes: number;
   forbiddenHitsBySlot: Record<string, number>;

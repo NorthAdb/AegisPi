@@ -96,7 +96,9 @@ bindConversationRunTask(db, runtimeEpoch, "41", firstRun.run_id);
 bindConversationRunTask(db, runtimeEpoch, "42", nextRun.run_id);
 finishConversationRun(db, { runId: firstRun.run_id, status: "DONE", now: now + 200 });
 db.exec("INSERT INTO budget_accounts VALUES ('task','TASK',1000,0,70,0),('day','DAY',1000,0,70,0)");
-db.prepare(`INSERT INTO budget_reservations VALUES ('request', ?, ?, 'task', 'router', 'task', 'day',
+db.prepare(`INSERT INTO budget_reservations (request_id, runtime_epoch, conversation_id, owner_task_id, purpose,
+  task_account, day_account, charge_day, zone, binding_json, upper_mu, actual_mu, reserved_at, settle_due_at, state)
+  VALUES ('request', ?, ?, 'task', 'router', 'task', 'day',
   '2026-11-28', 'Asia/Hong_Kong', '{"piTaskId":41}', 100, 70, ?, ?, 'SETTLED')`)
   .run(runtimeEpoch, owner.conversationId, now + 105, now + 1000);
 const receipts = listConversationRunsForPrincipal(db, owner);

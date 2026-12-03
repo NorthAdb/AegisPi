@@ -4,6 +4,7 @@ import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx } from "./db.ts";
+import { summarizePromptCache, type BudgetReservationRow } from "./budget.ts";
 
 export type ConversationRunStatus =
   | "RUNNING"
@@ -44,6 +45,7 @@ export interface RunCostLedgerBreakdown {
   conservativeMu: number;
   requestCount: number;
   attributed: boolean;
+  promptCache: ReturnType<typeof summarizePromptCache>;
 }
 
 export interface ConversationRunSummaryView {
@@ -235,17 +237,14 @@ function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCos
   // The Pi task ID in the reservation comes from the trusted budget wrapper.
   const rows = db
     .prepare(
-      `SELECT b.state, b.upper_mu, b.actual_mu
+      `SELECT b.state, b.upper_mu, b.actual_mu, b.input_tokens, b.cache_read_tokens, b.cache_write_tokens
          FROM budget_reservations b
          JOIN conversation_run_tasks t ON t.runtime_epoch = b.runtime_epoch
           AND t.pi_task_id = CAST(json_extract(b.binding_json, '$.piTaskId') AS TEXT)
         WHERE t.run_id = ? AND b.state <> 'RELEASED'`,
     )
-    .all(run.run_id) as Array<{
-    state: string;
-    upper_mu: number;
-    actual_mu: number | null;
-  }>;
+    .all(run.run_id) as unknown as Array<Pick<BudgetReservationRow,
+      "state" | "upper_mu" | "actual_mu" | "input_tokens" | "cache_read_tokens" | "cache_write_tokens">>;
 
   let settledMu = 0;
   let heldMu = 0;
@@ -259,7 +258,8 @@ function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCos
       conservativeMu += Number(r.actual_mu ?? r.upper_mu ?? 0);
     }
   }
-  return { settledMu, heldMu, conservativeMu, requestCount: rows.length, attributed: rows.length > 0 };
+  return { settledMu, heldMu, conservativeMu, requestCount: rows.length, attributed: rows.length > 0,
+    promptCache: summarizePromptCache(rows) };
 }
 
 export function listConversationRunsForPrincipal(

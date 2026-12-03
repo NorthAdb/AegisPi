@@ -22,7 +22,7 @@ export interface ModelArrivalRecord {
   maxTokens?: number | null;
   maxCompletionTokens?: number | null;
   thinking?: unknown;
-  usageSent: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null;
+  usageSent: { prompt_tokens: number; completion_tokens: number; total_tokens: number; prompt_cache_hit_tokens?: number } | null;
 }
 
 export interface ScriptedResponse {
@@ -41,6 +41,7 @@ export interface ScriptedResponse {
   usage?: {
     prompt_tokens: number;
     completion_tokens: number;
+    prompt_cache_hit_tokens?: number;
   };
   delayMs?: number;
   holdBarrierKey?: string;
@@ -255,6 +256,9 @@ const server = http.createServer(async (req, res) => {
               prompt_tokens: script.usage?.prompt_tokens ?? 100,
               completion_tokens: script.usage?.completion_tokens ?? 20,
               total_tokens: (script.usage?.prompt_tokens ?? 100) + (script.usage?.completion_tokens ?? 20),
+              ...(script.usage?.prompt_cache_hit_tokens === undefined ? {} : {
+                prompt_cache_hit_tokens: script.usage.prompt_cache_hit_tokens,
+              }),
             };
       const statusCode =
         script.kind === "http_error"

@@ -207,6 +207,8 @@ export interface CredentialSlotBinding {
 export type ModelThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface VerifiedModelBoundContract {
+  /** Set only when the destination has accepted the OpenAI 24-hour cache wire fields. */
+  promptCacheWire?: "openai-24h";
   provider: string;
   modelId: string;
   contractVersion: string;

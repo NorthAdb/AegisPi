@@ -167,6 +167,7 @@ export interface ConversationRunSummaryView {
   steps: Array<{ callId: string; name: string; status: "DONE" | "FAILED" | "UNKNOWN" }>;
   actions: Array<{ proposalId: string; toolName: string; approvalState: string; effectState: string | null }>;
   cost: {
+    promptCache: PromptCacheSummary;
     settledMu: number;
     heldMu: number;
     conservativeMu: number;
@@ -643,6 +644,7 @@ export interface MemoryResponse {
     archived: Array<{ noteId: string; version: number; title: string; domain: string; archivedAt: number }>;
   };
   l0Snapshot: {
+    budgetStatus: string;
     domain: string;
     noteCount: number;
     renderedText: string;
@@ -673,13 +675,27 @@ export type MemoryEditor = {
   title: string; body: string; tier: MemoryTier; domain: string; noteId?: string; expectedVersion?: number;
 };
 
+export interface PromptCacheSummary {
+  inputTokens: number;
+  cacheReadTokens: number;
+  lowHitRequests: number;
+  cachedPercent: number | null;
+}
+
+export function formatPromptCache(cache: PromptCacheSummary): string {
+  const percent = cache.cachedPercent === null ? "—" : `${cache.cachedPercent.toFixed(1)}%`;
+  return `输入 ${cache.inputTokens.toLocaleString()} Token · 缓存命中 ${percent} · 低命中 ${cache.lowHitRequests} 笔`;
+}
+
 export interface BudgetSummary {
+  promptCache: PromptCacheSummary;
   poolTotals?: Array<{
     pool: "prod" | "shadow" | "summary";
     settledMu: number;
     heldMu: number;
     chargedBoundMu: number;
     availableMu: number | null;
+    promptCache: PromptCacheSummary;
   }>;
   zone: string;
   chargeDay: string;
@@ -715,6 +731,10 @@ export interface BudgetSummary {
     chargeDay: string;
     upperMu: number;
     actualMu: number | null;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    cacheReadTokens: number | null;
+    cacheWriteTokens: number | null;
     state: string;
     reservedAt: number;
   }>;

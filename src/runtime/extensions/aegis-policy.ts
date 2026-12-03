@@ -21,7 +21,7 @@ import { requestToolMemorySave } from "../../capabilities/memory/tool-save.ts";
 import { fetchWebPage, rejectWebSecret } from "../../capabilities/web/reader.ts";
 import { WebReadError, type WebHttpFixture } from "../../capabilities/web/http.ts";
 import type { openWebSearch } from "../../capabilities/web/search.ts";
-import { scanBufferInMemory } from "../../governance/leak-scanner.ts";
+import { createStreamingSecretScanner, scanBufferInMemory } from "../../governance/leak-scanner.ts";
 import {
   readSkillDisclosure,
   resolveVerifiedSkillScript,
@@ -506,7 +506,13 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       }
       options.onGovernanceMutated?.(conversationId, "memory_recalled");
       return {
-        output: [{ type: "text", text: JSON.stringify({ items: res.items, filteredCounts: res.filteredCounts }) }],
+        output: [{ type: "text", text: JSON.stringify({
+          items: res.items.map((item) => ({
+            ...item,
+            ...(item.ageDays >= 2 ? { ageNote: `该记忆更新于 ${item.ageDays} 天前，属于历史观察。请先核实当前事实。` } : {}),
+          })),
+          filteredCounts: res.filteredCounts,
+        }) }],
         details: { count: res.items.length, noteIds: res.items.map((i) => i.noteId) },
       };
     },
@@ -1519,6 +1525,20 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     ],
     hooks: [
       hook(ToolTask, {
+        afterTool: (_call, result) => {
+          const markers = options.vault?.registeredSlotMarkersForAudit() ?? [];
+          const scanner = createStreamingSecretScanner([
+            ...markers,
+            ...[...(options.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker })),
+          ]);
+          const chunks = result.output?.filter((part) => part.type === "text").map((part) => part.text) ?? [];
+          const metadata = JSON.stringify([result.details, result.structuredOutput, result.diagnostics]);
+          const text = chunks.map(scanner.write).join("") + scanner.flush();
+          if (text !== chunks.join("") || scanner.write(metadata) + scanner.flush() !== metadata) {
+            return { isError: true, output: [{ type: "text", text: "[credential_redacted]" }] };
+          }
+          return result;
+        },
         beforeTool: async (call, api) => {
           const id = String(api.conversationId);
           if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
