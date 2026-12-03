@@ -256,7 +256,8 @@ const VERIFIED_MODEL_BOUND_CONTRACTS: ReadonlyArray<VerifiedModelBoundContract> 
     requiredWireThinkingMode: "allowed",
     allowedThinkingLevels: ["off", "low", "high", "max"],
     maxTokensIncludesReasoning: true,
-    allowedImageInput: { ...IMAGE_INPUT_LIMITS, verifiedLiveWire: false },
+    // Live image wire/usage verified 2026-12-03 via probe-deepseek-image-live.ts (1 physical request, 199 in / 1 out, upperMu 300020).
+    allowedImageInput: { ...IMAGE_INPUT_LIMITS, verifiedLiveWire: true },
   },
 ];
 

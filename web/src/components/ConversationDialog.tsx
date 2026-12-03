@@ -39,6 +39,7 @@ export function ConversationDialog({ item, action, onClose, onSave }: {
               <div className="conversation-dialog-actions">
                 <Button hierarchy="tertiary" type="button" onClick={onClose} disabled={busy}>取消</Button>
                 <Button hierarchy="primary" type="submit" data-action="confirm-conversation"
+                  className={renaming ? undefined : "btn-danger-solid"}
                   disabled={busy || (renaming && (!trimmed || Array.from(trimmed).length > 80))}>
                   {busy ? "处理中…" : renaming ? "保存标题" : "确认删除"}
                 </Button>

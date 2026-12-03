@@ -275,9 +275,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                       )}
                     </div>
                     <div className="text-muted break-all">{t.description || "(无描述)"} {t.readOnly !== undefined && (t.readOnly ? "· 只读" : "· 写入需审批")}</div>
-                    <div className="font-mono text-[10px] text-muted break-all">
-                      observed_sha256: {t.observedSchemaSha256}
-                      {t.drifted ? ` (pinned: ${t.pinnedSchemaSha256.slice(0, 16)})` : ""}
+                    <div className="font-mono text-[10px] text-muted break-words">
+                      observed_sha256: <code className="break-all">{t.observedSchemaSha256}</code>
+                      {t.drifted ? <> (pinned: <code className="break-all">{t.pinnedSchemaSha256.slice(0, 16)}</code>)</> : ""}
                       {t.reason ? ` · ${t.reason}` : ""}
                     </div>
                     <details className="pt-1">
@@ -306,7 +306,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                           onToast(r.data.ok ? `已按审阅指纹核准 ${t.toolName}` : `核准失败: ${r.data.error ?? r.data.code}`);
                           await loadAll();
                         }}
-                        className="workspace-touch px-2.5 py-1 rounded-md bg-solid text-on-solid text-xs"
+                        className="workspace-touch px-2.5 py-1 rounded-md bg-solid text-on-solid text-xs disabled:bg-filled disabled:text-muted disabled:border disabled:border-line disabled:opacity-100"
                       >
                         按审阅指纹核准
                       </Button>

@@ -95,11 +95,11 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
         </Button>
         <span className="text-xs text-muted">{dragging ? "松开以上传文件" : "或拖放 UTF-8 文本文件，最多 4 MB"}</span>
       </div>
-      {conflict && <div className="space-y-2 text-xs" role="alert" data-workspace-conflict>
-        <p className="break-all">文件 {conflict.path} 已存在。要用本次上传覆盖它吗？</p>
+      {conflict && <div className="space-y-2 rounded-lg border border-line bg-caution-surface p-3 text-xs" role="alert" data-workspace-conflict>
+        <p className="break-all text-ink">文件 {conflict.path} 已存在。要用本次上传覆盖它吗？</p>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" hierarchy="tertiary" className="workspace-touch" onClick={() => setConflict(undefined)} disabled={uploading}>取消</Button>
-          <Button type="button" hierarchy="tertiary" className="workspace-touch" data-workspace-overwrite disabled={uploading}
+          <Button type="button" hierarchy="secondary" className="workspace-touch btn-framed" onClick={() => setConflict(undefined)} disabled={uploading}>取消</Button>
+          <Button type="button" hierarchy="primary" className="workspace-touch" data-workspace-overwrite disabled={uploading}
             onClick={() => void upload(conflict.file, conflict.path, conflict.confirmation)}>确认覆盖</Button>
         </div>
       </div>}
@@ -113,13 +113,13 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
               <Modal.Title className="break-all">{preview.relPath}</Modal.Title>
               <Modal.Close className="panel-close workspace-touch" aria-label="关闭预览"><CloseIcon /></Modal.Close>
             </header>
+            <div className="workspace-file-toolbar">
+              {preview.content !== null && <CopyButton value={preview.content} aria-label="复制预览文本" className="workspace-touch" />}
+              <a className="workspace-touch workspace-download" href={workspaceDownloadUrl(preview.relPath)} download>下载</a>
+              {preview.truncated && !preview.isBinary && <span className="text-xs text-muted">只预览前 128 KB</span>}
+            </div>
             <div className="workspace-file-body">
-              <div className="flex flex-wrap items-center gap-3">
-                {preview.content !== null && <CopyButton value={preview.content} aria-label="复制预览文本" className="workspace-touch" />}
-                <a className="workspace-touch workspace-download" href={workspaceDownloadUrl(preview.relPath)} download>下载</a>
-                {preview.truncated && !preview.isBinary && <span className="text-xs text-muted">只预览前 128 KB</span>}
-              </div>
-              {preview.isBinary ? <p className="mt-2 text-xs text-muted">二进制文件 · {Math.ceil(preview.sizeBytes / 1024)} KB</p>
+              {preview.isBinary ? <p className="text-xs text-muted">二进制文件 · {Math.ceil(preview.sizeBytes / 1024)} KB</p>
                 : <pre className="workspace-plain-text">{preview.content}</pre>}
             </div>
           </Modal.Popup>

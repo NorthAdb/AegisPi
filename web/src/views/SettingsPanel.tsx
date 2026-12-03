@@ -533,7 +533,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               </div>
             ) : (
               <div className="space-y-4">
-                <h3 className="text-lg font-semibold">连接器</h3>
+                {!phone && <h3 className="text-lg font-semibold">连接器</h3>}
                 {!connector && state?.webSearch && <WebSearchSettings initial={state.webSearch} />}
                 {!connector && state?.customMcpAvailable && <CustomMcpSettings onOpenPins={onOpenPins} />}
                 {!connector ? (

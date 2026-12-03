@@ -1,4 +1,5 @@
 import { Button, Modal } from "@earendil-works/elanor-react";
+import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 import { useState } from "react";
 import { chatAttachmentUrl, type ChatAttachment } from "../client/api";
 
@@ -57,9 +58,16 @@ export function ChatAttachmentCards({ items, removed, disabled }: {
         <Modal.Backdrop className="sheet-backdrop" />
         <Modal.Viewport className="settings-viewport">
           <Modal.Popup className="attachment-viewer" data-attachment-viewer>
-            <Modal.Title>{preview.filename}</Modal.Title>
-            <img src={chatAttachmentUrl(preview.attachmentId)} alt={preview.filename} />
-            <Button hierarchy="secondary" onClick={() => setPreviewId(undefined)}>关闭</Button>
+            <header className="panel-heading">
+              <Modal.Title className="break-all">{preview.filename}</Modal.Title>
+              <Modal.Close className="panel-close workspace-touch" aria-label="关闭图片预览"><CloseIcon /></Modal.Close>
+            </header>
+            <div className="attachment-viewer-body">
+              <img src={chatAttachmentUrl(preview.attachmentId)} alt={preview.filename} />
+              <div className="flex justify-end">
+                <Button hierarchy="secondary" className="workspace-touch btn-framed" onClick={() => setPreviewId(undefined)}>关闭</Button>
+              </div>
+            </div>
           </Modal.Popup>
         </Modal.Viewport>
       </Modal.Portal>

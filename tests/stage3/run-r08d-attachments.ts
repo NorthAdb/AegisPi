@@ -65,7 +65,9 @@ assert.throws(() => extractAttachmentText("fixture.md", Buffer.alloc(2_097_153, 
 
 const contract = getVerifiedModelBoundContract("deepseek", "deepseek-flash")!;
 const baseUrl = contract.allowedOfficialBaseUrls[0]!;
-assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 3), undefined);
+assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 3)?.verifiedLiveWire, true);
+assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 2), undefined);
+assert.equal(allowedModelImages({ provider: "unverified", modelId: "unknown", baseUrl }, 3), undefined);
 assert.equal(estimateModelSlotMaximumMu({ slotName: "router", modelId: contract.modelId, provider: "deepseek",
   contextWindow: 4096, maxTokens: 16, baseUrl, credentialSlotId: "fixture", outboundAuthorized: false, priceSchedule: {
     priceVersion: "verified-peak-usd-fixture", allowTokenBoundEstimation: true, provider: "deepseek", modelId: contract.modelId,

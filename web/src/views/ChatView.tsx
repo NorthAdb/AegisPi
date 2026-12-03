@@ -637,13 +637,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     <section data-view-panel="chat" className="flex-1 min-h-0 flex w-full relative">
       {/* Center Stream */}
       <div className="chat-main flex-1 min-w-0 flex flex-col">
-        <div className="min-h-12 py-1 bg-canvas border-b border-line px-3 md:px-4 flex items-center justify-between gap-2 shrink-0 chat-heading">
-          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-            <h1 className="text-sm font-semibold text-ink truncate">
+        <div className="min-h-12 py-1.5 bg-canvas border-b border-line px-3 md:px-4 flex flex-wrap items-center justify-between gap-2 shrink-0 chat-heading">
+          <div className="flex flex-wrap items-center gap-2 min-w-[9rem] flex-1 overflow-hidden">
+            <h1 className="text-sm font-semibold text-ink truncate max-w-full">
               {modelTest ? "模型连接测试" : selectedConversationId ? selected?.title || `会话 #${selectedConversationId}` : "未选择会话"}
             </h1>
             {snapshot?.proposals.some((p) => p.approvalState === "PENDING" && !p.expired) && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-caution-surface text-caution border border-line">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 bg-caution-surface text-caution border border-line">
                 等待审批挂起 (Park)
               </span>
             )}

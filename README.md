@@ -69,7 +69,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 ### 永久非目标与低优先级后续演进
 
 - **永久红线（绝不打破）**：不把密钥交由容器、MCP 公共环境、双库/WAL 或模型检查点处理；不做无人值守的自主脚本生成、自动技能晋升或自动覆写长期记忆；不堆叠 4,000+ SaaS OAuth、不做桌面 GUI Computer Use 或重型 Electron 壳。
-- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B` 一键启动与界面工作区授权、`R-02` 原生思考档位、`R-03` 无重启双槽位热切、`R-04` 待办到期提醒、`R-05` 安全 PWA 静态壳、`R-05B` 双库配对还原、`R-06`–`R-08` Watchdog / Dreaming / 受控自进化三层加厚，以及 `R-08B` Pi 官方原生 Elanor Web UI 迁移）已全部落地；接下来分两批补齐日常可用性——**`R-08C`**（安全联网抓取/搜索、Markdown 表格/外链与会话 FTS5 管理、失效工作区降级与后台优雅常驻）与 **`R-08D`**（DeepSeek V4.1 Flash 多模态贴图与文档附件、工作区在线预览上传、通用 C4 Pin 受控 MCP），其余外部真机联调（`R-01`）与 P3 生态拓展见 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
+- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B` 一键启动与界面工作区授权、`R-02` 原生思考档位、`R-03` 无重启双槽位热切、`R-04` 待办到期提醒、`R-05` 安全 PWA 静态壳、`R-05B` 双库配对还原、`R-06`–`R-08` Watchdog / Dreaming / 受控自进化三层加厚、`R-08B` Pi 官方原生 Elanor Web UI 迁移、`R-08C` 安全联网抓取/搜索 + 对话体验与 FTS5 会话检索 + 运维容错，以及 `R-08D` DeepSeek V4.1 Flash 多模态贴图与文档附件 + 工作区在线预览上传 + 通用 C4 Pin 受控 MCP）已全部落地并签收；其余外部真机联调（`R-01`）与 P3 生态拓展见 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
 
 ---
 
@@ -189,11 +189,11 @@ sequenceDiagram
 
 | 视图 / 入口 | 核心功能与真实状态绑定 |
 | --- | --- |
-| **① 对话与轨迹（ChatView）** | 多步流式回复、原生 `thinkingLevel` 思考档位切换、Activity 单行状态滚轮与桌面右侧 / 手机底部拖拽时间线抽屉（流式思考 + 工具输入/输出）及紧凑工作回执；前台停止 / 插话纠偏 / 失败续跑；三种独立 Elanor 内联人机协作卡片；后台 Worker 状态与轨迹检查器。 |
-| **② 能力与例程（WorkspaceView）** | Gmail 宿主适配器与 GitHub MCP 分开展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、人工辅助起草、单会话与配对 A/B `fork()` 影子回放与版本晋升/回滚；例程启停、下次计划时刻、最近触发历史与原对话回跳。 |
+| **① 对话与轨迹（ChatView）** | 多步流式回复与安全 Markdown（表格、外链、引用、代码块复制）、整条复制与基于 `conv.fork()` 的重新生成/编辑重发、手动上下文压缩、多模态图片粘贴（PNG/JPEG/WebP）与文档附件（`.txt/.md/.docx/.pdf`）、原生 `thinkingLevel` 思考档位切换、Activity 单行状态滚轮与桌面右侧 / 手机底部拖拽时间线抽屉；前台停止 / 插话纠偏 / 失败续跑；三种独立 Elanor 内联人机协作卡片；后台 Worker 状态与轨迹检查器。 |
+| **② 能力与例程（WorkspaceView）** | 受管工作区文件在线只读预览、下载与拖拽上传（`409` 覆盖确认）；Gmail 宿主适配器、GitHub MCP 与通用自定义受控 stdio MCP 分别展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、人工辅助起草、单会话与配对 A/B `fork()` 影子回放与版本晋升/回滚；例程启停、下次计划时刻、最近触发历史与原对话回跳。 |
 | **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办（含到期主动提醒高亮与完成/延后 1 小时/交给 Pi 处理）；Tier 1 规则管理与即时撤销；与对话内联卡共享同一宿主记录与 `decisionKey` 幂等语义，多标签页并发决定由服务端 CAS 仲裁。 |
 | **④ 记忆与成本（MemoryView）** | L0–L2 记忆条目管理、L0/L1/L2 逐条与版本化送模授权、13 类隔离标记、归档一键还原、墓碑遗忘进度与 `MEMORY.md` 预览导出；夜间 L3 Dreaming 建议审阅台（含提案 Diff）；`prod` / `shadow` / `summary` 三池微美元账本（区分已结算、冻结、保守计费 `CHARGED_BOUND` 与可用额度）。 |
-| **全局侧栏、命令面板与设置（ConsoleShell / CommandPalette / AuditLogDrawer / SettingsPanel）** | 可折叠与拖宽侧栏直达四视图、最近会话、今日微美元预算条、三态主题与操作记录抽屉（按日筛选并跳回原任务）；`Ctrl/Cmd+K` 命令面板快速切换会话、视图、思考档位、新对话模型与主题；设置面板提供 `SOUL.md` 人设维护、`router/worker` 无重启纯内存热切、工作区路径与预算调整、Windows DPAPI 加密凭据接入、来源与工作区送模授权开关、「应用配置」同端口热重启与一键连通性自检。 |
+| **全局侧栏、命令面板与设置（ConsoleShell / CommandPalette / AuditLogDrawer / SettingsPanel）** | 可折叠与拖宽侧栏直达四视图、会话重命名/归档/删除/Markdown 导出、今日微美元预算条、三态主题与操作记录抽屉（按日筛选并跳回原任务）；`Ctrl/Cmd+K` 命令面板支持 FTS5 会话全文检索及快速切换会话、视图、思考档位、新对话模型与主题；设置面板提供 `SOUL.md` 人设维护、`router/worker` 无重启纯内存热切、受控工作区目录点选与预算调整、网络检索（Brave/Tavily/SearXNG）与自定义 stdio MCP 配置、Windows DPAPI 加密凭据接入、来源与工作区送模授权开关、「应用配置」同端口热重启与一键连通性自检。 |
 
 ### 三类人机协作卡片与工作回执（职责绝不混用）
 
@@ -230,7 +230,7 @@ v1（历史归档于 Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/
 | **v2 阶段一（第 1–2 周）** | 已签收（本地替身 + Docker + Edge） | 候选 `8b3aad9`：S1–S5 SDK 契约、W1-A (9/9)、W1-B (`UNKNOWN`)、25/25 矩阵、S6 (0 泄漏)、V01–V06 全通过。[第 1 周审计](docs/v2/week1-audit/WEEK1-AUDIT-REPORT.md) · [第 2 周验收](docs/v2/week2-audit/WEEK2-ACCEPTANCE-REPORT.md) |
 | **v2 阶段二（第 3–4 周）与 UX-Next** | 已签收（本地替身 + Edge 双视口） | 候选 `a10500d` + `dd62e1e` / `9515438`：五类 P0 闭环、C4 MCP Pin、TLS/CONNECT SMTP、四视图桌面与窄屏、业务选择卡、版本化例程草稿、个人待办、`SOUL.md` 人设与顶栏操作记录抽屉全通过。[阶段二审计](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 交接](docs/v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md) |
 | **v2 阶段三（第 5–6 周收官）** | 已签收（本地替身 + 本机 Docker + Edge） | 候选 `72a9142`：静态门 8/8、阶段三套件 8/8、十分钟实机 Edge 演示（`84.9 s`）、历史回归 8/8（week1 / week2 / stage2 / 5 个 ux-next）全部退出码 `0`；两份锁文件零变更、冻结路径零改动、五类红线全通过。[阶段三总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [任务书 3](docs/v2/TASKBOOK-3-STAGE3.md) |
-| **v2 阶段三后 P1/P2 演进（`R-01B`–`R-08B`）** | 已签收（本地替身 + 本机 Docker + Edge，`R-05` 待实体手机真机签收） | 候选 `9409281`（`stage3_e9ff434b`）：8 项静态门、13 项阶段三套件、十分钟实机演示（`64.7 s`）与 8 项历史回归全部退出码 `0`；覆盖一键启动与工作区授权、思考档位与热切、待办提醒、PWA 安全壳、双库配对还原（`11→12→11` / `12→13→12` / `12→14→12`）、Watchdog / Dreaming / 自进化三层增强，以及 Pi 官方原生 Elanor Web UI 迁移（`ADR-0005`、桌面与窄屏浅/深色 49 张实测零报错零溢出），Docker 残留全 `0`。[后续演进路线](docs/v2/POST-STAGE3-ROADMAP.md) |
+| **v2 阶段三后 P1/P2 演进（`R-01B`–`R-08D`）** | 已签收（本地替身 + 本机 Docker + Edge，`R-05` 待实体手机真机签收） | 全量验收 `stage3_e4e349d2`（含 `R-08C` `2c8dc66`–`6a6cea8` 与 `R-08D` `d74ec1a`–`50aabdc`）：8 项静态门、22 项阶段三套件、十分钟实机演示与 8 项历史回归全部退出码 `0`；覆盖一键启动/后台优雅停机、思考档位与热切、待办提醒、PWA 安全壳、双库配对还原与全链迁移回滚（`11→12` / `12→16` / `14→15` / `15→16`）、Watchdog / Dreaming / 自进化三层增强、Pi 官方原生 Elanor Web UI（`ADR-0005`）、宿主防 SSRF `web_fetch`/`web_search`、安全 Markdown 与 FTS5 会话检索、多模态贴图与文档附件、工作区在线预览上传、通用 C4 Pin 受控 stdio MCP（84 张 Edge 桌面与窄屏浅/深色截图零报错零溢出）以及 DeepSeek V4.1 Flash 真实看图探针核验（`1` 次请求、`199` in / `1` out，已解锁），Docker 残留全 `0`。[后续演进路线](docs/v2/POST-STAGE3-ROADMAP.md) |
 | **真实外部服务联调（`R-01`）** | 进行中（1/4 已签收，其余按需逐项授权） | **真实 DeepSeek 阶段三全链已于 2026-11-30 签收**（流式、思考档位与 wire 硬核对、审批与送模拦截、后台 Worker + Docker 两阶段沙箱、`17` 笔账本实结 `$0.004469` 与官方对账，见 [R-01 DeepSeek 报告](docs/v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)）；真实 Gmail 只读与单封发信、真实 `github-mcp-server.exe` v2.1.0 及可选实体手机 HTTPS 保持默认关闭，留待逐项显式授权。 |
 | **v1 历史零信任基线** | 已封存（独立历史档案） | Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline)（`3a88b68`）：自动化 `327/327 PASS`、selfuse `31/31 PASS`（历史成绩，不计入 v2 统计）。[v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md) |
 
@@ -283,7 +283,7 @@ $npm  = 'npm'
 & $npm --prefix web ci
 & $npm --prefix web run build
 
-# 2. 运行阶段三统一总验收（静态门 + 13 个阶段三套件 + 十分钟 Edge/Docker 演示 + 全部历史回归）
+# 2. 运行阶段三统一总验收（静态门 + 22 个阶段三套件 + 十分钟 Edge/Docker 演示 + 全部历史回归）
 & $node tests/stage3/run-all.ts --evidence-dir (Join-Path $env:TEMP 'aegispi-stage3-verify')
 ```
 
@@ -305,7 +305,7 @@ $npm  = 'npm'
 & $node src/index.ts --data-dir "$env:LOCALAPPDATA\AegisPi" --restore-paired-backup C:\AegisPiBackup\snap-01
 ```
 
-启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
+启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`，另提供 `.\scripts\manage-local.ps1 -Action start|status|stop` 支持 Windows 后台常驻与经命名管道鉴权的优雅停机（自动合并 WAL）。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
 
 ### 常用启动参数与环境变量速查
 

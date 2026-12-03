@@ -1,6 +1,7 @@
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
-import { useEffect, useState } from "react";
+import { FolderIcon } from "@earendil-works/elanor-icons-react";
+import { Fragment, useEffect, useState } from "react";
 import { api, type WorkspaceDirectories } from "../client/api";
 
 function breadcrumbs(directory: string) {
@@ -43,18 +44,22 @@ export function WorkspaceDirectoryPicker({ initialPath, onClose, onPick }: {
             <Modal.Close className="panel-close workspace-touch" aria-label="关闭目录浏览"><CloseIcon /></Modal.Close>
           </header>
           <div className="workspace-file-body">
-            <nav className="flex flex-wrap gap-1 text-xs" aria-label="目录路径">
+            <nav className="workspace-directory-breadcrumbs" aria-label="目录路径">
               <Button type="button" hierarchy="tertiary" className="workspace-touch" onClick={() => setLocation(undefined)}>快捷位置</Button>
-              {listing?.path && breadcrumbs(listing.path).map((part) =>
-                <Button type="button" key={part.path} hierarchy="tertiary" className="workspace-touch break-all"
-                  onClick={() => setLocation(part.path)}>{part.name}</Button>)}
+              {listing?.path && breadcrumbs(listing.path).map((part) => (
+                <Fragment key={part.path}>
+                  <span className="workspace-directory-sep" aria-hidden="true">/</span>
+                  <Button type="button" hierarchy="tertiary" className="workspace-touch break-all"
+                    onClick={() => setLocation(part.path)}>{part.name}</Button>
+                </Fragment>
+              ))}
             </nav>
             {loading && <p role="status" className="text-xs text-muted">正在读取目录…</p>}
             {issue && <p role="alert" className="text-xs text-critical">{issue}</p>}
             <div className="workspace-directory-list">
-              {listing?.entries.map((entry) => <Button type="button" hierarchy="tertiary" className="workspace-touch break-all"
+              {listing?.entries.map((entry) => <Button type="button" hierarchy="tertiary" className="workspace-touch workspace-directory-item break-all"
                 key={entry.path} data-workspace-directory={entry.path} onClick={() => setLocation(entry.path)}
-                disabled={loading}>{entry.label}</Button>)}
+                disabled={loading}><FolderIcon /><span>{entry.label}</span></Button>)}
               {!loading && !listing?.entries.length && <p className="p-3 text-xs text-muted">暂无可打开的子目录</p>}
             </div>
             {listing?.truncated && <p className="text-xs text-muted">已显示最多 200 个子目录，可在设置中粘贴完整路径。</p>}

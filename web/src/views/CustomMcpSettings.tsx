@@ -118,18 +118,18 @@ export function CustomMcpSettings({ onOpenPins }: { onOpenPins: () => void }) {
           }}>{key} · 移除</Button>)}
       </div>}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" hierarchy="tertiary" className="workspace-touch" disabled={busy || !server.enabled} data-custom-mcp-connect
+        <Button type="button" hierarchy="secondary" className="workspace-touch btn-framed" disabled={busy || !server.enabled} data-custom-mcp-connect
           onClick={() => void perform(async () => (await api.connectCustomMcpServer(server.serverId)).data, "已刷新工具指纹。")}>测试连接</Button>
-        <Button type="button" hierarchy="tertiary" className="workspace-touch" disabled={busy} onClick={() => enter(server)}>编辑</Button>
-        <Button type="button" hierarchy="tertiary" className="workspace-touch" disabled={busy}
+        <Button type="button" hierarchy="secondary" className="workspace-touch btn-framed" disabled={busy} onClick={() => enter(server)}>编辑</Button>
+        <Button type="button" hierarchy="secondary" className="workspace-touch btn-framed" disabled={busy}
           onClick={() => void perform(async () => (await api.saveCustomMcpServer({ enabled: !server.enabled }, server.serverId)).data,
             server.enabled ? "服务器已停用。" : "服务器已启用，请测试连接。")}>{server.enabled ? "停用" : "启用"}</Button>
-        <Button type="button" hierarchy="tertiary" className="workspace-touch" disabled={busy} onClick={() => {
+        <Button type="button" hierarchy="secondary" className="workspace-touch btn-danger-soft" disabled={busy} onClick={() => {
           if (window.confirm("移除这台 MCP 服务器并撤销其所有工具？")) void perform(async () =>
             (await api.deleteCustomMcpServer(server.serverId)).data, "服务器已移除。");
         }}>移除服务器</Button>
       </div>
     </div>)}
-    {!!servers.length && <Button type="button" hierarchy="tertiary" className="workspace-touch" onClick={onOpenPins}>前往工作台管理工具</Button>}
+    {!!servers.length && <Button type="button" hierarchy="secondary" className="workspace-touch btn-framed" onClick={onOpenPins}>前往工作台管理工具</Button>}
   </Card>;
 }

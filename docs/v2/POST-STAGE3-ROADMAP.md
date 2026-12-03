@@ -22,8 +22,8 @@
 | `R-07` | **P2** | L0–L3 Dreaming 三层增强（中文跨标题/受控 LLM 提案/L0 预算化） | **已完成** | 2026-12-01 已落地（`1dfdd2a`）并通过全量验收 `stage3_70da87e1`：中文跨标题匹配、可恢复归档、L0 硬预算与增量巡检通过，默认摘要请求 `0`，迁移 `12 → 13 → 12` 回滚演练通过 |
 | `R-08` | **P2** | 受控自进化 C1/C2/C3 加厚（人工触发起草 + 多会话 A/B 影子回放） | **已完成** | 2026-12-01 已落地（`e762be6`）并通过全量验收 `stage3_70da87e1`：手动起草白名单、3 组配对 A/B 回放并发峰值 2 且生产副作用全 `0`，迁移 `12 → 14 → 12` 回滚演练通过 |
 | `R-08B` | **P2** | Web 控制台向 Pi 官方原生 Elanor UI 过渡（方案 A） | **已完成** | 2026-12-02 已落地（`e15ed74` / `25ee20d` / `9409281`，见 [ADR-0005](../adr/0005-web-elanor-native-ui.md)）并通过全量验收 `stage3_e9ff434b`：仅解冻并双锁 `web/` 引入锁定版 `@earendil-works/elanor-*` 与 React `19.3.0`（零 Chord、零外链 CDN），交付三态主题、可折叠拖宽侧栏、Activity 时间线、内联治理卡、四视图统一与 `Ctrl/Cmd+K` 命令面板，桌面 `1280×800` 与窄屏 `390×844` 浅/深色 49 张 Edge 实测零报错、零 `ResizeObserver` 告警、零 CSP 违规、零横向溢出 |
-| `R-08C` | **P1** | 日常可用性补齐（第 1 批）：安全联网抓取/搜索 + 对话体验与会话检索 + 运维容错 | **已实施** | 宿主防 SSRF `web_fetch` + 可选只读 `web_search`；安全 Markdown 表格/外链/引用/斜体、整条复制/重生成/编辑重发/手动压缩、会话命名/归档删除/FTS5 检索/导出、默认中文引导；失效工作区降级、备份自动 checkpoint 与 Windows 后台优雅常驻 |
-| `R-08D` | **P1** | 日常可用性补齐（第 2 批）：多模态聊天附件 + 工作区在线交互 + 通用受控 MCP | **已实施** | 复用 DeepSeek V4.1 Flash 原生多模态（前置 wire/usage 核验）支持聊天粘贴图片与文本/文档附件；工作台文件在线预览/下载/拖拽上传与目录选择辅助；将现有 C4 MCP Pin 安全底座泛化开放给任意自定义只读/受控 MCP 服务器 |
+| `R-08C` | **P1** | 日常可用性补齐（第 1 批）：安全联网抓取/搜索 + 对话体验与会话检索 + 运维容错 | **已完成** | 2026-12-03 已落地（`2c8dc66` / `5d29fc0` / `6a6cea8`）并通过全量验收 `stage3_e4e349d2`：宿主防 SSRF `web_fetch`（拦截 22 项）与可选只读 `web_search`；安全 Markdown 表格/外链/引用/斜体、整条复制、Pi 原生 `fork()` 重生成/编辑重发、手动压缩、会话命名/归档删除/FTS5 中英文检索（撤权清零）与导出；失效工作区启动降级、备份自动 checkpoint、`scripts/manage-local.ps1` 命名管道优雅停机与 `14 → 15 → 14` 回滚演练全部通过 |
+| `R-08D` | **P1** | 日常可用性补齐（第 2 批）：多模态聊天附件 + 工作区在线交互 + 通用受控 MCP | **已完成** | 2026-12-03 已落地（`d74ec1a` / `72bc4eb` / `50aabdc`）并完成全量验收 `stage3_e4e349d2` 与 DeepSeek V4.1 Flash 真实看图探针核验（`1` 次物理请求、`199` in / `1` out、`upperMu 300020`，已解锁 `verifiedLiveWire: true`）：支持 PNG/JPEG/WebP 贴图与 `.txt/.md/.docx/.pdf` 文档附件（`15 → 16 → 15` 回滚与跨主体 `403` 通过）、工作台在线预览/下载/拖拽上传与目录点选、通用 C4 Pin 受控 stdio MCP（零凭据泄漏、漂移隔离与审批写生效） |
 | `R-09` | **P3** | QuickJS Code Mode 批量工具编排 | 低优先级 | 复用 Pi 原生能力，施加内存/超时硬限与零凭据边界 |
 | `R-10` | **P3** | Telegram 双向通道 | 低优先级 | 独立重新接入，强制作用域降级、CONNECT 代理与宿主不可伪造审批挑战 |
 | `R-11` | **P3** | CalDAV 日历只读与草稿适配 | 低优先级 | 只读优先，写入走 Tier 1/2 审批 |
@@ -286,10 +286,10 @@
 
 **目标**：在不引入第二家模型供应商的前提下，直接复用 DeepSeek V4.1 Flash 的原生多模态能力补齐聊天传图与文档附件，打通网页工作区文件交互，并将现成的 C4 MCP Pin 防投毒底座泛化开放给任意自定义受控 MCP 服务器。
 
-**前置硬核对（图片多模态必做）**：
+**前置硬核对（图片多模态 · 已于 2026-12-03 实测通过，正式解锁）**：
 
 - 已核验 `@earendil-works/pi-ai@1.6.0` 的 `deepseek-flash` 内置定义声明 `input: ["text", "image"]` 与 `inputLimits.images`（`maxWidth: 2000`、`maxHeight: 2000`、`maxBytes: 4,718,592`）。
-- 放开 `src/governance/credentials.ts` 中 `deepseek-flash` 的受限图片输入前，须先按 `R-02` 同等纪律执行一次极小额真实 `deepseek-flash` 图片 wire/usage 硬核对（确证图片 token 计入 `1,000,000` 上下文窗口封顶、不破坏 `S2-P0-2` 预算上界守恒），再将 `supportsNonTextInput` 演进为带显式白名单上限的受控多模态契约（单次图片张数、像素与字节硬顶；未核验模型继续 fail-closed）。
+- 2026-12-03 在所有者显式授权下运行 `tests/stage3/probe-deepseek-image-live.ts --authorize-live-probe --max-microusd 300020` 完成 1×1 合成红点 PNG 的真实线上 wire/usage 硬核对：物理请求 `1` 次，正确识别颜色并正常收束，`usage: { input: 199, output: 1, cacheRead: 0, cacheWrite: 0 }`（严格落在 `1,000,000` 窗口与 `300020` μUSD 保守上界内，实耗约 `$0.00006`），已正式在 `src/governance/credentials.ts` 解锁 `deepseek-flash` 的 `allowedImageInput.verifiedLiveWire = true`（未核验模型与 `stage < 3` 继续 fail-closed）。
 
 **落地改动清单**：
 
