@@ -17,6 +17,7 @@ import { ChatMarkdown } from "../components/ChatMarkdown";
 import { ChatAttachmentCards, normalizeChatAttachmentWithMeta, type AttachmentNormalizationMeta } from "../components/ChatAttachments";
 import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../components/ChatWorkspaceBridge";
 import type { ChatAttachment } from "../client/api";
+import { clearConversationDrafts, clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
 import { Button, Composer, CopyButton, TextArea } from "@earendil-works/elanor-react";
 import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
@@ -205,6 +206,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return;
     }
     if (snapRes.status !== 200 || !snapRes.data?.conversationId) {
+      if (snapRes.status === 403 || snapRes.status === 404) clearConversationDrafts(principalId, epoch, convId);
       setSseStatus(`快照不可用 (${snapRes.status})`);
       return;
     }
@@ -386,26 +388,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setChatFeedback(null);
     setChatError(null);
     const whenBusy = foreground?.running && steer ? "steer" : undefined;
-    const storageKey = `aegispi:v2:chat:${principalId}:${epoch}:${selectedConversationId}${whenBusy ? ":steer" : ""}`;
-    let chatKey = "";
+    const storageKey = draftKey(principalId, epoch, selectedConversationId, "retry", whenBusy);
     try {
-      const saved = sessionStorage.getItem(storageKey);
-      if (saved) {
-        const p = JSON.parse(saved) as { key?: string; content?: string; attachmentIds?: string[] };
-        if (p.key && p.content === content && JSON.stringify(p.attachmentIds ?? []) === JSON.stringify(attachmentIds)) chatKey = p.key;
-      }
-    } catch {
-      // ignore
-    }
-    if (!chatKey) {
-      chatKey = `ui2-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
-      try {
-        sessionStorage.setItem(storageKey, JSON.stringify({ key: chatKey, content, attachmentIds }));
-      } catch {
-        // ignore
-      }
-    }
-    try {
+      const bytes = new TextEncoder().encode(JSON.stringify([content, attachmentIds]));
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const saved = readDraft<{ key: string; fingerprint: string }>(storageKey);
+      const chatKey = saved?.fingerprint === fingerprint ? saved.key : "ui2-" + crypto.randomUUID();
+      writeDraft(storageKey, { key: chatKey, fingerprint });
       const res = await api.sendChat(selectedConversationId, {
         content,
         chatKey,
@@ -414,11 +404,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ...(attachmentIds.length ? { attachmentIds, authorizeAttachments: true } : {}),
       });
       if (res.data.ok) {
-        try {
-          sessionStorage.removeItem(storageKey);
-        } catch {
-          // ignore
-        }
+        clearDraft(storageKey);
         setChatInput("", chatInput);
         attachmentDraft.current = [];
         setAttachments([]);
@@ -846,6 +832,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {(snapshot?.businessDecisions ?? []).map((d) => (
             <InlineDecisionCard
               key={`${d.decisionId}:v${d.version}`}
+              principalId={principalId}
               decision={d}
               answerSource="card"
               onUpdated={async () => {
@@ -874,7 +861,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Inline Approval Cards */}
           {(snapshot?.proposals ?? []).map((p) => (
             <InlineApprovalCard
-              key={`${p.proposalId}:r${p.revision}`}
+              key={`${p.runtimeEpoch}:${p.proposalId}`}
+              principalId={principalId}
               proposal={p}
               onUpdated={async () => {
                 if (selectedConversationId) {

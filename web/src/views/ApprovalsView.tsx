@@ -12,6 +12,7 @@ import {
 import { InlineApprovalCard } from "../components/InlineApprovalCard";
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
+import { clearDraft, draftKey } from "../client/tab-drafts";
 
 function localReminderInput(time: number | null): string {
   if (time === null) return "";
@@ -20,6 +21,7 @@ function localReminderInput(time: number | null): string {
 }
 
 interface ApprovalsViewProps {
+  principalId: string;
   reminders: PersonalTodoView[];
   onFollowUpTodo: (todoId: string) => Promise<void>;
   onJumpToConversation: (conversationId: string) => void;
@@ -29,6 +31,7 @@ interface ApprovalsViewProps {
 }
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
+  principalId,
   reminders,
   onFollowUpTodo,
   onJumpToConversation,
@@ -59,8 +62,18 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       api.listTodos("ALL"),
       api.listRules(),
     ]);
-    if (aRes.data.ok) setApprovals(aRes.data.approvals);
-    if (dRes.data.ok) setDecisions(dRes.data.decisions);
+    if (aRes.data.ok) {
+      for (const item of aRes.data.approvals) if (item.approvalState !== "PENDING" || item.expired || item.draftRedacted) {
+        clearDraft(draftKey(principalId, item.runtimeEpoch, item.conversationId, "approval", item.proposalId));
+      }
+      setApprovals(aRes.data.approvals);
+    }
+    if (dRes.data.ok) {
+      for (const item of dRes.data.decisions) if (item.state !== "PENDING") {
+        clearDraft(draftKey(principalId, item.runtimeEpoch, item.conversationId, "decision", item.decisionId));
+      }
+      setDecisions(dRes.data.decisions);
+    }
     if (tRes.data.ok) setTodos(tRes.data.todos);
     if (rRes.data.ok) setRules(rRes.data.rules);
   };
@@ -183,7 +196,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
             <div className="space-y-3">
               {displayed.map((p) => (
                 <InlineApprovalCard
-                  key={`${p.proposalId}:r${p.revision}`}
+                  key={`${p.runtimeEpoch}:${p.proposalId}`}
+                  principalId={principalId}
                   proposal={p}
                   showJumpButton
                   onJumpToConversation={onJumpToConversation}
@@ -211,6 +225,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               {decisions.map((d) => (
                 <InlineDecisionCard
                   key={`${d.decisionId}:v${d.version}`}
+                  principalId={principalId}
                   decision={d}
                   answerSource="inbox"
                   showJumpButton

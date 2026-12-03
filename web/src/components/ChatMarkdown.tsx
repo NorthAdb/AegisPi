@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { CodeSnippet, CopyButton, Prose } from "@earendil-works/elanor-react";
+import { SortableTable } from "./SortableTable";
 
 const inlineToken = /\\[\\|*_~`\[\]]|`[^`\n]+`|!?\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*\)|<[^<>\n]+>|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s|\*)[^*\n]+\*/g;
 const markdownLink = /^\[([^\]\n]*)\]\((.+)\)$/;
@@ -109,13 +110,9 @@ function renderBlocks(lines: string[], depth = 0): ReactNode[] {
       const rows = [];
       while (index < lines.length && lines[index]!.includes("|") &&
         !quote.test(lines[index]!) && !fencedCode.test(lines[index]!)) rows.push(tableCells(lines[index++]!));
-      blocks.push(<div key={start} className="chat-table-scroll" role="region" aria-label="可横向滚动的表格" tabIndex={0}>
-        <table>
-          <thead><tr>{table.names.map((name, column) => <th key={column} scope="col" data-align={table.columns[column]}>{inline(name)}</th>)}</tr></thead>
-          <tbody>{rows.map((cells, row) => <tr key={row}>{table.columns.map((align, column) =>
-            <td key={column} data-align={align}>{inline(cells[column] ?? "")}</td>)}</tr>)}</tbody>
-        </table>
-      </div>);
+      blocks.push(<SortableTable key={start} label="可横向滚动的表格" interactive={rows.length >= 4}
+        columns={table.names.map((label, index) => ({ label, align: table.columns[index], content: rows.length < 4 ? inline(label) : undefined }))}
+        rows={rows.map((cells, index) => ({ id: String(index), cells: cells.map((value) => ({ value, content: inline(value) })) }))} />);
       continue;
     }
     const first = unorderedOrOrdered.exec(line);

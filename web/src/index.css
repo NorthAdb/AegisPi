@@ -4,6 +4,49 @@
 @import "@earendil-works/elanor-fonts/commit-mono.css" layer(elanor);
 @import "@earendil-works/elanor-react/elanor.min.css" layer(elanor);
 
+@layer elanor {
+  @font-face {
+    font-family: "Mallos Latin";
+    src: url("@earendil-works/elanor-fonts/files/MallosSerif-Variable.woff2") format("woff2");
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-052F, U+2000-2017, U+201A-201B, U+201E-2025, U+2027-206F, U+20A0-22FF;
+  }
+  @font-face {
+    font-family: "Mallos Latin";
+    src: url("@earendil-works/elanor-fonts/files/MallosSerif-Italic-Variable.woff2") format("woff2");
+    font-weight: 400 700;
+    font-style: italic;
+    font-display: swap;
+    unicode-range: U+0000-052F, U+2000-2017, U+201A-201B, U+201E-2025, U+2027-206F, U+20A0-22FF;
+  }
+  @font-face {
+    font-family: "Commit Latin";
+    src: url("@earendil-works/elanor-fonts/files/CommitMono-300-Regular.woff2") format("woff2");
+    font-weight: 300;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-052F, U+2000-2017, U+201A-201B, U+201E-2025, U+2027-206F, U+20A0-22FF;
+  }
+  @font-face {
+    font-family: "Commit Latin";
+    src: url("@earendil-works/elanor-fonts/files/CommitMono-400-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-052F, U+2000-2017, U+201A-201B, U+201E-2025, U+2027-206F, U+20A0-22FF;
+  }
+  @font-face {
+    font-family: "Commit Latin";
+    src: url("@earendil-works/elanor-fonts/files/CommitMono-700-Regular.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-052F, U+2000-2017, U+201A-201B, U+201E-2025, U+2027-206F, U+20A0-22FF;
+  }
+}
+
 @layer reset {
   @tailwind base;
 }
@@ -20,8 +63,9 @@
   --danger: #ab3943;
   --rail: #f6f3ee;
   --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
-  --serif: "Mallos Serif", "Songti SC", SimSun, "Noto Serif CJK SC", serif;
-  --mono: "Commit Mono", Consolas, "Microsoft YaHei", monospace;
+  --cjk: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC";
+  --serif: "Mallos Latin", var(--cjk), serif;
+  --mono: "Commit Latin", var(--cjk), Consolas, monospace;
   --semantic-color-background-canvas: var(--canvas);
   --semantic-color-background-surface: var(--surface);
   --semantic-color-background-backdrop: var(--overlay);
@@ -202,7 +246,12 @@ select[aria-label="颜色主题"] {
   white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.6 var(--sans);
 }
 .chat-answer { color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
-.chat-prose { font: 17px/1.62 var(--serif); }
+.chat-prose { font: 17px/1.8 var(--serif); max-inline-size: 68ch; overflow-wrap: anywhere; }
+.chat-prose p { margin-block: .8em; }
+.readable-preview, [data-workspace-preview-dialog] pre {
+  max-inline-size: 72ch; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.readable-preview { font-family: var(--serif); }
 .chat-prose pre, .timeline-body pre { max-width: 100%; font: 13px/1.5 var(--mono); }
 .chat-prose code, .timeline-body code { font-family: var(--mono); }
 .chat-prose [aria-label="复制代码"] { min-height: 44px; min-width: 44px; }
@@ -248,6 +297,32 @@ select[aria-label="颜色主题"] {
 .chat-table-scroll th { background: var(--filled); }
 .chat-table-scroll [data-align="center"] { text-align: center; }
 .chat-table-scroll [data-align="right"] { text-align: right; }
+.sortable-table { min-width: 0; max-width: 100%; }
+.table-controls { padding: 0 0 .5rem; }
+.table-controls input {
+  width: min(100%, 15rem); min-height: 38px; padding: 4px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--canvas); color: var(--ink); font: 13px/1.45 var(--sans);
+}
+.sortable-table th button {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 32px; font-weight: 600; white-space: nowrap;
+}
+.sortable-table th button span { color: var(--muted); }
+.sortable-table caption { padding: 8px 10px; color: var(--ink); text-align: start; background: var(--surface); }
+.memory-notes-table table { width: 100%; }
+.memory-notes-table :is(th, td) { min-width: 4rem; vertical-align: top; }
+.memory-notes-table td:first-child { width: 100%; min-width: 13rem; max-width: 42rem; }
+.budget-ledger-table .chat-table-scroll { max-height: 20rem; overflow: auto; }
+.budget-toggle { display: flex; gap: .25rem; }
+.budget-toggle button { min-height: 36px; padding: 0 .5rem; border-radius: 6px; }
+.budget-toggle button[aria-pressed="true"] { background: var(--filled); font-weight: 600; }
+.budget-analytics svg { display: block; width: 100%; height: auto; }
+.budget-analytics svg text { fill: var(--ink); font: 11px var(--sans); }
+.budget-track { fill: var(--filled); }
+.budget-spend { fill: var(--accent); }
+.budget-bound { fill: var(--caution); }
+.budget-legend { display: flex; flex-wrap: wrap; gap: .75rem; color: var(--muted); }
+.budget-legend span::before { content: ""; display: inline-block; width: .65rem; height: .65rem; margin-inline-end: .25rem; background: var(--accent); border-radius: 2px; }
+.budget-legend span:nth-child(2)::before { background: var(--caution); }
 .chat-message-actions { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .chat-message-actions button { min-width: 44px; min-height: 44px; color: var(--muted); }
 .chat-user-actions { justify-content: end; }
@@ -447,7 +522,6 @@ select[aria-label="颜色主题"] {
 .governance-page pre, .settings-layout pre { max-width: 100%; overflow: auto; font-family: var(--mono); }
 .governance-page table { width: 100%; }
 .shadow-comparison table { text-align: start; }
-.comparison-label { display: none; }
 [data-todo-reminder] { box-shadow: none; }
 [data-view-panel="chat"] [data-work-receipt] { background: var(--surface); }
 
@@ -491,15 +565,7 @@ select[aria-label="颜色主题"] {
   .settings-content { overflow: visible; padding-inline: 14px; }
   .command-panel { width: calc(100dvw - 16px); max-width: none; }
   .memory-actions { flex-basis: 100%; }
-  .shadow-comparison :is(table, caption, tbody) { display: block; }
-  .shadow-comparison thead {
-    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
-  }
-  .shadow-comparison tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px; gap: 8px 4px; }
-  .shadow-comparison td { padding: 0; min-width: 0; }
-  .shadow-comparison td:first-child { grid-column: span 3; }
-  .shadow-comparison td:nth-child(2) { justify-self: end; }
-  .comparison-label { display: block; color: var(--muted); font-size: 11px; }
+  .sortable-table th button, .budget-toggle button { min-height: 44px; }
 }
 @media (max-width: 1023px) {
   .console-rail[data-compact] .command-trigger kbd,

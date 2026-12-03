@@ -59,7 +59,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 
 | 参照对象 | 核心吸收并落地至 v2 的机制 | 明确舍弃的内容（拒绝过度设计） |
 | --- | --- | --- |
-| **[Pi Durable](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md)**（`@earendil-works/pi-durable@1.6.0` + `pi-mcp@1.6.0` + `pi-ai@1.6.0`） | 轨迹库原子提交线 `commit(tx)` 与步级状态机；工具默认不可重放的崩溃恢复边界；`beforeTool` + `Park/Signal` 挂起门；`steer`/`follow-up`/`abort`；`pi.live` 流式增量；内置 `tool_search`（BM25）；`conv.fork()` 原子初始化与 `{ background: true }` 后台锚点任务；`afterTools` 钩子。 | 不启用 Cloudflare DO 边缘多租户与 IndexedDB 后端；不用其默认宿主机裸跑的 `NodeExecutionEnv` 执行任意 Shell；暂不启用 QuickJS Code Mode。 |
+| **[Pi Durable](https://github.com/earendil-works/pi/blob/main/packages/durable/README.md)**（`@earendil-works/pi-durable@1.6.0` + `pi-mcp@1.6.0` + `pi-ai@1.6.0`） | 轨迹库原子提交线 `commit(tx)` 与步级状态机；工具默认不可重放的崩溃恢复边界；`beforeTool` + `Park/Signal` 挂起门；`steer`/`follow-up`/`abort`；`pi.live` 流式增量；内置 `tool_search`（BM25）；`conv.fork()` 原子初始化与 `{ background: true }` 后台锚点任务；`afterTools` 钩子。 | 不启用 Cloudflare DO 边缘多租户与 IndexedDB 后端；不用其默认宿主机裸跑的 `NodeExecutionEnv` 执行任意 Shell；QuickJS Code Mode 默认关闭，显式启用后限于已授权的只读工具。 |
 | **[DeepSeek Super-Agent](https://offloop.org/learn/exploring-deepseek-super-agent-design)** | `Router` 轻量流式前台对话与 `Worker` 后台隔离重活的职责分离；异步后台任务不阻塞前台聊天与纠偏；精简前缀与按需召回的上下文组织思路；独立看门狗拦截死循环 Worker（v2 阶段三落地为确定性 `afterTools` Watchdog）。 | 不照搬开源原型在宿主机高权限直跑且缺少凭据隔离的做法；不引入会额外烧预算的独立 LLM 语义巡检会话。 |
 | **[Anthropic Always-On Agents](https://claude.com/resources/articles/building-always-on-agents)、[Agent Memory](https://www.anthropic.com/research/components-of-agent-memory) 与 [Manus Context Engineering](https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus)** | 五大永续原语闭环（Inbox / Timers / Memory / Permissions / Outbox）；四层记忆层次（原始记录 -> L1/L2 笔记 -> 引用图 -> 冻结 L0 顶层索引）与夜间静默 L3 Dreaming；延迟工具发现与宿主外部凭据注入；面向高输入/输出比的前缀缓存保护纪律。 | 不依赖闭源托管云黑盒；不把权限与安全边界寄托在纯提示词软约束；不让后台 Dreaming 未经人工审阅自动改写长期记忆。 |
 | **[PiBot](https://github.com/w01fb0ss/PiBot)**（Apache-2.0） | “把 Pi 关进笼子”的防腐蚀层纪律（全仓仅 `src/runtime/` 单点导入 Pi SDK，启动硬断言关键钩子生效）；`ToolLoadout` 只增不删的工具声明策略以保护前缀缓存；分级信任与本地受管工作区理念。 | 不构建 58 个包的 Electron 桌面客户端与跨端原生壳，保持零跨语言胶水的单进程纯 TypeScript 架构。 |
@@ -69,7 +69,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 ### 永久非目标与低优先级后续演进
 
 - **永久红线（绝不打破）**：不把密钥交由容器、MCP 公共环境、双库/WAL 或模型检查点处理；不做无人值守的自主脚本生成、自动技能晋升或自动覆写长期记忆；不堆叠 4,000+ SaaS OAuth、不做桌面 GUI Computer Use 或重型 Electron 壳。
-- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B` 一键启动与界面工作区授权、`R-02` 原生思考档位、`R-03` 无重启双槽位热切、`R-04` 待办到期提醒、`R-05` 安全 PWA 静态壳、`R-05B` 双库配对还原、`R-06`–`R-08` Watchdog / Dreaming / 受控自进化三层加厚、`R-08B` Pi 官方原生 Elanor Web UI 迁移、`R-08C` 安全联网抓取/搜索 + 对话体验与 FTS5 会话检索 + 运维容错，以及 `R-08D` DeepSeek V4.1 Flash 多模态贴图与文档附件 + 工作区在线预览上传 + 通用 C4 Pin 受控 MCP）已全部落地并签收；其余外部真机联调（`R-01`）与 P3 生态拓展见 [后续演进路线与待做清单（POST-STAGE3-ROADMAP）](docs/v2/POST-STAGE3-ROADMAP.md)。
+- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B`–`R-08D`）已落地并签收。新一轮 `R-08E`–`R-09B` 增加缓存账本、跨分片脱敏、记忆新鲜度、例程只读预检和失败去重、Worker 工具级中断、只读 QuickJS Code Mode 与标签页草稿保护，并完善控制台表格和成本图表。四批次已通过 Windows 锁定工具链全量验收（`stage3_281caa3b`），覆盖治理库两次迁移的配对备份回滚，以及 Edge 桌面与窄屏浅深色矩阵。验收与外部真机联调状态见 [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md)。
 
 ---
 

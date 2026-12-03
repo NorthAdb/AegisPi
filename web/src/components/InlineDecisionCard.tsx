@@ -1,8 +1,10 @@
 import { Button, Card } from "@earendil-works/elanor-react";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api, type BusinessDecisionView } from "../client/api";
+import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
 interface InlineDecisionCardProps {
+  principalId: string;
   decision: BusinessDecisionView;
   answerSource: "card" | "inbox";
   showJumpButton?: boolean;
@@ -21,20 +23,35 @@ const DELIVERY_LABELS: Record<BusinessDecisionView["deliveryStatus"], { text: st
 };
 
 export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
+  principalId,
   decision,
   answerSource,
   showJumpButton,
   onJumpToConversation,
   onUpdated,
 }) => {
-  const [selectedOption, setSelectedOption] = useState<string>(decision.selectedOption ?? "");
-  const [answerText, setAnswerText] = useState<string>(decision.answerText ?? "");
+  const isPending = decision.state === "PENDING";
+  const storage = draftKey(principalId, decision.runtimeEpoch, decision.conversationId, "decision", decision.decisionId);
+  const [saved] = useState(() => isPending ? readDraft<{ version: number; option: string; text: string }>(storage) : undefined);
+  const restored = saved?.version === decision.version ? saved : undefined;
+  const [selectedOption, setSelectedOption] = useState(() =>
+    restored && decision.options.some(({ id }) => id === restored.option) ? restored.option : decision.selectedOption ?? "");
+  const [answerText, setAnswerText] = useState(() => typeof restored?.text === "string" ? restored.text : decision.answerText ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastAttempt = useRef<{ content: string; key: string } | undefined>(undefined);
 
   const badge = DELIVERY_LABELS[decision.deliveryStatus] ?? DELIVERY_LABELS.WAITING;
-  const isPending = decision.state === "PENDING";
+  useEffect(() => {
+    if (!isPending || (saved && saved.version !== decision.version)) clearDraft(storage);
+  }, [decision.version, isPending, saved, storage]);
+
+  const update = (option: string, text: string) => {
+    if (option || text) writeDraft(storage, { version: decision.version, option, text });
+    else clearDraft(storage);
+    setSelectedOption(option);
+    setAnswerText(text);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,6 +70,8 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
       });
       if (!res.data.ok) {
         setError(res.data.error ?? res.data.code ?? "提交失败，请刷新后重试");
+      } else {
+        update("", "");
       }
       await onUpdated();
     } catch {
@@ -116,7 +135,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
                     name={`dec-${decision.decisionId}`}
                     value={opt.id}
                     checked={selectedOption === opt.id}
-                    onChange={() => setSelectedOption(opt.id)}
+                    onChange={() => update(opt.id, answerText)}
                     className="mt-0.5"
                   />
                   <div>
@@ -133,7 +152,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
               data-decision-text={decision.decisionId}
               rows={2}
               value={answerText}
-              onChange={(e) => setAnswerText(e.target.value)}
+              onChange={(e) => update(selectedOption, e.target.value)}
               placeholder={decision.options.length > 0 ? "补充说明（可选）" : "输入你的决定"}
               className="w-full rounded-lg border border-line px-3 py-2 text-xs focus:border-accent focus:outline-none"
             />
@@ -146,6 +165,8 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
           )}
 
           <div className="flex items-center justify-end gap-2">
+            {(selectedOption || answerText) && <Button hierarchy="tertiary" type="button" disabled={busy}
+              onClick={() => update("", "")}>清空草稿</Button>}
             <Button
               type="submit"
               data-action="submit-decision"

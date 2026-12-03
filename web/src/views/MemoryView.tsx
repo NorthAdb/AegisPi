@@ -1,6 +1,8 @@
 import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatMicroUsd, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
+import { BudgetCharts } from "../components/BudgetCharts";
+import { SortableTable } from "../components/SortableTable";
 
 interface MemoryViewProps {
   onToast: (msg: string) => void;
@@ -273,7 +275,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 cols: L0 + L1/L2 Memory + Tombstones */}
-          <div className="lg:col-span-2 space-y-5">
+          <div className="lg:col-span-2 space-y-5 min-w-0">
             <div className="bg-canvas border border-line rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-ink">
@@ -283,7 +285,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                   sha: {memory?.l0Snapshot.snapshotDigest.slice(0, 12) ?? "-"}
                 </span>
               </div>
-              <pre className="text-xs font-mono bg-surface border border-line rounded-lg p-3 text-ink whitespace-pre-wrap leading-relaxed">
+              <pre className="readable-preview text-xs bg-surface border border-line rounded-lg p-3 text-ink">
                 {memory?.l0Snapshot.renderedText || "(当前域无 L0 冻结快照)"}
               </pre>
               {memory?.l0Snapshot.budgetStatus && <div data-l0-budget>{memory.l0Snapshot.budgetStatus}</div>}
@@ -341,10 +343,12 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                 {(memory?.notes ?? []).length === 0 ? (
                   <div className="text-xs text-muted">暂无匹配记忆笔记</div>
                 ) : (
-                  memory!.notes.map((n) => {
+                  <SortableTable label="记忆笔记" className="memory-notes-table"
+                    columns={[{ label: "标题" }, { label: "层级" }, { label: "域" }, { label: "版本", align: "right" }]}
+                    rows={memory!.notes.map((n) => {
                     const consent = modelContext?.available ? modelContext.notes.find((note) => note.noteId === n.noteId &&
                       note.version === n.version && (note.tier === "L1" || note.tier === "L2")) : undefined;
-                    return (
+                    return { id: n.noteId, search: n.body, cells: [{ value: n.title, content: (
                     <div
                       key={n.noteId}
                       data-memory-note={n.noteId}
@@ -381,12 +385,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
                         </Button>
                         </div>
                       </div>
-                      <pre className="whitespace-pre-wrap font-sans text-ink m-0">{n.body}</pre>
+                      <pre className="readable-preview text-ink m-0">{n.body}</pre>
                       <div className="font-mono text-[10px] text-muted">
                         id: {n.noteId} · domain: {n.domain} · v{n.version} · sha: {n.contentDigest.slice(0, 12)}
                       </div>
                     </div>
-                    ); })
+                    ) }, { value: n.tier }, { value: n.domain }, { value: n.version }] };
+                    })} />
                 )}
               </div>
             </div>
@@ -418,7 +423,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
           </div>
 
           {/* Right Col: Governance Budget Ledger */}
-          <div className="space-y-5">
+          <div className="space-y-5 min-w-0">
             {budget?.poolTotals && (
               <dl className="grid gap-2 sm:grid-cols-3">
                 {budget.poolTotals.map((entry) => (
@@ -489,26 +494,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
               </div>
             </div>
 
-            <div className="bg-canvas border border-line rounded-xl p-4 space-y-2 text-xs">
-              <div className="font-bold text-ink">最近预留与结算流水 ({budget?.reservations.length ?? 0})</div>
-              <div className="space-y-1.5 max-h-64 overflow-y-auto custom-scroll">
-                {(budget?.reservations ?? []).length === 0 ? (
-                  <div className="text-muted">暂无模型调用预留</div>
-                ) : (
-                  budget!.reservations.slice(0, 20).map((r) => (
-                    <div key={r.requestId} className="p-2 rounded bg-surface border border-line font-mono text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="font-semibold">{r.purpose}</span>
-                        <span>{r.state}</span>
-                      </div>
-                      <div className="text-muted">
-                        upper {formatMicroUsd(r.upperMu)} · actual {r.actualMu !== null ? formatMicroUsd(r.actualMu) : "-"}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            {budget && <BudgetCharts budget={budget} />}
           </div>
         </div>
       </div>

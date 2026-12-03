@@ -14,6 +14,7 @@ import {
   type WorkspaceFilesResponse,
 } from "../client/api";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
+import { SortableTable } from "../components/SortableTable";
 import { RememberedRules } from "../components/RememberedRules";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 
@@ -743,26 +744,19 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
                 </p>
               ))}
               {candidate.shadowBatches.map((batch) => (
-                <div key={batch.batchId} className="shadow-comparison rounded border border-line">
-                  <table role="table">
-                    <caption className="bg-surface p-2 text-left">配对回放 · 对照 v{batch.controlVersion} · {
-                      batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"
-                    }</caption>
-                    <thead role="rowgroup"><tr role="row">{["历史运行", "分支", "步骤", "失败率", "用时", "花费（微美元）"].map((label) =>
-                      <th key={label} role="columnheader" scope="col" className="p-2">{label}</th>)}</tr></thead>
-                    <tbody role="rowgroup">{batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
-                      const metric = pair[variant];
-                      return <tr role="row" key={pair.runId + variant} className="border-t border-line">
-                        <td role="cell" className="p-2" title={pair.runId + " · " + pair.recordingSha256}>{pair.runId.slice(0, 16)}</td>
-                        <td role="cell" className="p-2">{variant === "control" ? "对照" : "候选"}</td>
-                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">步骤</span>{metric?.calls ?? "—"}</td>
-                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">失败率</span>{metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—"}</td>
-                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">用时</span>{metric ? metric.elapsedMs + " ms" : "—"}</td>
-                        <td role="cell" className="p-2"><span className="comparison-label" aria-hidden="true">微美元</span>{metric ? metric.costMu + (metric.heldMu ? `（冻结 ${metric.heldMu}）` : "") : "—"}</td>
-                      </tr>;
-                    }))}</tbody>
-                  </table>
-                </div>
+                <SortableTable key={batch.batchId} label="配对影子回放" className="shadow-comparison rounded border border-line"
+                  caption={`配对回放 · 对照 v${batch.controlVersion} · ${batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"}`}
+                  columns={["历史运行", "分支", "步骤", "失败率", "用时", "花费（微美元）"].map((label) => ({ label }))}
+                  rows={batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
+                    const metric = pair[variant];
+                    return { id: pair.runId + variant, cells: [
+                      { value: pair.runId, content: pair.runId.slice(0, 16), title: pair.recordingSha256 },
+                      { value: variant === "control" ? "对照" : "候选" }, { value: metric?.calls, content: metric?.calls ?? "—" },
+                      { value: metric?.failureRate, content: metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—" },
+                      { value: metric?.elapsedMs, content: metric ? metric.elapsedMs + " ms" : "—" },
+                      { value: metric?.costMu, content: metric ? metric.costMu + (metric.heldMu ? `（冻结 ${metric.heldMu}）` : "") : "—" },
+                    ] };
+                  }))} />
               ))}
               {editable && candidate.body !== null && data.draftingAvailable && (
                 <div className="flex flex-wrap items-end gap-2">

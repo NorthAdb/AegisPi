@@ -24,10 +24,14 @@
 | `R-08B` | **P2** | Web 控制台向 Pi 官方原生 Elanor UI 过渡（方案 A） | **已完成** | 2026-12-02 已落地（`e15ed74` / `25ee20d` / `9409281`，见 [ADR-0005](../adr/0005-web-elanor-native-ui.md)）并通过全量验收 `stage3_e9ff434b`：仅解冻并双锁 `web/` 引入锁定版 `@earendil-works/elanor-*` 与 React `19.3.0`（零 Chord、零外链 CDN），交付三态主题、可折叠拖宽侧栏、Activity 时间线、内联治理卡、四视图统一与 `Ctrl/Cmd+K` 命令面板，桌面 `1280×800` 与窄屏 `390×844` 浅/深色 49 张 Edge 实测零报错、零 `ResizeObserver` 告警、零 CSP 违规、零横向溢出 |
 | `R-08C` | **P1** | 日常可用性补齐（第 1 批）：安全联网抓取/搜索 + 对话体验与会话检索 + 运维容错 | **已完成** | 2026-12-03 已落地（`2c8dc66` / `5d29fc0` / `6a6cea8`）并通过全量验收 `stage3_e4e349d2`：宿主防 SSRF `web_fetch`（拦截 22 项）与可选只读 `web_search`；安全 Markdown 表格/外链/引用/斜体、整条复制、Pi 原生 `fork()` 重生成/编辑重发、手动压缩、会话命名/归档删除/FTS5 中英文检索（撤权清零）与导出；失效工作区启动降级、备份自动 checkpoint、`scripts/manage-local.ps1` 命名管道优雅停机与 `14 → 15 → 14` 回滚演练全部通过 |
 | `R-08D` | **P1** | 日常可用性补齐（第 2 批）：多模态聊天附件 + 工作区在线交互 + 通用受控 MCP | **已完成** | 2026-12-03 已落地（`d74ec1a` / `72bc4eb` / `50aabdc`）并完成全量验收 `stage3_e4e349d2` 与 DeepSeek V4.1 Flash 真实看图探针核验（`1` 次物理请求、`199` in / `1` out、`upperMu 300020`，已解锁 `verifiedLiveWire: true`）：支持 PNG/JPEG/WebP 贴图与 `.txt/.md/.docx/.pdf` 文档附件（`15 → 16 → 15` 回滚与跨主体 `403` 通过）、工作台在线预览/下载/拖拽上传与目录点选、通用 C4 Pin 受控 stdio MCP（零凭据泄漏、漂移隔离与审批写生效） |
-| `R-09` | **P3** | QuickJS Code Mode 批量工具编排 | 低优先级 | 复用 Pi 原生能力，施加内存/超时硬限与零凭据边界 |
-| `R-10` | **P3** | Telegram 双向通道 | 低优先级 | 独立重新接入，强制作用域降级、CONNECT 代理与宿主不可伪造审批挑战 |
+| `R-08E` | **P1** | 借鉴 Pots（第 1 批）：Prompt Cache 分级与观测 + 流式跨分片脱敏 + 记忆新鲜度与 L0 预算状态 | **已签收（dd1188d），全量验收通过** | 零新依赖优先落地：分级 `cacheRetention`、`fork()` 同前缀 `ProviderDoc.sessionId` 受控复用、视图④与回执缓存命中率观测；流式边界跨 chunk 密钥脱敏；`memory_recall` 年龄提示与 L0 预算状态行 |
+| `R-08F` | **P2** | 借鉴 Pots（第 2 批）：零噪音例程（失败去重 + 受控只读预检）+ 后台 Worker 活态观测与软中断 | **已签收（4e4cc2c），全量验收通过** | 例程连续失败只告警一次直到恢复、宿主内置只读预检无变化 0 Token 跳过；后台 Worker 展示当前工具/耗时/最近脱敏输出，并支持仅中断卡住工具调用的 `interrupt` |
+| `R-09` | **P2** | 借鉴 Pots（第 3 批）：受控 QuickJS Code Mode 与零前缀抖动 MCP 编排 | **已签收（ab54bdf），全量验收通过** | 复用 `@earendil-works/pi-durable@1.6.0/codemode` 确定性重放沙箱，将已 Pin 的只读 MCP 工具通过 `callers: ["tools"], deferred: true` 收口至命名空间，保住 Prompt Cache 且严守只读白名单与零凭据边界 |
+| `R-09B` | **P2** | 借鉴 Pots（第 4 批）：Elanor 前端排版、表单防丢草稿与零依赖表格/图表打磨 | **已签收，全量验收通过** | 纯前端 `web/` 零新依赖体验升级：中英文标点与行高排版细化、审批改稿/业务选择卡安全草稿保护（登出/提交即清、零密钥落盘）、表格本地化排序/筛选与纯内联 SVG 成本/缓存图表（严守严格 CSP） |
+| `R-10` | **P3** | Telegram 双向通道 | 低优先级 | 独立重新接入，强制作用域降级、CONNECT 代理与宿主不可伪造审批挑战（吸收 Pots 实踩坑：无历史反查/24h 窗口、崩溃窗口防重发、群升超级群地址迁移、五词抽象与防抖合批） |
 | `R-11` | **P3** | CalDAV 日历只读与草稿适配 | 低优先级 | 只读优先，写入走 Tier 1/2 审批 |
 | `R-12` | **P3** | 第二家真实模型供应商接入与对账 | 低优先级 | 新增 `VerifiedModelBoundContract` 并跑实测计费对账 |
+| `R-13` | **P3** | 核心治理状态机属性测试（`fast-check`）与可选 TLA+ 规约 | **暂缓（低优先级）** | 借鉴 Pots 方法论：针对两次 CAS 审批/`UNKNOWN` 恢复、三池微美元并发预留与例程防重补充随机故障序列属性测试；排在 Batch 1–4 之后按需实施 |
 
 ---
 
@@ -308,14 +312,111 @@
 
 ---
 
-## 五、P3：低优先级生态拓展
+## 四之二、借鉴 `pi-durable-bot`（Pots）的分批演进方案（Batch 1 – Batch 4）
+
+> **调研背景**：2026-12-03 对同基于 `@earendil-works/pi-durable` 的开源项目 `Crokily/pi-durable-bot`（Pots `v0.8.17`）完成源码走读与本机实测。严格遵循“一取一舍”：舍弃其单库混表、宿主机无审批裸跑 Shell / Computer Use、后台 LLM 自动覆写记忆与无鉴权公网隧道，仅吸收与 AegisPi 零信任边界 100% 兼容的工程与前端细节，按工作量与风险拆分为 **4 个独立可验收批次**（Batch 1 → Batch 2 → Batch 3 → Batch 4）；属性测试与多渠道避坑（`R-13` / `R-10`）归入第五节 P3 暂缓。
+>
+> **前置已核验事实（`aegis-pi` 锁定依赖 `1.6.0`）**：
+> - `aegis-gov.sqlite` 实施前 schema 版本为 `PRAGMA user_version = 16`（`src/governance/db.ts`）。
+> - `@earendil-works/pi-durable@1.6.0` 已原生导出 `ProviderDoc`（`dist/index.d.ts`）与 `./codemode`（`createCodemodeExtension`，含 `pi.codemode.run` / `pi.codemode.journal` 确定性重放），且传递依赖 `@earendil-works/pi-codemode@1.6.0`。
+> - `@earendil-works/pi-ai@1.6.0` 已原生定义 `SimpleStreamOptions.cacheRetention?: CacheRetention` 与 `Model.promptCache?: ModelPromptCache`；实施前 `src/runtime/models.ts` 尚未传递 `cacheRetention`，`evidenceRef` 已记录 `in/out/cacheRead/cacheWrite` 但 `budget_reservations` 尚未结构化落列或汇总展示缓存命中率。
+
+最终验收运行 `stage3_281caa3b` 在 Windows、Node 22.23.5、npm 10.9.9 与 SQLite 3.54.1 下通过。前后端类型检查、Web 构建、阶段三套件及历史回归均通过。16 → 17 → 16、17 → 18 → 17 两次回滚均逐字节恢复双库配对备份。Edge 1280×800 与 390×844 的浅色和深色测试均为零控制台错误、零 CSP 违规、零页面横向溢出。验收使用本机替身与合成数据。
+
+### Batch 1 · `R-08E`（P1）：Prompt Cache 分级与观测 + 流式跨分片脱敏 + 记忆新鲜度与 L0 预算状态
+
+**目标**：在不引入任何新 npm 依赖、不触碰冻结路径的前提下，一次性补齐“省钱可见性（缓存治理与观测）、流式边界防泄漏、记忆防陈旧幻觉”三项高性价比底座能力。
+
+**落地改动清单**：
+
+1. **Prompt Cache 分级治理、`fork()` 缓存复用与命中率观测**：
+   - **分级 `cacheRetention`（`src/runtime/models.ts`）**：
+     - 在统一 `Models` 出口按调用归属显式决定 `cacheRetention`：`worker`、`compaction`、`summary`（Watchdog/Dreaming/C1）与 `shadow` 一律显式传入 `"short"`，防止环境变量或默认值触发高价长缓存写；
+     - 前台主对话（`router`）仅在模型目录声明 `model.promptCache?.long !== undefined` 且 `model.compat?.supportsLongCacheRetention !== false`、同时不触发目标端点 wire 拒绝（须先在 `validateOutgoingWireRequestForContract` 与真实/假端点契约中核验 `deepseek-flash` 对 `cacheRetention` 的实际 wire 表现）时按配置申请 `"long"`，否则保持缺省或 `"short"`（fail-closed，不向不支持字段的 OpenAI-compatible 端点盲发未知参数）。
+   - **受控 `fork()` 缓存前缀复用（`src/runtime/harness.ts`、`src/runtime/shadow-replay.ts`）**：
+     - 对同模型目的端且系统段/工具前缀一致的 `conv.fork()`（`R-08C` 的重生成/编辑重发、以及 `R-08` 影子回放的同前缀分支），在创建提交的原子事务内受控复制父会话 `ProviderDoc.sessionId`（可配置开关，默认仅在前缀与目的端匹配时启用）；严格保持三层影子隔离墙、`shadow` 独立预算池与披露授权门禁不变。
+   - **缓存命中率结构化落账与 UI 展示（`src/governance/db.ts`、`src/governance/budget.ts`、`src/governance/runs.ts`、`src/web/server.ts`、`web/src/views/MemoryView.tsx`、`web/src/views/ChatView.tsx`）**：
+     - `aegis-gov.sqlite` 向前迁移（`user_version 16 → 17`，配套 `R-05B` `16 → 17 → 16` 配对备份回滚演练）为 `budget_reservations` 新增 4 个整数可空列（`input_tokens`、`output_tokens`、`cache_read_tokens`、`cache_write_tokens`，默认 `NULL` 兼容历史行，绝不落盘明文内容）。
+     - 在结算（`SETTLED`）时写入真实 token 统计，并在视图④「记忆与成本」及工作回执中汇总展示：**总输入 token、缓存读占比（`% cached`）、低命中请求（`<50% cached`）笔数与微美元花费**。
+2. **流式跨分片凭据脱敏（强化 `src/governance/leak-scanner.ts`）**：
+   - 新增纯内存有状态流式扫描/打码器 `createStreamingSecretScanner(markers, opts)`（借鉴 Pots `KnownSecrets.stream()` 思路）：每次 `write(chunk)` 合并上次末尾暂存的 `held` 窗口进行匹配替换，仅将“可能是任意已知密钥前缀但尚未完整”的最短尾部留在 `held`，结束时 `flush()` 输出剩余安全片段。
+   - 接入 `src/runtime/models.ts` 流式输出/日志脱敏及工具/MCP 输出边界，确保被分片切断的密钥同样 100% 检出/拦截且不引入明文落盘；保持性能 `< 5 ms / 50 KB`、跳过图片 base64 二进制字段。
+3. **记忆新鲜度提示（`ageNote`）与 L0 预算状态行（`src/capabilities/memory/store.ts`、`src/runtime/extensions/aegis-policy.ts`、`web/src/views/MemoryView.tsx`）**：
+   - `recallMemory()` 为每条返回结果补充 `ageDays`（基于 `updated_at` 与 `now` 计算）；在工具返回给模型的文本块中，对 `ageDays >= 2` 的记忆条目附带明确的新鲜度提醒（如“该记忆更新于 N 天前，属于历史观察而非实时状态，请先核实当前事实再断言”），不改变任何权限/墓碑/13 类扫描逻辑。
+   - `freezeDomainL0Snapshot()` 与 `exportAuthorizedMemoryMarkdown()` 计算并输出标准化状态行（例如 `L0 预算：X/12 条，Y/2200 字符；已过期 Z 条`），视图④顶部同步展示 L0 容量余量与过期数。
+
+**验收标准**：前后端 `typecheck`、`web` 构建与 `tests/stage3/run-all.ts` 全部通过；新增单测与集成测试覆盖：(a) 主会话 vs worker/compaction/summary/shadow 的 `cacheRetention` 分流与 wire 契约守恒；(b) `fork()` 复用 `ProviderDoc.sessionId` 且影子零副作用不变；(c) `16 → 17 → 16` 配对备份迁移回滚及视图④/回执缓存命中率展示；(d) 密钥跨 2–3 个分片切分的流式 100% 检出/打码与性能基准；(e) `memory_recall` `ageDays >= 2` 提醒与 L0 预算状态行；冻结路径与两份锁文件零越界改动。
+
+---
+
+### Batch 2 · `R-08F`（P2）：零噪音例程（连续失败去重 + 受控只读预检）与后台 Worker 活态观测/软中断
+
+**目标**：让常驻例程在远端故障时不刷屏、在无新事件时不白烧模型预算；让长时间运行的后台 Worker 状态透明，且卡死在单个工具调用时可以“温和打断当前工具、保留上下文继续”。
+
+**落地改动清单**：
+
+1. **例程连续失败静默去重（`src/governance/db.ts`、`src/capabilities/timers/routines.ts`、`src/web/server.ts`、`web/src/views/WorkspaceView.tsx`）**：
+   - `aegis-gov.sqlite` 向前迁移（`user_version 17 → 18`，配套 `17 → 18 → 17` 配对备份回滚演练）为 `routines` 新增 `consecutive_failures INTEGER NOT NULL DEFAULT 0`、`failure_notified INTEGER NOT NULL DEFAULT 0` 与可选 `precheck_spec_json TEXT`。
+   - 例程单次运行失败时递增 `consecutive_failures`：仅当 `failure_notified === 0` 时发送一次 SSE / 收件箱告警并将 `failure_notified` 置为 `1`；后续连续失败仅落盘 `routine_triggers` 历史与递增计数不再重复弹窗告警；直到任意一次运行 `SUCCEEDED` 才将两者清零复位。视图②例程列表展示连续失败次数与最近错误摘要。
+2. **受控只读预检门禁（零 Token Skip Gate）**：
+   - 保持 L2/L3 单向依赖与永久红线（**严禁引入任意 Shell 命令例程**）：`RoutinePoller` 仅支持注册制、宿主内置的**纯只读确定性预检器**（首版覆盖三类安全场景：`imap_unread_delta` 只读 `EXAMINE` 检查新 UID、`workspace_mtime_delta` 只读检查受管工作区目标路径变化、`github_readonly_delta` 只读检查指定只读查询摘要变化，所有预检均复用既有 `source_read_grants` 与 `Path Jail`）。
+   - 到点触发前先执行预检（硬超时 `<= 10 s`，零模型调用、零预算预留）：若判定“无变化”，直接将本次 `(routineId, scheduledInstantUtc)` 记录为 `SKIPPED`（`reason = 'precheck_no_change'`）并推进 `next_run_utc_ms`；若预检自身失败，按策略保守记录故障不静默吞错。
+3. **后台 Worker 活态观测与工具级软中断 `interrupt`（`src/runtime/background-workers.ts`、`src/runtime/harness.ts`、`src/web/server.ts`、`web/src/views/ChatView.tsx`）**：
+   - **细粒度活态读模型**：扩展 `BackgroundWorkers.list()`，除 `status/phase` 外，从 `pi-durable` 活态状态与受控内存追踪表聚合**当前进行中的工具名、已运行秒数、最近一条经脱敏/截断的输出或阶段摘要、以及排队待处理的纠偏消息数**；通过现有版本化 SSE 推送至前端 `ChatView` 的 Worker 卡片与 Activity 时间线。
+   - **工具级软中断 `interrupt`**：新增 `POST /api/workers/:taskId/interrupt`（同源鉴权 + `principalId` 与 `runtimeEpoch` 校验 + 审计事件 `worker_tool_interrupted`）。区别于终止整个 Worker 的 `cancel`，`interrupt` 仅中止该 Worker 子会话当前卡住的活跃 `ToolTask`（实施前须先写探针核验 `pi-durable@1.6.0` 中 `harness.abortTask(toolTaskId)` 后的子会话续跑与 `afterTools` Watchdog 行为），让模型收到明确的工具中止结果并携带上下文继续或响应新的 `steer` 指令。
+
+**验收标准**：前后端 `typecheck`、`web` 构建与 `tests/stage3/run-all.ts` 全部通过；覆盖例程连错 3 次仅告警 1 次且成功后复位的测试、只读预检无变化 0 模型请求 / 有变化正常触发的测试（含越权预检拒绝与 `17 → 18 → 17` 回滚演练）、以及假慢工具下验证 Worker 活态读模型、软中断保留上下文续跑、跨主体 `403` 与优雅取消零残留。
+
+---
+
+### Batch 3 · `R-09`（P2）：受控 QuickJS Code Mode 与零前缀抖动 MCP 编排
+
+**目标**：在不削弱任何零信任边界的前提下，引入 `@earendil-works/pi-durable@1.6.0/codemode` 进行多步只读数据聚合与工具编排，同时把已 Pin 的自定义只读 MCP 工具收敛进 Code Mode 命名空间，彻底消除增删 MCP 工具导致的前缀缓存击穿。
+
+**前置探针与依赖门禁（实施前必做）**：
+- 核验 `@earendil-works/pi-durable@1.6.0/codemode` 在 Node `22.23.5`（Windows）下是否可直接实例化 `CodemodeSandbox`，以及是否因直接导入 `@earendil-works/pi-codemode@1.6.0` 需要新增一篇小 ADR 显式将其锁定声明到根目录 `package.json`（禁止擅自变更 `1.6.0` 版本号或放开 `^`/`~`）。
+- 实测探针验证：`codemode` 脚本内部调用一个已注册工具时，**是否 100% 经过 `ToolTask.beforeTool`（权限/白名单门禁）与 `ToolTask.afterTool`（流式脱敏与长度截断）**，以及脚本崩溃/重启后 `pi.codemode.journal` 的确定性重放边界。
+
+**核心架构与不可妥协的红线**：
+1. **首版硬限纯只读工具白名单（Tier 0 Only）**：仅向 `codemode` 暴露宿主明确白名单核准的 Tier 0 只读工具（如 `workspace_read_file`、`workspace_list_files`、`memory_recall`、`web_fetch` 及已通过 C4 Pin 核准的只读 MCP 工具）；**严禁在易失 QuickJS 栈内调用任何写工具或触发 `Park` 审批挂起**（任何写操作与外发必须退出 Code Mode，交回主 Agent 走标准 `beforeTool` / 两次 CAS 审批链路）。
+2. **零前缀抖动 MCP 收口（`src/runtime/mcp-bridge.ts`、`src/runtime/custom-mcp-registry.ts`、`src/runtime/extensions/aegis-policy.ts`）**：
+   - 将启用了 Code Mode 的受控只读 MCP 工具按 `callers: ["tools"], deferred: true` 挂载到 `mcp__<server>` 命名空间，顶层传给模型的工具列表恒定不变，动态启停/新增 MCP 不再击穿 Prompt Cache；
+   - **100% 继承 C4 MCP Pin**：首次连接仍全量计算 `tools/list` SHA-256 指纹锁库，重连发现漂移或工具缺失立即从命名空间隔离并阻塞调用，等待人工复核。
+3. **资源硬顶与零凭据边界**：QuickJS 沙箱配置严格内存上限（如 `<= 128 MB`）与单次脚本超时上限（如 `<= 30 s`），禁止访问宿主机文件系统/网络/环境变量（只能通过受门禁保护的注册工具桥接），脚本返回值与 console 输出强制过 `createStreamingSecretScanner` 脱敏、13 类提示注入标记与单次体积截断（超限落盘至受管工作区或截断摘要）。
+4. **显式开关与向后兼容**：默认可由操作员设置显式开启（`codeModeEnabled`），关闭时完全回退既有 `tool_search` / `ToolLoadout` 行为，所有阶段一至阶段三既有回归 100% 保持通过。
+
+**验收标准**：通过前置 `pi-durable@1.6.0` 探针验证（含 `beforeTool`/`afterTool` 全链路拦截证明）；覆盖假只读 MCP + `codemode` 脚本多步聚合、增删 MCP 后顶层工具声明不变（零缓存击穿）、尝试在脚本内调用写工具/未 Pin 工具/漂移工具全部 fail-closed 拦截、内存与超时硬顶熔断、以及零凭据泄漏与零残留回归。
+
+---
+
+### Batch 4 · `R-09B`（P2）：Elanor 前端排版、表单防丢草稿与零依赖表格/图表打磨
+
+**目标**：在不引入任何新前端依赖、不改动后端数据库 Schema、不放宽严格 CSP（`script-src 'self'`、零外链 CDN、零 `dangerouslySetInnerHTML`）的前提下，吸收 Pots `kit/` 在中文阅读排版、防丢草稿与语义化表格交互上的细节打磨，进一步提升 Elanor 四视图日常自用质感。
+
+**落地改动清单**：
+
+1. **中英文混排字体与正文阅读排版细化（`web/src/index.css`）**：
+   - 参考 Pots `kit/pots.css` 的西文字体 `unicode-range` 思路，检查并优化 `Mallos Serif` / `Commit Mono` 与中文字体栈（`PingFang SC` / `Microsoft YaHei UI` / `Noto Sans CJK SC`）混排时的标点呈现，避免西文字体抢占全角弯引号 `“”` 与省略号 `…`；
+   - 对对话长正文与预览区适当优化中文行高（约 `1.75–1.85`）、段落间距与阅读舒适行宽，保持浅/深/跟随系统三态无闪烁切换与 `390×844` 窄屏零横向溢出。
+2. **审批改稿与业务选择卡安全草稿保护（`web/src/components/InlineApprovalCard.tsx`、`InlineDecisionCard.tsx`、`web/src/views/ChatView.tsx`）**：
+   - 为审批改稿（未保存的 `subject`/`body` 修订）、业务选择卡补充说明及聊天输入框未发送长文本提供**标签页级防丢暂存**（优先纯内存 + 同会话受控 `sessionStorage`，**严禁**写入跨会话 `localStorage`，**严禁**暂存口令/密钥/凭据表单，且在提交成功、撤销、登出或口令轮换时立即清空）。
+   - 当本地存在未保存审批改稿且后端通过 SSE 推来更新的 `proposal.revision` 时，保持不静默覆盖并在卡片顶部给出清晰的版本冲突提示与“采用远端最新版 / 继续编辑”显式选择，与后端乐观锁 `expectedHeadRev` 闭环配合。
+3. **语义化表格排序/筛选与零依赖受控 SVG 图表（`web/src/components/ChatMarkdown.tsx`、`web/src/views/MemoryView.tsx`、`web/src/views/WorkspaceView.tsx`）**：
+   - 在现有 `.chat-table-scroll` 局部横向滚动基础上，为 Markdown 表格（超过一定行数时）及视图④记忆/账本表格补齐**点击表头排序**（支持纯 TS 本地化数字解析，兼容千分位、货币/微美元与常见单位后缀）与轻量关键字筛选，保持纯 React 受控渲染与键盘/ARIA 可访问性（`aria-sort`）。
+   - 在视图④「记忆与成本」为三池花费与缓存命中率趋势增加**纯零依赖受控内联 SVG 柱状/堆叠图**（由同一份表格数据渲染，支持一键切换“图表视图 / 数据明细”），零第三方图表库、零外链资源、桌面与 `390×844` 窄屏自适应。
+
+**验收标准**：`npm --prefix web run typecheck`、`npm --prefix web run build` 与全量 `tests/stage3/run-all.ts` 通过；Edge 桌面（`1280×800`）与窄屏（`390×844`）浅/深色实测零控制台错误、零 CSP 违规、零横向溢出；验证刷新保留与登出/提交即清草稿（确保 `localStorage` 不留敏感正文）、远端修订冲突不静默覆写、表格本地化数字排序与纯 SVG 图表/明细切换正常；两份锁文件零改动。
+
+---
+
+## 五、P3：低优先级生态拓展（暂缓，待 Batch 1–4 完成后按需排期）
 
 | 编号 | 事项 | 后续接入核心约束 |
 | --- | --- | --- |
-| `R-09` | **QuickJS Code Mode** | 复用 `@earendil-works/pi-durable` 原生能力；**首版硬限仅开放纯只读工具白名单**（禁止在易失的 QuickJS 内存栈循环内调用写工具或触发 `Park` 审批挂起，因为进程重启无法恢复 QuickJS 执行栈；任何写操作与审批必须退出 Code Mode 后返回主 Agent 走标准 `beforeTool` / 两次 CAS 链路）；施加内存与执行时间硬顶、禁止暴露宿主凭据，并对返回摘要执行长度与泄漏扫描。 |
-| `R-10` | **Telegram 双向通道** | 不直接复活旧 v1 耦合代码；作为独立适配器接入 `src/runtime/`，保留 `HTTP CONNECT` 代理，对群聊/外部消息强制作用域降级，审批回调必须核对不可伪造挑战且不通过消息体传密钥。 |
+| `R-10` | **Telegram 双向通道** | 不直接复活旧 v1 耦合代码；作为独立适配器接入 `src/runtime/`，保留 `HTTP CONNECT` 代理，对群聊/外部消息强制作用域降级，审批回调必须核对不可伪造挑战且不通过消息体传密钥。**吸收 Pots 实战避坑**：采用 `channel/place/thread/message/person` 抽象与按会话防抖合批；注意 Telegram Bot API 无法反查已发消息且仅保留 24h 更新，崩溃窗口必须结合我方唯一提交器 `UNKNOWN` 人工核对（禁止盲目重发），并显式处理群聊升级超级群（`migrate_to_chat_id`）的地址迁移。 |
 | `R-11` | **CalDAV 日历适配** | 首版仅开放只读日程查询（Tier 0）；创建/修改日程须经 Tier 1/2 审批与独立唯一提交器。 |
 | `R-12` | **第二家模型供应商实测** | 在 `src/governance/credentials.ts` 新增经官方文档核验的 `VerifiedModelBoundContract`，实测流式、缓存读与思考档位计费并和供应商账单对账。 |
+| `R-13` | **核心状态机属性测试（`fast-check`）与可选 TLA+ 规约** | **暂缓实施（低优先级）**。参考 Pots 的 `test/properties.test.ts` 与 `spec/*.tla`，后续为 **两次 CAS 不可变审批与 `UNKNOWN` 崩溃恢复**、**三池整数微美元并发预留/保守结算**、**例程防重与漏期合并** 补齐基于 `fast-check` 的随机故障序列属性测试（若引入 `fast-check` 进 `devDependencies` 须先立 ADR 并更新根锁文件完整性记录）；必要时补充轻量 TLA+ 模型用于关键不变量校验。 |
 
 ---
 

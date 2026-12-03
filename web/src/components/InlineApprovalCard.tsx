@@ -1,6 +1,7 @@
 import { Button, Card } from "@earendil-works/elanor-react";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api, type ProposalView } from "../client/api";
+import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
 export function statusBadgeTone(label: string): string {
   if (label === "远端已确认" || label === "已受理" || label === "INSTALLED" || label === "done") {
@@ -22,6 +23,7 @@ export function statusBadgeTone(label: string): string {
 }
 
 interface InlineApprovalCardProps {
+  principalId: string;
   proposal: ProposalView;
   onUpdated: () => Promise<void> | void;
   onJumpToConversation?: (conversationId: string) => void;
@@ -29,6 +31,7 @@ interface InlineApprovalCardProps {
 }
 
 export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
+  principalId,
   proposal,
   onUpdated,
   onJumpToConversation,
@@ -42,10 +45,19 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
   const initialTo = Array.isArray(payload["to"]) ? (payload["to"] as unknown[]).map(String).join(", ") : "";
   const sender = typeof payload["smtpSender"] === "string" ? payload["smtpSender"] : null;
 
-  const [subject, setSubject] = useState(initialSubject);
-  const [body, setBody] = useState(initialBody);
-  const [trackedRevision, setTrackedRevision] = useState(proposal.revision);
-  const [dirty, setDirty] = useState(false);
+  const isPending = proposal.approvalState === "PENDING" && !proposal.expired;
+  const editable = isEmail && isPending && !proposal.draftRedacted;
+  const storage = draftKey(principalId, proposal.runtimeEpoch, proposal.conversationId, "approval", proposal.proposalId);
+  type MailDraft = { revision: number; subject: string; body: string };
+  const [draft, setDraft] = useState<MailDraft | null>(() => {
+    const saved = editable ? readDraft<MailDraft>(storage) : undefined;
+    return saved && Number.isSafeInteger(saved.revision) && typeof saved.subject === "string" && typeof saved.body === "string"
+      ? saved : null;
+  });
+  const subject = editable ? draft?.subject ?? initialSubject : initialSubject;
+  const body = editable ? draft?.body ?? initialBody : initialBody;
+  const dirty = editable && draft !== null;
+  const conflict = dirty && draft.revision !== proposal.revision;
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [reconcileEvidence, setReconcileEvidence] = useState("");
@@ -53,17 +65,24 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
     () => `dk-${proposal.approvalId}-r${proposal.revision}-${Math.random().toString(16).slice(2, 8)}`,
   );
 
-  // Sync clean state if host advanced revision externally (never overwrite unsaved dirty draft!)
-  if (proposal.revision !== trackedRevision && !dirty) {
-    setTrackedRevision(proposal.revision);
-    setSubject(initialSubject);
-    setBody(initialBody);
-  }
+  const discard = () => { clearDraft(storage); setDraft(null); };
+  const update = (subject: string, body: string, revision = draft?.revision ?? proposal.revision) => {
+    if (subject === initialSubject && body === initialBody) { discard(); return; }
+    const next = { revision, subject, body };
+    writeDraft(storage, next);
+    setDraft(next);
+  };
+  useEffect(() => {
+    if (!editable) {
+      clearDraft(storage);
+      setDraft(null);
+    }
+  }, [editable, storage]);
 
-  const isPending = proposal.approvalState === "PENDING" && !proposal.expired;
   const canApprove = isPending && !dirty && !busy && !proposal.draftRedacted && proposal.hasChallenge;
 
   const handleSaveDraft = async () => {
+    if (!editable || !draft || conflict || busy) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -73,15 +92,15 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
       };
       const res = await api.saveDraft(proposal.proposalId, {
         conversationId: proposal.conversationId,
-        expectedHeadRev: proposal.revision,
+        expectedHeadRev: draft.revision,
         target: proposal.target,
         payload: nextPayload,
       });
       if (!res.data.ok) {
         setFeedback(`保存失败 (${res.status}): ${res.data.message ?? res.data.code ?? "error"}`);
+        if (res.status === 409) await onUpdated();
       } else {
-        setDirty(false);
-        setTrackedRevision(res.data.revision?.revision ?? proposal.revision + 1);
+        discard();
         setFeedback(`已保存新草稿版本 rev=${res.data.revision?.revision ?? "?"}`);
         await onUpdated();
       }
@@ -116,6 +135,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
       if (!res.data.ok) {
         setFeedback(`决定被拒绝 (${res.status}): ${res.data.message ?? res.data.code ?? "conflict"}`);
       } else {
+        discard();
         setFeedback(
           choice === "APPROVE"
             ? `决定已受理 (${res.data.approvalState})，等待唯一提交器执行`
@@ -201,6 +221,14 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         )}
       </div>
 
+      {conflict && <div data-approval-draft-conflict role="status" className="rounded border border-line bg-caution-surface p-2 text-xs">
+        <p>审批正文已更新到第 {proposal.revision} 版。当前保留你在第 {draft.revision} 版上的修改。</p>
+        <div className="flex flex-wrap gap-2 mt-2">
+          <Button type="button" hierarchy="tertiary" data-action="discard-local-draft" onClick={discard} disabled={busy}>采用远端最新版</Button>
+          <Button type="button" hierarchy="tertiary" data-action="keep-local-draft"
+            onClick={() => update(subject, body, proposal.revision)} disabled={busy}>继续编辑</Button>
+        </div>
+      </div>}
       {proposal.draftRedacted ? (
         <div className="p-2.5 rounded-lg bg-critical-surface border border-line text-xs text-critical">
           来源读取权限已撤销，草稿正文已脱敏并禁止批准。
@@ -214,10 +242,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               data-field="draft-subject"
               disabled={!isPending || busy}
               value={subject}
-              onChange={(e) => {
-                setSubject(e.target.value);
-                setDirty(true);
-              }}
+              onChange={(e) => update(e.target.value, body)}
               className="w-full rounded-lg border border-line px-2.5 py-1.5 text-xs bg-surface focus:bg-canvas focus:border-solid focus:outline-none disabled:opacity-60"
             />
           </div>
@@ -228,10 +253,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
               data-field="draft-body"
               disabled={!isPending || busy}
               value={body}
-              onChange={(e) => {
-                setBody(e.target.value);
-                setDirty(true);
-              }}
+              onChange={(e) => update(subject, e.target.value)}
               className="w-full rounded-lg border border-line px-2.5 py-1.5 text-xs bg-surface focus:bg-canvas focus:border-solid focus:outline-none disabled:opacity-60"
             />
           </div>
@@ -254,13 +276,15 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             <Button
               type="button"
               data-action="save-draft"
-              disabled={!dirty || busy}
+              disabled={!dirty || busy || conflict}
               onClick={() => void handleSaveDraft()}
               className="px-3 py-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink text-xs font-medium disabled:opacity-55"
             >
               保存草稿
             </Button>
           )}
+          {dirty && !conflict && <Button type="button" hierarchy="tertiary" data-action="discard-draft"
+            onClick={discard} disabled={busy}>放弃修改</Button>}
           <Button
             type="button"
             data-action="approve"

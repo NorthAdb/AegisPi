@@ -17,6 +17,7 @@ const baselines: Record<number, string> = {
 const baseline = baselines[baselineVersion];
 assert.ok(baseline);
 const expected = Number(process.argv[2] ?? 18);
+const forwardRef = process.argv[4];
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-migration-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
@@ -91,7 +92,18 @@ try {
   await legacy.close();
   open = undefined;
   maintenance(oldEntry, "--paired-backup");
-  const currentEntry = path.resolve("src/index.ts");
+  let currentEntry = path.resolve("src/index.ts");
+  let ForwardHost = AegisHostRuntime;
+  if (forwardRef) {
+    const forward = path.join(root, "forward");
+    const forwardArchive = path.join(root, "forward.tar");
+    mkdirSync(forward);
+    run("git", ["archive", "--format=tar", "-o", forwardArchive, forwardRef, "src", "package.json"]);
+    run("tar", ["-xf", forwardArchive, "-C", forward]);
+    symlinkSync(path.resolve("node_modules"), path.join(forward, "node_modules"), "junction");
+    currentEntry = path.join(forward, "src", "index.ts");
+    ForwardHost = (await import(pathToFileURL(path.join(forward, "src", "runtime", "harness.ts")).href)).AegisHostRuntime;
+  }
   maintenance(currentEntry, "--verify-paired-backup");
   const snapshots = hashes(backup);
 
@@ -101,7 +113,7 @@ try {
       assert.deepEqual(hashes(dataDir), snapshots);
       assert.deepEqual(hashes(backup), snapshots);
     }
-    const host = open = label === "forward" ? await AegisHostRuntime.start(config) : await BaselineHost.start(config);
+    const host = open = label === "forward" ? await ForwardHost.start(config) : await BaselineHost.start(config);
     assert.equal(schema(host), version);
     const tokenColumns = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"];
     const reservationSchema = host.govDb.prepare("PRAGMA table_info(budget_reservations)").all() as Array<{ name: string }>;
@@ -158,7 +170,8 @@ try {
     open = undefined;
   }
   assert.equal((await model.stats()).totalPhysicalRequests, 3);
-  console.log(JSON.stringify({ schema: [baselineVersion, expected, baselineVersion], baseline, commands, snapshots, physicalRequests: 3,
+  console.log(JSON.stringify({ schema: [baselineVersion, expected, baselineVersion], baseline, forward: forwardRef ?? "working-tree",
+    commands, snapshots, physicalRequests: 3,
     titleAndSearchWritten: expected >= 15, attachmentWritten: expected >= 16 && baselineVersion === 15, restoredPairByteIdentical: true,
     preserved: ["memory", "ledger", "epoch", "Pi trace", "single-session shadow"], node: process.version, sqlite: process.versions.sqlite }));
 } finally {

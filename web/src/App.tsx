@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
+import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
+  clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
 import { Button, Card, Input } from "@earendil-works/elanor-react";
 import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
 import { CommandPalette, type Command } from "./components/CommandPalette";
@@ -43,7 +45,7 @@ export const App: React.FC = () => {
   const [conversationManagement, setConversationManagement] = useState(false);
   const [conversationDialog, setConversationDialog] = useState<{ item: ConversationItem; action: "rename" | "delete" }>();
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [, updateDraftView] = useState(0);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
   const [todoReminders, setTodoReminders] = useState<PersonalTodoView[]>([]);
   const inboxCount = pendingApprovalCount + todoReminders.length;
@@ -55,6 +57,13 @@ export const App: React.FC = () => {
   const selectionSeqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const creatingConversationRef = useRef(false);
+
+  const changeDraft = (key: string, content: string, expected?: string) => {
+    if (expected !== undefined && (readDraft<string>(key) ?? "") !== expected) return;
+    if (content) writeDraft(key, content);
+    else clearDraft(key);
+    updateDraftView((value) => value + 1);
+  };
 
   useEffect(() => {
     setWorkspaceWarning(false);
@@ -168,6 +177,7 @@ export const App: React.FC = () => {
   const deleteConversation = async (item: ConversationItem) => {
     const { data } = await api.deleteConversation(item);
     if (!data.ok) return data.code === "conversation_busy" ? "会话仍有运行或待处理事项，完成后可删除。" : "无法删除会话，请刷新后重试。";
+    if (principalId) clearConversationDrafts(principalId, item.runtimeEpoch, item.conversationId);
     setConversations((current) => current.filter((entry) => entry.conversationId !== item.conversationId || entry.runtimeEpoch !== item.runtimeEpoch));
     if (selectedIdRef.current === item.conversationId) {
       selectionSeqRef.current++;
@@ -185,6 +195,7 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    clearLegacyChatRetries();
     void (async () => {
       try {
         const me = await api.me();
@@ -223,8 +234,21 @@ export const App: React.FC = () => {
       const { name, code } = JSON.parse(event.data) as { name: string; code: string };
       showToast(`例程「${name}」执行失败 · ${code}`);
     });
-    source.onerror = () => setTodoReminders([]);
-    return () => source.close();
+    let checking = false;
+    const verifySession = () => {
+      if (checking) return;
+      checking = true;
+      void api.me().catch(() => {}).finally(() => { checking = false; });
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") verifySession(); };
+    source.onerror = () => { setTodoReminders([]); verifySession(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", verifySession);
+    return () => {
+      source.close();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", verifySession);
+    };
   }, [principalId]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -247,14 +271,8 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleLogout = async () => {
-    try {
-      const result = await api.logout();
-      if (!result.data.ok) throw new Error("logout");
-    } catch {
-      showToast("未能注销，请在连接恢复后重试。");
-      return;
-    }
+  const endSession = useCallback(() => {
+    clearAllDrafts();
     refreshSeqRef.current += 1;
     selectionSeqRef.current = 0;
     selectedIdRef.current = null;
@@ -272,8 +290,30 @@ export const App: React.FC = () => {
     setRunTarget(undefined);
     setConversations([]);
     setSelectedConversationId(null);
-    setDrafts({});
     setTodoReminders([]);
+  }, []);
+
+  useEffect(() => {
+    const expire = () => { endSession(); broadcastAuthEnded(); };
+    window.addEventListener(AUTH_ENDED, expire);
+    const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(AUTH_CHANNEL);
+    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) endSession(); };
+    return () => {
+      window.removeEventListener(AUTH_ENDED, expire);
+      channel?.close();
+    };
+  }, [endSession]);
+
+  const handleLogout = async () => {
+    try {
+      const result = await api.logout();
+      if (!result.data.ok && result.status !== 401) throw new Error("logout");
+    } catch {
+      showToast("未能注销，请在连接恢复后重试。");
+      return;
+    }
+    endSession();
+    broadcastAuthEnded();
   };
 
   const handleCreateConversation = async (draft?: string) => {
@@ -284,7 +324,7 @@ export const App: React.FC = () => {
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
-        if (draft) setDrafts((current) => ({ ...current, [`${epoch}:${id}`]: draft }));
+        if (draft && principalId) changeDraft(draftKey(principalId, epoch, id, "chat"), draft);
         setConversations((current) =>
           current.some((item) => item.conversationId === id && item.runtimeEpoch === epoch)
             ? current
@@ -340,7 +380,9 @@ export const App: React.FC = () => {
     </div>
   );
 
-  const draftKey = `${conversations.find((item) => item.conversationId === selectedConversationId)?.runtimeEpoch ?? activeRuntimeEpoch}:${selectedConversationId}`;
+  const draftEpoch = conversations.find((item) => item.conversationId === selectedConversationId)?.runtimeEpoch ?? activeRuntimeEpoch;
+  const chatDraftKey = draftKey(principalId, draftEpoch, selectedConversationId ?? "new", "chat");
+  const chatDraft = readDraft<unknown>(chatDraftKey);
   const commands: Command[] = [
     ...views.map(({ id, label }) => ({ id: `view-${id}`, title: label, group: "视图", keywords: id, run: () => changeView(id) })),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
@@ -406,19 +448,13 @@ export const App: React.FC = () => {
         onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
           <ChatView
-            key={draftKey}
+            key={chatDraftKey}
             principalId={principalId}
             activeRuntimeEpoch={activeRuntimeEpoch}
             conversations={conversations}
             selectedConversationId={selectedConversationId}
-            draft={drafts[draftKey] ?? ""}
-            onDraftChange={(content, expected) => setDrafts((current) => {
-              if (expected !== undefined && (current[draftKey] ?? "") !== expected) return current;
-              if (content) return { ...current, [draftKey]: content };
-              const remaining = { ...current };
-              delete remaining[draftKey];
-              return remaining;
-            })}
+            draft={typeof chatDraft === "string" ? chatDraft : ""}
+            onDraftChange={(content, expected) => changeDraft(chatDraftKey, content, expected)}
             onCreateConversation={handleCreateConversation}
             onBranchCreated={(from, id) => {
               if (selectedIdRef.current === from) openConversation(id);
@@ -445,6 +481,7 @@ export const App: React.FC = () => {
         )}
         {activeView === "approvals" && (
           <ApprovalsView
+            principalId={principalId}
             reminders={todoReminders}
             onFollowUpTodo={handleFollowUpTodo}
             onJumpToConversation={openConversation}

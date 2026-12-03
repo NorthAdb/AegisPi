@@ -1,3 +1,5 @@
+import { AUTH_ENDED, clearAllDrafts } from "./tab-drafts";
+
 export interface HealthInfo {
   health: string;
   uiMode?: string;
@@ -827,6 +829,10 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: nu
     },
   });
   const data = (await res.json().catch(() => ({}))) as T;
+  if (res.status === 401 && url !== "/api/auth/login") {
+    clearAllDrafts();
+    window.dispatchEvent(new Event(AUTH_ENDED));
+  }
   return { status: res.status, data };
 }
 
