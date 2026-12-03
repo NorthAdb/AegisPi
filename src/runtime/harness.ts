@@ -165,6 +165,7 @@ import {
 } from "./models.ts";
 import type { EmailSubmissionPayload, SmtpEndpointConfig } from "./submitter.ts";
 import { HostPhaseTelemetry, type PhaseAttribution } from "./telemetry.ts";
+import { createRoutinePrecheck } from "./routine-precheck.ts";
 
 export type HostHealthState = "RECOVERING" | "READY" | "NEEDS_ATTENTION" | "STOPPED";
 
@@ -1332,6 +1333,9 @@ export class AegisHostRuntime {
       background = stageThree ? new BackgroundWorkers({
         db: govDb, epoch: () => epochBox.current, harness: () => harnessRef,
         slots: () => config.modelSlots, sandbox: sandboxJobs, now: nowFn, checkpoint: config.onBackgroundWorkerCheckpoint,
+        sanitizeActivity: (text) => sanitizeConversationText(text, [
+          ...config.vault.registeredSecretMarkersForAudit(), ...(config.consoleCredentials?.values() ?? []),
+        ]),
         changed: (conversationId) => emitChange({ conversationId, kind: "pi_task_graph" }),
         canReport: (input) => {
           const pool = getBudgetPoolBinding(govDb!, input.runtimeEpoch, input.ownerTaskId)?.pool ?? "prod";
@@ -1448,6 +1452,7 @@ export class AegisHostRuntime {
           workspaceWriteHandler: config.workspaceWriteHandler,
           workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
           workspaceReadPaths: config.workspaceReadPaths,
+          onWorkerToolOutput: (conversationId, text) => background?.recordToolOutput(conversationId, text),
           webSearch: config.webSearch,
           customMcp,
           webFetchFixture: config.webFetchFixture,
@@ -2234,6 +2239,12 @@ export class AegisHostRuntime {
           govDb,
           now: nowFn,
           intervalMs: config.routinePollIntervalMs ?? 30_000,
+          precheck: stageThree ? createRoutinePrecheck({
+            db: govDb, vault: config.vault, now: nowFn, workspaceRoot: config.workspaceReadRoot,
+            workspacePaths: config.workspaceReadPaths,
+            imap: () => typeof config.imapEndpoint === "function" ? config.imapEndpoint() : config.imapEndpoint ?? null,
+            github: () => typeof config.githubMcpBridge === "function" ? config.githubMcpBridge() : config.githubMcpBridge ?? null,
+          }) : undefined,
           admitTrigger: async ({ routine, trigger }) => {
             const conv = await host.createManagedConversation({
               principalId: routine.principal_id,
@@ -3256,6 +3267,14 @@ export class AegisHostRuntime {
 
   async cancelBackgroundWorker(taskId: string, runtimeEpoch: string, principalId: string): Promise<boolean> {
     return this.isAcceptingCommands && await this.#background?.cancel(taskId, runtimeEpoch, principalId) === true;
+  }
+
+  async readBackgroundWorkerActivity(runtimeEpoch: string, conversationId: string, principalId: string) {
+    return await this.#background?.activity(runtimeEpoch, conversationId, principalId) ?? {};
+  }
+
+  async interruptBackgroundWorker(taskId: string, runtimeEpoch: string, principalId: string, expectedToolTaskId?: string) {
+    return await this.#background?.interrupt(taskId, runtimeEpoch, principalId, expectedToolTaskId) ?? 403;
   }
 
   async revokeBackgroundWorkerAccess(): Promise<void> {

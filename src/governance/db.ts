@@ -470,6 +470,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateConversationManagement(db);
     migrateAttachmentsAndCustomMcp(db);
     migrateBudgetTokenUsage(db);
+    migrateRoutinePrechecks(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1179,6 +1180,19 @@ export function migrateStageThreeSchema(db: DatabaseSync): void {
       DROP TABLE source_read_grants;
       ALTER TABLE source_read_grants_v11 RENAME TO source_read_grants;
       PRAGMA user_version = 11;
+    `);
+  });
+}
+
+function migrateRoutinePrechecks(db: DatabaseSync): void {
+  withImmediateTx(db, () => {
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 18) return;
+    db.exec(`
+      ALTER TABLE routines ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failures >= 0);
+      ALTER TABLE routines ADD COLUMN failure_notified INTEGER NOT NULL DEFAULT 0 CHECK (failure_notified IN (0, 1));
+      ALTER TABLE routines ADD COLUMN precheck_spec_json TEXT;
+      ALTER TABLE routine_triggers ADD COLUMN precheck_digest TEXT;
+      PRAGMA user_version = 18;
     `);
   });
 }

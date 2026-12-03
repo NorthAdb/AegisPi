@@ -170,10 +170,13 @@ function Timeline({ turn }: { turn: Turn }) {
   );
 }
 
-export function ActivityPanel({ turn, onClose }: { turn: Turn | undefined; onClose: () => void }) {
+export function ActivityPanel({ turn, onClose, workerActivity }: {
+  turn: Turn | undefined; onClose: () => void; workerActivity?: React.ReactNode;
+}) {
   const phone = usePhoneLayout();
   const titleId = useId();
   if (phone) return <Sheet title="活动时间线" open={Boolean(turn)} onClose={onClose}>
+    {workerActivity}
     {turn && <Timeline key={turn.id} turn={turn} />}
   </Sheet>;
   return <aside className="activity-side-panel" data-open={Boolean(turn) || undefined} aria-labelledby={titleId}
@@ -183,7 +186,22 @@ export function ActivityPanel({ turn, onClose }: { turn: Turn | undefined; onClo
         <h2 id={titleId}>活动时间线</h2>
         <Button hierarchy="tertiary" className="panel-close" aria-label="关闭活动时间线" onClick={onClose}><CloseIcon /></Button>
       </header>
+      {workerActivity}
       {turn && <Timeline key={turn.id} turn={turn} />}
     </div>
   </aside>;
+}
+
+export function WorkerToolElapsed({ seconds }: { seconds: number }) {
+  const [displayed, setDisplayed] = useState(seconds);
+  useEffect(() => {
+    const start = performance.now();
+    setDisplayed((value) => Math.max(value, seconds));
+    const timer = setInterval(() => {
+      const elapsed = seconds + Math.floor((performance.now() - start) / 1000);
+      setDisplayed((value) => Math.max(value, elapsed));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [seconds]);
+  return <>{displayed} 秒</>;
 }

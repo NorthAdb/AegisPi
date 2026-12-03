@@ -221,6 +221,7 @@ export interface AegisPolicyExtensionOptions {
   workspaceWriteHandler?: ManagedWorkspaceWriteHandler;
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
+  onWorkerToolOutput?: (conversationId: string, text: string) => void;
   runSandboxJob?: (params: {
     conversationId: string; taskId: string; callId: string; templateId: string; signal: AbortSignal;
   }) => Promise<{ state: string; reason?: string }>;
@@ -1525,7 +1526,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     ],
     hooks: [
       hook(ToolTask, {
-        afterTool: (_call, result) => {
+        afterTool: (_call, result, api) => {
           const markers = options.vault?.registeredSlotMarkersForAudit() ?? [];
           const scanner = createStreamingSecretScanner([
             ...markers,
@@ -1535,8 +1536,10 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           const metadata = JSON.stringify([result.details, result.structuredOutput, result.diagnostics]);
           const text = chunks.map(scanner.write).join("") + scanner.flush();
           if (text !== chunks.join("") || scanner.write(metadata) + scanner.flush() !== metadata) {
+            options.onWorkerToolOutput?.(String(api.conversationId), "[credential_redacted]");
             return { isError: true, output: [{ type: "text", text: "[credential_redacted]" }] };
           }
+          options.onWorkerToolOutput?.(String(api.conversationId), text);
           return result;
         },
         beforeTool: async (call, api) => {

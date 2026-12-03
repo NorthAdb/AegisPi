@@ -94,7 +94,7 @@ export function statOperatorWorkspaceFile(root: string, relPath: string) {
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
   const info = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
   if (!info?.isFile() || info.nlink !== 1 || info.isSymbolicLink()) throw new WorkspaceReadError("workspace_file_missing");
-  return { relPath: resolved.normalizedRelPath, sizeBytes: info.size };
+  return { relPath: resolved.normalizedRelPath, sizeBytes: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
 }
 
 export function readWorkspaceFile(root: string, relPath: string) {

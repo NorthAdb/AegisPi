@@ -1,13 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
-  configure, defineExtension, defineTask, SubmissionSettled,
+  configure, defineExtension, defineTask, InboxDoc, LiveDoc, SubmissionSettled, ToolTask,
   type ConversationId, type Harness, type TaskGraph, type TaskId, type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { hasConversationAccess } from "../governance/access.ts";
 import { registerConversationScope, type ScopeRow } from "../governance/approvals.ts";
 import { getPersistedBudgetBinding, persistBudgetTaskBinding } from "../governance/budget.ts";
-import { withImmediateTx } from "../governance/db.ts";
+import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import {
   checkConversationModelDisclosure, inheritConversationSources, listConversationSources, persistWorkerExecutionRoot, recordConversationSource,
@@ -64,6 +64,7 @@ interface BackgroundOptions {
   changed: (conversationId: string) => void;
   canReport: (input: WorkerInput) => boolean;
   checkpoint?: (phase: "before_dispatch" | "before_report" | "after_report_commit", taskId: string) => void | Promise<void>;
+  sanitizeActivity: (text: string) => string;
 }
 
 export function listBackgroundWorkerReceipts(db: DatabaseSync, runtimeEpoch: string, parentId: string): Binding[] {
@@ -77,6 +78,8 @@ export class BackgroundWorkers {
   readonly #options: BackgroundOptions;
   #graph: TaskGraph | undefined;
   #sweeping = false;
+  #toolStarted = new Map<string, number>();
+  #recentOutput = new Map<string, string>();
 
   constructor(options: BackgroundOptions) { this.#options = options; }
 
@@ -271,7 +274,88 @@ export class BackgroundWorkers {
       }
     }
     this.#graph = graph;
+    for (const id of this.#toolStarted.keys()) if (!graph.tasks[id]) this.#toolStarted.delete(id);
+    for (const node of Object.values(graph.tasks)) {
+      const id = String(node.id);
+      if (node.kind === ToolTask.definition.name && node.state.status === "running" && !this.#toolStarted.has(id)) {
+        this.#toolStarted.set(id, performance.now());
+      }
+    }
     for (const parent of affected) this.#options.changed(parent);
+  }
+
+  recordToolOutput(childId: string, text: string): void {
+    const row = this.#child(this.#options.epoch(), childId);
+    if (!row || row.cancelled_at !== null || !LIVE_GOVERNANCE.includes(row.status)) return;
+    const summary = this.#options.sanitizeActivity(text).replace(/\s+/gu, " ").trim();
+    if (!summary) return;
+    this.#recentOutput.delete(row.task_id);
+    this.#recentOutput.set(row.task_id, Array.from(summary).slice(0, 200).join(""));
+    if (this.#recentOutput.size > 64) this.#recentOutput.delete(this.#recentOutput.keys().next().value!);
+    this.#options.changed(row.parent_conversation_id);
+  }
+
+  async activity(runtimeEpoch: string, parentId: string, principalId: string) {
+    const harness = this.#options.harness();
+    if (!harness || runtimeEpoch !== this.#options.epoch()) return {};
+    const result: Record<string, { tool: { taskId: string; name: string; elapsedSeconds: number } | null;
+      queuedSteers: number; recentOutput: string | null }> = {};
+    const rows = listBackgroundWorkerReceipts(this.#options.db, runtimeEpoch, parentId).filter((row) =>
+      row.principal_id === principalId && row.status === "RUNNING" && row.cancelled_at === null);
+    await Promise.all(rows.map(async (row) => {
+      const child = Number(row.child_conversation_id) as ConversationId;
+      const [live, inbox] = await Promise.all([
+        harness.snapshot(LiveDoc, child, BACKGROUND_CONTEXT),
+        harness.snapshot(InboxDoc, child, BACKGROUND_CONTEXT),
+      ]);
+      const auth = { runtimeEpoch, principalId, scopeId: row.scope_id, conversationIds: [parentId, row.child_conversation_id],
+        now: this.#options.now() };
+      if (runtimeEpoch !== this.#options.epoch() ||
+          !hasConversationAccess(this.#options.db, { ...auth, conversationId: row.child_conversation_id }) ||
+          !verifyAllConversationSourcesReadAuthorized(this.#options.db, auth).ok) return;
+      const tool = live?.tools?.find((entry) => entry.status === "running" && entry.taskId !== undefined &&
+        this.#graph?.tasks[String(entry.taskId)]?.abortRequested === false);
+      const since = tool?.taskId && this.#toolStarted.get(String(tool.taskId));
+      result[row.task_id] = {
+        tool: tool ? { taskId: String(tool.taskId), name: tool.name,
+          elapsedSeconds: typeof since === "number" ? Math.floor((performance.now() - since) / 1000) : 0 } : null,
+        queuedSteers: inbox?.items.filter((item) => item.mode === "steer").length ?? 0,
+        recentOutput: this.#recentOutput.get(row.task_id) ?? null,
+      };
+    }));
+    return result;
+  }
+
+  async interrupt(taskId: string, runtimeEpoch: string, principalId: string, expectedToolTaskId?: string): Promise<200 | 403 | 409> {
+    if (runtimeEpoch !== this.#options.epoch() || !/^[1-9]\d{0,14}$/.test(taskId)) return 403;
+    const row = this.#row(runtimeEpoch, taskId);
+    if (!row || row.principal_id !== principalId ||
+        !hasConversationAccess(this.#options.db, { runtimeEpoch, conversationId: row.parent_conversation_id, principalId })) return 403;
+    const harness = this.#options.harness();
+    if (!harness || row.cancelled_at !== null || row.status !== "RUNNING") return 409;
+    const child = Number(row.child_conversation_id) as ConversationId;
+    const live = await harness.snapshot(LiveDoc, child, BACKGROUND_CONTEXT);
+    const slot = live?.tools?.find((tool) => tool.status === "running" && tool.taskId !== undefined &&
+      (expectedToolTaskId === undefined || String(tool.taskId) === expectedToolTaskId));
+    if (slot?.taskId === undefined) return 409;
+    const [anchor, activeTool] = await Promise.all([
+      harness.getTask(Number(taskId) as TaskId, BACKGROUND_CONTEXT), harness.getTask(slot.taskId, BACKGROUND_CONTEXT),
+    ]);
+    const input = anchor?.kind === TASK_KIND ? anchor.input as unknown as WorkerInput : undefined;
+    if (!input || !this.#authorized(input, taskId) || !this.#sourcesAllowed(input, [row.child_conversation_id])) return 403;
+    if (activeTool?.kind !== ToolTask.definition.name || activeTool.conversationId !== child ||
+        activeTool.abortRequested || activeTool.state.status !== "running" ||
+        activeTool.owner !== live?.run?.taskId) return 409;
+    const disposition = await harness.abortTask(activeTool.id, BACKGROUND_CONTEXT);
+    if (disposition !== "marked") return 409;
+    writeAuditEvent(this.#options.db, {
+      entityType: "background_worker", entityId: taskId, eventKey: `interrupt:${runtimeEpoch}:${activeTool.id}`,
+      eventType: "worker_tool_interrupted", occurredAt: this.#options.now(),
+      details: { runtimeEpoch, principalId, scopeId: row.scope_id, toolTaskId: activeTool.id, toolName: slot.name,
+        conversationId: row.parent_conversation_id },
+    });
+    this.recordToolOutput(row.child_conversation_id, `工具 ${slot.name} 已中断`);
+    return 200;
   }
 
   async cancel(taskId: string, runtimeEpoch: string, principalId: string): Promise<boolean> {

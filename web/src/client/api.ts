@@ -320,7 +320,9 @@ export interface ConversationSnapshot {
   thinking?: ConversationThinking | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
-  backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null; canCancel: boolean }>;
+  backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null;
+    canCancel: boolean; activity?: { tool: { taskId: string; name: string; elapsedSeconds: number } | null;
+      queuedSteers: number; recentOutput: string | null } | null }>;
   workerTasks: Array<{
     workerConversationId: string;
     parentConversationId: string;
@@ -585,6 +587,9 @@ export interface RoutineItem {
   lastRunUtcMs: number | null;
   lastStatus: string | null;
   lastResultSummary: string | null;
+  precheckKind: string | null;
+  consecutiveFailures: number;
+  latestError: string | null;
   lastConversationId: string | null;
   triggers: Array<{
     triggerId: string;
@@ -900,6 +905,10 @@ export const api = {
     reqJson<{ ok: boolean; code: string }>(`/api/workers/${encodeURIComponent(taskId)}/cancel`, {
       method: "POST", body: JSON.stringify({ runtimeEpoch }),
     }),
+  interruptWorker: (taskId: string, runtimeEpoch: string, toolTaskId: string) =>
+    reqJson<{ ok: boolean; code: string }>(`/api/workers/${encodeURIComponent(taskId)}/interrupt`, {
+      method: "POST", body: JSON.stringify({ runtimeEpoch, toolTaskId }),
+    }),
   saveDraft: (
     proposalId: string,
     params: { conversationId: string; expectedHeadRev: number; target?: string; payload: Record<string, unknown> },
@@ -1067,6 +1076,8 @@ export const api = {
     nextRunUtcMs: number;
     confirmed: boolean;
     rememberRule: boolean;
+    precheck?: { kind: "imap_unread_delta" } | { kind: "workspace_mtime_delta"; path: string } |
+      { kind: "github_readonly_delta"; repoId: string; ref: string; path: string };
   }) =>
     reqJson<{ ok: boolean; routineId?: string; code?: string; error?: string }>("/api/routines", {
       method: "POST",

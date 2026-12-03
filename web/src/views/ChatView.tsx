@@ -19,7 +19,7 @@ import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../componen
 import type { ChatAttachment } from "../client/api";
 
 import { Button, Composer, CopyButton, TextArea } from "@earendil-works/elanor-react";
-import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS } from "../components/ChatActivity";
+import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
 
 const WORKER_STATUS: Record<string, string> = {
   PREPARED: "准备中", RUNNING: "运行中", REPORT_READY: "待回流", COMPLETED: "已完成",
@@ -316,14 +316,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => { setSteer(false); }, [selectedConversationId, foreground?.running]);
   useEffect(() => { continueKey.current = undefined; }, [selectedConversationId]);
 
-  const control = async (action: "abort" | "continue" | "cancel", taskId?: string) => {
+  const control = async (action: "abort" | "continue" | "cancel" | "interrupt", taskId?: string, toolTaskId?: string) => {
     if (!selectedConversationId || !snapshot?.isActiveEpoch || pendingControl) return;
+    if ((action === "interrupt" && (!taskId || !toolTaskId)) || (action === "cancel" && !taskId)) return;
     setPendingControl(true);
     setChatError(null);
     try {
       if (action === "continue") continueKey.current ??= crypto.randomUUID();
-      const result = action === "cancel" && taskId
-        ? await api.cancelWorker(taskId, snapshot.runtimeEpoch)
+      const result = action === "interrupt" && taskId && toolTaskId
+        ? await api.interruptWorker(taskId, snapshot.runtimeEpoch, toolTaskId)
+        : action === "cancel" && taskId ? await api.cancelWorker(taskId, snapshot.runtimeEpoch)
         : await api.controlForeground(selectedConversationId, action === "continue" ? "continue" : "abort", snapshot.runtimeEpoch, continueKey.current);
       if (!result.data.ok) setChatError(result.status === 403 ? "当前会话的操作权限已失效。" : "操作未受理，请刷新后重试。");
       else if (action === "continue") continueKey.current = undefined;
@@ -475,6 +477,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const renderWorkerActivity = (worker: (typeof background)[number]) => worker.activity && (
+    <div className="text-muted break-words mt-1" data-worker-activity={worker.taskId}>
+      {worker.activity.tool && <div>{TOOL_LABELS[worker.activity.tool.name] ?? worker.activity.tool.name} · <WorkerToolElapsed
+        key={worker.activity.tool.taskId} seconds={worker.activity.tool.elapsedSeconds} /></div>}
+      {worker.activity.queuedSteers > 0 && <div>{worker.activity.queuedSteers} 条纠偏待处理</div>}
+      {worker.activity.recentOutput && <div className="line-clamp-2">{worker.activity.recentOutput}</div>}
+    </div>
+  );
+
   const renderWorkerQueue = () => (
       <div className="p-3 border-t border-line bg-surface">
         <div className="flex items-center justify-between mb-2">
@@ -486,17 +497,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scroll">
           {background.map((worker) => (
             <div key={worker.taskId} data-worker-id={worker.taskId} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas p-2 text-[11px]">
-              <div>
+              <div className="min-w-0">
                 <span className="font-semibold">Worker #{worker.taskId}</span>
                 <span className="ml-2 text-muted">{WORKER_STATUS[worker.status] ?? worker.status}</span>
                 {worker.phase && worker.status === "RUNNING" && WORKER_PHASE[worker.phase] && (
                   <span className="ml-2 text-muted">{WORKER_PHASE[worker.phase]}</span>
                 )}
+                {renderWorkerActivity(worker)}
               </div>
-              {worker.canCancel && snapshot?.isActiveEpoch && (
+              {worker.canCancel && snapshot?.isActiveEpoch && <div className="flex flex-wrap justify-end shrink-0">
+                {worker.activity?.tool && <button type="button" disabled={pendingControl}
+                  data-worker-interrupt={worker.taskId}
+                  onClick={() => void control("interrupt", worker.taskId, worker.activity?.tool?.taskId)}
+                  className="min-h-8 rounded px-2 font-semibold text-ink hover:bg-filled disabled:opacity-50">中断工具</button>}
                 <button type="button" disabled={pendingControl} onClick={() => void control("cancel", worker.taskId)}
                   className="min-h-8 rounded px-2 font-semibold text-ink hover:bg-filled disabled:opacity-50">取消</button>
-              )}
+              </div>}
             </div>
           ))}
           {(snapshot?.workerTasks ?? []).length + background.length === 0 ? (
@@ -1085,7 +1101,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       </div>
 
-      <ActivityPanel turn={focusedActivity} onClose={() => setActivityTurn(undefined)} />
+      <ActivityPanel turn={focusedActivity} onClose={() => setActivityTurn(undefined)}
+        workerActivity={background.filter((worker) => worker.activity).map((worker) =>
+          <div key={worker.taskId} className="px-3 py-2 text-xs">Worker #{worker.taskId}{renderWorkerActivity(worker)}</div>)} />
 
       {workspaceRefOpen && (
         <WorkspaceReferenceModal

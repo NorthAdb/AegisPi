@@ -521,6 +521,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                       下次运行：{r.nextRunLocalText ?? "无（一次性或已暂停）"} · 时区：{r.timezone}
                     </div>
                     {r.lastResultSummary && <div className="text-muted">最近结果：{r.lastResultSummary}</div>}
+                    {r.consecutiveFailures > 0 && <div className="text-critical break-words" data-routine-failure-streak>
+                      连续失败 {r.consecutiveFailures} 次{r.latestError ? ` · ${r.latestError}` : ""}
+                    </div>}
                     {Array.isArray(r.triggers) && r.triggers.length > 0 && (
                       <div className="pt-1.5 space-y-1">
                         {r.triggers.slice(0, 5).map((trig: {

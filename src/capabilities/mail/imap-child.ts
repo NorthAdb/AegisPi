@@ -27,6 +27,7 @@ interface ImapChildInput {
   connectivityOnly?: boolean;
   verifyReadOnly?: boolean;
   recentLimit?: number;
+  unreadUidOnly?: boolean;
   timeoutMs?: number;
   includeEnvValuesForAudit?: boolean;
 }
@@ -346,6 +347,24 @@ async function main(): Promise<void> {
     }
     const uidValidityMatch = /UIDVALIDITY\s+(\d+)/i.exec(examineResp);
     const uidValidity = uidValidityMatch ? Number(uidValidityMatch[1]) : 0;
+
+    if (input.unreadUidOnly) {
+      if (uidValidity <= 0 || !/\[READ-ONLY\]/i.test(examineResp)) throw new Error("imap_precheck_examine_invalid");
+      const search = await wire.command("U1", "UID SEARCH UNSEEN");
+      const list = /^\* SEARCH(?: ([\d ]+))?\r?$/im.exec(search);
+      if (!/\bU1 OK\b/i.test(search) || !list) throw new Error("imap_precheck_search_failed");
+      let unreadUid = 0;
+      for (const value of list[1]?.trim().split(/\s+/) ?? []) {
+        if (!value) continue;
+        const uid = Number(value);
+        if (!Number.isSafeInteger(uid) || uid < 1 || uid > 0xffffffff) throw new Error("imap_precheck_uid_invalid");
+        unreadUid = Math.max(unreadUid, uid);
+      }
+      await wire.command("A9", "LOGOUT").catch(() => {});
+      wire.close();
+      writeResult({ ok: true, code: "unread_uid", mode: input.mode, tlsVerified: true, readOnlyExamine: true,
+        usedBodyPeek: false, uidValidity, unreadUid }, secrets);
+    }
 
     if (input.connectivityOnly) {
       await wire.command("A9", "LOGOUT").catch(() => {});

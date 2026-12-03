@@ -219,6 +219,10 @@ export const App: React.FC = () => {
         return [...active.values()].sort((a, b) => (a.remindAt ?? 0) - (b.remindAt ?? 0));
       });
     });
+    source.addEventListener("routine_failure", (event: MessageEvent<string>) => {
+      const { name, code } = JSON.parse(event.data) as { name: string; code: string };
+      showToast(`例程「${name}」执行失败 · ${code}`);
+    });
     source.onerror = () => setTodoReminders([]);
     return () => source.close();
   }, [principalId]);

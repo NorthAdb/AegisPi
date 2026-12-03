@@ -11,10 +11,12 @@ import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harnes
 import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
 
 const baselineVersion = Number(process.argv[3] ?? 12);
-const baselines: Record<number, string> = { 12: "3b9d215", 14: "ddeba96", 15: "6a6cea8f6a40237a92edd9953d02a78e042b0760", 16: "4ad0ae9" };
+const baselines: Record<number, string> = {
+  12: "3b9d215", 14: "ddeba96", 15: "6a6cea8f6a40237a92edd9953d02a78e042b0760", 16: "4ad0ae9", 17: "dd1188d",
+};
 const baseline = baselines[baselineVersion];
 assert.ok(baseline);
-const expected = Number(process.argv[2] ?? 17);
+const expected = Number(process.argv[2] ?? 18);
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-migration-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
@@ -105,6 +107,10 @@ try {
     const reservationSchema = host.govDb.prepare("PRAGMA table_info(budget_reservations)").all() as Array<{ name: string }>;
     for (const column of tokenColumns) {
       assert.equal(reservationSchema.some((field) => field.name === column), version >= 17);
+    }
+    const routineSchema = host.govDb.prepare("PRAGMA table_info(routines)").all() as Array<{ name: string }>;
+    for (const column of ["consecutive_failures", "failure_notified", "precheck_spec_json"]) {
+      assert.equal(routineSchema.some((field) => field.name === column), version >= 18);
     }
     if (version >= 17 && baselineVersion < 17) {
       assert.equal(host.govDb.prepare(`SELECT count(*) AS n FROM budget_reservations

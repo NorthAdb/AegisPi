@@ -24,6 +24,7 @@ import {
   listRoutines,
   listSkillsIndex,
   parseNaturalLanguageRoutine,
+  parseRoutinePrecheck,
   pauseRoutine,
   readSkillDisclosure,
   readWorkspaceFile,
@@ -51,6 +52,7 @@ import {
 } from "../governance/approvals.ts";
 import { sha256Hex } from "../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
+import { scanBufferInMemory } from "../governance/leak-scanner.ts";
 import {
   availableMu,
   BUDGET_POOLS,
@@ -630,7 +632,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       ? config.augmentSnapshot({ principalId, runtimeEpoch: targetEpoch, conversationId: convIdStr })
       : {};
 
-    const backgroundWorkers = config.host.listBackgroundWorkers(targetEpoch, convIdStr);
+    const activity = revokedSourceCount > 0
+      ? {} : (await config.host.readBackgroundWorkerActivity?.(targetEpoch, convIdStr, principalId)) ?? {};
+    const backgroundWorkers = config.host.listBackgroundWorkers(targetEpoch, convIdStr)
+      .map((worker) => ({ ...worker, activity: activity[worker.taskId] ?? null }));
     return {
       conversationId: convIdStr,
       scopeId: convScope.scope_id,
@@ -1159,6 +1164,20 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (typeof body.runtimeEpoch !== "string") return c.json({ ok: false, code: "invalid_runtime_epoch" }, 400);
     const ok = await config.host.cancelBackgroundWorker(c.req.param("taskId"), body.runtimeEpoch, session.principalId);
     return c.json({ ok, code: ok ? "cancel_requested" : "forbidden" }, ok ? 200 : 403);
+  });
+
+  app.post("/api/workers/:taskId/interrupt", async (c) => {
+    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
+    const body = await c.req.json().catch(() => null) as { runtimeEpoch?: unknown; toolTaskId?: unknown } | null;
+    if (!body || typeof body.runtimeEpoch !== "string" || (body.toolTaskId !== undefined &&
+        (typeof body.toolTaskId !== "string" || !/^[1-9]\d{0,14}$/.test(body.toolTaskId)))) {
+      return c.json({ ok: false, code: "invalid_worker_interrupt" }, 400);
+    }
+    const status = await config.host.interruptBackgroundWorker(c.req.param("taskId"), body.runtimeEpoch,
+      c.get("authSession").principalId, body.toolTaskId as string | undefined);
+    return c.json({ ok: status === 200, code: status === 200 ? "worker_tool_interrupted" :
+      status === 403 ? "forbidden" : "worker_no_active_tool" }, status);
   });
 
   app.post("/api/conversations/:id/compact", async (c) => {
@@ -2547,6 +2566,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           scheduleKind: r.schedule_kind,
           scheduleSpec: JSON.parse(r.schedule_json),
           skipCondition: r.skip_condition_json ? JSON.parse(r.skip_condition_json) : null,
+          precheckKind: r.precheck_spec_json ? parseRoutinePrecheck(JSON.parse(r.precheck_spec_json))?.kind ?? null : null,
+          consecutiveFailures: r.consecutive_failures,
+          latestError: r.consecutive_failures > 0 ? triggers.find((trigger) => trigger.state === "FAILED")?.reason ?? null : null,
           enabled: r.enabled === 1,
           nextRunUtcMs: r.next_run_utc_ms,
           nextRunLocalText: r.next_run_utc_ms ? formatUtcInTimezone(r.next_run_utc_ms, r.timezone) : null,
@@ -2597,6 +2619,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       timezone?: string;
       scheduleSpec?: RoutineScheduleSpec;
       skipCondition?: RoutineSkipCondition | null;
+      precheck?: unknown;
       nextRunUtcMs?: number;
       confirmed?: boolean;
       rememberRule?: boolean;
@@ -2605,6 +2628,17 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!body.name || !body.prompt || !body.scheduleSpec) {
       return c.json({ ok: false, error: "invalid_routine_payload" }, 400);
     }
+    let precheck: ReturnType<typeof parseRoutinePrecheck>;
+    try {
+      precheck = parseRoutinePrecheck(body.precheck);
+    } catch {
+      return c.json({ ok: false, error: "invalid_routine_precheck" }, 400);
+    }
+    if (precheck && config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
+    if (precheck && scanBufferInMemory(JSON.stringify(precheck), [
+      ...config.host.config.vault.registeredSlotMarkersForAudit(),
+      ...[...(config.host.config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker })),
+    ]).totalForbiddenHits) return c.json({ ok: false, error: "invalid_routine_precheck" }, 400);
     const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
     const scopeRow = config.host.govDb
       .prepare("SELECT * FROM scopes WHERE scope_id = ?")
@@ -2620,6 +2654,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       timezone: body.timezone ?? config.host.config.zone ?? DEFAULT_TIME_ZONE,
       scheduleSpec: body.scheduleSpec,
       skipCondition: body.skipCondition ?? null,
+      precheck,
       nextRunUtcMs: body.nextRunUtcMs,
       confirmed: body.confirmed,
       rememberRule: body.rememberRule,
@@ -2877,6 +2912,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         if (principalId === session.principalId) wake?.();
       });
       let previous: Map<string, string> | undefined;
+      const routineWatermark = config.host.govDb.prepare("SELECT coalesce(max(seq), 0) AS seq FROM audit_events");
+      let routineCursor = Number(routineWatermark.get()?.seq);
+      const routineNotices = config.host.govDb.prepare(`
+        SELECT a.seq, r.routine_id, r.scope_id, r.name, json_extract(a.details_json, '$.code') AS code
+          FROM audit_events a JOIN routines r ON r.routine_id = a.entity_id
+         WHERE a.event_type = 'routine_failure_notified' AND a.seq > ? AND r.principal_id = ?
+         ORDER BY a.seq LIMIT 50`);
       let heartbeatAt = Date.now() + 15_000;
       try {
         while (!stream.aborted && config.host.runtimeEpoch === epoch) {
@@ -2899,6 +2941,15 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
             }
           }
           previous = current;
+          const watermark = Number(routineWatermark.get()?.seq);
+          const notices = watermark > routineCursor ? routineNotices.all(routineCursor, session.principalId) : [];
+          for (const notice of notices) {
+            routineCursor = Number(notice.seq);
+            if (!hasActiveScopeAccess(config.host.govDb, String(notice.scope_id), session.principalId)) continue;
+            await stream.writeSSE({ event: "routine_failure",
+              data: JSON.stringify({ routineId: notice.routine_id, name: notice.name, code: notice.code }) });
+          }
+          if (notices.length < 50) routineCursor = watermark;
           if (stream.aborted) break;
           await new Promise<void>((resolve) => {
             const timer = setTimeout(() => wake?.(), 1000);

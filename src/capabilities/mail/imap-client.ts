@@ -61,6 +61,7 @@ export interface ImapReadResult {
     contentDigest: string;
   } | null;
   headers?: ImapMessageHeader[];
+  unreadUid?: number;
   childEnvKeysObserved?: string[];
   childEnvValueDigests?: Record<string, string>;
 }
@@ -99,8 +100,11 @@ export async function readImapMessageReadOnly(params: {
   connectivityOnly?: boolean;
   verifyReadOnly?: boolean;
   recentLimit?: number;
+  unreadUidOnly?: boolean;
+  signal?: AbortSignal;
   now?: number;
 }): Promise<ImapReadResult> {
+  params.signal?.throwIfAborted();
   if (params.recentLimit !== undefined &&
       (!Number.isInteger(params.recentLimit) || params.recentLimit < 1 || params.recentLimit > 20)) {
     return { ok: false, code: "invalid_recent_mail_limit", mode: params.endpoint.mode, tlsVerified: false };
@@ -213,6 +217,7 @@ export async function readImapMessageReadOnly(params: {
     stdio: ["pipe", "pipe", "pipe"],
     env: buildMinimalChildEnv(),
     windowsHide: true,
+    signal: params.signal,
   });
 
   const stdinPayload = JSON.stringify({
@@ -231,6 +236,7 @@ export async function readImapMessageReadOnly(params: {
     ...(params.connectivityOnly ? { connectivityOnly: true } : {}),
     ...(params.verifyReadOnly ? { verifyReadOnly: true } : {}),
     ...(params.recentLimit !== undefined ? { recentLimit: params.recentLimit } : {}),
+    ...(params.unreadUidOnly ? { unreadUidOnly: true } : {}),
     ...(params.endpoint.onObserveChildEnv ? { includeEnvValuesForAudit: true } : {}),
     timeoutMs: params.endpoint.timeoutMs ?? 15_000,
   });

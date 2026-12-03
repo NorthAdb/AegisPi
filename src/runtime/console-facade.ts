@@ -63,9 +63,11 @@ export {
   listRoutineDraftsForConversation,
   listRoutines,
   parseNaturalLanguageRoutine,
+  parseRoutinePrecheck,
   pauseRoutine,
   resumeRoutine,
   type RoutineDraftView,
+  type RoutinePrecheckSpec,
   type RoutineScheduleSpec,
   type RoutineSkipCondition,
 } from "../capabilities/timers/routines.ts";

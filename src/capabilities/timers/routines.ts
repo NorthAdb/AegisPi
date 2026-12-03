@@ -25,6 +25,30 @@ export interface RoutineSkipCondition {
   label: string;
 }
 
+export type RoutinePrecheckSpec =
+  | { kind: "imap_unread_delta" }
+  | { kind: "workspace_mtime_delta"; path: string }
+  | { kind: "github_readonly_delta"; repoId: string; ref: string; path: string };
+
+export function parseRoutinePrecheck(input: unknown): RoutinePrecheckSpec | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input !== "object" || Array.isArray(input)) throw new Error("invalid_routine_precheck");
+  const fields = input as Record<string, unknown>;
+  const valid = (value: unknown) => typeof value === "string" && value.trim().length > 0 &&
+    value.length <= 512 && !/[\u0000-\u001f\u007f]/u.test(value);
+  if (fields.kind === "imap_unread_delta" && Object.keys(fields).length === 1) {
+    return { kind: "imap_unread_delta" };
+  }
+  if (fields.kind === "workspace_mtime_delta" && Object.keys(fields).length === 2 && valid(fields.path)) {
+    return { kind: "workspace_mtime_delta", path: fields.path as string };
+  }
+  if (fields.kind === "github_readonly_delta" && Object.keys(fields).length === 4 &&
+      valid(fields.repoId) && valid(fields.ref) && valid(fields.path)) {
+    return { kind: "github_readonly_delta", repoId: fields.repoId as string, ref: fields.ref as string, path: fields.path as string };
+  }
+  throw new Error("invalid_routine_precheck");
+}
+
 export interface RoutinePreview {
   name: string;
   prompt: string;
@@ -49,6 +73,9 @@ export interface RoutineRow {
   schedule_kind: RoutineScheduleKind;
   schedule_json: string;
   skip_condition_json: string | null;
+  precheck_spec_json: string | null;
+  consecutive_failures: number;
+  failure_notified: number;
   enabled: number;
   next_run_utc_ms: number | null;
   last_run_utc_ms: number | null;
@@ -73,6 +100,7 @@ export interface RoutineTriggerRow {
   actual_fired_at?: number | null;
   result_summary?: string | null;
   completed_at?: number | null;
+  precheck_digest?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -440,6 +468,7 @@ function insertRoutine(
     timezone: string;
     scheduleSpec: RoutineScheduleSpec;
     skipCondition?: RoutineSkipCondition | null;
+    precheck?: RoutinePrecheckSpec | null;
     nextRunUtcMs?: number;
     confirmed?: boolean;
     rememberRule?: boolean;
@@ -458,7 +487,7 @@ function insertRoutine(
     now: params.now,
   });
 
-  if (!matchedRule && !params.confirmed) {
+  if ((!matchedRule || params.precheck) && !params.confirmed) {
     return {
       ok: false,
       httpStatus: 409,
@@ -492,10 +521,10 @@ function insertRoutine(
   db.prepare(
     `INSERT INTO routines(
        routine_id, principal_id, scope_id, name, prompt, timezone,
-       schedule_kind, schedule_json, skip_condition_json, enabled,
+       schedule_kind, schedule_json, skip_condition_json, precheck_spec_json, enabled,
        next_run_utc_ms, last_run_utc_ms, last_status, last_result_summary,
        created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, 'SCHEDULED', NULL, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, 'SCHEDULED', NULL, ?, ?)`,
   ).run(
     routineId,
     params.principalId,
@@ -506,6 +535,7 @@ function insertRoutine(
     params.scheduleSpec.kind,
     JSON.stringify(params.scheduleSpec),
     params.skipCondition ? JSON.stringify(params.skipCondition) : null,
+    params.precheck ? canonicalJson(params.precheck) : null,
     nextRunUtcMs,
     params.now,
     params.now,
@@ -646,6 +676,7 @@ export class RoutinePoller {
   readonly #db: DatabaseSync;
   readonly #now: () => number;
   readonly #intervalMs: number;
+  readonly #precheck: ((spec: RoutinePrecheckSpec, routine: RoutineRow, signal: AbortSignal) => Promise<string>) | undefined;
   readonly #admitTrigger: (params: {
     routine: RoutineRow;
     trigger: RoutineTriggerRow;
@@ -659,6 +690,7 @@ export class RoutinePoller {
     govDb: DatabaseSync;
     now?: () => number;
     intervalMs?: number;
+    precheck?: (spec: RoutinePrecheckSpec, routine: RoutineRow, signal: AbortSignal) => Promise<string>;
     admitTrigger: (args: {
       routine: RoutineRow;
       trigger: RoutineTriggerRow;
@@ -667,6 +699,7 @@ export class RoutinePoller {
     this.#db = params.govDb;
     this.#now = params.now ?? (() => Date.now());
     this.#intervalMs = params.intervalMs ?? 30_000;
+    this.#precheck = params.precheck;
     this.#admitTrigger = params.admitTrigger;
   }
 
@@ -746,6 +779,7 @@ export class RoutinePoller {
           : cmd.status === "FAILED"
             ? "FAILED"
             : "PENDING_RECONCILE";
+      const reason = nextState === "FAILED" ? reduceControlledRoutineCode(cmd.reason ?? undefined, "admission_failed") : cmd.reason;
       withImmediateTx(this.#db, () => {
         this.#db
           .prepare(
@@ -753,7 +787,7 @@ export class RoutinePoller {
                 SET state = ?, conversation_id = ?, pi_request_id = ?, submission_id = ?, reason = ?, updated_at = ?
               WHERE trigger_id = ?`,
           )
-          .run(nextState, cmd.conversation_id, cmd.pi_request_id, cmd.submission_id, cmd.reason, now, trig.trigger_id);
+          .run(nextState, cmd.conversation_id, cmd.pi_request_id, cmd.submission_id, reason, now, trig.trigger_id);
         this.#db
           .prepare(
             `UPDATE routines SET last_status = ?, last_result_summary = ?, last_result_trigger_id = ?, updated_at = ?
@@ -763,12 +797,13 @@ export class RoutinePoller {
           )
           .run(
             nextState,
-            nextState === "ADMITTED" ? `已受理 (conv ${cmd.conversation_id})` : (cmd.reason ?? "受理待核对"),
+            nextState === "ADMITTED" ? `已受理 (conv ${cmd.conversation_id})` : (reason ?? "受理待核对"),
             trig.trigger_id,
             now,
             trig.routine_id,
             trig.scheduled_instant_utc,
           );
+        if (nextState === "FAILED") updateFailureStreak(this.#db, trig.routine_id, trig.trigger_id, "FAILED", reason!, now);
       });
       reconciled++;
     }
@@ -813,10 +848,47 @@ export class RoutinePoller {
           now,
         );
         const correlationKey = `rt:${routine.routine_id}:${latestDueUtcMs}`;
-        const skipEval = evaluateSkipCondition(skipCond, latestDueUtcMs, routine.timezone);
+        let skipEval = evaluateSkipCondition(skipCond, latestDueUtcMs, routine.timezone);
+        let precheckDigest: string | null = null;
+        let precheckFailure: string | null = null;
+        if (!skipEval.shouldSkip && routine.precheck_spec_json) {
+          try {
+            const precheck = parseRoutinePrecheck(JSON.parse(routine.precheck_spec_json));
+            if (!precheck || !this.#precheck) throw new Error("precheck_unavailable");
+            const signal = AbortSignal.timeout(10_000);
+            precheckDigest = await new Promise<string>((resolve, reject) => {
+              const abort = () => reject(new Error("precheck_timeout"));
+              signal.addEventListener("abort", abort, { once: true });
+              void Promise.resolve().then(() => this.#precheck!(precheck, routine, signal))
+                .then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+            });
+            const imapCursor = /^imap:([a-f0-9]{64}):(\d{1,10})$/.exec(precheckDigest);
+            if (precheck.kind === "imap_unread_delta" ? !imapCursor : !/^[a-f0-9]{64}$/.test(precheckDigest)) {
+              throw new Error("precheck_invalid_digest");
+            }
+            const previous = this.#db.prepare(`SELECT precheck_digest FROM routine_triggers
+              WHERE routine_id = ? AND state = 'SUCCEEDED' ORDER BY scheduled_instant_utc DESC LIMIT 1`).get(routine.routine_id);
+            const previousCursor = typeof previous?.precheck_digest === "string" ?
+              /^imap:([a-f0-9]{64}):(\d{1,10})$/.exec(previous.precheck_digest) : null;
+            if (previous?.precheck_digest === precheckDigest || (imapCursor &&
+                (Number(imapCursor[2]) === 0 || previousCursor && previousCursor[1] === imapCursor[1] &&
+                  Number(previousCursor[2]) >= Number(imapCursor[2])))) {
+              skipEval = { shouldSkip: true, reason: "precheck_no_change" };
+            }
+          } catch (error) {
+            precheckDigest = null;
+            precheckFailure = error instanceof Error && ["precheck_timeout", "precheck_denied", "precheck_unavailable"]
+              .includes(error.message) ? error.message : "precheck_failed";
+          }
+        }
+        if (this.#stopping) break;
 
         // Atomic unique trigger registration by (routine_id, scheduled_instant_utc)
         const reg = withImmediateTx(this.#db, () => {
+          const current = this.#db.prepare("SELECT enabled, next_run_utc_ms, precheck_spec_json FROM routines WHERE routine_id = ?")
+            .get(routine.routine_id);
+          if (current?.enabled !== 1 || current.next_run_utc_ms !== routine.next_run_utc_ms ||
+              current.precheck_spec_json !== routine.precheck_spec_json) return { inserted: false as const };
           const existing = this.#db
             .prepare("SELECT * FROM routine_triggers WHERE routine_id = ? AND scheduled_instant_utc = ?")
             .get(routine.routine_id, latestDueUtcMs) as RoutineTriggerRow | undefined;
@@ -828,7 +900,9 @@ export class RoutinePoller {
             return { inserted: false as const, trigger: existing };
           }
           const triggerId = mintId("rtrg");
-          const initialState = skipEval.shouldSkip ? "SKIPPED" : "REGISTERED";
+          const initialState = precheckFailure ? "FAILED" : skipEval.shouldSkip ? "SKIPPED" : "REGISTERED";
+          const reason = precheckFailure ?? skipEval.reason ?? null;
+          const summary = precheckFailure ? `预检失败 (${precheckFailure})` : skipEval.shouldSkip ? (reason ?? "已按条件跳过") : "正在受理";
           const nextRunNumber =
             ((
               this.#db
@@ -841,8 +915,8 @@ export class RoutinePoller {
                  trigger_id, routine_id, scheduled_instant_utc, correlation_key,
                  conversation_id, pi_request_id, submission_id, state, reason,
                  run_number, actual_fired_at, result_summary, completed_at,
-                 created_at, updated_at
-               ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+                 precheck_digest, created_at, updated_at
+               ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .run(
               triggerId,
@@ -850,9 +924,12 @@ export class RoutinePoller {
               latestDueUtcMs,
               correlationKey,
               initialState,
-              skipEval.reason ?? null,
+              reason,
               nextRunNumber,
               now,
+              precheckFailure ? summary : null,
+              precheckFailure ? now : null,
+              precheckDigest,
               now,
               now,
             );
@@ -873,7 +950,7 @@ export class RoutinePoller {
               nextFutureUtcMs,
               latestDueUtcMs,
               initialState,
-              skipEval.shouldSkip ? (skipEval.reason ?? "已按条件跳过") : "正在受理",
+              summary,
               triggerId,
               now,
               routine.routine_id,
@@ -883,16 +960,17 @@ export class RoutinePoller {
             entityType: "routine_trigger",
             entityId: triggerId,
             eventKey: `register:${routine.routine_id}:${latestDueUtcMs}`,
-            eventType: skipEval.shouldSkip ? "routine_trigger_skipped" : "routine_trigger_registered",
+            eventType: precheckFailure ? "routine_precheck_failed" : skipEval.shouldSkip ? "routine_trigger_skipped" : "routine_trigger_registered",
             occurredAt: now,
             details: {
               routineId: routine.routine_id,
               scheduledInstantUtc: latestDueUtcMs,
               correlationKey,
               nextFutureUtcMs,
-              reason: skipEval.reason ?? null,
+              reason,
             },
           });
+          if (precheckFailure) updateFailureStreak(this.#db, routine.routine_id, triggerId, "FAILED", precheckFailure, now);
 
           const trigger = this.#db
             .prepare("SELECT * FROM routine_triggers WHERE trigger_id = ?")
@@ -908,6 +986,7 @@ export class RoutinePoller {
           skippedCount++;
           continue;
         }
+        if (precheckFailure) continue;
 
         // Hand off registered trigger to Runtime outside DB lock
         let admission: RoutineTriggerAdmissionResult;
@@ -970,6 +1049,9 @@ export class RoutinePoller {
               doneAt,
               routine.routine_id,
             );
+          if (admission.outcome === "FAILED") {
+            updateFailureStreak(this.#db, routine.routine_id, reg.trigger.trigger_id, "FAILED", safeAdmissionReason!, doneAt);
+          }
         });
 
         if (admission.outcome === "ADMITTED") admittedCount++;
@@ -993,6 +1075,23 @@ function reduceControlledRoutineCode(raw: string | undefined, fallback: string):
   if (!raw) return fallback;
   const trimmed = raw.trim();
   return /^[A-Za-z0-9_.:-]{1,64}$/.test(trimmed) ? trimmed : fallback;
+}
+
+function updateFailureStreak(db: DatabaseSync, routineId: string, triggerId: string,
+  status: "SUCCEEDED" | "FAILED", reason: string, now: number): void {
+  if (status === "SUCCEEDED") {
+    db.prepare("UPDATE routines SET consecutive_failures = 0, failure_notified = 0 WHERE routine_id = ?").run(routineId);
+    return;
+  }
+  const routine = db.prepare("SELECT failure_notified, principal_id, scope_id FROM routines WHERE routine_id = ?").get(routineId);
+  if (!routine) return;
+  db.prepare("UPDATE routines SET consecutive_failures = consecutive_failures + 1, failure_notified = 1 WHERE routine_id = ?")
+    .run(routineId);
+  if (routine.failure_notified === 0) writeAuditEvent(db, {
+    entityType: "routine", entityId: routineId, eventKey: `failure-notice:${triggerId}`,
+    eventType: "routine_failure_notified", occurredAt: now,
+    details: { triggerId, code: reason, principalId: routine.principal_id, scopeId: routine.scope_id },
+  });
 }
 
 /**
@@ -1019,7 +1118,7 @@ export function recordRoutineTriggerCompletion(
     const triggerSummary =
       params.status === "SUCCEEDED"
         ? `已完成 · 会话 #${params.conversationId}：${safeReason || "ok"}`
-        : `执行失败 · 会话 #${params.conversationId} (${safeReason})`;
+        : params.conversationId ? `执行失败 · 会话 #${params.conversationId} (${safeReason})` : `预检失败 (${safeReason})`;
 
     const completed = db.prepare(
       `UPDATE routine_triggers
@@ -1028,8 +1127,8 @@ export function recordRoutineTriggerCompletion(
               result_summary = ?,
               completed_at = ?,
               updated_at = ?
-        WHERE trigger_id = ? AND state IN ('ADMITTED','REGISTERED')`,
-    ).run(params.status, safeReason, triggerSummary, params.now, params.now, params.triggerId);
+        WHERE routine_id = ? AND trigger_id = ? AND state IN ('ADMITTED','REGISTERED')`,
+    ).run(params.status, safeReason, triggerSummary, params.now, params.now, params.routineId, params.triggerId);
     if (Number(completed.changes) !== 1) return;
 
     // Keep routines.last_result_trigger_id strictly bound to the exact producer of last_result_summary (Stage 2 P0-5),
@@ -1046,6 +1145,7 @@ export function recordRoutineTriggerCompletion(
     const routineRow = db
       .prepare("SELECT principal_id, scope_id FROM routines WHERE routine_id = ?")
       .get(params.routineId) as { principal_id: string; scope_id: string } | undefined;
+    updateFailureStreak(db, params.routineId, params.triggerId, params.status, safeReason, params.now);
 
     writeAuditEvent(db, {
       entityType: "routine_trigger",

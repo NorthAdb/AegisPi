@@ -518,7 +518,7 @@ export class GitHubMcpBridge {
     return this.#config.operatorConnectionId;
   }
 
-  async readRepositoryFile(auth: Omit<McpToolCallAuthContext, "operation"> & { ref: string; path: string }) {
+  async readRepositoryFile(auth: Omit<McpToolCallAuthContext, "operation"> & { ref: string; path: string }, signal?: AbortSignal) {
     const schema = this.getToolInputSchema("get_file_contents");
     const properties = schema?.["properties"];
     const slash = auth.repoId.indexOf("/");
@@ -526,14 +526,14 @@ export class GitHubMcpBridge {
       ? { owner: slash > 0 ? auth.repoId.slice(0, slash) : "", repo: slash > 0 ? auth.repoId.slice(slash + 1) : auth.repoId }
       : { repo: auth.repoId };
     return this.callReadOnlyTool(
-      "get_file_contents", { ...target, ref: auth.ref, path: auth.path }, { ...auth, operation: "read_file" },
+      "get_file_contents", { ...target, ref: auth.ref, path: auth.path }, { ...auth, operation: "read_file", signal },
     );
   }
 
   async callReadOnlyTool(
     toolName: string,
     args: Record<string, unknown>,
-    auth: McpToolCallAuthContext & { expectedSchemaSha256?: string },
+    auth: McpToolCallAuthContext & { expectedSchemaSha256?: string; signal?: AbortSignal },
   ): Promise<McpCallOutcome> {
     const now = this.#now();
     const deny = (code: string, reason: string): McpCallOutcome => {
@@ -600,7 +600,8 @@ export class GitHubMcpBridge {
     // S2-P0-4: Reduce remote MCP errors strictly to closed host enums (NEVER leak raw remote error text!)
     const safeToolLabel = sanitizeMcpToolLabel(toolName);
     try {
-      const result = await this.#client.callTool(toolName, args);
+      auth.signal?.throwIfAborted();
+      const result = await this.#client.callTool(toolName, args, { signal: auth.signal });
       if (result.isError) {
         return {
           ok: false,

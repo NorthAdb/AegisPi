@@ -353,7 +353,7 @@ export function createWatchdog(options: {
 }
 
 const ERROR_CODES = new Set(["tool_not_found", "invalid_arguments", "timeout", "access_denied",
-  "source_read_revoked", "policy_denied", "invalid_input", "network_error", "not_found"]);
+  "source_read_revoked", "policy_denied", "invalid_input", "network_error", "not_found", "aborted"]);
 
 function errorFingerprint(data: unknown): string {
   const diagnostics = (data as { diagnostics?: Array<{ code?: string }> } | undefined)?.diagnostics ?? [];
