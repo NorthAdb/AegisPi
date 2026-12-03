@@ -68,6 +68,7 @@ import { createPersonalTodo, setPersonalTodoStatus, updatePersonalTodo } from ".
 import type { GitHubMcpBridge } from "../mcp-bridge.ts";
 import { isCustomMcpToolName, type CustomMcpRegistry, type CustomMcpSelection } from "../custom-mcp-registry.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
+import { boundCodeModeOutput, CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME } from "../code-mode.ts";
 import {
   customMcpEffectPayload,
   submitApprovedCustomMcpEffect,
@@ -93,7 +94,8 @@ export const AegisApprovalSignal = defineSignal({
 });
 
 export function createCustomMcpExtension(tools: CustomMcpSelection[], options: Pick<AegisPolicyExtensionOptions,
-  "govDb" | "getRuntimeEpoch" | "resolveConversationAuth" | "now" | "onGovernanceMutated">, registry: CustomMcpRegistry) {
+  "govDb" | "getRuntimeEpoch" | "resolveConversationAuth" | "now" | "onGovernanceMutated">, registry: CustomMcpRegistry,
+  codeModeEnabled = false) {
   const now = options.now ?? Date.now;
   return defineExtension({
     name: "custom-mcp-tools",
@@ -103,6 +105,7 @@ export function createCustomMcpExtension(tools: CustomMcpSelection[], options: P
       return defineTool({
         name, description: "Custom MCP tool " + tool.name + (description ? ". " + description : ""),
         deferred: true,
+        ...(codeModeEnabled && tool.readOnly ? { callers: ["tools"] as const } : {}),
         replay: tool.readOnly ? "safe" : "unsafe",
         parameters: tool.inputSchema,
         async execute(args, api, context): Promise<ToolExecutionResult> {
@@ -222,6 +225,7 @@ export interface AegisPolicyExtensionOptions {
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
   onWorkerToolOutput?: (conversationId: string, text: string) => void;
+  codeModeEnabled?: boolean;
   runSandboxJob?: (params: {
     conversationId: string; taskId: string; callId: string; templateId: string; signal: AbortSignal;
   }) => Promise<{ state: string; reason?: string }>;
@@ -463,6 +467,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     name: "memory_recall",
     description: "Recall authorized memory notes (FTS5 + 2-hop reference expansion) scoped to the session principal.",
     replay: "safe",
+    ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: {
       type: "object",
       properties: {
@@ -1355,6 +1360,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     description: name === "workspace_read_file" ? "Read an authorized UTF-8 file at a workspace-relative path." :
       "List authorized workspace-relative files, sizes, and digests.",
     replay: "safe",
+    ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: { type: "object", properties: { path: { type: "string" } },
       ...(name === "workspace_read_file" ? { required: ["path"] } : {}) },
     async execute(args, api): Promise<ToolExecutionResult> {
@@ -1526,13 +1532,18 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     ],
     hooks: [
       hook(ToolTask, {
-        afterTool: (_call, result, api) => {
-          const markers = options.vault?.registeredSlotMarkersForAudit() ?? [];
-          const scanner = createStreamingSecretScanner([
-            ...markers,
+        afterTool: (call, result, api) => {
+          const markers = [
+            ...(options.vault?.registeredSlotMarkersForAudit() ?? []),
             ...[...(options.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker })),
-          ]);
+          ];
           const chunks = result.output?.filter((part) => part.type === "text").map((part) => part.text) ?? [];
+          if (call.parent && options.codeModeEnabled) {
+            const text = boundCodeModeOutput(chunks, markers);
+            options.onWorkerToolOutput?.(String(api.conversationId), text);
+            return { isError: result.isError, output: [{ type: "text", text }] };
+          }
+          const scanner = createStreamingSecretScanner(markers);
           const metadata = JSON.stringify([result.details, result.structuredOutput, result.diagnostics]);
           const text = chunks.map(scanner.write).join("") + scanner.flush();
           if (text !== chunks.join("") || scanner.write(metadata) + scanner.flush() !== metadata) {
@@ -1546,6 +1557,12 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           const id = String(api.conversationId);
           if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
               !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
+          if (call.name === CODEMODE_TOOL_NAME) return !call.parent && options.codeModeEnabled && stageThreeAuthority(id, call.name) ?
+            undefined : { block: "Code Mode is unavailable for this scope." };
+          if (call.parent && options.codeModeEnabled && (!stageThreeAuthority(id, CODEMODE_TOOL_NAME) ||
+              (!isCustomMcpToolName(call.name) && (!CODE_MODE_BUILTIN_READS.includes(call.name) || !stageThreeAuthority(id, call.name))))) {
+            return { block: "Code Mode permits only authorized read-only tools." };
+          }
           if (WORKFLOW_TOOLS.has(call.name)) {
             const conversationId = String(api.conversationId);
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
@@ -1558,6 +1575,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             const auth = { ...resolveAuth(id), conversationId: id, runtimeEpoch: options.getRuntimeEpoch() };
             const selection = registry?.select(call.name, auth);
             if (!registry || !selection) return { block: "mcp_tool_denied" };
+            if (call.parent && options.codeModeEnabled && !selection.tool.readOnly) return { block: "mcp_tool_denied" };
             const args = call.arguments as Record<string, unknown>;
             try { registry.guardArguments(selection, args); } catch { return { block: "mcp_input_denied" }; }
             if (selection.tool.readOnly) return undefined;

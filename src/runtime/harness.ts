@@ -98,7 +98,7 @@ import { attachmentBelongsTo, attachmentDestination, hydrateAttachmentInputs } f
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DreamingPoller, recoverDreamingReservations, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
-import { hasActiveScopeAccess } from "../governance/access.ts";
+import { hasActiveScopeAccess, hasConversationAccess } from "../governance/access.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
 import { TodoReminderPoller } from "../capabilities/timers/todo-reminders.ts";
 import {
@@ -166,6 +166,7 @@ import {
 import type { EmailSubmissionPayload, SmtpEndpointConfig } from "./submitter.ts";
 import { HostPhaseTelemetry, type PhaseAttribution } from "./telemetry.ts";
 import { createRoutinePrecheck } from "./routine-precheck.ts";
+import { CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME, createReadOnlyCodeMode } from "./code-mode.ts";
 
 export type HostHealthState = "RECOVERING" | "READY" | "NEEDS_ATTENTION" | "STOPPED";
 
@@ -174,6 +175,7 @@ type CandidateSummaryRequest = {
 };
 
 export interface AegisHostConfig {
+  codeModeEnabled?: boolean;
   /** Retain provider affinity when a user branch inherits exactly the current agent configuration. */
   reuseForkProviderSession?: boolean;
   dataDir: string;
@@ -559,6 +561,7 @@ export class AegisHostRuntime {
   readonly #activeSkillLockKeyByConv: Map<string, string>;
   #routinePoller: RoutinePoller | null = null;
   #todoReminderPoller: TodoReminderPoller | null = null;
+  #codeMode?: ReturnType<typeof createReadOnlyCodeMode>;
   readonly #todoReminderListeners = new Set<(principalId: string) => void>();
 
   private constructor(params: {
@@ -803,6 +806,7 @@ export class AegisHostRuntime {
     let govDb: DatabaseSync | null = null;
     let harness: HarnessInstance | null = null;
     let customMcp: CustomMcpRegistry | undefined;
+    let codeMode: ReturnType<typeof createReadOnlyCodeMode> | undefined;
 
     try {
       // STEP 2: Open Governance DB (WAL + FULL + FK) & exclusive recovery
@@ -852,6 +856,7 @@ export class AegisHostRuntime {
               "routine_create",
               ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
                 "web_fetch", "web_search"] : []),
+              ...(stageThree && config.codeModeEnabled ? [CODEMODE_TOOL_NAME] : []),
             ]
           : ["send_email", "run_worker"];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -1330,6 +1335,28 @@ export class AegisHostRuntime {
       });
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
+      if (stageThree && config.codeModeEnabled) {
+        codeMode = createReadOnlyCodeMode({
+          markers: () => [...config.vault.registeredSlotMarkersForAudit(),
+            ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker }))],
+          canCall: (conversationId, name) => {
+            const auth = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
+            if (!hasProductionConversation(govDb!, auth) || !hasConversationAccess(govDb!, auth)) return false;
+            const row = govDb!.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?").get(auth.scopeId);
+            const tools: string[] = row ? JSON.parse(String(row.allowed_tools_json)) : [];
+            if (!tools.includes(CODEMODE_TOOL_NAME) && !tools.includes("*")) return false;
+            return isCustomMcpToolName(name)
+              ? customMcp?.select(name, auth)?.tool.readOnly === true
+              : CODE_MODE_BUILTIN_READS.includes(name) && (tools.includes(name) || tools.includes("*"));
+          },
+          namespaceOf: (conversationId, name) => {
+            const auth = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
+            const selection = isCustomMcpToolName(name) ? customMcp?.select(name, auth) : undefined;
+            return selection?.tool.readOnly ? `mcp__${selection.server.serverId}` : undefined;
+          },
+        });
+        registry.install(codeMode.extension);
+      }
       background = stageThree ? new BackgroundWorkers({
         db: govDb, epoch: () => epochBox.current, harness: () => harnessRef,
         slots: () => config.modelSlots, sandbox: sandboxJobs, now: nowFn, checkpoint: config.onBackgroundWorkerCheckpoint,
@@ -1453,6 +1480,7 @@ export class AegisHostRuntime {
           workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
           workspaceReadPaths: config.workspaceReadPaths,
           onWorkerToolOutput: (conversationId, text) => background?.recordToolOutput(conversationId, text),
+          codeModeEnabled: Boolean(codeMode),
           webSearch: config.webSearch,
           customMcp,
           webFetchFixture: config.webFetchFixture,
@@ -1659,7 +1687,7 @@ export class AegisHostRuntime {
           const install = (selection: Parameters<typeof createCustomMcpExtension>[0]) => registry.install(createCustomMcpExtension(selection, {
             govDb: govDb!, getRuntimeEpoch: () => epochBox.current, resolveConversationAuth: resolveScopeRow, now: nowFn,
             onGovernanceMutated: (conversationId, reason) => emitChange({ conversationId, kind: "governance", detail: { reason } }),
-          }, controlled));
+          }, controlled, Boolean(codeMode)));
           install([]);
           controlled.onChanged(install);
         }
@@ -2332,6 +2360,7 @@ export class AegisHostRuntime {
         }
       };
       host.#background = background;
+      host.#codeMode = codeMode;
       host.#sandboxJobs = sandboxJobs;
       if (stageThree) {
         host.#dreaming = new DreamingPoller({
@@ -2408,6 +2437,7 @@ export class AegisHostRuntime {
       if (harness) {
         await harness.close(BACKGROUND_CONTEXT).catch(() => {});
       }
+      await codeMode?.close().catch(() => {});
       if (govDb) {
         try {
           govDb.close();
@@ -3897,6 +3927,7 @@ export class AegisHostRuntime {
       await this.#sandboxJobs?.close();
       await this.customMcp?.close();
       await this.harness.close(BACKGROUND_CONTEXT);
+      await this.#codeMode?.close();
       if (this.#sandboxJobs) {
         const reconciled = await this.#sandboxJobs.reconcile();
         if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T13:29:30.866Z",
+  "generatedAt": "2026-12-03T13:06:13.750Z",
   "toolchain": {
     "nodePath": "D:\\AegisPi\\tools\\node-v22.23.5\\node.exe",
     "nodeVersion": "v22.23.5",
@@ -8,7 +8,7 @@
     "platform": "win32",
     "arch": "x64"
   },
-  "packageLockSha256": "795485bdfbf93215f07ba67e2185bc513cca3f39879cebff6830b79d0cd8d291",
+  "packageLockSha256": "6fc35970fff5b9b1ebd13d3e652c8b228aa96fa3cf2ab3d15d30b94cd8e27e61",
   "totalLockedPackages": 175,
   "directPackages": [
     {
@@ -17,6 +17,14 @@
       "resolvedVersion": "1.6.0",
       "resolved": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.6.0.tgz",
       "integrity": "sha512-9hL+eygFDEiFp//cydeUfmFsKmEqpmvsNPb10Y1W8+m5K9O+sx1hMStfu6nukrBD5sl6mP4RykCYBBNEgsVLfw==",
+      "dev": false
+    },
+    {
+      "name": "@earendil-works/pi-codemode",
+      "declaredVersion": "1.6.0",
+      "resolvedVersion": "1.6.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-codemode/-/pi-codemode-1.6.0.tgz",
+      "integrity": "sha512-GAgAy7iJCVbeiuqq2dTIuNj3aXTMUeTF8Nu8LZs72e8ueGGDU5L3/D8VxzTHALIpQ1/q8u1tfmB3iYS2Nopchw==",
       "dev": false
     },
     {

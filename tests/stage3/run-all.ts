@@ -15,7 +15,8 @@ import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { reapNewLegacyWeek2Resources, snapshotLegacyWeek2Resources } from "./docker-test-cleanup.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "795485bdfbf93215f07ba67e2185bc513cca3f39879cebff6830b79d0cd8d291";
+const EXPECTED_ROOT_LOCK_SHA256 = "6fc35970fff5b9b1ebd13d3e652c8b228aa96fa3cf2ab3d15d30b94cd8e27e61";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "f5d5ec57fd9c6df92e385ce306efac0cd4456f52b64b4ba6350dac8a345e7a8d";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
 const EXPECTED_WEB_LOCK_SHA256 = "91760c0072602d38735ed242b18a926c2aa49d7df94caa091cdd6ec23162fda4";
 const EXPECTED_WEB_MANIFEST_SHA256 = "d4eaf24730a2251a115bfab9a517e6e3f5932a09a077d9f6e9b68b6539617308";
@@ -23,8 +24,6 @@ const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
 const FROZEN_PATHS = [
   "src/governance/approvals.ts",
   "src/governance/effects.ts",
-  "package.json",
-  "package-lock.json",
   "tests/week1",
   "tests/week2",
 ];
@@ -187,11 +186,14 @@ function setStatic(key: string, value: Record<string, unknown>): void {
 
 // ---------------- Static gates ----------------
 const rootLockSha256 = createHash("sha256").update(readFileSync("package-lock.json")).digest("hex");
+const rootManifestSha256 = createHash("sha256").update(readFileSync("package.json")).digest("hex");
 const webLockSha256 = createHash("sha256").update(readFileSync("web/package-lock.json")).digest("hex");
 setStatic("rootLockIntegrity", {
-  status: rootLockSha256 === EXPECTED_ROOT_LOCK_SHA256 ? "PASS" : "FAIL",
+  status: rootLockSha256 === EXPECTED_ROOT_LOCK_SHA256 && rootManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 ? "PASS" : "FAIL",
   actualSha256: rootLockSha256,
   expectedSha256: EXPECTED_ROOT_LOCK_SHA256,
+  rootManifestSha256,
+  expectedRootManifestSha256: EXPECTED_ROOT_MANIFEST_SHA256,
 });
 setStatic("webLockIntegrity", {
   status: webLockSha256 === EXPECTED_WEB_LOCK_SHA256 ? "PASS" : "FAIL",
@@ -268,6 +270,8 @@ const stage3Suites: SuiteSpec[] = [
   { key: "r08eMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["18", "16"], timeoutMs: 5 * 60_000 },
   { key: "r08fMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["18", "17"], timeoutMs: 5 * 60_000 },
   { key: "r08fRoutinesWorker", script: "tests/stage3/run-r08f-routines-worker.ts", timeoutMs: 120_000 },
+  { key: "r09CodeMode", script: "tests/stage3/run-r09-code-mode.ts", timeoutMs: 120_000 },
+  { key: "r09SdkReplay", script: "tests/stage3/run-r09-sdk-replay.ts", timeoutMs: 120_000 },
   { key: "r08eCacheMemory", script: "tests/stage3/run-r08e-cache-memory.ts", timeoutMs: 120_000 },
   { key: "stage3Foundation", script: "tests/stage3/run-stage3-foundation.ts", timeoutMs: 20 * 60_000 },
   { key: "todoReminders", script: "tests/stage3/run-todo-reminders.ts", timeoutMs: 120_000 },

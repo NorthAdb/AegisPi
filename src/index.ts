@@ -238,6 +238,7 @@ interface TrustedConnectorsConfig {
   stageThreeSandbox?: AegisHostConfig["stageThreeSandbox"];
   dreamingQuietHours?: AegisHostConfig["dreamingQuietHours"];
   watchdogClassifier?: boolean;
+  codeModeEnabled?: boolean;
   dreamingSummary?: AegisHostConfig["dreamingSummary"];
   dreamingStaleDays?: number;
   summaryModelSlot?: "router" | "worker";
@@ -915,6 +916,7 @@ const host = await AegisHostRuntime.start({
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
   ...(stage === 3 && trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
+  codeModeEnabled: stage === 3 && trustedConfig?.codeModeEnabled === true,
   ...(stage === 3 && trustedConfig?.skillDrafting === true ? { skillDrafting: true } : {}),
   ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
     trustedConfig!.dreamingSummary!.nightlyLimitMu > 0 ? { dreamingSummary: trustedConfig!.dreamingSummary } : {}),

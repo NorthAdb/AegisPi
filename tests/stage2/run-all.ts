@@ -8,7 +8,7 @@ import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { runStage2BrowserE2E } from "./run-browser-e2e.ts";
 import { runStage2P0Core } from "./run-p0-core.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "795485bdfbf93215f07ba67e2185bc513cca3f39879cebff6830b79d0cd8d291";
+const EXPECTED_ROOT_LOCK_SHA256 = "6fc35970fff5b9b1ebd13d3e652c8b228aa96fa3cf2ab3d15d30b94cd8e27e61";
 
 function collectTsFiles(dir: string, out: string[] = []): string[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
