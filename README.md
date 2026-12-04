@@ -231,6 +231,7 @@ v1（历史归档于 Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/
 | **v2 阶段二（第 3–4 周）与 UX-Next** | 已签收（本地替身 + Edge 双视口） | 候选 `a10500d` + `dd62e1e` / `9515438`：五类 P0 闭环、C4 MCP Pin、TLS/CONNECT SMTP、四视图桌面与窄屏、业务选择卡、版本化例程草稿、个人待办、`SOUL.md` 人设与顶栏操作记录抽屉全通过。[阶段二审计](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 交接](docs/v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md) |
 | **v2 阶段三（第 5–6 周收官）** | 已签收（本地替身 + 本机 Docker + Edge） | 候选 `72a9142`：静态门 8/8、阶段三套件 8/8、十分钟实机 Edge 演示（`84.9 s`）、历史回归 8/8（week1 / week2 / stage2 / 5 个 ux-next）全部退出码 `0`；两份锁文件零变更、冻结路径零改动、五类红线全通过。[阶段三总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [任务书 3](docs/v2/TASKBOOK-3-STAGE3.md) |
 | **v2 阶段三后 P1/P2 演进（`R-01B`–`R-08D`）** | 已签收（本地替身 + 本机 Docker + Edge，`R-05` 待实体手机真机签收） | 全量验收 `stage3_e4e349d2`（含 `R-08C` `2c8dc66`–`6a6cea8` 与 `R-08D` `d74ec1a`–`50aabdc`）：8 项静态门、22 项阶段三套件、十分钟实机演示与 8 项历史回归全部退出码 `0`；覆盖一键启动/后台优雅停机、思考档位与热切、待办提醒、PWA 安全壳、双库配对还原与全链迁移回滚（`11→12` / `12→16` / `14→15` / `15→16`）、Watchdog / Dreaming / 自进化三层增强、Pi 官方原生 Elanor Web UI（`ADR-0005`）、宿主防 SSRF `web_fetch`/`web_search`、安全 Markdown 与 FTS5 会话检索、多模态贴图与文档附件、工作区在线预览上传、通用 C4 Pin 受控 stdio MCP（84 张 Edge 桌面与窄屏浅/深色截图零报错零溢出）以及 DeepSeek V4.1 Flash 真实看图探针核验（`1` 次请求、`199` in / `1` out，已解锁），Docker 残留全 `0`。[后续演进路线](docs/v2/POST-STAGE3-ROADMAP.md) |
+| **阶段三后实机体验修复（R-14A–C）** | 已签收（环回替身、本机 Docker、Edge） | `stage3_1fa14ed6`。修复工作区授权、回执和记忆检索，新增多币种预算、附件重发、交接及只读轨迹诊断。[R-14 验收报告](docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) |
 | **真实外部服务联调（`R-01`）** | 进行中（1/4 已签收，其余按需逐项授权） | **真实 DeepSeek 阶段三全链已于 2026-11-30 签收**（流式、思考档位与 wire 硬核对、审批与送模拦截、后台 Worker + Docker 两阶段沙箱、`17` 笔账本实结 `$0.004469` 与官方对账，见 [R-01 DeepSeek 报告](docs/v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)）；真实 Gmail 只读与单封发信、真实 `github-mcp-server.exe` v2.1.0 及可选实体手机 HTTPS 保持默认关闭，留待逐项显式授权。 |
 | **v1 历史零信任基线** | 已封存（独立历史档案） | Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline)（`3a88b68`）：自动化 `327/327 PASS`、selfuse `31/31 PASS`（历史成绩，不计入 v2 统计）。[v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md) |
 
@@ -283,7 +284,7 @@ $npm  = 'npm'
 & $npm --prefix web ci
 & $npm --prefix web run build
 
-# 2. 运行阶段三统一总验收（静态门 + 22 个阶段三套件 + 十分钟 Edge/Docker 演示 + 全部历史回归）
+# 2. 运行阶段三统一总验收（静态门 + 33 个阶段三套件 + 十分钟 Edge/Docker 演示 + 全部历史回归）
 & $node tests/stage3/run-all.ts --evidence-dir (Join-Path $env:TEMP 'aegispi-stage3-verify')
 ```
 
@@ -305,7 +306,9 @@ $npm  = 'npm'
 & $node src/index.ts --data-dir "$env:LOCALAPPDATA\AegisPi" --restore-paired-backup C:\AegisPiBackup\snap-01
 ```
 
-启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`，另提供 `.\scripts\manage-local.ps1 -Action start|status|stop|open|backup|install-autostart|autostart-status|uninstall-autostart` 支持 Windows 后台常驻、经命名管道鉴权的优雅停机（自动合并 WAL）、免管理员权限登录自启，以及停机配对备份校验与最近 N 份自动轮转。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
+启动器支持 `-DataDir`、`-Port` 和 `-NodeExe`，另提供 `.\scripts\manage-local.ps1 -Action start|status|stop|open|copy-token|backup|install-autostart|autostart-status|uninstall-autostart` 支持 Windows 后台常驻、经命名管道鉴权的优雅停机（自动合并 WAL）、免管理员权限登录自启，以及停机配对备份校验与最近 N 份自动轮转。在宿主停机时使用 `-RotateConsoleToken -CopyConsoleToken` 轮换口令，随后凭新口令登录。还原前的双库与 SQLite 旁车文件保存在命令回执给出的 `rollbackDirectory`。工作区路径和预算可从顶栏「工作区设置」修改，点击「应用配置」后生效。
+
+后台运行时可用 `.\scripts\manage-local.ps1 -Action copy-token` 将当前用户的控制台口令复制到剪贴板。将数据目录和运行 ID 分别赋给 `$dataDir` 和 `$runId` 后，用 `& $node src/cli/trace.ts --data-dir $dataDir --run-id $runId` 只读查看脱敏的单轮耗时与低缓存命中花费。
 
 ### 常用启动参数与环境变量速查
 
