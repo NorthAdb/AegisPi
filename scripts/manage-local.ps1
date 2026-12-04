@@ -146,6 +146,8 @@ function Request-ManagedStop($Record, [Diagnostics.Stopwatch] $Clock) {
 
 function Start-ManagedInstance([int] $LaunchPort, [bool] $ShouldOpenBrowser) {
     $id = [Guid]::NewGuid().ToString('N')
+    $startupErrorFile = Join-Path $directory 'managed-host-startup-error.txt'
+    if ([IO.File]::Exists($startupErrorFile)) { [IO.File]::Delete($startupErrorFile) }
     $launch = @{ NodeExe = $NodeExe; DataDir = $directory; Port = $LaunchPort; BackgroundManagementId = $id; OpenBrowser = $ShouldOpenBrowser }
     $started = & (Join-Path $PSScriptRoot 'start-local.ps1') @launch
     $rec = [pscustomobject] @{
@@ -157,7 +159,15 @@ function Start-ManagedInstance([int] $LaunchPort, [bool] $ShouldOpenBrowser) {
     do {
         if ($started.HasExited) {
             [IO.File]::Delete($recordFile)
-            throw "AegisPi exited during startup (code $($started.ExitCode))."
+            $detail = ''
+            try {
+                if ([IO.File]::Exists($startupErrorFile)) {
+                    $text = [IO.File]::ReadAllText($startupErrorFile).Trim()
+                    [IO.File]::Delete($startupErrorFile)
+                    if ($text) { $detail = " Reason: $text" }
+                }
+            } catch { }
+            throw "AegisPi exited during startup (code $($started.ExitCode)).$detail"
         }
         $health = Get-ManagedHealth $rec
         if ($health) { break }

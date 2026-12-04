@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createServer } from "node:net";
 import {
@@ -1697,7 +1697,19 @@ return { close, port: web.port, baseUrl: web.baseUrl };
 
 let closing = false;
 let restartTask: Promise<void> | undefined;
-let running = await runHost(port);
+const startupErrorFile = managementId ? path.join(dataDir, "managed-host-startup-error.txt") : undefined;
+let running: Awaited<ReturnType<typeof runHost>>;
+try {
+  running = await runHost(port);
+  if (startupErrorFile) rmSync(startupErrorFile, { force: true });
+} catch (error) {
+  if (startupErrorFile) {
+    const raw = (error instanceof Error ? error.message : String(error)).replace(/[\r\n]+/g, " ").trim();
+    const safe = (consoleToken ? raw.replaceAll(consoleToken, "[redacted]") : raw).slice(0, 400);
+    try { writeFileSync(startupErrorFile, `${safe}\n`, "utf8"); } catch {}
+  }
+  throw error;
+}
 if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const browser = spawn(path.join(systemRoot, "explorer.exe"), [running.baseUrl], {

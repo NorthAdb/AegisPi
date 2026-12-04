@@ -53,7 +53,7 @@ export function stageThreeResources(identity: ResourceIdentity): SandboxResource
   }));
 }
 
-export async function docker(args: string[], timeoutMs = 15_000): Promise<string> {
+export async function docker(args: string[], timeoutMs = 25_000): Promise<string> {
   const result = await execDockerAsync(args, timeoutMs);
   if (result.status !== 0) {
     const command = args.slice(0, 2).filter((part) => /^[a-z]+$/.test(part)).join("_");
@@ -316,7 +316,11 @@ export async function reconcileSandboxResources(db: DatabaseSync, installationId
     eventType: conflicts ? "sandbox_inventory_pending_reconcile" : "sandbox_inventory_reconciled",
     details: { conflicts, unavailable },
   });
-  const [identity, listing] = await Promise.allSettled([dockerIdentity(), listInstallationResources(installationId)]);
+  let [identity, listing] = await Promise.allSettled([dockerIdentity(), listInstallationResources(installationId)]);
+  if ((identity.status === "rejected") !== (listing.status === "rejected")) {
+    // Retry once when one Docker probe succeeded and the other hit a transient cold-start timeout.
+    [identity, listing] = await Promise.allSettled([dockerIdentity(), listInstallationResources(installationId)]);
+  }
   if (identity.status === "rejected" || listing.status === "rejected") {
     if (!requireDocker && rows.length === 0 && !wasPending && identity.status === "rejected" &&
         listing.status === "rejected") return { cleaned: 0, orphans: 0, conflicts: 0 };
