@@ -1385,7 +1385,10 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         (!options.workspaceReadPaths || options.workspaceReadPaths.some((rule) => workspacePathMatchesRule(relPath, rule))) &&
         readGrant(relPath).ok;
       try {
-        const canonical = argument?.replaceAll("\\", "/").replace(/\/+/g, "/");
+        const rawCanonical = argument?.replaceAll("\\", "/").replace(/\/+/g, "/");
+        const canonical = name === "workspace_list_files" && rawCanonical !== undefined &&
+          (rawCanonical === "" || rawCanonical === "." || rawCanonical === "./" || rawCanonical === "/")
+          ? undefined : rawCanonical;
         if ((canonical && !safePath(canonical)) ||
             (name === "workspace_read_file" && (!canonical || !allowed(canonical))) || !readGrant().ok) {
           return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };

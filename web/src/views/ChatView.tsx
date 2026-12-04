@@ -405,6 +405,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
+  const compactFailureMessage = (code?: string) => {
+    switch (code) {
+      case "no_messages": return "当前对话还没有可压缩的消息。";
+      case "conversation_busy": return "当前对话正在运行或有待处理审批，请等空闲后再压缩。";
+      case "source_read_revoked": return "会话引用的资料权限已撤销或来自旧运行周期，无法压缩。";
+      case "compaction_failed": return "压缩摘要未完成（可能是会话含未授权给压缩流程的资料、预算不足或模型接口异常），请查看拦截记录或操作记录。";
+      case "forbidden": return "当前会话来自重启前的旧运行周期或无权操作，无法压缩。";
+      case "host_not_ready": return "本机服务尚未就绪，请稍后重试。";
+      default: return `压缩未完成${code ? `（${code}）` : ""}，请查看操作记录。`;
+    }
+  };
+
   const compact = async () => {
     if (!selectedConversationId || !snapshot || !canChangeHistory || messageActionInFlight.current) return;
     const generation = selectionGenRef.current;
@@ -412,7 +424,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setMessageAction("compact");
     try {
       const { data } = await api.compactConversation(selectedConversationId, snapshot.runtimeEpoch);
-      onToast(data.ok ? (data.code === "compacted" ? "上下文已压缩。" : "当前没有需要压缩的上下文。") : "压缩未完成，请查看会话状态。");
+      onToast(data.ok ? (data.code === "compacted" ? "上下文已压缩。" : "当前没有需要压缩的上下文。") : compactFailureMessage(data.code));
       if (selectionGenRef.current === generation) await loadSnapshotAndStream(selectedConversationId, snapshot.runtimeEpoch);
     } catch {
       onToast("连接中断，请刷新会话以确认压缩状态。");
@@ -725,7 +737,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {foreground && <Button hierarchy="tertiary" data-action="compact-context"
+            {foreground && <Button hierarchy="tertiary" className="btn-framed" data-action="compact-context"
               disabled={!canChangeHistory || !snapshot?.messages.some(({ role }) => role === "user" || role === "assistant")}
               onClick={() => void compact()}>{messageAction === "compact" || foreground.compacting ? "压缩中…" : "压缩上下文"}</Button>}
             <button
@@ -1156,7 +1168,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
               {settledMu !== undefined && <span>会话已扣费 <Money mu={settledMu} /></span>}
               {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark
-                title={`估算 ${contextUsed} / ${model.contextWindow} Token`}>
+                title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
                 上下文 {contextPercent}%{contextPercent >= 75 ? " · 建议翻页" : ""}
                 <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
               </span>}

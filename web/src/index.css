@@ -175,6 +175,7 @@ button, a, input, select, textarea { outline-offset: 2px; }
 .thread-menu :is([role="menuitem"], a) { min-height: 44px; padding-inline: 12px; color: var(--ink); }
 .thread-menu [data-highlighted] { background: var(--filled); }
 .console-footer { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; }
+.console-footer-actions { display: grid; gap: 2px; }
 .console-footer button { justify-content: flex-start; gap: 8px; }
 .console-budget { display: grid; gap: 3px; color: var(--muted); padding: 3px 8px 8px; font-size: 12px; }
 .console-budget strong { color: var(--ink); font: 13px var(--mono); }
@@ -193,7 +194,7 @@ select[aria-label="颜色主题"] {
 .console-body .mobile-header, .console-sidebar .mobile-close, .nav-scrim { display: none; }
 .chat-heading button { min-height: 44px; white-space: nowrap; }
 .console-toast {
-  position: fixed; z-index: 80; inset: auto 16px 16px auto; max-width: min(360px, calc(100vw - 24px));
+  position: fixed; z-index: 80; inset: 12px 16px auto auto; max-width: min(380px, calc(100vw - 24px));
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
   box-shadow: var(--semantic-shadow-popup);
 }
@@ -207,6 +208,18 @@ select[aria-label="颜色主题"] {
 .login-card [role="alert"] { color: var(--danger); }
 
 @media (min-width: 1024px) {
+  .console-sidebar { padding: 8px 10px; gap: 6px; }
+  .console-brand { min-height: 36px; }
+  .console-sidebar button, .console-sidebar a, .console-sidebar select { min-height: 34px; }
+  .console-threads { padding-top: 6px; }
+  .console-threads .thread-link, .console-threads .thread-list-heading button { min-height: 34px; }
+  .console-threads .thread-more { flex: 0 0 34px; width: 34px; height: 34px; }
+  .console-footer { gap: 4px; padding-top: 8px; }
+  .console-budget { padding: 2px 6px 4px; }
+  .console-rail:not([data-compact]) .console-footer-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .console-rail:not([data-compact]) .console-footer-actions button { padding-inline: 8px; font-size: 12px; gap: 6px; min-width: 0; }
+  .console-rail:not([data-compact]) .console-footer-actions button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  select[aria-label="颜色主题"] { min-height: 34px; height: 34px; }
   .console-body > .console-rail[data-compact] { width: 65px !important; }
   .console-rail[data-compact] .console-sidebar { padding-inline: 8px; }
   .console-rail[data-compact] :is(.console-mark, .console-brand strong, .new-conversation span, .nav-label,
@@ -227,6 +240,7 @@ select[aria-label="颜色主题"] {
   .mobile-header button { min-width: 44px; }
   .nav-scrim { display: block; position: fixed; inset: 0; z-index: 41; background: var(--overlay); }
   .console-toast { inset: 4px 56px auto 56px; margin-inline: auto; width: fit-content; max-width: calc(100vw - 112px); padding: 8px 12px; font-size: 13px; }
+  .thinking-control select { min-height: 44px; height: 44px; }
   .chat-heading h1 { font-size: 13px; }
 }
 @media (hover: hover) {
@@ -418,8 +432,8 @@ select[aria-label="颜色主题"] {
   display: inline-flex; align-items: center; min-height: 44px; min-width: 0; gap: 4px;
   overflow: hidden; white-space: nowrap; border-radius: 16px; color: var(--muted);
 }
-.thinking-control { flex: none; }
-.thinking-control select { min-height: 44px; max-width: 70px; color: var(--ink); background: transparent; }
+.thinking-control { flex: none; line-height: 1; }
+.thinking-control select { min-height: 34px; height: 34px; padding: 0 4px; max-width: 78px; color: var(--ink); background: transparent; vertical-align: middle; }
 .composer-model span { overflow: hidden; text-overflow: ellipsis; }
 .composer-model small { flex: none; font-family: var(--mono); }
 .composer-status { min-height: 18px; overflow-wrap: anywhere; }
@@ -641,6 +655,7 @@ select[aria-label="颜色主题"] {
 .code-token-number { color: var(--caution); }
 .budget-held, .budget-legend span:nth-child(3)::before { fill: var(--muted); background: var(--muted); }
 .budget-analytics figure { max-width: 580px; }
-.console-shell select { appearance: auto; background-image: none; line-height: normal; max-width: 100%; }
+.console-shell select { appearance: auto; background-image: none; line-height: normal; max-width: 100%; padding-block: 0; vertical-align: middle; }
+.governance-page select, .settings-layout select, .audit-content select { height: 44px; }
 .console-shell :is(button, a)[data-action="preview-memory-md"], .console-shell [data-workspace-browse] { border: 1px solid var(--line); }
 .memory-notes-table .chat-table-scroll table { min-width: 0; table-layout: fixed; }

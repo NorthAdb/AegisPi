@@ -177,14 +177,16 @@ export function ConsoleShell(props: Props) {
                 <progress aria-label="今日预算占用" value={props.chargedMu + props.heldMu + props.boundMu} max={Math.max(1, props.limitMu)} />
               </div>
               <ThemeSelect />
-              {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"
-                onClick={() => { dismiss(); props.onSettings?.(); }}><SettingsIcon /><span>设置</span></Button>}
-              {props.onWorkspaceSettings && <Button hierarchy="tertiary" aria-label="工作区设置" data-action="open-workspace-settings"
-                onClick={() => { dismiss(); props.onWorkspaceSettings?.(); }}><FolderIcon /><span>工作区设置</span></Button>}
-              <Button hierarchy="tertiary" aria-label="操作记录" data-action="open-audit-log" onClick={() => { dismiss(); props.onAudit(); }}>
-                <HistoryIcon /><span>操作记录</span>
-              </Button>
-              <Button hierarchy="tertiary" aria-label="注销" data-action="logout" onClick={props.onLogout}><LogoutIcon /><span>注销</span></Button>
+              <div className="console-footer-actions">
+                {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"
+                  onClick={() => { dismiss(); props.onSettings?.(); }}><SettingsIcon /><span>设置</span></Button>}
+                {props.onWorkspaceSettings && <Button hierarchy="tertiary" aria-label="工作区设置" data-action="open-workspace-settings"
+                  onClick={() => { dismiss(); props.onWorkspaceSettings?.(); }}><FolderIcon /><span>工作区设置</span></Button>}
+                <Button hierarchy="tertiary" aria-label="操作记录" data-action="open-audit-log" onClick={() => { dismiss(); props.onAudit(); }}>
+                  <HistoryIcon /><span>操作记录</span>
+                </Button>
+                <Button hierarchy="tertiary" aria-label="注销" data-action="logout" onClick={props.onLogout}><LogoutIcon /><span>注销</span></Button>
+              </div>
             </Sidebar.Footer>
           </Sidebar.Root>
           {!collapsed && <div className="console-resize" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度"
