@@ -190,6 +190,35 @@ function validImageInput(mime: unknown, data: unknown, allowed: ImageInputContra
   } catch { return false; }
 }
 
+function fitToolImagesToRequest(context: AiContext, model: Model<Api>, allowed?: ImageInputContract): AiContext {
+  if (!context.messages.some((message) => message.role === "toolResult" && message.content.some((block) => block.type === "image"))) return context;
+  const limits = model.inputLimits?.images;
+  const userImages = context.messages.reduce((count, message) => count + (message.role === "user" && Array.isArray(message.content)
+    ? message.content.filter((part) => part.type === "image").length : 0), 0);
+  let remaining = model.input.includes("image") ?
+    Math.min(allowed?.maxImagesPerMessage ?? 0, limits?.maxPerRequest ?? Infinity) - userImages : 0;
+  const messages = [...context.messages];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role !== "toolResult") continue;
+    let inMessage = limits?.maxPerMessage ?? Infinity;
+    const content = message.content.filter((block) => {
+      if (block.type !== "image") return true;
+      if (remaining <= 0 || inMessage <= 0 || block.data.length > (limits?.resize?.maxBytes ?? Infinity) ||
+          !validImageInput(block.mimeType, block.data, allowed)) return false;
+      const image = validateAttachmentImage(block.mimeType as ImageInputContract["mimeTypes"][number], Buffer.from(block.data, "base64"));
+      if (image.width > (limits?.resize?.maxWidth ?? Infinity) || image.height > (limits?.resize?.maxHeight ?? Infinity)) return false;
+      remaining--;
+      inMessage--;
+      return true;
+    });
+    if (content.length !== message.content.length) {
+      messages[i] = { ...message, content: [...content, { type: "text", text: "一些历史工具图片因当前模型的输入限制而省略。" }] };
+    }
+  }
+  return { ...context, messages };
+}
+
 export function hasUnboundedNonTextContent(context: AiContext, allowed?: ImageInputContract): boolean {
   let imageCount = 0;
   for (const msg of context.messages) {
@@ -979,6 +1008,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const imageInput = attachmentsTextOnly ? undefined : allowedModelImages(slot, egressPolicy.stage);
     try {
       ctx = config.resolveAttachmentInputs?.(ctx, owner, slot, attachmentsTextOnly) ?? ctx;
+      if (egressPolicy.stage === 3) ctx = fitToolImagesToRequest(ctx, model, imageInput);
     } catch {
       const msg = "Attachment disclosure is unavailable for this model destination.";
       recordEgressDenial(requestId, "disclosure_denied", msg, {

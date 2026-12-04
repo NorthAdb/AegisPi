@@ -252,6 +252,8 @@ export interface ConversationThinking {
 }
 
 export interface ConversationSnapshot {
+  contextTokens?: number;
+  handoffAvailable?: boolean;
   attachmentsAvailable?: boolean;
   attachmentDestination?: { modelId: string; fingerprint: string } | null;
   conversationId: string;
@@ -696,6 +698,7 @@ export function formatPromptCache(cache: PromptCacheSummary): string {
 }
 
 export interface BudgetSummary {
+  lowCacheCost?: { chargedMu: number; lowHitMu: number; percent: number | null };
   promptCache: PromptCacheSummary;
   poolTotals?: Array<{
     pool: "prod" | "shadow" | "summary";
@@ -873,6 +876,10 @@ export const api = {
     reqJson<ConversationSnapshot>(
       `/api/conversations/${encodeURIComponent(conversationId)}/snapshot${epoch ? `?epoch=${encodeURIComponent(epoch)}` : ""}`,
     ),
+  handoffConversation: (conversationId: string, fields: { runtimeEpoch: string; requestKey: string }) =>
+    reqJson<{ ok: boolean; code: string; conversationId?: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/handoff`, {
+      method: "POST", body: JSON.stringify(fields),
+    }),
   branchRetry: (conversationId: string, fields: { runtimeEpoch: string; entryId: number; requestKey: string; editedContent?: string;
     authorizeAttachments?: boolean; attachmentDestination?: string }) =>
     reqJson<{ ok: boolean; code: string; conversationId?: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/branch-retry`,

@@ -257,6 +257,25 @@ export function getWorkerConversationRun(db: DatabaseSync, runtimeEpoch: string,
     .get(runtimeEpoch, conversationId) as { run_id: string } | undefined)?.run_id;
 }
 
+export function summarizeLowCacheCost(rows: Array<Pick<BudgetReservationRow,
+  "state" | "actual_mu" | "upper_mu" | "input_tokens" | "cache_read_tokens" | "cache_write_tokens">>) {
+  let chargedMu = 0;
+  let lowHitMu = 0;
+  for (const row of rows) {
+    if (row.state === "CHARGED_BOUND") {
+      chargedMu += row.actual_mu ?? row.upper_mu;
+      continue;
+    }
+    if (row.state !== "SETTLED") continue;
+    const actual = row.actual_mu ?? 0;
+    chargedMu += actual;
+    if (row.input_tokens === null || row.cache_read_tokens === null || row.cache_write_tokens === null) continue;
+    const total = row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
+    if (total > 0 && row.cache_read_tokens * 2 < total) lowHitMu += actual;
+  }
+  return { chargedMu, lowHitMu, percent: chargedMu > 0 ? lowHitMu / chargedMu * 100 : null };
+}
+
 function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCostLedgerBreakdown {
   // The Pi task ID in the reservation comes from the trusted budget wrapper.
   const rows = db

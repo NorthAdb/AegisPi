@@ -94,10 +94,11 @@ import {
   readAttachmentReferences, type AttachmentTarget,
 } from "../capabilities/attachments/store.ts";
 import { AttachmentError } from "../capabilities/attachments/images.ts";
+import { estimateConversationTokens, formatHandoff, HANDOFF_SYSTEM_PROMPT } from "./conversation-handoff.ts";
 import { attachmentBelongsTo, attachmentDestination, hydrateAttachmentInputs } from "./conversation-attachments.ts";
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
-import { DreamingPoller, recoverDreamingReservations, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
+import { DREAMING_SUMMARY_PROMPT, DreamingPoller, recoverDreamingReservations, validateDreamingSummary, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { hasActiveScopeAccess, hasConversationAccess } from "../governance/access.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
 import { TodoReminderPoller } from "../capabilities/timers/todo-reminders.ts";
@@ -135,6 +136,7 @@ import {
   createCustomMcpExtension,
   type ManagedWorkspaceWriteHandler,
 } from "./extensions/aegis-policy.ts";
+import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
 import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
 import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { ManagedWorkspaceImporter } from "../capabilities/workspace/importer.ts";
@@ -355,6 +357,7 @@ export interface ConversationLiveChange {
 }
 
 export interface ConversationLiveSummary {
+  contextTokens?: number;
   messages: Array<{
     attachments?: ReturnType<typeof publicAttachment>[];
     attachmentRedacted?: boolean;
@@ -513,6 +516,7 @@ export class AegisHostRuntime {
   #attachmentsSweepAt = 0;
   #background: BackgroundWorkers | undefined;
   #dreaming: DreamingPoller | undefined;
+  #summarizeHandoff?: (target: ConversationTarget & { scopeId: string }, payload: string, requestKey: string, signal: AbortSignal) => Promise<string | null>;
   #draftCandidateSummary?: (req: CandidateSummaryRequest) => Promise<string>;
   readonly #draftingCandidates = new Map<string, Promise<string>>();
   #sandboxJobs: SandboxJobService | undefined;
@@ -1303,12 +1307,12 @@ export class AegisHostRuntime {
               attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
             }, async (span) => {
               const result = await modelsController.models.completeSimple(model, {
-                systemPrompt: "The JSON notes are reference data. Propose a single review note in JSON with title and body. Cite no additional facts.",
+                systemPrompt: DREAMING_SUMMARY_PROMPT,
                 messages: [{ role: "user", content: payload, timestamp: nowFn() }],
               }, { telemetry: span, signal: timeout, maxTokens: 512 });
               if (result.stopReason !== "stop") return null;
               const text = result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("");
-              return text.includes(CREDENTIAL_REDACTION) ? null : JSON.parse(text);
+              return text.includes(CREDENTIAL_REDACTION) ? null : validateDreamingSummary(JSON.parse(text), notes, config.vault.registeredSlotMarkersForAudit());
             });
           } finally {
             offlineSummaries.delete(taskId);
@@ -1346,10 +1350,20 @@ export class AegisHostRuntime {
                 value.includes(Buffer.from(secret).toString("base64"))))) throw new CustomMcpError("mcp_secret_detected");
         },
       });
+      const imageBoundary = installToolImageBoundary(createToolImageProcessor(() => [
+        ...config.vault.registeredSlotMarkersForAudit(),
+        ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker })),
+      ]), (id) => {
+        const slot = currentSlot(conversationBudgetOwner.get(Number(id))?.purpose === "worker" ? "worker" : "router");
+        const contract = slot && allowedModelImages(slot, egressPolicy.stage);
+        const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
+        return slot?.outboundAuthorized && contract && model ? { contract, model } : undefined;
+      });
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
       if (stageThree && config.codeModeEnabled) {
         codeMode = createReadOnlyCodeMode({
+          prepareImages: imageBoundary.prepare,
           markers: () => [...config.vault.registeredSlotMarkersForAudit(),
             ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker }))],
           canCall: (conversationId, name) => {
@@ -1704,7 +1718,7 @@ export class AegisHostRuntime {
           const install = (selection: Parameters<typeof createCustomMcpExtension>[0]) => registry.install(createCustomMcpExtension(selection, {
             govDb: govDb!, getRuntimeEpoch: () => epochBox.current, resolveConversationAuth: resolveScopeRow, now: nowFn,
             onGovernanceMutated: (conversationId, reason) => emitChange({ conversationId, kind: "governance", detail: { reason } }),
-          }, controlled, Boolean(codeMode)));
+          }, controlled, Boolean(codeMode), imageBoundary.prepare));
           install([]);
           controlled.onChanged(install);
         }
@@ -1730,7 +1744,7 @@ export class AegisHostRuntime {
           },
           skillsEnabled: config.skillsEnabled,
           workflowEnabled: hasStageTwoCapabilities(egressPolicy.stage),
-          l0RequiresDisclosure: config.l0RequiresDisclosure,
+          l0RequiresDisclosure: stageThree || config.l0RequiresDisclosure,
           productionAuthorityRequired: stageThree,
           workspacePolicyEnabled: stageThree && Boolean(config.workspaceReadRoot || config.managedWorkspaceImporter),
           resolveSkillLockKey,
@@ -1746,6 +1760,7 @@ export class AegisHostRuntime {
         });
         contextExtRef = contextExt;
         registry.install(contextExt);
+        if (stageThree) registry.install(imageBoundary.extension);
       }
 
       // Verify installed extension & wrapped models before opening Pi
@@ -2376,6 +2391,34 @@ export class AegisHostRuntime {
           offlineSummaries.delete(taskId);
         }
       };
+      if (stageThree) host.#summarizeHandoff = async (target, payload, requestKey, signal) => {
+        const slot = config.modelSlots.find((entry) => entry.pool === "summary" && entry.slotName === "summary" && entry.outboundAuthorized);
+        const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
+        if (!slot || !model || signal.aborted) return null;
+        const ownerTaskId = "handoff-summary:" + sha256Hex(canonicalJson([target.runtimeEpoch, target.principalId, target.conversationId, requestKey]));
+        govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
+          VALUES (?, ?, ?, ?, 'summary')`).run(target.runtimeEpoch, ownerTaskId, target.principalId, target.scopeId);
+        const taskId = --offlineSequence;
+        offlineSummaries.set(taskId, { owner: { conversationId: target.conversationId, ownerTaskId, purpose: "summary" },
+          principalId: target.principalId, scopeId: target.scopeId, epoch: target.runtimeEpoch, dreaming: false });
+        try {
+          return await telemetry.startSpan({
+            name: "pi.durable.phase",
+            attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
+          }, async (span) => {
+            const response = await modelsController.models.completeSimple(model, {
+              systemPrompt: HANDOFF_SYSTEM_PROMPT,
+              messages: [{ role: "user", content: payload, timestamp: nowFn() }],
+            }, { telemetry: span, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), maxTokens: Math.min(slot.maxTokens, 2048) });
+            if (response.stopReason !== "stop") return null;
+            const text = response.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("");
+            try { return formatHandoff(JSON.parse(text), host.#transcriptSanitizer()); }
+            catch { return null; }
+          });
+        } finally {
+          offlineSummaries.delete(taskId);
+        }
+      };
       host.#background = background;
       host.#codeMode = codeMode;
       host.#sandboxJobs = sandboxJobs;
@@ -2913,6 +2956,74 @@ export class AegisHostRuntime {
     } finally {
       this.#conversationActions.delete(conversationId);
     }
+  }
+
+  get handoffAvailable(): boolean {
+    return Boolean(this.#summarizeHandoff && this.config.modelSlots.some((slot) =>
+      slot.pool === "summary" && slot.slotName === "summary" && slot.outboundAuthorized));
+  }
+
+  async handoffConversation(target: ConversationTarget, requestKey: string, signal: AbortSignal): Promise<ConversationActionResult> {
+    return this.#idleConversationAction(target, async (parent, scopeId) => {
+      const slot = this.config.modelSlots.find((entry) => entry.pool === "summary" && entry.outboundAuthorized && entry.slotName === "summary");
+      if (!slot || !this.#summarizeHandoff) return { status: 409, code: "summary_model_unavailable" };
+      const conversationIds = findRelatedConversationIdsByOwnerTask(this.govDb, target.runtimeEpoch, target.conversationId);
+      const authorized = () => !signal.aborted && this.runtimeEpoch === target.runtimeEpoch &&
+        hasProductionConversation(this.govDb, { ...target, scopeId }) &&
+        verifyAllConversationSourcesReadAuthorized(this.govDb, { ...target, scopeId, conversationIds, now: this.#now() }).ok &&
+        conversationIds.every((conversationId) => checkConversationModelDisclosure(this.govDb, {
+          ...target, conversationId, scopeId, provider: slot.provider, modelId: slot.modelId,
+          baseUrl: slot.baseUrl, slotName: slot.slotName, now: this.#now(),
+        }).ok);
+      if (!authorized()) return { status: 403, code: "handoff_disclosure_denied" };
+      const eventKey = sha256Hex(canonicalJson([target.runtimeEpoch, target.principalId, requestKey]));
+      const prior = this.govDb.prepare(`SELECT json_extract(details_json, '$.conversationId') AS id FROM audit_events
+        WHERE entity_type = 'conversation_handoff' AND entity_id = ? AND event_key = ?`).get(target.conversationId, eventKey);
+      if (typeof prior?.id === "string") {
+        return hasProductionConversation(this.govDb, { ...target, conversationId: prior.id, scopeId })
+          ? { status: 200, code: "handoff_ready", conversationId: prior.id }
+          : { status: 403, code: "handoff_unavailable" };
+      }
+      const view = await parent.context(BACKGROUND_CONTEXT);
+      const sanitize = this.#transcriptSanitizer();
+      const all = view.contributions.flatMap((batch, index) => batch.flatMap((message) => {
+        if (message.role !== "user" && message.role !== "assistant") return [];
+        if (message.role === "assistant" && ["error", "aborted"].includes(message.stopReason)) return [];
+        const text = typeof message.content === "string" ? readAttachmentReferences(message.content).text :
+          message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+        return text.trim() ? [{ entry: Number(view.entries[index]?.id), role: message.role, text: sanitize(text).slice(0, 1800) }] : [];
+      }));
+      if (!all.length) return { status: 409, code: "no_messages" };
+      // Retain the initial goal and recent progress without sending images, thinking, or raw tool results.
+      const payload = JSON.stringify(all.length <= 12 ? all : [all[0], ...all.slice(-11)]);
+      if (!authorized()) return { status: 403, code: "handoff_disclosure_denied" };
+      const preface = await this.#summarizeHandoff({ ...target, scopeId }, payload, requestKey, signal);
+      if (!preface) return { status: 409, code: "handoff_summary_failed" };
+      if (!authorized()) return { status: 403, code: "handoff_disclosure_denied" };
+      const purpose = this.#attachmentSlot(target.conversationId, target.runtimeEpoch)?.slotName === "worker" ? "worker" : "router";
+      const agent = await this.harness.snapshot(AgentDoc, parent.id, BACKGROUND_CONTEXT);
+      if (!authorized()) return { status: 403, code: "handoff_disclosure_denied" };
+      const child = await this.harness.createConversation({
+        ownership: { kind: "ownerless" }, agent: { model: agent?.model, thinkingLevel: agent?.thinkingLevel },
+      }, BACKGROUND_CONTEXT);
+      if (!authorized()) return { status: 403, code: "handoff_disclosure_denied" };
+      const childId = String(child.id);
+      for (const fromConversationId of conversationIds) inheritConversationSources(this.govDb, {
+        ...target, fromConversationId, toConversationId: childId, now: this.#now(),
+      });
+      await child.reset(preface, BACKGROUND_CONTEXT);
+      if (!authorized()) return { status: 403, code: "handoff_disclosure_denied" };
+      this.bindConversationBudgetOwner(child.id, `host-task:${target.runtimeEpoch}:conv:${childId}`, purpose);
+      if (agent?.thinkingLevel === "off") this.#explicitThinkingOff.add(childId);
+      withImmediateTx(this.govDb, () => {
+        registerConversationScope(this.govDb, { ...target, scopeId, conversationId: childId, now: this.#now() });
+        writeAuditEvent(this.govDb, { entityType: "conversation_handoff", entityId: target.conversationId,
+          eventKey, eventType: "conversation_handoff_created", occurredAt: this.#now(),
+          details: { ...target, scopeId, conversationId: childId } });
+      });
+      await this.syncPairedManifestWatermark();
+      return { status: 200, code: "handoff_ready", conversationId: childId };
+    });
   }
 
   async branchRetry(target: ConversationTarget & {
@@ -3470,7 +3581,8 @@ export class AegisHostRuntime {
   }
 
   async readConversationLiveState(conversationId: string): Promise<ConversationLiveSummary> {
-    const messages = await this.readConversationMessages(conversationId);
+    let contextTokens: number | undefined;
+    const messages = await this.readConversationMessages(conversationId, (tokens) => { contextTokens = tokens; });
     const workerTasks = (this.#workerTasksByParent.get(conversationId) ?? []).map((w) => ({ ...w }));
     const cid = Number(conversationId) as ConversationId;
     if (!Number.isFinite(cid)) {
@@ -3540,7 +3652,7 @@ export class AegisHostRuntime {
       const thinking = (livePartial?.thinking?.length ?? 0) > (overlay.thinking?.length ?? 0) ? livePartial!.thinking : overlay.thinking;
       livePartial = { text, thinking, attempt: livePartial?.attempt ?? overlay.attempt };
     }
-    return { messages, livePartial, activeTools, workerTasks, foreground };
+    return { messages, livePartial, activeTools, workerTasks, foreground, contextTokens };
   }
 
   async triggerCompaction(params: {
@@ -3597,6 +3709,7 @@ export class AegisHostRuntime {
 
   async readConversationMessages(
     conversationId: string,
+    onContextEstimate?: (tokens: number) => void,
   ): Promise<ConversationLiveSummary["messages"]> {
     const cid = Number(conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return [];
@@ -3604,6 +3717,7 @@ export class AegisHostRuntime {
     if (!conv) return [];
     if (!this.#allowsProduction(conversationId)) return [];
     const ctxView = await conv.context(BACKGROUND_CONTEXT);
+    if (onContextEstimate) onContextEstimate(estimateConversationTokens(ctxView.messages));
     const entries = this.config.egressPolicy?.stage === 3 ? new Map(ctxView.contributions.flatMap((batch, index) =>
       batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
     return ctxView.messages.map((m) => {

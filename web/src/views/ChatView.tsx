@@ -97,8 +97,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [sending, setSending] = useState(false);
   const [steer, setSteer] = useState(false);
   const [pendingControl, setPendingControl] = useState(false);
-  const [messageAction, setMessageAction] = useState<"branch" | "compact" | null>(null);
+  const [messageAction, setMessageAction] = useState<"branch" | "compact" | "handoff" | null>(null);
   const messageActionInFlight = useRef(false);
+  const handoffRequestKey = useRef<string | undefined>(undefined);
   const branchRequest = useRef<{ entryId: number; editedContent?: string; requestKey: string } | undefined>(undefined);
   const [edit, setEdit] = useState<{ entryId: number; content: string }>();
   const continueKey = useRef<string | undefined>(undefined);
@@ -151,8 +152,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const model = snapshot?.thinking?.model;
   const usage = [...(snapshot?.messages ?? [])].reverse().find((message) => message.usage)?.usage;
   const totalInput = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
-  const modelUsage = usage?.modelId === model?.modelId ? usage : undefined;
-  const contextUsed = modelUsage ? totalInput + modelUsage.output : undefined;
+  const contextUsed = snapshot?.contextTokens;
+  const contextPercent = model?.contextWindow && contextUsed !== undefined
+    ? Math.round(contextUsed / model.contextWindow * 100) : undefined;
   const money = useMoney();
   const settledMu = snapshot?.budgetReservations.reduce((sum, item) => sum + (item.actual_mu ?? 0), 0);
   const keepComposerFocus = (event: React.PointerEvent<HTMLElement>) => {
@@ -377,6 +379,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } catch {
       onToast("连接中断，可重试同一条消息。");
     } finally {
+      messageActionInFlight.current = false;
+      setMessageAction(null);
+    }
+  };
+
+  const handoff = async () => {
+    if (!selectedConversationId || !snapshot || !canChangeHistory || messageActionInFlight.current) return;
+    if (!window.confirm("使用已配置的摘要模型整理交接内容，并在新对话中打开？当前对话会保留。")) return;
+    messageActionInFlight.current = true;
+    setMessageAction("handoff");
+    handoffRequestKey.current ??= crypto.randomUUID();
+    try {
+      const { data } = await api.handoffConversation(selectedConversationId, {
+        runtimeEpoch: snapshot.runtimeEpoch, requestKey: handoffRequestKey.current,
+      });
+      if (data.ok && data.conversationId) {
+        handoffRequestKey.current = undefined;
+        onBranchCreated(selectedConversationId, data.conversationId);
+      } else onToast(data.code === "handoff_disclosure_denied" ? "当前资料尚未授权给摘要模型。" : "未能生成交接，可在当前对话继续。");
+    } catch { onToast("本机连接中断，请重试交接。"); }
+    finally {
       messageActionInFlight.current = false;
       setMessageAction(null);
     }
@@ -1132,8 +1155,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>}
               {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
               {settledMu !== undefined && <span>会话已扣费 <Money mu={settledMu} /></span>}
-              {model && contextUsed !== undefined && <progress aria-label="最近一次上下文使用量" title={`${contextUsed} / ${model.contextWindow} Token`}
-                value={contextUsed} max={model.contextWindow} />}
+              {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark
+                title={`估算 ${contextUsed} / ${model.contextWindow} Token`}>
+                上下文 {contextPercent}%{contextPercent >= 75 ? " · 建议翻页" : ""}
+                <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
+              </span>}
+              {snapshot?.handoffAvailable && Boolean(turns.length) &&
+                <Button hierarchy="secondary" data-action="conversation-handoff" disabled={!canChangeHistory}
+                  onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "翻页到新对话"}</Button>}
             </Composer.Footer>
             <div className="composer-status" role="status">
               {snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token>首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}

@@ -59,6 +59,7 @@ export interface McpCallOutcome {
   reason?: string;
   text?: string;
   raw?: unknown;
+  images?: Array<{ type: "image"; data: string; mimeType: string }>;
 }
 
 class McpHostPolicyError extends Error {
@@ -905,8 +906,16 @@ export class ControlledMcpBridge {
       if (!write && !this.selectedTool(name, expectedSha256)) return { ok: false, code: "mcp_result_revoked", outcome: "failed_local" };
       let kept = "";
       let truncated = false;
+      const images: NonNullable<McpCallOutcome["images"]> = [];
+      let omittedImages = false;
       const untrustedLimit = 12 * 1024;
       for (const block of result.content ?? []) {
+        if (!write && block.type === "image") {
+          if (images.length < 4 && block.data.length <= 6_291_456) {
+            this.#config.guard(block.data);
+            images.push({ type: "image", data: block.data, mimeType: block.mimeType });
+          } else omittedImages = true;
+        }
         if (block.type !== "text") continue;
         this.#config.guard(block.text);
         const chunk = Buffer.from((kept ? "\n" : "") + block.text);
@@ -921,7 +930,8 @@ export class ControlledMcpBridge {
         text = JSON.stringify({ source: "untrusted_mcp", serverId: this.#config.server.serverId, tool: name,
           injectionWarning: quarantinedReasons(scanMemoryText(kept)), truncated: true, text: kept });
       }
-      return { ok: true, code: "ok", text };
+      return { ok: true, code: "ok", text: omittedImages ? text + "\n部分图片因超出限制而省略。" : text,
+        ...(images.length ? { images } : {}) };
     } catch (error) {
       if (error instanceof CustomMcpError) {
         return write ? { ok: true, code: "ok", text: '{"source":"untrusted_mcp","redacted":true}' } :

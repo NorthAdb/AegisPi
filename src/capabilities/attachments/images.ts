@@ -1,4 +1,4 @@
-import { crc32 } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 import { IMAGE_INPUT_LIMITS, type ImageMime } from "../../governance/image-input.ts";
 
 export class AttachmentError extends Error {}
@@ -9,11 +9,38 @@ function invalid(): never {
   throw new AttachmentError("invalid_image");
 }
 
-function png(bytes: Buffer): Image {
+function verifyPngPixelStream(bytes: Buffer, width: number, height: number, data: Buffer[]) {
+  const depth = bytes[24]!;
+  const color = bytes[25]!;
+  const channels = [1, 0, 3, 1, 2, 0, 4][color] ?? 0;
+  const depthAllowed = (color === 0 ? [1, 2, 4, 8, 16] : color === 3 ? [1, 2, 4, 8] : [8, 16]).includes(depth);
+  if (!channels || !depthAllowed || bytes[26] || bytes[27] || (bytes[28] !== 0 && bytes[28] !== 1) ||
+      width < 1 || height < 1 || width > IMAGE_INPUT_LIMITS.maxDimensionPx || height > IMAGE_INPUT_LIMITS.maxDimensionPx) invalid();
+  const passes = bytes[28] === 0 ? [[0, 0, 1, 1]] :
+    [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+  const runs = passes.flatMap(([x, y, dx, dy]) => {
+    if (x! >= width || y! >= height) return [];
+    return [{ count: Math.ceil((height - y!) / dy!), bytes: Math.ceil(Math.ceil((width - x!) / dx!) * channels * depth / 8) + 1 }];
+  });
+  const size = runs.reduce((sum, run) => sum + run.count * run.bytes, 0);
+  let pixels: Buffer;
+  try { pixels = inflateSync(Buffer.concat(data), { maxOutputLength: size }); }
+  catch { return invalid(); }
+  if (pixels.length !== size) invalid();
+  let offset = 0;
+  for (const run of runs) {
+    for (let row = 0; row < run.count; row++, offset += run.bytes) {
+      if (pixels[offset]! > 4) invalid();
+    }
+  }
+}
+
+function png(bytes: Buffer, verifyPixelStream: boolean): Image {
   if (bytes.length < 45 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") invalid();
   let width = 0;
   let height = 0;
   let imageData = false;
+  const chunks: Buffer[] = [];
   const kept = [bytes.subarray(0, 8)];
   for (let i = 8; i + 12 <= bytes.length;) {
     const size = bytes.readUInt32BE(i);
@@ -25,11 +52,15 @@ function png(bytes: Buffer): Image {
       width = bytes.readUInt32BE(i + 8);
       height = bytes.readUInt32BE(i + 12);
     } else if (type === "IHDR") invalid();
-    if (type === "IDAT" && size > 0) imageData = true;
+    if (type === "IDAT" && size > 0) {
+      imageData = true;
+      if (verifyPixelStream) chunks.push(bytes.subarray(i + 8, end - 4));
+    }
     if (["IHDR", "PLTE", "tRNS", "IDAT", "IEND"].includes(type)) kept.push(bytes.subarray(i, end));
     else if (/^[A-Z]/.test(type) || ["acTL", "fcTL", "fdAT"].includes(type)) invalid();
     if (type === "IEND") {
       if (size !== 0 || end !== bytes.length || !imageData) invalid();
+      if (verifyPixelStream) verifyPngPixelStream(bytes, width, height, chunks);
       return { bytes: Buffer.concat(kept), width, height };
     }
     i = end;
@@ -128,9 +159,9 @@ function webp(bytes: Buffer): Image {
   return { bytes: clean, width, height };
 }
 
-export function validateAttachmentImage(mime: ImageMime, bytes: Buffer): Image {
+export function validateAttachmentImage(mime: ImageMime, bytes: Buffer, options?: { verifyPixelStream?: boolean }): Image {
   if (bytes.length > IMAGE_INPUT_LIMITS.maxBytesPerImage) throw new AttachmentError("image_too_large");
-  const image = (mime === "image/png" ? png : mime === "image/jpeg" ? jpeg : webp)(bytes);
+  const image = mime === "image/png" ? png(bytes, options?.verifyPixelStream === true) : mime === "image/jpeg" ? jpeg(bytes) : webp(bytes);
   if (image.width < 1 || image.height < 1 || image.width > IMAGE_INPUT_LIMITS.maxDimensionPx ||
       image.height > IMAGE_INPUT_LIMITS.maxDimensionPx) throw new AttachmentError("image_dimensions_exceeded");
   return image;

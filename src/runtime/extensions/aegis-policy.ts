@@ -95,7 +95,8 @@ export const AegisApprovalSignal = defineSignal({
 
 export function createCustomMcpExtension(tools: CustomMcpSelection[], options: Pick<AegisPolicyExtensionOptions,
   "govDb" | "getRuntimeEpoch" | "resolveConversationAuth" | "now" | "onGovernanceMutated">, registry: CustomMcpRegistry,
-  codeModeEnabled = false) {
+  codeModeEnabled = false,
+  prepareImages?: ReturnType<typeof import("./tool-images.ts").installToolImageBoundary>["prepare"]) {
   const now = options.now ?? Date.now;
   return defineExtension({
     name: "custom-mcp-tools",
@@ -127,8 +128,10 @@ export function createCustomMcpExtension(tools: CustomMcpSelection[], options: P
             const admitted = await selection.bridge.prepareTool(tool.name, tool.schemaSha256);
             if (!admitted || registry.select(name, target)?.bridge !== selection.bridge || context.abortSignal?.aborted) return reply("mcp_tool_denied");
             const result = await selection.bridge.call(tool.name, toolArgs, tool.schemaSha256, false, context.abortSignal);
-            return registry.select(name, target)?.bridge === selection.bridge ?
-              reply(result.code, result.text, result.ok) : reply("mcp_result_revoked");
+            const response = reply(result.code, result.text, result.ok);
+            const output = prepareImages && result.images?.length
+              ? await prepareImages(conversationId, [...(response.output ?? []), ...result.images]) : response.output;
+            return registry.select(name, target)?.bridge === selection.bridge ? { ...response, output } : reply("mcp_result_revoked");
           }
           if (!proposal || proposal.state !== "APPROVED" || !proposal.effectId || proposal.effectState !== "READY" || selection.tool.readOnly) {
             return reply("mcp_write_approval_required");
@@ -1568,7 +1571,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           if (call.parent && options.codeModeEnabled) {
             const text = boundCodeModeOutput(chunks, markers);
             options.onWorkerToolOutput?.(String(api.conversationId), text);
-            return { isError: result.isError, output: [{ type: "text", text }] };
+            return { isError: result.isError, output: [
+              { type: "text", text }, ...(result.output?.filter((part) => part.type === "image") ?? []),
+            ] };
           }
           const scanner = createStreamingSecretScanner(markers);
           const metadata = JSON.stringify([result.details, result.structuredOutput, result.diagnostics]);

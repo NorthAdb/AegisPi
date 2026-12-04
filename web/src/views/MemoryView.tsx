@@ -454,6 +454,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
             )}
             <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
               {budget?.promptCache && <div data-budget-prompt-cache>{formatPromptCache(budget.promptCache)}</div>}
+              {budget?.lowCacheCost && <p data-low-cache-cost>
+                缓存命中低于 50% 的请求占花费 {budget.lowCacheCost.percent === null ? "—" : `${budget.lowCacheCost.percent.toFixed(1)}%`}
+                {" · "}<Money mu={budget.lowCacheCost.lowHitMu} /> / <Money mu={budget.lowCacheCost.chargedMu} />
+              </p>}
               <div className="font-bold text-ink">
                 当日预算 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"}){money.currency === "CNY" ? " · 参考折算" : ""}
               </div>

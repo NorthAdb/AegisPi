@@ -374,7 +374,7 @@ try {
           provider: "fake-local", modelId, baseUrl: fake.baseUrl, slotName: "summary" });
       }
     }
-    await fake.queue({ clear: true, scripts: [{ kind: "text", modelId, text: '{"title":"Review draft","body":"Synthetic recap."}' }] });
+    await fake.queue({ clear: true, scripts: [{ kind: "text", modelId, text: '{"kind":"fact","title":"Review draft","body":"Synthetic recap."}' }] });
     await until(() => count(summarized, "SELECT count(*) AS n FROM memory_dirty_queue") === 0 ? true : undefined);
     assert.equal((await fake.stats()).totalPhysicalRequests - before, 1);
     const proposal = listDreamingSuggestions(summarized.govDb, actor, quiet).find(({ proposal }) => proposal);

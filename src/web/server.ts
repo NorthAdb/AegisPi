@@ -87,6 +87,7 @@ import {
 } from "../governance/persona.ts";
 import {
   listAuthorizedAuditLog,
+  summarizeLowCacheCost,
   listConversationRunsForPrincipal,
   type AuditLogCategory,
 } from "../governance/runs.ts";
@@ -659,6 +660,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         attachmentsAvailable: true, attachmentDestination: config.host.getAttachmentDestination(convIdStr, targetEpoch),
       } : {}),
       livePartial: safeLivePartial,
+      ...(isActiveEpoch && revokedSourceCount === 0 && "contextTokens" in live ? {
+        contextTokens: live.contextTokens, handoffAvailable: config.host.handoffAvailable,
+      } : {}),
       thinking,
       activeTools: live.activeTools,
       workerTasks: safeWorkerTasks,
@@ -1140,6 +1144,16 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (typeof body.thinkingLevel !== "string") return c.json({ ok: false, code: "invalid_thinking_level" }, 400);
     const thinking = await config.host.conversationThinking(conversationId, body.thinkingLevel);
     return thinking ? c.json({ ok: true, thinking }) : c.json({ ok: false, code: "invalid_thinking_level" }, 400);
+  });
+
+  app.post("/api/conversations/:id/handoff", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const body = await c.req.json().catch(() => null) as { runtimeEpoch?: unknown; requestKey?: unknown } | null;
+    if (!body || typeof body.runtimeEpoch !== "string" || typeof body.requestKey !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestKey)) return c.json({ ok: false, code: "invalid_handoff" }, 400);
+    const result = await config.host.handoffConversation({
+      runtimeEpoch: body.runtimeEpoch, conversationId: c.req.param("id"), principalId: c.get("authSession").principalId,
+    }, body.requestKey, c.req.raw.signal);
+    return c.json({ ok: result.status < 300, code: result.code, conversationId: result.conversationId }, result.status);
   });
 
   app.post("/api/conversations/:id/branch-retry", bodyLimit({ maxSize: 131_072 }), async (c) => {
@@ -1726,17 +1740,19 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ error: code }, status);
     }
   });
-  app.post("/api/workspace/files/upload", bodyLimit({ maxSize: MAX_WORKSPACE_UPLOAD_BYTES }), async (c) => {
+  app.post("/api/workspace/files/upload", async (c) => {
+    if (Number(c.req.header("content-length")) > MAX_WORKSPACE_UPLOAD_BYTES) return c.json({ error: "workspace_upload_size" }, 413);
+    if (!c.req.raw.body) return c.json({ error: "workspace_upload_size" }, 400);
     const confirmation = c.req.header("x-workspace-overwrite");
     if (confirmation !== undefined && !/^[a-f0-9]{64}$/.test(confirmation)) return c.json({ error: "workspace_confirmation_invalid" }, 400);
     try {
-      const file = workspaceFiles(c.get("authSession").principalId).upload(c.req.query("path") ?? "",
-        Buffer.from(await c.req.arrayBuffer()), nowFn(), confirmation);
+      const file = await workspaceFiles(c.get("authSession").principalId).upload(c.req.query("path") ?? "",
+        c.req.raw.body, nowFn(), confirmation);
       return c.json({ ok: true, ...file }, file.overwritten ? 200 : 201);
     } catch (error) {
       if (error instanceof WorkspaceFileConflict) return c.json({ error: error.message, confirmation: error.confirmation }, 409);
       const { code, status } = workspaceFileError(error);
-      return c.json({ error: code }, status);
+      return c.json({ error: code }, code === "workspace_upload_size" ? 413 : status);
     }
   });
   app.get("/api/operator-settings/browse-dirs", checkWorkspaceOperator, (c) => {
@@ -3838,6 +3854,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       zone,
       poolTotals,
       promptCache: summarizePromptCache(todayReservations),
+      lowCacheCost: summarizeLowCacheCost(todayReservations),
       chargeDay: today,
       runtimeEpoch: activeEpoch,
       dayAccount: dayAccount

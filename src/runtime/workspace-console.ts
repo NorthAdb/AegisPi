@@ -33,7 +33,7 @@ export function workspaceFileConsole(host: AegisHostRuntime, principalId: string
   }
 
   function allowedPath(rawPath: string, operation: "read" | "write") {
-    if (!enabled || !root) throw new WorkspaceReadError("workspace_unbound");
+    if (!enabled || !root || !hasActiveScopeAccess(db, scopeId, principalId)) throw new WorkspaceReadError("workspace_unbound");
     if (!isWorkspaceConsolePath(rawPath)) throw new WorkspaceReadError("workspace_path_forbidden");
     const rulePath = rawPath.replaceAll("\\", "/");
     const rules = operation === "read" ? readPaths : writePaths;
@@ -79,9 +79,9 @@ export function workspaceFileConsole(host: AegisHostRuntime, principalId: string
       const { root, relPath } = allowedPath(rawPath, "read");
       return readOperatorWorkspaceFile(root, relPath, "download");
     },
-    upload: (rawPath: string, bytes: Buffer, now: number, confirmation?: string) => {
+    upload: async (rawPath: string, body: ReadableStream<Uint8Array>, now: number, confirmation?: string) => {
       const { root, relPath } = allowedPath(rawPath, "write");
-      const result = uploadOperatorWorkspaceFile(root, relPath, bytes, confirmation);
+      const result = await uploadOperatorWorkspaceFile(root, relPath, body, confirmation, () => { allowedPath(rawPath, "write"); });
       writeAuditEvent(db, { entityType: "workspace_file", entityId: scopeId, eventKey: randomUUID(), eventType: "operator_workspace_file_uploaded",
         occurredAt: now, details: { principalId, ...result } });
       return result;

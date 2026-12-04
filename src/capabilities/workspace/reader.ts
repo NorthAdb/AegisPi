@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, type Stats } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, type BigIntStats } from "node:fs";
 import path from "node:path";
-import { validateAndResolveWorkspacePath } from "./path-jail.ts";
+import { sameWorkspaceFile, validateAndResolveWorkspacePath } from "./path-jail.ts";
 
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_DEPTH = 8;
@@ -18,7 +18,7 @@ export class WorkspaceReadError extends Error {
 
 export function validateWorkspaceReadRoot(root: string): string {
   const absolute = path.resolve(root);
-  const stats = lstatSync(absolute, { throwIfNoEntry: false });
+  const stats = lstatSync(absolute, { throwIfNoEntry: false, bigint: true });
   const canonical = stats?.isDirectory() && realpathSync.native(absolute);
   const samePath = process.platform === "win32"
     ? typeof canonical === "string" && canonical.toLowerCase() === absolute.toLowerCase()
@@ -29,12 +29,13 @@ export function validateWorkspaceReadRoot(root: string): string {
   return absolute;
 }
 
-function checkOpenFile(root: string, relPath: string, opened: Stats): void {
+function checkOpenFile(root: string, relPath: string, opened: BigIntStats): void {
   // Recheck every parent and compare the still-jailed name to the open handle before accepting bytes.
   const resolved = validateAndResolveWorkspacePath(validateWorkspaceReadRoot(root), relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
-  const named = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
-  if (!named?.isFile() || named.nlink !== 1 || named.dev !== opened.dev || named.ino !== opened.ino) {
+  const named = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
+  if (!named?.isFile() || named.nlink !== 1n || !sameWorkspaceFile(named, opened) ||
+      path.relative(resolved.absolutePath, realpathSync.native(resolved.absolutePath)) !== "") {
     throw new WorkspaceReadError("workspace_file_changed");
   }
 }
@@ -42,19 +43,18 @@ function checkOpenFile(root: string, relPath: string, opened: Stats): void {
 function readRegularFile(root: string, relPath: string, maxBytes: number, prefixOnly = false) {
   const resolved = validateAndResolveWorkspacePath(root, relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
-  const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
+  const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
   if (!before?.isFile()) throw new WorkspaceReadError("workspace_file_missing");
-  if (!prefixOnly && before.size > maxBytes) throw new WorkspaceReadError("workspace_file_too_large");
+  if (!prefixOnly && before.size > BigInt(maxBytes)) throw new WorkspaceReadError("workspace_file_too_large");
   const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
   const fd = openSync(resolved.absolutePath, flags);
   try {
-    const actual = fstatSync(fd);
-    if (!actual.isFile() || actual.nlink !== 1 ||
-        actual.dev !== before.dev || actual.ino !== before.ino || actual.size !== before.size) {
+    const actual = fstatSync(fd, { bigint: true });
+    if (!actual.isFile() || actual.nlink !== 1n || !sameWorkspaceFile(actual, before) || actual.size !== before.size) {
       throw new WorkspaceReadError("workspace_file_changed");
     }
     checkOpenFile(root, resolved.normalizedRelPath, actual);
-    const expected = Math.min(actual.size, maxBytes);
+    const expected = Number(actual.size < BigInt(maxBytes) ? actual.size : BigInt(maxBytes));
     const buffer = Buffer.alloc(expected + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -62,16 +62,16 @@ function readRegularFile(root: string, relPath: string, maxBytes: number, prefix
       if (!count) break;
       length += count;
     }
-    const after = fstatSync(fd);
-    const truncated = actual.size > maxBytes;
+    const after = fstatSync(fd, { bigint: true });
+    const truncated = actual.size > BigInt(maxBytes);
     if (length !== expected + Number(truncated) || after.size !== actual.size ||
-        after.mtimeMs !== actual.mtimeMs || after.ctimeMs !== actual.ctimeMs) {
+        after.mtimeNs !== actual.mtimeNs || after.ctimeNs !== actual.ctimeNs || !sameWorkspaceFile(after, actual)) {
       throw new WorkspaceReadError("workspace_file_changed");
     }
     checkOpenFile(root, resolved.normalizedRelPath, after);
     const bytes = buffer.subarray(0, expected);
     return {
-      relPath: resolved.normalizedRelPath, bytes, sizeBytes: actual.size,
+      relPath: resolved.normalizedRelPath, bytes, sizeBytes: Number(actual.size),
       contentDigest: createHash("sha256").update(bytes).digest("hex"),
     };
   } finally {
@@ -92,13 +92,13 @@ export function readOperatorWorkspaceFile(root: string, relPath: string, purpose
 export function statOperatorWorkspaceFile(root: string, relPath: string) {
   const resolved = validateAndResolveWorkspacePath(validateWorkspaceReadRoot(root), relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
-  const info = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
-  if (!info?.isFile() || info.nlink !== 1 || info.isSymbolicLink()) throw new WorkspaceReadError("workspace_file_missing");
-  return { relPath: resolved.normalizedRelPath, sizeBytes: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
+  const info = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
+  if (!info?.isFile() || info.nlink !== 1n || info.isSymbolicLink()) throw new WorkspaceReadError("workspace_file_missing");
+  return { relPath: resolved.normalizedRelPath, sizeBytes: Number(info.size), mtimeMs: Number(info.mtimeNs) / 1e6, ctimeMs: Number(info.ctimeNs) / 1e6 };
 }
 
 export function isWorkspaceReadablePath(root: string, relativePath: string, protectedDataDir?: string): boolean {
-  if (relativePath.split(/[/\\]/).some((segment) => /^\.env/i.test(segment))) return false;
+  if (relativePath.split(/[/\\]/).some((segment) => /^\.env|^\.aegispi-upload-/i.test(segment))) return false;
   if (!protectedDataDir) return true;
   const relative = path.relative(protectedDataDir, path.resolve(root, relativePath));
   return relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);

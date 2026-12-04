@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import path from "node:path";
 
 const WINDOWS_RESERVED_NAMES = new Set([
@@ -8,25 +8,11 @@ const WINDOWS_RESERVED_NAMES = new Set([
   "NUL",
   "CONIN$",
   "CONOUT$",
-  "COM1",
-  "COM2",
-  "COM3",
-  "COM4",
-  "COM5",
-  "COM6",
-  "COM7",
-  "COM8",
-  "COM9",
-  "LPT1",
-  "LPT2",
-  "LPT3",
-  "LPT4",
-  "LPT5",
-  "LPT6",
-  "LPT7",
-  "LPT8",
-  "LPT9",
 ]);
+
+export function sameWorkspaceFile(left: BigIntStats, right: BigIntStats): boolean {
+  return left.dev === right.dev && left.ino === right.ino && left.birthtimeNs === right.birthtimeNs;
+}
 
 export interface ValidatedWorkspacePath {
   ok: true;
@@ -77,8 +63,8 @@ export function validateAndResolveWorkspacePath(
     if (/[<>"|?*\x01-\x1f]/.test(seg)) {
       return { ok: false, code: "invalid_windows_path_component", reason: "Path contains a reserved Windows character" };
     }
-    const baseName = seg.split(".")[0]!.trimEnd().toUpperCase().replace(/[¹²³]/g, (digit) => String("¹²³".indexOf(digit) + 1));
-    if (WINDOWS_RESERVED_NAMES.has(baseName)) {
+    const baseName = seg.split(".")[0]!.trimEnd().toUpperCase();
+    if (WINDOWS_RESERVED_NAMES.has(baseName) || /^(COM|LPT)[0-9¹²³]$/u.test(baseName)) {
       return { ok: false, code: "windows_device_name_rejected", reason: `Reserved Windows device name rejected: ${seg}` };
     }
     segments.push(seg);
@@ -93,7 +79,7 @@ export function validateAndResolveWorkspacePath(
     const seg = segments[i]!;
     currentAbs = path.join(currentAbs, seg);
     const isLast = i === segments.length - 1;
-    const st = lstatSync(currentAbs, { throwIfNoEntry: false });
+    const st = lstatSync(currentAbs, { throwIfNoEntry: false, bigint: true });
     if (!st) {
       // Non-existent intermediate or final component is allowed for creation; verify prefix containment
       const relCheck = path.relative(realRoot, currentAbs);
@@ -131,7 +117,7 @@ export function validateAndResolveWorkspacePath(
       if (!st.isFile()) {
         return { ok: false, code: "special_file_rejected", reason: `Target '${rawRelPath}' is not a regular file` };
       }
-      if (st.nlink > 1) {
+      if (st.nlink !== 1n) {
         return { ok: false, code: "hardlink_rejected", reason: `Hardlink rejected on target '${rawRelPath}' (nlink=${st.nlink})` };
       }
     }

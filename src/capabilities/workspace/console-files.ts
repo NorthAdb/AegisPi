@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { linkSync, lstatSync, opendirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { type BigIntStats, closeSync, fsyncSync, fstatSync, linkSync, lstatSync, openSync, opendirSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { validateAndResolveWorkspacePath } from "./path-jail.ts";
+import { sameWorkspaceFile, validateAndResolveWorkspacePath } from "./path-jail.ts";
 import { validateWorkspaceReadRoot, WorkspaceReadError } from "./reader.ts";
 
 export const MAX_WORKSPACE_UPLOAD_BYTES = 4 * 1024 * 1024;
@@ -28,11 +28,10 @@ export class WorkspaceFileConflict extends Error {
   readonly confirmation: string;
 }
 
-export function uploadOperatorWorkspaceFile(root: string, relPath: string, bytes: Buffer, confirmation?: string) {
-  if (!bytes.length || bytes.length > MAX_WORKSPACE_UPLOAD_BYTES) throw new WorkspaceReadError("workspace_upload_size");
-  if (!textUploadExtension.test(relPath) || decodeWorkspaceText(bytes) === null) {
-    throw new WorkspaceReadError("workspace_upload_text_required");
-  }
+export async function uploadOperatorWorkspaceFile(
+  root: string, relPath: string, body: ReadableStream<Uint8Array>, confirmation?: string, verifyAccess?: () => void,
+) {
+  if (!textUploadExtension.test(relPath)) throw new WorkspaceReadError("workspace_upload_text_required");
   const base = validateWorkspaceReadRoot(root);
   const target = () => {
     const result = validateAndResolveWorkspacePath(validateWorkspaceReadRoot(base), relPath);
@@ -40,27 +39,66 @@ export function uploadOperatorWorkspaceFile(root: string, relPath: string, bytes
     return result;
   };
   const first = target();
+  const rootBefore = lstatSync(base, { bigint: true });
   const parent = path.dirname(first.absolutePath);
-  const beforeDir = lstatSync(parent, { throwIfNoEntry: false });
+  const beforeDir = lstatSync(parent, { throwIfNoEntry: false, bigint: true });
   if (!beforeDir?.isDirectory() || beforeDir.isSymbolicLink()) throw new WorkspaceReadError("workspace_upload_parent_missing");
+  const identity = (directory: string, previous: typeof rootBefore) => {
+    const named = lstatSync(directory, { throwIfNoEntry: false, bigint: true });
+    return named?.isDirectory() && !named.isSymbolicLink() && sameWorkspaceFile(named, previous) &&
+      path.relative(directory, realpathSync.native(directory)) === "";
+  };
   const inspect = () => {
     const resolved = target();
-    const directory = lstatSync(parent, { throwIfNoEntry: false });
-    if (!directory?.isDirectory() || directory.dev !== beforeDir.dev || directory.ino !== beforeDir.ino ||
-        resolved.absolutePath !== first.absolutePath) throw new WorkspaceReadError("workspace_file_changed");
-    const existing = lstatSync(resolved.absolutePath, { throwIfNoEntry: false });
+    if (!identity(base, rootBefore) || !identity(parent, beforeDir) || resolved.absolutePath !== first.absolutePath) {
+      throw new WorkspaceReadError("workspace_file_changed");
+    }
+    const existing = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
     if (!existing) return null;
-    if (!existing.isFile() || existing.nlink !== 1 || existing.isSymbolicLink()) throw new WorkspaceReadError("workspace_file_changed");
+    if (!existing.isFile() || existing.nlink !== 1n || existing.isSymbolicLink()) throw new WorkspaceReadError("workspace_file_changed");
     return createHash("sha256").update(JSON.stringify([
-      resolved.normalizedRelPath, existing.dev, existing.ino, existing.size, existing.mtimeMs, existing.ctimeMs,
+      resolved.normalizedRelPath, ...[existing.dev, existing.ino, existing.birthtimeNs, existing.size, existing.mtimeNs, existing.ctimeNs].map(String),
     ])).digest("hex");
   };
   const expected = inspect();
   if (expected && expected !== confirmation) throw new WorkspaceFileConflict(expected);
   if (confirmation && !expected) throw new WorkspaceReadError("workspace_file_changed");
-  const temporary = path.join(parent, ".aegispi-upload-" + randomUUID());
-  writeFileSync(temporary, bytes, { flag: "wx", flush: true, mode: 0o600 });
+  // Stage at the verified root so replacing a child directory during the upload cannot strand a partial file there.
+  const temporary = path.join(base, ".aegispi-upload-" + randomUUID() + ".part");
+  const reader = body.getReader();
+  let fd: number | undefined;
+  let opened: BigIntStats | undefined;
+  let sizeBytes = 0;
+  const digest = createHash("sha256");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const requireText = (bytes?: Uint8Array) => {
+    try {
+      if (!controlCharacters.test(decoder.decode(bytes, { stream: bytes !== undefined }))) return;
+    } catch { /* Invalid UTF-8 is reported as an unsupported file. */ }
+    throw new WorkspaceReadError("workspace_upload_text_required");
+  };
   try {
+    fd = openSync(temporary, "wx", 0o600);
+    opened = fstatSync(fd, { bigint: true });
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sizeBytes += value.length;
+      if (sizeBytes > MAX_WORKSPACE_UPLOAD_BYTES) throw new WorkspaceReadError("workspace_upload_size");
+      requireText(value);
+      digest.update(value);
+      let offset = 0;
+      while (offset < value.length) offset += writeSync(fd, value, offset, value.length - offset);
+    }
+    requireText();
+    if (!sizeBytes) throw new WorkspaceReadError("workspace_upload_size");
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    const named = lstatSync(temporary, { throwIfNoEntry: false, bigint: true });
+    if (!named?.isFile() || named.nlink !== 1n || !sameWorkspaceFile(named, opened) ||
+        path.relative(temporary, realpathSync.native(temporary)) !== "") throw new WorkspaceReadError("workspace_file_changed");
+    verifyAccess?.();
     const current = inspect();
     if (current !== expected) {
       if (current) throw new WorkspaceFileConflict(current);
@@ -76,15 +114,17 @@ export function uploadOperatorWorkspaceFile(root: string, relPath: string, bytes
       }
     }
   } finally {
+    if (fd !== undefined) closeSync(fd);
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
     try {
-      const directory = lstatSync(parent, { throwIfNoEntry: false });
-      if (directory?.dev === beforeDir.dev && directory?.ino === beforeDir.ino && !directory.isSymbolicLink()) unlinkSync(temporary);
+      const staged = identity(base, rootBefore) && lstatSync(temporary, { throwIfNoEntry: false, bigint: true });
+      if (opened && staged && sameWorkspaceFile(staged, opened)) unlinkSync(temporary);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  return { relPath: first.normalizedRelPath, sizeBytes: bytes.length, overwritten: Boolean(expected),
-    contentDigest: createHash("sha256").update(bytes).digest("hex") };
+  return { relPath: first.normalizedRelPath, sizeBytes, overwritten: Boolean(expected), contentDigest: digest.digest("hex") };
 }
 
 function within(directory: string, target: string) {
