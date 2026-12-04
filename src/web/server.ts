@@ -1807,7 +1807,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const boundRoot = (JSON.parse(readGrant.grant.constraints_json) as { operatorWorkspaceRoot?: string }).operatorWorkspaceRoot;
     if (boundRoot !== undefined && boundRoot !== root) return null;
     let contentDigest: string | null = null;
-    try { contentDigest = readWorkspaceFile(root, relPath).contentDigest; } catch { /* A prior grant remains revocable. */ }
+    try {
+      workspaceFiles(principalId).preview(relPath);
+      contentDigest = readWorkspaceFile(root, relPath).contentDigest;
+    } catch { /* A prior grant remains revocable. */ }
     const sourceKey = "workspace:" + relPath;
     const sourceId = contentDigest ? workspaceModelSourceId(sourceKey, contentDigest, boundRoot) : null;
     const grants = listDestinationDisclosureGrants(config.host.govDb, { ...target, slotName: "router" })
@@ -1818,16 +1821,20 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       granted: grants.some((grant) => grant.source_id === sourceId) };
   };
 
-  const workspaceDisclosurePaths = () => {
+  const workspaceDisclosurePaths = (principalId: string) => {
     const configured = config.operatorSettings!.get().active.workspace;
-    return configured === undefined ? config.configuredWorkspaceReadPaths ?? [] : configured?.readPaths ?? [];
+    const rules = configured === undefined ? config.configuredWorkspaceReadPaths ?? [] : configured?.readPaths ?? [];
+    return [...new Set([
+      ...rules.filter((rule) => !rule.endsWith("/")),
+      ...workspaceFiles(principalId).list().files.map((file) => file.relPath),
+    ])];
   };
 
   app.get("/api/operator-settings/workspace-disclosure", (c) => {
     const principalId = c.get("authSession").principalId;
     const root = config.host.config.workspaceReadRoot;
     const target = activeRouterDestination(principalId);
-    return c.json({ root, target, files: workspaceDisclosurePaths().flatMap((relPath) => {
+    return c.json({ root, target, files: workspaceDisclosurePaths(principalId).flatMap((relPath) => {
       const item = workspaceDisclosure(principalId, relPath);
       return item ? [{ relPath, confirmation: item.confirmation, contentDigest: item.contentDigest,
         granted: item.granted, managedGrant: item.grants.length > 0 }] : [];
@@ -1837,7 +1844,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.put("/api/operator-settings/workspace-disclosure", bodyLimit({ maxSize: 2048 }), async (c) => {
     const input = (await c.req.json().catch(() => null)) as { relPath?: unknown; confirmation?: unknown; authorized?: unknown } | null;
     if (typeof input?.relPath !== "string" || typeof input.authorized !== "boolean" ||
-        !workspaceDisclosurePaths().includes(input.relPath)) {
+        !workspaceDisclosurePaths(c.get("authSession").principalId).includes(input.relPath)) {
       return c.json({ ok: false, error: "workspace_disclosure_unavailable" }, 400);
     }
     const item = workspaceDisclosure(c.get("authSession").principalId, input.relPath);

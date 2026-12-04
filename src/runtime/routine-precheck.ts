@@ -1,11 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readImapMessageReadOnly, type ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { RoutinePrecheckSpec, RoutineRow } from "../capabilities/timers/routines.ts";
-import { statOperatorWorkspaceFile, validateWorkspaceReadRoot } from "../capabilities/workspace/reader.ts";
+import { isWorkspaceReadablePath, statOperatorWorkspaceFile, validateWorkspaceReadRoot } from "../capabilities/workspace/reader.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import type { HostCredentialVault } from "../governance/credentials.ts";
-import { checkSourceReadAuthorized } from "../governance/policy.ts";
+import { checkSourceReadAuthorized, workspacePathMatchesRule } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 
 export function createRoutinePrecheck(config: {
@@ -15,6 +15,7 @@ export function createRoutinePrecheck(config: {
   imap: () => ImapEndpointConfig | null;
   github: () => GitHubMcpBridge | null;
   workspaceRoot?: string;
+  workspaceProtectedDataDir?: string;
   workspacePaths?: readonly string[];
 }) {
   return async (spec: RoutinePrecheckSpec, routine: RoutineRow, signal: AbortSignal): Promise<string> => {
@@ -24,11 +25,12 @@ export function createRoutinePrecheck(config: {
     if (!active()) throw new Error("precheck_denied");
     if (spec.kind === "workspace_mtime_delta") {
       const path = spec.path.replaceAll("\\", "/");
-      const allowed = (relative: string) => (!config.workspacePaths || config.workspacePaths.includes(relative)) &&
+      const allowed = (relative: string) => (!config.workspacePaths || config.workspacePaths.some((rule) => workspacePathMatchesRule(relative, rule))) &&
         checkSourceReadAuthorized(config.db, { ...auth, sourceType: "workspace", resourceId: "workspace",
           operation: "read", path: relative }).ok;
       if (!config.workspaceRoot || !allowed(path)) throw new Error("precheck_denied");
       const root = validateWorkspaceReadRoot(config.workspaceRoot);
+      if (!isWorkspaceReadablePath(root, path, config.workspaceProtectedDataDir)) throw new Error("precheck_denied");
       const result = statOperatorWorkspaceFile(root, path);
       signal.throwIfAborted();
       if (!allowed(result.relPath)) throw new Error("precheck_denied");

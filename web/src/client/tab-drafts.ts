@@ -9,7 +9,7 @@ function conversationPrefix(principal: string, epoch: string, conversation: stri
 }
 
 export function draftKey(principal: string, epoch: string, conversation: string,
-  kind: "chat" | "retry" | "approval" | "decision", id = "") {
+  kind: "chat" | "retry" | "approval" | "decision" | "routine" | "memory", id = "") {
   return conversationPrefix(principal, epoch, conversation) + kind + ":" + encodeURIComponent(id);
 }
 

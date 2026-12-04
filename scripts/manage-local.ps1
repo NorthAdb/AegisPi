@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('start', 'status', 'stop', 'open', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
+    [ValidateSet('start', 'status', 'stop', 'open', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
     [string] $Action,
     [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
@@ -87,6 +87,20 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
         DataDir = $directory
         Port = $Port
     }
+    return
+}
+
+if ($Action -eq 'copy-token') {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
+    $encrypted = [IO.File]::ReadAllBytes((Join-Path $directory 'console-token.dpapi'))
+    $secret = [Security.Cryptography.ProtectedData]::Unprotect($encrypted, $null, 'CurrentUser')
+    try {
+        if ($secret.Length -ne 32) { throw 'Invalid protected console token.' }
+        Set-Clipboard -Value ([BitConverter]::ToString($secret).Replace('-', '').ToLowerInvariant())
+    } finally {
+        [Array]::Clear($secret, 0, $secret.Length)
+    }
+    Write-Host 'Console token copied to the clipboard.'
     return
 }
 

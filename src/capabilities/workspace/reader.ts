@@ -97,6 +97,13 @@ export function statOperatorWorkspaceFile(root: string, relPath: string) {
   return { relPath: resolved.normalizedRelPath, sizeBytes: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs };
 }
 
+export function isWorkspaceReadablePath(root: string, relativePath: string, protectedDataDir?: string): boolean {
+  if (relativePath.split(/[/\\]/).some((segment) => /^\.env/i.test(segment))) return false;
+  if (!protectedDataDir) return true;
+  const relative = path.relative(protectedDataDir, path.resolve(root, relativePath));
+  return relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
+}
+
 export function readWorkspaceFile(root: string, relPath: string) {
   try {
     const { bytes, ...metadata } = readRegularFile(validateWorkspaceReadRoot(root), relPath, MAX_FILE_BYTES);
@@ -115,7 +122,7 @@ export function readWorkspaceFile(root: string, relPath: string) {
 
 export function listWorkspaceFiles(
   root: string,
-  options: { directory?: string; mayRead?: (relativePath: string) => boolean } = {},
+  options: { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean; skipUnavailable?: boolean } = {},
 ): Array<{ relPath: string; sizeBytes: number; contentDigest: string }> {
   try {
     const base = validateWorkspaceReadRoot(root);
@@ -137,13 +144,18 @@ export function listWorkspaceFiles(
           if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");
           const relPath = relDir ? relDir + "/" + item.name : item.name;
           if (item.isDirectory()) {
+            if (options.mayWalk && !options.mayWalk(relPath)) continue;
             const child = validateAndResolveWorkspacePath(base, relPath, "directory");
             if (!child.ok) throw new WorkspaceReadError(child.code);
             walk(relPath, depth + 1);
           } else if (!options.mayRead || options.mayRead(relPath)) {
-            const { bytes, ...metadata } = readRegularFile(base, relPath, Math.min(MAX_FILE_BYTES, remaining));
-            remaining -= bytes.length;
-            files.push(metadata);
+            try {
+              const { bytes, ...metadata } = readRegularFile(base, relPath, Math.min(MAX_FILE_BYTES, remaining));
+              remaining -= bytes.length;
+              files.push(metadata);
+            } catch (error) {
+              if (!options.skipUnavailable) throw error;
+            }
           }
         }
       } finally {

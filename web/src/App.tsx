@@ -461,6 +461,7 @@ export const App: React.FC = () => {
               void refreshGlobalData().catch(() => showToast("会话已创建，列表稍后刷新。"));
             }}
             onToast={showToast}
+            onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
@@ -471,7 +472,7 @@ export const App: React.FC = () => {
           />
         )}
         {activeView === "workspace" && (
-          <WorkspaceView
+          <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch}
             onToast={showToast}
             onJumpToConversation={openConversation}
             onOpenAuditLog={openAuditLog}
@@ -490,7 +491,7 @@ export const App: React.FC = () => {
             onToast={showToast}
           />
         )}
-        {activeView === "memory" && <MemoryView onToast={showToast} />}
+        {activeView === "memory" && <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />}
       </ConsoleShell>
       <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation} />

@@ -144,6 +144,7 @@ import {
   getSourceReadRevocationWatermark,
   checkConversationModelDisclosure,
   inheritConversationSources,
+  grantSourceRead,
   listWorkerExecutionRoots,
   memorySourceVersionIsCurrent,
   onSourceReadGrantRevoked,
@@ -889,6 +890,17 @@ export class AegisHostRuntime {
           now: nowFn(),
         });
       }
+      if (stageThree && hasActiveScopeAccess(govDb, defaultScopeId, defaultPrincipalId)) {
+        const resourceId = `memory:${config.defaultMemoryDomain ?? "default"}`;
+        // Include revoked rows so startup cannot silently restore a revoked grant.
+        const existing = govDb.prepare(`SELECT 1 FROM source_read_grants WHERE principal_id = ?
+          AND scope_id = ? AND source_type = 'memory' AND resource_id IN (?, 'memory:*', '*') LIMIT 1`)
+          .get(defaultPrincipalId, defaultScopeId, resourceId);
+        if (!existing) grantSourceRead(govDb, {
+          principalId: defaultPrincipalId, scopeId: defaultScopeId, sourceType: "memory",
+          resourceId, operations: ["read"], now: nowFn(),
+        });
+      }
       if (config.skillsEnabled) {
         ensureDefaultStage2Skills(govDb, nowFn(), {
           defaultPrincipalId,
@@ -1479,6 +1491,10 @@ export class AegisHostRuntime {
           workspaceWriteHandler: config.workspaceWriteHandler,
           workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
           workspaceReadPaths: config.workspaceReadPaths,
+          workspaceProtectedDataDir: absDataDir,
+          resolveWorkspaceDestination: (conversationId) => currentSlot(
+            conversationBudgetOwner.get(Number(conversationId))?.purpose === "worker" ? "worker" : "router",
+          ),
           onWorkerToolOutput: (conversationId, text) => background?.recordToolOutput(conversationId, text),
           codeModeEnabled: Boolean(codeMode),
           webSearch: config.webSearch,
@@ -2269,7 +2285,7 @@ export class AegisHostRuntime {
           intervalMs: config.routinePollIntervalMs ?? 30_000,
           precheck: stageThree ? createRoutinePrecheck({
             db: govDb, vault: config.vault, now: nowFn, workspaceRoot: config.workspaceReadRoot,
-            workspacePaths: config.workspaceReadPaths,
+            workspacePaths: config.workspaceReadPaths, workspaceProtectedDataDir: absDataDir,
             imap: () => typeof config.imapEndpoint === "function" ? config.imapEndpoint() : config.imapEndpoint ?? null,
             github: () => typeof config.githubMcpBridge === "function" ? config.githubMcpBridge() : config.githubMcpBridge ?? null,
           }) : undefined,

@@ -144,6 +144,10 @@ export function revokeSourceReadGrant(
   return Boolean(owner);
 }
 
+export function workspacePathMatchesRule(relativePath: string, rule: string): boolean {
+  return rule === relativePath || (rule.endsWith("/") && relativePath.startsWith(rule));
+}
+
 export function checkSourceReadAuthorized(
   db: DatabaseSync,
   params: {
@@ -202,7 +206,7 @@ export function checkSourceReadAuthorized(
       }
     }
     if (params.path && Array.isArray(constraints.allowedRelPaths)) {
-      if (!constraints.allowedRelPaths.includes(params.path) && !constraints.allowedRelPaths.includes("*")) {
+      if (!constraints.allowedRelPaths.some((rule) => rule === "*" || workspacePathMatchesRule(params.path!, rule))) {
         continue;
       }
     }
@@ -924,6 +928,17 @@ export function matchesPersonaDisclosureGrant(
     grant.base_url === destination.baseUrl.replace(/\/+$/, "");
 }
 
+export function matchesWorkspaceDisclosureGrant(
+  grant: ModelDisclosureGrantRow,
+  sourceId: string,
+  digest: string,
+  root?: string,
+): boolean {
+  return (grant.source_type === "workspace_read" || grant.source_type === "*") &&
+    (grant.source_id === "*" || grant.source_id === sourceId ||
+      (grant.source_type === "workspace_read" && grant.source_id === workspaceModelSourceId(sourceId, digest, root)));
+}
+
 export function checkConversationModelDisclosure(
   db: DatabaseSync,
   params: {
@@ -983,8 +998,9 @@ export function checkConversationModelDisclosure(
             AND scope_id = ? AND 'v' || version = ? AND content_digest = ? AND deleted_at IS NULL
         `).get(src.source_id.slice("memory:".length), params.principalId, params.scopeId, src.version_ref, src.content_digest));
       }
-      if (src.source_type === "workspace_read" &&
-          g.source_type === "workspace_read" && g.source_id === workspaceModelSourceId(src.source_id, src.content_digest, operatorWorkspaceRoot)) return true;
+      if (src.source_type === "workspace_read") {
+        return matchesWorkspaceDisclosureGrant(g, src.source_id, src.content_digest, operatorWorkspaceRoot);
+      }
       if (src.source_type === "persona") return matchesPersonaDisclosureGrant(g, src.source_id, params);
       return (g.source_type === src.source_type || g.source_type === "*") &&
         (g.source_id === src.source_id || g.source_id === "*");

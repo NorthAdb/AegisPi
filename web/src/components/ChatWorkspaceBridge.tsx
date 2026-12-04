@@ -1,7 +1,7 @@
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 import { useEffect, useState } from "react";
-import { api, type WorkspaceFilesResponse } from "../client/api";
+import { api, type WorkspaceDisclosure, type WorkspaceFilesResponse } from "../client/api";
 
 function defaultMarkdownFilename(): string {
   const now = new Date();
@@ -9,16 +9,19 @@ function defaultMarkdownFilename(): string {
   return `reply-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.md`;
 }
 
-export function WorkspaceReferenceModal({ onClose, onSelect }: {
+export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
   onClose: () => void;
   onSelect: (relPath: string) => void;
+  onOpenSettings?: () => void;
 }) {
+  const [disclosure, setDisclosure] = useState<WorkspaceDisclosure>();
   const [inventory, setInventory] = useState<WorkspaceFilesResponse>();
   const [loading, setLoading] = useState(true);
   const [issue, setIssue] = useState("");
   useEffect(() => {
     let alive = true;
-    void api.getWorkspaceFiles().then(({ status, data }) => {
+    void Promise.all([api.getWorkspaceFiles(), api.getWorkspaceDisclosure()]).then(([{ status, data }, grants]) => {
+      if (alive && grants.status === 200) setDisclosure(grants.data);
       if (!alive) return;
       if (status === 200) setInventory(data);
       else setIssue("未绑定工作区或当前账号无工作区文件权限。");
@@ -32,7 +35,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect }: {
         <Modal.Viewport className="settings-viewport">
           <Modal.Popup className="workspace-file-dialog" data-workspace-reference-dialog>
             <header className="panel-heading">
-              <Modal.Title>引用已授权工作区文件</Modal.Title>
+              <Modal.Title>引用工作区文件</Modal.Title>
               <Modal.Close className="panel-close workspace-touch" aria-label="关闭文件引用"><CloseIcon /></Modal.Close>
             </header>
             <div className="workspace-file-body">
@@ -40,15 +43,21 @@ export function WorkspaceReferenceModal({ onClose, onSelect }: {
               {issue && <p role="alert" className="text-xs text-critical">{issue}</p>}
               {!loading && !issue && (
                 <div className="workspace-directory-list">
-                  {inventory?.files.length ? inventory.files.map((file) => (
+                  {inventory?.files.length ? inventory.files.map((file) => {
+                    const shared = disclosure?.files.some((entry) => entry.relPath === file.relPath && entry.granted);
+                    return (
                     <Button key={file.relPath} type="button" hierarchy="tertiary"
                       className="workspace-touch workspace-directory-item break-all"
                       data-workspace-ref-item={file.relPath}
-                      onClick={() => onSelect(file.relPath)}>
+                      disabled={!shared && !onOpenSettings}
+                      onClick={() => {
+                        if (shared) onSelect(file.relPath);
+                        else { onClose(); onOpenSettings?.(); }
+                      }}>
                       <span>{file.relPath}</span>
-                      <small className="ml-auto text-muted">{Math.max(1, Math.ceil(file.sizeBytes / 1024))} KB</small>
+                      <small className="ml-auto text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
                     </Button>
-                  )) : <p className="p-3 text-xs text-muted">暂无可引用的工作区文件，请先在「设置 → 工作区与预算」绑定目录与读取白名单。</p>}
+                  ); }) : <p className="p-3 text-xs text-muted">暂无可引用的工作区文件，请先在「设置 → 工作区与预算」绑定目录与读取白名单。</p>}
                 </div>
               )}
             </div>

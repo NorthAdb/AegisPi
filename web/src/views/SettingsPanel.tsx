@@ -331,12 +331,14 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
       {(!phone || sectionIndex) && sectionPicker}
       {(!phone || !sectionIndex) && (
         <div className="settings-content custom-scroll">
+            <div className="settings-feedback">
             {pending && <div data-settings-restart className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-caution-surface px-3 py-2 text-xs text-caution">
               <span>有修改已保存，应用时宿主会短暂重启。</span>
               <Button hierarchy="tertiary" type="button" data-action="apply-settings" className={primary} disabled={busy || testing} onClick={() => void apply()}>应用配置</Button>
             </div>}
             {issue && <p role="alert" className="mb-4 rounded-lg bg-critical-surface px-3 py-2 text-xs text-critical">{issue}</p>}
             {notice && <p role="status" className="mb-4 rounded-lg bg-positive-surface px-3 py-2 text-xs text-positive">{notice}</p>}
+            </div>
             {section === "persona" ? (
               <div data-settings-persona-panel className="space-y-4 text-xs">
                 <div className={card + " space-y-3"}>
@@ -420,30 +422,16 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                       setBrowsingWorkspace(false);
                     }} />}
                   </div>
-                  <label className="block">允许读取的相对文件路径（每行一项）
-                    <textarea className={field} rows={3} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
+                  <label className="block">允许读取的相对路径（每行一项，目录以 / 结尾）
+                    <textarea className={field} rows={3} placeholder={"notes.md\ndocs/"} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
                   </label>
                   <label className="block">写入白名单（每行一项，网页上传目录以 / 结尾）
-                    <textarea className={field} rows={3} value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
+                    <textarea className={field} rows={3} placeholder="uploads/" value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
                 </form>
-                <form className="space-y-3 border-t border-line pt-3" onSubmit={(event) => {
-                  event.preventDefault();
-                  if (window.confirm("确认更新本机生产任务预算和当日预算上限？")) {
-                    void save({ taskLimitMu: Number(workspace.task), dayLimitMu: Number(workspace.day) });
-                  }
-                }}>
-                  <p>单次保守预留上界为 {settings.minimumBudgetMu?.toLocaleString()} μUSD，两项上限都须覆盖该金额。</p>
-                  <label className="block">任务预算（μUSD）
-                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.task} onChange={(event) => setWorkspace({ ...workspace, task: event.target.value })} />
-                  </label>
-                  <label className="block">当日预算（μUSD）
-                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
-                  </label>
-                  <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存预算</Button>
-                </form>
                 {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <div className="space-y-2 border-t border-line pt-3">
+                  <h3 className="font-semibold">授权将文件发送给模型</h3>
                   <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>
                   <p className="break-all">送模目的端 {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
                   {workspaceDisclosure.files.map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
@@ -460,6 +448,21 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>
                   </div>)}
                 </div>}
+                <form className="space-y-3 border-t border-line pt-3" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (window.confirm("确认更新本机生产任务预算和当日预算上限？")) {
+                    void save({ taskLimitMu: Number(workspace.task), dayLimitMu: Number(workspace.day) });
+                  }
+                }}>
+                  <p>单次保守预留上界为 {settings.minimumBudgetMu?.toLocaleString()} μUSD，两项上限都须覆盖该金额。</p>
+                  <label className="block">任务预算（μUSD）
+                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.task} onChange={(event) => setWorkspace({ ...workspace, task: event.target.value })} />
+                  </label>
+                  <label className="block">当日预算（μUSD）
+                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
+                  </label>
+                  <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存预算</Button>
+                </form>
               </div>
             ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-muted">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">

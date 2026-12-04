@@ -6,6 +6,7 @@ import {
   GenerationTask,
   hook,
   LiveDoc,
+  ToolTask,
   section,
   type Extension,
   type LiveRun,
@@ -32,6 +33,7 @@ import {
   conversationRunId,
   finishConversationRun,
   getWorkerConversationRun,
+  recordConversationRunTool,
   startOrUpdateConversationRun,
 } from "../../governance/runs.ts";
 
@@ -192,6 +194,22 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
       ...(options.productionAuthorityRequired ? [languageSection] : []),
       ...(options.workflowEnabled ? [personaSection] : [])],
     hooks: [
+      hook(ToolTask, {
+        afterTool: async (call, result, api, context) => {
+          if (!options.workflowEnabled) return;
+          const conversationId = String(api.conversationId);
+          const runtimeEpoch = options.getRuntimeEpoch();
+          const live = await api.snapshot(LiveDoc, api.conversationId, context);
+          const runId = getWorkerConversationRun(options.govDb, runtimeEpoch, conversationId) ??
+            (live?.run && trackRun(conversationId, live.run));
+          if (!runId) return;
+          recordConversationRunTool(options.govDb, {
+            runId, runtimeEpoch, conversationId, toolTaskId: String(api.taskId), now: nowFn(),
+            step: { callId: call.id, name: call.name, status: result.isError ? "FAILED" : "DONE" },
+          });
+          return undefined;
+        },
+      }),
       hook(GenerationTask, {
         afterRun: async (run, api, context) => {
           if (!options.workflowEnabled) return undefined;
@@ -261,6 +279,8 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
               occurredAt: nowFn(),
               details: {
                 stage: "beforeRequest",
+                runtimeEpoch: options.getRuntimeEpoch(), piTaskId: String(api.taskId),
+                principalId: auth.principalId, scopeId: auth.scopeId,
                 conversationId: convId,
                 blockedSource: check.blockedSource,
                 reason: check.reason,
@@ -300,6 +320,8 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
               occurredAt: nowFn(),
               details: {
                 stage: "beforeCompact",
+                runtimeEpoch: options.getRuntimeEpoch(), piTaskId: String(api.taskId),
+                principalId: auth.principalId, scopeId: auth.scopeId,
                 conversationId: convId,
                 blockedSource: check.blockedSource,
                 reason: check.reason,

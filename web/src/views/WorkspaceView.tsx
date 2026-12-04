@@ -16,9 +16,12 @@ import {
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { SortableTable } from "../components/SortableTable";
 import { RememberedRules } from "../components/RememberedRules";
+import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 
 interface WorkspaceViewProps {
+  principalId: string;
+  runtimeEpoch: string;
   onToast: (msg: string) => void;
   onJumpToConversation?: (conversationId: string, target?: { triggerId: string }) => void;
   onOpenAuditLog?: (target: { triggerId: string }) => void;
@@ -26,7 +29,7 @@ interface WorkspaceViewProps {
   settingsOpen: boolean;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen }) => {
   const [connectors, setConnectors] = useState<ConnectorsStatus | null>(null);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [testing, setTesting] = useState(false);
@@ -37,7 +40,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
   const [openedSkill, setOpenedSkill] = useState<SkillBodyDetail | null>(null);
 
   const [routines, setRoutines] = useState<RoutineItem[]>([]);
-  const [routineInput, setRoutineInput] = useState("");
+  const routineDraft = draftKey(principalId, runtimeEpoch, "", "routine");
+  const [routineInput, setRoutineInput] = useState(() => readDraft<string>(routineDraft) ?? "");
   const [routinePreview, setRoutinePreview] = useState<RoutineDraftView | null>(null);
   const [busy, setBusy] = useState(false);
   const [rules, setRules] = useState<RuleItem[]>([]);
@@ -454,7 +458,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                 type="text"
                 data-routine-input
                 value={routineInput}
-                onChange={(e) => setRoutineInput(e.target.value)}
+                onChange={(e) => {
+                  setRoutineInput(e.target.value);
+                  writeDraft(routineDraft, e.target.value);
+                }}
                 placeholder="例如：每周五 17:00 汇总本周邮件与仓库进度生成周报草稿，周末跳过"
                 className="flex-1 rounded-lg border border-line px-3 py-2 text-xs focus:border-solid focus:outline-none"
               />
@@ -480,6 +487,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ onToast, onJumpToC
                     if (updated?.state === "CONFIRMED") {
                       setRoutinePreview(null);
                       setRoutineInput("");
+                      clearDraft(routineDraft);
                       await loadAll();
                     } else if (updated) {
                       setRoutinePreview(updated);

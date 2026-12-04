@@ -926,6 +926,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
             conversationId: owner.conversationId,
             ownerTaskId: owner.ownerTaskId,
             purpose: owner.purpose,
+            piTaskId: String(attr.taskId),
             blockedSource: discCheck.blockedSource,
             provider: model.provider,
             modelId: model.id,

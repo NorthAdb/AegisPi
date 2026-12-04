@@ -3,13 +3,13 @@ import path from "node:path";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import type { OperatorWorkspace } from "../governance/operator-settings.ts";
-import { checkSourceReadAuthorized } from "../governance/policy.ts";
+import { checkSourceReadAuthorized, workspacePathMatchesRule } from "../governance/policy.ts";
 import {
   browseWorkspaceDirectories, decodeWorkspaceText, isWorkspaceConsolePath, MAX_WORKSPACE_UPLOAD_BYTES,
   uploadOperatorWorkspaceFile, WorkspaceFileConflict,
 } from "../capabilities/workspace/console-files.ts";
 import { validateAndResolveWorkspacePath } from "../capabilities/workspace/path-jail.ts";
-import { readOperatorWorkspaceFile, statOperatorWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace/reader.ts";
+import { isWorkspaceReadablePath, listWorkspaceFiles, readOperatorWorkspaceFile, statOperatorWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace/reader.ts";
 import type { AegisHostRuntime } from "./harness.ts";
 
 export { browseWorkspaceDirectories, MAX_WORKSPACE_UPLOAD_BYTES, WorkspaceFileConflict, WorkspaceReadError };
@@ -36,9 +36,8 @@ export function workspaceFileConsole(host: AegisHostRuntime, principalId: string
     if (!enabled || !root) throw new WorkspaceReadError("workspace_unbound");
     if (!isWorkspaceConsolePath(rawPath)) throw new WorkspaceReadError("workspace_path_forbidden");
     const rulePath = rawPath.replaceAll("\\", "/");
-    const rule = operation === "read" ? readPaths.find((item) => item === rulePath) :
-      writePaths.find((item) => item === rulePath || item.endsWith("/") && rulePath.startsWith(item));
-    if (!rule || !authorized(rule, operation)) throw new WorkspaceReadError("workspace_path_forbidden");
+    const rules = operation === "read" ? readPaths : writePaths;
+    if (!rules.some((rule) => workspacePathMatchesRule(rulePath, rule)) || !authorized(rulePath, operation)) throw new WorkspaceReadError("workspace_path_forbidden");
     const resolved = validateAndResolveWorkspacePath(root, rawPath);
     if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
     const relData = path.relative(host.config.dataDir, resolved.absolutePath);
@@ -50,7 +49,18 @@ export function workspaceFileConsole(host: AegisHostRuntime, principalId: string
 
   return {
     list: () => ({
-      files: readPaths.flatMap((relPath) => {
+      files: [...new Set(readPaths.flatMap((rule) => {
+        if (!root || !rule.endsWith("/")) return [rule];
+        try {
+          return listWorkspaceFiles(root, {
+            directory: rule.slice(0, -1), skipUnavailable: true,
+            mayWalk: (relative) => isWorkspaceReadablePath(root, relative, host.config.dataDir),
+            mayRead: (relative) => {
+              try { allowedPath(relative, "read"); return true; } catch { return false; }
+            },
+          }).map((file) => file.relPath);
+        } catch { return []; }
+      }))].flatMap((relPath) => {
         try {
           const target = allowedPath(relPath, "read");
           return [statOperatorWorkspaceFile(target.root, target.relPath)];

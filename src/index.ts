@@ -467,11 +467,11 @@ function validateOperatorWorkspace(input: unknown): OperatorWorkspace | null {
       if (!resolved.ok) throw new Error("invalid_workspace");
       const relative = path.relative(protectedDataDir, resolved.absolutePath);
       if ((!relative || (!relative.startsWith(".." + path.sep) && relative !== ".." && !path.isAbsolute(relative))) ||
-          resolved.segments.some((segment) => /^\.env(?:\.|$)/i.test(segment))) throw new Error("invalid_workspace");
+          resolved.segments.some((segment) => /^\.env/i.test(segment))) throw new Error("invalid_workspace");
       return resolved.normalizedRelPath + (directory ? "/" : "");
     }))];
   }
-  const readPaths = paths(value.readPaths);
+  const readPaths = paths(value.readPaths, true);
   const writePaths = paths(value.writePaths, true);
   if (writePaths.some((entry) => !entry.endsWith("/")) && (!connectorsCfg?.workspace?.approvedImageId ||
       path.relative(path.resolve(connectorsCfg.workspace.workspaceDir), root) !== "")) throw new Error("workspace_write_binding_required");

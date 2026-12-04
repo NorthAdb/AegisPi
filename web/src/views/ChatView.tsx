@@ -56,6 +56,7 @@ interface ChatViewProps {
   onBranchCreated: (from: string, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
+  onOpenWorkspaceSettings?: () => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
   onThinking: (state: { conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null) => void;
@@ -75,6 +76,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onBranchCreated,
   onToast,
   onOpenMemory,
+  onOpenWorkspaceSettings,
   onOpenConnectors,
   onOpenModelSettings,
   onThinking,
@@ -735,13 +737,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
-          {snapshot?.budgetDenials && snapshot.budgetDenials.length > 0 && (
-            <details className="bg-critical-surface border border-line rounded-xl p-3 space-y-1">
-              <summary className="cursor-pointer text-xs font-bold text-critical">发送拦截记录（{snapshot.budgetDenials.length}）</summary>
-              {snapshot.budgetDenials.map((d) => <div key={d.seq} className="break-words text-xs text-critical">[{d.code}] {d.message}</div>)}
-            </details>
-          )}
-
           {turns.map((turn) => {
             const userPlainText = turn.user ? extractPlainMessageText(turn.user.content) : "";
             const compactionSummary = turn.user ? extractCompactionSummary(userPlainText) : null;
@@ -887,6 +882,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <details
                 key={latestRun.runId}
                 ref={latestRun.runId === focusedRunId ? focusedReceipt : undefined}
+                onToggle={(event) => {
+                  const receipt = event.currentTarget;
+                  if (receipt.open) requestAnimationFrame(() => {
+                    if (receipt.scrollHeight > (chatStream.current?.clientHeight ?? 0)) {
+                      receipt.scrollIntoView({ block: "start" });
+                    } else receipt.scrollIntoView({ block: "nearest" });
+                  });
+                }}
                 data-work-receipt={latestRun.runId}
                 className="bg-canvas border border-line rounded-xl p-3 text-xs text-ink"
               >
@@ -917,6 +920,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </details>
             );
           })}
+          {snapshot?.budgetDenials && snapshot.budgetDenials.length > 0 && (
+            <details className="bg-critical-surface border border-line rounded-xl p-3 space-y-1">
+              <summary className="cursor-pointer text-xs font-bold text-critical">发送拦截记录（{snapshot.budgetDenials.length}）</summary>
+              {snapshot.budgetDenials.map((d) => <div key={d.seq} className="break-words text-xs text-critical">[{d.code}] {d.message}</div>)}
+            </details>
+          )}
+
         </div>
 
         {/* Composer */}
@@ -959,6 +969,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <div className="flex flex-wrap gap-3">
                   {lastDenial.sourceType === "memory" &&
                     <button type="button" className="font-semibold underline" onClick={onOpenMemory}>管理记忆授权</button>}
+                  {onOpenWorkspaceSettings && ["workspace_read", "workspace"].includes(lastDenial.sourceType ?? "") &&
+                    <button type="button" className="font-semibold underline" onClick={onOpenWorkspaceSettings}>前往工作区授权</button>}
                   {onOpenConnectors && ["imap", "github_mcp"].includes(lastDenial.sourceType ?? "") &&
                     <button type="button" className="font-semibold underline" onClick={onOpenConnectors}>管理连接器授权</button>}
                   {lastUser && <button type="button" className="font-semibold underline"
@@ -1095,6 +1107,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {workspaceRefOpen && (
         <WorkspaceReferenceModal
+          onOpenSettings={onOpenWorkspaceSettings}
           onClose={() => setWorkspaceRefOpen(false)}
           onSelect={(relPath) => {
             const prefix = chatInput.trim() ? `${chatInput}\n` : "";

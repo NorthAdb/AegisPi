@@ -3,7 +3,7 @@ import { hasConversationAccess } from "./access.ts";
 import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
-import { withImmediateTx } from "./db.ts";
+import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { summarizePromptCache, type BudgetReservationRow } from "./budget.ts";
 
 export type ConversationRunStatus =
@@ -206,6 +206,30 @@ export function finishConversationRun(
       latest.run_id,
     );
     return db.prepare("SELECT * FROM conversation_runs WHERE run_id = ?").get(latest.run_id) as unknown as ConversationRunRow;
+  });
+}
+
+export function recordConversationRunTool(
+  db: DatabaseSync,
+  params: { runId: string; runtimeEpoch: string; conversationId: string; toolTaskId: string; step: WorkStep; now: number },
+): void {
+  withImmediateTx(db, () => {
+    const row = db.prepare("SELECT summary_json FROM conversation_runs WHERE run_id = ? AND runtime_epoch = ?")
+      .get(params.runId, params.runtimeEpoch);
+    if (!row) return;
+    const inserted = writeAuditEvent(db, {
+      entityType: "run_tool", entityId: params.toolTaskId,
+      eventKey: `run-tool:${params.runtimeEpoch}:${params.toolTaskId}`,
+      eventType: "run_tool_finished", occurredAt: params.now,
+      details: { runtimeEpoch: params.runtimeEpoch, conversationId: params.conversationId, piTaskId: params.toolTaskId },
+    });
+    if (!inserted) return;
+    bindConversationRunTask(db, params.runtimeEpoch, params.toolTaskId, params.runId);
+    const summary = JSON.parse(String(row["summary_json"])) as { steps?: WorkStep[]; toolsUsed?: string[] };
+    const steps = [...(summary.steps ?? []), params.step].slice(-100);
+    const toolsUsed = [...new Set([...(summary.toolsUsed ?? []), params.step.name])].slice(-100);
+    db.prepare(`UPDATE conversation_runs SET tool_calls_count = tool_calls_count + 1, summary_json = ?, updated_at = ?
+      WHERE run_id = ?`).run(JSON.stringify({ ...summary, steps, toolsUsed }), params.now, params.runId);
   });
 }
 
@@ -471,27 +495,21 @@ export function listAuthorizedAuditLog(
     }
   }
 
-  // Scan audit_events in stable descending seq order
-  const rawRows = (
-    params.beforeSeq !== undefined
-      ? db
-          .prepare(
-            `SELECT seq, entity_type, entity_id, event_type, occurred_at, delta_mu, details_json
-               FROM audit_events
-              WHERE seq < ?
-              ORDER BY seq DESC
-              LIMIT 501`,
-          )
-          .all(params.beforeSeq)
-      : db
-          .prepare(
-            `SELECT seq, entity_type, entity_id, event_type, occurred_at, delta_mu, details_json
-               FROM audit_events
-              ORDER BY seq DESC
-              LIMIT 501`,
-          )
-          .all()
-  ) as Array<{
+  if (params.runId) {
+    const run = db.prepare("SELECT * FROM conversation_runs WHERE run_id = ?").get(params.runId) as ConversationRunRow | undefined;
+    if (!run || run.principal_id !== params.principalId || run.runtime_epoch !== params.activeRuntimeEpoch) {
+      return { items: [], nextBeforeSeq: null };
+    }
+    const target = { runtimeEpoch: run.runtime_epoch, conversationId: run.conversation_id,
+      principalId: run.principal_id, scopeId: run.scope_id };
+    if (!hasConversationAccess(db, target) || !verifyProposalSourcesReadAuthorized(db, target).ok) {
+      return { items: [], nextBeforeSeq: null };
+    }
+  }
+
+  const statement = db.prepare(`SELECT seq, entity_type, entity_id, event_type, occurred_at, delta_mu, details_json
+    FROM audit_events WHERE seq < ? ORDER BY seq DESC ${params.runId ? "" : "LIMIT 501"}`);
+  const rows = statement.iterate(params.beforeSeq ?? Number.MAX_SAFE_INTEGER) as Iterable<{
     seq: number;
     entity_type: string;
     entity_id: string;
@@ -504,9 +522,16 @@ export function listAuthorizedAuditLog(
   const items: AuthorizedAuditLogItem[] = [];
   let lastScannedSeq: number | null = null;
 
-  for (const row of rawRows.slice(0, 500)) {
+  let scanned = 0;
+  let hasMore = false;
+  for (const row of rows) {
+    if (!params.runId && scanned++ >= 500) {
+      hasMore = true;
+      break;
+    }
     lastScannedSeq = row.seq;
-    if (!params.includeAll && !IMPORTANT_EVENT_TYPES.has(row.event_type)) {
+    if (!params.includeAll && !IMPORTANT_EVENT_TYPES.has(row.event_type) &&
+        !(params.runId && ["budget_reserved", "budget_settled", "budget_charged_bound", "run_tool_finished"].includes(row.event_type))) {
       continue;
     }
     const category = classifyAuditCategory(row.entity_type, row.event_type);
@@ -580,6 +605,31 @@ export function listAuthorizedAuditLog(
       resolvedRoutineId = linked.routine_id;
       resolvedTriggerId = row.entity_id;
     }
+    if (row.entity_type === "budget_reservation") {
+      const reservation = db.prepare(`SELECT runtime_epoch, conversation_id,
+        CAST(json_extract(binding_json, '$.piTaskId') AS TEXT) AS task_id
+        FROM budget_reservations WHERE request_id = ?`).get(row.entity_id);
+      if (!reservation || typeof reservation["task_id"] !== "string") continue;
+      resolvedEpoch = String(reservation["runtime_epoch"]);
+      resolvedConvId = String(reservation["conversation_id"]);
+      taskId = reservation["task_id"];
+    } else if (["run_tool", "budget_denial", "disclosure_denial"].includes(row.entity_type)) {
+      const id = details?.["piTaskId"];
+      if (typeof id === "string" || typeof id === "number") taskId = String(id);
+      else if (row.entity_type === "disclosure_denial" && detailConv && row.entity_id.startsWith(detailConv + ":")) {
+        const legacyTask = row.entity_id.slice(detailConv.length + 1);
+        if (/^\d+$/.test(legacyTask)) {
+          taskId = legacyTask;
+          // Legacy hook events omit the epoch. Only resolve from the task and matching
+          // conversation within its epoch, never by substituting the active epoch.
+          const owners = db.prepare(`SELECT t.runtime_epoch FROM conversation_run_tasks t
+            JOIN conversation_runs r ON r.run_id = t.run_id
+            WHERE t.pi_task_id = ? AND r.conversation_id = ? AND r.started_at <= ?`)
+            .all(taskId, detailConv, row.occurred_at);
+          if (owners.length === 1) resolvedEpoch = String(owners[0]?.["runtime_epoch"]);
+        }
+      }
+    }
     if (resolvedConvId) {
       authorized = resolvedEpoch !== null && hasConversationAccess(db, {
         runtimeEpoch: resolvedEpoch,
@@ -613,7 +663,11 @@ export function listAuthorizedAuditLog(
       runtimeEpoch: linkedRun.runtime_epoch, conversationId: linkedRun.conversation_id,
       scopeId: linkedRun.scope_id, principalId: params.principalId,
     };
-    const canViewRun = Boolean(linkedRun && runTarget && runTarget.runtimeEpoch === params.activeRuntimeEpoch &&
+    const canViewRun = Boolean(linkedRun && runTarget && linkedRun.principal_id === params.principalId &&
+      (!resolvedScopeId || resolvedScopeId === linkedRun.scope_id) &&
+      (!resolvedConvId || resolvedConvId === linkedRun.conversation_id ||
+        getWorkerConversationRun(db, linkedRun.runtime_epoch, resolvedConvId) === linkedRun.run_id) &&
+      runTarget.runtimeEpoch === params.activeRuntimeEpoch &&
       hasConversationAccess(db, runTarget) && verifyProposalSourcesReadAuthorized(db, runTarget).ok);
     if (params.runId && (!canViewRun || params.runId !== linkedRun?.run_id)) continue;
     if (params.triggerId && params.triggerId !== (linkedRun?.trigger_id ?? resolvedTriggerId)) continue;
@@ -645,6 +699,6 @@ export function listAuthorizedAuditLog(
 
   return {
     items,
-    nextBeforeSeq: items.length >= limit || rawRows.length > 500 ? lastScannedSeq : null,
+    nextBeforeSeq: items.length >= limit || hasMore ? lastScannedSeq : null,
   };
 }

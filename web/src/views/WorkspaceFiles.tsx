@@ -10,6 +10,7 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
   refresh: () => Promise<void>;
   toast: (message: string) => void;
 }) {
+  const [uploadedPath, setUploadedPath] = useState<string>();
   const [preview, setPreview] = useState<WorkspaceFilePreview>();
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [rule, setRule] = useState("");
@@ -36,6 +37,7 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
         setConflict({ path: relative, file, confirmation: result.data.confirmation });
       } else if (result.data.ok) {
         setConflict(undefined);
+        setUploadedPath(relative);
         toast("工作区文件已上传。");
         await refresh();
       } else {
@@ -95,6 +97,7 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
         </Button>
         <span className="text-xs text-muted">{dragging ? "松开以上传文件" : "或拖放 UTF-8 文本文件，最多 4 MB"}</span>
       </div>
+      {uploadedPath && <p role="status" className="break-all text-xs text-positive">已保存到工作区：{uploadedPath}</p>}
       {conflict && <div className="space-y-2 rounded-lg border border-line bg-caution-surface p-3 text-xs" role="alert" data-workspace-conflict>
         <p className="break-all text-ink">文件 {conflict.path} 已存在。要用本次上传覆盖它吗？</p>
         <div className="flex flex-wrap gap-2">

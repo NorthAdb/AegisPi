@@ -5,6 +5,7 @@ import type { MinimalCdpClient } from "../week2/cli-helpers.ts";
 
 export async function clickConsole(cdp: MinimalCdpClient, selector: string, last = false) {
   const element = `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).at(${last ? -1 : 0})`;
+  await cdp.waitFor(`Boolean(${element})`);
   await cdp.evalJs(`${element}?.scrollIntoView({block: "center", inline: "nearest"})`);
   const point = `(() => {
     const node = ${element};

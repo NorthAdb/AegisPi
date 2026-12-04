@@ -1,5 +1,5 @@
 import { type Context } from "@earendil-works/chord/context";
-import { readWorkspaceFile, listWorkspaceFiles, WorkspaceReadError } from "../../capabilities/workspace/reader.ts";
+import { readWorkspaceFile, listWorkspaceFiles, isWorkspaceReadablePath, WorkspaceReadError } from "../../capabilities/workspace/reader.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   defineExtension,
@@ -53,7 +53,7 @@ import {
   type BusinessDecisionOption,
 } from "../../governance/decisions.ts";
 import { verifyLiveMcpToolPin } from "../../governance/mcp-pin.ts";
-import { checkSourceReadAuthorized, recordConversationSource } from "../../governance/policy.ts";
+import { checkSourceReadAuthorized, listDestinationDisclosureGrants, matchesWorkspaceDisclosureGrant, recordConversationSource, workspacePathMatchesRule } from "../../governance/policy.ts";
 import {
   evaluateGithubWritePolicy,
   isStrictPlainTextEmailRequired,
@@ -224,6 +224,10 @@ export interface AegisPolicyExtensionOptions {
   workspaceWriteHandler?: ManagedWorkspaceWriteHandler;
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
+  workspaceProtectedDataDir?: string;
+  resolveWorkspaceDestination?: (conversationId: string) => {
+    provider: string; modelId: string; baseUrl: string; slotName: string;
+  } | undefined;
   onWorkerToolOutput?: (conversationId: string, text: string) => void;
   codeModeEnabled?: boolean;
   runSandboxJob?: (params: {
@@ -1370,29 +1374,52 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       if (!root || !auth || typeof argument === "string" && argument.length > 512) {
         return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
       }
-      const allowed = (relPath?: string) =>
-        (!options.workspaceReadPaths || (relPath ? options.workspaceReadPaths.includes(relPath) : options.workspaceReadPaths.length > 0)) &&
-        checkSourceReadAuthorized(options.govDb, {
-        ...auth, sourceType: "workspace", resourceId: "workspace", operation: "read", path: relPath,
-      }).ok;
+      const safePath = (relPath: string) => isWorkspaceReadablePath(root, relPath, options.workspaceProtectedDataDir);
+      const readGrant = (path?: string) => checkSourceReadAuthorized(options.govDb, {
+        ...auth, sourceType: "workspace", resourceId: "workspace", operation: "read", path,
+      });
+      const allowed = (relPath: string) => safePath(relPath) &&
+        (!options.workspaceReadPaths || options.workspaceReadPaths.some((rule) => workspacePathMatchesRule(relPath, rule))) &&
+        readGrant(relPath).ok;
       try {
         const canonical = argument?.replaceAll("\\", "/").replace(/\/+/g, "/");
-        if (name === "workspace_read_file" && (!canonical || !allowed(canonical)) || !allowed()) {
+        if ((canonical && !safePath(canonical)) ||
+            (name === "workspace_read_file" && (!canonical || !allowed(canonical))) || !readGrant().ok) {
           return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
         }
-        const result = name === "workspace_read_file" ? readWorkspaceFile(root, canonical!) :
-          listWorkspaceFiles(root, { directory: canonical, mayRead: allowed });
-        const output = JSON.stringify(result);
+        const destination = options.resolveWorkspaceDestination?.(auth.conversationId);
+        const grants = destination ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];
+        const binding = (relative: string) => {
+          const grant = readGrant(relative);
+          return grant.ok ? (JSON.parse(grant.grant.constraints_json) as { operatorWorkspaceRoot?: string }).operatorWorkspaceRoot : undefined;
+        };
+        const canDisclose = (file: { relPath: string; contentDigest: string }) => grants.some((grant) =>
+          matchesWorkspaceDisclosureGrant(grant, `workspace:${file.relPath}`, file.contentDigest, binding(file.relPath)));
+        if (name === "workspace_list_files") {
+          const entries = listWorkspaceFiles(root, { directory: canonical, mayRead: allowed, mayWalk: safePath, skipUnavailable: true });
+          const output = JSON.stringify(entries.map((file) => ({
+            relPath: file.relPath, sizeBytes: file.sizeBytes, canSendToModel: canDisclose(file),
+          })));
+          if (scanBufferInMemory(output, options.vault?.registeredSlotMarkersForAudit() ?? []).totalForbiddenHits) {
+            return { isError: true, output: [{ type: "text", text: "workspace_credential_content_blocked" }] };
+          }
+          return { output: [{ type: "text", text: output }] };
+        }
+        const file = readWorkspaceFile(root, canonical!);
+        const output = JSON.stringify(file);
         if (scanBufferInMemory(output, options.vault?.registeredSlotMarkersForAudit() ?? []).totalForbiddenHits) {
           return { isError: true, output: [{ type: "text", text: "workspace_credential_content_blocked" }] };
         }
-        for (const file of Array.isArray(result) ? result : [result]) {
-          recordConversationSource(options.govDb, {
-            ...auth, sourceType: "workspace_read", sourceId: `workspace:${file.relPath}`,
-            versionRef: file.contentDigest, title: file.relPath, contentDigest: file.contentDigest, now: nowFn(),
-            ...(options.workspaceReadPaths ? { metadata: { operatorWorkspaceRoot: root } } : {}),
-          });
-        }
+        if (!canDisclose(file)) return { isError: true, output: [{ type: "text", text: JSON.stringify({
+          code: "workspace_disclosure_required", path: file.relPath,
+          message: "This file is readable locally. Ask the user to authorize sharing it with the current model, and continue with available sources.",
+        }) }] };
+        const boundRoot = binding(file.relPath);
+        recordConversationSource(options.govDb, {
+          ...auth, sourceType: "workspace_read", sourceId: `workspace:${file.relPath}`,
+          versionRef: file.contentDigest, title: file.relPath, contentDigest: file.contentDigest, now: nowFn(),
+          ...(boundRoot ? { metadata: { operatorWorkspaceRoot: boundRoot } } : {}),
+        });
         return { output: [{ type: "text", text: output }] };
       } catch (error) {
         return { isError: true, output: [{ type: "text", text: error instanceof WorkspaceReadError ? error.code : "workspace_read_failed" }] };

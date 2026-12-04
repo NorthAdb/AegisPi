@@ -87,7 +87,7 @@ export function ConsoleShell(props: Props) {
                 <LeftPanelCloseIcon />
               </Button>
             </Sidebar.Header>
-            <Sidebar.Content className="console-navigation-content">
+            <div className="console-navigation-content">
               <Button hierarchy="tertiary" className="command-trigger" aria-label="搜索命令或会话"
                 onClick={() => { dismiss(); props.onCommands(); }}>
                 <SearchIcon /><span>搜索</span><kbd>Ctrl K</kbd>
@@ -111,7 +111,7 @@ export function ConsoleShell(props: Props) {
                   ))}
                 </SideNavigation.List>
               </SideNavigation.Root>
-              <div className="console-threads" data-thread-list>
+              <div className="console-threads">
                 <div className="thread-list-heading">
                   <h2>{showArchived ? "已归档会话" : "最近会话"}</h2>
                   {props.conversationManagement && <Button hierarchy="tertiary" data-action="toggle-archived"
@@ -119,6 +119,7 @@ export function ConsoleShell(props: Props) {
                     {showArchived ? "查看最近" : "查看已归档"}
                   </Button>}
                 </div>
+                <div className="console-thread-scroll custom-scroll" data-thread-list>
                 {!visible.length && <p>{showArchived ? "暂无归档" : "暂无会话"}</p>}
                 {[...visible].reverse().map((item) => {
                   const probe = item.scopeId.startsWith("scope:model-test:");
@@ -159,8 +160,9 @@ export function ConsoleShell(props: Props) {
                     </Menu.Root>}
                   </div>;
                 })}
+                </div>
               </div>
-            </Sidebar.Content>
+            </div>
             <Sidebar.Footer className="console-footer">
               <div className="console-budget" title="今日预算">
                 <span>今日预算 · μUSD</span><strong>{props.chargedMu.toLocaleString()} / {props.limitMu.toLocaleString()}</strong>

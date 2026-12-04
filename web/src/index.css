@@ -138,7 +138,12 @@ button, a, input, select, textarea { outline-offset: 2px; }
 .console-sidebar button, .console-sidebar a, .console-sidebar select, .mobile-header button { min-height: 44px; }
 .console-sidebar :is(.desktop-collapse, .mobile-close) { min-width: 44px; margin: 0; }
 .console-sidebar svg, .mobile-header svg { width: 19px; height: 19px; flex: none; }
-.console-navigation-content { min-height: 0; overflow-x: hidden; padding-top: 4px; }
+.console-sidebar > :is(.console-brand, .console-footer) { flex: none; }
+.console-sidebar .console-navigation-content { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; padding-top: 4px; }
+.console-navigation-content > :not(.console-threads) { flex: none; }
+.console-threads { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.console-thread-scroll { flex: 1; min-height: 0; overflow: auto; }
+.console-thread-scroll:focus-within { scroll-padding: 4px; }
 .console-navigation-content nav { margin-top: 6px; }
 .console-sidebar .new-conversation { justify-content: flex-start; gap: 8px; width: 100%; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
 .console-sidebar .console-nav-link { gap: 8px; color: var(--ink); }
@@ -270,7 +275,7 @@ select[aria-label="颜色主题"] {
 .chat-attachment-thumbnail img { width: 100%; height: 100%; object-fit: contain; border-radius: 5px; }
 .attachment-viewer { display: flex; flex-direction: column; width: min(620px, 100%); max-height: min(84dvh, 46rem); overflow: hidden; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--canvas); }
 .attachment-viewer-body { display: grid; gap: 12px; padding: 14px; overflow: auto; }
-.attachment-viewer img { width: 100%; max-height: 62dvh; object-fit: contain; border-radius: 6px; background: var(--surface); }
+.attachment-viewer img { display: block; margin-inline: auto; width: auto; height: auto; max-width: 100%; max-height: min(70dvh, calc(100dvh - 175px)); object-fit: contain; border-radius: 6px; background: var(--surface); }
 .attachment-warning, .attachment-drop-hint { color: var(--muted); font-size: 12px; }
 .chat-composer[data-attachment-drop] .composer-inner { outline: 2px dashed var(--muted); outline-offset: -2px; }
 .attachment-authorize { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; font-size: 12px; }
@@ -552,6 +557,7 @@ select[aria-label="颜色主题"] {
 }
 .settings-sections button[aria-pressed="true"] { background: var(--filled); }
 .settings-content { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px 20px 20px; overflow-wrap: anywhere; }
+.settings-feedback { position: sticky; top: 0; z-index: 3; background: var(--canvas); }
 .settings-layout [role="alert"] { color: var(--critical); }
 .audit-viewport { place-items: stretch end; padding: 0; }
 .audit-viewport > .audit-popup { width: min(480px, 100dvw); max-height: 100dvh; height: 100dvh; border-radius: 0; }

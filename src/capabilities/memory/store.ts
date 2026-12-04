@@ -436,15 +436,15 @@ export function recallMemory(
     now: number;
   },
 ): MemoryRecallResult {
-  const resourceId = params.domain ? `memory:${params.domain}` : "memory:*";
-  const auth = checkSourceReadAuthorized(db, {
-    principalId: params.principalId,
-    scopeId: params.scopeId,
-    sourceType: "memory",
-    resourceId,
-    operation: "read",
+  const domains = params.domain ? [params.domain] : db.prepare(
+    "SELECT DISTINCT domain FROM memory_notes WHERE principal_id = ? AND scope_id = ?",
+  ).all(params.principalId, params.scopeId).map((row) => String(row["domain"]));
+  const canRead = (domain: string) => checkSourceReadAuthorized(db, {
+    ...params, sourceType: "memory", resourceId: `memory:${domain}`, operation: "read",
   });
-  if (!auth.ok) {
+  const authorizedDomains = domains.filter((domain) => canRead(domain).ok);
+  const auth = canRead(params.domain ?? "*");
+  if (!auth.ok && authorizedDomains.length === 0) {
     return {
       ok: false,
       code: auth.code,
@@ -474,7 +474,7 @@ export function recallMemory(
             WHERE memory_notes_fts MATCH ?
               AND n.principal_id = ?
               AND n.scope_id = ?
-              AND (? IS NULL OR n.domain = ?)
+              AND n.domain IN (SELECT value FROM json_each(?))
               AND n.deleted_at IS NULL
               AND n.archived_at IS NULL
               AND n.quarantined = 0
@@ -487,8 +487,7 @@ export function recallMemory(
           ftsQuery,
           params.principalId,
           params.scopeId,
-          params.domain ?? null,
-          params.domain ?? null,
+          JSON.stringify(authorizedDomains),
           params.now,
           limit,
         ) as unknown as MemoryNoteRow[];
@@ -504,7 +503,7 @@ export function recallMemory(
         `SELECT * FROM memory_notes
           WHERE principal_id = ?
             AND scope_id = ?
-            AND (? IS NULL OR domain = ?)
+            AND domain IN (SELECT value FROM json_each(?))
             AND deleted_at IS NULL
             AND archived_at IS NULL
             AND quarantined = 0
@@ -515,12 +514,11 @@ export function recallMemory(
       .all(
         params.principalId,
         params.scopeId,
-        params.domain ?? null,
-        params.domain ?? null,
+        JSON.stringify(authorizedDomains),
         params.now,
       ) as unknown as MemoryNoteRow[];
     const qLower = params.query.toLowerCase();
-    const terms = qLower.split(/[\s,，。？?！!]+/).filter((t) => t.length >= 2);
+    const terms = qLower.split(/[\s,，。？?！!]+/).filter(Boolean);
     seedRows = allEligible
       .filter((n) => {
         const hay = `${n.title} ${n.body}`.toLowerCase();
@@ -528,9 +526,6 @@ export function recallMemory(
         return terms.some((t) => hay.includes(t)) || hay.includes(qLower);
       })
       .slice(0, limit);
-    if (seedRows.length === 0) {
-      seedRows = allEligible.slice(0, limit);
-    }
   }
 
   const visited = new Set<string>();

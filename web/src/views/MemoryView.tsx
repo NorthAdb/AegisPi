@@ -1,14 +1,17 @@
 import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatMicroUsd, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
+import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { BudgetCharts } from "../components/BudgetCharts";
 import { SortableTable } from "../components/SortableTable";
 
 interface MemoryViewProps {
+  principalId: string;
+  runtimeEpoch: string;
   onToast: (msg: string) => void;
 }
 
-export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
+export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, runtimeEpoch }) => {
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
   const [budget, setBudget] = useState<BudgetSummary | null>(null);
   const [query, setQuery] = useState("");
@@ -16,7 +19,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast }) => {
   const [modelContext, setModelContext] = useState<MemoryModelContext | null>(null);
   const [savingDisclosure, setSavingDisclosure] = useState(false);
   const [memoryExportPreview, setMemoryExportPreview] = useState<string | null>(null);
-  const [editor, setEditor] = useState<MemoryEditor | null>(null);
+  const key = draftKey(principalId, runtimeEpoch, "", "memory");
+  const [editor, updateEditor] = useState<MemoryEditor | null>(() => readDraft<MemoryEditor>(key) ?? null);
+  function setEditor(next: MemoryEditor | null) {
+    updateEditor(next);
+    if (next) writeDraft(key, next);
+    else clearDraft(key);
+  }
   const [busy, setBusy] = useState(false);
   const activeQuery = useRef("");
   const loadVersion = useRef(0);
