@@ -27,7 +27,10 @@
 | `R-08E` | **P1** | 借鉴 Pots（第 1 批）：Prompt Cache 分级与观测 + 流式跨分片脱敏 + 记忆新鲜度与 L0 预算状态 | **已签收（dd1188d），全量验收通过** | 零新依赖优先落地：分级 `cacheRetention`、`fork()` 同前缀 `ProviderDoc.sessionId` 受控复用、视图④与回执缓存命中率观测；流式边界跨 chunk 密钥脱敏；`memory_recall` 年龄提示与 L0 预算状态行 |
 | `R-08F` | **P2** | 借鉴 Pots（第 2 批）：零噪音例程（失败去重 + 受控只读预检）+ 后台 Worker 活态观测与软中断 | **已签收（4e4cc2c），全量验收通过** | 例程连续失败只告警一次直到恢复、宿主内置只读预检无变化 0 Token 跳过；后台 Worker 展示当前工具/耗时/最近脱敏输出，并支持仅中断卡住工具调用的 `interrupt` |
 | `R-09` | **P2** | 借鉴 Pots（第 3 批）：受控 QuickJS Code Mode 与零前缀抖动 MCP 编排 | **已签收（ab54bdf），全量验收通过** | 复用 `@earendil-works/pi-durable@1.6.0/codemode` 确定性重放沙箱，将已 Pin 的只读 MCP 工具通过 `callers: ["tools"], deferred: true` 收口至命名空间，保住 Prompt Cache 且严守只读白名单与零凭据边界 |
-| `R-09B` | **P2** | 借鉴 Pots（第 4 批）：Elanor 前端排版、表单防丢草稿与零依赖表格/图表打磨 | **已签收，全量验收通过** | 纯前端 `web/` 零新依赖体验升级：中英文标点与行高排版细化、审批改稿/业务选择卡安全草稿保护（登出/提交即清、零密钥落盘）、表格本地化排序/筛选与纯内联 SVG 成本/缓存图表（严守严格 CSP） |
+| `R-09B` | **P2** | 借鉴 Pots（第 4 批）：Elanor 前端排版、表单防丢草稿与零依赖表格/图表打磨 | **已签收（67d8f99），全量验收通过** | 纯前端 `web/` 零新依赖体验升级：中英文标点与行高排版细化、审批改稿/业务选择卡安全草稿保护（登出/提交即清、零密钥落盘）、表格本地化排序/筛选与纯内联 SVG 成本/缓存图表（严守严格 CSP） |
+| `R-14A` | **P0** | 实机体验走查修复（Batch A）：核心交互 Bug、工作区目录白名单与草稿/运维闭环 | **待实施** | 修复实机浏览器走查暴露的 7 项 P0 缺陷（侧栏独立滚动、工作区未授权友好降级与一键授权、回执展开防遮挡与工具计数、`操作记录` `runId` 过滤、设置页粘性生效条、记忆 FTS5/`MEMORY.md` 预览、例程与记忆草稿保留）+ 工作区目录前缀 `readPaths`（UX-2）+ `manage-local.ps1 -Action copy-token`（UX-0）+ 小图预览修复 |
+| `R-14B` | **P1** | 日常顺手度打磨（Batch B）：预算人民币/美元展示、附件减负、代码阅读与成本图表重构 | **待实施** | 底层整数 `μUSD` 不变，前端统一支持 `¥`/`$` 展示输入与临时预留分离（UX-1）；附件确认文案、禁用提示与同会话免重复勾选（UX-3）；代码块高亮与单块复制、新建对话空态与快捷键提示；重排「记忆与成本」双栏布局与按预算上限绘图的 SVG 图表、修复多处 `<select>` 错行与黑话降噪 |
+| `R-14C` | **P2** | 借鉴 Pots 二期收口（Batch C）：Path Jail 加固、中文上下文翻页、工具图片边界与诊断纪律 | **待实施** | 吸收 `pi-durable-bot` 剩余 5 项高价值特性：Windows Path Jail 上标设备名/ADS/`bigint` 句柄加固、中文校准上下文水位线与一键翻页交接、SDK `images/fit` 工具图片防污染边界、单轮只读耗时树与低缓存成本占比汇总、Dreaming 事实优先纪律 |
 | `R-10` | **P3** | Telegram 双向通道 | 低优先级 | 独立重新接入，强制作用域降级、CONNECT 代理与宿主不可伪造审批挑战（吸收 Pots 实踩坑：无历史反查/24h 窗口、崩溃窗口防重发、群升超级群地址迁移、五词抽象与防抖合批） |
 | `R-11` | **P3** | CalDAV 日历只读与草稿适配 | 低优先级 | 只读优先，写入走 Tier 1/2 审批 |
 | `R-12` | **P3** | 第二家真实模型供应商接入与对账 | 低优先级 | 新增 `VerifiedModelBoundContract` 并跑实测计费对账 |
@@ -409,7 +412,94 @@
 
 ---
 
-## 五、P3：低优先级生态拓展（暂缓，待 Batch 1–4 完成后按需排期）
+## 四之三、实机控制台体验走查修复与 Pots 二期收口（Batch A – Batch C）
+
+> **调研背景**：2026-12-04 在本机真实控制台（`http://127.0.0.1:4310/`，Stage 3 + 真实 DeepSeek `deepseek-flash` + 工作区 `D:\aegispi_test`）完成三阶段端到端真实点击走查（桌面 `1280×800` 与窄屏、浅/深色全视图），全程 0 条浏览器 JS 报错，但暴露出 7 项明确的 P0 功能/交互缺陷与多项日常高频卡点；同时完成对 `Crokily/pi-durable-bot` 剩余源码的二次挖掘。以下按“先修坏的 → 再磨顺手 → 再补二期底座”的顺序拆分为 **3 个顺序批次**（`R-14A` → `R-14B` → `R-14C`），全程严守 [AGENTS.md](../../AGENTS.md) 四层单向依赖、双库分离、冻结路径与零新增不必要依赖约束（若确需变更任一 `package.json` 必须先立 ADR）。
+
+### Batch A · `R-14A`（P0）：核心交互缺陷修复、工作区目录白名单与草稿/运维闭环
+
+**目标**：彻底修掉实机走查发现的 7 项 P0 缺陷，并补齐工作区目录前缀放行（UX-2）、后台复制口令（UX-0）与小图预览弹窗，让聊天与工作区核心主链路无死胡同。
+
+**落地改动清单**：
+
+1. **侧栏独立滚动、工作回执展开/计数与操作记录 `runId` 关联修复**：
+   - **侧栏布局（`web/src/components/ConsoleShell.tsx`、`web/src/index.css`）**：固定侧栏顶部（`搜索 Ctrl K`、`新建对话`、四视图导航）与底部（今日预算、主题、设置工具栏），仅中间「最近会话」列表区独立滚动（`flex-1 min-h-0 overflow-y-auto`），消除滚动互相挤出屏幕问题。
+   - **工作回执与工具计数（`src/governance/runs.ts`、`src/runtime/harness.ts`、`web/src/views/ChatView.tsx`）**：修复工具执行中途失败/因披露被拒而中断的运行中 `tool_calls_count` 错误记为 `0` 的问题（`工作回执`与`轨迹检查器`统一与实际执行工具数一致）；展开 `工作回执` 时自动滚动使其完整可见，不被底部粘性输入框遮挡。
+   - **操作记录 `runId` 深链修复（`src/governance/runs.ts`、`src/web/server.ts`）**：定位并修复 `listAuthorizedAuditLog()` 在传入 `runId`（含 `includeAll=1`）时始终返回空的根因，确保从 `工作回执` 点击「在操作记录中核对」能准确展示该轮模型/工具/拦截记录（仍严守 `principalId` / `scopeId` / `runtimeEpoch` fail-closed 隔离）。
+   - **小图附件预览弹窗（`web/src/views/ChatView.tsx`、`web/src/index.css`）**：限制预览图 `max-width: 100%; max-height: 70vh; width: auto; height: auto; object-fit: contain`，不再强行放大 `64×64` 等小图导致底部 `关闭` 按钮被挤出屏幕。
+2. **工作区未授权友好降级、目录前缀白名单（UX-2）与设置页粘性生效条**：
+   - **止住未授权文件整轮雪崩（`src/runtime/extensions/aegis-policy.ts`、`src/runtime/harness.ts`、`web/src/views/ChatView.tsx`、`web/src/components/ChatWorkspaceBridge.tsx`）**：
+     - 核查并修正 `workspace_list_files` 对未获送模授权的文件顺带写入 `recordConversationSource(workspace_read)` 污染整条对话的问题（仅列表元数据不应提前把未读取文件标成正文披露污染源，或仅返回状态标签）；
+     - `workspace_read_file` 在当前目标模型未获该文件送模授权时，不静默污染上下文后再把整轮炸成 `FAILED`，而是返回清晰结构化受控错误（如 `workspace_disclosure_required` + 文件路径），让模型可继续回答已授权部分并明确提示用户去授权；
+     - 拦截卡片贴近失败轮次底部展示人话提示，并补齐 `sourceType === "workspace_read"` / `"workspace"` 的「前往工作区授权」快捷按钮；输入框 `引用工作区文件` 弹窗明确区分「已授权可送模」与「仅本机可读（需先授权）」。
+   - **UX-2 工作区目录前缀白名单与设置引导（`src/index.ts`、`src/governance/policy.ts`、`src/runtime/workspace-console.ts`、`src/runtime/extensions/aegis-policy.ts`、`web/src/views/SettingsPanel.tsx`、`web/src/views/WorkspaceView.tsx`）**：
+     - `readPaths` 参照 `writePaths` 支持以 `/` 结尾的目录前缀规则（如 `docs/`，匹配其下全部受 Path Jail 保护的常规文件，继续硬拒 `.env*`、符号链接、硬链接、数据目录重叠与越界路径；送模授权仍按文件版本摘要或显式受控目录策略隔离，绝不默认静默送模）；
+     - 两个白名单输入框补充清晰格式示例 placeholder；将「工作区送模授权」放到更易发现的位置（紧贴读取白名单或在工作台就地可操作）；网页上传到 `uploads/` 成功后展示清晰持久路径确认；
+     - 设置弹窗顶部的「有修改已保存，点击应用配置重启生效」与保存/授权反馈条改为固定粘性条（`sticky`）或操作后自动滚入视野。
+3. **记忆 FTS5 / `MEMORY.md` 预览修复、草稿防丢补齐与 `copy-token`（UX-0）**：
+   - **记忆检索与预览（`src/capabilities/memory/store.ts`、`src/web/server.ts`）**：核查并修复新建 `[L1]` 记忆后在「记忆与成本」页搜中/英文关键词返回空，以及授权该笔记送模后 `预览 MEMORY.md` 仍显示 `Authorized notes: 0` 的根因（核查默认域 `memory:default` 的 `source_read_grants` 初始化/授予与 FTS5 中文回退分支），确保不削弱跨主体/撤权隔离。
+   - **草稿防丢补齐（`web/src/views/WorkspaceView.tsx`、`web/src/views/MemoryView.tsx`）**：将 `自然语言例程` 与 `新建/编辑记忆` 表单接入既有 `tab-drafts`（继续严守零 `localStorage`、登出/提交即清）。
+   - **运维补缺 UX-0（`scripts/manage-local.ps1`）**：新增 `-Action copy-token`，在后台宿主运行中也能安全解密当前用户的 `console-token.dpapi` 并写入剪贴板（不回显明文、用完清零内存缓冲）。
+
+**验收标准**：前后端 `typecheck`、`web` 构建、全量 `tests/stage3/run-all.ts` 与新增回归测试全部通过；覆盖 `audit-log?runId=` 非空与跨主体隔离、失败运行 `toolCallsCount > 0`、目录前缀 `readPaths`（含 `.env`/越界拦截）、混合已授权/未授权工作区读不炸整轮、记忆新建后中英文搜索与 `MEMORY.md` 预览、例程/记忆切标签草稿保留、`manage-local.ps1 -Action copy-token`，以及 Edge 桌面/窄屏验证侧栏独立滚动与小图预览不遮挡关闭按钮。
+
+---
+
+### Batch B · `R-14B`（P1）：预算直观显示（UX-1）、附件减负（UX-3）、对话阅读与成本页精修
+
+**目标**：在不触碰后端整数微美元账本与零信任门禁的前提下，全面打磨日常高频阅读、花费感知、附件确认、成本图表与界面视觉细节。
+
+**落地改动清单**：
+
+1. **UX-1：预算与花费统一前端人民币/美元展示 + 流式预留分离（`web/src/client/`、`web/src/components/ConsoleShell.tsx`、`BudgetCharts.tsx`、`web/src/views/ChatView.tsx`、`MemoryView.tsx`、`SettingsPanel.tsx`）**：
+   - **后端双库、T6 预算预留/结算与计费契约 100% 保持整数 `μUSD` 不变**。
+   - 前端提供统一货币格式化与显示偏好（支持 `CNY ¥` / `USD $` 切换与可配置参考汇率，默认 `CNY` 参考汇率 `7.2` 并清晰标注“参考折算”，悬停或展开详情保留精确 `$` 与整数 `μUSD`）；彻底消除同屏混用 `μUSD` / `μ$` / `$` 的割裂感；预算设置页支持按当前显示币种输入并换算为整数 `μUSD` 提交。
+   - 侧栏与成本页将「已结算花费」与流式进行中的「临时冻结预留」分开展示，避免流式期间数字瞬间飙升造成误解。
+2. **UX-3：聊天附件确认体验与消息操作补齐（`web/src/views/ChatView.tsx`、`src/runtime/harness.ts`）**：
+   - 将复选框文案改为直白的外发确认提示（如「确认将上述附件外发给当前模型 `xxx`」）；未勾选时给禁用的 `发送` 按钮补充行内/tooltip 说明原因。
+   - 在前端会话内增加“同对话 + 同模型目的端”确认态延续选项（切换模型、新建对话、登出或目的端变化自动失效重置，后端仍校验 `authorizeAttachments === true` 与目的端绑定不降级）；为含附件轮次补齐 `重新生成` / `编辑重发`。
+3. **对话阅读体验与高频打磨（`web/src/components/ChatMarkdown.tsx`、`web/src/views/ChatView.tsx`、`SettingsPanel.tsx`）**：
+   - Fenced 代码块增加**零依赖纯前端轻量语法着色**（纯 React token 节点，严禁 `dangerouslySetInnerHTML`）与单块「复制代码」按钮；
+   - 新建对话补充简洁欢迎引导与快捷提示，输入框下方补充 `Enter 发送 · Shift+Enter 换行` 提示；首轮自动标题按词/字符边界优雅截断并带 `…`；
+   - 修正 `设置 > 模型` 中「新对话使用所选模型」与控件不匹配的文案（若有多模型槽位则展示切换，单模型时明确当前生效模型）。
+4. **「记忆与成本」布局重构、图表修复与全站视觉/黑话清理（`web/src/views/MemoryView.tsx`、`BudgetCharts.tsx`、`SortableTable.tsx`、`WorkspaceView.tsx`、`ApprovalsView.tsx`、`TraceInspector`、`web/src/index.css`）**：
+   - 重排 `记忆与成本` 桌面布局（合理分配宽度或上下分段，消除左侧大面积空白与右侧 280px 表格挤爆）；拆解记忆卡片与表格的重复列与双搜索框，点击 `编辑` 时自动滚动定位到编辑框；
+   - 修复 `BudgetCharts` `三池当日花费` 按真实预算上限比例绘制（避免 `0.18%` 画成 100% 满宽），为柱状图补齐数值标签/悬停提示；`保守计费 (BOUND)` 为 `0` 时改用中性色不再标红；`SortableTable` 搜索同时匹配格式化展示文本（如 `96.9%`）；
+   - 修复多处 `<select>` 下拉箭头 `▼` 错行/错位（聊天 `思考` 档位、工作台 `上传位置`/`选择已结束运行`/`选择技能`），统一无边框按钮层级（`压缩上下文`、`浏览文件夹`、`预览 MEMORY.md`、禁用 `生成草稿`），为 `轨迹检查器` 抽屉补 `×` 关闭按钮，目录选择器增加过滤框并隐藏 `$RECYCLE.BIN` 等系统回收目录，为待办日期框补齐可访问标签，并将高频界面黑话（`送模目的端`、`业务数据出站治理`、`已归属结算`、`DONE`/`FAILED`、`C4 Pin`、`L1 索引注入`、`SSE 游标`、原始 `run:ep_...`）转为面向用户的直白中文（技术 ID 收进折叠详情/tooltip）。
+
+**验收标准**：前后端 `typecheck`、`web` 构建与 `tests/stage3/run-all.ts` 全部通过；Edge `1280×800` 与 `390×844` 浅/深色实测零报错、零 CSP 违规、零横向溢出；实测 `¥`/`$` 切换与预算换算、流式预留与实结分离、代码块高亮与单块复制、附件未勾选原因提示与同对话确认延续、记忆与成本宽表无截断及图表真实占比；两份依赖清单与锁文件零改动。
+
+---
+
+### Batch C · `R-14C`（P2）：借鉴 `pi-durable-bot` 二期收口（文件安全、中文上下文翻页、工具图片边界与诊断纪律）
+
+**目标**：在不削弱任何零信任红线的前提下，将 `pi-durable-bot` 二次源码挖掘出的 5 项高价值底层特性收口入库，提升 Windows 文件安全、长对话中文可用性、工具图片鲁棒性、缓存成本排障力与 Dreaming 记忆洁净度。
+
+**前置探针（实施前必做）**：
+- 核验 `@earendil-works/pi-durable@1.6.0/images/fit`（`createFitImagesExtension` / `fitImages`）接口契约与自定义纯 TS `ImageProcessor` 适配边界（根 `package.json` 不含 `@silvia-odwyer/photon`；优先零新依赖接入，复用 `src/capabilities/attachments/images.ts` 校验与超限/损坏降级文字说明；若确需引入外部像素缩放依赖须先立 ADR 审批）。
+- 核验 `@earendil-works/pi-ai@1.6.0` 消息 token 估算接口（或本地估算函数）与 `pi-durable` 最近一次真实 `usage` 在长中文对话中的偏差，确认上下文翻页交接创建的受管新会话完整继承主体/作用域/模型槽位且不污染原会话。
+
+**落地改动清单**：
+
+1. **Windows Path Jail 与文件安全再加固（`src/capabilities/workspace/path-jail.ts`、`reader.ts`、`console-files.ts`）**：
+   - 补齐 Windows 保留设备名上标变体正则（`COM[0-9¹²³]`、`LPT[0-9¹²³]`）与 `:`（NTFS ADS）显式拦截；
+   - 目录与打开句柄校验升级为 `bigint` `stat`（核对 `dev:ino:birthtimeNs` 与 `nlink === 1n`）并做打开后 `realpath` 复核；网页上传写入采用流式字节计数的 `.part` 原子替换与异常必清理。
+2. **中文校准上下文水位线 + 一键「翻页交接」新会话（`src/runtime/harness.ts`、`src/web/server.ts`、`web/src/views/ChatView.tsx`）**：
+   - 按 `last provider usage + 2 × estimateMessageTokens(newer messages)` 估算中文友好上下文占用并在对话底栏/顶栏展示水位线（含百分比与建议翻页提示）；
+   - 提供手动「翻页到新对话」动作：经受控摘要（`pool: "summary"`、`thinkingLevel: "off"`，必过披露检查与流式凭据脱敏）将当前任务目标、已完成进展、未决事项与引用指针打包为结构化交接前言，自动创建并跳转到一条干净的新受管会话（原会话完整只读保留）。
+3. **工具返回图片防污染边界（`src/runtime/extensions/`、`src/capabilities/attachments/images.ts`）**：
+   - 通过 `@earendil-works/pi-durable@1.6.0/images/fit`（零新依赖 `ImageProcessor` 包装）在 `afterTool` 拦截 MCP / Code Mode 工具返回的图片块：校验魔数与当前模型 `inputLimits.images`，损坏或超限图片安全降级为清晰文字说明而不落入 `pi-durable.sqlite` 导致整条会话后续请求全挂。
+4. **单轮只读诊断树与「低缓存命中成本占比」汇总（`src/cli/trace.ts`、`src/governance/runs.ts`、`web/src/views/MemoryView.tsx`）**：
+   - 新增只读命令行诊断脚本（仅以只读方式查询 `aegis-gov.sqlite` / `pi-durable.sqlite`，零明文凭据/正文输出），打印单次运行的相对耗时 ASCII 树、工具步骤耗时与「`<50%` 低缓存命中请求占总花费的百分比」；
+   - 在视图④「记忆与成本」缓存概览中同步展示「低命中花费占比」，一眼定位缓存击穿来源。
+5. **Dreaming / 记忆提炼事实优先纪律（`src/capabilities/memory/dreaming.ts`、`src/runtime/harness.ts`）**：
+   - 在 Dreaming 提案系统提示词与校验逻辑中明确硬纪律：记忆仅记录客观事实、实体状态与指针，**严禁将用户的偶发/随口一句自动归纳为长期行为准则**；凡涉及偏好或行为规则的建议，必须附带原文引用并标记为需人工显式确认。
+
+**验收标准**：前后端 `typecheck`、`web` 构建、全量 `tests/stage3/run-all.ts` 与全部新增单测/集成测试通过；覆盖 Windows 上标设备名/ADS/硬链接/目录替换拦截、中文校准上下文估算与翻页交接（含披露拒绝对照与脱敏校验）、损坏/超限工具图片降级不炸后续轮次、只读 `trace.ts` 输出脱敏耗时树与低命中花费占比、以及 Dreaming 事实优先纪律校验；如涉及 `aegis-gov.sqlite` 向前迁移必须同步补齐配对备份回滚演练，冻结路径零改动。
+
+---
+
+## 五、P3：低优先级生态拓展（暂缓，待 Batch A–C 完成后按需排期）
 
 | 编号 | 事项 | 后续接入核心约束 |
 | --- | --- | --- |
