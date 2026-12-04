@@ -11,14 +11,16 @@
 5. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)：整数微美元预算归属与轨迹防回退机制。
 6. [ADR-0004 · 阶段三工作区与运行边界](adr/0004-stage3-workspace-and-boundaries.md)：逐作业一次性无网容器定案、纯确定性 Watchdog/Dreaming、SQLite 只读副本核验、Windows `reader.ts` 同用户信任边界及磁盘介质/沙箱耗时备注。
 7. [ADR-0005 · Web 控制台采用 Elanor](adr/0005-web-elanor-native-ui.md)：独立前端依赖解冻与重新固定、同源三态主题及宿主权限边界。
+8. [ADR-0006 · 只读 QuickJS Code Mode](adr/0006-read-only-code-mode.md)：显式锁定 `@earendil-works/pi-codemode@1.6.0`，将已 Pin 只读 MCP 编排收敛至无副作用 QuickJS 沙箱并保住 Prompt Cache。
+9. [ADR-0007 · 工具图片在持久化前校验](adr/0007-tool-image-persistence-boundary.md)：在 MCP 与 Code Mode 结果落入轨迹库前执行纯 TypeScript 有界像素流校验，阻断损坏或超限图像污染轨迹。
 
 ### 规划与各阶段验收记录
 
 1. **阶段一（第 1–2 周）**：[第 1 周审计报告](v2/week1-audit/WEEK1-AUDIT-REPORT.md) · [第 2 周验收报告](v2/week2-audit/WEEK2-ACCEPTANCE-REPORT.md) · [第 2 周独立审签](v2/week2-audit/WEEK2-AUDIT-REPORT.md#163-第-7-轮审计人复审与签收栏)（冻结候选 `8b3aad9`）。
 2. **阶段二（第 3–4 周）**：[阶段二交付审计报告](v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [阶段二自测简报](v2/stage2-audit/STAGE2-SELFTEST-REPORT.md) · [Web 接入验证](v2/stage2-audit/WEB-ONBOARDING-VERIFICATION.md)（签收候选 `a10500d`）。
 3. **工作流体验改造（UX-Next）**：[UX-Next 实施规划](v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [UX-Next 交接与审计报告](v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md)（候选 `dd62e1e` / `9515438`）。
-4. **阶段三（第 5–6 周 · v2 收官）**：[任务书 3](v2/TASKBOOK-3-STAGE3.md) · [阶段三统一验收总清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [R-01 真实 DeepSeek 联调报告](v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md) · [脱敏证据目录](v2/stage3-audit/evidence/stage3-summary.json)（候选 `72a9142`）。
-5. **后续演进路线（Post-Stage-3）**：[后续演进路线与待做清单（POST-STAGE3-ROADMAP）](v2/POST-STAGE3-ROADMAP.md)（P1 `R-01B`–`R-05B`、P2 `R-06`–`R-08B` 及日常可用性补齐 `R-08C` / `R-08D` 均已落地签收，另含 P0 真实联调进度与 P3 生态拓展）。
+4. **阶段三（第 5–6 周 · v2 收官）**：[任务书 3](v2/TASKBOOK-3-STAGE3.md) · [阶段三统一验收总清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [R-01 真实 DeepSeek 联调报告](v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md) · [R-14 实机体验修复与二期收口验收报告](v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) · [脱敏证据目录](v2/stage3-audit/evidence/stage3-summary.json)（收官候选 `72a9142`，后续全量验收至 `stage3_1fa14ed6`）。
+5. **后续演进路线（Post-Stage-3）**：[后续演进路线与待做清单（POST-STAGE3-ROADMAP）](v2/POST-STAGE3-ROADMAP.md)（P1 `R-01B`–`R-05B`、P2 `R-06`–`R-08B`、日常可用性 `R-08C` / `R-08D`、Pots 借鉴 `R-08E`–`R-09B` 及实机体验修复与二期收口 `R-14A`–`R-14C` 均已落地签收，另含 P0 真实联调进度与 P3 生态拓展）。
 6. **自用目录与工作区指南**：[自用目录结构与工作区机制指南（SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE）](v2/SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE.md)（代码仓、锁定工具链、运行数据目录与零侵入工作区写入边界说明）。
 7. **依赖完整性记录**：[根目录依赖完整性](v2/dependency-integrity.json) · [独立前端依赖完整性](v2/web-dependency-integrity.json)。
 

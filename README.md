@@ -69,7 +69,7 @@ AegisPi v2 的每一层都对应明确的工业界或开源工程参照，只吸
 ### 永久非目标与低优先级后续演进
 
 - **永久红线（绝不打破）**：不把密钥交由容器、MCP 公共环境、双库/WAL 或模型检查点处理；不做无人值守的自主脚本生成、自动技能晋升或自动覆写长期记忆；不堆叠 4,000+ SaaS OAuth、不做桌面 GUI Computer Use 或重型 Electron 壳。
-- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B`–`R-08D`）已落地并签收。新一轮 `R-08E`–`R-09B` 增加缓存账本、跨分片脱敏、记忆新鲜度、例程只读预检和失败去重、Worker 工具级中断、只读 QuickJS Code Mode 与标签页草稿保护，并完善控制台表格和成本图表。四批次已通过 Windows 锁定工具链全量验收（`stage3_281caa3b`），覆盖治理库两次迁移的配对备份回滚，以及 Edge 桌面与窄屏浅深色矩阵。验收与外部真机联调状态见 [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md)。
+- **后续演进路线**：阶段三后的 P1/P2 核心增强（`R-01B`–`R-08D`）、借鉴 `pi-durable-bot` 的 `R-08E`–`R-09B`（`stage3_281caa3b`，含缓存账本、跨分片脱敏、记忆新鲜度、例程只读预检与失败去重、Worker 工具级中断、只读 QuickJS Code Mode、标签页草稿保护与表格/SVG 成本图表），以及实机体验走查修复与二期收口 `R-14A`–`R-14C`（`stage3_1fa14ed6` + 收尾补丁 `92df93d`，含工作区目录前缀放行与未授权友好降级、操作记录 `runId` 深链、前端人民币/美元预算折算与流式预留分离、代码块高亮与单块复制、中文校准上下文水位与受控翻页交接、工具图片持久化前校验 `ADR-0007` 与只读 `src/cli/trace.ts` 诊断）均已落地并签收。完整清单与外部真机联调状态见 [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md)。
 
 ---
 
@@ -189,11 +189,11 @@ sequenceDiagram
 
 | 视图 / 入口 | 核心功能与真实状态绑定 |
 | --- | --- |
-| **① 对话与轨迹（ChatView）** | 多步流式回复与安全 Markdown（表格、外链、引用、代码块复制）、整条复制与基于 `conv.fork()` 的重新生成/编辑重发、手动上下文压缩、多模态图片粘贴（PNG/JPEG/WebP）与文档附件（`.txt/.md/.docx/.pdf`）、原生 `thinkingLevel` 思考档位切换、Activity 单行状态滚轮与桌面右侧 / 手机底部拖拽时间线抽屉；前台停止 / 插话纠偏 / 失败续跑；三种独立 Elanor 内联人机协作卡片；后台 Worker 状态与轨迹检查器。 |
-| **② 能力与例程（WorkspaceView）** | 受管工作区文件在线只读预览、下载与拖拽上传（`409` 覆盖确认）；Gmail 宿主适配器、GitHub MCP 与通用自定义受控 stdio MCP 分别展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、人工辅助起草、单会话与配对 A/B `fork()` 影子回放与版本晋升/回滚；例程启停、下次计划时刻、最近触发历史与原对话回跳。 |
-| **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办（含到期主动提醒高亮与完成/延后 1 小时/交给 Pi 处理）；Tier 1 规则管理与即时撤销；与对话内联卡共享同一宿主记录与 `decisionKey` 幂等语义，多标签页并发决定由服务端 CAS 仲裁。 |
-| **④ 记忆与成本（MemoryView）** | L0–L2 记忆条目管理、L0/L1/L2 逐条与版本化送模授权、13 类隔离标记、归档一键还原、墓碑遗忘进度与 `MEMORY.md` 预览导出；夜间 L3 Dreaming 建议审阅台（含提案 Diff）；`prod` / `shadow` / `summary` 三池微美元账本（区分已结算、冻结、保守计费 `CHARGED_BOUND` 与可用额度）。 |
-| **全局侧栏、命令面板与设置（ConsoleShell / CommandPalette / AuditLogDrawer / SettingsPanel）** | 可折叠与拖宽侧栏直达四视图、会话重命名/归档/删除/Markdown 导出、今日微美元预算条、三态主题与操作记录抽屉（按日筛选并跳回原任务）；`Ctrl/Cmd+K` 命令面板支持 FTS5 会话全文检索及快速切换会话、视图、思考档位、新对话模型与主题；设置面板提供 `SOUL.md` 人设维护、`router/worker` 无重启纯内存热切、受控工作区目录点选与预算调整、网络检索（Brave/Tavily/SearXNG）与自定义 stdio MCP 配置、Windows DPAPI 加密凭据接入、来源与工作区送模授权开关、「应用配置」同端口热重启与一键连通性自检。 |
+| **① 对话与轨迹（ChatView）** | 多步流式回复与安全 Markdown（表格、外链、引用、零依赖代码语法高亮与单块复制）、整条复制与基于 `conv.fork()` 的重新生成/编辑重发（含附件轮次）、手动上下文压缩（展示精确失败原因）、中文校准上下文水位线与受控一键「翻页到新对话」交接、多模态图片粘贴（PNG/JPEG/WebP，原尺寸预览）与文档附件（`.txt/.md/.docx/.pdf`，外发确认提示与同会话延续）、原生 `thinkingLevel` 思考档位切换、Activity 单行状态滚轮与桌面右侧 / 手机底部拖拽时间线抽屉；前台停止 / 插话纠偏 / 失败续跑；三种独立 Elanor 内联人机协作卡片；后台 Worker 活态观测/工具级中断与轨迹检查器。 |
+| **② 能力与例程（WorkspaceView）** | 受管工作区文件在线只读预览、下载与拖拽上传（`409` 覆盖确认与持久路径反馈）；Gmail 宿主适配器、GitHub MCP 与通用自定义受控 stdio MCP 分别展示连通性、C4 Pin 指纹核准/漂移隔离、只读与可写范围及来源送模授权；Skills 三级渐进披露、候选审阅、人工辅助起草、单会话与配对 A/B `fork()` 影子回放与版本晋升/回滚；例程启停、只读预检、失败去重、草稿防丢保护、下次计划时刻、最近触发历史与原对话回跳。 |
+| **③ 审批与待处理（ApprovalsView）** | 跨对话聚合待审批外发、待回答业务选择卡与个人待办（含到期主动提醒高亮与完成/延后 1 小时/交给 Pi 处理）；Tier 1 规则管理与即时撤销；审批改稿与选择卡草稿防丢及远端修订冲突提示；与对话内联卡共享同一宿主记录与 `decisionKey` 幂等语义，多标签页并发决定由服务端 CAS 仲裁。 |
+| **④ 记忆与成本（MemoryView）** | L0–L2 记忆条目管理（新建/编辑草稿防丢）、L0/L1/L2 逐条与版本化送模授权、13 类隔离标记、归档一键还原、墓碑遗忘进度与 `MEMORY.md` 预览导出；夜间 L3 Dreaming 建议审阅台（事实优先纪律 + 提案 Diff）；`prod` / `shadow` / `summary` 三池整数微美元账本（前端支持人民币 `¥` / 美元 `$` 参考折算与精确 `μUSD` 悬停、区分已结算/临时冻结/保守计费 `CHARGED_BOUND` 与可用额度）、内联 SVG 成本/缓存图表、`<50%` 低命中花费占比与可排序筛选明细表。 |
+| **全局侧栏、命令面板与设置（ConsoleShell / CommandPalette / AuditLogDrawer / SettingsPanel）** | 可折叠与拖宽侧栏（顶底固定、中间「最近会话」独立滚动）直达四视图、会话重命名/归档/删除/Markdown 导出、今日预算条（分离已结算与临时预留）、三态主题与操作记录抽屉（支持按日及 `runId` 深链筛选并跳回原任务）；`Ctrl/Cmd+K` 命令面板支持 FTS5 会话全文检索及快速切换会话、视图、思考档位、新对话模型与主题；设置面板提供 `SOUL.md` 人设维护、`router/worker` 无重启纯内存热切、受控工作区目录点选（支持过滤与目录前缀 `readPaths`）与多币种预算调整、网络检索（Brave/Tavily/SearXNG）与自定义 stdio MCP 配置、Windows DPAPI 加密凭据接入、来源与工作区送模授权开关、粘性「应用配置」同端口热重启与一键连通性自检。 |
 
 ### 三类人机协作卡片与工作回执（职责绝不混用）
 
@@ -231,7 +231,8 @@ v1（历史归档于 Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/
 | **v2 阶段二（第 3–4 周）与 UX-Next** | 已签收（本地替身 + Edge 双视口） | 候选 `a10500d` + `dd62e1e` / `9515438`：五类 P0 闭环、C4 MCP Pin、TLS/CONNECT SMTP、四视图桌面与窄屏、业务选择卡、版本化例程草稿、个人待办、`SOUL.md` 人设与顶栏操作记录抽屉全通过。[阶段二审计](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 交接](docs/v2/ux-next-audit/IMPLEMENTATION-HANDOFF.md) |
 | **v2 阶段三（第 5–6 周收官）** | 已签收（本地替身 + 本机 Docker + Edge） | 候选 `72a9142`：静态门 8/8、阶段三套件 8/8、十分钟实机 Edge 演示（`84.9 s`）、历史回归 8/8（week1 / week2 / stage2 / 5 个 ux-next）全部退出码 `0`；两份锁文件零变更、冻结路径零改动、五类红线全通过。[阶段三总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [任务书 3](docs/v2/TASKBOOK-3-STAGE3.md) |
 | **v2 阶段三后 P1/P2 演进（`R-01B`–`R-08D`）** | 已签收（本地替身 + 本机 Docker + Edge，`R-05` 待实体手机真机签收） | 全量验收 `stage3_e4e349d2`（含 `R-08C` `2c8dc66`–`6a6cea8` 与 `R-08D` `d74ec1a`–`50aabdc`）：8 项静态门、22 项阶段三套件、十分钟实机演示与 8 项历史回归全部退出码 `0`；覆盖一键启动/后台优雅停机、思考档位与热切、待办提醒、PWA 安全壳、双库配对还原与全链迁移回滚（`11→12` / `12→16` / `14→15` / `15→16`）、Watchdog / Dreaming / 自进化三层增强、Pi 官方原生 Elanor Web UI（`ADR-0005`）、宿主防 SSRF `web_fetch`/`web_search`、安全 Markdown 与 FTS5 会话检索、多模态贴图与文档附件、工作区在线预览上传、通用 C4 Pin 受控 stdio MCP（84 张 Edge 桌面与窄屏浅/深色截图零报错零溢出）以及 DeepSeek V4.1 Flash 真实看图探针核验（`1` 次请求、`199` in / `1` out，已解锁），Docker 残留全 `0`。[后续演进路线](docs/v2/POST-STAGE3-ROADMAP.md) |
-| **阶段三后实机体验修复（R-14A–C）** | 已签收（环回替身、本机 Docker、Edge） | `stage3_1fa14ed6`。修复工作区授权、回执和记忆检索，新增多币种预算、附件重发、交接及只读轨迹诊断。[R-14 验收报告](docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) |
+| **v2 阶段三后 Pots 借鉴（`R-08E`–`R-09B`）** | 已签收（本地替身 + 本机 Docker + Edge） | 全量验收 `stage3_281caa3b`（`dd1188d`–`67d8f99`）：8 项静态门、29 项阶段三套件、十分钟演示与 8 项历史回归全通过；覆盖缓存分级与命中率落账、流式跨分片脱敏、例程只读预检与失败去重、Worker 活态观测/工具软中断、只读 QuickJS Code Mode（`ADR-0006`）、标签页防丢草稿与 SVG 成本图表，`16→17→16` 与 `17→18→17` 迁移回滚全通过。[后续演进路线](docs/v2/POST-STAGE3-ROADMAP.md) |
+| **v2 实机体验修复与二期收口（`R-14A`–`R-14C`）** | 已签收（环回替身 + 本机 Docker + Edge） | 全量验收 `stage3_1fa14ed6`（`f38a44d`–`6c50caf` + 收尾补丁 `92df93d`）：8 项静态门、33 项阶段三套件、十分钟演示与 8 项历史回归全通过；修复工作区授权与目录前缀、回执/审计 `runId` 深链与记忆检索，新增人民币/美元预算展示、附件确认延续与重发、代码高亮、中文校准上下文翻页交接、工具图片持久化边界（`ADR-0007`）、Path Jail 加固、`manage-local.ps1 -Action copy-token` 与只读 `src/cli/trace.ts` 诊断。[R-14 验收报告](docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) |
 | **真实外部服务联调（`R-01`）** | 进行中（1/4 已签收，其余按需逐项授权） | **真实 DeepSeek 阶段三全链已于 2026-11-30 签收**（流式、思考档位与 wire 硬核对、审批与送模拦截、后台 Worker + Docker 两阶段沙箱、`17` 笔账本实结 `$0.004469` 与官方对账，见 [R-01 DeepSeek 报告](docs/v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md)）；真实 Gmail 只读与单封发信、真实 `github-mcp-server.exe` v2.1.0 及可选实体手机 HTTPS 保持默认关闭，留待逐项显式授权。 |
 | **v1 历史零信任基线** | 已封存（独立历史档案） | Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline)（`3a88b68`）：自动化 `327/327 PASS`、selfuse `31/31 PASS`（历史成绩，不计入 v2 统计）。[v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md) |
 
@@ -267,7 +268,7 @@ v1（历史归档于 Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/
 
 - **操作系统**：Windows x64
 - **Node.js / SQLite**：`Node v22.23.5`（内置 `node:sqlite` `3.54.1`）与 `npm 10.9.9`
-- **Pi 核心依赖**：`@earendil-works/pi-durable@1.6.0`、`@earendil-works/pi-mcp@1.6.0`、`@earendil-works/pi-ai@1.6.0`（精确版本锁定，禁止 `^`/`~`）
+- **Pi 核心依赖**：`@earendil-works/pi-durable@1.6.0`、`@earendil-works/pi-codemode@1.6.0`、`@earendil-works/pi-mcp@1.6.0`、`@earendil-works/pi-ai@1.6.0`（精确版本锁定，禁止 `^`/`~`）
 - **容器与浏览器**（完整沙箱与端到端验收需要）：Docker Desktop（实测 `29.9.2`）与 Microsoft Edge
 
 ### 离线/锁定安装与一键全量验收（PowerShell）
@@ -336,19 +337,21 @@ $npm  = 'npm'
 ```text
 aegis-pi/ (branch: v2)
 ├── src/
-│   ├── index.ts                      # 单进程宿主入口（--stage 1|2|3、配对备份/校验、优雅关闭）
+│   ├── index.ts                      # 单进程宿主入口（--stage 1|2|3、配对备份/校验/还原、优雅关闭）
+│   ├── cli/                          # 只读命令行诊断工具（trace.ts：脱敏单轮耗时树与低缓存命中花费占比）
 │   ├── governance/                   # L1 零信任内核：双库迁移、独占锁、两次 CAS、效应、预算三池、凭据/DPAPI、策略、恢复、MCP Pin、13 类扫描、待办与工作回执
-│   ├── capabilities/                 # L2 能力层：Path Jail 读写、Docker 工作区与两阶段沙箱、Host Oracle、IMAP/SMTP、记忆/Dreaming、Skills、30s 例程
-│   ├── runtime/                      # L3 防腐蚀层（全仓唯一 import @earendil-works/pi-*）：Harness、Models、MCP 桥、唯一提交器、后台 Worker、Shadow Fork、Watchdog
+│   ├── capabilities/                 # L2 能力层：Path Jail 读写、Docker 工作区与两阶段沙箱、Host Oracle、IMAP/SMTP、记忆/Dreaming、Skills、30s 例程与受控联网
+│   ├── runtime/                      # L3 防腐蚀层（全仓唯一 import @earendil-works/pi-*）：Harness、Models、MCP 桥、只读 Code Mode、工具图片边界、唯一提交器、后台 Worker、Shadow Fork、Watchdog
 │   └── web/                          # L4 网关：Hono 路由、随机哈希 Cookie/Origin/HTTPS 鉴权、SSE 实时投影、静态产物托管
-├── web/                              # 独立前端工程（Vite 6 + React 19 + Tailwind 3.4：四视图 + 操作记录抽屉 + 三类交互卡 + 设置面板）
+├── scripts/                          # Windows 前台启动器（start-local.ps1）与后台常驻/停机/复制口令/自启/备份脚本（manage-local.ps1）
+├── web/                              # 独立前端工程（Vite 6 + React 19 + Elanor + Tailwind 3.4：四视图 + 操作记录抽屉 + 三类交互卡 + 设置面板）
 ├── docker/
 │   ├── acquisition/                  # 受限联网获取不可变镜像（内网代理与摘要校验）
 │   └── execution/                    # 零网络一次性执行不可变镜像
 ├── tests/                            # 独立假服务与 week1 / week2 / stage2 / ux-next / stage3 验收套件
 ├── docs/
 │   ├── assets/                       # 静态架构矢量图（分层全景 SVG 与运行时控制流 SVG）
-│   ├── adr/                          # ADR-0001 至 ADR-0004 架构决议
+│   ├── adr/                          # ADR-0001 至 ADR-0007 架构决议
 │   └── v2/                           # 任务书、体验调研、各阶段审计报告与脱敏证据 JSON
 ├── AGENTS.md                         # 仓库工程红线与分层纪律
 └── package.json / package-lock.json  # exact 锁定依赖与完整性记录
@@ -358,8 +361,8 @@ aegis-pi/ (branch: v2)
 
 - [文档总索引](docs/README.md)：全部 ADR、任务书、体验调研与各阶段审计报告导航。
 - [工程约束（AGENTS.md）](AGENTS.md)：锁定工具链、四层单向依赖、双库分权与阶段边界。
-- 架构决议：[ADR-0001](docs/adr/0001-model-path-pi-host-execution.md) · [ADR-0002（v2 迁移与锁版本）](docs/adr/0002-v2-pi-durable-migration.md) · [ADR-0003（预算归属与配对恢复）](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md) · [ADR-0004（阶段三工作区与边界）](docs/adr/0004-stage3-workspace-and-boundaries.md)。
-- 交付与审计：[阶段三任务书](docs/v2/TASKBOOK-3-STAGE3.md) · [阶段三验收总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md) · [自用目录结构与工作区指南](docs/v2/SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE.md) · [阶段二审计报告](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 实施方案](docs/v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [体验参考调研](docs/v2/UX-REFERENCE-RESEARCH.md) · [v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md)。
+- 架构决议：[ADR-0001](docs/adr/0001-model-path-pi-host-execution.md) · [ADR-0002（v2 迁移与锁版本）](docs/adr/0002-v2-pi-durable-migration.md) · [ADR-0003（预算归属与配对恢复）](docs/adr/0003-week1-budget-attribution-and-paired-recovery.md) · [ADR-0004（阶段三工作区与边界）](docs/adr/0004-stage3-workspace-and-boundaries.md) · [ADR-0005（Elanor 原生前端）](docs/adr/0005-web-elanor-native-ui.md) · [ADR-0006（只读 Code Mode）](docs/adr/0006-read-only-code-mode.md) · [ADR-0007（工具图片持久化边界）](docs/adr/0007-tool-image-persistence-boundary.md)。
+- 交付与审计：[阶段三任务书](docs/v2/TASKBOOK-3-STAGE3.md) · [阶段三验收总清单](docs/v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [R-14 验收报告](docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) · [后续演进路线与待做清单](docs/v2/POST-STAGE3-ROADMAP.md) · [自用目录结构与工作区指南](docs/v2/SELFUSE-DIRECTORY-AND-WORKSPACE-GUIDE.md) · [阶段二审计报告](docs/v2/stage2-audit/STAGE2-AUDIT-REPORT.md) · [UX-Next 实施方案](docs/v2/UX-NEXT-IMPLEMENTATION-PLAN.md) · [体验参考调研](docs/v2/UX-REFERENCE-RESEARCH.md) · [v1 封存与迁移说明](docs/V1-CLOSURE-AND-V2-MIGRATION.md)。
 
 ### 参考资料与设计致谢
 

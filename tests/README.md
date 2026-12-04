@@ -39,14 +39,20 @@ tests/
 
 | 文件 | 测试内容 |
 | --- | --- |
-| `run-all.ts` | **全局统一验收入口**：串联 8 项静态门 + 13 项阶段三套件 + 十分钟演示 + 8 项历史回归，输出总清单 `stage3-summary.json`；执行冻结 `week2` 前后自动差分回收强杀用例残留的 `aegis-w2-*` 容器/卷 |
+| `run-all.ts` | **全局统一验收入口**：串联 8 项静态门 + 33 项阶段三套件（含迁移回滚、Elanor/日常可用性、Pots 借鉴与 `R-14A–C` 定向套件）+ 十分钟演示 + 8 项历史回归，输出总清单 `stage3-summary.json`；执行冻结 `week2` 前后自动差分回收强杀用例残留的 `aegis-w2-*` 容器/卷 |
 | `run-sdk-s3-probes.ts` | Pi Durable 1.6.0 阶段三 SDK 行为探针（强开重入、子会话归属、原子 fork、工具后终止） |
 | `run-stage3-foundation.ts` | 阶段三底座：数据库迁移回滚、`prod`/`shadow`/`summary` 三预算池、控制台口令轮换撤销旧 Cookie/SSE、配对快照备份与防篡改核验 |
 | `run-native-thinking.ts` | `R-02` / `R-03` 原生 `thinkingLevel` wire 校验、压缩/摘要强制 `off` 与双槽位无重启热切隔离 |
 | `run-operator-workspace.ts` | `R-01B` 工作区配置、预算持久化、L1/L2 与工作区版本化送模授权及 Edge `390×844` 窄屏验收 |
 | `run-todo-reminders.ts` | `R-04` 个人待办 30 秒到期主动提醒、CAS 防重、主体隔离、SSE 快照/增量与 `11 → 14 → 11` 配对回滚演练 |
 | `run-pwa-https.ts` | `R-05` 本机 HTTPS 同源 PWA 静态壳（Edge 临时 SPKI + Node 请求级 `ca`）、`__Host-` Cookie、离线提示与仅静态缓存校验 |
-| `run-post-stage3-migration.ts` | `R-05B` 面向 `R-07`/`R-08` 的 `12 → 14 → 12` 停机配对备份、向前迁移、`--restore-paired-backup` 还原与旧版冷启动演练 |
+| `run-post-stage3-migration.ts` | `R-05B` 通用配对备份迁移回滚脚本（覆盖 `12 → 14`、`14 → 15`、`15 → 16`、`16 → 17`、`17 → 18` 停机配对备份、向前迁移、`--restore-paired-backup` 逐字节还原与旧版冷启动演练） |
+| `run-r08c-web.ts` / `run-r08c-chat.ts` / `run-r08c-conversations.ts` / `run-r08c-operations.ts` | `R-08C` 防 SSRF 联网抓取/搜索、安全 Markdown/重生成/压缩、会话命名/FTS5/导出、失效工作区降级与 `manage-local.ps1` 命名管道优雅停机/自启/轮转备份 |
+| `run-r08d-attachments.ts` / `run-r08d-workspace.ts` / `run-r08d-mcp.ts` | `R-08D` 多模态图片与文档附件、工作台在线预览/下载/上传与目录点选、通用 C4 Pin 受控 stdio MCP（含 `fixtures/r08d-stdio.cjs`） |
+| `run-r08e-cache-memory.ts` / `run-r08f-routines-worker.ts` | `R-08E` 缓存分级与命中率落账、流式跨分片脱敏、记忆新鲜度与 L0 状态；`R-08F` 例程失败去重与只读预检、后台 Worker 活态观测与工具级软中断 |
+| `run-r09-code-mode.ts` / `run-r09-sdk-replay.ts` / `run-r09b-console.ts` | `R-09` 只读 QuickJS Code Mode 与零前缀抖动 MCP 编排、SDK 重放探针；`R-09B` 标签页安全草稿、修订冲突、表格排序筛选与内联 SVG 成本/缓存图表（Edge 桌面/窄屏浅深色） |
+| `run-r14a.ts` / `run-r14b.ts` / `run-r14c.ts` / `run-r14c-tool-images.ts` | `R-14A` 工作区目录前缀与未授权降级、审计 `runId` 深链、记忆检索、侧栏与小图预览、`copy-token`；`R-14B` 人民币/美元预算、流式预留分离、附件延续重发与成本页图表；`R-14C` Windows Path Jail 加固、中文校准水位与翻页交接、只读 `trace.ts`、Dreaming 事实纪律与工具图片持久化前校验 |
+| `elanor-browser-evidence.ts` / `probe-deepseek-image-live.ts` | 共用 Edge 浅/深色桌面与窄屏截图/零报错审计助手；DeepSeek V4.1 Flash 实图 wire 显式授权探针 |
 | `run-sandbox-pipeline.ts` | 真实 Docker 两阶段沙箱（`acquisition -> execution`）：私有目的拦截、归档越界/软硬链/gzip 炸弹 6 项校验、无网执行、Host Oracle 拒伪造 `result.json`、超限硬杀、双断点 `Stop-Process -Force` 孤儿回收与 `0/0/0` 零残留 |
 | `run-bg-worker.ts` | 后台 Worker 异步委派、真实 Docker 沙箱作业、三断点强杀幂等回流、受管文件导入（V03 冲突保护）与跨主体取消鉴权 |
 | `run-shadow-replay.ts` | 影子分支回放与三断点强杀 `QUARANTINED`，验证九表生产增量、父会话、外部替身与预算全部零副作用 |
@@ -120,7 +126,7 @@ tests/
 ```powershell
 $NODE = "D:\AegisPi\tools\node-v22.23.5\node.exe"
 
-# 1. 全量阶段三统一验收（8 静态门 + 13 阶段三套件 + 十分钟演示 + 8 历史回归，约 20–30 分钟）
+# 1. 全量阶段三统一验收（8 静态门 + 33 阶段三套件 + 十分钟演示 + 8 历史回归）
 & $NODE tests/stage3/run-all.ts --evidence-dir docs/v2/stage3-audit/evidence
 
 # 2. 单独运行十分钟端到端演示（真实 Edge + 真实 Docker，约 75–95 秒）

@@ -77,9 +77,9 @@
 
 ## 四、推荐的日常自用维护习惯
 
-1. **给工作区单独建一个干净目录**（如 `D:\AegisWorkspace` 或 `%USERPROFILE%\Documents\AegisWorkspace`），并在 `readPaths` / `writePaths` 中按子目录细粒度放行（例如只读 `docs/`、可写 `inbox/` 与 `outputs/`）。
-2. **用管理脚本后台启停、开机自启与一键打开**：
-   - 后台启停与状态：`.\scripts\manage-local.ps1 -Action start|status|stop|open`（停机走命名管道优雅关闭以确保 WAL 合并归零）。
+1. **给工作区单独建一个干净目录**（如 `D:\AegisWorkspace` 或 `%USERPROFILE%\Documents\AegisWorkspace`），并在 `readPaths` / `writePaths` 中按单文件或目录前缀（以 `/` 结尾，如只读 `docs/`、可写 `uploads/`）细粒度放行；目录前缀同样自动屏蔽 `.env*`、符号链接/硬链接与越界路径，且「允许读取」与「授权发送给模型」保持分离。
+2. **用管理脚本后台启停、复制口令、开机自启与一键打开**：
+   - 后台启停、一键打开与复制口令：`.\scripts\manage-local.ps1 -Action start|status|stop|open|copy-token`（停机走命名管道优雅关闭以确保 WAL 合并归零；`copy-token` 在后台运行中也可直接解密 DPAPI 口令至剪贴板而不回显明文）。
    - 当前用户登录自启（零管理员权限，生成标准 Windows 启动项快捷方式，可在任务管理器「启动应用」中随时管理）：
      - 注册：`.\scripts\manage-local.ps1 -Action install-autostart`
      - 查看：`.\scripts\manage-local.ps1 -Action autostart-status`
@@ -88,3 +88,6 @@
    - 一键执行「优雅停机 → 双库配对备份 → 防篡改校验 → 自动轮转保留最近 7 份 `snap-*` 快照 → 可选自动重启恢复」：
      - `.\scripts\manage-local.ps1 -Action backup -KeepBackups 7 -RestartAfterBackup`
    - 轮转清理严格只作用于脚本生成的 `snap-YYYYMMDD-HHMMSS` 目录，绝不触碰你手工命名的归档快照（如 `pre-v14-*`）。
+4. **只读耗时与缓存成本诊断**：
+   - 需要排查单次运行的工具耗时或 `<50%` 低缓存命中花费占比时，可运行只读诊断 CLI（绝不修改双库，输出脱敏）：
+     - `& 'D:\AegisPi\tools\node-v22.23.5\node.exe' src/cli/trace.ts --data-dir "$env:LOCALAPPDATA\AegisPi" --run-id <runId>`
