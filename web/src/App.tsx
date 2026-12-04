@@ -49,6 +49,8 @@ export const App: React.FC = () => {
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
   const [todoReminders, setTodoReminders] = useState<PersonalTodoView[]>([]);
   const inboxCount = pendingApprovalCount + todoReminders.length;
+  const [todayHeldMu, setTodayHeldMu] = useState(0);
+  const [todayBoundMu, setTodayBoundMu] = useState(0);
   const [todayChargedMu, setTodayChargedMu] = useState(0);
   const [todayLimitMu, setTodayLimitMu] = useState(5_000_000);
   const [toast, setToast] = useState<string | null>(null);
@@ -134,7 +136,10 @@ export const App: React.FC = () => {
     const pendingDec = dRes.status === 200 && dRes.data.ok ? dRes.data.decisions.length : 0;
     setPendingApprovalCount(pendingApr + pendingDec);
     if (bRes.status === 200 && bRes.data.ok) {
-      setTodayChargedMu(bRes.data.dayAccount.chargedMu + bRes.data.dayAccount.heldMu);
+      const prod = bRes.data.poolTotals?.find((pool) => pool.pool === "prod");
+      setTodayChargedMu(prod?.settledMu ?? bRes.data.totals.settledMu);
+      setTodayBoundMu(prod?.chargedBoundMu ?? bRes.data.totals.chargedBoundMu);
+      setTodayHeldMu(bRes.data.dayAccount.heldMu);
       setTodayLimitMu(bRes.data.dayAccount.limitMu);
     }
   }, []);
@@ -441,7 +446,7 @@ export const App: React.FC = () => {
             showToast(issue ?? (item.archived ? "会话已还原。" : "会话已归档。"));
           }).catch(() => showToast("本机连接中断，请重试。"));
         }}
-        onCreate={() => void handleCreateConversation()} chargedMu={todayChargedMu} limitMu={todayLimitMu}
+        onCreate={() => void handleCreateConversation()} chargedMu={todayChargedMu} boundMu={todayBoundMu} heldMu={todayHeldMu} limitMu={todayLimitMu}
         onSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
         workspaceWarning={workspaceWarning}
         onWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}

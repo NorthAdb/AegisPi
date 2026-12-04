@@ -523,7 +523,9 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     const budgetText = await cdp.evalJs<string>(
       `document.querySelector('[data-budget-ledger]')?.textContent || ''`,
     );
-    assert.ok(budgetText.includes("$5.0000"), "Budget ledger must reflect real governance microUSD limit");
+    assert.ok(budgetText.includes("¥36.00"), "The default CNY display must use the reference rate");
+    assert.ok(await cdp.evalJs(`[...document.querySelectorAll('[data-budget-ledger] [title]')]
+      .some((entry) => entry.title === '$5.000000 · 5,000,000 μUSD')`), "Budget details must preserve the exact governance limit");
 
     // 7. Narrow-Screen (390x844) Responsive Verification: Threads Drawer, Inspector Drawer, Full Approval Card!
     await cdp.evalJs(`document.querySelector('[data-nav-view="chat"]').click()`);

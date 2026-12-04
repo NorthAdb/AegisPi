@@ -1233,6 +1233,7 @@ export class AegisHostRuntime {
               // Missing presentation attribution leaves the budget ledger authoritative.
             }
           }
+          emitChange({ conversationId: info.conversationId, kind: "governance", detail: { event: "budget_reserved" } });
           config.onReservationRecorded?.(info);
         },
         onStreamTextDelta: (info) => {
@@ -2687,6 +2688,18 @@ export class AegisHostRuntime {
 
   get attachmentsAvailable() { return Boolean(this.#attachments); }
 
+  #attachmentSlot(conversationId: string, runtimeEpoch: string) {
+    const purpose = getPersistedBudgetBinding(this.govDb, {
+      runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: conversationId,
+    })?.purpose ?? "router";
+    return this.config.modelSlots.find((entry) => entry.slotName === purpose && (entry.pool ?? "prod") === "prod");
+  }
+
+  getAttachmentDestination(conversationId: string, runtimeEpoch: string) {
+    const slot = this.#attachmentSlot(conversationId, runtimeEpoch);
+    return slot?.outboundAuthorized ? { modelId: slot.modelId, fingerprint: sha256Hex(attachmentDestination(slot)) } : null;
+  }
+
   uploadAttachment(target: ConversationTarget, filename: string, mime: string, bytes: Buffer) {
     const owned = this.#conversationIdentity(target.conversationId, target.principalId);
     if (!this.isAcceptingCommands || !this.#attachments || !owned || owned.runtimeEpoch !== target.runtimeEpoch ||
@@ -2903,7 +2916,7 @@ export class AegisHostRuntime {
   }
 
   async branchRetry(target: ConversationTarget & {
-    entryId: number; requestKey: string; editedContent?: string;
+    entryId: number; requestKey: string; editedContent?: string; authorizeAttachments?: unknown; attachmentDestination?: unknown;
   }): Promise<ConversationActionResult> {
     return this.#idleConversationAction(target, async (parent, scopeId) => {
       const { runtimeEpoch, principalId, conversationId, requestKey, entryId, editedContent } = target;
@@ -2913,10 +2926,6 @@ export class AegisHostRuntime {
       }).ok;
       if (!sourceAccess()) return { status: 403, code: "source_read_revoked" };
       const view = await parent.context(BACKGROUND_CONTEXT);
-      if (view.messages.some((message) => message.role === "user" &&
-          typeof message.content === "string" && containsAttachmentReference(message.content))) {
-        return { status: 409, code: "branch_attachments_require_new_upload" };
-      }
       const userEntries = view.entries.flatMap((entry, index) => UserEntry.is(entry) && view.contributions[index]?.length ?
         [{ id: entry.id, message: view.contributions[index]![0]! }] : []);
       const chosen = userEntries.find((entry) => entry.id === entryId);
@@ -2927,21 +2936,42 @@ export class AegisHostRuntime {
       if (typeof original !== "string" && original.some((block) => block.type !== "text")) {
         return { status: 409, code: "branch_requires_text" };
       }
-      const content = editedContent ?? (typeof original === "string" ? original : original.map((block) => block.type === "text" ? block.text : "").join(""));
+      const text = typeof original === "string" ? original : original.map((block) => block.type === "text" ? block.text : "").join("");
+      const references = readAttachmentReferences(text);
+      const content = editedContent ?? references.text;
+      const selectedDestination = this.getAttachmentDestination(conversationId, runtimeEpoch);
+      const attachmentStore = this.#attachments;
+      if (references.ids.length && (!attachmentStore || target.authorizeAttachments !== true || !selectedDestination ||
+        target.attachmentDestination !== selectedDestination.fingerprint)) {
+        return { status: 409, code: "branch_attachments_require_new_upload" };
+      }
+      const source = { conversationId, principalId, scopeId, runtimeEpoch };
+      const attachments = references.ids.map((id) => attachmentStore?.get(id)).filter((row) => attachmentBelongsTo(row, source));
+      if (attachments.length !== references.ids.length || attachments.some((row) => !row.chat_key_digest)) {
+        return { status: 403, code: "attachment_unavailable" };
+      }
       const eventKey = sha256Hex(canonicalJson([runtimeEpoch, principalId, requestKey]));
-      const fingerprint = sha256Hex(canonicalJson([entryId, editedContent ?? null]));
+      const fingerprint = sha256Hex(canonicalJson(references.ids.length
+        ? [entryId, editedContent ?? null, target.attachmentDestination]
+        : [entryId, editedContent ?? null]));
       const receipt = this.govDb.prepare(`
         SELECT details_json FROM audit_events
         WHERE entity_type = 'conversation_branch' AND entity_id = ? AND event_key = ?
       `).get(conversationId, eventKey);
       let branchId: string;
+      let attachmentIds: string[] = [];
       if (receipt) {
-        const saved = JSON.parse(String(receipt.details_json)) as { branchId: string; fingerprint: string };
+        const saved = JSON.parse(String(receipt.details_json)) as { branchId: string; fingerprint: string; attachmentIds?: string[] };
         if (saved.fingerprint !== fingerprint) return { status: 409, code: "branch_key_conflict" };
         branchId = saved.branchId;
+        attachmentIds = saved.attachmentIds ?? [];
       } else {
         const prior = await parent.entries({ maxEntryId: (entryId - 1) as EntryId }, 1, undefined, BACKGROUND_CONTEXT);
-        const predecessor = prior.items[0]?.id;
+        // Attachment rows are conversation-owned. An inherited attachment reference
+        // would fail hydration in a new conversation, so replay the selected turn alone.
+        const attachmentInPrefix = userEntries.some((candidate) => candidate.id < entryId && candidate.message.role === "user" &&
+          typeof candidate.message.content === "string" && containsAttachmentReference(candidate.message.content));
+        const predecessor = attachmentInPrefix ? undefined : prior.items[0]?.id;
         const settings = await this.harness.snapshot(AgentDoc, parent.id, BACKGROUND_CONTEXT);
         const purpose = getPersistedBudgetBinding(this.govDb, {
           runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: conversationId,
@@ -2974,6 +3004,22 @@ export class AegisHostRuntime {
             toConversationId: branchId, now: this.#now() });
         }
         this.bindConversationBudgetOwner(branch.id, `host-task:${runtimeEpoch}:conv:${branchId}`, purpose);
+        if (attachmentStore && attachments.length) {
+          try {
+            for (const row of attachments) {
+              const copy = attachmentStore.upload({ ...source, conversationId: branchId }, row.filename, row.mime_type,
+                attachmentStore.read(row), this.#now());
+              attachmentIds.push(copy.attachmentId);
+            }
+          } catch (error) {
+            for (const id of attachmentIds) {
+              const staged = attachmentStore.get(id);
+              if (staged) attachmentStore.discardStaged(staged, this.#now());
+            }
+            if (error instanceof AttachmentError) return { status: 409, code: error.message };
+            throw error;
+          }
+        }
         withImmediateTx(this.govDb, () => {
           registerConversationScope(this.govDb, { runtimeEpoch, principalId, scopeId, conversationId: branchId, now: this.#now() });
           if (reusedPrefix) writeAuditEvent(this.govDb, {
@@ -2981,13 +3027,15 @@ export class AegisHostRuntime {
             eventType: "conversation_fork_cache_bound", occurredAt: this.#now(), details: { prefix: reusedPrefix },
           });
           writeAuditEvent(this.govDb, { entityType: "conversation_branch", entityId: conversationId, eventKey,
-            eventType: "conversation_branched", occurredAt: this.#now(), details: { branchId, entryId, fingerprint } });
+            eventType: "conversation_branched", occurredAt: this.#now(), details: { branchId, entryId, fingerprint, ...(attachmentIds.length ? { attachmentIds } : {}) } });
         });
         if (settings?.thinkingLevel === "off") this.#explicitThinkingOff.add(branchId);
       }
       if (!sourceAccess()) return { status: 403, code: "source_read_revoked" };
       const submitted = await this.submitChatCommand({ runtimeEpoch, principalId, conversationId: branchId,
-        content, chatKey: `branch:${eventKey}` });
+        content, chatKey: `branch:${eventKey}`,
+        ...(attachmentIds.length ? { attachmentIds, authorizeAttachments: true, attachmentDestination: target.attachmentDestination } : {}),
+      });
       return { status: submitted.httpStatus, code: submitted.code, conversationId: branchId };
     });
   }
@@ -3001,6 +3049,7 @@ export class AegisHostRuntime {
     whenBusy?: "followUp" | "steer";
     attachmentIds?: unknown;
     authorizeAttachments?: unknown;
+    attachmentDestination?: unknown;
   }): Promise<SubmitChatCommandResult> {
     if (!this.isAcceptingCommands) {
       return {
@@ -3071,12 +3120,12 @@ export class AegisHostRuntime {
         return { ok: false, httpStatus: 400, code: "invalid_attachment_selection" };
       }
       const target = this.#conversationIdentity(params.conversationId, params.principalId);
-      const purpose = getPersistedBudgetBinding(this.govDb, {
-        runtimeEpoch: activeEpoch, bindingKind: "CONVERSATION", bindingKey: params.conversationId,
-      })?.purpose ?? "router";
-      const slot = this.config.modelSlots.find((entry) => entry.slotName === purpose && (entry.pool ?? "prod") === "prod");
+      const slot = this.#attachmentSlot(params.conversationId, activeEpoch);
       if (!target || !slot?.outboundAuthorized || !this.#hasReadableConversationSources(target)) {
         return { ok: false, httpStatus: 403, code: "attachment_disclosure_denied" };
+      }
+      if (params.attachmentDestination !== undefined && params.attachmentDestination !== sha256Hex(attachmentDestination(slot))) {
+        return { ok: false, httpStatus: 409, code: "attachment_destination_changed" };
       }
       const ids: string[] = params.attachmentIds;
       const rows = ids.map((id) => this.#attachments!.get(id));
@@ -3570,7 +3619,7 @@ export class AegisHostRuntime {
         role: m.role,
         content: attachmentInput?.text ?? m.content,
         ...(attachmentInput?.ids.length ? { attachments, attachmentRedacted: attachments?.length !== attachmentInput.ids.length } : {}),
-        ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && !attachmentInput?.ids.length ? { canBranch: true as const } : {}) } : {}),
+        ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && (!attachmentInput?.ids.length || attachments?.length === attachmentInput.ids.length) ? { canBranch: true as const } : {}) } : {}),
         ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
         ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
         ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),

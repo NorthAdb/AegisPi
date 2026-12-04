@@ -51,7 +51,11 @@ export function sanitizeConversationText(text: string, markers: readonly string[
 export function defaultConversationTitle(text: string): string | undefined {
   const cleaned = text.replace(/\[credential_redacted\]/g, "").normalize("NFKC")
     .replace(/^[\s>#*_`-]+/u, "").replace(/[\r\n\t]+/gu, " ").replace(/\s+/gu, " ").trim();
-  return Array.from(cleaned).slice(0, 28).join("") || undefined;
+  const graphemes = [...new Intl.Segmenter().segment(cleaned)];
+  if (graphemes.length <= 28) return cleaned || undefined;
+  const truncated = cleaned.slice(0, graphemes[27]!.index).trimEnd();
+  const wordBoundary = truncated.lastIndexOf(" ");
+  return (wordBoundary >= 18 ? truncated.slice(0, wordBoundary) : truncated) + "…";
 }
 
 export function conversationMarkdown(title: string, createdAt: number, messages: TranscriptMessage[]): string {

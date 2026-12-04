@@ -23,9 +23,12 @@ export function WorkspaceDirectoryPicker({ initialPath, onClose, onPick }: {
   const [listing, setListing] = useState<WorkspaceDirectories>();
   const [loading, setLoading] = useState(true);
   const [issue, setIssue] = useState("");
+  const [query, setQuery] = useState("");
+  const entries = listing?.entries.filter((entry) => entry.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setQuery("");
     setIssue("");
     void api.browseWorkspaceDirectories(location).then(({ status, data }) => {
       if (!alive) return;
@@ -56,11 +59,15 @@ export function WorkspaceDirectoryPicker({ initialPath, onClose, onPick }: {
             </nav>
             {loading && <p role="status" className="text-xs text-muted">正在读取目录…</p>}
             {issue && <p role="alert" className="text-xs text-critical">{issue}</p>}
+            <label className="block text-xs">筛选目录
+              <input type="search" className="workspace-touch block w-full rounded-md border border-line bg-canvas px-2"
+                value={query} onChange={(event) => setQuery(event.target.value)} />
+            </label>
             <div className="workspace-directory-list">
-              {listing?.entries.map((entry) => <Button type="button" hierarchy="tertiary" className="workspace-touch workspace-directory-item break-all"
+              {entries.map((entry) => <Button type="button" hierarchy="tertiary" className="workspace-touch workspace-directory-item break-all"
                 key={entry.path} data-workspace-directory={entry.path} onClick={() => setLocation(entry.path)}
                 disabled={loading}><FolderIcon /><span>{entry.label}</span></Button>)}
-              {!loading && !listing?.entries.length && <p className="p-3 text-xs text-muted">暂无可打开的子目录</p>}
+              {!loading && !entries.length && <p className="p-3 text-xs text-muted">没有匹配的子目录</p>}
             </div>
             {listing?.truncated && <p className="text-xs text-muted">已显示最多 200 个子目录，可在设置中粘贴完整路径。</p>}
             {listing?.path && <div className="flex flex-wrap justify-between gap-2">

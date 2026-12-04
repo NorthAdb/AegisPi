@@ -1,10 +1,9 @@
 import { useId, useState } from "react";
 import type { BudgetSummary } from "../client/api";
+import { exactMoney, useMoney } from "../client/money";
 import { SortableTable } from "./SortableTable";
 
 const poolLabels = { prod: "生产", shadow: "影子", summary: "摘要" };
-const number = (value: number) => value.toLocaleString("zh-CN");
-const mu = (value: number | null) => value === null ? "—" : `${number(value)} μ$`;
 const percent = (value: number | null) => value === null ? "—" : value.toFixed(1) + "%";
 const columns = (labels: string[]) => labels.map((label) => ({ label }));
 
@@ -13,7 +12,9 @@ export function BudgetCharts({ budget }: { budget: BudgetSummary }) {
   const poolId = useId();
   const cacheId = useId();
   const pools = budget.poolTotals ?? [];
-  const max = Math.max(1, ...pools.map((pool) => pool.settledMu + pool.chargedBoundMu));
+  const money = useMoney();
+  const mu = (value: number | null) => value === null ? "—" : money.format(value);
+  const moneyCell = (value: number | null) => ({ value, content: mu(value), title: value === null ? undefined : exactMoney(value) });
   const byDate = new Map<string, { input: number; cached: number }>();
   const ledger = budget.reservations.map((row) => {
     const { chargeDay, inputTokens, cacheReadTokens, cacheWriteTokens } = row;
@@ -27,7 +28,7 @@ export function BudgetCharts({ budget }: { budget: BudgetSummary }) {
       }
     }
     return { id: row.requestId, cells: [{ value: chargeDay }, { value: row.purpose }, { value: row.state },
-      { value: row.upperMu, content: mu(row.upperMu) }, { value: row.actualMu, content: mu(row.actualMu) },
+      moneyCell(row.upperMu), moneyCell(row.actualMu),
       { value: rate, content: percent(rate) }] };
   });
   const days = [...byDate].sort(([a], [b]) => a.localeCompare(b)).slice(-7);
@@ -43,7 +44,7 @@ export function BudgetCharts({ budget }: { budget: BudgetSummary }) {
       {pools.length > 0 && <SortableTable label="三池预算" columns={columns(["预算池", "已结算", "保守计费", "冻结", "可用"])}
         rows={pools.map((pool) => ({ id: pool.pool, cells: [{ value: poolLabels[pool.pool] }, ...[
           pool.settledMu, pool.chargedBoundMu, pool.heldMu, pool.availableMu,
-        ].map((value) => ({ value, content: mu(value) }))] }))} />}
+        ].map(moneyCell)] }))} />}
       {ledger.length > 0 ? <SortableTable className="budget-ledger-table" label="最近预留与结算流水" rows={ledger}
         columns={columns(["日期", "用途", "状态", "预留", "实际", "缓存命中"])} /> : <p>暂无模型调用预留</p>}
     </div> : <div className="space-y-4" data-budget-charts>
@@ -53,17 +54,23 @@ export function BudgetCharts({ budget }: { budget: BudgetSummary }) {
           <title id={poolId}>{pools.map((pool) => `${poolLabels[pool.pool]}已结算 ${mu(pool.settledMu)}，保守计费 ${mu(pool.chargedBoundMu)}`).join("。")}</title>
           {pools.map((pool, index) => {
             const y = 44 * index;
-            const settled = pool.settledMu / max * 235;
+            const portion = (value: number) => pool.limitMu ? Math.min(1, value / pool.limitMu) * 235 : 0;
+            const settled = portion(pool.settledMu);
+            const bound = Math.min(235 - settled, portion(pool.chargedBoundMu));
+            const held = Math.min(235 - settled - bound, portion(pool.heldMu));
+            const tooltip = `已结算 ${exactMoney(pool.settledMu)} · 保守计费 ${exactMoney(pool.chargedBoundMu)} · 临时预留 ${exactMoney(pool.heldMu)}`;
             return <g key={pool.pool}>
+              <title>{tooltip}</title>
               <text x="3" y={y + 19}>{poolLabels[pool.pool]}</text>
               <rect className="budget-track" x="45" y={y + 8} width="235" height="15" rx="3" />
               <rect className="budget-spend" x="45" y={y + 8} width={settled} height="15" />
-              <rect className="budget-bound" x={45 + settled} y={y + 8} width={pool.chargedBoundMu / max * 235} height="15" />
-              <text x="45" y={y + 38}>{mu(pool.settledMu + pool.chargedBoundMu)}</text>
+              <rect className="budget-bound" x={45 + settled} y={y + 8} width={bound} height="15" />
+              <rect className="budget-held" x={45 + settled + bound} y={y + 8} width={held} height="15" />
+              <text x="45" y={y + 38}>{mu(pool.settledMu + pool.chargedBoundMu + pool.heldMu)} / {mu(pool.limitMu)}</text>
             </g>;
           })}
         </svg>
-        <div className="budget-legend"><span>已结算</span><span>保守计费</span></div>
+        <div className="budget-legend"><span>已结算</span><span>保守计费</span><span>临时预留</span></div>
       </figure>}
       <figure>
         <figcaption>近期缓存命中率</figcaption>
@@ -75,8 +82,10 @@ export function BudgetCharts({ budget }: { budget: BudgetSummary }) {
               const x = 40 + 256 / days.length * (index + .5);
               const height = 80 * usage.cached / usage.input;
               return <g key={day}>
+                <title>{day}: {percent(usage.cached / usage.input * 100)}</title>
                 <rect className="budget-track" x={x - 10} y="13" width="20" height="80" rx="3" />
                 <rect className="budget-spend" x={x - 10} y={93 - height} width="20" height={height} />
+                <text x={x} y={Math.max(11, 89 - height)} textAnchor="middle">{percent(usage.cached / usage.input * 100)}</text>
                 <text x={x} y="112" textAnchor="middle">{day.slice(5)}</text>
               </g>;
             })}

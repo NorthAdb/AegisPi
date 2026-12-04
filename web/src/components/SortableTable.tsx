@@ -53,7 +53,7 @@ export function SortableTable({ columns, rows, label, caption, interactive = tru
   const [sort, setSort] = useState<{ index: number; ascending: boolean }>();
   const term = query.trim().normalize("NFKC").toLowerCase();
   const visible = term ? rows.filter((row) =>
-    [...row.cells.map((cell) => cell.value), row.search].join(" ").normalize("NFKC").toLowerCase().includes(term)) : [...rows];
+    [...row.cells.flatMap((cell) => [cell.value, typeof cell.content === "string" || typeof cell.content === "number" ? cell.content : ""]), row.search].join(" ").normalize("NFKC").toLowerCase().includes(term)) : [...rows];
   if (sort) visible.sort((a, b) => compare(a.cells[sort.index]?.value, b.cells[sort.index]?.value) * (sort.ascending ? 1 : -1));
   return <div className={`sortable-table ${className}`} data-sortable-table={interactive || undefined}>
     {interactive && <div className="table-controls">

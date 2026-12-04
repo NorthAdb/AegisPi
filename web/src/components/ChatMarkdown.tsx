@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { CodeSnippet, CopyButton, Prose } from "@earendil-works/elanor-react";
+import { CopyButton, Prose } from "@earendil-works/elanor-react";
 import { SortableTable } from "./SortableTable";
 
 const inlineToken = /\\[\\|*_~`\[\]]|`[^`\n]+`|!?\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*\)|<[^<>\n]+>|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s|\*)[^*\n]+\*/g;
@@ -69,6 +69,21 @@ function tableAt(line: string, next: string | undefined) {
   return { names, columns };
 }
 
+const codeToken = /(?<comment>\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*)|(?<string>"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(?<number>\b\d+(?:\.\d+)?\b)|(?<keyword>\b(?:async|await|break|case|class|const|def|else|export|false|for|from|function|if|import|interface|let|new|null|return|select|throw|true|try|type|undefined|var|while|with)\b)/giu;
+
+function highlightedCode(code: string, language: string) {
+  if (!language || code.length > 30_000) return code;
+  const nodes: ReactNode[] = [];
+  let offset = 0;
+  for (const match of code.matchAll(codeToken)) {
+    const kind = Object.keys(match.groups ?? {}).find((name) => match.groups?.[name] !== undefined);
+    nodes.push(code.slice(offset, match.index), <span key={match.index} className={`code-token-${kind}`}>{match[0]}</span>);
+    offset = match.index + match[0].length;
+  }
+  nodes.push(code.slice(offset));
+  return nodes;
+}
+
 function renderBlocks(lines: string[], depth = 0): ReactNode[] {
   const blocks: ReactNode[] = [];
   for (let index = 0; index < lines.length;) {
@@ -80,7 +95,13 @@ function renderBlocks(lines: string[], depth = 0): ReactNode[] {
       while (index < lines.length && !/^\s{0,3}```\s*$/.test(lines[index]!)) code.push(lines[index++]!);
       if (index < lines.length) index++;
       const value = code.join("\n");
-      blocks.push(<CodeSnippet key={start} actions={<CopyButton aria-label="复制代码" value={value} />}>{value}</CodeSnippet>);
+      const language = line.trim().slice(3).trim().match(/^[\w+-]{1,24}/u)?.[0] ?? "";
+      blocks.push(<figure key={start} className="chat-code">
+        <div className="chat-code-toolbar">
+          <span>{language}</span><CopyButton aria-label="复制代码" value={value} />
+        </div>
+        <pre><code>{highlightedCode(value, language)}</code></pre>
+      </figure>);
       continue;
     }
     if (divider.test(line)) {

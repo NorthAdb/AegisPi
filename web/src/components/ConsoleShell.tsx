@@ -1,3 +1,4 @@
+import { Money, useMoney } from "../client/money";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, Layout, Menu, Sidebar, SideNavigation } from "@earendil-works/elanor-react";
 import { AddIcon, BookIcon, ChatBubbleIcon, FolderIcon, HistoryIcon, InboxIcon, LeftPanelCloseIcon,
@@ -39,11 +40,14 @@ interface Props {
   onCommands: () => void;
   onLogout: () => void;
   chargedMu: number;
+  boundMu: number;
+  heldMu: number;
   limitMu: number;
   children: ReactNode;
 }
 
 export function ConsoleShell(props: Props) {
+  const money = useMoney();
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string>();
@@ -165,8 +169,12 @@ export function ConsoleShell(props: Props) {
             </div>
             <Sidebar.Footer className="console-footer">
               <div className="console-budget" title="今日预算">
-                <span>今日预算 · μUSD</span><strong>{props.chargedMu.toLocaleString()} / {props.limitMu.toLocaleString()}</strong>
-                <progress aria-label="今日预算" value={props.chargedMu} max={Math.max(1, props.limitMu)} />
+                <span>今日预算{money.currency === "CNY" ? " · 参考折算" : ""}</span>
+                <strong>已结算 <Money mu={props.chargedMu} /> / <Money mu={props.limitMu} /></strong>
+                <span>临时预留 <Money mu={props.heldMu} />
+                  {props.boundMu > 0 && <> · 保守计费 <Money mu={props.boundMu} /></>}
+                </span>
+                <progress aria-label="今日预算占用" value={props.chargedMu + props.heldMu + props.boundMu} max={Math.max(1, props.limitMu)} />
               </div>
               <ThemeSelect />
               {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"

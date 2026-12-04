@@ -655,7 +655,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       budgetReservations: reservations,
       budgetDenials,
       messages: safeMessages,
-      ...(config.host.attachmentsAvailable && isActiveEpoch ? { attachmentsAvailable: true } : {}),
+      ...(config.host.attachmentsAvailable && isActiveEpoch ? {
+        attachmentsAvailable: true, attachmentDestination: config.host.getAttachmentDestination(convIdStr, targetEpoch),
+      } : {}),
       livePartial: safeLivePartial,
       thinking,
       activeTools: live.activeTools,
@@ -1009,6 +1011,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       expectedVersion?: number;
       attachmentIds?: unknown;
       authorizeAttachments?: unknown;
+      attachmentDestination?: unknown;
     };
     // §3.2.2: Targeted chat answer explicitly identifying a pending decision card
     if (typeof body.targetDecisionId === "string" && body.targetDecisionId.trim().length > 0) {
@@ -1063,6 +1066,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       content: body.content,
       attachmentIds: body.attachmentIds,
       authorizeAttachments: body.authorizeAttachments,
+      attachmentDestination: body.attachmentDestination,
       whenBusy: config.host.config.egressPolicy?.stage === 3 ? body.whenBusy : undefined,
     });
 
@@ -1141,6 +1145,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.post("/api/conversations/:id/branch-retry", bodyLimit({ maxSize: 131_072 }), async (c) => {
     const body = await c.req.json().catch(() => null) as {
       runtimeEpoch?: unknown; entryId?: unknown; requestKey?: unknown; editedContent?: unknown;
+      authorizeAttachments?: unknown; attachmentDestination?: unknown;
     } | null;
     if (!body || typeof body.runtimeEpoch !== "string" || typeof body.entryId !== "number" ||
         !Number.isSafeInteger(body.entryId) || body.entryId < 1 || typeof body.requestKey !== "string" ||
@@ -1151,6 +1156,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const result = await config.host.branchRetry({
       runtimeEpoch: body.runtimeEpoch, entryId: body.entryId, requestKey: body.requestKey,
       editedContent: body.editedContent as string | undefined, conversationId: c.req.param("id"),
+      authorizeAttachments: body.authorizeAttachments, attachmentDestination: body.attachmentDestination,
       principalId: c.get("authSession").principalId,
     });
     return c.json({ ok: result.status < 300, code: result.code, conversationId: result.conversationId }, result.status);
@@ -3822,6 +3828,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         pool,
         ...totals,
         promptCache: summarizePromptCache(rows),
+        limitMu: pool === "prod" && !canViewSharedAccount ? null : account?.limit_mu ?? config.host.config.defaultDayLimitMu ?? 5_000_000,
         availableMu: pool === "prod" && !canViewSharedAccount ? null :
           account ? availableMu(account) : config.host.config.defaultDayLimitMu ?? 5_000_000,
       };

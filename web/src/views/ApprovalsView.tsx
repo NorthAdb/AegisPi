@@ -281,6 +281,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               placeholder="新增个人待办"
               className="flex-1 min-w-[200px] rounded-lg border border-line px-3 py-1.5 text-xs"
             />
+            <label className="grid gap-1 text-xs">到期日期
             <input
               type="date"
               aria-label="待办到期日期"
@@ -288,6 +289,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               onChange={(e) => setNewTodoDue(e.target.value)}
               className="rounded-lg border border-line px-2 py-1.5 text-xs"
             />
+            </label>
+            <label className="grid gap-1 text-xs">提醒时间
             <input
               type="datetime-local"
               aria-label="提醒时间"
@@ -295,6 +298,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               onChange={(e) => setNewTodoReminder(e.target.value)}
               className="rounded-lg border border-line px-2 py-1.5 text-xs"
             />
+            </label>
             <Button hierarchy="tertiary"
               type="submit"
               data-action="add-todo"

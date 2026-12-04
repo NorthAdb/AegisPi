@@ -1,10 +1,11 @@
+import { currencyInput, Money, useMoney } from "../client/money";
 import { Button, Card, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 import { ArrowBackIcon } from "@earendil-works/elanor-icons-react/arrow-back";
 import { Sheet, usePhoneLayout } from "../components/Sheet";
 import { useEffect, useRef, useState } from "react";
 import {
-  api, extractPlainMessageText, formatMicroUsd, type ConnectorsStatus, type OperatorDisclosure, type ModelThinkingLevel, type OperatorPreferences, type OperatorSettingsResponse, type WorkspaceDisclosure,
+  api, extractPlainMessageText, type ConnectorsStatus, type OperatorDisclosure, type ModelThinkingLevel, type OperatorPreferences, type OperatorSettingsResponse, type WorkspaceDisclosure,
 } from "../client/api";
 import { AccountConnectionForm } from "./AccountConnectionForm";
 import { WebSearchSettings } from "./WebSearchSettings";
@@ -43,6 +44,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
   const [limits, setLimits] = useState({ router: "", worker: "" });
+  const money = useMoney();
+  const [exchangeRate, setExchangeRate] = useState(String(money.rate));
   const [workspace, setWorkspace] = useState({ root: "", read: "", write: "", task: "", day: "" });
   const [workspaceDisclosure, setWorkspaceDisclosure] = useState<WorkspaceDisclosure | null>(null);
   const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
@@ -94,7 +97,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
       const { saved } = info.data.settings;
       setWorkspace({
         root: saved.workspace?.root ?? "", read: saved.workspace?.readPaths.join("\n") ?? "",
-        write: saved.workspace?.writePaths.join("\n") ?? "", task: String(saved.taskLimitMu ?? ""), day: String(saved.dayLimitMu ?? ""),
+        write: saved.workspace?.writePaths.join("\n") ?? "", task: money.input(saved.taskLimitMu), day: money.input(saved.dayLimitMu),
       });
       setThinking({ router: saved.routerThinkingLevel, worker: saved.workerThinkingLevel });
       setState(info.data);
@@ -448,18 +451,50 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>
                   </div>)}
                 </div>}
+                <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+                  <label>显示币种
+                    <select className={field} value={money.currency} onChange={(event) => {
+                      const currency = event.target.value === "USD" ? "USD" : "CNY";
+                      money.save({ currency, rate: money.rate });
+                      const factor = currency === "CNY" ? money.rate : 1;
+                      setWorkspace({ ...workspace, task: currencyInput(money.toMu(workspace.task), factor),
+                        day: currencyInput(money.toMu(workspace.day), factor) });
+                    }}><option value="CNY">CNY ¥</option><option value="USD">USD $</option></select>
+                  </label>
+                  <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+                    event.preventDefault();
+                    const rate = Number(exchangeRate);
+                    const task = money.toMu(workspace.task);
+                    const day = money.toMu(workspace.day);
+                    money.save({ currency: money.currency, rate });
+                    if (money.currency === "CNY") setWorkspace({ ...workspace,
+                      task: currencyInput(task, rate), day: currencyInput(day, rate) });
+                  }}>
+                    <label>参考汇率（1 USD 折合 CNY）
+                      <input className={field} type="number" min={0.01} max={1000} step="any" required
+                        value={exchangeRate} onChange={(event) => setExchangeRate(event.target.value)} />
+                    </label>
+                    <Button type="submit" hierarchy="secondary">保存显示汇率</Button>
+                  </form>
+                </div>
                 <form className="space-y-3 border-t border-line pt-3" onSubmit={(event) => {
                   event.preventDefault();
                   if (window.confirm("确认更新本机生产任务预算和当日预算上限？")) {
-                    void save({ taskLimitMu: Number(workspace.task), dayLimitMu: Number(workspace.day) });
+                    const taskLimitMu = money.toMu(workspace.task);
+                    const dayLimitMu = money.toMu(workspace.day);
+                    if (!Number.isSafeInteger(taskLimitMu) || !Number.isSafeInteger(dayLimitMu)) {
+                      setIssue("请输入有效的预算金额。");
+                      return;
+                    }
+                    void save({ taskLimitMu, dayLimitMu });
                   }
                 }}>
-                  <p>单次保守预留上界为 {settings.minimumBudgetMu?.toLocaleString()} μUSD，两项上限都须覆盖该金额。</p>
-                  <label className="block">任务预算（μUSD）
-                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.task} onChange={(event) => setWorkspace({ ...workspace, task: event.target.value })} />
+                  <p>单次保守预留上界为 <Money mu={settings.minimumBudgetMu ?? 0} />，两项上限都须覆盖该金额。</p>
+                  <label className="block">任务预算（{money.symbol}{money.currency === "CNY" ? " · 参考折算" : ""}）
+                    <input type="number" min={money.input(settings.minimumBudgetMu)} step="any" required className={field} value={workspace.task} onChange={(event) => setWorkspace({ ...workspace, task: event.target.value })} />
                   </label>
-                  <label className="block">当日预算（μUSD）
-                    <input type="number" min={settings.minimumBudgetMu} step={1} required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
+                  <label className="block">当日预算（{money.symbol}{money.currency === "CNY" ? " · 参考折算" : ""}）
+                    <input type="number" min={money.input(settings.minimumBudgetMu)} step="any" required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存预算</Button>
                 </form>
@@ -486,7 +521,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               }}>
                 <div>
                   <h3 className="text-lg font-semibold">模型</h3>
-                  <p className="mt-1 text-xs text-muted">为两个角色设置输出上限。新对话使用所选模型，已有对话按原模型继续。</p>
+                  <p className="mt-1 text-xs text-muted">配置默认对话模型和后台助手模型，以及两者的输出上限。</p>
                 </div>
                 {(["router", "worker"] as const).map((role) => {
                   const levels = settings.thinkingLevels[models[role]] ?? ["off"];
@@ -529,7 +564,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   );
                 })}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-                  <span className="text-xs text-muted">每日预算上限 <strong>{formatMicroUsd(dayLimitMu)}</strong></span>
+                  <span className="text-xs text-muted">每日预算上限 <strong><Money mu={dayLimitMu} /></strong></span>
                   <Button hierarchy="tertiary" type="submit" data-action="save-model-settings" disabled={busy || !(routerChanged || workerChanged || routerModelChanged || workerModelChanged || routerThinkingChanged || workerThinkingChanged)} className={primary}>{busy ? "保存中…" : "保存模型设置"}</Button>
                 </div>
               </form>}

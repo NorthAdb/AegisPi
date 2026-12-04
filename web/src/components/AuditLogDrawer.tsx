@@ -1,8 +1,9 @@
+import { Money } from "../client/money";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 import { Sheet, usePhoneLayout } from "./Sheet";
 import React, { useEffect, useState } from "react";
-import { api, formatMicroUsd, type AuthorizedAuditLogItem } from "../client/api";
+import { api, type AuthorizedAuditLogItem } from "../client/api";
 
 interface AuditLogDrawerProps {
   onClose: () => void;
@@ -140,7 +141,7 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
                         <span className="font-mono text-[10px] truncate max-w-[200px]">{ev.entityId}</span>
                         {ev.reason && <span className="text-ink">原因: {ev.reason}</span>}
                         {ev.deltaMu !== null && (
-                          <span className="font-mono text-ink">{formatMicroUsd(ev.deltaMu)}</span>
+                          <span className="font-mono text-ink"><Money mu={ev.deltaMu} /></span>
                         )}
                       </div>
                       {ev.canViewRun && ev.conversationId && ev.runId && (

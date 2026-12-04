@@ -129,7 +129,7 @@ export function browseWorkspaceDirectories(rawPath: string | undefined, protecte
     try {
       for (let entry; (entry = children.readSync());) {
         if (++scanned > 4096 || entries.length >= 200) { truncated = true; break; }
-        if (entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith(".")) {
+        if (entry.isDirectory() && !entry.isSymbolicLink() && !entry.name.startsWith(".") && entry.name.toUpperCase() !== "$RECYCLE.BIN") {
           addDirectory(path.join(current, entry.name), entry.name);
         }
       }

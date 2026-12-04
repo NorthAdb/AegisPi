@@ -262,6 +262,7 @@ interface SuiteSpec {
 const browserEvidenceArgs = ["--evidence-dir", path.join(evidenceDir, "screenshots")];
 const stage3Suites: SuiteSpec[] = [
   { key: "r14a", script: "tests/stage3/run-r14a.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "r14b", script: "tests/stage3/run-r14b.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
   // Sample watchdog latency before the Docker and browser integration suites.
   { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },

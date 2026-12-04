@@ -70,7 +70,7 @@ try {
   await fake.queue({ scripts: [fixtureText(answer)] });
   assert.equal((await call(uri(id, "/chat"), "POST", { runtimeEpoch: epoch, chatKey: "first", content: "# " + initial })).status, 200);
   await first.waitForIdle(context);
-  assert.equal(metadata(id)?.title, Array.from(initial).slice(0, 28).join(""));
+  assert.equal(metadata(id)?.title, Array.from(initial).slice(0, 27).join("") + "…");
   assert.equal(metadata(id)?.title_source, "auto");
   assert.equal((await fake.stats()).totalPhysicalRequests, 1);
   for (const query of ["周报", "预算", "网页抓取", "quarterlyforecast"]) {

@@ -1,6 +1,7 @@
+import { Money, useMoney } from "../client/money";
 import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
 import React, { useEffect, useRef, useState } from "react";
-import { api, formatMicroUsd, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
+import { api, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { BudgetCharts } from "../components/BudgetCharts";
 import { SortableTable } from "../components/SortableTable";
@@ -12,6 +13,8 @@ interface MemoryViewProps {
 }
 
 export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, runtimeEpoch }) => {
+  const money = useMoney();
+  const editorRef = useRef<HTMLFormElement>(null);
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
   const [budget, setBudget] = useState<BudgetSummary | null>(null);
   const [query, setQuery] = useState("");
@@ -26,6 +29,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
     if (next) writeDraft(key, next);
     else clearDraft(key);
   }
+  useEffect(() => {
+    editorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [editor?.noteId, Boolean(editor)]);
   const [busy, setBusy] = useState(false);
   const activeQuery = useRef("");
   const loadVersion = useRef(0);
@@ -159,7 +165,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
         </PageHeader.Root>
 
         {scopeId && editor && (
-          <form data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"
+          <form ref={editorRef} data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"
             onSubmit={(event) => {
               event.preventDefault();
               void mutate(() => api.saveMemory(scopeId, editor), "记忆已保存。", () => setEditor(null));
@@ -282,9 +288,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="space-y-6">
           {/* Left 2 cols: L0 + L1/L2 Memory + Tombstones */}
-          <div className="lg:col-span-2 space-y-5 min-w-0">
+          <div className="space-y-5 min-w-0">
             <div className="bg-canvas border border-line rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-ink">
@@ -352,8 +358,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                 {(memory?.notes ?? []).length === 0 ? (
                   <div className="text-xs text-muted">暂无匹配记忆笔记</div>
                 ) : (
-                  <SortableTable label="记忆笔记" className="memory-notes-table"
-                    columns={[{ label: "标题" }, { label: "层级" }, { label: "域" }, { label: "版本", align: "right" }]}
+                  <SortableTable label="记忆笔记" className="memory-notes-table" interactive={false}
+                    columns={[{ label: "笔记" }]}
                     rows={memory!.notes.map((n) => {
                     const consent = modelContext?.available ? modelContext.notes.find((note) => note.noteId === n.noteId &&
                       note.version === n.version && (note.tier === "L1" || note.tier === "L2")) : undefined;
@@ -396,10 +402,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                       </div>
                       <pre className="readable-preview text-ink m-0">{n.body}</pre>
                       <div className="font-mono text-[10px] text-muted">
-                        id: {n.noteId} · domain: {n.domain} · v{n.version} · sha: {n.contentDigest.slice(0, 12)}
+                        {n.domain} · 版本 {n.version}
                       </div>
                     </div>
-                    ) }, { value: n.tier }, { value: n.domain }, { value: n.version }] };
+                    ) }] };
                     })} />
                 )}
               </div>
@@ -438,10 +444,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                 {budget.poolTotals.map((entry) => (
                   <div key={entry.pool} className="rounded-xl border border-line bg-canvas p-3 text-xs">
                     <dt className="font-semibold text-ink">{entry.pool}</dt>
-                    <dd>冻结 {formatMicroUsd(entry.heldMu)}</dd>
-                    <dd>已结算 {formatMicroUsd(entry.settledMu)}</dd>
-                    <dd>保守计费 {formatMicroUsd(entry.chargedBoundMu)}</dd>
-                    {entry.availableMu !== null && <dd>可用 {formatMicroUsd(entry.availableMu)}</dd>}
+                    <dd>冻结 <Money mu={entry.heldMu} /></dd>
+                    <dd>已结算 <Money mu={entry.settledMu} /></dd>
+                    <dd>保守计费 <Money mu={entry.chargedBoundMu} /></dd>
+                    {entry.availableMu !== null && <dd>可用 <Money mu={entry.availableMu} /></dd>}
                   </div>
                 ))}
               </dl>
@@ -449,13 +455,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
             <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
               {budget?.promptCache && <div data-budget-prompt-cache>{formatPromptCache(budget.promptCache)}</div>}
               <div className="font-bold text-ink">
-                当日预算账本 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"})
+                当日预算 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"}){money.currency === "CNY" ? " · 参考折算" : ""}
               </div>
               <div>
                 <div className="flex justify-between mb-1">
-                  <span className="text-muted">已结算 + 冻结 / 日限额</span>
+                  <span className="text-muted">已占用 / 日限额</span>
                   <span className="font-mono font-semibold text-ink">
-                    {formatMicroUsd(usedMu)} / {formatMicroUsd(day?.limitMu ?? 5_000_000)}
+                    <Money mu={usedMu} /> / <Money mu={day?.limitMu ?? 5_000_000} />
                   </span>
                 </div>
                 <div className="w-full h-2 bg-filled rounded-full overflow-hidden">
@@ -465,27 +471,27 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
 
               <div className="grid grid-cols-2 gap-2 font-mono">
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
-                  <div className="font-sans text-[11px] text-muted">已结算 (SETTLED)</div>
+                  <div className="font-sans text-[11px] text-muted">已结算</div>
                   <div data-budget-settled className="font-bold text-ink mt-0.5">
-                    {formatMicroUsd(budget?.totals.settledMu ?? 0)}
+                    <Money mu={budget?.totals.settledMu ?? 0} />
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
-                  <div className="font-sans text-[11px] text-muted">冻结中 (HELD)</div>
+                  <div className="font-sans text-[11px] text-muted">临时预留</div>
                   <div className="font-bold text-caution mt-0.5">
-                    {formatMicroUsd(day?.heldMu ?? 0)}
+                    <Money mu={budget?.totals.heldMu ?? 0} />
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
-                  <div className="font-sans text-[11px] text-muted">保守计费 (BOUND)</div>
-                  <div className="font-bold text-critical mt-0.5">
-                    {formatMicroUsd(budget?.totals.chargedBoundMu ?? 0)} ({budget?.totals.chargedBoundCount ?? 0})
+                  <div className="font-sans text-[11px] text-muted">保守计费</div>
+                  <div className={`font-bold mt-0.5 ${budget?.totals.chargedBoundMu ? "text-critical" : "text-ink"}`}>
+                    <Money mu={budget?.totals.chargedBoundMu ?? 0} /> ({budget?.totals.chargedBoundCount ?? 0})
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
                   <div className="font-sans text-[11px] text-muted">可用余额</div>
                   <div className="font-bold text-positive mt-0.5">
-                    {formatMicroUsd(day?.availableMu ?? 0)}
+                    <Money mu={day?.availableMu ?? 0} />
                   </div>
                 </div>
               </div>
@@ -496,7 +502,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                   <div key={a.accountId} className="font-mono text-[11px] text-muted flex justify-between gap-2">
                     <span className="truncate">{a.accountId.replace("acct:task:", "")}</span>
                     <span>
-                      {formatMicroUsd(a.chargedMu)} / {formatMicroUsd(a.limitMu)}
+                      <Money mu={a.chargedMu} /> / <Money mu={a.limitMu} />
                     </span>
                   </div>
                 ))}

@@ -1,8 +1,8 @@
+import { Money, useMoney, exactMoney } from "../client/money";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   extractPlainMessageText,
-  formatMicroUsd,
   formatPromptCache,
   type ConversationItem,
   type ConversationSnapshot,
@@ -39,6 +39,10 @@ function extractCompactionSummary(text: string): string | null {
   if (!trimmed.startsWith(COMPACTION_PREFIX) || !trimmed.endsWith(COMPACTION_SUFFIX)) return null;
   return trimmed.slice(COMPACTION_PREFIX.length, -COMPACTION_SUFFIX.length).trim();
 }
+
+const RUN_STATUS_LABELS: Record<string, string> = {
+  RUNNING: "运行中", WAITING: "等待处理", DONE: "已完成", FAILED: "失败", ABORTED: "已中断", NEEDS_REVIEW: "待核对",
+};
 
 function deriveNoteTitle(markdown: string, fallback: string): string {
   const firstLine = markdown.split(/\r?\n/).map((line) => line.replace(/^#+\s*/, "").trim()).find(Boolean) ?? fallback;
@@ -119,7 +123,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [workspaceRefOpen, setWorkspaceRefOpen] = useState(false);
   const [saveToWorkspaceText, setSaveToWorkspaceText] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
-  const [authorizedAttachments, setAuthorizedAttachments] = useState(false);
+  const [attachmentConsent, setAttachmentConsent] = useState<string | null>(null);
+  const [rememberConsent, setRememberConsent] = useState(false);
+  const attachmentDestination = snapshot?.attachmentDestination;
+  const destinationFingerprint = attachmentDestination?.fingerprint;
+  const authorizedAttachments = Boolean(destinationFingerprint && attachmentConsent === destinationFingerprint);
+  useEffect(() => {
+    setAttachmentConsent(null);
+    setRememberConsent(false);
+  }, [destinationFingerprint]);
   const [uploading, setUploading] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const uploadInProgress = useRef(false);
@@ -141,6 +153,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const totalInput = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
   const modelUsage = usage?.modelId === model?.modelId ? usage : undefined;
   const contextUsed = modelUsage ? totalInput + modelUsage.output : undefined;
+  const money = useMoney();
   const settledMu = snapshot?.budgetReservations.reduce((sum, item) => sum + (item.actual_mu ?? 0), 0);
   const keepComposerFocus = (event: React.PointerEvent<HTMLElement>) => {
     if (document.activeElement === composerInput.current &&
@@ -157,8 +170,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const blocked = lastDenial && lastDenial.occurredAt >= lastCommandTime &&
     !snapshot?.messages.slice(lastUserIndex + 1).some((item) => item.role === "assistant" && extractPlainMessageText(item.content).trim());
   const disclosureBlocked = blocked && ["disclosure_denied", "source_read_revoked"].includes(lastDenial.code);
-  const finishedReservations = snapshot?.budgetReservations
-    .filter((item) => item.state !== "HELD").map((item) => item.request_id).join(",");
+  const reservationStates = snapshot?.budgetReservations.map((item) => `${item.request_id}:${item.state}`).join(",");
 
   // Responsive narrow-screen drawers (<1024px)
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
@@ -273,12 +285,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
       es.addEventListener("partial", handleUpdateEvent);
       es.addEventListener("resync", () => {
         if (selectionGenRef.current !== myGen) return;
-        setSseStatus("SSE 重同步中...");
+        setSseStatus("正在同步对话…");
         void loadSnapshotAndStream(convId, epoch);
       });
       es.onerror = () => {
         if (selectionGenRef.current !== myGen) return;
-        setSseStatus("SSE 断线重连中...");
+        setSseStatus("正在重新连接…");
       };
     };
 
@@ -314,8 +326,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [snapshot]);
 
   useEffect(() => {
-    if (finishedReservations) void onGlobalRefresh().catch(() => {});
-  }, [finishedReservations, onGlobalRefresh]);
+    if (reservationStates) void onGlobalRefresh().catch(() => {});
+  }, [reservationStates, onGlobalRefresh]);
 
   useEffect(() => { setSteer(false); }, [selectedConversationId, foreground?.running]);
   useEffect(() => { continueKey.current = undefined; }, [selectedConversationId]);
@@ -340,6 +352,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const branch = async (entryId: number, editedContent?: string) => {
     if (!selectedConversationId || !snapshot || !canChangeHistory || messageActionInFlight.current) return;
+    const from = snapshot.messages.find((message) => message.role === "user" && message.entryId === entryId);
+    const withAttachments = Boolean(from?.attachments?.length);
+    if (withAttachments && (!attachmentDestination || !window.confirm(
+      `将这一轮的附件重新发送给 ${attachmentDestination.modelId}？新对话会保留这条消息和附件。`,
+    ))) return;
     let request = branchRequest.current;
     if (request?.entryId !== entryId || request.editedContent !== editedContent) {
       request = { entryId, editedContent, requestKey: crypto.randomUUID() };
@@ -348,7 +365,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     messageActionInFlight.current = true;
     setMessageAction("branch");
     try {
-      const { data } = await api.branchRetry(selectedConversationId, { ...request, runtimeEpoch: snapshot.runtimeEpoch });
+      const { data } = await api.branchRetry(selectedConversationId, {
+        ...request, runtimeEpoch: snapshot.runtimeEpoch,
+        ...(withAttachments ? { authorizeAttachments: true, attachmentDestination: destinationFingerprint } : {}),
+      });
       if (data.ok && data.conversationId) {
         branchRequest.current = undefined;
         setEdit(undefined);
@@ -403,14 +423,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
         chatKey,
         runtimeEpoch: epoch,
         whenBusy,
-        ...(attachmentIds.length ? { attachmentIds, authorizeAttachments: true } : {}),
+        ...(attachmentIds.length ? {
+          attachmentIds, authorizeAttachments: true, attachmentDestination: destinationFingerprint,
+        } : {}),
       });
       if (res.data.ok) {
         clearDraft(storageKey);
         setChatInput("", chatInput);
         attachmentDraft.current = [];
         setAttachments([]);
-        setAuthorizedAttachments(false);
+        if (!rememberConsent) setAttachmentConsent(null);
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onGlobalRefresh().catch(() => {});
       } else {
@@ -435,7 +457,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const selected = selectionGenRef.current;
     uploadInProgress.current = true;
     setUploading(true);
-    setAuthorizedAttachments(false);
+    if (!rememberConsent) setAttachmentConsent(null);
     setChatError(null);
     try {
       for (const file of files) {
@@ -546,8 +568,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const renderInspectorContent = () => (
     <div className="flex flex-col h-full">
       <div className="h-12 px-4 border-b border-line flex items-center justify-between shrink-0">
-        <span className="text-xs font-semibold text-ink">Pi Durable 检查点与轨迹</span>
-        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-filled text-muted">commit(tx)</span>
+        <span className="text-xs font-semibold text-ink">轨迹检查器</span>
+        <Button hierarchy="tertiary" type="button" aria-label="关闭轨迹检查器" onClick={() => {
+          setDesktopInspectorOpen(false); setMobileInspectorOpen(false);
+        }}>×</Button>
       </div>
       <div data-inspector-body className="flex-1 overflow-y-auto custom-scroll p-4 space-y-4 text-xs">
         {inspectedRun && (
@@ -556,7 +580,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               本轮运行
               <select className="max-w-full rounded border border-line bg-canvas" value={inspectedRun.runId}
                 onChange={(event) => setInspectorRunId(event.target.value)}>
-                {runs.map((run) => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()} · {run.status}</option>)}
+                {runs.map((run) => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()} · {RUN_STATUS_LABELS[run.status] ?? run.status}</option>)}
               </select>
             </label>
             {renderRunDetails(inspectedRun)}
@@ -568,7 +592,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <span className="font-mono font-semibold text-positive">{snapshot?.health ?? "-"}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-muted">SSE 游标</span>
+            <span className="text-muted">连接位置</span>
             <span className="font-mono text-[11px] text-ink truncate max-w-[150px]">{streamCursor || "-"}</span>
           </div>
           <div className="flex justify-between">
@@ -651,7 +675,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <span className="text-muted">{r.state}</span>
                   </div>
                   <div className="text-muted">
-                    上界 {formatMicroUsd(r.upper_mu)} · 实扣 {r.actual_mu !== null ? formatMicroUsd(r.actual_mu) : "-"}
+                    上界 {money.format(r.upper_mu)} · 实扣 {r.actual_mu !== null ? money.format(r.actual_mu) : "-"}
                   </div>
                 </div>
               ))
@@ -726,7 +750,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         >
           {!selectedConversationId && (
             <div className="bg-canvas border border-line rounded-xl p-6 text-center space-y-3">
-              <div className="text-sm font-semibold text-ink">暂无会话</div>
+              <div className="text-sm font-semibold text-ink">开始新对话</div>
               <button
                 type="button"
                 onClick={() => void onCreateConversation()}
@@ -737,6 +761,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
+          {selectedConversationId && snapshot && turns.length === 0 &&
+            <div className="chat-welcome">
+              <h2>今天想一起做什么？</h2>
+              <p>可以问问题、起草内容，或添加文件一起查看。</p>
+            </div>}
           {turns.map((turn) => {
             const userPlainText = turn.user ? extractPlainMessageText(turn.user.content) : "";
             const compactionSummary = turn.user ? extractCompactionSummary(userPlainText) : null;
@@ -895,13 +924,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
               >
                 <summary className="cursor-pointer font-semibold text-ink flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    工作回执 · {latestRun.status}
+                    工作回执 · {RUN_STATUS_LABELS[latestRun.status] ?? latestRun.status}
                     {latestRun.durationMs !== null ? ` · ${(latestRun.durationMs / 1000).toFixed(1)}s` : ""}
                   </span>
-                  <span className="font-mono text-[11px] text-muted">
-                    {latestRun.cost.attributed ? `已归属结算 ${formatMicroUsd(latestRun.cost.settledMu)}` : "费用待核对"}
-                    {latestRun.cost.heldMu > 0 ? ` · 冻结 ${formatMicroUsd(latestRun.cost.heldMu)}` : ""}
-                    {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${formatMicroUsd(latestRun.cost.conservativeMu)}` : ""}
+                  <span className="font-mono text-[11px] text-muted"
+                    title={[exactMoney(latestRun.cost.settledMu), exactMoney(latestRun.cost.heldMu), exactMoney(latestRun.cost.conservativeMu)].join(" / ")}>
+                    {latestRun.cost.attributed ? `已结算 ${money.format(latestRun.cost.settledMu)}` : "费用待核对"}
+                    {latestRun.cost.heldMu > 0 ? ` · 临时预留 ${money.format(latestRun.cost.heldMu)}` : ""}
+                    {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${money.format(latestRun.cost.conservativeMu)}` : ""}
                   </span>
                 </summary>
                 <div className="mt-2 pt-2 border-t border-line space-y-1 text-[11px]">
@@ -949,14 +979,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
               attachmentDraft.current = attachmentDraft.current.filter((item) => item.attachmentId !== id);
               setAttachments(attachmentDraft.current);
               setAttachmentMeta((prev) => { const next = { ...prev }; delete next[id]; return next; });
-              setAuthorizedAttachments(false);
+              if (!rememberConsent) setAttachmentConsent(null);
               void api.discardChatAttachment(id).catch(() => {});
             }} />}
-            {attachments.length > 0 && <label className="attachment-authorize">
-              <input type="checkbox" checked={authorizedAttachments} disabled={!attachmentEnabled || sending}
-                onChange={(event) => setAuthorizedAttachments(event.target.checked)} />
-              将附件内容发送给当前模型 {model?.modelId ?? ""}
-            </label>}
+            {attachments.length > 0 && <>
+              <label className="attachment-authorize">
+                <input type="checkbox" checked={authorizedAttachments} disabled={!attachmentEnabled || !destinationFingerprint || sending}
+                  onChange={(event) => {
+                    setAttachmentConsent(event.target.checked ? destinationFingerprint ?? null : null);
+                    if (!event.target.checked) setRememberConsent(false);
+                  }} />
+                确认将上述附件发送给 {attachmentDestination?.modelId ?? "当前模型"}
+              </label>
+              {authorizedAttachments && <label className="attachment-authorize">
+                <input type="checkbox" checked={rememberConsent} disabled={sending}
+                  onChange={(event) => setRememberConsent(event.target.checked)} />
+                本对话发给同一模型的后续附件沿用确认
+              </label>}
+              {!authorizedAttachments && <p id="attachment-send-reason" className="text-xs text-muted">
+                {destinationFingerprint ? "请先确认附件发送范围，才能发送。" : "当前模型尚不可接收附件。"}
+              </p>}
+            </>}
             {showLatest && <button type="button" className="mb-2 text-xs font-semibold text-accent"
               onClick={() => {
                 followLatest.current = true;
@@ -1057,6 +1100,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <Button
                 type="button" hierarchy="primary"
                 data-action="send-chat"
+                aria-describedby={attachments.length && !authorizedAttachments ? "attachment-send-reason" : undefined}
                 disabled={!selectedConversationId || (!chatInput.trim() && !attachments.length) || uploading || sending || Boolean(messageAction) ||
                   (attachments.length > 0 && (!attachmentEnabled || !authorizedAttachments))}
                 onClick={() => void handleSend()}
@@ -1087,13 +1131,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <span>{model.modelId}</span><small>{model.slotName}</small>
               </button>}
               {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
-              {settledMu !== undefined && <span title={`会话已结算 ${settledMu} 微美元`}>{settledMu.toLocaleString()} μ$</span>}
+              {settledMu !== undefined && <span>会话已扣费 <Money mu={settledMu} /></span>}
               {model && contextUsed !== undefined && <progress aria-label="最近一次上下文使用量" title={`${contextUsed} / ${model.contextWindow} Token`}
                 value={contextUsed} max={model.contextWindow} />}
             </Composer.Footer>
             <div className="composer-status" role="status">
               {snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token>首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
-              {selectedConversationId && <span>{sseStatus}</span>}
+              {selectedConversationId && <span>Enter 发送 · Shift+Enter 换行</span>}
+              {selectedConversationId && sseStatus !== "已连接" && <span>{sseStatus}</span>}
               {chatFeedback && !chatError && !blocked && !snapshot?.livePartial &&
                 snapshot?.messages.at(-1)?.role !== "assistant" && <span>{chatFeedback}</span>}
             </div>

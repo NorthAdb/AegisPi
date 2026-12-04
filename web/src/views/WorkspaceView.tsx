@@ -1,3 +1,4 @@
+import { Money } from "../client/money";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import React, { useEffect, useState } from "react";
 import {
@@ -762,7 +763,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
                       { value: variant === "control" ? "对照" : "候选" }, { value: metric?.calls, content: metric?.calls ?? "—" },
                       { value: metric?.failureRate, content: metric ? (metric.failureRate * 100).toFixed(0) + "%" : "—" },
                       { value: metric?.elapsedMs, content: metric ? metric.elapsedMs + " ms" : "—" },
-                      { value: metric?.costMu, content: metric ? metric.costMu + (metric.heldMu ? `（冻结 ${metric.heldMu}）` : "") : "—" },
+                      { value: metric?.costMu, content: metric ? <><Money mu={metric.costMu} />{metric.heldMu ? <>（临时预留 <Money mu={metric.heldMu} />）</> : null}</> : "—" },
                     ] };
                   }))} />
               ))}

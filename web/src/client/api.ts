@@ -253,6 +253,7 @@ export interface ConversationThinking {
 
 export interface ConversationSnapshot {
   attachmentsAvailable?: boolean;
+  attachmentDestination?: { modelId: string; fingerprint: string } | null;
   conversationId: string;
   scopeId: string;
   runtimeEpoch: string;
@@ -698,6 +699,7 @@ export interface BudgetSummary {
   promptCache: PromptCacheSummary;
   poolTotals?: Array<{
     pool: "prod" | "shadow" | "summary";
+    limitMu: number | null;
     settledMu: number;
     heldMu: number;
     chargedBoundMu: number;
@@ -871,7 +873,8 @@ export const api = {
     reqJson<ConversationSnapshot>(
       `/api/conversations/${encodeURIComponent(conversationId)}/snapshot${epoch ? `?epoch=${encodeURIComponent(epoch)}` : ""}`,
     ),
-  branchRetry: (conversationId: string, fields: { runtimeEpoch: string; entryId: number; requestKey: string; editedContent?: string }) =>
+  branchRetry: (conversationId: string, fields: { runtimeEpoch: string; entryId: number; requestKey: string; editedContent?: string;
+    authorizeAttachments?: boolean; attachmentDestination?: string }) =>
     reqJson<{ ok: boolean; code: string; conversationId?: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/branch-retry`,
       { method: "POST", body: JSON.stringify(fields) }),
   compactConversation: (conversationId: string, runtimeEpoch: string) =>
@@ -883,7 +886,7 @@ export const api = {
       { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
   sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
-    attachmentIds?: string[]; authorizeAttachments?: boolean }) =>
+    attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }) =>
     reqJson<{
       ok: boolean;
       code?: string;
