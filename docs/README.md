@@ -1,6 +1,13 @@
 # AegisPi 文档总索引
 
-## AegisPi v2（当前主线 · 分支 `v2`）
+## AegisPi v3（认知工作台演进 · 分支 `v3`）
+
+1. [v3 方向调研与代码审计报告](v3/DIRECTION-RESEARCH-REPORT.md)：v2 摩擦根因审计、零信任与审批疲劳悖论、春招岗位边界校准、8 类开源切面对比及 `ryannli/secondbrain` 对照分析。
+2. [v3 全局架构总蓝图](v3/AEGISPI-V3-MASTER-BLUEPRINT.md)：跨平台（Windows + Linux CI）Governed LLM Wiki & Tech Radar 总体架构、`pi-durable@1.6.0` 耦合与升级规约、Grok Bot 云边联动、三合一量化评测及 `TB-V3-0` 至 `TB-V3-4` 任务书派发总纲。
+
+---
+
+## AegisPi v2（已封存零信任运行时基线 · 分支 `v2` / Tag `v2-zero-trust-runtime-baseline`）
 
 ### 工程规范与架构决议（ADR）
 
