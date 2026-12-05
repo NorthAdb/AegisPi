@@ -1,5 +1,8 @@
 # AegisPi
 
+> [!NOTE]
+> **当前处于 `v3` 认知工作台演进分支（规划与实施中）**：本分支已精简归档历史过程审计文件并切换为 v3 工程约束，详细规划见 [v3 全局架构总蓝图](docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md) 与 [v3 方向调研报告](docs/v3/DIRECTION-RESEARCH-REPORT.md)。完整的 v2 稳定基线与全部审计证据请查看分支 `v2` 或只读 Tag [`v2-zero-trust-runtime-baseline`](https://github.com/NorthAdb/AegisPi/tree/v2-zero-trust-runtime-baseline)；本 README 将于 `TB-V3-4` 全部验收完成后统一重写。
+
 **开源自托管、零信任、可崩溃恢复的常驻个人智能体（Self-Hosted Zero-Trust Durable Personal Agent）**
 
 ![Node](https://img.shields.io/badge/Node-22.23.5%20Native%20TS-339933)
