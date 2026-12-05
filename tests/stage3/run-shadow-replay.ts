@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -356,7 +357,7 @@ if (process.argv[2] === "--crash-child") {
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         assert.ok(child.pid);
-        const kill = spawnSync("powershell", ["-NoProfile", "-Command", "Stop-Process -Id " + child.pid + " -Force -ErrorAction Stop"]);
+        const kill = killProcessForce(child.pid);
         assert.equal(kill.status, 0, kill.stderr.toString());
         kills[phase] = kill.status;
         await exit;

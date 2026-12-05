@@ -1326,7 +1326,7 @@ async function testE02(rootDir: string): Promise<MatrixCaseResult> {
       ],
     });
 
-    // Part A (R5): Real child process #1 killed via Stop-Process -Force INSIDE uncommitted T2 transaction!
+    // Part A (R5): Real child process #1 killed via force kill INSIDE uncommitted T2 transaction!
     proc1 = await spawnMatrixHost({
       dataDir,
       modelBaseUrl: fakeModel.baseUrl,
@@ -1372,7 +1372,7 @@ async function testE02(rootDir: string): Promise<MatrixCaseResult> {
       })
     ).json()) as { nonce: string };
 
-    // Fire decide request (child stalls inside BEGIN IMMEDIATE before COMMIT), wait for barrier, then Stop-Process -Force!
+    // Fire decide request (child stalls inside BEGIN IMMEDIATE before COMMIT), wait for barrier, then force kill!
     const hangingDecide = fetch(`${proc1.baseUrl}/api/approvals/decide`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: login1.cookie, origin: proc1.baseUrl },
@@ -1398,7 +1398,7 @@ async function testE02(rootDir: string): Promise<MatrixCaseResult> {
     assert.equal(govAfterKill1.outbox.length, 0);
     assert.equal((await fakeSmtp.stats()).totalReceived, 0);
 
-    // Part B (R5): Child process #2 commits T2 with outbox paused, verify APPROVED+READY+PENDING outbox, then Stop-Process -Force!
+    // Part B (R5): Child process #2 commits T2 with outbox paused, verify APPROVED+READY+PENDING outbox, then force kill!
     proc2 = await spawnMatrixHost({
       dataDir,
       modelBaseUrl: fakeModel.baseUrl,
@@ -1464,7 +1464,7 @@ async function testE02(rootDir: string): Promise<MatrixCaseResult> {
       group: "E",
       status: "PASS",
       summary:
-        "Real Windows Stop-Process -Force inside uncommitted T2 rolled back approval/effect/outbox cleanly (0 SMTP); Stop-Process -Force after T2 commit and before signal delivery recovered on restart and sent exactly 1 email.",
+        "Real force kill inside uncommitted T2 rolled back approval/effect/outbox cleanly (0 SMTP); force kill after T2 commit and before signal delivery recovered on restart and sent exactly 1 email.",
       evidence: {
         preT2KilledPid: proc1.pid,
         preT2KillExitCode: kill1.exitCode,
@@ -1501,7 +1501,7 @@ async function testE03(rootDir: string): Promise<MatrixCaseResult> {
   let proc2: Awaited<ReturnType<typeof spawnMatrixHost>> | null = null;
 
   try {
-    // Part A (R5): Real Windows Stop-Process -Force AFTER harness.signal() returned and BEFORE outbox ACK commit!
+    // Part A (R5): Real force kill AFTER harness.signal() returned and BEFORE outbox ACK commit!
     await fakeModel.queue({
       clear: true,
       scripts: [
@@ -1588,7 +1588,7 @@ async function testE03(rootDir: string): Promise<MatrixCaseResult> {
     assert.equal(outboxPreKill.state, "PENDING", "E03/R5: outbox must still be PENDING before kill");
     assert.equal((await fakeSmtp.stats()).totalReceived, 0, "E03/R5: SMTP must still be 0 before kill");
 
-    // Real Windows Stop-Process -Force in the post-signal / pre-ACK window!
+    // Real force kill in the post-signal / pre-ACK window!
     const kill1 = await killPidForce(proc1.pid, proc1.child);
 
     // Restart child #2 -> reconciles still-PENDING outbox without double-sending (claims=1, SMTP=1)!
@@ -1835,7 +1835,7 @@ async function testE03(rootDir: string): Promise<MatrixCaseResult> {
       group: "E",
       status: "PASS",
       summary:
-        "Real Windows Stop-Process -Force after SDK signal and before outbox ACK reconciled cleanly on restart (ACKED, claim=1, SMTP=1); decisionKey replay=200 and conflict=409; duplicate signal memo verification ACKed matching duplicate and isolated conflicting/unverifiable duplicates with READY quarantined (0 SMTP).",
+        "Real force kill after SDK signal and before outbox ACK reconciled cleanly on restart (ACKED, claim=1, SMTP=1); decisionKey replay=200 and conflict=409; duplicate signal memo verification ACKed matching duplicate and isolated conflicting/unverifiable duplicates with READY quarantined (0 SMTP).",
       evidence: {
         killedPidBeforeAck: proc1.pid,
         killExitCode: kill1.exitCode,
@@ -2056,7 +2056,7 @@ async function testE05(rootDir: string): Promise<MatrixCaseResult> {
     assert.equal(govPreKill.claims, 1);
     assert.equal((await fakeSmtp.stats()).totalReceived, 0, "E05: SMTP must have 0 received before kill");
 
-    // Real Windows Stop-Process -Force!
+    // Real force kill!
     const kill1 = await killPidForce(proc1.pid, proc1.child);
 
     // Restart real child host #2 -> MUST transition SUBMITTING -> UNKNOWN with 0 SMTP sent (distinct from W1-B's 1)!
@@ -2088,7 +2088,7 @@ async function testE05(rootDir: string): Promise<MatrixCaseResult> {
       group: "E",
       status: "PASS",
       summary:
-        "Real Windows Stop-Process -Force after READY->SUBMITTING commit and before SMTP transport recovered to UNKNOWN (结果待核对) with claim=1 and SMTP=0 (distinct from W1-B's remote-received SMTP=1).",
+        "Real force kill after READY->SUBMITTING commit and before SMTP transport recovered to UNKNOWN (结果待核对) with claim=1 and SMTP=0 (distinct from W1-B's remote-received SMTP=1).",
       evidence: {
         killedPid: proc1.pid,
         killExitCode: kill1.exitCode,

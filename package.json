@@ -8,10 +8,12 @@
     "npm": "10.9.9"
   },
   "dependencies": {
+    "@earendil-works/chord": "1.6.0",
     "@earendil-works/pi-ai": "1.6.0",
     "@earendil-works/pi-codemode": "1.6.0",
     "@earendil-works/pi-durable": "1.6.0",
     "@earendil-works/pi-mcp": "1.6.0",
+    "@earendil-works/pi-telemetry": "1.6.0",
     "@hono/node-server": "2.1.11",
     "hono": "4.13.22"
   },
@@ -26,6 +28,8 @@
     "test:w1-a": "node tests/week1/run-w1-a.ts",
     "test:w1-b": "node tests/week1/run-w1-b.ts",
     "test:week1": "node tests/week1/run-all.ts",
-    "test:week2": "node tests/week2/run-all.ts"
+    "test:week2": "node tests/week2/run-all.ts",
+    "test:sdk-compat": "node tests/v3/run-sdk-compat.ts",
+    "test:v3:foundation": "node tests/stage3/run-all.ts --check-foundation && npm run build --prefix web && npm run test:sdk-compat && node tests/v3/run-cross-platform-credentials.ts && node tests/v3/run-posix-management.ts && npm run test:week1 && npm run test:week2"
   }
 }

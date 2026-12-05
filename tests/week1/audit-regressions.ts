@@ -1,3 +1,4 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -164,10 +165,10 @@ export async function spawnMatrixHost(opts: {
     child,
     stderr: () => stderrBuf,
     stopGracefully: async () => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       await new Promise<void>((resolve) => {
         const t = setTimeout(() => {
-          spawnSync("powershell.exe", ["-NoProfile", "-Command", `Stop-Process -Id ${readyInfo.pid} -Force`]);
+          killProcessForce(readyInfo.pid!);
           resolve();
         }, 4000);
         child.once("exit", () => {
@@ -184,14 +185,13 @@ export async function killPidForce(pid: number, child: ChildProcessWithoutNullSt
   killCommand: string;
   exitCode: number | null;
 }> {
-  const killCommand = `Stop-Process -Id ${pid} -Force`;
-  const killOut = spawnSync("powershell.exe", ["-NoProfile", "-Command", killCommand], { encoding: "utf8" });
-  assert.equal(killOut.status, 0, `Stop-Process failed for PID ${pid}: ${killOut.stderr}`);
+  const killOut = killProcessForce(pid);
+  assert.equal(killOut.status, 0, `Force kill failed for PID ${pid}: ${killOut.stderr}`);
   await new Promise<void>((resolve) => {
-    if (child.exitCode !== null) resolve();
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
     else child.once("exit", () => resolve());
   });
-  return { killCommand, exitCode: child.exitCode };
+  return { killCommand: "killProcessForce", exitCode: child.exitCode };
 }
 
 export async function waitForFile(filePath: string, timeoutMs = 10_000): Promise<string> {

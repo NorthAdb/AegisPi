@@ -66,7 +66,7 @@ export function openWebSearch(dataDir: string, fixture?: SearchFixture) {
         if (key) rejectWebSecret(endpoint, [key]);
         next = { provider, endpoint, allowPrivate: fields["allowPrivate"] };
       } else if (provider === "brave" || provider === "tavily") {
-        if (process.platform !== "win32") return "windows_protection_unavailable";
+        if (!credentials.available()) return "credential_protection_unavailable";
         if (typeof secret !== "string" || !/^[\x21-\x7e]{1,512}$/.test(secret)) return "invalid_credential";
         newRef = credentials.save(secret);
         next = { provider, credentialRef: newRef };

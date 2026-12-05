@@ -1,9 +1,10 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { checkpointPairedBackupTrace, readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
+import { invokeOfflineSummary, resumeDurableJobs } from "./pi-sdk/invocations.ts";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
+import type { Api, Model } from "@earendil-works/pi-ai";
 import {
   AgentDoc,
   ConversationBusy,
@@ -15,7 +16,6 @@ import {
   type CompactionResult,
   type Conversation,
   type ConversationId,
-  type Cursor,
   type EntryId,
   type Harness as HarnessInstance,
   type HarnessInspection,
@@ -23,7 +23,7 @@ import {
   type TaskId,
 } from "@earendil-works/pi-durable";
 import { createToolSearchExtension, createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
-import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ensureScope,
   expireOverdueApprovals,
@@ -408,68 +408,6 @@ type ConversationActionResult = {
   conversationId?: string;
   compactionTaskId?: number;
 };
-
-/**
- * Paginates through ALL committed entries of a conversation using cursor pagination
- * (never truncated at page 1 / 200 items), returning total entry count and any
- * aegis.lineage_anchor traceIdentity found.
- */
-export async function checkpointPairedBackupTrace(tracePath: string): Promise<void> {
-  // The SDK's database facade opens a connection without running storage migrations.
-  const database = await openNodeSqliteDatabase(tracePath, { busyTimeoutMs: 0 });
-  try {
-    const result = await database.get<{ busy: number }>("PRAGMA wal_checkpoint(TRUNCATE)");
-    if (result?.busy !== 0) throw new Error("Paired backup requires checkpointed databases.");
-  } finally {
-    await database.close();
-  }
-}
-
-export async function inspectPairedBackupTraceIdentity(tracePath: string): Promise<string | null> {
-  const scratch = mkdtempSync(path.join(tmpdir(), "aegis-trace-verification-"));
-  const copiedTrace = path.join(scratch, "pi-durable.sqlite");
-  let storage: Awaited<ReturnType<typeof openNodeSqliteStorage>> | undefined;
-  let observer: HarnessInstance | undefined;
-  try {
-    copyFileSync(tracePath, copiedTrace);
-    storage = await openNodeSqliteStorage(copiedTrace);
-    observer = await Harness.open(storage, { readOnly: true, models: createModels(), registry: createRegistry() }, BACKGROUND_CONTEXT);
-    const root = await observer.conversation(1 as ConversationId, BACKGROUND_CONTEXT);
-    return root ? (await scanAllConversationEntries(root)).anchorTraceIdentity : null;
-  } finally {
-    try {
-      if (observer) await observer.close(BACKGROUND_CONTEXT);
-      else await storage?.close(BACKGROUND_CONTEXT);
-    } finally {
-      for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(copiedTrace + suffix, { force: true });
-      rmdirSync(scratch);
-    }
-  }
-}
-
-async function scanAllConversationEntries(conv: Conversation): Promise<{
-  totalCount: number;
-  anchorTraceIdentity: string | null;
-}> {
-  let cursor: Cursor | undefined = undefined;
-  let totalCount = 0;
-  let anchorTraceIdentity: string | null = null;
-  for (;;) {
-    const page = await conv.entries({ order: "ascending" }, 200, cursor, BACKGROUND_CONTEXT);
-    totalCount += page.items.length;
-    for (const e of page.items) {
-      if (e.kind === "aegis.lineage_anchor" && e.data && typeof e.data === "object") {
-        const d = e.data as Record<string, unknown>;
-        if (typeof d["traceIdentity"] === "string") {
-          anchorTraceIdentity = d["traceIdentity"];
-        }
-      }
-    }
-    if (!page.next || page.items.length === 0) break;
-    cursor = page.next;
-  }
-  return { totalCount, anchorTraceIdentity };
-}
 
 /**
  * Inspects Pi's persisted task memos to verify whether a previously delivered signal
@@ -1302,18 +1240,12 @@ export class AegisHostRuntime {
           try {
             const timeout = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
             timeout.throwIfAborted();
-            return await telemetry.startSpan({
-              name: "pi.durable.phase",
-              attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
-            }, async (span) => {
-              const result = await modelsController.models.completeSimple(model, {
-                systemPrompt: DREAMING_SUMMARY_PROMPT,
-                messages: [{ role: "user", content: payload, timestamp: nowFn() }],
-              }, { telemetry: span, signal: timeout, maxTokens: 512 });
-              if (result.stopReason !== "stop") return null;
-              const text = result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("");
-              return text.includes(CREDENTIAL_REDACTION) ? null : validateDreamingSummary(JSON.parse(text), notes, config.vault.registeredSlotMarkersForAudit());
+            const text = await invokeOfflineSummary({
+              models: modelsController.models, model, telemetry, taskId, payload, timestamp: nowFn(),
+              systemPrompt: DREAMING_SUMMARY_PROMPT, signal: timeout, maxTokens: 512,
             });
+            if (text === null || text.includes(CREDENTIAL_REDACTION)) return null;
+            return validateDreamingSummary(JSON.parse(text), notes, config.vault.registeredSlotMarkersForAudit());
           } finally {
             offlineSummaries.delete(taskId);
           }
@@ -1959,7 +1891,7 @@ export class AegisHostRuntime {
       }
 
       const pairedCheck = verifyPairedTraceManifest(govDb, {
-        tracePath,
+        changeCounter: readTraceChangeCounter(tracePath),
         anchorPresent: anchorFoundIdentity !== null,
         anchorTraceIdentityFound: anchorFoundIdentity,
         currentWatermark,
@@ -2021,7 +1953,7 @@ export class AegisHostRuntime {
           });
         }, BACKGROUND_CONTEXT);
         advancePairedManifest(govDb, {
-          tracePath,
+          changeCounter: readTraceChangeCounter(tracePath),
           watermark: Math.max(1, currentWatermark + 1),
           now: nowFn(),
         });
@@ -2376,17 +2308,13 @@ export class AegisHostRuntime {
         const taskId = --offlineSequence;
         offlineSummaries.set(taskId, { owner: { conversationId, ownerTaskId, purpose: "summary" }, principalId, scopeId, epoch: runtimeEpoch, dreaming: false });
         try {
-          return await telemetry.startSpan({
-            name: "pi.durable.phase",
-            attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
-          }, async (span) => {
-            const result = await modelsController.models.completeSimple(model, {
-              systemPrompt: "Write a revised Skill as plain Markdown using the four JSON fields as reference data. Return Markdown only. Omit scripts, executable commands and code fences.",
-              messages: [{ role: "user", content: payload, timestamp: nowFn() }],
-            }, { telemetry: span, signal: AbortSignal.timeout(15_000), maxTokens: 2048 });
-            if (result.stopReason !== "stop") throw new Error("candidate_summary_failed");
-            return result.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("").trim();
+          const text = await invokeOfflineSummary({
+            models: modelsController.models, model, telemetry, taskId, payload, timestamp: nowFn(),
+            systemPrompt: "Write a revised Skill as plain Markdown using the four JSON fields as reference data. Return Markdown only. Omit scripts, executable commands and code fences.",
+            signal: AbortSignal.timeout(15_000), maxTokens: 2048,
           });
+          if (text === null) throw new Error("candidate_summary_failed");
+          return text.trim();
         } finally {
           offlineSummaries.delete(taskId);
         }
@@ -2402,19 +2330,14 @@ export class AegisHostRuntime {
         offlineSummaries.set(taskId, { owner: { conversationId: target.conversationId, ownerTaskId, purpose: "summary" },
           principalId: target.principalId, scopeId: target.scopeId, epoch: target.runtimeEpoch, dreaming: false });
         try {
-          return await telemetry.startSpan({
-            name: "pi.durable.phase",
-            attributes: { "task.id": taskId, "task.name": "aegis.host.summary", phase: "summarize" },
-          }, async (span) => {
-            const response = await modelsController.models.completeSimple(model, {
-              systemPrompt: HANDOFF_SYSTEM_PROMPT,
-              messages: [{ role: "user", content: payload, timestamp: nowFn() }],
-            }, { telemetry: span, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), maxTokens: Math.min(slot.maxTokens, 2048) });
-            if (response.stopReason !== "stop") return null;
-            const text = response.content.flatMap((item) => item.type === "text" ? [item.text] : []).join("");
-            try { return formatHandoff(JSON.parse(text), host.#transcriptSanitizer()); }
-            catch { return null; }
+          const text = await invokeOfflineSummary({
+            models: modelsController.models, model, telemetry, taskId, payload, timestamp: nowFn(),
+            systemPrompt: HANDOFF_SYSTEM_PROMPT, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+            maxTokens: Math.min(slot.maxTokens, 2048),
           });
+          if (text === null) return null;
+          try { return formatHandoff(JSON.parse(text), host.#transcriptSanitizer()); }
+          catch { return null; }
         } finally {
           offlineSummaries.delete(taskId);
         }
@@ -2453,7 +2376,7 @@ export class AegisHostRuntime {
       await customMcp?.reconnectEnabled();
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
-      harness.resume();
+      resumeDurableJobs(harness);
       host.#schedulingReleased = true;
       host.#startMaintenanceLoop();
       host.#dreaming?.start();
@@ -2544,7 +2467,7 @@ export class AegisHostRuntime {
     if (!this.config.pauseOutboxDelivery) {
       this.#outboxDeliveryEnabled = true;
     }
-    this.harness.resume();
+    resumeDurableJobs(this.harness);
     this.#schedulingReleased = true;
     this.#startMaintenanceLoop();
     return {
@@ -3772,7 +3695,7 @@ export class AegisHostRuntime {
     }
     watermark += taskIds.length;
     advancePairedManifest(this.govDb, {
-      tracePath: this.tracePath,
+      changeCounter: readTraceChangeCounter(this.tracePath),
       watermark,
       knownTaskIds: taskIds,
       now: this.#now(),
@@ -4107,6 +4030,12 @@ export class AegisHostRuntime {
       await this.customMcp?.close();
       await this.harness.close(BACKGROUND_CONTEXT);
       await this.#codeMode?.close();
+      if (process.platform !== "win32") {
+        await checkpointPairedBackupTrace(this.tracePath);
+        if (this.govDb.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) {
+          throw new Error("Governance WAL checkpoint did not complete.");
+        }
+      }
       if (this.#sandboxJobs) {
         const reconciled = await this.#sandboxJobs.reconcile();
         if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");

@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -106,12 +107,12 @@ async function spawnHost(opts: {
     ...ready,
     child,
     stop: async () => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
-        if (child.exitCode !== null) return resolve();
+        if (child.exitCode !== null || child.signalCode !== null) return resolve();
         const t = setTimeout(() => {
-          spawnSync("powershell.exe", ["-NoProfile", "-Command", `Stop-Process -Id ${ready.pid} -Force`]);
+          killProcessForce(ready.pid!);
           resolve();
         }, 4000);
         child.once("exit", () => {
@@ -123,11 +124,9 @@ async function spawnHost(opts: {
   };
 }
 
-function forceKillWindowsPid(pid: number): void {
-  const res = spawnSync("powershell.exe", ["-NoProfile", "-Command", `Stop-Process -Id ${pid} -Force`], {
-    encoding: "utf8",
-  });
-  assert.equal(res.status, 0, `Stop-Process failed for PID ${pid}: ${res.stderr}`);
+function forceKillPid(pid: number): void {
+  const res = killProcessForce(pid!);
+  assert.equal(res.status, 0, `Force kill failed for PID ${pid}: ${res.stderr}`);
 }
 
 async function waitForFile(filePath: string, timeoutMs = 10_000): Promise<string> {
@@ -239,7 +238,7 @@ export async function runV04V05(opts?: { dataDir?: string; evidenceDir?: string 
     // PART A: V04 Cross-DB Chat Admission Idempotency & Crash Windows
     // =========================================================================
 
-    // A1: Window 2 — Pi durably admitted, Host has NO gov receipt yet -> Stop-Process -Force -> Restart -> Reconcile!
+    // A1: Window 2 — Pi durably admitted, Host has NO gov receipt yet -> force kill -> Restart -> Reconcile!
     const win2Dir = path.join(rootDir, "v04-win2");
     mkdirSync(win2Dir, { recursive: true });
     const win2Barrier = path.join(win2Dir, "barrier-pi-admit.json");
@@ -295,8 +294,8 @@ export async function runV04V05(opts?: { dataDir?: string; evidenceDir?: string 
     assert.equal(preKillRow.status, "REGISTERED");
     assert.equal(preKillRow.submission_id, null);
 
-    // Real Windows force kill!
-    forceKillWindowsPid(hWin2a.pid);
+    // Real force kill!
+    forceKillPid(hWin2a.pid);
     await pendingWin2Http;
 
     // Restart preserving BOTH DBs -> Step 5 reconciles via Tx.submissionByRequest!
@@ -437,7 +436,7 @@ export async function runV04V05(opts?: { dataDir?: string; evidenceDir?: string 
       }),
     }).catch(() => null);
     await waitForFile(win1Barrier);
-    forceKillWindowsPid(hWin1a.pid);
+    forceKillPid(hWin1a.pid);
     await pendingWin1Http;
 
     // First restart WITH injected reconcile read failure -> MUST mark PENDING_RECONCILE ("受理待核对") & stop auto-submit!
@@ -515,7 +514,7 @@ export async function runV04V05(opts?: { dataDir?: string; evidenceDir?: string 
       }),
     }).catch(() => null);
     const barrierDataWin3 = JSON.parse(await waitForFile(win3Barrier)) as { submissionId: number };
-    forceKillWindowsPid(hWin3a.pid);
+    forceKillPid(hWin3a.pid);
     await pendingWin3Http;
 
     const hWin3b = await spawnHost({

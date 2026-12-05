@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,8 +119,7 @@ try {
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         assert.ok(existsSync(path.join(fixture.dataDir, phase)));
-        const killed = spawnSync("powershell", ["-NoProfile", "-Command",
-          `Stop-Process -Id ${child.pid} -Force -ErrorAction Stop`], { encoding: "utf8" });
+        const killed = killProcessForce(child.pid!);
         assert.equal(killed.status, 0, killed.stderr);
         await exited;
       } finally {

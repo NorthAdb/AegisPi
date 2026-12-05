@@ -60,7 +60,7 @@ const w1a = await runW1A({
   evidenceDir,
 });
 
-// 4. Run W1-B (covers W1-B sign-off + E06 with real Windows Stop-Process -Force)
+// 4. Run W1-B (covers W1-B sign-off + E06 with real force kill)
 const w1b = await runW1B({
   dataDir: path.join(dataDir, "w1-b"),
   evidenceDir,

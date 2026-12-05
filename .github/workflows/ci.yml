@@ -1,0 +1,91 @@
+name: TB-V3-0 Linux CI
+
+on:
+  push:
+    branches: [v3, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck-build-sdk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+      - &verify-toolchain
+        name: Verify Node, npm and SQLite
+        run: |
+          test "$(node -v)" = v22.23.5
+          if [ "$(npm -v)" != 10.9.9 ]; then npm install --global npm@10.9.9; fi
+          test "$(npm -v)" = 10.9.9
+          test "$(node -p process.versions.sqlite)" = 3.54.1
+          node -p 'JSON.stringify({node:process.version, sqlite:process.versions.sqlite, platform:process.platform})'
+          npm -v
+      - &install-dependencies
+        name: Install locked dependencies
+        run: |
+          npm ci
+          npm ci --prefix web
+      - run: npm run typecheck
+      - run: npx --prefix web tsc -p web/tsconfig.json --noEmit
+      - run: npm run build --prefix web
+      - run: node tests/stage3/run-all.ts --check-foundation
+      - run: npm run test:sdk-compat
+      - run: node tests/v3/run-cross-platform-credentials.ts
+
+  linux-core-and-v3-gates:
+    needs: typecheck-build-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Public synthetic fixture used only by CI tests.
+      AEGISPI_MASTER_KEY: '7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+      - *verify-toolchain
+      - *install-dependencies
+      - run: npm run build --prefix web
+      -
+        name: Prepare Chromium and the legacy V03 sandbox image
+        run: |
+          browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          echo "AEGISPI_BROWSER_EXE=$browser" >> "$GITHUB_ENV"
+          "$browser" --version
+          docker pull node:22.23.5-bookworm-slim
+      - run: node tests/v3/run-posix-management.ts
+      - run: node tests/week1/run-all.ts
+      - run: node tests/week2/run-all.ts
+      - run: node tests/stage2/run-p0-core.ts
+
+  linux-docker-and-browser-e2e:
+    needs: typecheck-build-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+      - *verify-toolchain
+      - *install-dependencies
+      - run: npm run build --prefix web
+      - name: Prepare Chromium
+        run: |
+          browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          echo "AEGISPI_BROWSER_EXE=$browser" >> "$GITHUB_ENV"
+          "$browser" --version
+      - name: Build the acquisition and execution images
+        run: |
+          docker pull node@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
+          docker build --tag aegispi-stage3-acquisition:local docker/acquisition
+          docker build --tag aegispi-stage3-execution:local docker/execution
+      - run: node tests/stage3/run-sandbox-pipeline.ts
+      - run: node tests/stage2/run-browser-e2e.ts

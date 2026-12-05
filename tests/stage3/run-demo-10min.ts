@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 // S3-PR7 ten-minute demo (TASKBOOK-3-STAGE3 §九, line 215).
 // Boots the formal stage-3 host (`src/index.ts --stage 3`) against local fakes and real
 // Docker, then drives the real Edge UI at 1280x800 and 390x844 through the official
 // Web/API entry: foreground streaming + stop/steer/continue, background sandbox worker
 // dispatch with forensics and reflow, workspace read/write, recent-mail list, draft save +
-// stale-revision 409 + approval with Stop-Process -Force crash restart showing 结果待核对,
+// stale-revision 409 + approval with force kill crash restart showing 结果待核对,
 // shadow replay with manual promote/rollback, deterministic watchdog terminate with zero
 // extra model calls, and view-4 memory creation with dreaming review + accept/ignore +
 // invalidation refresh. Formal-entry acquisition runs with an empty manifest (private
@@ -119,7 +120,7 @@ function spawnDemoHost(opts: { configPath: string }): Promise<SpawnedHost> {
                 child.kill("SIGTERM");
                 await new Promise<void>((done) => {
                   const t = setTimeout(() => {
-                    spawnSync("taskkill", ["/PID", String(parsed.pid), "/T", "/F"], { windowsHide: true });
+                    killProcessForce(parsed.pid!, { tree: true });
                     done();
                   }, 4000);
                   child.once("exit", () => {
@@ -674,8 +675,7 @@ async function main(): Promise<void> {
     assert.ok(preKillEffect, "effect row exists before kill");
     assert.notEqual(preKillEffect!.state, "DELIVERED");
     const preKillEpoch = host.runtimeEpoch;
-    const killed = spawnSync("powershell", ["-NoProfile", "-Command",
-      `Stop-Process -Id ${host.pid} -Force -ErrorAction Stop`], { encoding: "utf8" });
+    const killed = killProcessForce(host.pid!);
     assert.equal(killed.status, 0, killed.stderr);
     host = await spawnDemoHost({ configPath: launcherConfigPath });
     assert.equal(host.runtimeEpoch, preKillEpoch);
@@ -882,7 +882,7 @@ async function main(): Promise<void> {
       formalEntrypoint: "src/index.ts --stage 3 --connectors-config (real Edge, real Docker)",
       desktopViewport: "1280x800",
       narrowViewport: "390x844",
-      forceKill: "Stop-Process -Id <host pid> -Force",
+      forceKill: "killProcessForce",
       segmentElapsedMs: timings,
       foreground: { streamingPartial: true, firstTokenMetric: true, stopAborted: true,
         steerLabelSeen: true, steerAnswer: "STEERED_DEMO_ANSWER", continueAnswer: "CONTINUED_DEMO_ANSWER" },

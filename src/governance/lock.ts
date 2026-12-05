@@ -25,19 +25,19 @@ export class InstanceLockBusyError extends Error {
 }
 
 export function lockPipePathForDataDir(dataDir: string): string {
-  const normalized = path.resolve(dataDir).toLowerCase();
+  const resolved = path.resolve(dataDir);
+  const normalized = process.platform === "win32" ? resolved.toLowerCase() : resolved;
   const digest = createHash("sha256").update(normalized, "utf8").digest("hex").slice(0, 32);
   if (process.platform === "win32") {
     return `\\\\.\\pipe\\aegispi-v2-lock-${digest}`;
   }
-  return path.join(path.resolve(dataDir), `.aegispi-v2-${digest}.sock`);
+  if (process.platform === "linux") return "\0aegispi-v2-lock-" + digest;
+  return path.join(path.resolve(dataDir), ".aegispi-v2-" + digest + ".sock");
 }
 
 /**
- * Acquires Windows kernel-enforced cross-process exclusive ownership for a data directory.
- * Uses a named pipe bound with exclusive: true (FILE_FLAG_FIRST_PIPE_INSTANCE on Windows).
- * If the owning process is terminated with Stop-Process -Force, the Windows kernel
- * immediately closes the handle so the next instance can acquire ownership cleanly.
+ * Acquires kernel-enforced cross-process exclusive ownership for a data directory.
+ * Windows named pipes and Linux abstract sockets are released by the kernel on process exit.
  */
 export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockHandle> {
   mkdirSync(dataDir, { recursive: true });
@@ -103,14 +103,12 @@ export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockH
     release: async () => {
       if (released) return;
       released = true;
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-      });
       try {
         unlinkSync(metaPath);
       } catch {
         // Ignore if already removed.
       }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
 }

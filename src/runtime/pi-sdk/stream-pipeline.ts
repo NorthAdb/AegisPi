@@ -1,9 +1,9 @@
 import type { AssistantMessage, AssistantMessageEventStream, ToolCall } from "@earendil-works/pi-ai";
-import { createStreamingSecretScanner, type SlotMarkerSpec } from "../governance/leak-scanner.ts";
+import { createStreamingSecretScanner, type SlotMarkerSpec } from "../../governance/leak-scanner.ts";
 
-/** Project safe copies before Pi consumes either a partial snapshot or a terminal message. */
-export function protectModelStream(stream: AssistantMessageEventStream, markers: readonly SlotMarkerSpec[]) {
-  if (markers.length === 0) return stream;
+type StreamEvent = Parameters<AssistantMessageEventStream["push"]>[0];
+
+function createSecretProjection(markers: readonly SlotMarkerSpec[]) {
   const blocks = new Map<number, { text: string; scanner: ReturnType<typeof createStreamingSecretScanner> }>();
   const completedTools = new Map<number, ToolCall>();
   const complete = (value: string) => {
@@ -52,14 +52,12 @@ export function protectModelStream(stream: AssistantMessageEventStream, markers:
       };
     }),
   });
-  const push = stream.push.bind(stream);
-  const end = stream.end.bind(stream);
-  stream.push = (event) => {
+  const projectEvent = (event: StreamEvent): StreamEvent => {
     switch (event.type) {
       case "done":
-        return push({ ...event, message: safeMessage(event.message, false) });
+        return { ...event, message: safeMessage(event.message, false) };
       case "error":
-        return push({ ...event, error: safeMessage(event.error, false) });
+        return { ...event, error: safeMessage(event.error, false) };
       case "text_delta":
       case "thinking_delta": {
         let block = blocks.get(event.contentIndex);
@@ -69,24 +67,45 @@ export function protectModelStream(stream: AssistantMessageEventStream, markers:
         }
         const delta = block.scanner.write(event.delta);
         block.text += delta;
-        return push({ ...event, delta, partial: safeMessage(event.partial, true) });
+        return { ...event, delta, partial: safeMessage(event.partial, true) };
       }
       case "text_end":
       case "thinking_end":
         blocks.delete(event.contentIndex);
-        return push({ ...event, content: complete(event.content), partial: safeMessage(event.partial, true) });
+        return { ...event, content: complete(event.content), partial: safeMessage(event.partial, true) };
       case "toolcall_delta":
         // A partial JSON argument may contain a credential encoded with JSON escapes.
-        return push({ ...event, delta: "", partial: safeMessage(event.partial, true) });
+        return { ...event, delta: "", partial: safeMessage(event.partial, true) };
       case "toolcall_end": {
         const toolCall = safeTool(event.toolCall, false);
         completedTools.set(event.contentIndex, toolCall);
-        return push({ ...event, toolCall: structuredClone(toolCall), partial: safeMessage(event.partial, true) });
+        return { ...event, toolCall: structuredClone(toolCall), partial: safeMessage(event.partial, true) };
       }
       default:
-        return push({ ...event, partial: safeMessage(event.partial, true) });
+        return { ...event, partial: safeMessage(event.partial, true) };
     }
   };
-  stream.end = (result) => end(result && safeMessage(result, false));
+  return { projectEvent, projectResult: (result: AssistantMessage) => safeMessage(result, false) };
+}
+
+/** Project credentials out before the host observers or Pi receive provider output. */
+export function installStreamPipeline(
+  stream: AssistantMessageEventStream,
+  markers: readonly SlotMarkerSpec[],
+  observers: { onEvent(event: StreamEvent): void; onResult(result: AssistantMessage): void },
+): AssistantMessageEventStream {
+  const projection = markers.length ? createSecretProjection(markers) : undefined;
+  const push = stream.push.bind(stream);
+  const end = stream.end.bind(stream);
+  stream.push = (event) => {
+    const safeEvent = projection ? projection.projectEvent(event) : event;
+    observers.onEvent(safeEvent);
+    push(safeEvent);
+  };
+  stream.end = (result) => {
+    const safeResult = result && projection ? projection.projectResult(result) : result;
+    if (safeResult) observers.onResult(safeResult);
+    end(safeResult);
+  };
   return stream;
 }

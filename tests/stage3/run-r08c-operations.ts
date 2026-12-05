@@ -1,3 +1,4 @@
+import { killProcessForce, windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -23,7 +24,7 @@ const reserve = createServer();
 await new Promise<void>((resolve) => reserve.listen(0, "127.0.0.1", resolve));
 const port = (reserve.address() as AddressInfo).port;
 const origin = `http://127.0.0.1:${port}`;
-const powershell = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const powershell = windowsPowerShellExe();
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^AEGISPI_/i.test(name))),
   AEGISPI_ALLOW_SYNTHETIC_FAKE_MODEL: "1", AEGISPI_MODEL_BASE_URL: "http://127.0.0.1:9",
@@ -146,7 +147,9 @@ try {
   pid = pidRecord().Pid;
   assert.deepEqual(readFileSync(protectedFile), encrypted);
   assert.equal((await fetch(origin + "/api/conversations", { method: "POST", headers, body: "{}" })).status, 200);
-  run("crashFixture", powershell, ["-NoProfile", "-NonInteractive", "-Command", `Stop-Process -Id ${pid} -Force`]);
+  const killed = killProcessForce(pid);
+  commands.crashFixture = killed.status;
+  assert.equal(killed.status, 0, killed.stderr);
   await until(() => !alive(pid!));
   pid = undefined;
   const pending = wals();

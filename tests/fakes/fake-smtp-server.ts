@@ -233,7 +233,7 @@ const handleSocket = (socket: net.Socket): void => {
   });
 
   socket.on("error", () => {
-    // Expected when host is force-killed with Stop-Process -Force mid-hold.
+    // Expected when host is force-killed with force kill mid-hold.
   });
 };
 

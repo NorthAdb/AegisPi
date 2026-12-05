@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 // S3-PR7 performance comparison (TASKBOOK-3-STAGE3 §九, lines 227-239).
 // Same machine, same images, same fake model, same cache state, candidate HEAD versus
 // the perf baseline d159900 (checked out at --baseline-dir with this script copied to
@@ -169,7 +170,7 @@ function spawnPerfLauncher(configPath: string): Promise<LauncherHandle> {
                 child.kill("SIGTERM");
                 await new Promise<void>((done) => {
                   const t = setTimeout(() => {
-                    spawnSync("taskkill", ["/PID", String(parsed.pid), "/T", "/F"], { windowsHide: true });
+                    killProcessForce(parsed.pid!, { tree: true });
                     done();
                   }, 4000);
                   child.once("exit", () => {

@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -143,11 +144,11 @@ async function spawnFormalHost(opts: {
   return {
     ...ready,
     stop: async () => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
         const t = setTimeout(() => {
-          spawnSync("taskkill", ["/PID", String(ready.pid), "/T", "/F"], { windowsHide: true });
+          killProcessForce(ready.pid, { tree: true });
           resolve();
         }, 4000);
         child.once("exit", () => {
@@ -1711,9 +1712,7 @@ export async function runV01V06Browser(opts?: { dataDir?: string; evidenceDir?: 
       await new Promise((r) => setTimeout(r, 40));
     }
     assert.equal(existsSync(resumeBarrierFile), true, "W2-S1: Expected Pi admission barrier file");
-    spawnSync("powershell.exe", ["-NoProfile", "-Command", `Stop-Process -Id ${resumeHost1.pid} -Force -ErrorAction SilentlyContinue`], {
-      windowsHide: true,
-    });
+    killProcessForce(resumeHost1.pid!);
     await pendingResumeChat;
     await new Promise((r) => setTimeout(r, 300));
 
@@ -1746,7 +1745,7 @@ export async function runV01V06Browser(opts?: { dataDir?: string; evidenceDir?: 
 
     // =========================================================================
     // 5. W2-S6: REAL W1-B Force-Killed Recovered Database Opened & Refreshed in Edge!
-    //    (Zero SQL tampering — proves real Stop-Process -Force recovery connects end-to-end to Edge View ①!)
+    //    (Zero SQL tampering — proves real force kill recovery connects end-to-end to Edge View ①!)
     // =========================================================================
     const w1bDataDir = path.join(rootDir, "w1b-real-recovery");
     const w1bEvDir = path.join(w1bDataDir, "evidence");

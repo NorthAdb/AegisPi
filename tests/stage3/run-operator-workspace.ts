@@ -1,3 +1,4 @@
+import { windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -154,7 +155,7 @@ try {
   } finally { await browser.close(); }
 
   if (process.platform === "win32") {
-    const powershell = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const powershell = windowsPowerShellExe();
     const launcher = path.resolve("scripts/start-local.ps1");
     for (const shell of [powershell, "pwsh.exe"]) {
       const parse = spawnSync(shell, ["-NoProfile", "-Command",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // S3-PR7 demo host launcher (TASKBOOK-3-STAGE3 §九, line 215).
-// Spawns as a child process so the ten-minute demo can Stop-Process -Force a real host
+// Spawns as a child process so the ten-minute demo can force kill a real host
 // PID and restart on the same port + epoch. Wires the real AegisHostRuntime, the real
 // web server (web/dist + the official API surface), the real Docker sandbox templates,
 // and the test-only stageThreeSandboxFixture network seam that every accepted stage-three

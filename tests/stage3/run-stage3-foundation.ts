@@ -15,7 +15,8 @@ import { HostCredentialVault, parseStageProfile, synchronizeConsoleTokenFingerpr
 import { GOV_SCHEMA_SQL, openGovernanceDb } from "../../src/governance/db.ts";
 import { checkRecordedSourceReadStillAuthorized, grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "../../src/governance/recovery.ts";
-import { AegisHostRuntime, checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "../../src/runtime/harness.ts";
+import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
+import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 

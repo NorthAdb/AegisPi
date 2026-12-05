@@ -1,16 +1,24 @@
 {
-  "generatedAt": "2026-12-03T13:06:13.750Z",
+  "generatedAt": "2026-12-05T14:06:07.336Z",
   "toolchain": {
-    "nodePath": "D:\\AegisPi\\tools\\node-v22.23.5\\node.exe",
     "nodeVersion": "v22.23.5",
     "sqliteVersion": "3.54.1",
     "npmVersion": "10.9.9",
     "platform": "win32",
     "arch": "x64"
   },
-  "packageLockSha256": "6fc35970fff5b9b1ebd13d3e652c8b228aa96fa3cf2ab3d15d30b94cd8e27e61",
+  "packageManifestSha256": "f867ec073bb15f9ee3d57612b8461e18f08f98d9b1b92cdaff9a2d75372ecbc8",
+  "packageLockSha256": "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a",
   "totalLockedPackages": 175,
   "directPackages": [
+    {
+      "name": "@earendil-works/chord",
+      "declaredVersion": "1.6.0",
+      "resolvedVersion": "1.6.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/chord/-/chord-1.6.0.tgz",
+      "integrity": "sha512-8dQXEKUR6qQPc4zNEblmv6hEfr2JAAU+nUprt+mhtdfRRZzl1At5ZhnJqTqesElAdR7RpAyaRIAilyteNHzyWA==",
+      "dev": false
+    },
     {
       "name": "@earendil-works/pi-ai",
       "declaredVersion": "1.6.0",
@@ -44,6 +52,14 @@
       "dev": false
     },
     {
+      "name": "@earendil-works/pi-telemetry",
+      "declaredVersion": "1.6.0",
+      "resolvedVersion": "1.6.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-telemetry/-/pi-telemetry-1.6.0.tgz",
+      "integrity": "sha512-MNL0TvtpgoSfX7mBLSVgzxTW6yvT8VLEpHvbWnZsIp92FtqVvx+4q9DxWZdX8KvcQqBs0GseAgVnLdVFinjN9Q==",
+      "dev": false
+    },
+    {
       "name": "@hono/node-server",
       "declaredVersion": "2.1.11",
       "resolvedVersion": "2.1.11",
@@ -57,7 +73,7 @@
       "resolvedVersion": "22.20.7",
       "resolved": "https://registry.npmjs.org/@types/node/-/node-22.20.7.tgz",
       "integrity": "sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==",
-      "dev": false
+      "dev": true
     },
     {
       "name": "hono",

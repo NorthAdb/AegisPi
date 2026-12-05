@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -47,7 +48,8 @@ async function stageCrashFixture(configFile: string): Promise<void> {
   } finally { db.close(); }
 }
 
-const baseImage = "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee";
+const baseImage = await docker(["image", "inspect",
+  "node@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee", "--format", "{{.Id}}"]);
 const directory = mkdtempSync(path.join(tmpdir(), "aegis-stage3-sandbox-"));
 const workspace = path.join(directory, "workspace");
 mkdirSync(workspace);
@@ -295,8 +297,7 @@ try {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       assert.ok(child.pid);
-      const killed = spawnSync("powershell", ["-NoProfile", "-Command",
-        `Stop-Process -Id ${child.pid} -Force -ErrorAction Stop`], { encoding: "utf8" });
+      const killed = killProcessForce(child.pid!);
       assert.equal(killed.status, 0, killed.stderr);
       await exited;
       const result = await service.reconcile();

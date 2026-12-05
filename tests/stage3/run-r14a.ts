@@ -1,3 +1,4 @@
+import { windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -181,7 +182,7 @@ try {
       & ./scripts/manage-local.ps1 -Action copy-token -DataDir $env:AEGIS_R14A_FIXTURE
       if ($env:AEGIS_R14A_CLIPBOARD_MOCKED -ne "yes") { throw 'Clipboard function was not invoked.' }
     `;
-    const copy = spawnSync("powershell.exe", ["-NoProfile", "-Command", command], {
+    const copy = spawnSync(windowsPowerShellExe(), ["-NoProfile", "-Command", command], {
       env: { ...process.env, AEGIS_R14A_FIXTURE: root }, encoding: "utf8", windowsHide: true,
     });
     assert.equal(copy.status, 0, copy.stderr);

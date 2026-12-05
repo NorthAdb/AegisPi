@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -657,9 +658,7 @@ async function probeNativeWorkerCrashRecovery() {
           "physical report arrival before the post-commit kill");
       }
       assert.ok(child.pid);
-      const stop = spawnSync("powershell", ["-NoProfile", "-Command", `Stop-Process -Id ${child.pid} -Force -ErrorAction Stop`], {
-        encoding: "utf8",
-      });
+      const stop = killProcessForce(child.pid!);
       assert.equal(stop.status, 0, stop.stderr);
       await exited;
     } finally {

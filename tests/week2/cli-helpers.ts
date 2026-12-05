@@ -1,5 +1,6 @@
+import { findHeadlessBrowser, killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
@@ -74,18 +75,7 @@ export async function findFreeLoopbackPort(): Promise<number> {
   });
 }
 
-export function findLocalBrowserExe(): string {
-  const candidates = [
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-  ];
-  for (const p of candidates) {
-    if (existsSync(p)) return p;
-  }
-  throw new Error("No local Edge/Chrome browser found for V01/V05/V06 real-browser E2E");
-}
+export { findHeadlessBrowser as findLocalBrowserExe } from "../fakes/platform-helpers.ts";
 
 export class MinimalCdpClient {
   readonly #ws: WebSocket;
@@ -189,19 +179,6 @@ export interface HeadlessBrowserHandle {
   close: () => Promise<void>;
 }
 
-function killProcessTreeWindows(pid: number): void {
-  if (!Number.isFinite(pid) || pid <= 0) return;
-  try {
-    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {
-      encoding: "utf8",
-      timeout: 5_000,
-      windowsHide: true,
-    });
-  } catch {
-    // ignore
-  }
-}
-
 async function waitForDevToolsTargets(
   debugPort: number,
   profileDir: string,
@@ -286,7 +263,7 @@ async function waitForDevToolsTargets(
  * - Gracefully closes via CDP Browser.close, then taskkill /T /F, then retryable rmSync to avoid Windows EBUSY!
  */
 export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHandle> {
-  const exe = findLocalBrowserExe();
+  const exe = findHeadlessBrowser();
   const modes = ["--headless=new", "--headless"];
   let lastErr: Error | null = null;
 
@@ -299,6 +276,7 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
       [
         headlessFlag,
         "--disable-gpu",
+        ...(process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : []),
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-background-networking",
@@ -350,13 +328,13 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
             // ignore
           }
           cdp.close();
-          if (child.exitCode === null && child.pid) {
+          if (child.exitCode === null && child.signalCode === null && child.pid) {
             await Promise.race([
               new Promise<void>((r) => child.once("exit", () => r())),
               new Promise<void>((r) => setTimeout(r, 1500)),
             ]);
-            if (child.exitCode === null) {
-              killProcessTreeWindows(child.pid);
+            if (child.exitCode === null && child.signalCode === null) {
+              killProcessForce(child.pid, { tree: true });
               await Promise.race([
                 new Promise<void>((r) => child.once("exit", () => r())),
                 new Promise<void>((r) => setTimeout(r, 2000)),
@@ -368,8 +346,8 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
       };
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
-      if (child.exitCode === null && child.pid) {
-        killProcessTreeWindows(child.pid);
+      if (child.exitCode === null && child.signalCode === null && child.pid) {
+        killProcessForce(child.pid, { tree: true });
       }
       await rmDirWithRetry(profileDir);
     }

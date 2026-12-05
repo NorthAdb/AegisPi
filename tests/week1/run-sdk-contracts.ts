@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -963,7 +964,7 @@ async function runS5(workDir: string): Promise<ContractResult> {
     traceCheckDb.close();
     assert.equal(traceJournal.toLowerCase(), "wal");
 
-    // 3. Verify Windows single-instance lock rejects second live process AND releases immediately on Stop-Process -Force!
+    // 3. Verify Windows single-instance lock rejects second live process AND releases immediately on force kill!
     const lockDir = path.join(dir, "lock-test");
     mkdirSync(lockDir, { recursive: true });
     const holderScript = path.join(dir, "lock-holder.ts");
@@ -1006,15 +1007,11 @@ setInterval(() => {}, 60000);
     }
     assert.equal(secondRejected, true, "S5: second instance must be rejected while holder is alive");
 
-    // Kill holder with real Windows Stop-Process -Id <PID> -Force
-    const killRes = spawnSync(
-      "powershell.exe",
-      ["-NoProfile", "-Command", `Stop-Process -Id ${holderReady.pid} -Force`],
-      { encoding: "utf8" },
-    );
-    assert.equal(killRes.status, 0, `Stop-Process failed: ${killRes.stderr}`);
+    // Force kill the holder
+    const killRes = killProcessForce(holderReady.pid!);
+    assert.equal(killRes.status, 0, `Force kill failed: ${killRes.stderr}`);
     await new Promise<void>((resolve) => {
-      if (holder.exitCode !== null) resolve();
+      if (holder.exitCode !== null || holder.signalCode !== null) resolve();
       else holder.once("exit", () => resolve());
     });
 
@@ -1065,7 +1062,7 @@ setInterval(() => {}, 60000);
       id: "S5",
       status: "PASS",
       summary:
-        "Governance DB WAL+FULL+FK verified, Pi trace DB WAL verified, Windows Stop-Process -Force releases named-pipe exclusive lock immediately, tx rollback verified, and trace rollback detected via missing observed conversationId.",
+        "Governance DB WAL+FULL+FK verified, Pi trace DB WAL verified, Force kill releases the exclusive instance lock immediately, tx rollback verified, and trace rollback detected via missing observed conversationId.",
       evidence: {
         govPragmas,
         traceJournalMode: traceJournal,

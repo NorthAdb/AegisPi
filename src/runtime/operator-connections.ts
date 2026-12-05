@@ -44,7 +44,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
     active,
     resolveSecret: credentials.resolve,
     status: () => ({
-      available: process.platform === "win32",
+      available: credentials.available(),
       active: publicConnections(active),
       saved: publicConnections(saved),
       pendingRestart: saved !== active,
@@ -56,7 +56,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
     },
     async save(input: unknown): Promise<string | null> {
       if (applying || saving) return "settings_busy";
-      if (process.platform !== "win32") return "windows_protection_unavailable";
+      if (!credentials.available()) return "credential_protection_unavailable";
       if (!input || typeof input !== "object" || Array.isArray(input)) return "invalid_connection";
       const fields = input as Record<string, unknown>;
       const get = (key: string) => typeof fields[key] === "string" ? fields[key].trim() : "";

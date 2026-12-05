@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,11 +119,11 @@ async function spawnStage2Host(opts: {
     ...ready,
     logs: () => stdout + stderr,
     stop: async () => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
         const t = setTimeout(() => {
-          spawnSync("taskkill", ["/PID", String(ready.pid), "/T", "/F"], { windowsHide: true });
+          killProcessForce(ready.pid, { tree: true });
           resolve();
         }, 4000);
         child.once("exit", () => {

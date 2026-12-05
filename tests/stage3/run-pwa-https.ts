@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync } from "node:fs";
@@ -89,7 +90,7 @@ async function launchPinnedBrowser() {
     if (child.exitCode === null && child.signalCode === null && child.pid) {
       const exited = once(child, "exit");
       if (!await Promise.race([exited.then(() => true), delay(1500, false)])) {
-        spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+        killProcessForce(child.pid, { tree: true });
         await Promise.race([exited, delay(2000)]);
       }
     }

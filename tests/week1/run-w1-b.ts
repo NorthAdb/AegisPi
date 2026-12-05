@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -116,15 +117,15 @@ async function spawnHostProcess(opts: {
     child,
     stderr: () => stderrBuf,
     stopGracefully: async () => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
-        if (child.exitCode !== null) {
+        if (child.exitCode !== null || child.signalCode !== null) {
           resolve();
           return;
         }
         const t = setTimeout(() => {
-          spawnSync("powershell.exe", ["-NoProfile", "-Command", `Stop-Process -Id ${ready.pid} -Force`]);
+          killProcessForce(ready.pid!);
           resolve();
         }, 5000);
         child.once("exit", () => {
@@ -380,17 +381,16 @@ export async function runW1B(opts?: { dataDir?: string; evidenceDir?: string }) 
     assert.equal(preKillGov.claimCount, 1, "W1-B: claim count must be 1");
     logStep("gov_db_verified_submitting_before_kill", preKillGov);
 
-    // 6. Real Windows Force Kill: Stop-Process -Id <host1.pid> -Force
-    const killCommand = `Stop-Process -Id ${host1.pid} -Force`;
-    const killOut = spawnSync("powershell.exe", ["-NoProfile", "-Command", killCommand], { encoding: "utf8" });
-    assert.equal(killOut.status, 0, `Windows Stop-Process failed: ${killOut.stderr}`);
+    // 6. Force kill the running host
+    const killOut = killProcessForce(host1.pid);
+    assert.equal(killOut.status, 0, `Force kill failed: ${killOut.stderr}`);
     await new Promise<void>((resolve) => {
-      if (host1!.child.exitCode !== null) resolve();
+      if (host1!.child.exitCode !== null || host1!.child.signalCode !== null) resolve();
       else host1!.child.once("exit", () => resolve());
     });
     logStep("host1_force_killed", {
       killedPid: host1.pid,
-      killCommand,
+      killCommand: "killProcessForce",
       exitCode: host1.child.exitCode,
       signalCode: host1.child.signalCode,
     });

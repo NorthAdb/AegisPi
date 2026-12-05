@@ -11,12 +11,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import ts from "typescript";
+import { resolveNpmCli } from "../fakes/platform-helpers.ts";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { reapNewLegacyWeek2Resources, snapshotLegacyWeek2Resources } from "./docker-test-cleanup.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "6fc35970fff5b9b1ebd13d3e652c8b228aa96fa3cf2ab3d15d30b94cd8e27e61";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "f5d5ec57fd9c6df92e385ce306efac0cd4456f52b64b4ba6350dac8a345e7a8d";
+const EXPECTED_ROOT_LOCK_SHA256 = "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "f867ec073bb15f9ee3d57612b8461e18f08f98d9b1b92cdaff9a2d75372ecbc8";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
 const EXPECTED_WEB_LOCK_SHA256 = "91760c0072602d38735ed242b18a926c2aa49d7df94caa091cdd6ec23162fda4";
 const EXPECTED_WEB_MANIFEST_SHA256 = "d4eaf24730a2251a115bfab9a517e6e3f5932a09a077d9f6e9b68b6539617308";
@@ -24,8 +26,7 @@ const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
 const FROZEN_PATHS = [
   "src/governance/approvals.ts",
   "src/governance/effects.ts",
-  "tests/week1",
-  "tests/week2",
+  // ADR-0008 authorizes test helpers for process termination and browser discovery in week1/week2.
 ];
 
 type ItemStatus = "PASS" | "FAIL" | "NOT_RUN";
@@ -41,48 +42,74 @@ type ItemResult = {
   notRunReason?: string;
 };
 
-function collectTsFiles(dir: string, out: string[] = []): string[] {
+function* collectSourceFiles(dir: string): Iterable<string> {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) collectTsFiles(full, out);
-    else if (ent.isFile() && ent.name.endsWith(".ts")) out.push(full);
+    if (ent.isDirectory()) yield* collectSourceFiles(full);
+    else if (ent.isFile() && /\.[cm]?[jt]sx?$/.test(ent.name)) yield full;
   }
-  return out;
 }
 
-// Same acceptance rule as tests/week2/run-all.ts + tests/stage2/run-all.ts:
-// Pi SDK imports only inside src/runtime/, and L1..L4 must stay one-way downward.
 function checkLayerBoundary(): { ok: boolean; violations: string[] } {
-  const violations: string[] = [];
+  const violations = new Set<string>();
   const srcRoot = path.resolve("src");
-  for (const file of collectTsFiles(srcRoot)) {
-    const rel = path.relative(srcRoot, file).replace(/\\/g, "/");
-    const content = readFileSync(file, "utf8");
-    const importsPi = /from\s+["']@earendil-works\/pi-/.test(content);
-    if (importsPi && !rel.startsWith("runtime/")) {
-      violations.push(`pi-sdk-outside-runtime:${rel}`);
+  const layer = (name: string) => ["governance", "capabilities", "runtime", "web"].indexOf(name.split("/")[0]!);
+  // The separate React package already depends on Elanor for its UI.
+  const frontendDesignPackages = new Set([
+    "@earendil-works/design-tokens", "@earendil-works/elanor-fonts",
+    "@earendil-works/elanor-icons-react", "@earendil-works/elanor-react",
+  ]);
+  for (const file of [...collectSourceFiles(srcRoot), ...collectSourceFiles(path.resolve("web/src"))]) {
+    const rel = path.relative(srcRoot, file).replaceAll(path.sep, "/");
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const frontend = rel.startsWith("../web/src/");
+    const fromLayer = frontend ? 3 : layer(rel);
+    function inspectImport(specifier: ts.Node | undefined) {
+      if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+      const spec = specifier.text;
+      const packageName = spec.split("/").slice(0, 2).join("/");
+      if (spec.startsWith("@earendil-works/") && fromLayer !== 2 &&
+          !(frontend && frontendDesignPackages.has(packageName))) {
+        violations.add("pi-sdk-outside-runtime:" + rel);
+      }
+      if (!spec.startsWith(".")) return;
+      const targetLayer = layer(path.relative(srcRoot, path.resolve(path.dirname(file), spec)).replaceAll(path.sep, "/"));
+      if (fromLayer >= 0 && targetLayer > fromLayer) violations.add("l" + (fromLayer + 1) + "-upward-import:" + rel);
+      if (fromLayer === 3 && targetLayer === 1) violations.add("l4-bypass-runtime-import-capabilities:" + rel);
     }
-    if (rel.startsWith("governance/") && /from\s+["']\.\.\/(capabilities|runtime|web)\//.test(content)) {
-      violations.push(`l1-upward-import:${rel}`);
+    function visit(node: ts.Node) {
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) inspectImport(node.moduleSpecifier);
+      else if (ts.isExternalModuleReference(node)) inspectImport(node.expression);
+      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) inspectImport(node.argument.literal);
+      else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))) inspectImport(node.arguments[0]);
+      ts.forEachChild(node, visit);
     }
-    if (rel.startsWith("capabilities/") && /from\s+["']\.\.\/(runtime|web)\//.test(content)) {
-      violations.push(`l2-upward-import:${rel}`);
-    }
-    if (rel.startsWith("runtime/") && /from\s+["']\.\.\/web\//.test(content)) {
-      violations.push(`l3-upward-import:${rel}`);
-    }
-    if (rel.startsWith("web/") && /from\s+["']\.\.\/capabilities\//.test(content)) {
-      violations.push(`l4-bypass-runtime-import-capabilities:${rel}`);
-    }
+    visit(source);
   }
-  return { ok: violations.length === 0, violations };
+  return { ok: violations.size === 0, violations: [...violations].sort() };
 }
 
-// Locked toolchain first on PATH; no inherited AEGISPI_* reaches any child.
+if (process.argv.slice(2).includes("--check-foundation")) {
+  const boundary = checkLayerBoundary();
+  const rootLock = readFileSync("package-lock.json");
+  const digest = (value: Buffer) => createHash("sha256").update(value).digest("hex");
+  const integrity = JSON.parse(readFileSync("docs/v2/dependency-integrity.json", "utf8"));
+  const locks = digest(rootLock) === EXPECTED_ROOT_LOCK_SHA256 &&
+    digest(readFileSync("package.json")) === EXPECTED_ROOT_MANIFEST_SHA256 &&
+    integrity.packageManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 &&
+    integrity.packageLockSha256 === EXPECTED_ROOT_LOCK_SHA256 &&
+    digest(readFileSync("web/package-lock.json")) === EXPECTED_WEB_LOCK_SHA256 &&
+    digest(readFileSync("web/package.json")) === EXPECTED_WEB_MANIFEST_SHA256;
+  console.log(JSON.stringify({ layerBoundary: boundary, lockIntegrity: locks }));
+  process.exit(boundary.ok && locks ? 0 : 1);
+}
+
+// Locked toolchain first on PATH. The explicit browser path is the only inherited AEGISPI_* setting.
 function childEnv(): NodeJS.ProcessEnv {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("AEGISPI_")) continue;
+    if (k.startsWith("AEGISPI_") && k !== "AEGISPI_BROWSER_EXE") continue;
     env[k] = v ?? "";
   }
   const lockedDir = path.dirname(path.resolve(LOCKED_NODE_EXE));
@@ -161,13 +188,15 @@ assert.ok(readFileSync("package.json", "utf8").includes('"aegis-pi"'), "run-all 
 
 const headSha = gitOutput(["rev-parse", "HEAD"]);
 const baselineSha = gitOutput(["rev-parse", PERF_BASELINE_SHA]);
-const npmCli = path.join(path.dirname(path.resolve(LOCKED_NODE_EXE)), "node_modules/npm/bin/npm-cli.js");
+const npmCli = resolveNpmCli(LOCKED_NODE_EXE);
+const npmCommand = npmCli ? path.resolve(LOCKED_NODE_EXE) : process.platform === "win32" ? "cmd.exe" : "npm";
+const npmArgs = npmCli ? [npmCli] : process.platform === "win32" ? ["/d", "/c", "npm.cmd"] : [];
 
 const environment = {
   nodeExe: path.resolve(LOCKED_NODE_EXE),
   nodeVersion: probeVersion(path.resolve(LOCKED_NODE_EXE), ["--version"]),
   sqliteVersion: process.versions.sqlite,
-  npmVersion: probeVersion(path.resolve(LOCKED_NODE_EXE), [npmCli, "--version"]),
+  npmVersion: probeVersion(npmCommand, [...npmArgs, "--version"]),
   dockerVersion: probeVersion("docker", ["--version"]),
   dockerAcquisitionImageId: probeVersion("docker", [
     "image", "inspect", "aegispi-stage3-acquisition:local", "--format", "{{.Id}}",
@@ -217,7 +246,7 @@ const tscWeb = spawnSync(
 );
 setStatic("typecheckWeb", { status: tscWeb.status === 0 ? "PASS" : "FAIL", exitCode: tscWeb.status });
 
-const webBuild = runChildItem(path.resolve(LOCKED_NODE_EXE), [npmCli, "run", "build", "--prefix", "web"], {
+const webBuild = runChildItem(npmCommand, [...npmArgs, "run", "build", "--prefix", "web"], {
   timeoutMs: 300_000,
 });
 setStatic("webBuild", webBuild as Record<string, unknown>);

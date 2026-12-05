@@ -1,5 +1,6 @@
+import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -31,15 +32,10 @@ function sha256Text(s: string): string {
   return createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
 }
 
-function forceKillWindowsPid(pid: number): void {
-  spawnSync(
-    "powershell",
-    ["-NoProfile", "-Command", `Stop-Process -Id ${pid} -Force -ErrorAction SilentlyContinue`],
-    { encoding: "utf8", timeout: 10_000, windowsHide: true },
-  );
-}
+// Docker Desktop can reach the real crash barrier after the Linux fixture's polling deadline.
+const dockerCrashBarrierTimeoutMs = process.platform === "win32" ? 90_000 : 25_000;
 
-async function waitForFile(filePath: string, timeoutMs = 20_000): Promise<string> {
+async function waitForFile(filePath: string, timeoutMs: number): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (existsSync(filePath)) {
@@ -153,11 +149,11 @@ async function spawnFormalHost(opts: {
     runtimeEpoch: ready.runtimeEpoch,
     reconciledFileImports: ready.reconciledFileImports,
     stop: async () => {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill("SIGTERM");
       await new Promise<void>((resolve) => {
         const t = setTimeout(() => {
-          forceKillWindowsPid(ready.pid);
+          killProcessForce(ready.pid);
           resolve();
         }, 4000);
         child.once("exit", () => {
@@ -950,7 +946,7 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
 
     // =========================================================================
     // 5. W2-S3: REAL FORMAL HOST (src/index.ts) Crash AFTER Atomic Install & BEFORE Gov Receipt
-    //    + Real Windows Stop-Process -Force + Normal Startup Step 5c Recovery
+    //    + Real force kill + Normal Startup Step 5c Recovery
     //    + Host Baseline Snapshot Ignores Model-Spoofed baseSha256!
     // =========================================================================
     const formalDir = path.join(rootDir, "formal-host-v03");
@@ -1088,7 +1084,7 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
       assert.equal(chatRes.status, 200);
 
       // Wait for real formal host to hit barrier strictly AFTER atomic disk install and BEFORE gov receipt!
-      const barrierPayload = JSON.parse(await waitForFile(barrierFile, 25_000)) as {
+      const barrierPayload = JSON.parse(await waitForFile(barrierFile, dockerCrashBarrierTimeoutMs)) as {
         pid: number;
         logicalKey: string;
         importId: string;
@@ -1100,8 +1096,8 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
       assert.equal(sha256FileIfExists(formalCrashFile), formalCrashSha, "File must exist on disk before kill");
       const mtimeBeforeKill = statSync(formalCrashFile).mtimeMs;
 
-      // Force-kill real Windows host PID!
-      forceKillWindowsPid(hostCrash1.pid);
+      // Force-kill the running host!
+      killProcessForce(hostCrash1.pid);
       await new Promise((r) => setTimeout(r, 400));
 
       // Verify governance DB row is still PREPARED before restart!
@@ -1503,8 +1499,8 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
         }),
       });
       assert.equal(srChatRes.status, 200);
-      await waitForFile(srBarrierFile, 25_000);
-      forceKillWindowsPid(hostSr1.pid);
+      await waitForFile(srBarrierFile, dockerCrashBarrierTimeoutMs);
+      killProcessForce(hostSr1.pid);
       await new Promise((r) => setTimeout(r, 400));
 
       // During downtime: user modifies same-round-b.md AND revokes reports/revoked-cached.md BEFORE host restarts!
@@ -1780,8 +1776,8 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
         }),
       });
       assert.equal(wrkChatRes.status, 200);
-      await waitForFile(wrkBarrierFile, 25_000);
-      forceKillWindowsPid(hostWrk1.pid);
+      await waitForFile(wrkBarrierFile, dockerCrashBarrierTimeoutMs);
+      killProcessForce(hostWrk1.pid);
       await new Promise((r) => setTimeout(r, 400));
 
       // Edit wrk-b.md during downtime -> restarted Worker MUST keep Router's pre-crash frozen baseline!

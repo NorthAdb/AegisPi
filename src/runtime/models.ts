@@ -52,7 +52,7 @@ import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
-import { protectModelStream } from "./model-stream-secrets.ts";
+import { installStreamPipeline } from "./pi-sdk/stream-pipeline.ts";
 import type { SlotMarkerSpec } from "../governance/leak-scanner.ts";
 
 export interface ModelSlotConfig {
@@ -1170,56 +1170,53 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     let accumulatedThinking = "";
     let lastKind: string | undefined;
     let lastEmitAt = 0;
-    const origPush = underlyingStream.push.bind(underlyingStream);
-    const origEnd = underlyingStream.end.bind(underlyingStream);
-    underlyingStream.push = ((event: Parameters<AssistantMessageEventStream["push"]>[0]) => {
-      if (event.type === "error" && event.error) {
-        event.error.errorMessage = reduceAuthoritativeModelErrorCode(
-          fetchBoundaryOutcome,
-          event.error.stopReason,
-        );
-      } else if (
-        event.type === "done" &&
-        event.message &&
-        (event.message.stopReason === "error" || event.message.stopReason === "aborted")
-      ) {
-        event.message.errorMessage = reduceAuthoritativeModelErrorCode(
-          fetchBoundaryOutcome,
-          event.message.stopReason,
-        );
-      } else if ((event.type === "text_delta" || event.type === "thinking_delta") && typeof event.delta === "string" && event.delta.length > 0) {
-        const elapsedMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
-        const isFirst = firstTokenMs === null;
-        if (isFirst) firstTokenMs = elapsedMs;
-        if (event.type === "text_delta") accumulatedText += event.delta;
-        else accumulatedThinking += event.delta;
-        const nowPerf = performance.now();
-        if (config.onStreamTextDelta && (isFirst || lastKind !== event.type || nowPerf - lastEmitAt >= 40)) {
-          lastEmitAt = nowPerf;
-          lastKind = event.type;
-          config.onStreamTextDelta({
-            conversationId: owner.conversationId,
-            ownerTaskId: owner.ownerTaskId,
-            requestId,
-            delta: event.delta,
-            accumulatedText,
-            accumulatedThinking,
-            firstTokenMs: firstTokenMs!,
-            elapsedMs,
-          });
-        }
-      }
-      return origPush(event);
-    }) as AssistantMessageEventStream["push"];
-    underlyingStream.end = ((result?: AssistantMessage) => {
-      if (result && (result.stopReason === "error" || result.stopReason === "aborted")) {
-        result.errorMessage = reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, result.stopReason);
-      }
-      return origEnd(result);
-    }) as AssistantMessageEventStream["end"];
-    protectModelStream(underlyingStream, [
+    installStreamPipeline(underlyingStream, [
       ...config.vault.registeredSlotMarkersForAudit(), ...(config.additionalSecretMarkers?.() ?? []),
-    ]);
+    ], {
+      onEvent(event) {
+        if (event.type === "error" && event.error) {
+          event.error.errorMessage = reduceAuthoritativeModelErrorCode(
+            fetchBoundaryOutcome,
+            event.error.stopReason,
+          );
+        } else if (
+          event.type === "done" &&
+          event.message &&
+          (event.message.stopReason === "error" || event.message.stopReason === "aborted")
+        ) {
+          event.message.errorMessage = reduceAuthoritativeModelErrorCode(
+            fetchBoundaryOutcome,
+            event.message.stopReason,
+          );
+        } else if ((event.type === "text_delta" || event.type === "thinking_delta") && typeof event.delta === "string" && event.delta.length > 0) {
+          const elapsedMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
+          const isFirst = firstTokenMs === null;
+          if (isFirst) firstTokenMs = elapsedMs;
+          if (event.type === "text_delta") accumulatedText += event.delta;
+          else accumulatedThinking += event.delta;
+          const nowPerf = performance.now();
+          if (config.onStreamTextDelta && (isFirst || lastKind !== event.type || nowPerf - lastEmitAt >= 40)) {
+            lastEmitAt = nowPerf;
+            lastKind = event.type;
+            config.onStreamTextDelta({
+              conversationId: owner.conversationId,
+              ownerTaskId: owner.ownerTaskId,
+              requestId,
+              delta: event.delta,
+              accumulatedText,
+              accumulatedThinking,
+              firstTokenMs: firstTokenMs!,
+              elapsedMs,
+            });
+          }
+        }
+      },
+      onResult(result) {
+        if (result.stopReason === "error" || result.stopReason === "aborted") {
+          result.errorMessage = reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, result.stopReason);
+        }
+      },
+    });
 
     // 7. Observe terminal AssistantMessage for idempotent settlement (T7)
     // Missing usage or transport error leaves reservation HELD for CHARGED_BOUND timeout!

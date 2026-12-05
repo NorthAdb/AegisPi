@@ -1,3 +1,4 @@
+import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -42,7 +43,8 @@ import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead, revokeSourceReadGrant } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
 import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "./governance/recovery.ts";
-import { AegisHostRuntime, checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity, type AegisHostConfig } from "./runtime/harness.ts";
+import { AegisHostRuntime, type AegisHostConfig } from "./runtime/harness.ts";
+import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "./runtime/pi-sdk/index.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
 import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
@@ -111,6 +113,7 @@ if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <
   }
 }
 const bindHost = args["bind-host"] ?? "127.0.0.1";
+if (process.platform !== "win32") await checkListenPort(bindHost, port);
 const modelBaseUrl = args["model-base-url"] ?? process.env["AEGISPI_MODEL_BASE_URL"] ?? "http://127.0.0.1:4391";
 const smtpHost = args["smtp-host"] ?? process.env["AEGISPI_SMTP_HOST"] ?? "127.0.0.1";
 const smtpPort = Number(args["smtp-port"] ?? process.env["AEGISPI_SMTP_PORT"] ?? "4392");
@@ -120,6 +123,13 @@ const managementId = args["windows-management-id"];
 if (managementId !== undefined && (process.platform !== "win32" || !/^[a-f0-9]{32}$/.test(managementId) || !consoleToken)) {
   throw new Error("Invalid Windows management configuration.");
 }
+const unixSocketArg = args["unix-management-socket"];
+if (unixSocketArg !== undefined &&
+    (process.platform === "win32" || !path.isAbsolute(unixSocketArg) ||
+      Buffer.byteLength(path.resolve(unixSocketArg), "utf8") >= 104 || !consoleToken?.trim())) {
+  throw new Error("Unix management requires a short absolute socket path and console token.");
+}
+const unixSocketPath = unixSocketArg && path.resolve(unixSocketArg);
 const principalTokensRaw = args["principal-tokens-json"] ?? process.env["AEGISPI_PRINCIPAL_TOKENS_JSON"];
 
 let consoleTokens: Record<string, string> | undefined = undefined;
@@ -1736,9 +1746,11 @@ function requestRestart() {
   });
 }
 
+let unixManagement: Awaited<ReturnType<typeof openUnixManagement>> | undefined;
 let shutdownTask: Promise<void> | undefined;
 const shutdown = () => shutdownTask ??= (async () => {
   closing = true;
+  unixManagement?.close();
   await restartTask;
   await running.close();
 })();
@@ -1777,4 +1789,14 @@ if (managementId && consoleToken) {
   });
   management.listen(`\\\\.\\pipe\\aegispi-manage-${managementId}`);
   management.unref();
+}
+
+if (unixSocketPath && consoleToken) {
+  try {
+    unixManagement = await openUnixManagement(unixSocketPath, consoleToken, shutdown);
+  } catch {
+    process.stderr.write("Could not open the Unix management socket.\n");
+    await shutdown();
+    process.exitCode = 1;
+  }
 }

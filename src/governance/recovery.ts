@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { acquireDataDirLock } from "./lock.ts";
@@ -24,23 +24,6 @@ export interface PairedManifestRow {
   last_change_counter: number;
   known_pi_task_ids_json: string;
   updated_at: number;
-}
-
-/**
- * Reads SQLite header file-change-counter (bytes 24..27, big-endian uint32)
- * strictly read-only without opening a write connection on Pi's trace DB.
- */
-export function readSqliteChangeCounterReadOnly(filePath: string): number {
-  if (!existsSync(filePath)) return 0;
-  const fd = openSync(filePath, "r");
-  try {
-    const buf = Buffer.alloc(32);
-    const bytesRead = readSync(fd, buf, 0, 32, 0);
-    if (bytesRead < 28) return 0;
-    return buf.readUInt32BE(24);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 export function getActiveEpoch(db: DatabaseSync): RuntimeEpochRow | null {
@@ -102,7 +85,7 @@ export function ensureActiveEpochAndManifest(
 }
 
 export interface PairedTraceObservation {
-  tracePath: string;
+  changeCounter: number;
   anchorPresent: boolean;
   anchorTraceIdentityFound: string | null;
   currentWatermark: number;
@@ -134,7 +117,7 @@ export function verifyPairedTraceManifest(
     };
   }
 
-  const observedChangeCounter = readSqliteChangeCounterReadOnly(obs.tracePath);
+  const observedChangeCounter = obs.changeCounter;
 
   // Freshly initialized manifest (watermark=0 and never anchored yet) skips regression checks.
   const wasAnchored = manifest.last_trace_watermark > 0 || manifest.last_change_counter > 0;
@@ -210,13 +193,13 @@ export function verifyPairedTraceManifest(
 export function advancePairedManifest(
   db: DatabaseSync,
   params: {
-    tracePath: string;
+    changeCounter: number;
     watermark: number;
     knownTaskIds?: number[];
     now: number;
   },
 ): PairedManifestRow {
-  const changeCounter = readSqliteChangeCounterReadOnly(params.tracePath);
+  const changeCounter = params.changeCounter;
   return withImmediateTx(db, () => {
     const manifest = getPairedManifest(db);
     if (!manifest) {
