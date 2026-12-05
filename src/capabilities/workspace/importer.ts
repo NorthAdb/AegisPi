@@ -666,6 +666,7 @@ export class ManagedWorkspaceImporter {
     targetRelPath: string;
     /** Base target SHA-256 captured by HOST at task snapshot time (NEVER from model args); null means target did NOT exist. */
     baseSha256: string | null;
+    managedWriteAllowed?: () => boolean;
     maxFiles?: number;
     maxFileBytes?: number;
     maxTotalBytes?: number;
@@ -1132,7 +1133,8 @@ export class ManagedWorkspaceImporter {
         operation: "write",
         path: normalizedRelPath,
       });
-      if (!postExportWriteAuth.ok) {
+      if (!postExportWriteAuth.ok || params.managedWriteAllowed?.() === false) {
+        const reason = postExportWriteAuth.ok ? "workspace_binding_changed" : `${postExportWriteAuth.code}: ${postExportWriteAuth.reason}`;
         this.#recordRejectedImport(params.govDb, {
           importId,
           logicalKey: `${params.logicalKey}:postexp_denied:${importId}`,
@@ -1144,13 +1146,13 @@ export class ManagedWorkspaceImporter {
           baseSha256: params.baseSha256,
           volumeName: params.volumeName,
           containerId: params.containerId ?? null,
-          reason: `post_export_${postExportWriteAuth.code}: ${postExportWriteAuth.reason}`,
+          reason: `post_export_${reason}`,
           now,
         });
         return {
           ok: false,
           code: "workspace_write_denied",
-          message: postExportWriteAuth.reason,
+          message: postExportWriteAuth.ok ? "The managed write binding changed." : postExportWriteAuth.reason,
           importId,
           state: "REJECTED",
           targetRelPath: normalizedRelPath,

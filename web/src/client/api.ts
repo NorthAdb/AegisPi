@@ -396,7 +396,7 @@ export interface OperatorWorkspace {
 export interface WorkspaceDisclosure {
   root?: string;
   target: { provider: string; modelId: string; baseUrl: string } | null;
-  files: Array<{ relPath: string; contentDigest: string | null; confirmation: string; granted: boolean; managedGrant: boolean }>;
+  files: Array<{ relPath: string; contentDigest: string | null; confirmation: string; granted: boolean; managedGrant: boolean; automatic?: boolean }>;
 }
 
 export type WorkspaceFilesResponse = {
@@ -422,6 +422,8 @@ export type WorkspaceDirectories = {
 export const workspaceDownloadUrl = (relPath: string) => "/api/workspace/files/download?path=" + encodeURIComponent(relPath);
 
 export interface OperatorPreferences {
+  trustProfile: "standard" | "strict";
+  vaultRoot?: string | null;
   workspace?: OperatorWorkspace | null;
   taskLimitMu?: number;
   dayLimitMu?: number;
@@ -450,6 +452,8 @@ export interface OperatorSettings {
 export interface OperatorSettingsResponse {
   customMcpAvailable?: boolean;
   workspaceWarning?: "invalid_workspace_root";
+  vaultWarning?: "invalid_vault_root";
+  sandboxConfigured?: boolean;
   webSearch?: { provider: "brave" | "tavily" | "searxng" | null; endpoint?: string; allowPrivate?: boolean; credentialConfigured: boolean };
   ok: boolean;
   settings?: OperatorSettings;
@@ -1017,7 +1021,7 @@ export const api = {
       method: "PUT", body: JSON.stringify({ authorized, confirmation }),
     }),
   updateOperatorSettings: (patch: Partial<OperatorPreferences>) =>
-    reqJson<OperatorSettingsResponse>("/api/operator-settings", {
+    reqJson<OperatorSettingsResponse>("/api/operator/settings", {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),

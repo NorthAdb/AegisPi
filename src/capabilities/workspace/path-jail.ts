@@ -14,6 +14,37 @@ export function sameWorkspaceFile(left: BigIntStats, right: BigIntStats): boolea
   return left.dev === right.dev && left.ino === right.ino && left.birthtimeNs === right.birthtimeNs;
 }
 
+export const VAULT_READ_DIRECTORIES = ["raw", "wiki", "briefings"] as const;
+
+export function isVaultRootRule(segments: readonly string[], target: "file" | "directory"): boolean {
+  if (!VAULT_READ_DIRECTORIES.some((directory) => directory === segments[0]) ||
+      segments.some((segment) => segment.startsWith("."))) return false;
+  return target === "directory" || (segments.length > 1 && /\.md$/i.test(segments.at(-1)!));
+}
+
+export function pathWithin(root: string, target: string): boolean {
+  const relative = path.relative(root, target);
+  return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
+}
+
+export function validateVaultRoot(input: unknown, dataDir: string): string {
+  try {
+    if (typeof input !== "string" || !path.isAbsolute(input) || input.startsWith("\\") || input.length > 1024) {
+      throw new Error("invalid_vault_root");
+    }
+    const { root } = path.parse(input);
+    const relative = input.slice(root.length);
+    const jail = validateAndResolveWorkspacePath(root, relative, "directory");
+    if (!jail.ok || !lstatSync(jail.absolutePath).isDirectory()) throw new Error("invalid_vault_root");
+    const absolute = realpathSync.native(jail.absolutePath);
+    const protectedDir = existsSync(dataDir) ? realpathSync.native(dataDir) : path.resolve(dataDir);
+    if (path.relative(jail.absolutePath, absolute) || pathWithin(protectedDir, absolute) || pathWithin(absolute, protectedDir)) {
+      throw new Error("invalid_vault_root");
+    }
+    return absolute;
+  } catch { throw new Error("invalid_vault_root"); }
+}
+
 export interface ValidatedWorkspacePath {
   ok: true;
   normalizedRelPath: string;

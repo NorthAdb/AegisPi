@@ -6,6 +6,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import {
   browseWorkspaceDirectories, MAX_WORKSPACE_UPLOAD_BYTES, workspaceFileConsole, WorkspaceFileConflict, WorkspaceReadError,
 } from "../runtime/workspace-console.ts";
+import { VAULT_TOOL_PREFIX } from "../runtime/vault-workspace.ts";
 import { bodyLimit } from "hono/body-limit";
 import { CustomMcpError, isCustomMcpServerId, isCustomMcpToolName } from "../runtime/custom-mcp-registry.ts";
 import { streamSSE } from "hono/streaming";
@@ -118,6 +119,7 @@ import {
   matchesMemoryDisclosureGrant,
   memoryModelSourceId,
   workspaceModelSourceId,
+  vaultModelSourceId,
   revokeModelDisclosureGrant,
   revokeSourceReadGrant,
 } from "../governance/policy.ts";
@@ -213,6 +215,7 @@ export interface WebServerConfig {
   defaultPrincipalId?: string;
   operatorSettings?: ReturnType<typeof openOperatorSettings>;
   hotApplyModelSettings?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[1];
+  hotApplyWorkspace?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[2];
   configuredWorkspaceReadPaths?: readonly string[];
   operatorConnections?: ReturnType<typeof openOperatorConnections>;
   listOperatorModelCatalog?: typeof listOperatorModelCatalog;
@@ -1697,10 +1700,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: false, error: "settings_forbidden" }, 403);
     }
     c.header("cache-control", "no-store");
+    if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
     await next();
   };
   app.use("/api/operator-settings", checkOperatorSettings);
   app.use("/api/operator-settings/*", checkOperatorSettings);
+  app.use("/api/operator/settings", checkOperatorSettings);
   const checkWorkspaceOperator: typeof checkOperatorSettings = async (c, next) => {
     if (!canManageSettings(c.get("authSession").principalId) || config.host.config.egressPolicy?.stage !== 3) {
       return c.json({ error: "workspace_forbidden" }, 403);
@@ -1761,12 +1766,14 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   const operatorSettingsResponse = () => {
-    const { workspaceWarning, ...settings } = config.operatorSettings!.get();
-    return { ok: true, settings, workspaceWarning,
+    const { workspaceWarning, vaultWarning, ...settings } = config.operatorSettings!.get();
+    return { ok: true, settings, workspaceWarning, vaultWarning,
+      sandboxConfigured: Boolean(config.host.config.stageThreeSandbox?.templates.length),
       credentials: config.operatorCredentialStatus, connections: config.operatorConnections?.status(),
       webSearch: config.host.config.webSearch?.status(), customMcpAvailable: Boolean(config.host.customMcp) };
   };
   app.get("/api/operator-settings", (c) => c.json(operatorSettingsResponse()));
+  app.get("/api/operator/settings", (c) => c.json(operatorSettingsResponse()));
   app.put("/api/operator-settings/web-search", bodyLimit({ maxSize: 4096 }), async (c) => {
     const search = config.host.config.webSearch;
     if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
@@ -1794,15 +1801,17 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: false, error: code }, 502);
     }
   });
-  app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
+  for (const route of ["/api/operator-settings", "/api/operator/settings"]) app.patch(route, bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
+    if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
     try {
-      if (!config.operatorSettings!.update(input, config.hotApplyModelSettings)) {
+      if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
-      if (["invalid_workspace", "invalid_workspace_root", "workspace_write_binding_required", "budget_below_model_reservation"].includes(code)) {
+      if (["invalid_workspace", "invalid_workspace_root", "invalid_vault_root", "vault_managed_workspace_overlap",
+        "workspace_write_binding_required", "budget_below_model_reservation"].includes(code)) {
         return c.json({ ok: false, error: code }, 400);
       }
       return c.json({ ok: false, error: "settings_write_failed" }, 500);
@@ -1820,6 +1829,20 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   const workspaceDisclosure = (principalId: string, relPath: string) => {
     const target = activeRouterDestination(principalId);
+    const vault = config.host.config.vaultWorkspace;
+    if (target && vault?.configured() && relPath.startsWith(VAULT_TOOL_PREFIX)) {
+      const item = vault.disclosureFile(config.host.govDb, target, relPath);
+      if (!item) return null;
+      const { contentDigest, binding, automatic } = item;
+      const sourceId = vaultModelSourceId(relPath, contentDigest, binding);
+      const grants = listDestinationDisclosureGrants(config.host.govDb, { ...target, slotName: "router" })
+        .filter((grant) => grant.source_type === "vault_read" && grant.provider === target.provider &&
+          grant.model_id === target.modelId && grant.base_url === target.baseUrl && grant.slot_name === "*" &&
+          grant.source_id.startsWith(relPath + "@") && /^[a-f0-9]{64}$/.test(grant.source_id.slice(relPath.length + 1)));
+      return { target, sourceType: "vault_read", sourceId, grants, contentDigest, automatic,
+        confirmation: sha256Hex(JSON.stringify({ ...target, sourceId, automatic })),
+        granted: automatic || grants.some((grant) => grant.source_id === sourceId) };
+    }
     const root = config.host.config.workspaceReadRoot;
     if (config.host.config.egressPolicy?.stage !== 3 || !root || !target ||
         !hasActiveScopeAccess(config.host.govDb, target.scopeId, principalId)) return null;
@@ -1839,7 +1862,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .filter((grant) => grant.source_type === "workspace_read" && grant.provider === target.provider &&
         grant.model_id === target.modelId && grant.base_url === target.baseUrl && grant.slot_name === "*" &&
         grant.source_id.startsWith(sourceKey + "@") && /^[a-f0-9]{64}$/.test(grant.source_id.slice(sourceKey.length + 1)));
-    return { target, sourceId, grants, contentDigest, confirmation: sha256Hex(JSON.stringify({ ...target, root, relPath, contentDigest })),
+    return { target, sourceType: "workspace_read", sourceId, grants, contentDigest, automatic: false,
+      confirmation: sha256Hex(JSON.stringify({ ...target, root, relPath, contentDigest })),
       granted: grants.some((grant) => grant.source_id === sourceId) };
   };
 
@@ -1849,6 +1873,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return [...new Set([
       ...rules.filter((rule) => !rule.endsWith("/")),
       ...workspaceFiles(principalId).list().files.map((file) => file.relPath),
+      ...config.host.config.vaultWorkspace?.disclosurePaths(config.host.govDb, {
+        principalId, scopeId: config.host.config.defaultScopeId ?? "scope:default",
+      }) ?? [],
     ])];
   };
 
@@ -1859,7 +1886,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json({ root, target, files: workspaceDisclosurePaths(principalId).flatMap((relPath) => {
       const item = workspaceDisclosure(principalId, relPath);
       return item ? [{ relPath, confirmation: item.confirmation, contentDigest: item.contentDigest,
-        granted: item.granted, managedGrant: item.grants.length > 0 }] : [];
+        granted: item.granted, automatic: item.automatic, managedGrant: item.grants.length > 0 }] : [];
     }) });
   });
 
@@ -1870,7 +1897,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: false, error: "workspace_disclosure_unavailable" }, 400);
     }
     const item = workspaceDisclosure(c.get("authSession").principalId, input.relPath);
-    if (!item || input.confirmation !== item.confirmation || (input.authorized && !item.sourceId)) {
+    if (!item || input.confirmation !== item.confirmation || (input.authorized && (!item.sourceId || item.automatic))) {
       return c.json({ ok: false, error: "workspace_confirmation_required" }, 409);
     }
     const now = nowFn();
@@ -1880,7 +1907,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       }
     }
     if (input.authorized && !item.granted && item.sourceId) {
-      grantModelDisclosure(config.host.govDb, { ...item.target, sourceType: "workspace_read", sourceId: item.sourceId, slotName: "*", now });
+      grantModelDisclosure(config.host.govDb, { ...item.target, sourceType: item.sourceType, sourceId: item.sourceId, slotName: "*", now });
     }
     return c.json({ ok: true });
   });

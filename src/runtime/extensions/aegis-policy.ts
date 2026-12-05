@@ -1,5 +1,7 @@
 import { type Context } from "@earendil-works/chord/context";
+import path from "node:path";
 import { readWorkspaceFile, listWorkspaceFiles, isWorkspaceReadablePath, WorkspaceReadError } from "../../capabilities/workspace/reader.ts";
+import { VAULT_TOOL_PREFIX, type createVaultWorkspace } from "../vault-workspace.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   defineExtension,
@@ -227,9 +229,10 @@ export interface AegisPolicyExtensionOptions {
   workspaceWriteHandler?: ManagedWorkspaceWriteHandler;
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
+  vaultWorkspace?: ReturnType<typeof createVaultWorkspace>;
   workspaceProtectedDataDir?: string;
   resolveWorkspaceDestination?: (conversationId: string) => {
-    provider: string; modelId: string; baseUrl: string; slotName: string;
+    provider: string; modelId: string; baseUrl: string; slotName: string; outboundAuthorized: boolean;
   } | undefined;
   onWorkerToolOutput?: (conversationId: string, text: string) => void;
   codeModeEnabled?: boolean;
@@ -1374,16 +1377,34 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const auth = stageThreeAuthority(String(api.conversationId), name);
       const root = options.workspaceReadRoot;
       const argument = (args as { path?: string }).path;
-      if (!root || !auth || typeof argument === "string" && argument.length > 512) {
+      if (!auth || (argument !== undefined && (typeof argument !== "string" || argument.length > 512))) {
         return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
       }
-      const safePath = (relPath: string) => isWorkspaceReadablePath(root, relPath, options.workspaceProtectedDataDir);
+      const vault = options.vaultWorkspace;
+      const vaultPath = argument?.replaceAll("\\", "/");
+      if (vault?.configured() && vaultPath?.startsWith(VAULT_TOOL_PREFIX)) {
+        try {
+          const result = vault.execute(options.govDb, auth, { toolPath: vaultPath, listing: name === "workspace_list_files",
+            destination: options.resolveWorkspaceDestination?.(auth.conversationId), now: nowFn(),
+            markers: options.vault?.registeredSlotMarkersForAudit() ?? [] });
+          return { isError: result.denied, output: [{ type: "text", text: result.text }] };
+        } catch (error) {
+          return { isError: true, output: [{ type: "text", text: error instanceof WorkspaceReadError ? error.code : "workspace_read_failed" }] };
+        }
+      }
+      if (!root) return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
+      const safePath = (relPath: string) => isWorkspaceReadablePath(root, relPath, options.workspaceProtectedDataDir) &&
+        !vault?.excludesLegacy(path.resolve(root, relPath));
       const readGrant = (path?: string) => checkSourceReadAuthorized(options.govDb, {
         ...auth, sourceType: "workspace", resourceId: "workspace", operation: "read", path,
       });
-      const allowed = (relPath: string) => safePath(relPath) &&
-        (!options.workspaceReadPaths || options.workspaceReadPaths.some((rule) => workspacePathMatchesRule(relPath, rule))) &&
-        readGrant(relPath).ok;
+      const allowed = (relPath: string) => {
+        if (!safePath(relPath) || (options.workspaceReadPaths && !options.workspaceReadPaths.some((rule) => workspacePathMatchesRule(relPath, rule)))) return false;
+        const grant = readGrant(relPath);
+        if (!grant.ok) return false;
+        const bound = (JSON.parse(grant.grant.constraints_json) as { operatorWorkspaceRoot?: string }).operatorWorkspaceRoot;
+        return bound === undefined || path.relative(root, bound) === "";
+      };
       try {
         const rawCanonical = argument?.replaceAll("\\", "/").replace(/\/+/g, "/");
         const canonical = name === "workspace_list_files" && rawCanonical !== undefined &&

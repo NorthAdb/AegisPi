@@ -10,6 +10,8 @@ export interface OperatorWorkspace {
 }
 
 export interface OperatorPreferences {
+  trustProfile: "standard" | "strict";
+  vaultRoot?: string | null;
   workspace?: OperatorWorkspace | null;
   taskLimitMu?: number;
   dayLimitMu?: number;
@@ -24,13 +26,14 @@ export interface OperatorPreferences {
 }
 
 interface OperatorSettingsPolicy {
-  defaults: OperatorPreferences;
+  defaults: Omit<OperatorPreferences, "trustProfile"> & Pick<Partial<OperatorPreferences>, "trustProfile">;
   modelChoices: string[];
   outputLimits: { router: number; worker: number };
   gmailMailboxes: string[];
   githubWritesAvailable: boolean;
   thinkingLevels?: (modelId: string) => ModelThinkingLevel[];
   validateWorkspace?: (input: unknown) => OperatorWorkspace | null;
+  validateVaultRoot?: (input: unknown) => string | null;
   isInvalidWorkspaceRoot?: (error: unknown) => boolean;
   minimumBudgetMu?: (next: OperatorPreferences) => number;
   normalizeThinking?: (modelId: string, level: ModelThinkingLevel) => ModelThinkingLevel;
@@ -57,6 +60,8 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
 
   const { defaults, modelChoices, outputLimits, gmailMailboxes, githubWritesAvailable } = policy;
   let active: OperatorPreferences = {
+    trustProfile: stored.trustProfile === "standard" && policy.validateVaultRoot ? "standard" :
+      stored.trustProfile === undefined && !Object.keys(stored).length ? defaults.trustProfile ?? "strict" : "strict",
     routerModelId: stored.routerModelId && modelChoices.includes(stored.routerModelId) ? stored.routerModelId : defaults.routerModelId,
     workerModelId: stored.workerModelId && modelChoices.includes(stored.workerModelId) ? stored.workerModelId : defaults.workerModelId,
     routerMaxTokens: validLimit(stored.routerMaxTokens, outputLimits.router) ? stored.routerMaxTokens : defaults.routerMaxTokens,
@@ -64,6 +69,11 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     gmailMailbox: stored.gmailMailbox && gmailMailboxes.includes(stored.gmailMailbox) ? stored.gmailMailbox : defaults.gmailMailbox,
     githubWritesEnabled: githubWritesAvailable && (stored.githubWritesEnabled ?? defaults.githubWritesEnabled) === true,
   };
+  let vaultWarning: "invalid_vault_root" | undefined;
+  if (policy.validateVaultRoot) {
+    try { active.vaultRoot = policy.validateVaultRoot(stored.vaultRoot ?? defaults.vaultRoot ?? null); }
+    catch { active.vaultRoot = null; vaultWarning = "invalid_vault_root"; }
+  }
   if (policy.normalizeThinking) {
     active.routerThinkingLevel = policy.normalizeThinking(active.routerModelId, stored.routerThinkingLevel ?? defaults.routerThinkingLevel ?? "off");
     active.workerThinkingLevel = policy.normalizeThinking(active.workerModelId, stored.workerThinkingLevel ?? defaults.workerThinkingLevel ?? "high");
@@ -95,13 +105,16 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     gmailMailboxes,
     githubWritesAvailable,
     workspaceWarning,
+    vaultWarning,
   });
 
-  function update(input: unknown, hotApply?: (next: OperatorPreferences, persist: () => void) => void): boolean {
+  function update(input: unknown, hotApply?: (next: OperatorPreferences, persist: () => void) => void,
+    applyWorkspace?: (next: OperatorWorkspace | null, persist: () => void) => void): boolean {
     if (!input || typeof input !== "object" || Array.isArray(input)) return false;
     const patch = input as Record<string, unknown>;
     const keys = Object.keys(patch);
     if (keys.length === 0 || keys.some((key) => !Object.hasOwn(active, key))) return false;
+    if ("trustProfile" in patch && (!policy.validateVaultRoot || (patch.trustProfile !== "standard" && patch.trustProfile !== "strict"))) return false;
     if ("routerModelId" in patch && (typeof patch.routerModelId !== "string" || !modelChoices.includes(patch.routerModelId))) return false;
     if ("workerModelId" in patch && (typeof patch.workerModelId !== "string" || !modelChoices.includes(patch.workerModelId))) return false;
     if ("routerMaxTokens" in patch && !validLimit(patch.routerMaxTokens, outputLimits.router)) return false;
@@ -128,23 +141,37 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
         next[key] = policy.normalizeThinking(model, next[key] ?? "off");
       }
     }
+    if ("vaultRoot" in patch) {
+      if (!policy.validateVaultRoot) return false;
+      next.vaultRoot = policy.validateVaultRoot(patch.vaultRoot);
+    }
     const persist = () => {
-      const persisted = { ...stored, ...next };
+      const persisted: Partial<OperatorPreferences> = { ...stored, ...next };
+      if (!policy.validateVaultRoot) persisted.trustProfile = stored.trustProfile;
       if (workspaceWarning && !("workspace" in patch) && next.workspace === undefined) persisted.workspace = stored.workspace;
+      if (vaultWarning && !("vaultRoot" in patch)) persisted.vaultRoot = stored.vaultRoot;
       for (const key of budgetKeys) if (!hasBudgetOverride(key) && !Object.hasOwn(patch, key)) delete persisted[key];
       atomicOperatorWrite(file, JSON.stringify(persisted, null, 2) + "\n");
       stored = persisted;
     };
-    if (hotApply && keys.some((key) => modelKeys.some((modelKey) => modelKey === key))) {
-      const running = {
-        ...active,
+    const running = { ...active };
+    if ("trustProfile" in patch) running.trustProfile = next.trustProfile;
+    if ("vaultRoot" in patch) running.vaultRoot = next.vaultRoot;
+    if ("workspace" in patch) running.workspace = next.workspace;
+    const applyModelSettings = () => {
+      if (!hotApply || !keys.some((key) => modelKeys.some((modelKey) => modelKey === key))) return persist();
+      Object.assign(running, {
         routerModelId: next.routerModelId, workerModelId: next.workerModelId,
         routerMaxTokens: next.routerMaxTokens, workerMaxTokens: next.workerMaxTokens,
         routerThinkingLevel: next.routerThinkingLevel, workerThinkingLevel: next.workerThinkingLevel,
-      };
+      });
       hotApply(running, persist);
-      active = running;
-    } else persist();
+    };
+    if ("workspace" in patch && applyWorkspace) applyWorkspace(next.workspace ?? null, applyModelSettings);
+    else applyModelSettings();
+    if ("workspace" in patch) workspaceWarning = undefined;
+    if ("vaultRoot" in patch) vaultWarning = undefined;
+    active = running;
     saved = next;
     return true;
   }

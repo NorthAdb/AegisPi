@@ -49,6 +49,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [workspace, setWorkspace] = useState({ root: "", read: "", write: "", task: "", day: "" });
   const [workspaceDisclosure, setWorkspaceDisclosure] = useState<WorkspaceDisclosure | null>(null);
   const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
+  const [vaultRoot, setVaultRoot] = useState("");
+  const [browsingVault, setBrowsingVault] = useState(false);
   const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure().then(({ data }) => setWorkspaceDisclosure(data));
   useEffect(() => {
     if (section === "workspace") void refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
@@ -99,6 +101,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         root: saved.workspace?.root ?? "", read: saved.workspace?.readPaths.join("\n") ?? "",
         write: saved.workspace?.writePaths.join("\n") ?? "", task: money.input(saved.taskLimitMu), day: money.input(saved.dayLimitMu),
       });
+      setVaultRoot(saved.vaultRoot ?? "");
       setThinking({ router: saved.routerThinkingLevel, worker: saved.workerThinkingLevel });
       setState(info.data);
       setConnections(status.data.status);
@@ -264,6 +267,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
           invalid_settings: "请检查输入值是否在宿主支持的范围内。",
           invalid_workspace: "请选择本机现有目录，并检查白名单中的相对路径。",
           invalid_workspace_root: "请选择可访问且不经过链接的本机目录。",
+          invalid_vault_root: "请选择现有的 AegisWiki 目录，并确认它与宿主数据目录分开。",
+          vault_managed_workspace_overlap: "请选择与受管 Docker 工作区互不重叠的目录。",
           workspace_write_binding_required: "受管写入需要使用已配置沙箱镜像的工作区。",
           budget_below_model_reservation: "两项预算都不得低于模型单次保守预留上界。",
         };
@@ -271,12 +276,16 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         return;
       }
       setState(data);
+      if ("vaultRoot" in patch) setVaultRoot(data.settings.active.vaultRoot ?? "");
+      const workspaceChanged = "workspace" in patch || "vaultRoot" in patch || "trustProfile" in patch;
+      if (workspaceChanged) await refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
       setThinking({ router: data.settings.saved.routerThinkingLevel, worker: data.settings.saved.workerThinkingLevel });
       if (Object.keys(patch).some((key) => key.startsWith("router") || key.startsWith("worker"))) {
         const status = await api.getConnectorsStatus().catch(() => null);
         if (status?.data.ok) setConnections(status.data.status);
       }
-      setNotice(data.settings.pendingRestart ? "已保存。点击「应用配置」后生效。" : "已保存，当前运行配置已更新。");
+      setNotice(workspaceChanged ? "已保存，工作区治理设置已生效。" :
+        data.settings.pendingRestart ? "已保存。点击「应用配置」后生效。" : "已保存，当前运行配置已更新。");
     } catch {
       setIssue("无法连接到本机宿主。");
     } finally {
@@ -342,6 +351,32 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
             {issue && <p role="alert" className="mb-4 rounded-lg bg-critical-surface px-3 py-2 text-xs text-critical">{issue}</p>}
             {notice && <p role="status" className="mb-4 rounded-lg bg-positive-surface px-3 py-2 text-xs text-positive">{notice}</p>}
             </div>
+            {(section === "models" || section === "workspace") && settings?.active.vaultRoot !== undefined && (
+              <section className={`${card} mb-4 space-y-3 text-xs`} aria-label="信任档位与 Obsidian Vault">
+                <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={busy}>
+                  <legend className="mb-2 font-semibold">信任档位</legend>
+                  {([["standard", "Standard 个人认知工作台"], ["strict", "Strict 严苛兼容档"]] as const).map(([profile, label]) => (
+                    <label key={profile} className="flex items-center gap-2">
+                      <input type="radio" name="trust-profile" value={profile} checked={settings.active.trustProfile === profile}
+                        onChange={() => void save({ trustProfile: profile })} />{label}
+                    </label>
+                  ))}
+                </fieldset>
+                <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void save({ vaultRoot: vaultRoot.trim() || null }); }}>
+                  <label className="block font-semibold">Obsidian Vault 目录
+                    <input className={field} value={vaultRoot} placeholder="AegisWiki" onChange={(event) => setVaultRoot(event.target.value)} />
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button hierarchy="tertiary" type="button" className={action} onClick={() => setBrowsingVault(true)}>选择文件夹</Button>
+                    <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy || vaultRoot.trim() === (settings.active.vaultRoot ?? "")}>保存 Vault</Button>
+                    {browsingVault && <WorkspaceDirectoryPicker initialPath={vaultRoot.trim() || undefined} onClose={() => setBrowsingVault(false)}
+                      onPick={(root) => { setVaultRoot(root); setBrowsingVault(false); }} />}
+                  </div>
+                  <p className="break-all text-muted">{state?.vaultWarning ? "上次保存的 Vault 无法安全打开，请重新选择。" :
+                    settings.active.vaultRoot ? `当前生效目录 ${settings.active.vaultRoot}` : "尚未绑定 Vault，保存后即时生效。"}</p>
+                </form>
+              </section>
+            )}
             {section === "persona" ? (
               <div data-settings-persona-panel className="space-y-4 text-xs">
                 <div className={card + " space-y-3"}>
@@ -435,11 +470,11 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 </form>
                 {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <div className="space-y-2 border-t border-line pt-3">
                   <h3 className="font-semibold">授权将文件发送给模型</h3>
-                  <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>
+                  {workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
                   <p className="break-all">送模目的端 {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
                   {workspaceDisclosure.files.map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="break-all">{file.relPath} {file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
-                    <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
+                    {file.automatic ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
                       const authorize = !file.managedGrant;
                       if (authorize && !window.confirm(`授权将「${file.relPath}」的当前版本发送给 ${workspaceDisclosure.target!.modelId}（${workspaceDisclosure.target!.baseUrl}）？`)) return;
                       setBusy(true);
@@ -448,7 +483,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                         await refreshWorkspaceDisclosure();
                         setNotice(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销送模授权。") : "文件或模型已变化，请重新核对。");
                       } catch { setIssue("无法更新工作区送模授权。"); } finally { setBusy(false); }
-                    }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>
+                    }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>}
                   </div>)}
                 </div>}
                 <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
@@ -576,8 +611,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 {!connector && state?.customMcpAvailable && <CustomMcpSettings onOpenPins={onOpenPins} />}
                 {!connector ? (
                   <div className="grid gap-3 md:grid-cols-2">
-                    {([["gmail", "Gmail", "@", "读取邮件与审批发送", gmailLabel],
-                      ["github_mcp", "GitHub", "GH", "读取仓库与受控写入", githubLabel]] as const).map(([id, title, icon, purpose, status]) => (
+                    {([["gmail", "Gmail", "@", "读取邮件", gmailLabel],
+                      ["github_mcp", "GitHub", "GH", "读取仓库", githubLabel]] as const).map(([id, title, icon, purpose, status]) => (
                       <Button hierarchy="tertiary" key={id} type="button" data-settings-connector={id} onClick={() => { setConnector(id); setTestResult(""); setNotice(""); }}
                         className={`${card} flex items-center gap-3 text-left transition hover:border-accent hover:bg-accent-surface`}>
                         <span aria-hidden="true" className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg text-sm font-bold ${id === "gmail" ? "bg-critical-surface text-critical" : "bg-solid text-on-solid"}`}>{icon}</span>
@@ -613,7 +648,6 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                         <>
                           <div className="grid gap-2 text-xs sm:grid-cols-2">
                             <div className={detail}><strong>IMAP · 只读</strong><p className="my-2 break-words text-muted">{gmail?.imapHost ?? "未配置"}</p><Credential configured={credentials?.gmailImap} /></div>
-                            <div className={detail}><strong>SMTP · 逐次审批</strong><p className="my-2 break-words text-muted">{gmail?.smtpHost ?? "未配置"} · {gmail?.smtpTlsMode ?? "—"}</p><Credential configured={credentials?.gmailSmtp} /></div>
                           </div>
                           {settings.gmailMailboxes.length > 0 && (
                             <div className="space-y-2">
@@ -627,19 +661,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                           )}
                         </>
                       ) : (
-                        <>
-                          <div className={`${detail} flex flex-wrap items-center justify-between gap-2 text-xs`}><span>{githubLabel} · {github?.serverId ?? "未配置服务"}</span><Credential configured={credentials?.github} /></div>
-                          <p className="text-xs text-muted">当前写入 {settings.active.githubWritesEnabled ? "按宿主白名单开放" : "关闭"}，允许目标 {github?.writeAllowlistCount ?? 0} 项。</p>
-                          {github?.writeAllowlistSummary.map((entry, index) => (
-                            <div key={`${entry.repoId}-${index}`} className={`${detail} break-words text-xs`}><strong>{entry.repoId}</strong><p className="mt-1 text-muted">{entry.operations.join("、")} · {entry.allowedRefs.join("、")} · {entry.allowedPaths.join("、")}</p></div>
-                          ))}
-                          {settings.githubWritesAvailable && (
-                            <div className="space-y-3">
-                              <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许宿主已配置的仓库写入</label>
-                              <Button hierarchy="tertiary" type="button" disabled={busy || githubWrites === settings.saved.githubWritesEnabled} onClick={() => void save({ githubWritesEnabled: githubWrites })} className={primary}>保存 GitHub 设置</Button>
-                            </div>
-                          )}
-                        </>
+                        <div className={`${detail} flex flex-wrap items-center justify-between gap-2 text-xs`}><span>{githubLabel} · {github?.serverId ?? "未配置服务"}</span><Credential configured={credentials?.github} /></div>
                       )}
                       {disclosure?.available ? <div className={`${detail} space-y-2 text-xs`}>
                         <h5 className="font-semibold">将所选范围内的内容发送给模型</h5>
@@ -656,6 +678,24 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     </section>
                   </>
                 )}
+                {settings && <details className={card}>
+                  <summary className="cursor-pointer text-sm font-semibold">高级连接器（Advanced Connectors）</summary>
+                  <div className="mt-3 space-y-3 text-xs">
+                    <div className={detail}><strong>Gmail SMTP · 逐次审批</strong><p className="my-2 break-words text-muted">{gmail?.smtpHost ?? "未配置"} · {gmail?.smtpTlsMode ?? "—"}</p><Credential configured={credentials?.gmailSmtp} /></div>
+                    <div className={`${detail} space-y-2`}>
+                      <strong>GitHub Write</strong>
+                      <p className="text-muted">当前写入 {settings.active.githubWritesEnabled ? "按宿主白名单开放" : "关闭"}，允许目标 {github?.writeAllowlistCount ?? 0} 项。</p>
+                      {github?.writeAllowlistSummary.map((entry, index) => (
+                        <div key={`${entry.repoId}-${index}`} className="break-words"><strong>{entry.repoId}</strong><p className="text-muted">{entry.operations.join("、")} · {entry.allowedRefs.join("、")} · {entry.allowedPaths.join("、")}</p></div>
+                      ))}
+                      {settings.githubWritesAvailable && <>
+                        <label className="flex items-center gap-2 font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许宿主已配置的仓库写入</label>
+                        <Button hierarchy="tertiary" type="button" disabled={busy || githubWrites === settings.saved.githubWritesEnabled} onClick={() => void save({ githubWritesEnabled: githubWrites })} className={primary}>保存 GitHub 设置</Button>
+                      </>}
+                    </div>
+                    <div className={detail}><strong>两阶段无网 Docker 沙箱</strong><p className="mt-2 text-muted">{state?.sandboxConfigured ? "宿主已配置沙箱模板" : "宿主未配置沙箱模板"}</p></div>
+                  </div>
+                </details>}
               </div>
             )}
         </div>

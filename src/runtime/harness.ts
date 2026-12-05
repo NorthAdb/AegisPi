@@ -190,6 +190,7 @@ export interface AegisHostConfig {
   consoleCredentials?: ReadonlyMap<string, string>;
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
+  vaultWorkspace?: ReturnType<typeof import("./vault-workspace.ts").createVaultWorkspace>;
   webSearch?: ReturnType<typeof openWebSearch>;
   webFetchFixture?: WebHttpFixture;
   stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
@@ -726,6 +727,8 @@ export class AegisHostRuntime {
     });
     const effectiveConfig: AegisHostConfig = {
       ...config,
+      get workspaceReadRoot() { return config.workspaceReadRoot; },
+      get workspaceReadPaths() { return config.workspaceReadPaths; },
       strictPlainTextEmail: effectiveStrictPlainTextEmail,
     };
     const smtpTlsEnabled = config.smtpConfig.tlsMode === "direct_tls" || config.smtpConfig.tlsMode === "starttls";
@@ -1436,8 +1439,9 @@ export class AegisHostRuntime {
               : (config.githubMcpBridge ?? null),
           githubWriteMcpBridge: config.githubWriteMcpBridge,
           workspaceWriteHandler: config.workspaceWriteHandler,
-          workspaceReadRoot: stageThree ? config.workspaceReadRoot : undefined,
-          workspaceReadPaths: config.workspaceReadPaths,
+          get workspaceReadRoot() { return stageThree ? config.workspaceReadRoot : undefined; },
+          get workspaceReadPaths() { return config.workspaceReadPaths; },
+          vaultWorkspace: config.vaultWorkspace,
           workspaceProtectedDataDir: absDataDir,
           resolveWorkspaceDestination: (conversationId) => currentSlot(
             conversationBudgetOwner.get(Number(conversationId))?.purpose === "worker" ? "worker" : "router",
@@ -1678,7 +1682,8 @@ export class AegisHostRuntime {
           workflowEnabled: hasStageTwoCapabilities(egressPolicy.stage),
           l0RequiresDisclosure: stageThree || config.l0RequiresDisclosure,
           productionAuthorityRequired: stageThree,
-          workspacePolicyEnabled: stageThree && Boolean(config.workspaceReadRoot || config.managedWorkspaceImporter),
+          workspacePolicyEnabled: stageThree && (() => Boolean(config.workspaceReadRoot || config.vaultWorkspace?.configured() || config.managedWorkspaceImporter)),
+          workspaceVaultEnabled: config.vaultWorkspace?.configured,
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
             if (stageThree) void host.#queueConversationIndex(conversationId);
@@ -2232,8 +2237,8 @@ export class AegisHostRuntime {
           now: nowFn,
           intervalMs: config.routinePollIntervalMs ?? 30_000,
           precheck: stageThree ? createRoutinePrecheck({
-            db: govDb, vault: config.vault, now: nowFn, workspaceRoot: config.workspaceReadRoot,
-            workspacePaths: config.workspaceReadPaths, workspaceProtectedDataDir: absDataDir,
+            db: govDb, vault: config.vault, now: nowFn, get workspaceRoot() { return config.workspaceReadRoot; },
+            get workspacePaths() { return config.workspaceReadPaths; }, workspaceProtectedDataDir: absDataDir,
             imap: () => typeof config.imapEndpoint === "function" ? config.imapEndpoint() : config.imapEndpoint ?? null,
             github: () => typeof config.githubMcpBridge === "function" ? config.githubMcpBridge() : config.githubMcpBridge ?? null,
           }) : undefined,

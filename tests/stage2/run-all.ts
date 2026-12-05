@@ -8,7 +8,8 @@ import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { runStage2BrowserE2E } from "./run-browser-e2e.ts";
 import { runStage2P0Core } from "./run-p0-core.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "6fc35970fff5b9b1ebd13d3e652c8b228aa96fa3cf2ab3d15d30b94cd8e27e61";
+// ADR-0008 pinned this lock in TB-V3-0. The archived v2 tag retains its own digest.
+const EXPECTED_ROOT_LOCK_SHA256 = "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a";
 
 function collectTsFiles(dir: string, out: string[] = []): string[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {

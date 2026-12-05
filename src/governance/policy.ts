@@ -62,6 +62,28 @@ export interface ConversationSourceRow {
   created_at: number;
 }
 
+interface WorkspaceAuthority {
+  canReadLegacy(source: ConversationSourceRow): boolean;
+  vaultDisclosure(source: ConversationSourceRow, owner: { principalId: string; scopeId: string }): "unversioned" | "versioned" | "denied";
+}
+
+const workspaceAuthorities = new WeakMap<DatabaseSync, WorkspaceAuthority>();
+
+export function registerWorkspaceAuthority(db: DatabaseSync, authority: WorkspaceAuthority): void {
+  workspaceAuthorities.set(db, authority);
+}
+
+export function vaultModelSourceId(sourceId: string, digest: string, binding: string): string {
+  return workspaceModelSourceId(sourceId, digest, binding);
+}
+
+export function matchesVaultDisclosureGrant(grant: ModelDisclosureGrantRow, sourceId: string, digest: string, binding: string,
+  destination: { provider: string; modelId: string; baseUrl: string }): boolean {
+  return grant.source_type === "vault_read" && grant.source_id === vaultModelSourceId(sourceId, digest, binding) &&
+    grant.provider === destination.provider && grant.model_id === destination.modelId &&
+    grant.base_url === destination.baseUrl.replace(/\/+$/, "");
+}
+
 export function grantSourceRead(
   db: DatabaseSync,
   params: {
@@ -628,6 +650,12 @@ export function checkRecordedSourceReadStillAuthorized(
       blockedSource: { sourceType: src.source_type, sourceId: src.source_id, title: src.title },
       reason: "Worker output authority is unavailable.",
     };
+  } else if (src.source_type === "vault_read") {
+    if (!workspaceAuthorities.has(db) || workspaceAuthorities.get(db)!.vaultDisclosure(src, params) === "denied") {
+      return { ok: false, code: "source_read_revoked", blockedSource: {
+        sourceType: src.source_type, sourceId: src.source_id, title: src.title,
+      }, reason: "Vault authority is unavailable for this source." };
+    }
   } else if (src.source_type === "workspace_file" || src.source_type === "workspace_read") {
     const relPath = src.source_id.startsWith("workspace:") ? src.source_id.slice("workspace:".length) : src.title;
     const chk = checkSourceReadAuthorized(db, {
@@ -639,7 +667,8 @@ export function checkRecordedSourceReadStillAuthorized(
       path: relPath,
     });
     const boundRoot = chk.ok ? JSON.parse(chk.grant.constraints_json).operatorWorkspaceRoot : undefined;
-    if (!chk.ok || (src.source_type === "workspace_read" && boundRoot !== meta["operatorWorkspaceRoot"])) {
+    if (!chk.ok || (src.source_type === "workspace_read" && (boundRoot !== meta["operatorWorkspaceRoot"] ||
+        workspaceAuthorities.get(db)?.canReadLegacy(src) === false))) {
       return {
         ok: false,
         code: "source_read_revoked",
@@ -979,11 +1008,16 @@ export function checkConversationModelDisclosure(
     if (src.source_type === "worker_output") continue;
 
     // Web-connected accounts require a separate grant for the exact connection and model destination.
-    const { operatorConnectionId: connectionId, operatorWorkspaceRoot } = JSON.parse(src.metadata_json) as {
+    const { operatorConnectionId: connectionId, operatorWorkspaceRoot, vaultBinding } = JSON.parse(src.metadata_json) as {
       operatorConnectionId?: string;
       operatorWorkspaceRoot?: string;
+      vaultBinding?: string;
     };
-    const allowed = grants.some((g) => {
+    const vaultMode = src.source_type === "vault_read" ? workspaceAuthorities.get(db)?.vaultDisclosure(src, params) : undefined;
+    const allowed = vaultMode === "unversioned" || grants.some((g) => {
+      if (src.source_type === "vault_read") {
+        return vaultMode === "versioned" && Boolean(vaultBinding && matchesVaultDisclosureGrant(g, src.source_id, src.content_digest, vaultBinding, params));
+      }
       if (connectionId) {
         return g.source_type === src.source_type && g.source_id === `operator-connection:${connectionId}` &&
           g.provider === params.provider && g.model_id === params.modelId && g.base_url === normalizedUrl;

@@ -33,13 +33,14 @@ export function workspaceFileConsole(host: AegisHostRuntime, principalId: string
   }
 
   function allowedPath(rawPath: string, operation: "read" | "write") {
-    if (!enabled || !root || !hasActiveScopeAccess(db, scopeId, principalId)) throw new WorkspaceReadError("workspace_unbound");
+    if (!enabled || !root || root !== host.config.workspaceReadRoot || !hasActiveScopeAccess(db, scopeId, principalId)) throw new WorkspaceReadError("workspace_unbound");
     if (!isWorkspaceConsolePath(rawPath)) throw new WorkspaceReadError("workspace_path_forbidden");
     const rulePath = rawPath.replaceAll("\\", "/");
     const rules = operation === "read" ? readPaths : writePaths;
     if (!rules.some((rule) => workspacePathMatchesRule(rulePath, rule)) || !authorized(rulePath, operation)) throw new WorkspaceReadError("workspace_path_forbidden");
     const resolved = validateAndResolveWorkspacePath(root, rawPath);
     if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
+    if (host.config.vaultWorkspace?.excludesLegacy(resolved.absolutePath)) throw new WorkspaceReadError("workspace_path_forbidden");
     const relData = path.relative(host.config.dataDir, resolved.absolutePath);
     if (!relData || relData !== ".." && !relData.startsWith(".." + path.sep) && !path.isAbsolute(relData)) {
       throw new WorkspaceReadError("workspace_path_forbidden");

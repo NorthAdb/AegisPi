@@ -73,6 +73,7 @@ function checkLayerBoundary(): { ok: boolean; violations: string[] } {
         violations.add("pi-sdk-outside-runtime:" + rel);
       }
       if (!spec.startsWith(".")) return;
+      if (!frontend && !spec.endsWith(".ts")) violations.add("backend-import-without-ts-extension:" + rel);
       const targetLayer = layer(path.relative(srcRoot, path.resolve(path.dirname(file), spec)).replaceAll(path.sep, "/"));
       if (fromLayer >= 0 && targetLayer > fromLayer) violations.add("l" + (fromLayer + 1) + "-upward-import:" + rel);
       if (fromLayer === 3 && targetLayer === 1) violations.add("l4-bypass-runtime-import-capabilities:" + rel);
@@ -101,8 +102,10 @@ if (process.argv.slice(2).includes("--check-foundation")) {
     integrity.packageLockSha256 === EXPECTED_ROOT_LOCK_SHA256 &&
     digest(readFileSync("web/package-lock.json")) === EXPECTED_WEB_LOCK_SHA256 &&
     digest(readFileSync("web/package.json")) === EXPECTED_WEB_MANIFEST_SHA256;
-  console.log(JSON.stringify({ layerBoundary: boundary, lockIntegrity: locks }));
-  process.exit(boundary.ok && locks ? 0 : 1);
+  const frozen = spawnSync("git", ["diff", "--quiet", PERF_BASELINE_SHA, "--", ...FROZEN_PATHS]);
+  const frozenPaths = frozen.status === 0;
+  console.log(JSON.stringify({ layerBoundary: boundary, lockIntegrity: locks, frozenPaths }));
+  process.exit(boundary.ok && locks && frozenPaths ? 0 : 1);
 }
 
 // Locked toolchain first on PATH. The explicit browser path is the only inherited AEGISPI_* setting.
@@ -292,6 +295,7 @@ interface SuiteSpec {
 }
 const browserEvidenceArgs = ["--evidence-dir", path.join(evidenceDir, "screenshots")];
 const stage3Suites: SuiteSpec[] = [
+  { key: "trustProfileAndVaultWriter", script: "tests/v3/run-trust-profile-and-vault-writer.ts", timeoutMs: 120_000 },
   { key: "r14a", script: "tests/stage3/run-r14a.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r14b", script: "tests/stage3/run-r14b.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r14c", script: "tests/stage3/run-r14c.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },

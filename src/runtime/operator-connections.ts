@@ -42,6 +42,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
   let applying = false;
   return {
     active,
+    get applying() { return applying; },
     resolveSecret: credentials.resolve,
     status: () => ({
       available: credentials.available(),
