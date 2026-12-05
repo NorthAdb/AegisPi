@@ -2,11 +2,11 @@
 
 > **阶段定位**：AegisPi v3 第 3 阶段（让引擎从“被动批投递”升级为“7×24 主动情报雷达 + Grok Bot 云边协同 + 语义网页哨兵 + 夜间知识库自愈 Lint”）。
 > **前置依赖**：`TB-V3-2` 签收通过。
-> **批次划分**：共 **3 个批次（`B3.1`、`B3.2`、`B3.3`）**。
+> **批次划分**：**单批次整体交付（Batch 4 / 5）**，内含 3 项连续工作项，一次打通主动雷达、Grok 云边联动、网页哨兵与夜间 Lint。
 
 ---
 
-## 批次 B3.1 · 纯 TS RSS/Atom 解析器、0 Token 预检扩展与定制早报引擎
+## 工作项 1 · 纯 TS RSS/Atom 解析器、0 Token 预检扩展与定制早报引擎
 
 ### 目标与范围
 1. **零新依赖纯 TS RSS 2.0 / Atom 1.0 解析器（`src/capabilities/cognitive/rss-parser.ts`）**：
@@ -31,15 +31,9 @@
   2. 源内容未变时验证 `fake-model-server` `totalPhysicalRequests === 0`（实证 0 Token 跳过）；
   3. 重复触发同一 `date_key` 早报验证幂等性（仅 1 条 `cognitive_briefings` 记录，无重复文件）。
 
-### 验收命令
-```bash
-npm run typecheck
-node tests/v3/run-rss-and-briefing.ts
-```
-
 ---
 
-## 批次 B3.2 · Grok Bot 云边早报联动与语义网页哨兵
+## 工作项 2 · Grok Bot 云边早报联动与语义网页哨兵
 
 ### 目标与范围
 1. **Grok Bot × AegisPi 云边早报联动（`src/capabilities/cognitive/grok-bridge.ts`）**：
@@ -64,15 +58,9 @@ node tests/v3/run-rss-and-briefing.ts
   2. 含隐藏提示词注入的恶意 Grok 转发条目被 13 类扫描检出并隔离；
   3. 网页哨兵：首轮抓基线 → 无变化轮次 **0 次模型调用** → 变更含目标关键词（如“2027 春招 Agent 实习岗位开放”）触发 `matched: true`、SSE 告警与个人待办创建，且重复轮询不重复建待办。
 
-### 验收命令
-```bash
-npm run typecheck
-node tests/v3/run-radar-grok-sentinel.ts
-```
-
 ---
 
-## 批次 B3.3 · 夜间 Wiki `Lint`（复接 `dreaming.ts`）与前端雷达/哨兵/Lint/成本视图升级
+## 工作项 3 · 夜间 Wiki `Lint`（复接 `dreaming.ts`）与前端雷达/哨兵/Lint/成本视图升级
 
 ### 目标与范围
 1. **夜间 Wiki `Lint`（`src/capabilities/cognitive/wiki-lint.ts` + 接入 `src/capabilities/memory/dreaming.ts` 静默窗口）**：
@@ -91,11 +79,16 @@ node tests/v3/run-radar-grok-sentinel.ts
 ### 新增测试
 - `tests/v3/run-wiki-lint.ts`：在合成 Vault 中构造 1 组矛盾页、1 组高相似重复页、1 个孤儿页与 1 处断链，执行 Lint 后验证 4 类问题全部产出 `origin_kind = "lint"` 的 `wiki_proposals` 且磁盘原文件未被暗改。
 
-### 验收命令
+### 统一验收命令与签收标准（Batch 4）
 ```bash
 npm run typecheck
 npx --prefix web tsc -p web/tsconfig.json --noEmit
 npm run build --prefix web
-node tests/v3/run-wiki-lint.ts
+node tests/v3/run-rss-and-briefing.ts
 node tests/v3/run-radar-grok-sentinel.ts
+node tests/v3/run-wiki-lint.ts
 ```
+- 全部退出码为 `0`；
+- 无变化 RSS/网页源实证 `0` 次模型请求跳过；同日早报幂等不重复；
+- Grok Bot 模式 A（`[Grok-Briefing]` 只读 IMAP `EXAMINE + BODY.PEEK`）与模式 B 批投递双路径通过且注入条目被隔离；
+- 网页哨兵命中触发 SSE + 个人待办（重复轮询不刷屏）；夜间 Lint 正确检出矛盾/重复/孤儿/断链且不直接暗改磁盘文件。

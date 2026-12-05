@@ -3,11 +3,11 @@
 > **阶段定位**：AegisPi v3 第 2 阶段（打通核心产品主干：PC 微信/Grok 批量粘贴 → `raw/` 不可变归档 → `pi-durable` 崩溃可恢复三段式消化 → Karpathy LLM Wiki 非破坏性 Diff 提案与一键落盘）。
 > **前置依赖**：`TB-V3-1` 签收通过。
 > **数据铁律**：100% 业务数据落盘在 `<Vault>/AegisWiki/` Markdown 与宿主 `aegis-gov.sqlite`（`v19`），严禁写入 `pi-durable.sqlite` 私有文档。
-> **批次划分**：共 **3 个批次（`B2.1`、`B2.2`、`B2.3`）**。
+> **批次划分**：**单批次整体交付（Batch 3 / 5）**，内含 3 项连续工作项，一次打通从批投递到收件箱/知识库前端的完整闭环。
 
 ---
 
-## 批次 B2.1 · 治理库 `v18 -> v19` 迁移与 `capture.ts`（微信批粘贴 + 64KB 正文抽取 + `raw/` 归档）
+## 工作项 1 · 治理库 `v18 -> v19` 迁移与 `capture.ts`（微信批粘贴 + 64KB 正文抽取 + `raw/` 归档）
 
 ### 目标与范围
 1. **宿主治理库 `v18 -> v19` 向前迁移（`src/governance/db.ts` + `src/governance/cognitive-store.ts`）**：
@@ -31,16 +31,9 @@
 - `tests/v3/run-db-v19-migration.ts`：从 `v18` 夹具升级至 `v19`、幂等重复打开、配对备份与回滚演练、`UNIQUE` 去重与 CHECK 约束验证。
 - `tests/v3/run-capture-batch.ts`：混合 12 条模拟 PC 微信粘贴文本拆分/去重、SSRF 拦截私网 URL、注入载荷打标、`raw/` 不可变归档。
 
-### 验收命令
-```bash
-npm run typecheck
-node tests/v3/run-db-v19-migration.ts
-node tests/v3/run-capture-batch.ts
-```
-
 ---
 
-## 批次 B2.2 · `pi-durable` 持久化三段式消化流水线与 Karpathy LLM Wiki 编译器
+## 工作项 2 · `pi-durable` 持久化三段式消化流水线与 Karpathy LLM Wiki 编译器
 
 ### 目标与范围
 1. **Wiki 知识库读写与双链管理器（`src/capabilities/cognitive/wiki-store.ts`）**：
@@ -71,15 +64,9 @@ node tests/v3/run-capture-batch.ts
   3. **故障注入 2**：提案生成后模拟 Obsidian 手改目标 `wiki/topics/*.md`，点击 `apply` 触发 `CONFLICT_SAVED`，用户原文 0 破坏；
   4. **安全断言**：恶意网页含隐藏指令时仍标记 `untrusted_external_web_data`，且含注入指令的 Wiki 提案被复检拦截。
 
-### 验收命令
-```bash
-npm run typecheck
-node tests/v3/run-cognitive-pipeline.ts
-```
-
 ---
 
-## 批次 B2.3 · 收件箱与知识库前端原地升级及端到端闭环
+## 工作项 3 · 收件箱与知识库前端原地升级及端到端闭环
 
 ### 目标与范围
 1. **后端 HTTP / SSE API（`src/web/server.ts` + `src/runtime/console-facade.ts`）**：
@@ -101,10 +88,16 @@ node tests/v3/run-cognitive-pipeline.ts
 ### 新增测试
 - `tests/v3/run-inbox-e2e.ts`：覆盖鉴权拦截、批投递 API、提案审批/冲突 API、Vault Path Jail 越界 API 拒绝，以及 Headless Edge/Chromium 页面渲染与基础交互冒烟测试。
 
-### 验收命令
+### 统一验收命令与签收标准（Batch 3）
 ```bash
 npm run typecheck
 npx --prefix web tsc -p web/tsconfig.json --noEmit
 npm run build --prefix web
+node tests/v3/run-db-v19-migration.ts
+node tests/v3/run-capture-batch.ts
+node tests/v3/run-cognitive-pipeline.ts
 node tests/v3/run-inbox-e2e.ts
 ```
+- 全部退出码为 `0`；
+- `v18 -> v19` 升级与 `--paired-backup` 回滚演练通过，100% 业务数据归宿主持有不入 `pi-durable.sqlite`；
+- 端到端跑通微信批粘贴 → `raw/` 不可变归档 → Triage/Critique/跨库冲突 → Wiki Diff 审批落盘；Phase 1/Phase 3 中途强杀重启 0 卡死；并发编辑 Obsidian 触发 `CONFLICT_SAVED` 不覆写原文。

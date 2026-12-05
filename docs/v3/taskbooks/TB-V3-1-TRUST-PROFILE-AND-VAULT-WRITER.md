@@ -2,11 +2,11 @@
 
 > **阶段定位**：AegisPi v3 第 1 阶段（彻底解决 v2“日常改笔记弹窗、换目录重启、写 Markdown 依赖 Docker”三大体验痛点，同时死守 L1 暗处安全底线）。
 > **前置依赖**：`TB-V3-0` 全部批次签收通过。
-> **批次划分**：共 **2 个批次（`B1.1`、`B1.2`）**。
+> **批次划分**：**单批次整体交付（Batch 2 / 5）**，内含 2 项连续工作项，一次端到端验收签收。
 
 ---
 
-## 批次 B1.1 · `trustProfile: "standard" | "strict"` 与 `vaultRoot` 根级信任热加载
+## 工作项 1 · `trustProfile: "standard" | "strict"` 与 `vaultRoot` 根级信任热加载
 
 ### 目标与范围
 1. **引入 `trustProfile` 与 `vaultRoot` 配置（`src/governance/operator-settings.ts`）**：
@@ -32,19 +32,9 @@
 - 严禁在 `standard` 档关闭 13 类提示词注入扫描、防 SSRF、微美元预算硬顶或 Watchdog。
 - 严禁破坏 `strict` 档历史测试行为。
 
-### 验收命令与通过标准
-```bash
-npm run typecheck
-node tests/v3/run-trust-profile-hot-reload.ts
-node tests/week2/run-v01-v06-browser.ts   # 或严格档回归验证
-```
-- `standard` 档配置 `vaultRoot` 后修改 `wiki/topics/demo.md` 内容，无需重启且 0 额外披露弹窗；
-- 标记 `sensitivity: local-only` 的文件外发模型仍被拦截；
-- `strict` 档逐文件 SHA-256 校验与既有测试 100% 通过。
-
 ---
 
-## 批次 B1.2 · 免 Docker 快速原子 Markdown 写器、V03 `_conflicts/` 冲突保护与设置页高级连接器折叠
+## 工作项 2 · 免 Docker 快速原子 Markdown 写器、V03 `_conflicts/` 冲突保护与设置页高级连接器折叠
 
 ### 目标与范围
 1. **免 Docker 快速原子 Markdown 写器（`src/capabilities/cognitive/vault-writer.ts`）**：
@@ -70,7 +60,7 @@ node tests/week2/run-v01-v06-browser.ts   # 或严格档回归验证
   4. 无 Docker 环境下完成创建/更新 `wiki/` 与 `briefings/` 文件；
   5. `strict` 档下仍走既有严格门禁。
 
-### 验收命令与通过标准
+### 统一验收命令与签收标准（Batch 2）
 ```bash
 npm run typecheck
 npx --prefix web tsc -p web/tsconfig.json --noEmit
@@ -79,4 +69,5 @@ node tests/v3/run-trust-profile-and-vault-writer.ts
 node tests/stage2/run-p0-core.ts
 ```
 - 全部退出码为 `0`；
-- Windows 与 Linux CI 均通过 `run-trust-profile-and-vault-writer.ts`。
+- `standard` 档配置 `vaultRoot` 热生效免重启、改笔记 0 披露弹窗、无 Docker 写 Markdown、标记 `sensitivity: local-only` 仍拦截、Path Jail 越界逃逸与 `raw/` 覆写 100% 拒绝、Obsidian 并发手改 100% 触发 `_conflicts/` 保留；
+- `strict` 档 100% 保持 v2 历史回归行为且 Win/Linux CI 均绿灯。

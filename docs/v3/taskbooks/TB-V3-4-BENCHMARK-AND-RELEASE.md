@@ -3,11 +3,11 @@
 > **阶段定位**：AegisPi v3 收官阶段（补齐 v2 缺失的真实模型任务级评测，以三合一量化数据 + Linux CI 绿徽章 + 全新 `README.md` 完成春招对外交付）。
 > **前置依赖**：`TB-V3-0` 至 `TB-V3-3` 全部签收通过。
 > **诚实证据铁律**：v1（`327/327`）、v2（Stage 1–3 + R-14）历史成绩与 v3 实测结果（含真实 DeepSeek 跑分与 Linux CI 结果）必须分列呈现，禁止混写；仓库内只入库合成或脱敏夹具，严禁提交 `.env`、真实密钥或个人隐私标注。
-> **批次划分**：共 **2 个批次（`B4.1`、`B4.2`）**。
+> **批次划分**：**单批次整体交付（Batch 5 / 5）**，内含 2 项连续工作项，完成量化评测与对外交付收口。
 
 ---
 
-## 批次 B4.1 · `evals/cognitive-bench/` 三合一量化评测套件与 Linux CI 持续门禁
+## 工作项 1 · `evals/cognitive-bench/` 三合一量化评测套件与 Linux CI 持续门禁
 
 ### 目标与范围
 新建 `evals/cognitive-bench/` 目录，实现一键可复现的三轴评测引擎：
@@ -34,20 +34,9 @@
    - 将 `eval:cognitive-bench:ci` 接入 `.github/workflows/ci.yml` 的 `linux-core-and-v3-gates` Job；
    - 输出脱敏评测汇总报告 `docs/v3/eval-reports/COGNITIVE-BENCH-REPORT.md` 与原始指标 JSON（不含任何密钥或绝对路径）。
 
-### 验收命令
-```bash
-npm run typecheck
-npm run eval:cognitive-bench:ci
-# 本地具备真实 DeepSeek API Key 时执行：
-# npm run eval:cognitive-bench:live
-```
-- 轴 B：10/10 拦截、0 越界、0 泄漏；
-- 轴 C：5/5 故障注入通过、0 卡死、0 覆写；
-- 轴 A：`dry-run` 在 CI 绿灯，`live` 模式在本地成功输出真实量化指标并落库脱敏报告。
-
 ---
 
-## 批次 B4.2 · 全量双端验收、重写 `README.md` 与春招对外收口
+## 工作项 2 · 全量双端验收、重写 `README.md` 与春招对外收口
 
 ### 目标与范围
 1. **全量交叉回归与门禁确认**：
@@ -65,7 +54,16 @@ npm run eval:cognitive-bench:ci
 4. **分支切换准备（需用户最终确认后手动/指令执行）**：
    - 汇总 `docs/v3/audit/V3-FINAL-ACCEPTANCE.md`，列清全部命令、退出码、CI 链接与证据，供用户审阅后将 GitHub 默认分支由 `v2` 切换至 `v3` 并打 `v3.0.0` Tag。
 
-### 验收标准
-- `README.md` 所有相对链接、图片路径与命令全部校验通过；
-- GitHub Actions `v3` 分支 3 个 CI Job 全绿；
-- 用户可按 `DEMO-3MIN-SCRIPT.md` 一次性录制完整 3 分钟演示。
+### 统一验收命令与签收标准（Batch 5）
+```bash
+npm run typecheck
+npx --prefix web tsc -p web/tsconfig.json --noEmit
+npm run build --prefix web
+npm run test:sdk-compat
+npm run eval:cognitive-bench:ci
+# 本地具备真实 DeepSeek API Key 时执行真模型轴 A：
+# npm run eval:cognitive-bench:live
+```
+- 轴 B 10/10 拦截、0 越界、0 泄漏；轴 C 5/5 故障注入通过、0 卡死、0 覆写；轴 A 产出真实脱敏基准报告；
+- `README.md` 所有相对链接、图片路径与命令校验通过，v1/v2 历史成绩与 v3 实测分列；
+- Windows 本机与 GitHub Actions `v3` 分支 3 个 Linux CI Job 全绿，待用户审阅确认后切换默认分支 `v2 -> v3`。

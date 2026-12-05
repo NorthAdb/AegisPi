@@ -5,13 +5,13 @@
 ### 总体规划、调研与任务书
 1. [v3 全局架构总蓝图（任务书派发总纲）](v3/AEGISPI-V3-MASTER-BLUEPRINT.md)：跨平台（Windows + Linux CI）Governed LLM Wiki & Tech Radar 总体架构、`pi-durable@1.6.0` 耦合审计与升级规约、Grok Bot 云边联动、三合一量化评测及 `TB-V3-0` 至 `TB-V3-4` 派发总表。
 2. [v3 方向调研与代码审计报告](v3/DIRECTION-RESEARCH-REPORT.md)：v2 摩擦根因审计、零信任与审批疲劳悖论、2025–2026 招聘赛道边界校准、8 类开源切面对比及 `ryannli/secondbrain` 源码对照分析。
-3. [GPT 分批次开发与验收交接指南](v3/GPT-HANDOFF-PROMPT.md)：5 阶段 × 13 批次工作量总表、通用 GPT 派发提示词模板与首批次 `B0.1` 即用提示词。
-4. 分阶段详细任务书：
-   - [TB-V3-0 · 防腐蚀加固与 Linux CI 底座](v3/taskbooks/TB-V3-0-FOUNDATION-AND-LINUX-CI.md)（`B0.1`–`B0.3`）
-   - [TB-V3-1 · 非对称边界松绑与 Obsidian 原子写器](v3/taskbooks/TB-V3-1-TRUST-PROFILE-AND-VAULT-WRITER.md)（`B1.1`–`B1.2`）
-   - [TB-V3-2 · 批投递 + 三段式消化 + LLM Wiki 编译闭环](v3/taskbooks/TB-V3-2-COGNITIVE-PIPELINE-AND-WIKI-LOOP.md)（`B2.1`–`B2.3`）
-   - [TB-V3-3 · 定制早报 + Grok Bot 联动 + 语义网页哨兵 + 夜间 Lint](v3/taskbooks/TB-V3-3-RADAR-GROK-SENTINEL-LINT.md)（`B3.1`–`B3.3`）
-   - [TB-V3-4 · 三合一量化评测基准与春招对外收口](v3/taskbooks/TB-V3-4-BENCHMARK-AND-RELEASE.md)（`B4.1`–`B4.2`）
+3. [GPT 5 批次开发与验收交接指南](v3/GPT-HANDOFF-PROMPT.md)：5 阶段 = 5 批次派发总表、通用 GPT 派发提示词模板与 Batch 1 即用提示词。
+4. 分阶段详细任务书（1 份任务书 = 1 个实施批次）：
+   - [TB-V3-0 · 防腐蚀加固与 Linux CI 底座](v3/taskbooks/TB-V3-0-FOUNDATION-AND-LINUX-CI.md)（Batch 1）
+   - [TB-V3-1 · 非对称边界松绑与 Obsidian 原子写器](v3/taskbooks/TB-V3-1-TRUST-PROFILE-AND-VAULT-WRITER.md)（Batch 2）
+   - [TB-V3-2 · 批投递 + 三段式消化 + LLM Wiki 编译闭环](v3/taskbooks/TB-V3-2-COGNITIVE-PIPELINE-AND-WIKI-LOOP.md)（Batch 3）
+   - [TB-V3-3 · 定制早报 + Grok Bot 联动 + 语义网页哨兵 + 夜间 Lint](v3/taskbooks/TB-V3-3-RADAR-GROK-SENTINEL-LINT.md)（Batch 4）
+   - [TB-V3-4 · 三合一量化评测基准与春招对外收口](v3/taskbooks/TB-V3-4-BENCHMARK-AND-RELEASE.md)（Batch 5）
 5. [工程约束（AGENTS.md）](../AGENTS.md)：v3 跨平台工具链、四层单向依赖、`pi-sdk` 单点防腐蚀边界、业务数据宿主自持铁律与非对称零信任纪律。
 6. [全局测试目录说明（tests/README.md）](../tests/README.md)：真/假组件分工、回归套件与沙箱测试机制说明。
 

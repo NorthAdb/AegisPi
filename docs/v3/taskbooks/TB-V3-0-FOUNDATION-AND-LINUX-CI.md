@@ -2,11 +2,11 @@
 
 > **阶段定位**：AegisPi v3 第 0 阶段（一切新功能落地前的地基加固）。
 > **权威依据**：[ADR-0008](../../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md)、[v3 全局架构总蓝图](../AEGISPI-V3-MASTER-BLUEPRINT.md)、[AGENTS.md](../../../AGENTS.md)。
-> **批次划分**：共 **3 个批次（`B0.1`、`B0.2`、`B0.3`）**，每批次独立提交、独立验证。
+> **批次划分**：**单批次整体交付（Batch 1 / 5）**，内含 3 项连续工作项，一次端到端验收签收。
 
 ---
 
-## 批次 B0.1 · 依赖显式锁定、`src/runtime/pi-sdk/` 薄适配层与 SDK 金丝雀探针
+## 工作项 1 · 依赖显式锁定、`src/runtime/pi-sdk/` 薄适配层与 SDK 金丝雀探针
 
 ### 目标与范围
 1. **显式锁定传递依赖并刷新完整性清单（按 ADR-0008）**：
@@ -31,19 +31,9 @@
 - 严禁往 `src/runtime/harness.ts` 或 `src/runtime/extensions/aegis-policy.ts` 追加新业务逻辑。
 - 严禁升级 `@earendil-works/pi-*` 版本或引入 `^`/`~`。
 
-### 验收命令与通过标准
-```bash
-npm run typecheck
-npm run test:sdk-compat
-node tests/week1/run-all.ts
-```
-- 全部退出码为 `0`；
-- `tests/v3/run-sdk-compat.ts` 输出包含 S1–S5 与 4 项金丝雀探针全部 `PASS` 的 JSON 摘要；
-- `checkLayerBoundary()` 检出 `0` 违规。
-
 ---
 
-## 批次 B0.2 · 跨平台凭据保管、Linux 进程管理与测试跨平台辅助
+## 工作项 2 · 跨平台凭据保管、Linux 进程管理与测试跨平台辅助
 
 ### 目标与范围
 1. **跨平台凭据保管后端（`src/governance/operator-credentials.ts`）**：
@@ -71,19 +61,9 @@ node tests/week1/run-all.ts
 ### 新增测试
 - `tests/v3/run-cross-platform-credentials.ts`：验证凭据保存/读取/销毁闭环、密文落盘不含明文、篡改密文或换错 `AEGISPI_MASTER_KEY` 必 fail-closed、Linux 下校验文件 `0o600` 权限与拒绝 `0o644` 宽松密钥文件。
 
-### 验收命令与通过标准
-```bash
-npm run typecheck
-node tests/v3/run-cross-platform-credentials.ts
-node tests/week1/run-all.ts
-node tests/week2/run-all.ts
-```
-- 全部退出码为 `0`；
-- 全仓 `tests/` 中不再存在裸硬编码 `Stop-Process` 或写死 `C:\Program Files (x86)\Microsoft\Edge` 且无 Linux 分支的阻断点。
-
 ---
 
-## 批次 B0.3 · GitHub Actions Linux CI 流水线上线与阶段 0 签收
+## 工作项 3 · GitHub Actions Linux CI 流水线上线与阶段 0 签收
 
 ### 目标与范围
 1. **新增 `.github/workflows/ci.yml`**（运行于 `ubuntu-latest`，触发条件：`push` 到 `v3`/`main` 与 `pull_request`）：
@@ -103,6 +83,16 @@ node tests/week2/run-all.ts
 3. **阶段 0 签收文档**：
    - 输出脱敏验收记录 `docs/v3/audit/TB-V3-0-ACCEPTANCE.md`（实际命令、退出码、Node/SQLite 版本、Windows 本机结果与 Linux CI 结果分列）。
 
-### 验收标准
-- Windows 本机运行 `npm run typecheck`、`npm run build --prefix web`、`npm run test:sdk-compat`、`node tests/v3/run-cross-platform-credentials.ts`、`node tests/week1/run-all.ts` 全绿；
-- GitHub Actions `ci.yml` 语法规范无误，推送到 `origin/v3` 后 3 个 Job 在 `ubuntu-latest` 全绿（如遇单条历史用例在 Linux 下暴露细节差异，现场修复根因而非跳过断言）。
+### 统一验收命令与签收标准（Batch 1）
+```bash
+npm run typecheck
+npx --prefix web tsc -p web/tsconfig.json --noEmit
+npm run build --prefix web
+npm run test:sdk-compat
+node tests/v3/run-cross-platform-credentials.ts
+node tests/week1/run-all.ts
+node tests/week2/run-all.ts
+```
+- 上述命令全部退出码为 `0`，`tests/v3/run-sdk-compat.ts` 输出 S1–S5 与 4 项金丝雀探针全 `PASS`，`checkLayerBoundary()` 检出 `0` 违规；
+- 全仓 `tests/` 无裸硬编码 `Stop-Process` 或无 Linux 分支的 `msedge` 阻断点；
+- `.github/workflows/ci.yml` 语法规范，推送 `v3` 后在 `ubuntu-latest` 3 个 Job 全绿（如遇 Linux 细节差异须现场修根因，严禁跳过断言）。
