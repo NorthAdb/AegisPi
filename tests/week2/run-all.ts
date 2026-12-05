@@ -20,26 +20,29 @@ function collectTsFiles(dir: string, out: string[] = []): string[] {
 }
 
 function checkLayerBoundary(): { ok: boolean; violations: string[] } {
-  const violations: string[] = [];
+  const violations = new Set<string>();
   const srcRoot = path.resolve("src");
   for (const file of collectTsFiles(srcRoot)) {
     const rel = path.relative(srcRoot, file).replace(/\\/g, "/");
     const content = readFileSync(file, "utf8");
     const importsPi = /from\s+["']@earendil-works\/pi-/.test(content);
     if (importsPi && !rel.startsWith("runtime/")) {
-      violations.push(`pi-sdk-outside-runtime:${rel}`);
+      violations.add(`pi-sdk-outside-runtime:${rel}`);
     }
-    if (rel.startsWith("governance/") && /from\s+["']\.\.\/(capabilities|runtime|web)\//.test(content)) {
-      violations.push(`l1-upward-import:${rel}`);
-    }
-    if (rel.startsWith("capabilities/") && /from\s+["']\.\.\/(runtime|web)\//.test(content)) {
-      violations.push(`l2-upward-import:${rel}`);
-    }
-    if (rel.startsWith("runtime/") && /from\s+["']\.\.\/web\//.test(content)) {
-      violations.push(`l3-upward-import:${rel}`);
+    for (const match of content.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+      const targetRel = path.relative(srcRoot, path.resolve(path.dirname(file), match[1]!)).replace(/\\/g, "/");
+      if (rel.startsWith("governance/") && /^(capabilities|runtime|web)\//.test(targetRel)) {
+        violations.add(`l1-upward-import:${rel}`);
+      }
+      if (rel.startsWith("capabilities/") && /^(runtime|web)\//.test(targetRel)) {
+        violations.add(`l2-upward-import:${rel}`);
+      }
+      if (rel.startsWith("runtime/") && targetRel.startsWith("web/")) {
+        violations.add(`l3-upward-import:${rel}`);
+      }
     }
   }
-  return { ok: violations.length === 0, violations };
+  return { ok: violations.size === 0, violations: [...violations] };
 }
 
 const cli = parseWeek2CliArgs(process.argv.slice(2));
