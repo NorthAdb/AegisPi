@@ -124,6 +124,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
     >
       <div className="governance-content">
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>工作台</PageHeader.Title></PageHeader.Row></PageHeader.Root>
+        {onOpenWorkspaceSettings && <VaultBrowser />}
 
         {onOpenWorkspaceSettings && (
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
@@ -832,3 +833,4 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
     </Section.Root>
   );
 }
+import { VaultBrowser } from "./VaultBrowser";

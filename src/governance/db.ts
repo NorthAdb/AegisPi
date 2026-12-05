@@ -471,6 +471,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateAttachmentsAndCustomMcp(db);
     migrateBudgetTokenUsage(db);
     migrateRoutinePrechecks(db);
+    migrateCognitiveSchema(db);
   } catch (error) {
     db.close();
     throw error;
@@ -1422,6 +1423,97 @@ function migrateTodoReminderSchema(db: DatabaseSync): void {
       CREATE INDEX idx_personal_todos_reminder_due ON personal_todos(remind_at)
         WHERE status = 'OPEN' AND remind_at IS NOT NULL AND reminded_at IS NULL;
       PRAGMA user_version = 12;
+    `);
+  });
+}
+
+function migrateCognitiveSchema(db: DatabaseSync): void {
+  if (Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 19) return;
+  withImmediateTx(db, () => {
+    if (Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 19) return;
+    db.exec(`
+      CREATE TABLE cognitive_items (
+        item_id TEXT PRIMARY KEY NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        source_kind TEXT NOT NULL CHECK(source_kind IN ('batch_paste','url','text','radar','sentinel','grok_briefing')),
+        canonical_url TEXT,
+        content_sha256 TEXT,
+        title TEXT NOT NULL,
+        raw_rel_path TEXT,
+        status TEXT NOT NULL CHECK(status IN ('QUEUED','FETCHING','TRIAGING','LINKING','READY','FAILED')),
+        verdict TEXT CHECK(verdict IN ('must_read','worth_reading','skim','summary_only','skip')),
+        triage_json TEXT,
+        critique_json TEXT,
+        connections_json TEXT,
+        injection_warnings_json TEXT NOT NULL DEFAULT '[]',
+        pi_conversation_id TEXT,
+        pi_task_id TEXT,
+        error_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        vault_binding TEXT NOT NULL,
+        capture_text TEXT,
+        fetched_at INTEGER,
+        compile_requested INTEGER NOT NULL DEFAULT 0 CHECK(compile_requested IN (0,1)),
+        UNIQUE(principal_id, scope_id, content_sha256),
+        UNIQUE(principal_id, scope_id, canonical_url)
+      );
+      CREATE INDEX cognitive_items_recovery ON cognitive_items(status, created_at);
+      CREATE INDEX cognitive_items_owner ON cognitive_items(principal_id, scope_id, created_at DESC, item_id);
+      CREATE TABLE wiki_proposals (
+        proposal_id TEXT PRIMARY KEY NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        origin_kind TEXT NOT NULL CHECK(origin_kind IN ('ingest','lint')),
+        origin_id TEXT NOT NULL,
+        target_rel_path TEXT NOT NULL,
+        base_content_sha256 TEXT,
+        proposed_content TEXT NOT NULL,
+        unified_diff TEXT NOT NULL,
+        wikilinks_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('PENDING','APPLIED','CONFLICT_SAVED','REJECTED','SUPERSEDED')),
+        created_at INTEGER NOT NULL,
+        decided_at INTEGER,
+        vault_binding TEXT NOT NULL,
+        index_summary TEXT NOT NULL,
+        conflict_rel_path TEXT,
+        UNIQUE(principal_id, scope_id, origin_kind, origin_id, target_rel_path)
+      );
+      CREATE INDEX wiki_proposals_owner ON wiki_proposals(principal_id, scope_id, status, created_at DESC);
+      CREATE TABLE radar_sources (
+        source_id TEXT PRIMARY KEY NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        kind TEXT NOT NULL CHECK(kind IN ('rss','web_sentinel','search_query','grok_imap')),
+        name TEXT NOT NULL,
+        url_or_query TEXT NOT NULL,
+        watch_rule TEXT,
+        interval_minutes INTEGER NOT NULL CHECK(interval_minutes > 0),
+        last_content_hash TEXT,
+        last_checked_at INTEGER,
+        last_triggered_at INTEGER,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0 CHECK(consecutive_failures >= 0),
+        enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+      );
+      CREATE TABLE cognitive_briefings (
+        briefing_id TEXT PRIMARY KEY NOT NULL,
+        principal_id TEXT NOT NULL,
+        scope_id TEXT NOT NULL REFERENCES scopes(scope_id),
+        date_key TEXT NOT NULL,
+        rel_path TEXT NOT NULL,
+        highlights_json TEXT NOT NULL,
+        matched_topics_json TEXT NOT NULL,
+        sentinel_hits_json TEXT NOT NULL,
+        cost_mu INTEGER NOT NULL CHECK(cost_mu >= 0),
+        created_at INTEGER NOT NULL,
+        UNIQUE(principal_id, scope_id, date_key)
+      );
+      CREATE VIRTUAL TABLE wiki_pages_fts USING fts5(
+        principal_id UNINDEXED, scope_id UNINDEXED, vault_binding UNINDEXED, rel_path UNINDEXED,
+        title, summary, tokenize='trigram'
+      );
+      PRAGMA user_version = 19;
     `);
   });
 }

@@ -845,6 +845,49 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: nu
   return { status: res.status, data };
 }
 
+export interface CognitiveItemView {
+  id: string;
+  title: string;
+  status: "QUEUED" | "FETCHING" | "TRIAGING" | "LINKING" | "READY" | "FAILED";
+  verdict: string | null;
+  rawPath: string | null;
+  triage: { readMinutes: number; densityScore: number; originalityScore: number; takeaways: string[] } | null;
+  critique: { assumptions: string[]; biases: string[]; verifyPoints: string[] } | null;
+  connections: Array<{ path: string; relation: string; evidence: string }>;
+  injectionWarnings: string[];
+  errorCode: string | null;
+  compileRequested: boolean;
+}
+
+export interface WikiProposalView {
+  id: string;
+  originId: string;
+  path: string;
+  status: "PENDING" | "APPLIED" | "CONFLICT_SAVED" | "REJECTED" | "SUPERSEDED";
+  diff: string;
+  conflictPath: string | null;
+}
+
+export const cognitiveApi = {
+  items: (offset = 0) => reqJson<{ ok: boolean; error?: string; canCapture: boolean; items: CognitiveItemView[] }>(
+    "/api/v3/cognitive/items?limit=20&offset=" + offset),
+  capture: (text: string, preview = false) => reqJson<{
+    ok: boolean; error?: string; count?: number; items?: Array<{ id: string; duplicate: boolean }>;
+  }>("/api/v3/cognitive/capture-batch", { method: "POST", body: JSON.stringify({ text, preview }) }),
+  item: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView & { source: string | null } }>(
+    "/api/v3/cognitive/items/" + encodeURIComponent(id)),
+  compile: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView }>(
+    "/api/v3/cognitive/items/" + encodeURIComponent(id) + "/compile-wiki", { method: "POST" }),
+  proposals: (offset = 0) => reqJson<{ ok: boolean; proposals: WikiProposalView[] }>(
+    "/api/v3/wiki/proposals?limit=20&offset=" + offset),
+  decide: (id: string, action: "apply" | "reject") => reqJson<{ ok: boolean; proposal: WikiProposalView }>(
+    "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/" + action, { method: "POST" }),
+  tree: (directory: string) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number }> }>(
+    "/api/v3/wiki/tree?directory=" + encodeURIComponent(directory)),
+  file: (path: string) => reqJson<{ ok: boolean; file: { relPath: string; content: string } }>(
+    "/api/v3/wiki/file?path=" + encodeURIComponent(path)),
+};
+
 export const api = {
   health: () => reqJson<HealthInfo>("/api/health"),
   me: () =>

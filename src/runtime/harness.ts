@@ -235,6 +235,7 @@ export interface AegisHostConfig {
   managedWorkspaceImporter?: ManagedWorkspaceImporter;
   /** W2-S1: Async hook executed AFTER govDb/host initialization and STRICTLY BEFORE harness.resume() releases scheduling. */
   beforeResume?: (host: AegisHostRuntime) => Promise<void> | void;
+  durableExtensions?: readonly Parameters<ReturnType<typeof createRegistry>["install"]>[0][];
   approvalTtlMs?: number;
   now?: () => number;
   zone?: string;
@@ -1275,6 +1276,7 @@ export class AegisHostRuntime {
       const currentSlot = (role: "router" | "worker") =>
         config.modelSlots.find((slot) => slot.slotName === role && (slot.pool ?? "prod") === "prod") ?? config.modelSlots[0];
       const registry = createRegistry();
+      for (const extension of config.durableExtensions ?? []) registry.install(extension);
       if (stageThree) customMcp = new CustomMcpRegistry({
         db: govDb, dataDir: absDataDir, principalId: defaultPrincipalId, scopeId: defaultScopeId, now: nowFn,
         guard: (value) => {

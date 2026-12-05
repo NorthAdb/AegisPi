@@ -1,4 +1,5 @@
 import { RememberedRules } from "../components/RememberedRules";
+import { CognitiveInbox } from "./CognitiveInbox";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import React, { useEffect, useState } from "react";
 import {
@@ -28,6 +29,7 @@ interface ApprovalsViewProps {
   onGlobalRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
   onCreateConversation: (draft?: string) => Promise<void>;
+  settingsOpen?: boolean;
 }
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
@@ -38,6 +40,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onGlobalRefresh,
   onToast,
   onCreateConversation,
+  settingsOpen = false,
 }) => {
   const [approvals, setApprovals] = useState<ProposalView[]>([]);
   const [decisions, setDecisions] = useState<BusinessDecisionView[]>([]);
@@ -115,6 +118,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     >
       <div className="governance-content">
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>等你处理</PageHeader.Title></PageHeader.Row></PageHeader.Root>
+        <CognitiveInbox onFollowUp={onCreateConversation} onToast={onToast} settingsOpen={settingsOpen} />
 
         {reminders.length > 0 && (
           <Section.Root className="space-y-2" data-todo-reminders>

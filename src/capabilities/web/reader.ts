@@ -15,19 +15,32 @@ function decodeEntities(text: string): string {
   });
 }
 
-export function cleanWebText(html: string): { title: string; text: string } {
+export function cleanWebText(html: string, preferArticle = false): { title: string; text: string } {
   const skipped = new Set(["script", "style", "noscript", "iframe", "object", "embed", "template"]);
+  if (preferArticle) for (const name of ["nav", "footer", "aside"]) skipped.add(name);
   const blocks = new Set(["article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "h1", "h2",
     "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "p", "pre", "section", "table", "td", "th", "tr"]);
   const text: string[] = [];
   const title: string[] = [];
+  const article: string[] = [];
+  const main: string[] = [];
+  let articles = 0;
+  let mains = 0;
   let start = 0;
   let hidden: string | null = null;
   let inTitle = false;
+  const append = (value: string) => {
+    if (inTitle) title.push(value);
+    else {
+      text.push(value);
+      if (articles) article.push(value);
+      if (mains) main.push(value);
+    }
+  };
   for (const tag of html.matchAll(/<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)\b[^<>]*>|<![^<>]*>/gi)) {
     const name = tag[1]?.toLowerCase() ?? "";
     const closing = tag[0].startsWith("</");
-    if (!hidden) (inTitle ? title : text).push(html.slice(start, tag.index));
+    if (!hidden) append(html.slice(start, tag.index));
     start = tag.index + tag[0].length;
     if (hidden) {
       if (hidden === name && closing) hidden = null;
@@ -36,12 +49,15 @@ export function cleanWebText(html: string): { title: string; text: string } {
     } else if (name === "title") {
       inTitle = !closing;
     } else if (blocks.has(name) && !inTitle) {
-      text.push(" ");
+      append(" ");
+      if (name === "article") articles = Math.max(0, articles + (closing ? -1 : 1));
+      if (name === "main") mains = Math.max(0, mains + (closing ? -1 : 1));
     }
   }
-  if (!hidden) (inTitle ? title : text).push(html.slice(start));
+  if (!hidden) append(html.slice(start));
   const normalize = (value: string) => decodeEntities(value).replace(/\s+/gu, " ").trim();
-  return { title: normalize(title.join("")), text: normalize(text.join("")) };
+  const preferred = preferArticle && (normalize(article.join("")) || normalize(main.join("")));
+  return { title: normalize(title.join("")), text: preferred || normalize(text.join("")) };
 }
 
 export function clipWebText(value: string, limit: number): string {
@@ -65,6 +81,7 @@ export function scanWebText(...values: string[]): ScannerControlClass[] {
 
 export async function fetchWebPage(rawUrl: string, opts: {
   signal?: AbortSignal; fixture?: WebHttpFixture; guard?: (value: string) => void;
+  maxTextBytes?: 65536; preferArticle?: boolean;
 } = {}) {
   const page = await readWebResponse(parseWebUrl(rawUrl), {
     signal: opts.signal, fixture: opts.fixture, maxRedirects: 3,
@@ -72,9 +89,9 @@ export async function fetchWebPage(rawUrl: string, opts: {
   });
   opts.guard?.(page.body);
   const { title, text } = ["text/html", "application/xhtml+xml", "application/xml", "text/xml"].includes(page.contentType)
-    ? cleanWebText(page.body) : { title: "", text: page.body.replace(/\s+/gu, " ").trim() };
+    ? cleanWebText(page.body, opts.preferArticle) : { title: "", text: page.body.replace(/\s+/gu, " ").trim() };
   opts.guard?.(title + "\n" + text);
-  const shortened = clipWebText(text, 16 * 1024);
+  const shortened = clipWebText(text, opts.maxTextBytes === 65536 ? 65536 : 16 * 1024);
   const warnings = scanWebText(page.url, page.body, title + "\n" + text);
   const hint = page.status === 401 || page.status === 403
     ? `目标站点拒绝直接抓取或需要登录（HTTP ${page.status}），建议由用户直接粘贴正文或截图。`

@@ -252,7 +252,7 @@ try {
     assert.throws(() => write("wiki/new.md", base), /vault_standard_required/);
     settings.update({ vaultRoot: secondVault, trustProfile: "standard" });
     assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination }).ok, false);
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 18);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 19);
   } finally { db.close(); }
   await checkLiveSettings();
   console.log(JSON.stringify({ status: "PASS", platform: process.platform, node: process.version, sqlite: process.versions.sqlite,

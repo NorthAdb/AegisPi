@@ -1,0 +1,119 @@
+import { sha256Hex } from "../../governance/canonical.ts";
+import type { CognitiveItem } from "../../governance/cognitive-store.ts";
+import { clipWebText, fetchWebPage, scanWebText } from "../web/reader.ts";
+import { parseWebUrl, type WebHttpFixture } from "../web/http.ts";
+import { readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
+import type { createVaultWriter } from "./vault-writer.ts";
+
+export const CAPTURE_LIMIT = 20;
+export const CAPTURE_TEXT_BYTES = 64 * 1024;
+export const UNTRUSTED_CAPTURE = "untrusted_external_web_data";
+export type CaptureEntry = { title: string; url: string | null; text: string | null; hash: string | null };
+
+export function canonicalCaptureUrl(value: string): string {
+  const url = parseWebUrl(value);
+  url.hash = "";
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_.+|fbclid|gclid|msclkid|igshid|spm|from|share_token|access_token|api[_-]?key|password|authorization|signature)$/i.test(key)) {
+      url.searchParams.delete(key);
+    }
+  }
+  // Preserve parameter ordering and serialize tracked and untracked variants consistently.
+  url.search = url.searchParams.toString();
+  return url.href;
+}
+
+export function parseCaptureBatch(input: string): CaptureEntry[] {
+  if (typeof input !== "string" || Buffer.byteLength(input) > CAPTURE_LIMIT * CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
+  const entries: CaptureEntry[] = [];
+  let pending: string[] = [];
+  function add(title: string, url: string | null, text: string | null) {
+    entries.push({ title: clipWebText(title, 512), url, text, hash: text === null ? null : sha256Hex(text) });
+    if (entries.length > CAPTURE_LIMIT) throw new Error("capture_count_invalid");
+  }
+  function flush() {
+    if (!pending.length) return;
+    const text = pending.join("\n").normalize("NFC").trim();
+    if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
+    add(pending[0]!, null, text);
+    pending = [];
+  }
+  const lines = input.replace(/\r\n?/g, "\n").split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (!pending.length && /^---[ \t]*(?:#.*)?$/u.test(line)) {
+      const following = lines.slice(index + 1, index + 81);
+      const end = following.findIndex((candidate) => /^(?:---|\.\.\.)[ \t]*(?:#.*)?$/u.test(candidate));
+      // Keep document properties attached to the complete text, including paragraphs separated by blank lines.
+      if (end > 0 && following.slice(0, end).some((candidate) => /^[^\n:]{1,80}:/u.test(candidate))) {
+        pending = lines.slice(index);
+        flush();
+        break;
+      }
+    }
+    if (!line.trim() || /^\s*[-—]{3,}\s*$/.test(line)) { flush(); continue; }
+    const list = /^\s*(?:[-*•]|\d{1,3}[.)、])\s+(.+)$/.exec(line);
+    if (list) flush();
+    const value = (list?.[1] ?? line).trim();
+    const markdown = /^\[([^\]\n]{1,512})\]\((https?:\/\/\S+)\)$/i.exec(value);
+    const bare = /^(?:(.{1,512}?)\s+)?<?(https?:\/\/[^\s<>]+)>?$/i.exec(value);
+    if (markdown || bare) {
+      let preceding = "";
+      if (pending.length === 1 && pending[0]!.length <= 180) {
+        preceding = pending.pop()!;
+      } else flush();
+      const match = markdown ?? bare!;
+      const url = canonicalCaptureUrl(match[2]!);
+      add(match[1] ?? (preceding || new URL(url).hostname), url, null);
+    } else pending.push(value);
+  }
+  flush();
+  if (!entries.length) throw new Error("capture_count_invalid");
+  return entries;
+}
+
+export async function fetchCaptureText(item: CognitiveItem, options: {
+  signal: AbortSignal; guard: (text: string) => void; fixture?: WebHttpFixture;
+}) {
+  let body = item.capture_text ?? "";
+  let title = item.title;
+  let warnings = scanWebText(title, body, item.canonical_url ?? "");
+  if (item.canonical_url) {
+    const response = await fetchWebPage(item.canonical_url, { ...options, maxTextBytes: 65536, preferArticle: true });
+    if (response.status < 200 || response.status > 299 || !response.text) throw new Error("capture_web_unavailable");
+    body = response.text.normalize("NFC");
+    title = response.title || title;
+    warnings = [...new Set([...warnings, ...(response.injectionWarning ?? [])])];
+  }
+  options.guard(title + "\n" + body);
+  return { title, body, warnings, hash: sha256Hex(body) };
+}
+
+export function archivePath(item: CognitiveItem, hash: string): string {
+  const month = new Date(item.created_at).toISOString().slice(0, 7);
+  const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "source";
+  // Include the item identity so a previous owner or an unrelated short hash cannot claim the archive.
+  return "raw/" + month + "/" + slug + "-" + sha256Hex(item.item_id + hash).slice(0, 16);
+}
+
+export function createArchiveFile(root: string, writer: ReturnType<typeof createVaultWriter>, relPath: string, content: string) {
+  try {
+    if (readWorkspaceFile(root, relPath).content === content) return;
+    throw new Error("raw_archive_conflict");
+  } catch (error) {
+    if (!(error instanceof WorkspaceReadError) || error.code !== "workspace_file_missing") throw error;
+  }
+  if (writer.write({ relPath, content, createOnly: true }).outcome !== "WRITTEN") throw new Error("raw_archive_conflict");
+}
+
+export function archiveCapture(root: string, writer: ReturnType<typeof createVaultWriter>, item: CognitiveItem, sensitive = false) {
+  const metadata = {
+    sourceKind: item.source_kind, canonicalUrl: item.canonical_url, fetchedAt: new Date(item.fetched_at!).toISOString(),
+    contentSha256: item.content_sha256, injectionWarnings: JSON.parse(item.injection_warnings_json) as string[],
+    trust: UNTRUSTED_CAPTURE, sensitive,
+  };
+  const relative = item.raw_rel_path!;
+  const head = Object.entries(metadata).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\n");
+  createArchiveFile(root, writer, relative + "/meta.json", JSON.stringify(metadata, null, 2) + "\n");
+  createArchiveFile(root, writer, relative + "/source.md", "---\n" + head + "\n---\n\n" + item.capture_text + "\n");
+}

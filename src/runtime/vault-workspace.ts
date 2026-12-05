@@ -25,15 +25,22 @@ export function requiresVaultConsent(content: string): boolean {
   if (start === -1 || !/^---(?:\s|$)/.test(lines[start]!.trimStart())) return false;
   if (!/^---\s*(?:#.*)?$/.test(lines[start]!)) return true;
   let propertySeen = false;
+  let propertyKey = "";
   for (const line of lines.slice(start + 1)) {
     if (/^(?:---|\.\.\.)\s*(?:#.*)?$/.test(line)) return false;
     if (/^\s*(?:#.*)?$/.test(line)) continue;
-    if (propertySeen && /^ +\S/.test(line)) continue;
+    if (propertySeen && /^ +\S/.test(line)) {
+      if (propertyKey === "tags" && /\b(?:local-only|sensitive)\b/iu.test(line)) return true;
+      continue;
+    }
     const property = /^([\w-]+|"[\w-]+"|'[\w-]+')\s*:(?:\s+(.*)|\s*)$/.exec(line);
     if (!property) return true;
     propertySeen = true;
     const key = property[1]!.replace(/["']/g, "").toLowerCase();
+    propertyKey = key;
     const scalar = (property[2] ?? "").trim();
+    if ((key === "tags" && /\b(?:local-only|sensitive)\b/iu.test(scalar)) ||
+        (key === "local-only" && !/^false(?:\s+#.*)?$/iu.test(scalar))) return true;
     if (key === "sensitive" || key === "sensitivity") {
       const safe = key === "sensitive" ? ["false"] : ["public", "normal"];
       const value = /^(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))(?:\s+#.*)?$/.exec(scalar);
@@ -91,6 +98,7 @@ export function createVaultWorkspace(input: {
 
   return {
     configured: () => Boolean(input.preferences().vaultRoot),
+    binding,
     excludesLegacy,
     writer(db: DatabaseSync, owner: Owner) {
       return createVaultWriter({ dataDir: input.dataDir, activeRoot: () => {

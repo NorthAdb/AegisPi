@@ -51,6 +51,7 @@ import type { ModelSlotConfig } from "./runtime/models.ts";
 import { openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
 import { operatorGithubArtifact } from "./runtime/operator-github.ts";
 import { createVaultWorkspace, synchronizeWorkspaceGrants } from "./runtime/vault-workspace.ts";
+import { createCognitivePipeline } from "./runtime/cognitive-pipeline.ts";
 import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
@@ -887,6 +888,7 @@ const workspaceOwner = { principalId: defaultPrincipalId, scopeId: "scope:defaul
 const vaultWorkspace = stage === 3 && operatorSettings ? createVaultWorkspace({
   preferences: () => operatorSettings.get().active, legacyRoot: workspaceReadRoot, owner: workspaceOwner, dataDir,
 }) : undefined;
+const cognitive = vaultWorkspace && createCognitivePipeline({ host: () => hostRef!, vault: vaultWorkspace, ...workspaceOwner });
 const host = await AegisHostRuntime.start({
   dataDir,
   vault,
@@ -900,6 +902,7 @@ const host = await AegisHostRuntime.start({
   get workspaceReadRoot() { return workspaceReadRoot(); },
   get workspaceReadPaths() { return operatorWorkspace()?.readPaths; },
   vaultWorkspace,
+  durableExtensions: cognitive ? [cognitive.extension] : undefined,
   ...(stage === 3 && trustedConfig?.stageThreeSandbox ? {
     stageThreeSandbox: {
       managedAcquisition: trustedConfig.stageThreeSandbox.managedAcquisition === true,
@@ -1568,8 +1571,10 @@ const host = await AegisHostRuntime.start({
     : {}),
 });
 
+cognitive?.kick();
 const web = await startWebServer({
   host,
+  cognitive,
   bindHost,
   port: listenPort,
   uiMode,
@@ -1693,6 +1698,7 @@ const close = () => closeTask ??= (async () => {
   let pending = "web";
   const notice = setTimeout(() => process.stderr.write(`Waiting for host shutdown (${pending}).\n`), 5000);
   try {
+    cognitive?.stop();
     await web.close().catch(() => {});
     pending = "github_mcp";
     await Promise.allSettled([mcpBridge?.close(), githubWriteBridge?.close()]);

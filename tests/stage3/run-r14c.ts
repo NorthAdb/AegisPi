@@ -151,7 +151,7 @@ try {
   screenshots.push(...await reviewConsoleThemes(cdp, out, "low-cache-cost"));
 
   const run = host.govDb.prepare("SELECT run_id FROM conversation_runs WHERE conversation_id=?").get(conversationId);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 18);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 19);
   await edge.close(); edge = undefined;
   await web.close(); web = undefined;
   await host.close(); runtime = undefined;

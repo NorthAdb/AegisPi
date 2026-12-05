@@ -2,7 +2,7 @@ import { isShadowConversation } from "../governance/conversation-authority.ts";
 import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleTokenFingerprints } from "../governance/credentials.ts";
 import path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import {
   browseWorkspaceDirectories, MAX_WORKSPACE_UPLOAD_BYTES, workspaceFileConsole, WorkspaceFileConflict, WorkspaceReadError,
 } from "../runtime/workspace-console.ts";
@@ -12,6 +12,13 @@ import { CustomMcpError, isCustomMcpServerId, isCustomMcpToolName } from "../run
 import { streamSSE } from "hono/streaming";
 import {
   computeActiveSkillSetHash,
+  cognitiveConsole,
+  cognitiveSources,
+  cognitiveStatuses,
+  cognitiveVerdicts,
+  type CognitiveEvent,
+  type CognitiveConsoleService,
+  type WikiProposal,
   confirmRoutineDraft,
   createOrUpdateRoutineDraft,
   createRoutineWithGovernance,
@@ -199,6 +206,7 @@ export interface ConnectorReadOnlyStatus {
 }
 
 export interface WebServerConfig {
+  cognitive?: CognitiveConsoleService;
   host: AegisHostRuntime;
   bindHost?: string;
   port?: number;
@@ -1816,6 +1824,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       }
       return c.json({ ok: false, error: "settings_write_failed" }, 500);
     }
+    config.cognitive?.kick();
     return c.json(operatorSettingsResponse());
   });
 
@@ -2952,6 +2961,132 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       draft: res.draft,
     });
   });
+
+  type V3Context = Context<{ Variables: { authSession: AuthSession } }>;
+  type V3Console = ReturnType<typeof cognitiveConsole>;
+  const withCognitive = (action: (c: V3Context, service: V3Console) => Response | Promise<Response>) =>
+    async (c: V3Context) => {
+      if (!config.cognitive || !workflowEnabled) return c.json({ ok: false, error: "cognitive_unavailable" }, 404);
+      const { principalId } = c.get("authSession");
+      const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
+      if (!hasActiveScopeAccess(config.host.govDb, scopeId, principalId)) return c.json({ ok: false, error: "cognitive_forbidden" }, 403);
+      let service: V3Console;
+      try { service = cognitiveConsole(config.cognitive, principalId, scopeId); }
+      catch { return c.json({ ok: false, error: "cognitive_vault_unavailable" }, 403); }
+      try { return await action(c, service); }
+      catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        if (["capture_count_invalid", "capture_size_invalid", "invalid_web_url", "web_sensitive_data_blocked",
+          "cognitive_sensitive_data_blocked", "cognitive_filter_invalid"].includes(code)) {
+          return c.json({ ok: false, error: code }, 400);
+        }
+        if (["cognitive_item_not_ready", "wiki_metadata_conflict", "capture_vault_binding_changed"].includes(code)) {
+          return c.json({ ok: false, error: code }, 409);
+        }
+        if (code === "workspace_file_missing") return c.json({ ok: false, error: "not_found" }, 404);
+        return c.json({ ok: false, error: "cognitive_request_denied" }, 403);
+      }
+    };
+  const cognitivePagination = (c: V3Context) => {
+    const limit = Number(c.req.query("limit") ?? 25);
+    const offset = Number(c.req.query("offset") ?? 0);
+    if (!Number.isInteger(limit) || !Number.isSafeInteger(offset) || limit < 1 || limit > 50 || offset < 0) {
+      throw new Error("cognitive_filter_invalid");
+    }
+    return { limit, offset };
+  };
+  app.post("/api/v3/cognitive/capture-batch", bodyLimit({ maxSize: 2 * 1024 * 1024 }), withCognitive(async (c, service) => {
+    const body = await c.req.json().catch(() => null) as { text?: unknown; preview?: unknown } | null;
+    if (typeof body?.text !== "string") return c.json({ ok: false, error: "capture_size_invalid" }, 400);
+    if (body.preview === true) return c.json({ ok: true, count: service.preview(body.text) });
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
+    return c.json({ ok: true, items: service.capture(body.text) }, 202);
+  }));
+  app.get("/api/v3/cognitive/items", withCognitive((c, service) => {
+    const status = c.req.query("status");
+    const verdict = c.req.query("verdict");
+    const sourceKind = c.req.query("source_kind");
+    if ((status !== undefined && !cognitiveStatuses.some((value) => value === status)) ||
+        (verdict !== undefined && !cognitiveVerdicts.some((value) => value === verdict)) ||
+        (sourceKind !== undefined && !cognitiveSources.some((value) => value === sourceKind))) {
+      throw new Error("cognitive_filter_invalid");
+    }
+    return c.json({ ok: true, canCapture: service.canCapture, items: service.items({ ...cognitivePagination(c), status, verdict, sourceKind }) });
+  }));
+  app.get("/api/v3/cognitive/items/:id", withCognitive((c, service) => {
+    const item = service.item(c.req.param("id") ?? "");
+    return item ? c.json({ ok: true, item }) : c.json({ ok: false, error: "not_found" }, 404);
+  }));
+  app.post("/api/v3/cognitive/items/:id/compile-wiki", withCognitive((c, service) => {
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
+    const item = service.compile(c.req.param("id") ?? "");
+    return item ? c.json({ ok: true, item }, 202) : c.json({ ok: false, error: "not_found" }, 404);
+  }));
+  app.get("/api/v3/wiki/proposals", withCognitive((c, service) => {
+    const filters = cognitivePagination(c);
+    const status = c.req.query("status") ?? null;
+    const states: WikiProposal["status"][] = ["PENDING", "APPLIED", "CONFLICT_SAVED", "REJECTED", "SUPERSEDED"];
+    if (status !== null && !states.some((value) => value === status)) throw new Error("cognitive_filter_invalid");
+    return c.json({ ok: true, proposals: service.proposals(states.find((value) => value === status) ?? null, filters.limit, filters.offset) });
+  }));
+  for (const action of ["apply", "reject"] as const) {
+    app.post("/api/v3/wiki/proposals/:id/" + action, withCognitive((c, service) => {
+      if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
+      const proposal = service[action](c.req.param("id") ?? "");
+      return proposal ? c.json({ ok: true, proposal }) : c.json({ ok: false, error: "not_found" }, 404);
+    }));
+  }
+  app.get("/api/v3/wiki/tree", withCognitive((c, service) => {
+    const directory = c.req.query("directory");
+    const selected = (["raw", "wiki", "briefings", "_conflicts"] as const).find((value) => value === directory);
+    if (directory !== undefined && !selected) return c.json({ ok: false, error: "vault_path_forbidden" }, 403);
+    return c.json({ ok: true, files: service.tree(selected) });
+  }));
+  app.get("/api/v3/wiki/file", withCognitive((c, service) => {
+    const file = service.file(c.req.query("path") ?? "");
+    return c.json({ ok: true, file });
+  }));
+  app.get("/api/v3/cognitive/events", withCognitive((c, service) => {
+    const session = c.get("authSession");
+    const epoch = config.host.runtimeEpoch;
+    return streamSSE(c, async (stream) => {
+      const pending = new Map<string, { event: CognitiveEvent; id: string }>();
+      let wake: (() => void) | undefined;
+      const abort = () => stream.abort();
+      todoStreams.set(abort, session.tokenDigest);
+      stream.onAbort(() => wake?.());
+      const off = config.cognitive!.subscribe((owner, event, id) => {
+        if (owner.principalId !== service.owner.principalId || owner.scopeId !== service.owner.scopeId ||
+            owner.vaultBinding !== service.owner.vaultBinding) return;
+        if (pending.size >= 100) { abort(); return; }
+        pending.set(event + id, { event, id });
+        wake?.();
+      });
+      try {
+        await stream.writeSSE({ event: "cognitive_snapshot", data: "{}" });
+        while (!stream.aborted && config.host.runtimeEpoch === epoch) {
+          const live = config.host.govDb.prepare("SELECT 1 FROM sessions WHERE token_digest = ? AND revoked_at IS NULL AND expires_at > ?")
+            .get(session.tokenDigest, nowFn());
+          if (!live) break;
+          try {
+            const active = cognitiveConsole(config.cognitive!, session.principalId, service.owner.scopeId);
+            if (active.owner.vaultBinding !== service.owner.vaultBinding) break;
+          } catch { break; }
+          const events = [...pending.values()];
+          pending.clear();
+          for (const { event, id } of events) await stream.writeSSE({ event, data: JSON.stringify({ id }) });
+          if (!events.length) await stream.writeSSE({ event: "heartbeat", data: "{}" });
+          if (!pending.size && !stream.aborted) await new Promise<void>((resolve) => {
+            const timeout = setTimeout(() => wake?.(), 8_000);
+            wake = () => { clearTimeout(timeout); wake = undefined; resolve(); };
+          });
+        }
+      } finally {
+        off();
+        todoStreams.delete(abort);
+      }
+    });
+  }));
 
   // Snapshots are authoritative on reconnect. Only currently authorized rows enter deltas.
   app.get("/api/events", (c) => {

@@ -1,0 +1,163 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { withImmediateTx } from "./db.ts";
+
+export const cognitiveStatuses = ["QUEUED", "FETCHING", "TRIAGING", "LINKING", "READY", "FAILED"] as const;
+export const cognitiveVerdicts = ["must_read", "worth_reading", "skim", "summary_only", "skip"] as const;
+export const cognitiveSources = ["batch_paste", "url", "text", "radar", "sentinel", "grok_briefing"] as const;
+export type CognitiveStatus = typeof cognitiveStatuses[number];
+export type CognitiveVerdict = typeof cognitiveVerdicts[number];
+export type CognitiveSource = typeof cognitiveSources[number];
+export type CognitiveOwner = { principalId: string; scopeId: string; vaultBinding: string };
+export type CognitiveItem = {
+  item_id: string; principal_id: string; scope_id: string; vault_binding: string;
+  canonical_url: string | null; content_sha256: string | null; title: string; raw_rel_path: string | null;
+  source_kind: CognitiveSource; status: CognitiveStatus; verdict: CognitiveVerdict | null;
+  triage_json: string | null; critique_json: string | null; connections_json: string | null;
+  injection_warnings_json: string; pi_conversation_id: string | null; pi_task_id: string | null;
+  error_code: string | null; capture_text: string | null; compile_requested: number; fetched_at: number | null;
+  created_at: number; updated_at: number;
+};
+export type WikiProposal = {
+  proposal_id: string; principal_id: string; scope_id: string; vault_binding: string;
+  origin_kind: "ingest" | "lint"; origin_id: string; target_rel_path: string;
+  base_content_sha256: string | null; proposed_content: string; unified_diff: string;
+  wikilinks_json: string; index_summary: string;
+  status: "PENDING" | "APPLIED" | "CONFLICT_SAVED" | "REJECTED" | "SUPERSEDED";
+  created_at: number; decided_at: number | null; conflict_rel_path: string | null;
+};
+export type RadarSource = {
+  source_id: string; kind: "rss" | "web_sentinel" | "search_query" | "grok_imap";
+  name: string; url_or_query: string; watch_rule: string | null; interval_minutes: number;
+  last_content_hash: string | null; last_checked_at: number | null; last_triggered_at: number | null;
+  consecutive_failures: number; enabled: number;
+};
+export type CognitiveBriefing = {
+  briefing_id: string; date_key: string; rel_path: string; highlights_json: string;
+  matched_topics_json: string; sentinel_hits_json: string; cost_mu: number; created_at: number;
+};
+
+const ownerWhere = "principal_id = ? AND scope_id = ? AND vault_binding = ?";
+const activeWhere = "(status IN ('QUEUED','FETCHING','TRIAGING','LINKING') OR (status = 'READY' AND compile_requested = 1))";
+const transitions: Record<CognitiveStatus, CognitiveStatus[]> = {
+  QUEUED: ["FETCHING", "FAILED"], FETCHING: ["TRIAGING", "FAILED"],
+  TRIAGING: ["LINKING", "FAILED"], LINKING: ["READY", "FAILED"], READY: [], FAILED: [],
+};
+const itemFields = ["content_sha256", "title", "raw_rel_path", "verdict", "triage_json", "critique_json",
+  "connections_json", "injection_warnings_json", "pi_conversation_id", "pi_task_id", "error_code", "capture_text", "compile_requested", "fetched_at"] as const;
+type ItemChanges = Partial<Pick<CognitiveItem, typeof itemFields[number]>>;
+const ownerArgs = (owner: CognitiveOwner) => [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
+
+export function createCognitiveStore(db: DatabaseSync) {
+  const getItem = (owner: CognitiveOwner, id: string) => db.prepare(
+    "SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND item_id = ?",
+  ).get(...ownerArgs(owner), id) as CognitiveItem | undefined;
+  const getProposal = (owner: CognitiveOwner, id: string) => db.prepare(
+    "SELECT * FROM wiki_proposals WHERE " + ownerWhere + " AND proposal_id = ?",
+  ).get(...ownerArgs(owner), id) as WikiProposal | undefined;
+  return {
+    getItem, getProposal,
+    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource }) {
+      return withImmediateTx(db, () => {
+        const existing = db.prepare(
+          "SELECT * FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND (canonical_url = ? OR content_sha256 = ?)",
+        ).get(owner.principalId, owner.scopeId, input.url, input.hash) as CognitiveItem | undefined;
+        if (existing) {
+          if (existing.vault_binding !== owner.vaultBinding) throw new Error("capture_vault_binding_changed");
+          return { item: existing, duplicate: true };
+        }
+        const id = randomUUID();
+        const now = Date.now();
+        db.prepare(`
+          INSERT INTO cognitive_items (item_id, principal_id, scope_id, vault_binding, canonical_url, content_sha256,
+            title, capture_text, source_kind, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?)
+        `).run(id, ...ownerArgs(owner), input.url, input.hash, input.title, input.text, input.kind, now, now);
+        return { item: getItem(owner, id)!, duplicate: false };
+      });
+    },
+    duplicateContent(owner: CognitiveOwner, hash: string, except: string) {
+      return db.prepare("SELECT item_id FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND content_sha256 = ? AND item_id <> ?")
+        .get(owner.principalId, owner.scopeId, hash, except) as { item_id: string } | undefined;
+    },
+    listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; offset: number; limit: number }) {
+      return db.prepare(`
+        SELECT * FROM cognitive_items WHERE ${ownerWhere}
+          AND (? IS NULL OR status = ?) AND (? IS NULL OR verdict = ?) AND (? IS NULL OR source_kind = ?)
+        ORDER BY created_at DESC, item_id LIMIT ? OFFSET ?
+      `).all(...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
+        filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null, filters.limit, filters.offset) as CognitiveItem[];
+    },
+    recover(owner: CognitiveOwner) {
+      return db.prepare("SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND " + activeWhere + " ORDER BY created_at, rowid")
+        .all(...ownerArgs(owner)) as CognitiveItem[];
+    },
+    updateItem(owner: CognitiveOwner, id: string, from: CognitiveStatus, to: CognitiveStatus, changes: ItemChanges = {}) {
+      if (from !== to && !transitions[from].includes(to)) throw new Error("cognitive_transition_invalid");
+      const fields = itemFields.filter((field) => changes[field] !== undefined);
+      const assignments = ["status = ?", "updated_at = ?", ...fields.map((field) => field + " = ?")];
+      return db.prepare("UPDATE cognitive_items SET " + assignments.join(", ") + " WHERE " + ownerWhere + " AND item_id = ? AND status = ?")
+        .run(to, Date.now(), ...fields.map((field) => changes[field] as SQLInputValue), ...ownerArgs(owner), id, from).changes === 1;
+    },
+    putProposal(owner: CognitiveOwner, input: Pick<WikiProposal, "origin_kind" | "origin_id" | "target_rel_path" |
+      "base_content_sha256" | "proposed_content" | "unified_diff" | "wikilinks_json" | "index_summary">) {
+      const proposalId = randomUUID();
+      const result = db.prepare(`
+        INSERT INTO wiki_proposals (proposal_id, principal_id, scope_id, vault_binding, origin_kind, origin_id,
+          target_rel_path, base_content_sha256, proposed_content, unified_diff, wikilinks_json, index_summary, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+        ON CONFLICT(principal_id, scope_id, origin_kind, origin_id, target_rel_path) DO NOTHING
+      `).run(proposalId, ...ownerArgs(owner), input.origin_kind, input.origin_id, input.target_rel_path,
+        input.base_content_sha256, input.proposed_content, input.unified_diff, input.wikilinks_json, input.index_summary, Date.now());
+      return result.changes ? getProposal(owner, proposalId)! : null;
+    },
+    proposalsForItem(owner: CognitiveOwner, id: string) {
+      return db.prepare("SELECT * FROM wiki_proposals WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
+        .all(...ownerArgs(owner), id) as WikiProposal[];
+    },
+    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number) {
+      return db.prepare("SELECT * FROM wiki_proposals WHERE " + ownerWhere +
+        " AND (? IS NULL OR status = ?) ORDER BY created_at DESC, proposal_id LIMIT ? OFFSET ?")
+        .all(...ownerArgs(owner), status, status, limit, offset) as WikiProposal[];
+    },
+    decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
+      return db.prepare("UPDATE wiki_proposals SET status = ?, conflict_rel_path = ?, decided_at = ? WHERE " +
+        ownerWhere + " AND proposal_id = ? AND status = 'PENDING'")
+        .run(status, conflictPath, Date.now(), ...ownerArgs(owner), id).changes === 1;
+    },
+    putRadarSource(owner: CognitiveOwner, source: RadarSource) {
+      db.prepare(`
+        INSERT INTO radar_sources (source_id, principal_id, scope_id, kind, name, url_or_query, watch_rule, interval_minutes,
+          last_content_hash, last_checked_at, last_triggered_at, consecutive_failures, enabled)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source_id) DO UPDATE SET kind=excluded.kind, name=excluded.name, url_or_query=excluded.url_or_query,
+          watch_rule=excluded.watch_rule, interval_minutes=excluded.interval_minutes, last_content_hash=excluded.last_content_hash,
+          last_checked_at=excluded.last_checked_at, last_triggered_at=excluded.last_triggered_at,
+          consecutive_failures=excluded.consecutive_failures, enabled=excluded.enabled
+        WHERE radar_sources.principal_id=excluded.principal_id AND radar_sources.scope_id=excluded.scope_id
+      `).run(source.source_id, owner.principalId, owner.scopeId, source.kind, source.name, source.url_or_query, source.watch_rule,
+        source.interval_minutes, source.last_content_hash, source.last_checked_at, source.last_triggered_at,
+        source.consecutive_failures, source.enabled);
+    },
+    listRadarSources(owner: CognitiveOwner) {
+      return db.prepare("SELECT * FROM radar_sources WHERE principal_id = ? AND scope_id = ? ORDER BY source_id")
+        .all(owner.principalId, owner.scopeId) as RadarSource[];
+    },
+    deleteRadarSource(owner: CognitiveOwner, id: string) {
+      return db.prepare("DELETE FROM radar_sources WHERE principal_id = ? AND scope_id = ? AND source_id = ?")
+        .run(owner.principalId, owner.scopeId, id).changes === 1;
+    },
+    putBriefing(owner: CognitiveOwner, briefing: CognitiveBriefing) {
+      return db.prepare(`
+        INSERT INTO cognitive_briefings (briefing_id, principal_id, scope_id, date_key, rel_path, highlights_json,
+          matched_topics_json, sentinel_hits_json, cost_mu, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(principal_id, scope_id, date_key) DO NOTHING
+      `).run(briefing.briefing_id, owner.principalId, owner.scopeId, briefing.date_key, briefing.rel_path,
+        briefing.highlights_json, briefing.matched_topics_json, briefing.sentinel_hits_json, briefing.cost_mu, briefing.created_at).changes === 1;
+    },
+    getBriefing(owner: CognitiveOwner, date: string) {
+      return db.prepare("SELECT * FROM cognitive_briefings WHERE principal_id = ? AND scope_id = ? AND date_key = ?")
+        .get(owner.principalId, owner.scopeId, date) as CognitiveBriefing | undefined;
+    },
+  };
+}

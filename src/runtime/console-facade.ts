@@ -1,6 +1,15 @@
 // S2-P1-5: L3 Runtime facade for Web Console so src/web/ strictly calls only src/runtime/ (L3) and src/governance/ (L1),
 // never importing src/capabilities/ (L2) directly (v2.3 §5.2).
 
+import type { createCognitivePipeline } from "./cognitive-pipeline.ts";
+export { cognitiveSources, cognitiveStatuses, cognitiveVerdicts, type WikiProposal } from "../governance/cognitive-store.ts";
+export type { CognitiveEvent } from "./cognitive-pipeline.ts";
+
+export type CognitiveConsoleService = ReturnType<typeof createCognitivePipeline>;
+export function cognitiveConsole(service: CognitiveConsoleService, principalId: string, scopeId: string) {
+  return service.console(principalId, scopeId);
+}
+
 export {
   deleteMemoryNoteWithTombstone,
   exportAuthorizedMemoryMarkdown,

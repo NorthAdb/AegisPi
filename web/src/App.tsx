@@ -488,6 +488,7 @@ export const App: React.FC = () => {
         {activeView === "approvals" && (
           <ApprovalsView
             principalId={principalId}
+            settingsOpen={Boolean(settingsSection)}
             reminders={todoReminders}
             onFollowUpTodo={handleFollowUpTodo}
             onJumpToConversation={openConversation}

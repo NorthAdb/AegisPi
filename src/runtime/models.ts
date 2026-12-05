@@ -34,6 +34,7 @@ import {
 } from "../governance/budget.ts";
 import { hasConversationAccess } from "../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
+import { COGNITIVE_TASK_KIND } from "./pi-sdk/cognitive-job.ts";
 import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
@@ -1002,7 +1003,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const configuredLevel = config.followActiveSlots && pool === "prod" && !config.hasExplicitThinkingOff?.(owner.conversationId)
       ? slot.thinkingLevel : undefined;
     const rawLevel = options?.reasoning ?? configuredLevel ?? "off";
-    const expectedLevel = owner.purpose === "compaction" || owner.purpose === "summary" ? "off" :
+    const expectedLevel = owner.purpose === "compaction" || owner.purpose === "summary" || attr.taskName === COGNITIVE_TASK_KIND ? "off" :
       model.reasoning ? clampThinkingLevel(model, rawLevel) : rawLevel;
     const attachmentsTextOnly = owner.purpose !== "router" && owner.purpose !== "worker" || pool !== "prod";
     const imageInput = attachmentsTextOnly ? undefined : allowedModelImages(slot, egressPolicy.stage);

@@ -16,7 +16,7 @@ const baselines: Record<number, string> = {
 };
 const baseline = baselines[baselineVersion];
 assert.ok(baseline);
-const expected = Number(process.argv[2] ?? 18);
+const expected = Number(process.argv[2] ?? 19);
 const forwardRef = process.argv[4];
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-migration-"));
 const dataDir = path.join(root, "data");

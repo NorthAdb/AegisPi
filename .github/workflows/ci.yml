@@ -49,6 +49,8 @@ jobs:
       AEGISPI_MASTER_KEY: '7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f'
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -64,6 +66,9 @@ jobs:
           docker pull node:22.23.5-bookworm-slim
       - run: node tests/v3/run-posix-management.ts
       - run: node tests/v3/run-trust-profile-and-vault-writer.ts
+      - run: node tests/v3/run-db-v19-migration.ts
+      - run: node tests/v3/run-capture-batch.ts
+      - run: node tests/v3/run-cognitive-pipeline.ts
       - run: node tests/week1/run-all.ts
       - run: node tests/week2/run-all.ts
       - run: node tests/stage2/run-p0-core.ts
@@ -92,3 +97,4 @@ jobs:
           docker build --tag aegispi-stage3-execution:local docker/execution
       - run: node tests/stage3/run-sandbox-pipeline.ts
       - run: node tests/stage2/run-browser-e2e.ts
+      - run: node tests/v3/run-inbox-e2e.ts

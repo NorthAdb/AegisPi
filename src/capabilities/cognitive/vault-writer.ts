@@ -103,7 +103,7 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
       if (/^raw(?:[/\\]|$)/i.test(relative)) return deny("RAW_IMMUTABLE_VIOLATION");
       return deny("VAULT_DELETE_UNSUPPORTED");
     },
-    write(input: { relPath: string; content: string; createOnly?: boolean; expectedBaseSha256?: string }): WriteResult {
+    write(input: { relPath: string; content: string; createOnly?: boolean; expectedBaseSha256?: string | null }): WriteResult {
       const root = currentRoot();
       const raw = /^raw(?:[/\\]|$)/i.test(input.relPath);
       if (raw && (input.createOnly !== true || input.expectedBaseSha256 !== undefined)) return deny("RAW_IMMUTABLE_VIOLATION");
@@ -111,8 +111,10 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
       const relative = result.normalizedRelPath;
       const folder = result.segments[0];
       if (result.segments.length < 2 || !["raw", "wiki", "briefings"].includes(folder!) ||
-          !/\.md$/i.test(relative) || result.segments.some((segment) => segment.startsWith("."))) return deny("VAULT_PATH_FORBIDDEN");
-      if (input.expectedBaseSha256 !== undefined && (!/^[a-f0-9]{64}$/.test(input.expectedBaseSha256) || input.createOnly)) {
+          (!/\.md$/i.test(relative) && !(raw && /^raw\/\d{4}-\d{2}\/[a-z0-9-]+\/(?:meta|critique)\.json$/.test(relative))) ||
+          result.segments.some((segment) => segment.startsWith("."))) return deny("VAULT_PATH_FORBIDDEN");
+      if (input.expectedBaseSha256 !== undefined &&
+          ((input.expectedBaseSha256 !== null && !/^[a-f0-9]{64}$/.test(input.expectedBaseSha256)) || input.createOnly)) {
         return deny("VAULT_BASE_INVALID");
       }
       if (folder === "wiki") {
@@ -120,7 +122,7 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
         if (!scan.clean) return deny("VAULT_CONTENT_SCAN_BLOCKED", [...new Set(scan.hits.map((hit) => hit.class))]);
       }
       const contentSha256 = createHash("sha256").update(input.content).digest("hex");
-      if (raw) ensureDirectory(root, relative.slice(0, relative.lastIndexOf("/")));
+      ensureDirectory(root, relative.slice(0, relative.lastIndexOf("/")));
       const inspectTarget = () => {
         if (!raw) return digestAt(root, relative);
         if (lstatSync(jailed(root, relative).absolutePath, { throwIfNoEntry: false })) return deny("RAW_IMMUTABLE_VIOLATION");
@@ -153,6 +155,7 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
       const slug = path.posix.basename(relative, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48) || "note";
       const metadata = { targetRelPath: relative, expectedBaseSha256: input.expectedBaseSha256 ?? null, diskSha256, savedAt: timestamp };
       const snapshot = `---\n${Object.entries(metadata).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n\n${input.content}`;
+      ensureDirectory(root, "_conflicts");
       let shortHash = contentSha256.slice(0, 12);
       for (;;) {
         const conflictRelPath = `_conflicts/${date}-${slug}-${shortHash}.md`;
