@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
-import { createCognitiveStore, type CognitiveOwner } from "../../governance/cognitive-store.ts";
+import { createCognitiveStore, type CognitiveOwner, type WikiProposal } from "../../governance/cognitive-store.ts";
 import { withImmediateTx } from "../../governance/db.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
 import { validateAndResolveWorkspacePath } from "../workspace/path-jail.ts";
@@ -100,7 +100,7 @@ export function createWikiStore(options: {
     }
   };
   return {
-    read, tree, indexText, topicSnapshot,
+    read, optional, tree, indexText, topicSnapshot, allowedForModel,
     retrieveRelatedWikiPages(query: string, topK = 5) {
       const terms = [...new Set(query.toLowerCase().match(/[\p{Script=Han}\p{L}\p{N}]{3,}/gu) ?? [])].slice(0, 24);
       if (!terms.length) return [];
@@ -123,20 +123,25 @@ export function createWikiStore(options: {
         .all(...ftsOwner, queryText, Math.min(Math.max(topK, 1), 8)) as { rel_path: string; title: string; summary: string }[];
       return related.map((page) => ({ path: page.rel_path, title: page.title, excerpt: page.summary.slice(0, 1_200) }));
     },
-    propose(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string) {
-      if (!topic.test(visiblePath(root, path, "file")) || content.length > 24_000 || !content.trim() ||
+    propose(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
+      originKind: WikiProposal["origin_kind"] = "ingest") {
+      const relative = visiblePath(root, path, "file");
+      const allowedTarget = topic.test(relative) || (originKind === "lint" && relative === "wiki/index.md");
+      if (!allowedTarget || content.length > 24_000 || !content.trim() ||
           !summary.trim() || summary.length > 240 || /[\r\n]/u.test(summary)) throw new Error("wiki_proposal_invalid");
       guard(content + "\n" + summary);
       if (!allowedForModel(content) || !allowedForModel(summary)) throw new Error("wiki_proposal_scan_blocked");
       const links = extractWikilinks(content);
+      const previous = new Set(originKind === "lint" ? extractWikilinks(base?.content ?? "") : []);
       for (const link of links) {
+        if (previous.has(link)) continue;
         if (link === path.slice(12, -3)) continue;
         const target = link.startsWith("wiki/topics/") ? link : "wiki/topics/" + link;
         const relative = target.endsWith(".md") ? target : target + ".md";
         if (!topic.test(relative) || !optional(relative)) throw new Error("wiki_proposal_wikilink_invalid");
       }
       const diff = unifiedDiff(path, base?.content ?? null, content);
-      return diff ? store.putProposal(owner, { origin_kind: "ingest", origin_id: origin, target_rel_path: path,
+      return diff ? store.putProposal(owner, { origin_kind: originKind, origin_id: origin, target_rel_path: path,
         base_content_sha256: base?.contentDigest ?? null, proposed_content: content, unified_diff: diff,
         wikilinks_json: JSON.stringify(links), index_summary: summary }) : null;
     },
@@ -144,7 +149,8 @@ export function createWikiStore(options: {
       const proposal = store.getProposal(owner, id);
       if (!proposal || proposal.status !== "PENDING") return proposal;
       const { target_rel_path: path, proposed_content: content, base_content_sha256: base } = proposal;
-      if (!topic.test(path)) throw new Error("wiki_target_invalid");
+      const indexOnly = proposal.origin_kind === "lint" && path === "wiki/index.md";
+      if (!topic.test(path) && !indexOnly) throw new Error("wiki_target_invalid");
       guard(content);
       const current = optional(path);
       if (current?.contentDigest !== sha256Hex(content)) {
@@ -154,12 +160,16 @@ export function createWikiStore(options: {
           return store.getProposal(owner, id);
         }
       }
+      if (indexOnly) {
+        store.decideProposal(owner, id, "APPLIED");
+        return store.getProposal(owner, id);
+      }
       const name = path.slice(12, -3);
       const index = optional("wiki/index.md");
       const linePrefix = "- [[" + name + "]] ";
       const lines = (index?.content ?? "# Wiki index\n").trimEnd().split("\n");
       const nextIndex = [...lines.filter((line) => !line.startsWith(linePrefix)), linePrefix + proposal.index_summary].join("\n") + "\n";
-      if (nextIndex !== index?.content) writeMetadata("wiki/index.md", nextIndex, index?.contentDigest ?? null);
+      if (proposal.origin_kind === "ingest" && nextIndex !== index?.content) writeMetadata("wiki/index.md", nextIndex, index?.contentDigest ?? null);
       const log = optional("wiki/log.md");
       const logContent = log?.content ?? "# Wiki log\n";
       const stamp = " (" + id + ")";

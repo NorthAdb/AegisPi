@@ -1,3 +1,4 @@
+import { createCognitiveStore } from "../../governance/cognitive-store.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { hasConversationAccess } from "../../governance/access.ts";
 import { verifyProposalSourcesReadAuthorized } from "../../governance/policy.ts";
@@ -27,6 +28,7 @@ export interface RoutineSkipCondition {
 
 export type RoutinePrecheckSpec =
   | { kind: "imap_unread_delta" }
+  | { kind: "rss_feed_delta" | "web_content_delta"; sourceId: string }
   | { kind: "workspace_mtime_delta"; path: string }
   | { kind: "github_readonly_delta"; repoId: string; ref: string; path: string };
 
@@ -38,6 +40,10 @@ export function parseRoutinePrecheck(input: unknown): RoutinePrecheckSpec | null
     value.length <= 512 && !/[\u0000-\u001f\u007f]/u.test(value);
   if (fields.kind === "imap_unread_delta" && Object.keys(fields).length === 1) {
     return { kind: "imap_unread_delta" };
+  }
+  if ((fields.kind === "rss_feed_delta" || fields.kind === "web_content_delta") &&
+      Object.keys(fields).length === 2 && valid(fields.sourceId)) {
+    return { kind: fields.kind, sourceId: fields.sourceId as string };
   }
   if (fields.kind === "workspace_mtime_delta" && Object.keys(fields).length === 2 && valid(fields.path)) {
     return { kind: "workspace_mtime_delta", path: fields.path as string };
@@ -870,7 +876,11 @@ export class RoutinePoller {
               WHERE routine_id = ? AND state = 'SUCCEEDED' ORDER BY scheduled_instant_utc DESC LIMIT 1`).get(routine.routine_id);
             const previousCursor = typeof previous?.precheck_digest === "string" ?
               /^imap:([a-f0-9]{64}):(\d{1,10})$/.exec(previous.precheck_digest) : null;
-            if (previous?.precheck_digest === precheckDigest || (imapCursor &&
+            const radar = "sourceId" in precheck ? createCognitiveStore(this.#db).getRadarSource({
+              principalId: routine.principal_id, scopeId: routine.scope_id,
+            }, precheck.sourceId) : undefined;
+            if ("sourceId" in precheck && !radar?.enabled) throw new Error("precheck_denied");
+            if (radar?.last_content_hash === precheckDigest || previous?.precheck_digest === precheckDigest || (imapCursor &&
                 (Number(imapCursor[2]) === 0 || previousCursor && previousCursor[1] === imapCursor[1] &&
                   Number(previousCursor[2]) >= Number(imapCursor[2])))) {
               skipEval = { shouldSkip: true, reason: "precheck_no_change" };

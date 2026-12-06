@@ -1,5 +1,6 @@
 import { Money, useMoney } from "../client/money";
 import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
+import { WikiLintReview } from "./WikiLintReview";
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
@@ -163,6 +164,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
             </PageHeader.Actions>
           </PageHeader.Row>
         </PageHeader.Root>
+        <WikiLintReview onToast={onToast} />
 
         {scopeId && editor && (
           <form ref={editorRef} data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"

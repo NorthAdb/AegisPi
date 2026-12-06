@@ -69,6 +69,9 @@ jobs:
       - run: node tests/v3/run-db-v19-migration.ts
       - run: node tests/v3/run-capture-batch.ts
       - run: node tests/v3/run-cognitive-pipeline.ts
+      - run: node tests/v3/run-rss-and-briefing.ts
+      - run: node tests/v3/run-radar-grok-sentinel.ts
+      - run: node tests/v3/run-wiki-lint.ts
       - run: node tests/week1/run-all.ts
       - run: node tests/week2/run-all.ts
       - run: node tests/stage2/run-p0-core.ts

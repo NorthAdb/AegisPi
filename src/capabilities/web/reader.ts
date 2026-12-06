@@ -1,3 +1,4 @@
+import { sha256Hex } from "../../governance/canonical.ts";
 import { quarantinedReasons, scanMemoryText, type ScannerControlClass } from "../../governance/scanner.ts";
 import { parseWebUrl, readWebResponse, WebReadError, type WebHttpFixture } from "./http.ts";
 
@@ -81,7 +82,7 @@ export function scanWebText(...values: string[]): ScannerControlClass[] {
 
 export async function fetchWebPage(rawUrl: string, opts: {
   signal?: AbortSignal; fixture?: WebHttpFixture; guard?: (value: string) => void;
-  maxTextBytes?: 65536; preferArticle?: boolean;
+  maxTextBytes?: 65536; preferArticle?: boolean; fullTextDigest?: boolean;
 } = {}) {
   const page = await readWebResponse(parseWebUrl(rawUrl), {
     signal: opts.signal, fixture: opts.fixture, maxRedirects: 3,
@@ -101,6 +102,7 @@ export async function fetchWebPage(rawUrl: string, opts: {
   return {
     url: page.url, status: page.status, contentType: page.contentType, title: clipWebText(title, 512),
     truncated: page.truncated || shortened !== text, text: shortened,
+    contentDigest: opts.fullTextDigest && !page.truncated ? sha256Hex(text.normalize("NFC")) : undefined,
     trust: "untrusted_external_web_data",
     ...(hint ? { hint } : {}),
     ...(warnings.length ? { injectionWarning: warnings } : {}),

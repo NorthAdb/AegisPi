@@ -204,8 +204,10 @@ const imapServer = tls.createServer({ key: cert.keyPem, cert: cert.certPem }, (s
       }
 
       if (upper.startsWith("UID SEARCH")) {
-        const uids = mailboxMessages.filter((message) =>
-          upper !== "UID SEARCH UNSEEN" || !message.flags.includes("\\Seen")).map((message) => message.uid).join(" ");
+        const unreadOnly = upper.startsWith("UID SEARCH UNSEEN");
+        const subject = /^UID SEARCH UNSEEN SUBJECT "([^"]+)"$/i.exec(rest)?.[1]?.toLowerCase();
+        const uids = mailboxMessages.filter((message) => (!unreadOnly || !message.flags.includes("\\Seen")) &&
+          (!subject || message.subject.toLowerCase().includes(subject))).map((message) => message.uid).join(" ");
         recordAudit({
           command: "UID SEARCH",
           credentialsReceived: false,

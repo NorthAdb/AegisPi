@@ -1,4 +1,5 @@
 import { RememberedRules } from "../components/RememberedRules";
+import { RadarInbox } from "./RadarInbox";
 import { CognitiveInbox } from "./CognitiveInbox";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import React, { useEffect, useState } from "react";
@@ -118,6 +119,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     >
       <div className="governance-content">
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>等你处理</PageHeader.Title></PageHeader.Row></PageHeader.Root>
+        <RadarInbox onToast={onToast} />
         <CognitiveInbox onFollowUp={onCreateConversation} onToast={onToast} settingsOpen={settingsOpen} />
 
         {reminders.length > 0 && (

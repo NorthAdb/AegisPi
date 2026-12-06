@@ -58,10 +58,13 @@ export interface ImapReadResult {
     date: string;
     messageId: string;
     body: string;
+    contentType?: string;
+    transferEncoding?: string;
     contentDigest: string;
   } | null;
   headers?: ImapMessageHeader[];
   unreadUid?: number;
+  unreadUids?: number[];
   childEnvKeysObserved?: string[];
   childEnvValueDigests?: Record<string, string>;
 }
@@ -101,6 +104,7 @@ export async function readImapMessageReadOnly(params: {
   verifyReadOnly?: boolean;
   recentLimit?: number;
   unreadUidOnly?: boolean;
+  unreadGrokBriefings?: boolean;
   signal?: AbortSignal;
   now?: number;
 }): Promise<ImapReadResult> {
@@ -232,6 +236,7 @@ export async function readImapMessageReadOnly(params: {
     // Web settings take the display name. Existing host configuration already supplies the IMAP wire name.
     mailbox: params.endpoint.operatorConnectionId ? encodeImapMailbox(params.endpoint.mailbox) : params.endpoint.mailbox,
     ...(params.uid !== undefined ? { uid: params.uid } : {}),
+    ...(params.unreadGrokBriefings ? { unreadGrokBriefings: true } : {}),
     ...(params.subjectContains ? { subjectContains: params.subjectContains } : {}),
     ...(params.connectivityOnly ? { connectivityOnly: true } : {}),
     ...(params.verifyReadOnly ? { verifyReadOnly: true } : {}),

@@ -1572,6 +1572,7 @@ const host = await AegisHostRuntime.start({
 });
 
 cognitive?.kick();
+cognitive?.startRadar();
 const web = await startWebServer({
   host,
   cognitive,
@@ -1698,7 +1699,7 @@ const close = () => closeTask ??= (async () => {
   let pending = "web";
   const notice = setTimeout(() => process.stderr.write(`Waiting for host shutdown (${pending}).\n`), 5000);
   try {
-    cognitive?.stop();
+    await cognitive?.stop();
     await web.close().catch(() => {});
     pending = "github_mcp";
     await Promise.allSettled([mcpBridge?.close(), githubWriteBridge?.close()]);

@@ -261,7 +261,7 @@ export function memorySimilarityTerms(body: string): Set<string> {
   return terms;
 }
 
-function similarity(a: Set<string>, b: Set<string>): number {
+export function similarity(a: Set<string>, b: Set<string>): number {
   if (a.size > b.size) return similarity(b, a);
   if (!a.size || a.size < b.size * 0.55) return 0;
   let shared = 0;

@@ -57,22 +57,34 @@ export function createCognitiveStore(db: DatabaseSync) {
   ).get(...ownerArgs(owner), id) as WikiProposal | undefined;
   return {
     getItem, getProposal,
-    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource }) {
+    getRadarSource(owner: Pick<CognitiveOwner, "principalId" | "scopeId">, id: string) {
+      return db.prepare("SELECT * FROM radar_sources WHERE principal_id = ? AND scope_id = ? AND source_id = ?")
+        .get(owner.principalId, owner.scopeId, id) as RadarSource | undefined;
+    },
+    recentRadarItems(owner: CognitiveOwner, since: number, until: number) {
+      return db.prepare(`SELECT * FROM cognitive_items WHERE ${ownerWhere}
+        AND source_kind IN ('radar','grok_briefing') AND status = 'READY'
+        AND created_at > ? AND created_at <= ?
+        ORDER BY created_at DESC, item_id LIMIT 100`)
+        .all(...ownerArgs(owner), since, until) as CognitiveItem[];
+    },
+    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; warnings?: readonly string[]; now?: number }) {
       return withImmediateTx(db, () => {
         const existing = db.prepare(
           "SELECT * FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND (canonical_url = ? OR content_sha256 = ?)",
-        ).get(owner.principalId, owner.scopeId, input.url, input.hash) as CognitiveItem | undefined;
+        ).get(owner.principalId, owner.scopeId, input.warnings?.length ? null : input.url, input.hash) as CognitiveItem | undefined;
         if (existing) {
           if (existing.vault_binding !== owner.vaultBinding) throw new Error("capture_vault_binding_changed");
           return { item: existing, duplicate: true };
         }
         const id = randomUUID();
-        const now = Date.now();
+        const now = input.now ?? Date.now();
         db.prepare(`
           INSERT INTO cognitive_items (item_id, principal_id, scope_id, vault_binding, canonical_url, content_sha256,
-            title, capture_text, source_kind, status, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?)
-        `).run(id, ...ownerArgs(owner), input.url, input.hash, input.title, input.text, input.kind, now, now);
+            title, capture_text, source_kind, status, created_at, updated_at, injection_warnings_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?)
+        `).run(id, ...ownerArgs(owner), input.warnings?.length ? null : input.url, input.hash, input.title, input.text, input.kind,
+          now, now, JSON.stringify(input.warnings ?? []));
         return { item: getItem(owner, id)!, duplicate: false };
       });
     },
@@ -115,10 +127,10 @@ export function createCognitiveStore(db: DatabaseSync) {
       return db.prepare("SELECT * FROM wiki_proposals WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
         .all(...ownerArgs(owner), id) as WikiProposal[];
     },
-    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number) {
+    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) {
       return db.prepare("SELECT * FROM wiki_proposals WHERE " + ownerWhere +
-        " AND (? IS NULL OR status = ?) ORDER BY created_at DESC, proposal_id LIMIT ? OFFSET ?")
-        .all(...ownerArgs(owner), status, status, limit, offset) as WikiProposal[];
+        " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?) ORDER BY created_at DESC, proposal_id LIMIT ? OFFSET ?")
+        .all(...ownerArgs(owner), status, status, origin ?? null, origin ?? null, limit, offset) as WikiProposal[];
     },
     decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
       return db.prepare("UPDATE wiki_proposals SET status = ?, conflict_rel_path = ?, decided_at = ? WHERE " +

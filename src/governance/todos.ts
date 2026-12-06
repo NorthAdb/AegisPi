@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { hasActiveScopeAccess, hasConversationAccess } from "./access.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
-import { mintId } from "./canonical.ts";
+import { mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 
@@ -111,6 +111,7 @@ export function createPersonalTodo(
     sourceConversationId?: string | null;
     sourceRuntimeEpoch?: string | null;
     sourceLabel?: string | null;
+    dedupeKey?: string;
     now: number;
   },
 ): { ok: true; todo: PersonalTodoView } | { ok: false; httpStatus: 400 | 403; code: string; message: string } {
@@ -128,8 +129,14 @@ export function createPersonalTodo(
   if (!validReminderTime(params.remindAt)) {
     return { ok: false, httpStatus: 400, code: "invalid_remind_at", message: "remindAt must be an epoch millisecond timestamp or null" };
   }
-  const todoId = mintId("todo");
+  const todoId = params.dedupeKey === undefined ? mintId("todo") :
+    "todo:radar:" + sha256Hex(JSON.stringify([params.principalId, params.scopeId, params.dedupeKey]));
   const row = withImmediateTx(db, () => {
+    if (params.dedupeKey !== undefined) {
+      const existing = db.prepare("SELECT * FROM personal_todos WHERE todo_id = ? AND principal_id = ? AND scope_id = ?")
+        .get(todoId, params.principalId, params.scopeId) as PersonalTodoRow | undefined;
+      if (existing) return existing;
+    }
     db.prepare(
       `INSERT INTO personal_todos(
          todo_id, principal_id, scope_id, title, notes, due_at, remind_at, status,

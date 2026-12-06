@@ -92,6 +92,8 @@ export interface WebHttpOptions {
   fixture?: WebHttpFixture;
   allowPrivate?: boolean;
   maxRedirects?: number;
+  maxBodyBytes?: number;
+  xml?: boolean;
   headers?: Record<string, string>;
   body?: string;
   jsonOnly?: boolean;
@@ -136,7 +138,8 @@ export async function readWebResponse(initialUrl: URL, opts: WebHttpOptions = {}
         if (opts.jsonOnly && (status < 200 || status >= 300)) throw new WebReadError("search_provider_failed");
         const contentType = (response.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
         if (opts.jsonOnly ? contentType !== "application/json" :
-            !contentType.startsWith("text/") && !["application/json", "application/xml", "application/xhtml+xml"].includes(contentType)) {
+            !contentType.startsWith("text/") && !(opts.xml && ["application/atom+xml", "application/rss+xml", "application/rdf+xml"].includes(contentType)) &&
+            !["application/json", "application/xml", "application/xhtml+xml"].includes(contentType)) {
           throw new WebReadError("web_content_type_unsupported",
             /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]{1,80}$/.test(contentType) ? contentType : "unknown");
         }
@@ -147,7 +150,7 @@ export async function readWebResponse(initialUrl: URL, opts: WebHttpOptions = {}
         let size = 0;
         let truncated = false;
         for await (const chunk of response as AsyncIterable<Buffer>) {
-          const remaining = MAX_BODY - size;
+          const remaining = Math.min(opts.maxBodyBytes ?? MAX_BODY, MAX_BODY) - size;
           chunks.push(chunk.subarray(0, remaining));
           size += Math.min(chunk.length, remaining);
           if (chunk.length > remaining) { truncated = true; break; }

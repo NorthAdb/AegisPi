@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { ImapEndpointConfig } from "../../src/capabilities/mail/imap-client.ts";
+import { grantSourceRead } from "../../src/governance/policy.ts";
 import { ensureVaultStructure } from "../../src/capabilities/cognitive/vault-writer.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { openOperatorSettings } from "../../src/governance/operator-settings.ts";
@@ -29,13 +31,21 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string) {
+type RadarFixture = { now: number; imap?: ImapEndpointConfig };
+export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
+
+async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string, radar?: RadarFixture) {
   const vault = new HostCredentialVault();
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
     preferences: () => ({ trustProfile: "standard", vaultRoot }) });
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [baseUrl],
     allowedModelIds: [router, worker], priceVersion: "fixture" }, "SYNTHETIC_COGNITIVE_MODEL");
+  const imap = radar?.imap;
+  if (imap) vault.registerConnectorSlot({ slotId: imap.credentialSlotId, kind: "imap",
+    target: imap.host + ":" + imap.port + "/" + imap.mailbox, secretValue: fixtureImapSecret,
+    imapBinding: { ...imap, allowedMailboxes: [imap.mailbox] } });
   let host: AegisHostRuntime;
+  let time = radar?.now;
   const cognitive = createCognitivePipeline({ host: () => host, vault: workspace, ...owner });
   ensureVaultStructure(vaultRoot, dataDir);
   const operatorSettings = openOperatorSettings(dataDir, {
@@ -45,6 +55,7 @@ async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string,
     gmailMailboxes: [], githubWritesAvailable: false,
   });
   host = await AegisHostRuntime.start({
+    ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
     dataDir, vault, egressPolicy: { stage: 3 }, durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
     webFetchFixture: webOrigin ? { loopbackOrigins: [webOrigin] } : undefined,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
@@ -54,14 +65,25 @@ async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string,
       outboundAuthorized: true, priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
     })),
-    beforeResume: (ready) => { host = ready; workspace.attach(ready.govDb); },
+    beforeResume: (ready) => {
+      host = ready;
+      workspace.attach(ready.govDb);
+      if (imap) grantSourceRead(ready.govDb, { ...owner, sourceType: "imap", resourceId: "imap:" + imap.mailbox,
+        operations: ["read"], now: time! });
+    },
   });
   cognitive.kick();
   const web = await startWebServer({ host, cognitive, operatorSettings, uiMode: "stage2", port: 0, consoleToken: tokens.owner,
     consoleTokens: { observer: tokens.observer } });
   process.on("message", async (message) => {
+    if (radar && typeof message === "object" && message !== null && "radarTick" in message) {
+      if (typeof message.radarTick === "number") time = message.radarTick;
+      await cognitive.pollRadar();
+      process.send?.({ radarTickCompleted: true });
+      return;
+    }
     if (message !== "close") return;
-    cognitive.stop();
+    await cognitive.stop();
     await web.close();
     await host.close();
     process.disconnect?.();
@@ -70,12 +92,13 @@ async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string,
 }
 
 if (process.argv[2] === "--serve-cognitive-fixture") {
-  await serveFixture(process.argv[3]!, process.argv[4]!, process.argv[5]!, process.argv[6]);
+  await serveFixture(process.argv[3]!, process.argv[4]!, process.argv[5]!, process.argv[6] || undefined,
+    process.argv[7] ? JSON.parse(process.argv[7]) as RadarFixture : undefined);
 }
 
-export async function startCognitiveFixture(dataDir: string, root: string, model: string, webOrigin?: string) {
+export async function startCognitiveFixture(dataDir: string, root: string, model: string, webOrigin?: string, radar?: RadarFixture) {
   const child = spawn(process.execPath, [path.join("tests", "v3", "cognitive-fixture.ts"), "--serve-cognitive-fixture",
-    dataDir, root, model, ...(webOrigin ? [webOrigin] : [])], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
+    dataDir, root, model, webOrigin ?? "", ...(radar ? [JSON.stringify(radar)] : [])], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
   const closed = once(child, "close");
   let stderr = "";
   child.stderr?.on("data", (chunk) => { stderr += chunk.toString(); });
@@ -104,6 +127,11 @@ export async function startCognitiveFixture(dataDir: string, root: string, model
       return data;
     }
     return { origin, epoch, cookie, call, json, login,
+      async tick(now: number) {
+        const reply = once(child, "message");
+        child.send({ radarTick: now });
+        assert.deepEqual((await reply)[0], { radarTickCompleted: true });
+      },
       async crash() { assert.equal(killProcessForce(child.pid!).status, 0); await closed; },
       async close() {
         if (child.connected) child.send("close");

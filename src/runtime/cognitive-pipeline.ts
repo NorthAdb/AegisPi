@@ -3,7 +3,8 @@ import { cognitiveVerdicts, createCognitiveStore, type CognitiveItem, type Cogni
   type WikiProposal } from "../governance/cognitive-store.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
-import { archiveCapture, archivePath, createArchiveFile, fetchCaptureText, parseCaptureBatch, UNTRUSTED_CAPTURE } from "../capabilities/cognitive/capture.ts";
+import { createRadarScheduler } from "./radar-scheduler.ts";
+import { archiveCapture, archivePath, createArchiveFile, fetchCaptureText, parseCaptureBatch, UNTRUSTED_CAPTURE, type CaptureEntry } from "../capabilities/cognitive/capture.ts";
 import { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import { clipWebText, rejectWebSecret } from "../capabilities/web/reader.ts";
 import { WebReadError } from "../capabilities/web/http.ts";
@@ -11,7 +12,7 @@ import type { AegisHostRuntime } from "./harness.ts";
 import { createCognitiveJobAdapter, type CognitiveExecution, type CognitiveJobInput, type CognitivePhase } from "./pi-sdk/cognitive-job.ts";
 import { requiresVaultConsent, type createVaultWorkspace } from "./vault-workspace.ts";
 
-export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated";
+export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert";
 const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
   "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
   "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
@@ -74,6 +75,7 @@ export function createCognitivePipeline(options: {
   };
   const guard = (value: string) => {
     const config = host().config;
+    config.webSearch?.guard(value);
     if (value.includes(CREDENTIAL_REDACTION)) throw new Error("cognitive_sensitive_data_blocked");
     rejectWebSecret(value, [...config.vault.registeredSecretMarkersForAudit(), ...(config.consoleCredentials?.values() ?? [])]);
   };
@@ -151,7 +153,8 @@ export function createCognitivePipeline(options: {
         const warningClasses = JSON.parse(item.injection_warnings_json) as string[];
         const body = archiveBody(owner, item);
         // The full HTML scan flags structural script/style tags. Only cleaned, independently scanned text may reach a model.
-        if (warningClasses.some((warning) => warning !== "capacity_overflow" && warning !== "hidden_html_or_comment") ||
+        const grok = item.source_kind === "grok_briefing";
+        if (warningClasses.some((warning) => warning !== "capacity_overflow" && (warning !== "hidden_html_or_comment" || grok)) ||
             !scanMemoryText(item.title + "\n" + body, { capacityChars: 70 * 1024 }).clean) {
           throw new Error("cognitive_injection_quarantined");
         }
@@ -281,9 +284,31 @@ export function createCognitivePipeline(options: {
       if (rerun && !stopping) kick();
     });
   }
+  function enqueue(owner: CognitiveOwner, entry: CaptureEntry) {
+    binding(owner);
+    guard([entry.title, entry.url, entry.text].join("\n"));
+    const result = store().enqueue(owner, { ...entry, kind: entry.kind ?? "batch_paste", now: host().config.now?.() });
+    if (!result.duplicate) emit(owner, "cognitive_item_updated", result.item.item_id);
+    return result;
+  }
+  const radar = createRadarScheduler({
+    host, owner: firstOwner, wiki, guard, emit,
+    writer: (owner) => options.vault.writer(host().govDb, owner),
+    assertActive(owner) {
+      const live = binding(owner);
+      if (live.id !== owner.vaultBinding) throw new Error("vault_binding_changed");
+      return live;
+    },
+    enqueue(owner, entry) {
+      const result = enqueue(owner, entry);
+      kick();
+      return result.item.item_id;
+    },
+    analyze: adapter.analyze,
+  });
   return {
-    extension: adapter.extension, kick,
-    stop() { stopping = true; },
+    extension: adapter.extension, kick, startRadar: radar.start, pollRadar: radar.poll,
+    stop() { stopping = true; return radar.stop(); },
     subscribe(listener: (owner: CognitiveOwner, event: CognitiveEvent, id: string) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -296,6 +321,7 @@ export function createCognitivePipeline(options: {
       const get = (id: string) => repository.getItem(owner, id);
       return {
         owner,
+        radar: radar.console(owner),
         canCapture: active.trustProfile === "standard",
         preview: (text: string) => parseCaptureBatch(text).length,
         capture(text: string) {
@@ -303,8 +329,7 @@ export function createCognitivePipeline(options: {
           guard(text);
           const entries = parseCaptureBatch(text);
           const result = entries.map((entry) => {
-            const { item, duplicate } = repository.enqueue(owner, { ...entry, kind: "batch_paste" });
-            if (!duplicate) emit(owner, "cognitive_item_updated", item.item_id);
+            const { item, duplicate } = enqueue(owner, entry);
             return { id: item.item_id, duplicate, status: item.status };
           });
           kick();
@@ -327,8 +352,8 @@ export function createCognitivePipeline(options: {
           kick();
           return projectItem(repository.getItem(owner, id)!);
         },
-        proposals: (status: WikiProposal["status"] | null, limit: number, offset: number) =>
-          repository.listProposals(owner, status, limit, offset).map(projectProposal),
+        proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) =>
+          repository.listProposals(owner, status, limit, offset, origin).map(projectProposal),
         apply(id: string) {
           binding(owner);
           const proposal = knowledge.applyWikiProposal(id);
@@ -355,7 +380,7 @@ function projectItem(item: CognitiveItem) {
 }
 
 function projectProposal(proposal: WikiProposal) {
-  return { id: proposal.proposal_id, originId: proposal.origin_id, path: proposal.target_rel_path, status: proposal.status,
+  return { id: proposal.proposal_id, originKind: proposal.origin_kind, summary: proposal.index_summary, originId: proposal.origin_id, path: proposal.target_rel_path, status: proposal.status,
     diff: proposal.unified_diff, wikilinks: JSON.parse(proposal.wikilinks_json),
     conflictPath: proposal.conflict_rel_path, createdAt: proposal.created_at, decidedAt: proposal.decided_at };
 }

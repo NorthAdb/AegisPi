@@ -1,3 +1,8 @@
+import { canonicalCaptureUrl } from "../capabilities/cognitive/capture.ts";
+import { parseRssFeed, RSS_XML_BYTES } from "../capabilities/cognitive/rss-parser.ts";
+import { fetchWebPage, rejectWebSecret } from "../capabilities/web/reader.ts";
+import { parseWebUrl, readWebResponse, type WebHttpFixture } from "../capabilities/web/http.ts";
+import { createCognitiveStore } from "../governance/cognitive-store.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { readImapMessageReadOnly, type ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
 import type { RoutinePrecheckSpec, RoutineRow } from "../capabilities/timers/routines.ts";
@@ -8,6 +13,58 @@ import type { HostCredentialVault } from "../governance/credentials.ts";
 import { checkSourceReadAuthorized, workspacePathMatchesRule } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 
+type WebPrecheck = { kind: "rss_feed_delta" | "web_content_delta"; url: string };
+type WebPrecheckOptions = { fixture?: WebHttpFixture; guard: (value: string) => void; signal: AbortSignal };
+
+export async function fetchRoutineWebDelta(request: WebPrecheck, options: WebPrecheckOptions) {
+  if (request.kind === "rss_feed_delta") {
+    const response = await readWebResponse(parseWebUrl(request.url), {
+      signal: options.signal, fixture: options.fixture, xml: true, maxBodyBytes: RSS_XML_BYTES, maxRedirects: 3,
+      headers: { accept: "application/atom+xml, application/rss+xml, application/rdf+xml, application/xml, text/xml" },
+      checkUrl: (url) => options.guard(url.href),
+    });
+    if (response.status < 200 || response.status > 299 || response.truncated) throw new Error("precheck_failed");
+    options.guard(response.body);
+    const entries = parseRssFeed(response.body).flatMap((entry) => {
+      if (!entry.url) return [entry];
+      try { return [{ ...entry, url: canonicalCaptureUrl(parseWebUrl(entry.url, new URL(response.url)).href) }]; }
+      catch { return []; }
+    });
+    const ids = [...new Set(entries.map(({ id, url }) => canonicalJson([id.trim(), url])))].sort();
+    return { kind: request.kind, hash: sha256Hex(canonicalJson(ids)), entries } as const;
+  }
+  const page = await fetchWebPage(request.url, { ...options, maxTextBytes: 65536, preferArticle: true, fullTextDigest: true });
+  if (page.status < 200 || page.status > 299 || !page.text || !page.contentDigest) throw new Error("precheck_failed");
+  return { kind: request.kind, hash: page.contentDigest, page } as const;
+}
+
+type ImapDeltaConfig = { db: DatabaseSync; vault: HostCredentialVault; now: () => number; imap: () => ImapEndpointConfig | null };
+
+export async function fetchRoutineImapDelta(config: ImapDeltaConfig, auth: { principalId: string; scopeId: string },
+  signal: AbortSignal, grok = false) {
+  const endpoint = config.imap();
+  if (!endpoint) throw new Error("precheck_unavailable");
+  const destination = (value: ImapEndpointConfig) => [value.host, value.port, value.servername, value.username,
+    value.mailbox, value.credentialSlotId, value.operatorConnectionId ?? null];
+  const assertAuthorized = () => {
+    signal.throwIfAborted();
+    const current = config.imap();
+    if (!current || canonicalJson(destination(current)) !== canonicalJson(destination(endpoint)) ||
+        !checkSourceReadAuthorized(config.db, { ...auth, sourceType: "imap", resourceId: `imap:${endpoint.mailbox}`,
+          operation: "read", operatorConnectionId: endpoint.operatorConnectionId }).ok) throw new Error("precheck_denied");
+  };
+  assertAuthorized();
+  const result = await readImapMessageReadOnly({ ...auth, govDb: config.db, vault: config.vault,
+    endpoint, unreadUidOnly: true, unreadGrokBriefings: grok, signal, now: config.now() });
+  assertAuthorized();
+  if (!result.ok || !result.readOnlyExamine || !result.uidValidity || result.unreadUid === undefined) {
+    throw new Error("precheck_failed");
+  }
+  const identity = sha256Hex(canonicalJson([...destination(endpoint), result.uidValidity]));
+  return { hash: `imap:${identity}:${result.unreadUid}`, identity, endpoint, uidValidity: result.uidValidity,
+    unreadUids: result.unreadUids ?? [], assertAuthorized };
+}
+
 export function createRoutinePrecheck(config: {
   db: DatabaseSync;
   vault: HostCredentialVault;
@@ -17,6 +74,7 @@ export function createRoutinePrecheck(config: {
   workspaceRoot?: string;
   workspaceProtectedDataDir?: string;
   workspacePaths?: readonly string[];
+  webFixture?: WebHttpFixture;
 }) {
   return async (spec: RoutinePrecheckSpec, routine: RoutineRow, signal: AbortSignal): Promise<string> => {
     signal.throwIfAborted();
@@ -37,22 +95,22 @@ export function createRoutinePrecheck(config: {
       return sha256Hex(canonicalJson([root, result]));
     }
     if (spec.kind === "imap_unread_delta") {
-      const endpoint = config.imap();
-      if (!endpoint) throw new Error("precheck_unavailable");
-      const result = await readImapMessageReadOnly({ ...auth, govDb: config.db, vault: config.vault,
-        endpoint, unreadUidOnly: true, signal, now: config.now() });
-      signal.throwIfAborted();
-      const destination = (value: ImapEndpointConfig) => [value.host, value.port, value.servername, value.username,
-        value.mailbox, value.credentialSlotId, value.operatorConnectionId ?? null];
-      const current = config.imap();
-      if (!current || canonicalJson(destination(current)) !== canonicalJson(destination(endpoint)) ||
-          !checkSourceReadAuthorized(config.db, { ...auth, sourceType: "imap", resourceId: `imap:${endpoint.mailbox}`,
-            operation: "read", operatorConnectionId: endpoint.operatorConnectionId }).ok) throw new Error("precheck_denied");
-      if (!result.ok || !result.readOnlyExamine || !result.uidValidity || result.unreadUid === undefined) {
-        throw new Error("precheck_failed");
+      return (await fetchRoutineImapDelta(config, auth, signal)).hash;
+    }
+    if ("sourceId" in spec) {
+      const repository = createCognitiveStore(config.db);
+      const source = repository.getRadarSource(auth, spec.sourceId);
+      if (!source?.enabled || source.kind !== (spec.kind === "rss_feed_delta" ? "rss" : "web_sentinel")) {
+        throw new Error("precheck_denied");
       }
-      const identity = sha256Hex(canonicalJson([...destination(endpoint), result.uidValidity]));
-      return `imap:${identity}:${result.unreadUid}`;
+      const guard = (value: string) => rejectWebSecret(value, config.vault.registeredSecretMarkersForAudit());
+      const result = await fetchRoutineWebDelta({ kind: spec.kind, url: source.url_or_query }, {
+        signal, fixture: config.webFixture, guard,
+      });
+      if (!active() || JSON.stringify(repository.getRadarSource(auth, spec.sourceId)) !== JSON.stringify(source)) {
+        throw new Error("precheck_denied");
+      }
+      return result.hash;
     }
     const bridge = config.github();
     if (!bridge) throw new Error("precheck_unavailable");

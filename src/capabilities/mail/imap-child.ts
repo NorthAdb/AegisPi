@@ -28,6 +28,7 @@ interface ImapChildInput {
   verifyReadOnly?: boolean;
   recentLimit?: number;
   unreadUidOnly?: boolean;
+  unreadGrokBriefings?: boolean;
   timeoutMs?: number;
   includeEnvValuesForAudit?: boolean;
 }
@@ -277,7 +278,7 @@ function parseImapQuote(val: string): string {
 
 function parseHeaders(rawHeader: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const line of rawHeader.split(/\r?\n/)) {
+  for (const line of rawHeader.replace(/\r?\n[ \t]+/gu, " ").split(/\r?\n/)) {
     const m = /^([A-Za-z0-9-]+):\s*(.*)$/.exec(line);
     if (m) out[m[1]!.toLowerCase()] = m[2]!.trim();
   }
@@ -291,7 +292,7 @@ function extractLiteralAfter(resp: string, marker: string): string {
   const lit = /^\s*\{(\d+)\}\r?\n/.exec(after);
   if (lit) {
     const n = Number(lit[1]);
-    return after.slice(lit[0].length, lit[0].length + n);
+    return Buffer.from(after.slice(lit[0].length)).subarray(0, n).toString("utf8");
   }
   return "";
 }
@@ -328,7 +329,7 @@ async function main(): Promise<void> {
     const conn = input.mode === "connect_tunnel"
       ? await openConnectTunnelTls(input)
       : await openDirectTls(input);
-    wire = new ImapWire(conn.socket, input.recentLimit === undefined ? undefined : 64 * 1024);
+    wire = new ImapWire(conn.socket, input.unreadGrokBriefings ? 300 * 1024 : input.recentLimit === undefined ? undefined : 64 * 1024);
 
     const greeting = await wire.readGreeting();
     if (!greeting.startsWith("* OK")) {
@@ -348,22 +349,31 @@ async function main(): Promise<void> {
     const uidValidityMatch = /UIDVALIDITY\s+(\d+)/i.exec(examineResp);
     const uidValidity = uidValidityMatch ? Number(uidValidityMatch[1]) : 0;
 
+    if (input.unreadGrokBriefings && (uidValidity <= 0 || !/\[READ-ONLY\]/i.test(examineResp))) {
+      throw new Error("imap_precheck_examine_invalid");
+    }
+
     if (input.unreadUidOnly) {
       if (uidValidity <= 0 || !/\[READ-ONLY\]/i.test(examineResp)) throw new Error("imap_precheck_examine_invalid");
-      const search = await wire.command("U1", "UID SEARCH UNSEEN");
+      const search = await wire.command("U1", input.unreadGrokBriefings ?
+        'UID SEARCH UNSEEN SUBJECT "[Grok-Briefing]"' : "UID SEARCH UNSEEN");
       const list = /^\* SEARCH(?: ([\d ]+))?\r?$/im.exec(search);
       if (!/\bU1 OK\b/i.test(search) || !list) throw new Error("imap_precheck_search_failed");
       let unreadUid = 0;
+      const unreadUids: number[] = [];
       for (const value of list[1]?.trim().split(/\s+/) ?? []) {
         if (!value) continue;
         const uid = Number(value);
         if (!Number.isSafeInteger(uid) || uid < 1 || uid > 0xffffffff) throw new Error("imap_precheck_uid_invalid");
         unreadUid = Math.max(unreadUid, uid);
+        if (input.unreadGrokBriefings) unreadUids.push(uid);
       }
       await wire.command("A9", "LOGOUT").catch(() => {});
       wire.close();
       writeResult({ ok: true, code: "unread_uid", mode: input.mode, tlsVerified: true, readOnlyExamine: true,
-        usedBodyPeek: false, uidValidity, unreadUid }, secrets);
+        usedBodyPeek: false, uidValidity, unreadUid,
+        ...(input.unreadGrokBriefings ? { unreadUids: [...new Set(unreadUids)].sort((a, b) => a - b) } : {}),
+      }, secrets);
     }
 
     if (input.connectivityOnly) {
@@ -554,6 +564,8 @@ async function main(): Promise<void> {
           date: headers["date"] ?? "",
           messageId: headers["message-id"] ?? "",
           body: rawBody,
+          contentType: headers["content-type"],
+          transferEncoding: headers["content-transfer-encoding"],
         },
         ...buildObservedEnvMeta(Boolean(input.includeEnvValuesForAudit), input.password),
       },

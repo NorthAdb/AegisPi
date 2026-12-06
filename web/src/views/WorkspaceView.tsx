@@ -1,5 +1,6 @@
 import { Money } from "../client/money";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
+import { RadarSources } from "./RadarSources";
 import React, { useEffect, useState } from "react";
 import {
   api,
@@ -124,7 +125,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
     >
       <div className="governance-content">
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>工作台</PageHeader.Title></PageHeader.Row></PageHeader.Root>
-        {onOpenWorkspaceSettings && <VaultBrowser />}
+        {onOpenWorkspaceSettings && <><VaultBrowser /><RadarSources onToast={onToast} /></>}
 
         {onOpenWorkspaceSettings && (
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />

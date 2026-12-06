@@ -1,4 +1,6 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { randomUUID } from "node:crypto";
+import { hasActiveScopeAccess } from "../../governance/access.ts";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { defineExtension, defineTask, type ConversationId, type Harness, type PhaseHandler, type TaskId } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
 import type { AegisHostRuntime } from "../harness.ts";
@@ -10,7 +12,10 @@ const phases = ["capture", "triage", "link", "compile"] as const;
 type Phase = typeof phases[number];
 type Execution = { signal: AbortSignal;
   complete: (role: "router" | "worker", prompt: string, payload: string, signal?: AbortSignal) => Promise<unknown> };
+type RadarRequest = { prompt: string; payload: string; signal: AbortSignal; authorized: () => boolean;
+  output?: { value: unknown; costMu: number } };
 export const COGNITIVE_TASK_KIND = "aegis.cognitive";
+export const RADAR_TASK_KIND = "aegis.radar-analysis";
 
 export function createCognitiveJobAdapter(options: {
   host: () => AegisHostRuntime;
@@ -53,6 +58,44 @@ export function createCognitiveJobAdapter(options: {
       await runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
     },
   });
+  const radarRequests = new Map<string, RadarRequest>();
+  const radarTask = defineTask<CognitiveOwner & { requestId: string }, { phase: "complete" }, null>({
+    name: RADAR_TASK_KIND,
+    version: 1,
+    initial: () => ({ phase: "complete" }),
+    async abort(_record, runtime, context) {
+      await runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+    },
+    phases: {
+      async complete(record, runtime, context) {
+        const host = options.host();
+        const request = radarRequests.get(record.input.requestId);
+        const slot = host.config.modelSlots.find((entry) => entry.slotName === "router" &&
+          (entry.pool ?? "prod") === "prod" && entry.outboundAuthorized);
+        const models = host.modelsController.models;
+        const model = slot && models.getModel(slot.provider, slot.modelId);
+        if (request && !request.signal.aborted && slot && model &&
+            request.authorized() && hasActiveScopeAccess(host.govDb, record.input.scopeId, record.input.principalId)) {
+          const budgetId = "cognitive:radar:" + record.input.requestId;
+          host.bindPiTaskBudgetOwner(Number(record.id), Number(record.conversationId), budgetId, "router");
+          const signal = context.abortSignal ? AbortSignal.any([request.signal, context.abortSignal]) : request.signal;
+          const response = await models.completeSimple(model, {
+            systemPrompt: request.prompt,
+            messages: [{ role: "user", content: request.payload, timestamp: Date.now() }],
+          }, { telemetry: context.telemetry, signal, maxTokens: Math.min(slot.maxTokens, 2048) });
+          if (response.stopReason === "stop" && request.authorized()) {
+            try {
+              const value: unknown = JSON.parse(response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""));
+              const totals = host.govDb.prepare(`SELECT coalesce(sum(actual_mu), 0) AS cost FROM budget_reservations
+                WHERE runtime_epoch = ? AND owner_task_id = ? AND state = 'SETTLED'`).get(host.runtimeEpoch, budgetId);
+              request.output = { value, costMu: Number(totals?.cost) };
+            } catch { /* Invalid model output is handled by the requesting job. */ }
+          }
+        }
+        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
+      },
+    },
+  });
   async function schedule(harness: Harness, conversation: ConversationId, input: Input, previous: string | null) {
     if (previous) {
       const existing = await harness.getTask(Number(previous) as TaskId<null>, BACKGROUND_CONTEXT);
@@ -71,7 +114,27 @@ export function createCognitiveJobAdapter(options: {
     return id;
   }
   return {
-    extension: defineExtension({ name: kind, tasks: [task] }),
+    extension: defineExtension({ name: kind, tasks: [task, radarTask] }),
+    async analyze(owner: CognitiveOwner, input: Omit<RadarRequest, "output">) {
+      const host = options.host();
+      const requestId = randomUUID();
+      const signal = AbortSignal.any([input.signal, AbortSignal.timeout(30_000)]);
+      const request: RadarRequest = { ...input, signal };
+      radarRequests.set(requestId, request);
+      try {
+        const conversation = await host.createManagedConversation({ ...owner, budgetTaskId: "cognitive:radar:" + requestId });
+        signal.throwIfAborted();
+        const id = await host.harness.commit((tx) => tx.createTask(radarTask, { ...owner, requestId },
+          { conversationId: conversation.id, ownership: { kind: "conversation" }, background: true, abandonOnRestart: true }), BACKGROUND_CONTEXT);
+        host.harness.resume();
+        await host.harness.waitForTask(id, withAbortSignal(signal, BACKGROUND_CONTEXT));
+        signal.throwIfAborted();
+        if (!request.output) throw new Error("radar_model_unavailable");
+        return request.output;
+      } finally {
+        radarRequests.delete(requestId);
+      }
+    },
     async run(host: AegisHostRuntime, owner: CognitiveOwner, item: CognitiveItem, record: (conversationId: string, taskId: string | null) => void) {
       const runtimeEpoch = host.runtimeEpoch;
       let conversation = item.pi_conversation_id;

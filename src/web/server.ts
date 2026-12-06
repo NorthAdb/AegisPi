@@ -2977,7 +2977,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (["capture_count_invalid", "capture_size_invalid", "invalid_web_url", "web_sensitive_data_blocked",
-          "cognitive_sensitive_data_blocked", "cognitive_filter_invalid"].includes(code)) {
+          "cognitive_sensitive_data_blocked", "cognitive_filter_invalid", "radar_source_invalid", "radar_content_blocked"].includes(code)) {
           return c.json({ ok: false, error: code }, 400);
         }
         if (["cognitive_item_not_ready", "wiki_metadata_conflict", "capture_vault_binding_changed"].includes(code)) {
@@ -3027,7 +3027,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const status = c.req.query("status") ?? null;
     const states: WikiProposal["status"][] = ["PENDING", "APPLIED", "CONFLICT_SAVED", "REJECTED", "SUPERSEDED"];
     if (status !== null && !states.some((value) => value === status)) throw new Error("cognitive_filter_invalid");
-    return c.json({ ok: true, proposals: service.proposals(states.find((value) => value === status) ?? null, filters.limit, filters.offset) });
+    const origin = c.req.query("origin_kind");
+    if (origin !== undefined && origin !== "lint" && origin !== "ingest") throw new Error("cognitive_filter_invalid");
+    return c.json({ ok: true, proposals: service.proposals(states.find((value) => value === status) ?? null, filters.limit, filters.offset, origin) });
   }));
   for (const action of ["apply", "reject"] as const) {
     app.post("/api/v3/wiki/proposals/:id/" + action, withCognitive((c, service) => {
@@ -3045,6 +3047,25 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.get("/api/v3/wiki/file", withCognitive((c, service) => {
     const file = service.file(c.req.query("path") ?? "");
     return c.json({ ok: true, file });
+  }));
+  app.get("/api/v3/radar/inbox", withCognitive((c, service) => c.json({ ok: true, ...service.radar.inbox() })));
+  app.get("/api/v3/radar/grok-focus-prompt", withCognitive((c, service) => c.json({ ok: true, prompt: service.radar.focus() })));
+  app.get("/api/v3/radar/sources", withCognitive((c, service) => c.json({ ok: true, sources: service.radar.sources() })));
+  app.get("/api/v3/cognitive/costs", withCognitive((c, service) => c.json({ ok: true, ...service.radar.costs() })));
+  app.post("/api/v3/radar/sources", bodyLimit({ maxSize: 8192 }), withCognitive(async (c, service) => {
+    const source = service.radar.save(await c.req.json().catch(() => null));
+    return c.json({ ok: true, source }, 201);
+  }));
+  app.patch("/api/v3/radar/sources/:id", bodyLimit({ maxSize: 8192 }), withCognitive(async (c, service) => {
+    const source = service.radar.save(await c.req.json().catch(() => null), c.req.param("id") ?? "");
+    return source ? c.json({ ok: true, source }) : c.json({ ok: false, error: "not_found" }, 404);
+  }));
+  app.delete("/api/v3/radar/sources/:id", withCognitive((c, service) =>
+    service.radar.delete(c.req.param("id") ?? "") ? c.json({ ok: true }) : c.json({ ok: false, error: "not_found" }, 404)));
+  app.post("/api/v3/radar/sources/:id/pull", withCognitive(async (c, service) => {
+    const result = await service.radar.pull(c.req.param("id") ?? "");
+    if (!result) return c.json({ ok: false, error: "not_found" }, 404);
+    return result.state === "failed" ? c.json({ ok: false, error: "radar_pull_failed" }, 502) : c.json({ ok: true, ...result });
   }));
   app.get("/api/v3/cognitive/events", withCognitive((c, service) => {
     const session = c.get("authSession");

@@ -1,5 +1,6 @@
 import { sha256Hex } from "../../governance/canonical.ts";
-import type { CognitiveItem } from "../../governance/cognitive-store.ts";
+import { isGrokBriefing, parseGrokBriefing } from "./grok-bridge.ts";
+import type { CognitiveItem, CognitiveSource } from "../../governance/cognitive-store.ts";
 import { clipWebText, fetchWebPage, scanWebText } from "../web/reader.ts";
 import { parseWebUrl, type WebHttpFixture } from "../web/http.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
@@ -8,13 +9,14 @@ import type { createVaultWriter } from "./vault-writer.ts";
 export const CAPTURE_LIMIT = 20;
 export const CAPTURE_TEXT_BYTES = 64 * 1024;
 export const UNTRUSTED_CAPTURE = "untrusted_external_web_data";
-export type CaptureEntry = { title: string; url: string | null; text: string | null; hash: string | null };
+export type CaptureEntry = { title: string; url: string | null; text: string | null; hash: string | null;
+  kind?: CognitiveSource; warnings?: string[] };
 
 export function canonicalCaptureUrl(value: string): string {
   const url = parseWebUrl(value);
   url.hash = "";
   for (const key of [...url.searchParams.keys()]) {
-    if (/^(utm_.+|fbclid|gclid|msclkid|igshid|spm|from|share_token|access_token|api[_-]?key|password|authorization|signature)$/i.test(key)) {
+    if (/^(utm_.+|fbclid|gclid|msclkid|igshid|spm|from|share_token|access_token|refresh_token|token|api[_-]?key|password|authorization|signature|x-amz-.+|x-goog-.+)$/i.test(key)) {
       url.searchParams.delete(key);
     }
   }
@@ -25,6 +27,7 @@ export function canonicalCaptureUrl(value: string): string {
 
 export function parseCaptureBatch(input: string): CaptureEntry[] {
   if (typeof input !== "string" || Buffer.byteLength(input) > CAPTURE_LIMIT * CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
+  if (isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
   const entries: CaptureEntry[] = [];
   let pending: string[] = [];
   function add(title: string, url: string | null, text: string | null) {
@@ -77,8 +80,11 @@ export async function fetchCaptureText(item: CognitiveItem, options: {
 }) {
   let body = item.capture_text ?? "";
   let title = item.title;
-  let warnings = scanWebText(title, body, item.canonical_url ?? "");
-  if (item.canonical_url) {
+  let warnings = [...new Set([
+    ...(JSON.parse(item.injection_warnings_json) as ReturnType<typeof scanWebText>),
+    ...scanWebText(title, body, item.canonical_url ?? ""),
+  ])];
+  if (item.canonical_url && item.capture_text === null) {
     const response = await fetchWebPage(item.canonical_url, { ...options, maxTextBytes: 65536, preferArticle: true });
     if (response.status < 200 || response.status > 299 || !response.text) throw new Error("capture_web_unavailable");
     body = response.text.normalize("NFC");
