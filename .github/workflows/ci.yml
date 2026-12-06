@@ -74,6 +74,7 @@ jobs:
       - run: node tests/v3/run-radar-grok-sentinel.ts
       - run: node tests/v3/run-wiki-lint.ts
       - run: node tests/week1/run-all.ts
+      - run: node tests/week2/run-docker-lifecycle.ts
       - run: node tests/week2/run-all.ts
       - run: node tests/stage2/run-p0-core.ts
 

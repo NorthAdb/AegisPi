@@ -12,10 +12,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
+import { WEEK2_DOCKER_RUN_ENV } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import { resolveNpmCli } from "../fakes/platform-helpers.ts";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
-import { reapNewLegacyWeek2Resources, snapshotLegacyWeek2Resources } from "./docker-test-cleanup.ts";
+import { cleanupWeek2DockerRun } from "../week2/docker-lifecycle.ts";
 
 const EXPECTED_ROOT_LOCK_SHA256 = "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a";
 const EXPECTED_ROOT_MANIFEST_SHA256 = "e253d065ed608a7daf820bff004a663ca8a7c7410da7b5344cc46245401e2752";
@@ -27,6 +28,7 @@ const FROZEN_PATHS = [
   "src/governance/approvals.ts",
   "src/governance/effects.ts",
   // ADR-0008 authorizes test helpers for process termination and browser discovery in week1/week2.
+  // ADR-0009 authorizes Week 2 CLI lifecycle changes and preserves the test assertions.
 ];
 
 type ItemStatus = "PASS" | "FAIL" | "NOT_RUN";
@@ -155,11 +157,13 @@ function allJsonLines(stdout: string): unknown[] {
   return out;
 }
 
-function runChildItem(command: string, args: string[], opts: { timeoutMs: number }): ItemResult {
+function runChildItem(command: string, args: string[], opts: { timeoutMs: number; week2RunId?: string }): ItemResult {
   const startedAt = performance.now();
+  const env = childEnv();
+  if (opts.week2RunId) env[WEEK2_DOCKER_RUN_ENV] = opts.week2RunId;
   const run = spawnSync(command, args, {
     encoding: "utf8",
-    env: childEnv(),
+    env,
     cwd: process.cwd(),
     timeout: opts.timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
@@ -396,7 +400,7 @@ const historicalSuites: SuiteSpec[] = [
 ];
 
 const dynamicEntries: Record<string, ItemResult> = {};
-let week2DockerReap: { removedContainers: number; removedVolumes: number } | undefined;
+let week2DockerFallback: Awaited<ReturnType<typeof cleanupWeek2DockerRun>> | undefined;
 let allPassed = false;
 try {
   if (!staticGatesPassed) {
@@ -412,24 +416,19 @@ try {
   } else {
     // Suites serialize: shared Docker daemon, shared Edge binary, wall-clock ready budgets.
     for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
-      const w2Before = spec.key === "week2" ? snapshotLegacyWeek2Resources() : undefined;
-      try {
-        dynamicEntries[spec.key] = runChildItem(
-          path.resolve(LOCKED_NODE_EXE),
-          [path.resolve(spec.script), ...(spec.args ?? [])],
-          { timeoutMs: spec.timeoutMs },
-        );
-      } finally {
-        if (w2Before) {
-          week2DockerReap = reapNewLegacyWeek2Resources(w2Before);
-          if (week2DockerReap.removedContainers > 0 || week2DockerReap.removedVolumes > 0) {
-            console.log(
-              `[run-all] reaped legacy week2 crash-test Docker leftovers: containers=${week2DockerReap.removedContainers} volumes=${week2DockerReap.removedVolumes}`,
-            );
-          }
-        }
+      const week2RunId = spec.key === "week2" ? randomUUID() : undefined;
+      const item = runChildItem(
+        path.resolve(LOCKED_NODE_EXE),
+        [path.resolve(spec.script), ...(spec.args ?? [])],
+        { timeoutMs: spec.timeoutMs, week2RunId },
+      );
+      const cleanup = (item.parsed as { dockerCleanup?: { runId: string; status: string } } | undefined)?.dockerCleanup;
+      if (week2RunId && (cleanup?.runId !== week2RunId || cleanup.status !== "PASS")) {
+        week2DockerFallback = await cleanupWeek2DockerRun(week2RunId);
+        console.log(`[run-all] Week 2 Docker fallback ${JSON.stringify(week2DockerFallback)}`);
+        item.status = "FAIL";
       }
-      const item = dynamicEntries[spec.key]!;
+      dynamicEntries[spec.key] = item;
       console.log(`[run-all] ${spec.key} ${item.status} in ${item.durationMs}ms`);
       if (spec.key !== demoSuite.key && item.parsed && typeof item.parsed === "object") {
         const evidenceName = spec.key === "uxAuditRegressions"
@@ -452,7 +451,7 @@ try {
   results["stage3Suites"] = Object.fromEntries(stage3Suites.map((s) => [s.key, dynamicEntries[s.key]!]));
   results["demo10min"] = dynamicEntries[demoSuite.key]!;
   results["historicalRegressions"] = Object.fromEntries(historicalSuites.map((s) => [s.key, dynamicEntries[s.key]!]));
-  if (week2DockerReap) results["week2DockerReap"] = week2DockerReap;
+  if (week2DockerFallback) results["week2DockerFallback"] = week2DockerFallback;
 
   allPassed = staticGatesPassed &&
     Object.values(dynamicEntries).every((r) => r.status === "PASS");

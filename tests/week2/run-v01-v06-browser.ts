@@ -5,6 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { runWeek2DockerCli } from "./docker-lifecycle.ts";
 import {
   addMemoryReference,
   deleteMemoryNoteWithTombstone,
@@ -1904,11 +1906,13 @@ export async function runV01V06Browser(opts?: { dataDir?: string; evidenceDir?: 
   }
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cli = parseWeek2CliArgs(process.argv.slice(2));
-  const { report, evidencePath } = await runV01V06Browser({
-    dataDir: cli.dataDir,
-    evidenceDir: cli.evidenceDir,
+  await runWeek2DockerCli(async () => {
+    const { report, evidencePath } = await runV01V06Browser({
+      dataDir: cli.dataDir,
+      evidenceDir: cli.evidenceDir,
+    });
+    return { ...report, evidencePath };
   });
-  console.log(JSON.stringify({ ...report, evidencePath }, null, 2));
 }

@@ -18,7 +18,7 @@ tests/
 └── week2/          # [阶段三冻结] 阶段一第 2 周：只读连接器、V01–V06、S6 凭据零泄漏与 Edge/CLI 工具封装
 ```
 
-> **冻结说明**：按 [AGENTS.md](../AGENTS.md) 与 [任务书 3](../docs/v2/TASKBOOK-3-STAGE3.md) 要求，`tests/week1/` 与 `tests/week2/` 在阶段三期间保持冻结只读（由 `tests/stage3/run-all.ts` 的 `frozenPaths` 静态门强制校验）。
+> **历史回归边界**：v3 中 Week 1 和 Week 2 的安全与恢复断言沿用历史基线。[ADR-0008](../docs/adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) 授权跨平台测试辅助适配，[ADR-0009](../docs/adr/0009-week2-docker-test-lifecycle.md) 授权 Week 2 入口统一回收 Docker 资源。
 
 ---
 
@@ -39,7 +39,7 @@ tests/
 
 | 文件 | 测试内容 |
 | --- | --- |
-| `run-all.ts` | **全局统一验收入口**：串联 8 项静态门 + 33 项阶段三套件（含迁移回滚、Elanor/日常可用性、Pots 借鉴与 `R-14A–C` 定向套件）+ 十分钟演示 + 8 项历史回归，输出总清单 `stage3-summary.json`；执行冻结 `week2` 前后自动差分回收强杀用例残留的 `aegis-w2-*` 容器/卷 |
+| `run-all.ts` | **全局统一验收入口**：串联静态门、阶段三套件、十分钟演示与历史回归，输出 `stage3-summary.json`。Week 2 子进程异常退出或未报告成功清理时，按本轮标签兜底回收 |
 | `run-sdk-s3-probes.ts` | Pi Durable 1.6.0 阶段三 SDK 行为探针（强开重入、子会话归属、原子 fork、工具后终止） |
 | `run-stage3-foundation.ts` | 阶段三底座：数据库迁移回滚、`prod`/`shadow`/`summary` 三预算池、控制台口令轮换撤销旧 Cookie/SSE、配对快照备份与防篡改核验 |
 | `run-native-thinking.ts` | `R-02` / `R-03` 原生 `thinkingLevel` wire 校验、压缩/摘要强制 `off` 与双槽位无重启热切隔离 |
@@ -62,7 +62,7 @@ tests/
 | `run-demo-10min.ts` | **十分钟全链路演示**（真实 Edge `1280×800` + `390×844` + 真实 Docker）：A 前台流式/停止/纠偏/续跑 → B 后台沙箱 Worker + 工作区 + 邮件 → C 改稿保存 409 + 批准后 `Stop-Process -Force` 强杀重启展示 `结果待核对` → D 影子回放晋升/回滚 → E Watchdog → F 视图④记忆与失效刷新 |
 | `demo-host-launcher.ts` | 演示与性能脚本共用的正式宿主子进程启动器（`AegisHostRuntime` + `startWebServer`） |
 | `run-perf-compare.ts` | 同机性能对照脚本（对比基线 `d159900` 与当前候选：SQLite 冷暖打开、50 条历史裸 `fork`、后台负载首 token、两阶段沙箱暖启动 5 轮、Stage 2 浏览器核心指标） |
-| `docker-test-cleanup.ts` | 共享 Docker 清理助手：按 `io.aegispi.stage3.installation` 标签清理阶段三残留资源，以及按前后快照差分回收冻结 `week2` 的 `aegis-w2-*` 残骸 |
+| `docker-test-cleanup.ts` | 按 `io.aegispi.stage3.installation` 标签清理阶段三残留资源 |
 
 ### 3. `tests/stage2/`（阶段二回归）
 
@@ -105,9 +105,11 @@ tests/
 1. **Acquisition（获取阶段）**：创建内部隔离网 `internal` + 出口网 + `16 MB` `tmpfs` 内存卷 `output` → 启动保活容器 `holder`（`sleep 300`，防止 `tmpfs` 在写者退出瞬间被内核卸载）→ 启动唯一跨网白名单代理 `proxy` → 启动内网下载器 `worker` → 写者退出后用 `exporter` 只读导出并验签 → 立即销毁本阶段所有容器、卷与网络。
 2. **Execution（执行阶段）**：宿主冻结只读输入目录 → 新建 `tmpfs` 内存卷 + `holder` + 完全断网容器 `worker`（`--network none`、只读根文件系统、`1 CPU / 192 MB / 48 PID`）→ `exporter` 只读导出 → 宿主机 Host Oracle 独立裁决哈希与退出码 → 按 `io.aegispi.stage3.installation` 标签清零全部资源（硬红线 `0/0/0`）。
 
-### 3. 冻结 `week2` 容器残骸与自动回收
+### 3. Week 2 强杀测试后的资源回收
 
-`tests/week2/` 的 5 个强杀宿主崩溃用例会在 `finally` 来不及执行时留下已退出的 `aegis-w2-task-*` 容器与 `aegis-w2-vol-*` 卷。因 `tests/week2/` 已冻结不可修改，统一入口 `tests/stage3/run-all.ts` 会在运行 `week2` 前后做快照差分并自动回收本次新增的 `aegis-w2-*` 残骸（不触碰其他项目容器与镜像）。
+`npm run test:week2`、`node tests/week2/run-all.ts`、单独运行 V03 或 V01/V06 浏览器用例，以及 Stage 3 和 Linux CI，均使用同一个回收逻辑。每轮给作业容器、只读导出器和输出卷加上唯一的 `io.aegispi.test.week2-run` 标签。恢复断言与证据采集结束后，按该标签先删容器，再删卷，再复查。查询失败或复查仍有资源会使入口以非零状态退出。Week 2 总入口将结果写入 `week2-summary.json` 的 `dockerCleanup` 字段。
+
+用 `node tests/week2/run-docker-lifecycle.ts` 验证资源归属、删除失败和重试。此前无标签的残留需要按确认过的容器 ID 和卷名定向回收。Docker 镜像可继续用于后续测试。
 
 ---
 

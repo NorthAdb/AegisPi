@@ -3,6 +3,20 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
+export const WEEK2_DOCKER_RUN_ENV = "AEGISPI_TEST_W2_DOCKER_RUN_ID";
+
+export function week2DockerRunLabel(runId: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(runId)) {
+    throw new Error("Invalid Week 2 Docker run ID");
+  }
+  return `io.aegispi.test.week2-run=${runId}`;
+}
+
+function week2DockerRunLabelArgs(): string[] {
+  const runId = process.env[WEEK2_DOCKER_RUN_ENV];
+  return runId === undefined ? [] : ["--label", week2DockerRunLabel(runId)];
+}
+
 /**
  * W2-S6: Strict minimal allowlisted environment for ALL Docker CLI child processes.
  * Prevents any host secret env vars (AEGISPI_*, MODEL_*, IMAP_*, GITHUB_*, SMTP_*, etc.)
@@ -270,7 +284,8 @@ export function runTaskInDockerSandbox(opts: SandboxTaskRunOptions): SandboxTask
     mkdirSync(absInput, { recursive: true });
   }
 
-  const volCreate = execDockerSync(["volume", "create", volumeName], { timeoutMs: 10_000 });
+  const runLabelArgs = week2DockerRunLabelArgs();
+  const volCreate = execDockerSync(["volume", "create", ...runLabelArgs, volumeName], { timeoutMs: 10_000 });
   if (volCreate.status !== 0) {
     throw new Error(`docker volume create ${volumeName} failed: ${volCreate.stderr}`);
   }
@@ -280,6 +295,7 @@ export function runTaskInDockerSandbox(opts: SandboxTaskRunOptions): SandboxTask
     ...(opts.keepRunningDetached ? ["-d"] : []),
     "--name",
     containerName,
+    ...runLabelArgs,
     "--network",
     "none",
     "--read-only",
@@ -594,6 +610,7 @@ try {
     [
       "run",
       "--rm",
+      ...week2DockerRunLabelArgs(),
       "--network",
       "none",
       "--read-only",
@@ -746,7 +763,8 @@ export async function runTaskInDockerSandboxAsync(opts: SandboxTaskRunOptions): 
   const volumeName = opts.volumeName ?? `aegis-w2-vol-${randomUUID().slice(0, 10)}`;
   const containerName = `aegis-w2-task-${randomUUID().slice(0, 10)}`;
 
-  const volCreate = await execDockerAsync(["volume", "create", volumeName], 10_000);
+  const runLabelArgs = week2DockerRunLabelArgs();
+  const volCreate = await execDockerAsync(["volume", "create", ...runLabelArgs, volumeName], 10_000);
   if (volCreate.status !== 0) {
     throw new Error(`docker volume create ${volumeName} failed: ${volCreate.stderr}`);
   }
@@ -793,6 +811,7 @@ export async function runTaskInDockerSandboxAsync(opts: SandboxTaskRunOptions): 
     ...(opts.keepRunningDetached ? ["-d"] : []),
     "--name",
     containerName,
+    ...runLabelArgs,
     "--network",
     "none",
     "--read-only",
@@ -1051,6 +1070,7 @@ try {
       ...(params.user ? ["--user", params.user] : []),
       ...(params.containerName ? ["--name", params.containerName] : []),
       ...Object.entries(params.labels ?? {}).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
+      ...week2DockerRunLabelArgs(),
       "--network",
       "none",
       "--read-only",

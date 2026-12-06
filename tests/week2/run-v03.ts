@@ -4,6 +4,8 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { runWeek2DockerCli } from "./docker-lifecycle.ts";
 import {
   cleanupTaskVolume,
   DEFAULT_SANDBOX_IMAGE,
@@ -2101,8 +2103,10 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
   }
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const cli = parseWeek2CliArgs(process.argv.slice(2));
-  const { report, evidencePath } = await runV03({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
-  console.log(JSON.stringify({ ...report, evidencePath }, null, 2));
+  await runWeek2DockerCli(async () => {
+    const { report, evidencePath } = await runV03({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
+    return { ...report, evidencePath };
+  });
 }

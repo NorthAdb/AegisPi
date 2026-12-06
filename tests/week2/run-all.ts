@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "./cli-helpers.ts";
+import { beginWeek2DockerRun } from "./docker-lifecycle.ts";
 import { runS6 } from "./run-s6.ts";
 import { runV01V06Browser } from "./run-v01-v06-browser.ts";
 import { runV02 } from "./run-v02.ts";
@@ -89,6 +90,7 @@ async function execSuite(name: string, fn: () => Promise<SuiteResultEntry>): Pro
   }
 }
 
+const finishDockerRun = beginWeek2DockerRun();
 try {
   await execSuite("v04_v05", async () => {
     const r = await runV04V05({ dataDir: path.join(dataDir, "v04-v05"), evidenceDir });
@@ -120,7 +122,8 @@ try {
     return { status: r.report.status as "PASS" | "FAIL", runId: r.report.runId };
   });
 } finally {
-  const allPassed = Object.values(results).every((r) => r.status === "PASS");
+  const dockerCleanup = await finishDockerRun();
+  const allPassed = dockerCleanup.status === "PASS" && Object.values(results).every((r) => r.status === "PASS");
   const summary = {
     runId,
     commitSha: headSha,
@@ -134,6 +137,7 @@ try {
       arch: process.arch,
     },
     results,
+    dockerCleanup,
   };
   const summaryPath = path.join(evidenceDir, "week2-summary.json");
   writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
@@ -142,7 +146,7 @@ try {
     await rmDirWithRetry(dataDir);
   }
 
-  console.log(JSON.stringify({ ...summary, summaryPath }, null, 2));
+  console.log(JSON.stringify({ ...summary, summaryPath }));
   if (!allPassed) {
     process.exit(1);
   }
