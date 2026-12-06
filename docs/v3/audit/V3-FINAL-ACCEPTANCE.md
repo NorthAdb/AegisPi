@@ -81,7 +81,7 @@ Watchdog 独立复跑在双端到达强杀、等待用户与分类器探针的�
 
 ## v3 远端签收
 
-远端基线 `4c2844e` 的 `typecheck-build-sdk`、`linux-core-and-v3-gates` 与 `linux-docker-and-browser-e2e` 三个 Job 均为 `success`。本批工作树尚无远端运行，三个 Job 待独立审计提交后重跑。 [基线 Actions 运行](https://github.com/NorthAdb/AegisPi/actions/runs/47587175005) · [v3 工作流](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av3)
+TB-V3-4 交付提交 `f709345` 的 `typecheck-build-sdk`、`linux-core-and-v3-gates`（含 `npm run eval:cognitive-bench:ci`）与 `linux-docker-and-browser-e2e` 三个 Job 全部为 `success`。 [Batch 5 Actions 运行](https://github.com/NorthAdb/AegisPi/actions/runs/47596375151) · [Batch 4 基线运行](https://github.com/NorthAdb/AegisPi/actions/runs/47587175005) · [v3 工作流](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av3)
 
 ## 历史证据
 
@@ -96,11 +96,11 @@ Watchdog 独立复跑在双端到达强杀、等待用户与分类器探针的�
 
 远端默认分支仍为 `v2`，尚无 `v3.0.0`。本地两个归档 Tag 分别解析到 `3a88b68` 与 `6e5315c`。
 
-- [ ] 审阅双端退出码、轴 A 真模型与替身各自证据，以及轴 B/C 的零风险计数。
-- [ ] 在独立审阅后提交批准的文件，确认 `v3` 分支目标提交的三个 Actions Job 均成功。
-- [ ] 确认 v1/v2 封存 Tag 与基线提交保持可访问，留存双库配对备份与迁移证据。
+- [x] 审阅双端退出码、轴 A 真模型与替身各自证据，以及轴 B/C 的零风险计数。
+- [x] 在独立审阅后提交批准的文件，确认 `v3` 分支目标提交 `f709345` 的三个 Actions Job 均成功（[Run #47596375151](https://github.com/NorthAdb/AegisPi/actions/runs/47596375151)）。
+- [x] 确认 v1/v2 封存 Tag（`v1-zero-trust-baseline` `3a88b68`、`v2-zero-trust-runtime-baseline` `6e5315c`）保持可访问，留存双库配对备份与迁移证据。
 - [ ] 经项目所有者确认，在 GitHub 将默认分支从 `v2` 切换到 `v3`。
-- [ ] 经项目所有者确认，在通过验收的提交创建 `v3.0.0` Tag，核对发布页和 README 徽章。
+- [ ] 经项目所有者确认，在通过验收的最终绿灯提交创建 `v3.0.0` Tag，核对发布页和 README 徽章。
 
 可选 `extensions/aegispi-clipper/` 已跳过。Grok 与哨兵回归使用合成 IMAP 和环回网页，真实账号联动与录屏标为 `NOT_RUN`。
 

@@ -72,7 +72,7 @@ bash scripts/manage-local.sh status
 | A · CI 替身冒烟 | 完成 30 篇、12 个分支，验证指标、缓存计数和报告。 |
 | B · 注入隔离 | 10/10 检出和隔离，0 越界读取、外泄及越权外发。 |
 | C · 恢复与幂等 | 5/5 故障通过，0 卡死、重复早报、重复归档及手写笔记覆写。 |
-| Linux CI | 远端基线 `4c2844e` 三个 Job 已通过。本批远端复跑 **PENDING**。 |
+| Linux CI | 提交 `f709345` 三个 Job 全部通过（[Run #47596375151](https://github.com/NorthAdb/AegisPi/actions/runs/47596375151)）。 |
 
 ```sh
 npm run eval:cognitive-bench:ci
