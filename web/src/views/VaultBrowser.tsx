@@ -26,19 +26,22 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
   const [compare, setCompare] = useState<VaultFile>();
   const [source, setSource] = useState(false);
   const [query, setQuery] = useState("");
+  const [loadingTree, setLoadingTree] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
+    setLoadingTree(true);
     setRootFiles([]);
     setError("");
     void cognitiveApi.tree(section).then(({ data }) => {
       if (!active) return;
       if (data.ok) setRootFiles(data.files.map((entry) => entry.relPath));
       else setError("无法浏览 Vault，请检查标准信任档与 Vault 设置。");
-    }).catch(() => { if (active) setError("无法载入 Vault。"); });
+    }).catch(() => { if (active) setError("无法载入 Vault。"); })
+      .finally(() => { if (active) setLoadingTree(false); });
     return () => { active = false; };
   }, [open, section]);
 
@@ -109,7 +112,7 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
           <input type="search" aria-label="筛选 Vault 文件" value={query} onChange={(event) => setQuery(event.target.value)}
             placeholder="筛选文件" className="w-full rounded-md border border-line bg-surface px-2 py-1 text-sm" />
           <div className="max-h-72 overflow-auto">
-            {!groups.size && <p className="text-xs text-muted">{query ? "没有匹配文件。" : section === "_conflicts" ?
+            {!loadingTree && !groups.size && <p className="text-xs text-muted">{query ? "没有匹配文件。" : section === "_conflicts" ?
               "暂无并发编辑冲突副本" : "此目录暂无文件。"}</p>}
             {[...groups].map(([directory, paths]) => <section className="mb-2" key={directory}>
               <h4 className="px-1 text-xs font-medium text-muted">{directory}</h4>
@@ -142,7 +145,7 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
             }}>{compare ? "关闭对比" : "与当前版本对比"}</Button>}
           </div>
           {!source && !!markdown?.properties.length && <dl className="flex flex-wrap gap-2 text-xs">
-            {markdown.properties.map(([name, value], index) => <div key={index} className="rounded border border-line px-2 py-1 break-all">
+            {markdown.properties.map(([name, value], index) => <div key={index} className="max-w-full min-w-0 rounded border border-line px-2 py-1 break-all">
               <dt className="font-medium">{name}</dt><dd>{value}</dd>
             </div>)}
           </dl>}

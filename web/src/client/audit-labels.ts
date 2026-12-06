@@ -7,4 +7,7 @@ export const auditEventLabels: Record<string, string> = {
   model_slots_hot_swapped: "模型槽位已更新", cognitive_link_unavailable: "跨库关联暂时跳过",
   wiki_lint_completed: "Wiki 巡检已完成", radar_pull_failed: "雷达拉取失败",
   routine_failure_notified: "例程执行失败", radar_sentinel_hit: "网页哨兵命中",
+  radar_source_failure_notified: "雷达连续失败告警", model_disclosure_granted: "已授予模型披露权限",
+  model_disclosure_revoked: "已撤销模型披露权限", todo_created: "已创建待办提醒",
+  todo_completed: "已完成待办提醒", chat_command_registered: "已登记对话命令",
 };

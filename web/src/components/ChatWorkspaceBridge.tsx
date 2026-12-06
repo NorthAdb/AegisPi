@@ -43,34 +43,40 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
               {issue && <p role="alert" className="text-xs text-critical">{issue}</p>}
               {!loading && issue && onOpenSettings && <Button type="button" hierarchy="tertiary" className="btn-framed"
                 onClick={() => { onClose(); onOpenSettings(); }}>前往工作区设置</Button>}
-              {!loading && (
+              {!loading && (() => {
+                const legacyFiles = inventory?.files ?? [];
+                const vaultFiles = disclosure?.files.filter((entry) => entry.relPath.startsWith("vault:") && entry.granted) ?? [];
+                return (
                 <div className="workspace-directory-list">
-                  {inventory?.files.length ? inventory.files.map((file) => {
+                  {legacyFiles.map((file) => {
                     const shared = disclosure?.files.some((entry) => entry.relPath === file.relPath && entry.granted);
                     return (
                     <Button key={file.relPath} type="button" hierarchy="tertiary"
-                      className="workspace-touch workspace-directory-item break-all"
+                      className="workspace-touch workspace-directory-item gap-2"
                       data-workspace-ref-item={file.relPath}
                       disabled={!shared && !onOpenSettings}
                       onClick={() => {
                         if (shared) onSelect(file.relPath);
                         else { onClose(); onOpenSettings?.(); }
                       }}>
-                      <span>{file.relPath}</span>
-                      <small className="ml-auto text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
+                      <span className="min-w-0 flex-1 break-all text-left">{file.relPath}</span>
+                      <small className="ml-auto shrink-0 text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
                     </Button>
-                  ); }) : !issue && <p className="p-3 text-xs text-muted">暂无可引用的工作区文件。
+                  ); })}
+                  {vaultFiles.map((file) =>
+                    <Button key={file.relPath} type="button" hierarchy="tertiary"
+                      className="workspace-touch workspace-directory-item gap-2" data-workspace-ref-item={file.relPath}
+                      onClick={() => onSelect(file.relPath)}>
+                      <span className="min-w-0 flex-1 break-all text-left">{file.relPath}</span>
+                      <small className="ml-auto shrink-0 text-muted">Vault · 已授权可发送</small>
+                    </Button>)}
+                  {!legacyFiles.length && !vaultFiles.length && !issue && <p className="p-3 text-xs text-muted">暂无可引用的工作区文件。
                     {onOpenSettings && <Button type="button" hierarchy="tertiary" className="btn-framed"
                       onClick={() => { onClose(); onOpenSettings(); }}>前往工作区设置</Button>}
                   </p>}
-                  {disclosure?.files.filter((entry) => entry.relPath.startsWith("vault:") && entry.granted).map((file) =>
-                    <Button key={file.relPath} type="button" hierarchy="tertiary"
-                      className="workspace-touch workspace-directory-item break-all" data-workspace-ref-item={file.relPath}
-                      onClick={() => onSelect(file.relPath)}>
-                      <span>{file.relPath}</span><small className="ml-auto text-muted">Vault · 已授权可发送</small>
-                    </Button>)}
                 </div>
-              )}
+                );
+              })()}
             </div>
           </Modal.Popup>
         </Modal.Viewport>

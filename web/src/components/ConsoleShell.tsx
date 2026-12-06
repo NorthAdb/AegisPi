@@ -21,7 +21,7 @@ export function ThemeSelect({ compact = false }: { compact?: boolean }) {
   if (compact) {
     const symbols = { system: "◐", light: "☀", dark: "☾" };
     const next = { system: "light", light: "dark", dark: "system" } as const;
-    return <button type="button" className="btn-framed flex size-8 items-center justify-center rounded-md border border-line"
+    return <button type="button" className="btn-framed theme-toggle flex size-8 items-center justify-center rounded-md border border-line"
       aria-label={`颜色主题：${themes[theme]}。切换至${themes[next[theme]]}`} title={themes[theme]} onClick={() => setTheme(next[theme])}>
       <span aria-hidden="true">{symbols[theme]}</span>
     </button>;

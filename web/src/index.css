@@ -223,7 +223,7 @@ select[aria-label="颜色主题"] {
   .console-body > .console-rail[data-compact] { width: 65px !important; }
   .console-rail[data-compact] .console-sidebar { padding-inline: 8px; }
   .console-rail[data-compact] :is(.console-mark, .console-brand strong, .new-conversation span, .nav-label,
-    .console-threads, .console-budget, .console-footer button span) { display: none; }
+    .console-threads, .console-budget, .console-footer button:not(.theme-toggle) span) { display: none; }
   .console-rail[data-compact] .console-footer select { font-size: 10px; padding-inline: 0; }
   .console-rail[data-compact] .inbox-count { min-width: 8px; width: 8px; height: 8px; font-size: 0; padding: 0; }
   .console-rail[data-compact] .console-nav-link { gap: 2px; padding-inline: 7px; }

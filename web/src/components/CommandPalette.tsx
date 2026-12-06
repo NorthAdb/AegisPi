@@ -68,11 +68,18 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
     const searchable = `${title} ${group} ${keywords ?? ""}`.toLocaleLowerCase();
     return terms.every((term) => searchable.includes(term));
   });
+  const cleanPreview = (text: string) => text
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
+    .replace(/https?:\/\/[^\s<>]+/giu, "")
+    .replace(/^\s*[-*•]\s+/gmu, "")
+    .replace(/[`*#]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
   const currentHistory = trimmed && history?.query === trimmed ? history : undefined;
   const searches = currentHistory?.rows.map((item): Command => ({
     id: `history-${item.runtimeEpoch}-${item.conversationId}`,
     title: item.title || `会话 #${item.conversationId}`, group: item.archived ? "已归档" : "历史会话",
-    snippet: item.snippet.replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1").replace(/[`*#]/gu, ""), run: () => onConversation(item.conversationId),
+    snippet: cleanPreview(item.snippet), run: () => onConversation(item.conversationId),
   })) ?? [];
   const matchesQuery = (text: string) => terms.every((term) => text.toLocaleLowerCase().includes(term));
   const knowledge: Command[] = trimmed ? [
@@ -81,7 +88,8 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
       run: () => onVaultFile(relPath),
     })),
     ...recent.filter((item) => matchesQuery(item.title + " " + (item.preview ?? ""))).slice(0, 8).map((item) => ({
-      id: "cognitive-" + item.id, title: item.title, snippet: item.preview, group: "消化条目", run: () => onCognitiveItem(item.id),
+      id: "cognitive-" + item.id, title: cleanPreview(item.title) || item.title,
+      snippet: item.preview ? cleanPreview(item.preview) : undefined, group: "消化条目", run: () => onCognitiveItem(item.id),
     })),
   ] : [];
   const results = [...searches, ...knowledge, ...matches];
@@ -122,6 +130,7 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
           <SearchDialog.List aria-label="命令结果">
             {results.map((command) => (
               <SearchDialog.Result className={`command-result ${highlighted === command.id ? "bg-filled" : ""}`} key={command.id} href="/" value={command.id} data-command={command.id}
+                aria-selected={highlighted === command.id || undefined}
                 data-keyboard-highlighted={highlighted === command.id || undefined}
                 onClick={(event) => {
                   event.preventDefault();

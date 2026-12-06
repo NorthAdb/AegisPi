@@ -78,7 +78,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
       const { status, data } = await request();
       if (data.ok) {
         onSaved?.();
-        onToast(success);
+        onToast((data as { duplicate?: boolean }).duplicate ? "已存在相同内容的记忆，未重复保存。" : success);
       } else {
         onToast(status === 409 ? "记录已变化，请复核刷新后的状态。" :
           data.error === "memory_scan_blocked" ? "内容未通过安全扫描，请修改后再保存。" : "操作未完成，请检查输入和权限。");
@@ -170,7 +170,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
           <form ref={editorRef} data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"
             onSubmit={(event) => {
               event.preventDefault();
-              void mutate(() => api.saveMemory(scopeId, editor), "记忆已保存。", () => setEditor(null));
+              void mutate(() => api.saveMemory(scopeId, editor.noteId ? editor : { ...editor, deduplicate: true }),
+                "记忆已保存。", () => setEditor(null));
             }}>
             <h3 className="font-bold text-ink">{editor.noteId ? "编辑记忆" : "新建记忆"}</h3>
             <div className="grid sm:grid-cols-2 gap-3">
@@ -201,7 +202,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
         )}
 
         {scopeId && memory.review && (
-          <Section.Root className="governance-section space-y-3 rounded-xl border border-line bg-canvas p-4 text-sm" data-memory-review>
+          <Section.Root className="space-y-3 rounded-xl border border-line bg-canvas !p-4 text-sm" data-memory-review>
             <h3 className="font-bold text-ink">Dreaming 建议</h3>
             {!memory.review.suggestions.length && <p className="text-muted">暂无建议。</p>}
             {memory.review.suggestions.map((item) => (

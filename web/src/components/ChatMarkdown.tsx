@@ -39,9 +39,9 @@ function inline(text: string, wikiLink?: WikiLink): ReactNode[] {
       nodes.push(url ? <a key={start} href={url} target="_blank" rel="noopener noreferrer">{link[1]}</a> : token);
     } else if (token.startsWith("\\")) nodes.push(token.slice(1));
     else if (token.startsWith("`")) nodes.push(<code key={start}>{token.slice(1, -1)}</code>);
-    else if (token.startsWith("**")) nodes.push(<strong key={start}>{token.slice(2, -2)}</strong>);
-    else if (token.startsWith("~~")) nodes.push(<del key={start}>{token.slice(2, -2)}</del>);
-    else if (token.startsWith("*")) nodes.push(<em key={start}>{token.slice(1, -1)}</em>);
+    else if (token.startsWith("**")) nodes.push(<strong key={start}>{inline(token.slice(2, -2), wikiLink)}</strong>);
+    else if (token.startsWith("~~")) nodes.push(<del key={start}>{inline(token.slice(2, -2), wikiLink)}</del>);
+    else if (token.startsWith("*")) nodes.push(<em key={start}>{inline(token.slice(1, -1), wikiLink)}</em>);
     else nodes.push(token);
   }
   nodes.push(text.slice(offset));

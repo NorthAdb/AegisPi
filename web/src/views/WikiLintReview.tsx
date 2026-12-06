@@ -59,13 +59,13 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{proposal.diff}</pre>
         </details>
         <div className="flex gap-2">
-          <Button type="button" hierarchy="tertiary" disabled={busy} onClick={() => void decide(proposal.id, "apply")}>应用</Button>
-          <Button type="button" hierarchy="tertiary" disabled={busy} onClick={() => void decide(proposal.id, "reject")}>拒绝</Button>
+          <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={busy} onClick={() => void decide(proposal.id, "apply")}>应用</Button>
+          <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={busy} onClick={() => void decide(proposal.id, "reject")}>拒绝</Button>
         </div>
       </article>)}
       {(page > 0 || proposals.length === 20) && <div className="flex gap-2">
-        <Button type="button" hierarchy="tertiary" disabled={page === 0} onClick={() => setPage(page - 1)}>上一页</Button>
-        <Button type="button" hierarchy="tertiary" disabled={proposals.length < 20} onClick={() => setPage(page + 1)}>下一页</Button>
+        <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={page === 0} onClick={() => setPage(page - 1)}>上一页</Button>
+        <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={proposals.length < 20} onClick={() => setPage(page + 1)}>下一页</Button>
       </div>}
     </Card>}
     {cost && <Card className="border border-line p-4 space-y-2" data-cognitive-cost>
@@ -73,8 +73,8 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
       <dl className="grid gap-2 text-sm md:grid-cols-3">
         <div><dt className="text-muted">Prompt Cache 命中率</dt><dd>{cost.cache.cachedPercent === null ? "暂无数据" :
           cost.cache.cachedPercent.toFixed(1) + "%"} · {cost.cache.cacheReadTokens}/{cost.cache.inputTokens} Token</dd></div>
-        <div><dt className="text-muted">Router</dt><dd><Money mu={cost.costs.router} /> ({cost.costs.router.toLocaleString()} μUSD)</dd></div>
-        <div><dt className="text-muted">Worker</dt><dd><Money mu={cost.costs.worker} /> ({cost.costs.worker.toLocaleString()} μUSD)</dd></div>
+        <div><dt className="text-muted">Router</dt><dd><Money mu={cost.costs.router} /></dd></div>
+        <div><dt className="text-muted">Worker</dt><dd><Money mu={cost.costs.worker} /></dd></div>
       </dl>
     </Card>}
   </div>;
