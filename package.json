@@ -30,6 +30,8 @@
     "test:week1": "node tests/week1/run-all.ts",
     "test:week2": "node tests/week2/run-all.ts",
     "test:sdk-compat": "node tests/v3/run-sdk-compat.ts",
-    "test:v3:foundation": "node tests/stage3/run-all.ts --check-foundation && npm run build --prefix web && npm run test:sdk-compat && node tests/v3/run-cross-platform-credentials.ts && node tests/v3/run-posix-management.ts && npm run test:week1 && npm run test:week2"
+    "test:v3:foundation": "node tests/stage3/run-all.ts --check-foundation && npm run build --prefix web && npm run test:sdk-compat && node tests/v3/run-cross-platform-credentials.ts && node tests/v3/run-posix-management.ts && npm run test:week1 && npm run test:week2",
+    "eval:cognitive-bench:ci": "node evals/cognitive-bench/run-axis-b-trifecta.ts && node evals/cognitive-bench/run-axis-c-resilience.ts && node evals/cognitive-bench/run-axis-a-live.ts --mode dry-run",
+    "eval:cognitive-bench:live": "node evals/cognitive-bench/run-axis-a-live.ts --mode live --write-report"
   }
 }

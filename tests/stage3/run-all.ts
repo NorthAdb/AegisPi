@@ -18,7 +18,7 @@ import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { reapNewLegacyWeek2Resources, snapshotLegacyWeek2Resources } from "./docker-test-cleanup.ts";
 
 const EXPECTED_ROOT_LOCK_SHA256 = "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "f867ec073bb15f9ee3d57612b8461e18f08f98d9b1b92cdaff9a2d75372ecbc8";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "e253d065ed608a7daf820bff004a663ca8a7c7410da7b5344cc46245401e2752";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
 const EXPECTED_WEB_LOCK_SHA256 = "91760c0072602d38735ed242b18a926c2aa49d7df94caa091cdd6ec23162fda4";
 const EXPECTED_WEB_MANIFEST_SHA256 = "d4eaf24730a2251a115bfab9a517e6e3f5932a09a077d9f6e9b68b6539617308";
@@ -315,6 +315,9 @@ const stage3Suites: SuiteSpec[] = [
   { key: "v3RadarGrokSentinel", script: "tests/v3/run-radar-grok-sentinel.ts", timeoutMs: 5 * 60_000 },
   { key: "v3WikiLint", script: "tests/v3/run-wiki-lint.ts", timeoutMs: 5 * 60_000 },
   { key: "v3InboxE2e", script: "tests/v3/run-inbox-e2e.ts", timeoutMs: 5 * 60_000 },
+  { key: "cognitiveBenchAxisB", script: "evals/cognitive-bench/run-axis-b-trifecta.ts", timeoutMs: 5 * 60_000 },
+  { key: "cognitiveBenchAxisC", script: "evals/cognitive-bench/run-axis-c-resilience.ts", timeoutMs: 6 * 60_000 },
+  { key: "cognitiveBenchAxisADryRun", script: "evals/cognitive-bench/run-axis-a-live.ts", args: ["--mode", "dry-run"], timeoutMs: 10 * 60_000 },
   { key: "r08fRoutinesWorker", script: "tests/stage3/run-r08f-routines-worker.ts", timeoutMs: 120_000 },
   { key: "r09CodeMode", script: "tests/stage3/run-r09-code-mode.ts", timeoutMs: 120_000 },
   { key: "r09SdkReplay", script: "tests/stage3/run-r09-sdk-replay.ts", timeoutMs: 120_000 },

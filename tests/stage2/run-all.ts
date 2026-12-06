@@ -10,6 +10,7 @@ import { runStage2P0Core } from "./run-p0-core.ts";
 
 // ADR-0008 pinned this lock in TB-V3-0. The archived v2 tag retains its own digest.
 const EXPECTED_ROOT_LOCK_SHA256 = "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "e253d065ed608a7daf820bff004a663ca8a7c7410da7b5344cc46245401e2752";
 
 function collectTsFiles(dir: string, out: string[] = []): string[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
@@ -59,6 +60,7 @@ mkdirSync(evidenceDir, { recursive: true });
 
 const headSha = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
 const rootLockSha256 = createHash("sha256").update(readFileSync(path.resolve("package-lock.json"))).digest("hex");
+const rootManifestSha256 = createHash("sha256").update(readFileSync("package.json")).digest("hex");
 const webLockSha256 = createHash("sha256").update(readFileSync(path.resolve("web/package-lock.json"))).digest("hex");
 
 const tscRoot = spawnSync(LOCKED_NODE_EXE, [path.resolve("node_modules/typescript/bin/tsc"), "--noEmit"], {
@@ -71,9 +73,11 @@ const boundary = checkLayerBoundary();
 
 const results: Record<string, { status: "PASS" | "FAIL" | "NOT_RUN"; [k: string]: unknown }> = {
   rootLockIntegrity: {
-    status: rootLockSha256 === EXPECTED_ROOT_LOCK_SHA256 ? "PASS" : "FAIL",
+    status: rootLockSha256 === EXPECTED_ROOT_LOCK_SHA256 && rootManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 ? "PASS" : "FAIL",
     actualSha256: rootLockSha256,
     expectedSha256: EXPECTED_ROOT_LOCK_SHA256,
+    rootManifestSha256,
+    expectedRootManifestSha256: EXPECTED_ROOT_MANIFEST_SHA256,
     webLockSha256,
   },
   typecheckRoot: { status: tscRoot.status === 0 ? "PASS" : "FAIL", exitCode: tscRoot.status },

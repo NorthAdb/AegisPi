@@ -57,6 +57,7 @@ jobs:
       - *verify-toolchain
       - *install-dependencies
       - run: npm run build --prefix web
+      - run: npm run eval:cognitive-bench:ci
       -
         name: Prepare Chromium and the legacy V03 sandbox image
         run: |

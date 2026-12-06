@@ -34,12 +34,20 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
 type RadarFixture = { now: number; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
-async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string, radar?: RadarFixture) {
+export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
+  radar?: RadarFixture, live?: { key: string; slot: Pick<import("../../src/runtime/models.ts").ModelSlotConfig,
+    "provider" | "modelId" | "priceSchedule"> }) {
   const vault = new HostCredentialVault();
+  const provider = live?.slot.provider ?? "fake-local";
+  const roles = [["router", live?.slot.modelId ?? router], ["worker", live?.slot.modelId ?? worker]] as const;
+  const priceSchedule = live?.slot.priceSchedule ?? { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
+    syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 };
+  const egressPolicy = { stage: 3 as const, allowedRemoteModelHosts: live ? [new URL(baseUrl).hostname] : [] };
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
     preferences: () => ({ trustProfile: "standard", vaultRoot }) });
-  vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [baseUrl],
-    allowedModelIds: [router, worker], priceVersion: "fixture" }, "SYNTHETIC_COGNITIVE_MODEL");
+  vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl],
+    allowedModelIds: [...new Set(roles.map(([, id]) => id))], priceVersion: priceSchedule.priceVersion },
+    live?.key ?? "SYNTHETIC_COGNITIVE_MODEL", egressPolicy);
   const imap = radar?.imap;
   if (imap) vault.registerConnectorSlot({ slotId: imap.credentialSlotId, kind: "imap",
     target: imap.host + ":" + imap.port + "/" + imap.mailbox, secretValue: fixtureImapSecret,
@@ -49,21 +57,21 @@ async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string,
   const cognitive = createCognitivePipeline({ host: () => host, vault: workspace, ...owner });
   ensureVaultStructure(vaultRoot, dataDir);
   const operatorSettings = openOperatorSettings(dataDir, {
-    defaults: { routerModelId: router, workerModelId: worker, routerMaxTokens: 4096, workerMaxTokens: 4096,
+    defaults: { routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
       gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot },
-    modelChoices: [router, worker], outputLimits: { router: 4096, worker: 4096 },
+    modelChoices: roles.map(([, id]) => id), outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
   });
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
-    dataDir, vault, egressPolicy: { stage: 3 }, durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
+    dataDir, vault, egressPolicy,
+    durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
     webFetchFixture: webOrigin ? { loopbackOrigins: [webOrigin] } : undefined,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     consoleCredentials: new Map(Object.entries(tokens)),
-    modelSlots: ([["router", router], ["worker", worker]] as const).map(([slotName, modelId]) => ({
-      slotName, modelId, provider: "fake-local", baseUrl, contextWindow: 32_768, maxTokens: 4096, credentialSlotId: "fixture",
-      outboundAuthorized: true, priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
-        syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
+    modelSlots: roles.map(([slotName, modelId]) => ({
+      slotName, modelId, provider, baseUrl, contextWindow: live ? 1_000_000 : 32_768, maxTokens: 4096, credentialSlotId: "fixture",
+      outboundAuthorized: true, priceSchedule,
     })),
     beforeResume: (ready) => {
       host = ready;
@@ -75,20 +83,28 @@ async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string,
   cognitive.kick();
   const web = await startWebServer({ host, cognitive, operatorSettings, uiMode: "stage2", port: 0, consoleToken: tokens.owner,
     consoleTokens: { observer: tokens.observer } });
+  return { host, cognitive, origin: web.baseUrl,
+    async tick(now: number) { time = now; await cognitive.pollRadar(); },
+    async close() {
+      await cognitive.stop();
+      try { await web.close(); } finally { await host.close(); }
+    },
+  };
+}
+
+async function serveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string, radar?: RadarFixture) {
+  const fixture = await openCognitiveFixture(dataDir, vaultRoot, baseUrl, webOrigin, radar);
   process.on("message", async (message) => {
     if (radar && typeof message === "object" && message !== null && "radarTick" in message) {
-      if (typeof message.radarTick === "number") time = message.radarTick;
-      await cognitive.pollRadar();
+      if (typeof message.radarTick === "number") await fixture.tick(message.radarTick);
       process.send?.({ radarTickCompleted: true });
       return;
     }
     if (message !== "close") return;
-    await cognitive.stop();
-    await web.close();
-    await host.close();
+    await fixture.close();
     process.disconnect?.();
   });
-  process.send!({ origin: web.baseUrl, epoch: host.runtimeEpoch });
+  process.send!({ origin: fixture.origin, epoch: fixture.host.runtimeEpoch });
 }
 
 if (process.argv[2] === "--serve-cognitive-fixture") {

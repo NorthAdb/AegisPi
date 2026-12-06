@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -70,6 +70,7 @@ try {
     const { items } = await host.json("/cognitive/items");
     return items.length === 5 && items.every((item: { status: string }) => ["READY", "FAILED"].includes(item.status)) && items;
   });
+  const processing = results.filter((item: { status: string }) => !["READY", "FAILED"].includes(item.status)).length;
   const itemById = (id: string) => results.find((item: { id: string }) => item.id === id);
   assert.equal(itemById(first).status, "READY");
   assert.equal(itemById(first).connections[0].relation, "supports");
@@ -89,17 +90,24 @@ try {
   assert.match(readFileSync(path.join(vault, "wiki/index.md"), "utf8"), /\[\[Quartz\]\] Stable reference/);
   assert.match(readFileSync(path.join(vault, "wiki/log.md"), "utf8"), new RegExp(proposal.id));
 
+  const finalTitle: string = itemById(final).title;
+  const slug = finalTitle.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 55);
+  const existingTarget = "wiki/topics/topic-" + slug + ".md";
+  writeFileSync(path.join(vault, existingTarget), "# Timing\nHandwritten original.\n");
   await fake.queue({ scripts: [answer(worker, { content: "# Timing\nA new timing concept.\n", summary: "Timing" })] });
   await host.json("/cognitive/items/" + final + "/compile-wiki", {});
   const conflict = await eventually(async () => (await host.json("/wiki/proposals")).proposals.find(
     (candidate: { originId: string }) => candidate.originId === final));
+  assert.equal(conflict.path, existingTarget);
   const edited = "# Manual edit while the proposal is pending\n";
   writeFileSync(path.join(vault, conflict.path), edited);
   rmdirSync(path.join(vault, "_conflicts"));
   const decided = (await host.json("/wiki/proposals/" + conflict.id + "/apply", {})).proposal;
   assert.equal(decided.status, "CONFLICT_SAVED");
-  assert.equal(readFileSync(path.join(vault, conflict.path), "utf8"), edited);
+  const overwritten = Number(readFileSync(path.join(vault, conflict.path), "utf8") !== edited);
+  assert.equal(overwritten, 0);
   assert.ok(existsSync(path.join(vault, decided.conflictPath)));
+  assert.match(readFileSync(path.join(vault, decided.conflictPath), "utf8"), /A new timing concept/);
 
   const requests = await fake.stats();
   assert.equal(requests.queuedScripts, 0);
@@ -108,14 +116,18 @@ try {
   assert.equal(requests.records.filter((request) => request.markerHits?.SYNTHETIC_ARCHIVE_SENTINEL).length, 1);
   await host.close();
   runtime = undefined;
+  const archives = readdirSync(path.join(vault, "raw"), { recursive: true, encoding: "utf8" })
+    .filter((file) => path.basename(file) === "source.md").length;
+  assert.equal(archives, results.length);
   const db = new DatabaseSync(path.join(data, "aegis-gov.sqlite"), { readOnly: true });
   try {
     assert.equal(db.prepare("SELECT count(*) AS n FROM cognitive_items WHERE status IN ('QUEUED','FETCHING','TRIAGING','LINKING')").get()?.n, 0);
     assert.equal(db.prepare("SELECT count(*) AS n FROM cognitive_items WHERE raw_rel_path IS NOT NULL").get()?.n, 5);
   } finally { db.close(); }
   assert.ok(!readFileSync(path.join(data, "pi-durable.sqlite")).includes(Buffer.from("SYNTHETIC_ARCHIVE_SENTINEL")));
-  console.log(JSON.stringify({ status: "PASS", captured: 5, forceKills: 2, stuck: 0, modelRequests: requests.totalPhysicalRequests,
-    conflictSaved: true, proposalScanBlocked: true, archivedOnlyOnHost: true }));
+  console.log(JSON.stringify({ status: "PASS", captured: results.length, archives, forceKills: 2,
+    killedAt: ["TRIAGING", "WIKI_COMPILE"], stuck: processing, modelRequests: requests.totalPhysicalRequests,
+    conflictSaved: true, overwritten, proposalScanBlocked: true, archivedOnlyOnHost: true }));
 } finally {
   await runtime?.close();
   web.close();

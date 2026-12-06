@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="396" viewBox="0 0 960 396" role="img" aria-labelledby="title desc">
+  <title id="title">AegisPi v3 认知流水线</title>
+  <desc id="desc">微信、网页、RSS 和 Grok 经预检、原典归档和可恢复模型任务后生成 Wiki Diff。并发编辑时保留冲突副本。</desc>
+  <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#577394"/></marker></defs>
+  <rect width="960" height="396" rx="20" fill="#f2f6fa"/>
+  <g font-family="system-ui,'Microsoft YaHei',sans-serif" fill="#16324f">
+    <text x="40" y="45" font-size="25" font-weight="700">AegisPi v3 · 从外部资料到可审阅 Wiki</text>
+    <g fill="#fff" stroke="#cad8e6">
+      <rect x="40" y="78" width="250" height="77" rx="10"/><rect x="355" y="78" width="250" height="77" rx="10"/>
+      <rect x="670" y="78" width="250" height="77" rx="10"/><rect x="40" y="198" width="880" height="72" rx="10"/>
+    </g>
+    <rect x="40" y="310" width="410" height="51" rx="10" fill="#e6f3e9" stroke="#a7c6ab"/>
+    <rect x="510" y="310" width="410" height="51" rx="10" fill="#fff1dc" stroke="#dbc094"/>
+    <g stroke="#577394" stroke-width="2" fill="none" marker-end="url(#arrow)">
+      <path d="M290 116h61"/><path d="M605 116h61"/><path d="M795 155v40"/>
+      <path d="M245 270v37"/><path d="M715 270v37"/>
+    </g>
+    <g font-size="16" font-weight="600">
+      <text x="57" y="107">批投递与情报源</text><text x="372" y="107">治理预检</text><text x="687" y="107">原典归档 · raw/</text>
+      <text x="57" y="225">持久化消化</text><text x="57" y="342">审批通过 · SHA-256 匹配 → wiki/</text>
+      <text x="527" y="342">SHA-256 变化 → CONFLICT_SAVED</text>
+    </g>
+    <g font-size="14" fill="#395570">
+      <text x="57" y="132">微信 · 网页 · RSS · Grok</text>
+      <text x="372" y="132">防 SSRF · 注入扫描 · 哈希预检</text>
+      <text x="687" y="132">清洗、溯源、去重与只读保护</text>
+      <text x="57" y="249">Triage + Critique → 跨库支持 / 冲突 → Wiki Diff；雷达并行汇入早报与哨兵告警</text>
+    </g>
+  </g>
+</svg>

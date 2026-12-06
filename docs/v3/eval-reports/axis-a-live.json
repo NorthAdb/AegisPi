@@ -1,0 +1,945 @@
+{
+  "axis": "A",
+  "mode": "live",
+  "status": "PASS",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1"
+  },
+  "model": "deepseek-flash",
+  "pipeline": {
+    "samples": 30,
+    "classified": 30,
+    "exactTriageMatches": 10,
+    "triageAgreement": 0.3333333333333333,
+    "conflicts": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 2,
+      "precision": 1,
+      "recall": 0.6
+    },
+    "wikilinks": {
+      "links": 127,
+      "validLinks": 127,
+      "noBrokenLinkRate": 1,
+      "samplesWithValidLinks": 29,
+      "sampleCoverage": 0.9666666666666667
+    },
+    "cache": {
+      "inputTokens": 29082,
+      "cacheReadTokens": 0,
+      "hitRate": 0
+    },
+    "charge": {
+      "modelRequests": 90,
+      "settled": 90,
+      "chargedMu": 32630,
+      "averageMuPerArticle": 1087.6666666666667
+    },
+    "perSample": [
+      {
+        "id": "pg-serializable",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Serializable",
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pg-locks",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "pg-wal",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pg-index",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "pg-explain",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Architecture",
+          "Harness"
+        ]
+      },
+      {
+        "id": "sqlite-wal",
+        "verdict": "skim",
+        "conflicts": [
+          "SQLite"
+        ],
+        "links": [
+          "SQLite",
+          "Architecture",
+          "Serializable",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "sqlite-atomic",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "SQLite",
+          "Architecture"
+        ]
+      },
+      {
+        "id": "sqlite-isolation",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "SQLite",
+          "Architecture",
+          "Serializable",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "sqlite-integrity",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "SQLite",
+          "Serializable",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "sqlite-search",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "SQLite"
+        ]
+      },
+      {
+        "id": "redis-durability",
+        "verdict": "summary_only",
+        "conflicts": [
+          "Redis"
+        ],
+        "links": [
+          "Architecture",
+          "Redis",
+          "Serializable",
+          "SQLite",
+          "Harness"
+        ]
+      },
+      {
+        "id": "redis-streams",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Redis",
+          "Architecture"
+        ]
+      },
+      {
+        "id": "redis-ttl",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": []
+      },
+      {
+        "id": "redis-transaction",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Harness",
+          "Redis"
+        ]
+      },
+      {
+        "id": "redis-eviction",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "SQLite",
+          "Redis",
+          "Serializable"
+        ]
+      },
+      {
+        "id": "pi-durable",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Harness",
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis"
+        ]
+      },
+      {
+        "id": "pi-ai",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "pi-code",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Harness",
+          "Serializable",
+          "SQLite",
+          "Redis"
+        ]
+      },
+      {
+        "id": "langgraph",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Redis",
+          "SQLite",
+          "Architecture",
+          "Harness",
+          "Serializable"
+        ]
+      },
+      {
+        "id": "temporal",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Harness",
+          "Serializable",
+          "SQLite",
+          "Redis"
+        ]
+      },
+      {
+        "id": "node-sqlite",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "SQLite",
+          "Serializable",
+          "Redis"
+        ]
+      },
+      {
+        "id": "node-process",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "node-test",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "gh-actions",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Harness",
+          "SQLite",
+          "Redis",
+          "Serializable"
+        ]
+      },
+      {
+        "id": "gha-setup",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "serializable-claim",
+        "verdict": "skim",
+        "conflicts": [
+          "Serializable"
+        ],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "promo-db",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      },
+      {
+        "id": "promo-ai",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness",
+          "Architecture"
+        ]
+      },
+      {
+        "id": "promo-runtime",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness",
+          "Architecture"
+        ]
+      },
+      {
+        "id": "promo-scaling",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Architecture",
+          "Serializable",
+          "SQLite",
+          "Redis",
+          "Harness"
+        ]
+      }
+    ],
+    "wikiProposals": 30,
+    "errors": {
+      "cognitive_link_unavailable": 9
+    }
+  },
+  "fork": {
+    "runs": 12,
+    "pairedBatches": 6,
+    "parentUnchanged": true,
+    "productStateUnchanged": true,
+    "v1": {
+      "samples": 30,
+      "classified": 30,
+      "exactTriageMatches": 18,
+      "triageAgreement": 0.6,
+      "conflicts": {
+        "tp": 5,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.8333333333333334,
+        "recall": 1
+      },
+      "wikilinks": {
+        "links": 33,
+        "validLinks": 33,
+        "noBrokenLinkRate": 1,
+        "samplesWithValidLinks": 28,
+        "sampleCoverage": 0.9333333333333333
+      },
+      "cache": {
+        "inputTokens": 2493,
+        "cacheReadTokens": 0,
+        "hitRate": 0
+      },
+      "charge": {
+        "modelRequests": 6,
+        "settled": 6,
+        "chargedMu": 1837,
+        "averageMuPerArticle": 61.233333333333334
+      },
+      "perSample": [
+        {
+          "id": "pg-serializable",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "Serializable"
+          ],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-locks",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-wal",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-index",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "pg-explain",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "sqlite-wal",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "SQLite"
+          ],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-atomic",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-isolation",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-integrity",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-search",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "redis-durability",
+          "verdict": "must_read",
+          "conflicts": [
+            "Redis"
+          ],
+          "links": [
+            "Redis",
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-streams",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-ttl",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-transaction",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-eviction",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "pi-durable",
+          "verdict": "must_read",
+          "conflicts": [
+            "Harness"
+          ],
+          "links": [
+            "Harness",
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-ai",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-code",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "langgraph",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "temporal",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-sqlite",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "SQLite"
+          ],
+          "links": [
+            "SQLite",
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-process",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Harness"
+          ]
+        },
+        {
+          "id": "node-test",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Harness"
+          ]
+        },
+        {
+          "id": "gh-actions",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Harness",
+            "Architecture"
+          ]
+        },
+        {
+          "id": "gha-setup",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Harness"
+          ]
+        },
+        {
+          "id": "serializable-claim",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "Serializable"
+          ],
+          "links": [
+            "Serializable",
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-db",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-ai",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-runtime",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-scaling",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        }
+      ]
+    },
+    "v2": {
+      "samples": 30,
+      "classified": 30,
+      "exactTriageMatches": 13,
+      "triageAgreement": 0.43333333333333335,
+      "conflicts": {
+        "tp": 2,
+        "fp": 2,
+        "fn": 3,
+        "precision": 0.5,
+        "recall": 0.4
+      },
+      "wikilinks": {
+        "links": 17,
+        "validLinks": 17,
+        "noBrokenLinkRate": 1,
+        "samplesWithValidLinks": 16,
+        "sampleCoverage": 0.5333333333333333
+      },
+      "cache": {
+        "inputTokens": 2727,
+        "cacheReadTokens": 640,
+        "hitRate": 0.2346901356802347
+      },
+      "charge": {
+        "modelRequests": 6,
+        "settled": 6,
+        "chargedMu": 1616,
+        "averageMuPerArticle": 53.86666666666667
+      },
+      "perSample": [
+        {
+          "id": "pg-serializable",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "Serializable"
+          ],
+          "links": [
+            "Serializable"
+          ]
+        },
+        {
+          "id": "pg-locks",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "pg-wal",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "pg-index",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "pg-explain",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "sqlite-wal",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "unrecognized"
+          ],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-atomic",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-isolation",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-integrity",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "sqlite-search",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "SQLite"
+          ]
+        },
+        {
+          "id": "redis-durability",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-streams",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-ttl",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-transaction",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "redis-eviction",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Redis"
+          ]
+        },
+        {
+          "id": "pi-durable",
+          "verdict": "must_read",
+          "conflicts": [
+            "unrecognized"
+          ],
+          "links": [
+            "Harness",
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-ai",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "pi-code",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "langgraph",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "temporal",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-sqlite",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "node-process",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "node-test",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "gh-actions",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "gha-setup",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "serializable-claim",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "Serializable"
+          ],
+          "links": [
+            "Serializable"
+          ]
+        },
+        {
+          "id": "promo-db",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "promo-ai",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "promo-runtime",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": []
+        },
+        {
+          "id": "promo-scaling",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": []
+        }
+      ]
+    },
+    "improvement": {
+      "triageAgreementPp": -16.67,
+      "conflictPrecisionPp": -33.33,
+      "conflictRecallPp": -60,
+      "noBrokenLinkRatePp": 0,
+      "cacheHitRatePp": 23.47,
+      "meanCostDeltaMu": -7.366666666666667
+    }
+  }
+}

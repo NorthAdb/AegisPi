@@ -170,7 +170,8 @@ export function createCognitivePipeline(options: {
             }
           }
           const result = triageResult(await ask(owner, execution, "router",
-            "Return verdict (must_read, worth_reading, skim, summary_only, or skip), integer readMinutes, densityScore and originalityScore (1–10), takeaways (strings), and critique with string arrays assumptions, biases, verifyPoints.",
+            'Return one JSON object shaped as {"verdict":"skim","readMinutes":1,"densityScore":1,"originalityScore":1,"takeaways":[],"critique":{"assumptions":[],"biases":[],"verifyPoints":[]}}. ' +
+            "Choose verdict from must_read, worth_reading, skim, summary_only, skip. All three numbers are integers. Use readMinutes at least 1 even for low-value content. Use densityScore and originalityScore from 1 to 10. All arrays contain only strings.",
             { title: item.title, material: summaries.length ? summaries : body }));
           execution.signal.throwIfAborted();
           if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
@@ -194,7 +195,8 @@ export function createCognitivePipeline(options: {
           if (pages.length) {
             const excerpt = clipWebText(body, 8_000);
             const answer = object(await ask(owner, execution, "router",
-              'Return {"connections":[{"path":"...","relation":"supports|repeats|contradicts","evidence":"verbatim excerpt from source"}]}. Omit unsupported claims.',
+              'Return {"connections":[{"path":"exact supplied page path","relation":"contradicts","evidence":"verbatim excerpt from source"}]}. ' +
+              "Choose one relation per entry from supports, repeats, contradicts. Evidence must be an exact contiguous substring of source. Use an empty array when no claim is supported.",
               { source: excerpt, index: knowledge.indexText(), pages }, AbortSignal.timeout(12_000)));
             if (!Array.isArray(answer.connections) || answer.connections.length > pages.length) throw new Error("cognitive_model_output_invalid");
             connections = answer.connections.map((value) => {

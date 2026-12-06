@@ -20,6 +20,7 @@ const router = "watchdog-router";
 const worker = "watchdog-worker";
 const summary = "watchdog-summary";
 const provider = "fake-local";
+const fixtureWaitMs = 45_000;
 type Phase = "before_steer" | "after_steer";
 type Fixture = { dataDir: string; baseUrl: string; checkpoint?: Phase; classifier?: boolean };
 function config(fixture: Fixture): AegisHostConfig {
@@ -57,7 +58,8 @@ async function submit(host: AegisHostRuntime, content: string) {
 }
 
 async function awaitReceipt(host: AegisHostRuntime, after = 0) {
-  for (let i = 0; i < 400; i++) {
+  const deadline = performance.now() + fixtureWaitMs;
+  while (performance.now() < deadline) {
     const row = host.govDb.prepare(`SELECT status, receipt_json, CAST(task_id AS INTEGER) AS id
       FROM background_worker_bindings WHERE CAST(task_id AS INTEGER) > ? ORDER BY CAST(task_id AS INTEGER) DESC`).get(after);
     if (row && ["COMPLETED", "FAILED", "CANCELLED"].includes(String(row.status))) return row;
@@ -80,6 +82,7 @@ function allowReads(host: AegisHostRuntime) {
 if (process.argv[2] === "--crash-fixture") {
   const fixture = JSON.parse(readFileSync(process.argv[3]!, "utf8")) as Fixture;
   const child = await AegisHostRuntime.start(config(fixture));
+  writeFileSync(path.join(fixture.dataDir, "fixture-ready"), "ready", { flag: "wx" });
   await submit(child, "Launch fixture.");
   await new Promise((resolve) => setTimeout(resolve, 65_000));
   throw new Error("Expected force kill.");
@@ -102,8 +105,10 @@ try {
   assert.deepEqual(stableWatchdogOutput('{"id":"kept","timestamp":1,"requestId":"first"}'),
     stableWatchdogOutput('{"id":"kept","timestamp":2,"requestId":"second"}'));
   assert.notDeepEqual(stableWatchdogOutput('{"id":"first"}'), stableWatchdogOutput('{"id":"second"}'));
-  const suite = [];
-  for (const phase of ["loop", "before_steer", "after_steer"] as const) {
+  const suite: Array<{ phase: string; physicalRequests: number; workerRequests: number; steerEntries: number;
+    terminated: number; extraModelRequests: number; extraModelCostMu: number }> = [];
+  const loopEvidenceOnly = process.argv[2] === "--loop-evidence";
+  for (const phase of loopEvidenceOnly ? ["loop"] as const : ["loop", "before_steer", "after_steer"] as const) {
     const fixture = { dataDir: path.join(root, phase), baseUrl: model.baseUrl };
     await model.queue({ clear: true, scripts: loopScripts, watchMarkers: [WATCHDOG_STEER] });
     const before = (await model.stats()).totalPhysicalRequests;
@@ -114,11 +119,21 @@ try {
         { windowsHide: true, stdio: ["ignore", "inherit", "inherit"] });
       const exited = once(child, "exit");
       try {
-        for (let i = 0; i < 400 && !existsSync(path.join(fixture.dataDir, phase)); i++) {
-          assert.equal(child.exitCode, null);
+        const ready = path.join(fixture.dataDir, "fixture-ready");
+        for (let i = 0; i < 2400 && !existsSync(ready); i++) {
+          assert.equal(child.exitCode, null, "Watchdog fixture exited before startup");
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
-        assert.ok(existsSync(path.join(fixture.dataDir, phase)));
+        assert.ok(existsSync(ready), "Watchdog fixture startup timed out");
+        // Allow the scripted tool rounds to reach the barrier on slower hosts.
+        // The latency budget sampled below remains independent of this fixture wait.
+        const barrier = path.join(fixture.dataDir, phase);
+        const deadline = performance.now() + fixtureWaitMs;
+        while (!existsSync(barrier) && performance.now() < deadline) {
+          assert.equal(child.exitCode, null, "Watchdog fixture exited before " + phase);
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        assert.ok(existsSync(barrier), "Watchdog fixture never reached " + phase);
         const killed = killProcessForce(child.pid!);
         assert.equal(killed.status, 0, killed.stderr);
         await exited;
@@ -142,9 +157,21 @@ try {
       const entries = await child.entries({}, 64, undefined, context);
       assert.equal(entries.items.flatMap((entry) => entry.model ?? []).filter((message) =>
         message.role === "user" && JSON.stringify(message.content).includes(WATCHDOG_STEER)).length, 1);
-      suite.push({ phase, physicalRequests: requests.length, workerRequests: 6, steerEntries: 1, terminated: 1 });
+      const extraModelRequests = requests.filter((request) => request.model === summary).length;
+      const extraModelCostMu = Number(host.govDb.prepare(`SELECT coalesce(sum(
+        CASE WHEN state = 'CHARGED_BOUND' THEN upper_mu ELSE actual_mu END), 0) AS cost
+        FROM budget_reservations WHERE purpose IN ('summary','classify')`).get()?.cost);
+      assert.equal(extraModelRequests, 0);
+      assert.equal(extraModelCostMu, 0);
+      suite.push({ phase, physicalRequests: requests.length, workerRequests: 6, steerEntries: 1, terminated: 1,
+        extraModelRequests, extraModelCostMu });
     } finally { await host.close(); }
   }
+
+  if (loopEvidenceOnly) console.log(JSON.stringify({ suite }));
+  else await runRemainingScenarios();
+
+  async function runRemainingScenarios() {
 
   const observeConfig = config({ dataDir: path.join(root, "observe"), baseUrl: model.baseUrl });
   const previous = await AegisHostRuntime.start(observeConfig);
@@ -234,9 +261,8 @@ try {
   const parked = await AegisHostRuntime.start(config({ dataDir: path.join(root, "park"), baseUrl: model.baseUrl }));
   try {
     allowReads(parked);
-    const deadline = Date.now() + 1700;
-    const park = tool("ask_user_decision", { question: "Synthetic choice?", deadlineMs: deadline }, 22);
-    const mixed = { ...park, toolCalls: [park.toolCall!, reads(1)[0]!.toolCall!] };
+    const park = tool("ask_user_decision", { question: "Synthetic choice?" }, 22);
+    const mixed = { ...park, toolCalls: [{ ...park.toolCall!, deadlineOffsetMs: 1700 }, reads(1)[0]!.toolCall!] };
     const scripts = [launch, text(), tool("not_offered", {}, 20), ...reads(2), mixed, ...reads(2), text(worker), text()];
     await model.queue({ clear: true, scripts });
     await submit(parked, "Parked fixture.");
@@ -304,7 +330,7 @@ try {
       if (name === "timeout") {
         const started = performance.now();
         while (!(await model.stats()).records.slice(before).some((request) => request.model === summary)) {
-          assert.ok(performance.now() - started < 8_000, "Classifier never reached the fake transport");
+          assert.ok(performance.now() - started < fixtureWaitMs, "Classifier never reached the fake transport");
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         const independent = await tested.createManagedConversation({ principalId: "owner" });
@@ -347,6 +373,7 @@ try {
       baseline: { p50: percentile(times[0]!, .5), p95: percentile(times[0]!, .95) },
       watchdog: { p50: percentile(times[1]!, .5), p95: percentile(times[1]!, .95) } }));
   } finally { await Promise.all(hosts.map((host) => host.close())); }
+  }
 } finally {
   await model.stop();
   rmSync(root, { recursive: true, force: true });

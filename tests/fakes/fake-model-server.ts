@@ -33,6 +33,7 @@ export interface ScriptedResponse {
     id: string;
     name: string;
     arguments: Record<string, unknown>;
+    deadlineOffsetMs?: number;
   };
   toolCalls?: Array<NonNullable<ScriptedResponse["toolCall"]>>;
   httpStatus?: number;
@@ -338,7 +339,11 @@ const server = http.createServer(async (req, res) => {
       const id = `chatcmpl-fake-${seq}`;
       const created = Math.floor(Date.now() / 1000);
 
-      const toolCalls = script.toolCalls ?? (script.toolCall ? [script.toolCall] : []);
+      const toolCalls = (script.toolCalls ?? (script.toolCall ? [script.toolCall] : [])).map((call) => ({
+        ...call,
+        arguments: call.deadlineOffsetMs === undefined ? call.arguments :
+          { ...call.arguments, deadlineMs: Date.now() + call.deadlineOffsetMs },
+      }));
       if (!isStream) {
         const message =
           script.kind === "tool_call" && toolCalls.length

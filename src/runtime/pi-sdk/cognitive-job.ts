@@ -14,6 +14,14 @@ type Execution = { signal: AbortSignal;
   complete: (role: "router" | "worker", prompt: string, payload: string, signal?: AbortSignal) => Promise<unknown> };
 type RadarRequest = { prompt: string; payload: string; signal: AbortSignal; authorized: () => boolean;
   output?: { value: unknown; costMu: number } };
+
+function parseCognitiveJson(text: string): unknown {
+  // Some providers wrap otherwise valid JSON in a single Markdown fence.
+  // The host still scans the result and validates each phase's schema before persisting it.
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]+)\r?\n```$/i.exec(trimmed);
+  return JSON.parse(fenced?.[1] ?? trimmed);
+}
 export const COGNITIVE_TASK_KIND = "aegis.cognitive";
 export const RADAR_TASK_KIND = "aegis.radar-analysis";
 
@@ -40,7 +48,7 @@ export function createCognitiveJobAdapter(options: {
           }, { telemetry: context.telemetry, maxTokens: 4096,
             signal: AbortSignal.any([signal, deadline ?? AbortSignal.timeout(45_000)]) });
           if (result.stopReason !== "stop") throw new Error("cognitive_model_incomplete");
-          return JSON.parse(result.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""));
+          return parseCognitiveJson(result.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""));
         },
       };
       await options.advance(record.input, phase, execution);

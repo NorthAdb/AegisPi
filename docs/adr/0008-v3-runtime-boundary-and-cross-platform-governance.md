@@ -46,3 +46,7 @@
 2. 静态层边界检查与 `npm run test:sdk-compat` 通过；
 3. 历史 `strict` 安全/恢复回归套件在 Windows 与 Linux CI 均不退化；
 4. 所有新增公开文档与测试夹具零真实密钥、零本机绝对路径、零个人隐私数据。
+
+## 四、TB-V3-4 脚本登记
+
+根清单仅新增 `eval:cognitive-bench:ci` 与 `eval:cognitive-bench:live`。根清单 SHA-256 同步至依赖完整性清单和 Stage 2、Stage 3 门禁。根锁文件 SHA-256 维持 `ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a`，Web 清单与锁文件继续按原摘要校验。

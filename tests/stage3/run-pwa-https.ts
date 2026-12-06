@@ -178,7 +178,7 @@ function request(route: string, options: { method?: string; headers?: Record<str
 }
 
 try {
-  assert.equal(process.platform, "win32");
+  assert.ok(process.platform === "win32" || process.platform === "linux");
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
   origin = "https://127.0.0.1:" + (proxy.address() as AddressInfo).port;

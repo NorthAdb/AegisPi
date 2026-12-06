@@ -203,10 +203,12 @@ try {
     const marker = "SYNTHETIC_MEMORY_MARKER_" + reason;
     const live = await host.createManagedConversation({ principalId, slotName: "router" });
     const id = String(live.id);
+    // Measure the fixture's TTL from its insertion, after platform startup and budget contention.
+    const noteNow = Date.now();
     const { note } = upsertMemoryNote(host.govDb, {
       conversation: { runtimeEpoch, conversationId: id },
       noteId, principalId, scopeId, domain: "project", tier: "L1", title: marker, body: marker,
-      expiresAt: now + 60_000, now,
+      expiresAt: noteNow + 60_000, now: noteNow,
     });
     grantModelDisclosure(host.govDb, { principalId, scopeId, sourceType: "memory", sourceId: "memory:" + noteId,
       provider: "fake-local", modelId: "fixture-router", baseUrl: model.baseUrl, slotName: "router", now });
@@ -220,7 +222,7 @@ try {
     const before: Response = await fetch(snapshotUrl, { headers: { cookie: recoveryCookie } });
     assert.equal(before.status, 200);
     assert.ok((await before.text()).includes(marker), reason + " source missing before invalidation");
-    if (reason === "expired") host.govDb.prepare("UPDATE memory_notes SET expires_at = ? WHERE note_id = ?").run(now - 1, noteId);
+    if (reason === "expired") host.govDb.prepare("UPDATE memory_notes SET expires_at = ? WHERE note_id = ?").run(noteNow - 1, noteId);
     if (reason === "quarantined") host.govDb.prepare("UPDATE memory_notes SET quarantined = 1 WHERE note_id = ?").run(noteId);
     if (reason === "tombstoned") host.govDb.prepare("INSERT INTO memory_tombstones VALUES (?, ?, 'fixture')").run(noteId, now);
     if (reason === "revoked") revokeSourceReadGrant(host.govDb, { grantId: grant.grant_id, reason: "fixture", now });

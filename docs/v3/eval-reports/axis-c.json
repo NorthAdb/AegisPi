@@ -1,0 +1,51 @@
+{
+  "axis": "C",
+  "status": "PASS",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1"
+  },
+  "passedScenarios": 5,
+  "stuckProcessing": 0,
+  "duplicateBriefings": 0,
+  "duplicateArchives": 0,
+  "overwrittenHandwrittenNotes": 0,
+  "conflictSavedRate": 1,
+  "watchdogNoExtraModelCostRate": 1,
+  "recovery": {
+    "status": "PASS",
+    "captured": 5,
+    "archives": 5,
+    "forceKills": 2,
+    "killedAt": [
+      "TRIAGING",
+      "WIKI_COMPILE"
+    ],
+    "stuck": 0,
+    "modelRequests": 13,
+    "conflictSaved": true,
+    "overwritten": 0,
+    "proposalScanBlocked": true,
+    "archivedOnlyOnHost": true
+  },
+  "briefing": {
+    "concurrentTriggers": 25,
+    "laterTriggers": 1,
+    "repeatCaptures": 24,
+    "rows": 1,
+    "files": 1,
+    "archives": 1,
+    "modelRequests": 2
+  },
+  "watchdog": {
+    "phase": "loop",
+    "physicalRequests": 8,
+    "workerRequests": 6,
+    "steerEntries": 1,
+    "terminated": 1,
+    "extraModelRequests": 0,
+    "extraModelCostMu": 0
+  }
+}

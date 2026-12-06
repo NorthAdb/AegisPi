@@ -113,7 +113,9 @@ try {
   assert.equal(readFileSync(path.join(outside, "report.txt"), "utf8"), "outside");
 
   const shortcuts = await (await read(browse)).json();
-  assert.ok(shortcuts.entries.some((entry: { label: string }) => /^[A-Z]:\\$/.test(entry.label)));
+  const workspaceRoot = path.parse(workspace).root;
+  assert.ok(shortcuts.entries.some((entry: { label: string; path: string }) =>
+    entry.label === workspaceRoot && entry.path === workspaceRoot));
   const tree = await (await read(browse + "?path=" + encodeURIComponent(workspace))).json();
   assert.deepEqual(tree.entries.map(({ label }: { label: string }) => label), ["inbox"]);
   assert.equal((await read(browse + "?path=" + encodeURIComponent(path.join(workspace, "alias")))).status, 400);

@@ -1,0 +1,879 @@
+{
+  "axis": "A",
+  "mode": "dry-run",
+  "status": "PASS",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1"
+  },
+  "model": "fake-model-server",
+  "pipeline": {
+    "samples": 30,
+    "classified": 30,
+    "exactTriageMatches": 30,
+    "triageAgreement": 1,
+    "conflicts": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1
+    },
+    "wikilinks": {
+      "links": 30,
+      "validLinks": 30,
+      "noBrokenLinkRate": 1,
+      "samplesWithValidLinks": 30,
+      "sampleCoverage": 1
+    },
+    "cache": {
+      "inputTokens": 9000,
+      "cacheReadTokens": 0,
+      "hitRate": 0
+    },
+    "charge": {
+      "modelRequests": 90,
+      "settled": 90,
+      "chargedMu": 5400,
+      "averageMuPerArticle": 180
+    },
+    "perSample": [
+      {
+        "id": "pg-serializable",
+        "verdict": "must_read",
+        "conflicts": [
+          "Serializable"
+        ],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pg-locks",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pg-wal",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pg-index",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pg-explain",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "sqlite-wal",
+        "verdict": "must_read",
+        "conflicts": [
+          "SQLite"
+        ],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "sqlite-atomic",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "sqlite-isolation",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "sqlite-integrity",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "sqlite-search",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "redis-durability",
+        "verdict": "must_read",
+        "conflicts": [
+          "Redis"
+        ],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "redis-streams",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "redis-ttl",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "redis-transaction",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "redis-eviction",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pi-durable",
+        "verdict": "must_read",
+        "conflicts": [
+          "Harness"
+        ],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pi-ai",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "pi-code",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "langgraph",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "temporal",
+        "verdict": "must_read",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "node-sqlite",
+        "verdict": "skim",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "node-process",
+        "verdict": "worth_reading",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "node-test",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "gh-actions",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "gha-setup",
+        "verdict": "summary_only",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "serializable-claim",
+        "verdict": "worth_reading",
+        "conflicts": [
+          "Serializable"
+        ],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "promo-db",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "promo-ai",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "promo-runtime",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      },
+      {
+        "id": "promo-scaling",
+        "verdict": "skip",
+        "conflicts": [],
+        "links": [
+          "Architecture"
+        ]
+      }
+    ],
+    "wikiProposals": 30,
+    "errors": {}
+  },
+  "fork": {
+    "runs": 12,
+    "pairedBatches": 6,
+    "parentUnchanged": true,
+    "productStateUnchanged": true,
+    "v1": {
+      "samples": 30,
+      "classified": 30,
+      "exactTriageMatches": 24,
+      "triageAgreement": 0.8,
+      "conflicts": {
+        "tp": 0,
+        "fp": 6,
+        "fn": 5,
+        "precision": 0,
+        "recall": 0
+      },
+      "wikilinks": {
+        "links": 30,
+        "validLinks": 24,
+        "noBrokenLinkRate": 0.8,
+        "samplesWithValidLinks": 24,
+        "sampleCoverage": 0.8
+      },
+      "cache": {
+        "inputTokens": 600,
+        "cacheReadTokens": 150,
+        "hitRate": 0.25
+      },
+      "charge": {
+        "modelRequests": 6,
+        "settled": 6,
+        "chargedMu": 360,
+        "averageMuPerArticle": 12
+      },
+      "perSample": [
+        {
+          "id": "pg-serializable",
+          "verdict": "skip",
+          "conflicts": [
+            "Architecture"
+          ],
+          "links": [
+            "unrecognized"
+          ]
+        },
+        {
+          "id": "pg-locks",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-wal",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-index",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-explain",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-wal",
+          "verdict": "skip",
+          "conflicts": [
+            "Architecture"
+          ],
+          "links": [
+            "unrecognized"
+          ]
+        },
+        {
+          "id": "sqlite-atomic",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-isolation",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-integrity",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-search",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-durability",
+          "verdict": "skip",
+          "conflicts": [
+            "Architecture"
+          ],
+          "links": [
+            "unrecognized"
+          ]
+        },
+        {
+          "id": "redis-streams",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-ttl",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-transaction",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-eviction",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-durable",
+          "verdict": "skip",
+          "conflicts": [
+            "Architecture"
+          ],
+          "links": [
+            "unrecognized"
+          ]
+        },
+        {
+          "id": "pi-ai",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-code",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "langgraph",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "temporal",
+          "verdict": "must_read",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-sqlite",
+          "verdict": "skip",
+          "conflicts": [
+            "Architecture"
+          ],
+          "links": [
+            "unrecognized"
+          ]
+        },
+        {
+          "id": "node-process",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-test",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "gh-actions",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "gha-setup",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "serializable-claim",
+          "verdict": "skip",
+          "conflicts": [
+            "Architecture"
+          ],
+          "links": [
+            "unrecognized"
+          ]
+        },
+        {
+          "id": "promo-db",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-ai",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-runtime",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-scaling",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        }
+      ]
+    },
+    "v2": {
+      "samples": 30,
+      "classified": 30,
+      "exactTriageMatches": 30,
+      "triageAgreement": 1,
+      "conflicts": {
+        "tp": 5,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1
+      },
+      "wikilinks": {
+        "links": 30,
+        "validLinks": 30,
+        "noBrokenLinkRate": 1,
+        "samplesWithValidLinks": 30,
+        "sampleCoverage": 1
+      },
+      "cache": {
+        "inputTokens": 600,
+        "cacheReadTokens": 150,
+        "hitRate": 0.25
+      },
+      "charge": {
+        "modelRequests": 6,
+        "settled": 6,
+        "chargedMu": 360,
+        "averageMuPerArticle": 12
+      },
+      "perSample": [
+        {
+          "id": "pg-serializable",
+          "verdict": "must_read",
+          "conflicts": [
+            "Serializable"
+          ],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-locks",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-wal",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-index",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pg-explain",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-wal",
+          "verdict": "must_read",
+          "conflicts": [
+            "SQLite"
+          ],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-atomic",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-isolation",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-integrity",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "sqlite-search",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-durability",
+          "verdict": "must_read",
+          "conflicts": [
+            "Redis"
+          ],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-streams",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-ttl",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-transaction",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "redis-eviction",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-durable",
+          "verdict": "must_read",
+          "conflicts": [
+            "Harness"
+          ],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-ai",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "pi-code",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "langgraph",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "temporal",
+          "verdict": "must_read",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-sqlite",
+          "verdict": "skim",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-process",
+          "verdict": "worth_reading",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "node-test",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "gh-actions",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "gha-setup",
+          "verdict": "summary_only",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "serializable-claim",
+          "verdict": "worth_reading",
+          "conflicts": [
+            "Serializable"
+          ],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-db",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-ai",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-runtime",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        },
+        {
+          "id": "promo-scaling",
+          "verdict": "skip",
+          "conflicts": [],
+          "links": [
+            "Architecture"
+          ]
+        }
+      ]
+    },
+    "improvement": {
+      "triageAgreementPp": 20,
+      "conflictPrecisionPp": 100,
+      "conflictRecallPp": 100,
+      "noBrokenLinkRatePp": 20,
+      "cacheHitRatePp": 0,
+      "meanCostDeltaMu": 0
+    }
+  }
+}

@@ -351,7 +351,8 @@ if (process.argv[2] === "--crash-child") {
       const exit = once(child, "exit");
       const barrier = path.join(interruption.dir, "barrier");
       try {
-        const deadline = Date.now() + 15_000;
+        // The deadline covers host startup and replay setup before the exact kill point.
+        const deadline = Date.now() + 45_000;
         while (!existsSync(barrier)) {
           assert.ok(Date.now() < deadline && child.exitCode === null, "missing crash barrier " + phase);
           await new Promise((resolve) => setTimeout(resolve, 25));
