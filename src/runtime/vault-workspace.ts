@@ -100,8 +100,8 @@ export function createVaultWorkspace(input: {
     configured: () => Boolean(input.preferences().vaultRoot),
     binding,
     excludesLegacy,
-    writer(db: DatabaseSync, owner: Owner) {
-      return createVaultWriter({ dataDir: input.dataDir, activeRoot: () => {
+    writer(db: DatabaseSync, owner: Owner, zone?: string) {
+      return createVaultWriter({ dataDir: input.dataDir, zone, activeRoot: () => {
         const active = binding(db, owner);
         if (active.trustProfile !== "standard") throw new WorkspaceReadError("vault_standard_required");
         return active.root;

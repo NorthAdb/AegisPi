@@ -50,7 +50,7 @@ try {
   await runtime.tick(now);
   assert.equal((await runtime.json("/radar/sources/" + sentinel.source_id + "/pull", {})).state, "unchanged");
   assert.equal((await fake.stats()).totalPhysicalRequests, 0);
-  const stream = await fetch(runtime.origin + "/api/v3/cognitive/events", { headers: { cookie: runtime.cookie },
+  const stream = await fetch(runtime.origin + "/api/events", { headers: { cookie: runtime.cookie },
     signal: AbortSignal.timeout(20_000) });
   assert.equal(stream.status, 200);
   const reader = stream.body!.getReader();

@@ -1,3 +1,4 @@
+import { excludeBackgroundConversations } from "../governance/conversation-metadata.ts";
 import { isShadowConversation } from "../governance/conversation-authority.ts";
 import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleTokenFingerprints } from "../governance/credentials.ts";
 import path from "node:path";
@@ -711,6 +712,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   // Subscribe host runtime changes so background worker completions and governance mutations push into projections
   const offHostChanges = config.host.onConversationChange((ev) => {
+    // Active conversation observers already receive host streaming overlays.
+    if (ev.kind === "pi_view" && ev.detail?.streaming === true) return;
     void projectionHub.notifyConversationChanged({
       runtimeEpoch: config.host.runtimeEpoch,
       conversationId: ev.conversationId,
@@ -893,6 +896,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
             ${hasConversationMetadata ? "m.archived_at" : "NULL AS archived_at"}
            FROM conversation_scopes c ${conversationMetadataJoin}
           WHERE c.principal_id = ? ${visibleConversation}
+            ${c.req.query("includeBackground") === "1" ? "" : excludeBackgroundConversations}
           ORDER BY c.created_at ASC`,
       )
       .all(session.principalId) as Array<{
@@ -930,7 +934,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!query || Array.from(query).length > 128 || /[\u0000-\u001f\u007f]/u.test(query)) {
       return c.json({ ok: false, code: "invalid_query" }, 400);
     }
-    const results = await config.host.searchConversations(c.get("authSession").principalId, query);
+    const results = await config.host.searchConversations(c.get("authSession").principalId, query, c.req.query("includeBackground") === "1");
     return c.json({ ok: true, results });
   });
 
@@ -986,7 +990,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const body = (await c.req.json().catch(() => ({}))) as {
       slotName?: "router" | "worker";
       scopeId?: string;
+      title?: unknown;
     };
+    const title = body.title;
+    if (title !== undefined && (typeof title !== "string" || !title.trim() || Array.from(title).length > 80 ||
+        /[\u0000-\u001f\u007f]/u.test(title))) return c.json({ error: "invalid_metadata" }, 400);
     if (body.scopeId) {
       const scopeRow = config.host.govDb
         .prepare("SELECT * FROM scopes WHERE scope_id = ?")
@@ -1000,6 +1008,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       slotName: body.slotName,
       scopeId: body.scopeId,
     });
+    if (conversationManagement && typeof title === "string") {
+      config.host.updateConversationDetails({ conversationId: String(conv.id), principalId: session.principalId,
+        runtimeEpoch: config.host.runtimeEpoch }, { title: title.trim() });
+    }
     const budgetTaskId = config.host.getConversationBudgetTaskId(String(conv.id), config.host.runtimeEpoch);
     return c.json({
       ok: true,
@@ -1812,6 +1824,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   for (const route of ["/api/operator-settings", "/api/operator/settings"]) app.patch(route, bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
+    if (input && typeof input === "object" && "trustProfile" in input && input.trustProfile === "strict" &&
+        config.host.config.modelSlots.some((slot) => slot.standardCatalog)) {
+      return c.json({ ok: false, error: "strict_verified_model_required" }, 409);
+    }
     try {
       if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
@@ -1925,8 +1941,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.put("/api/operator-settings/connections", bodyLimit({ maxSize: 8192 }), async (c) => {
     if (!config.operatorConnections) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const input: unknown = await c.req.json().catch(() => null);
-    const error = await config.operatorConnections.save(input);
+    const error = await config.operatorConnections.save(input, config.operatorSettings?.get().active.trustProfile);
     if (error) return c.json({ ok: false, error }, error === "settings_busy" ? 409 : 400);
+    config.cognitive?.kick();
     return c.json(operatorSettingsResponse());
   });
   app.post("/api/operator-settings/apply", (c) => {
@@ -2977,10 +2994,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       catch (error) {
         const code = error instanceof Error ? error.message : "";
         if (["capture_count_invalid", "capture_size_invalid", "invalid_web_url", "web_sensitive_data_blocked",
-          "cognitive_sensitive_data_blocked", "cognitive_filter_invalid", "radar_source_invalid", "radar_content_blocked"].includes(code)) {
+          "cognitive_sensitive_data_blocked", "cognitive_filter_invalid", "radar_source_invalid", "radar_content_blocked",
+          "radar_url_private_blocked", "radar_dns_unavailable"].includes(code)) {
           return c.json({ ok: false, error: code }, 400);
         }
-        if (["cognitive_item_not_ready", "wiki_metadata_conflict", "capture_vault_binding_changed"].includes(code)) {
+        if (["cognitive_item_not_ready", "wiki_metadata_conflict", "capture_vault_binding_changed",
+          "cognitive_retry_quarantined", "cognitive_retry_invalid", "cognitive_retry_source_missing"].includes(code)) {
           return c.json({ ok: false, error: code }, 409);
         }
         if (code === "workspace_file_missing") return c.json({ ok: false, error: "not_found" }, 404);
@@ -2996,11 +3015,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return { limit, offset };
   };
   app.post("/api/v3/cognitive/capture-batch", bodyLimit({ maxSize: 2 * 1024 * 1024 }), withCognitive(async (c, service) => {
-    const body = await c.req.json().catch(() => null) as { text?: unknown; preview?: unknown } | null;
+    const body = await c.req.json().catch(() => null) as { text?: unknown; preview?: unknown; mode?: unknown } | null;
     if (typeof body?.text !== "string") return c.json({ ok: false, error: "capture_size_invalid" }, 400);
-    if (body.preview === true) return c.json({ ok: true, count: service.preview(body.text) });
+    const mode = body.mode ?? "auto";
+    if (mode !== "auto" && mode !== "briefing" && mode !== "batch") throw new Error("cognitive_filter_invalid");
+    if (body.preview === true) return c.json({ ok: true, count: service.preview(body.text, mode) });
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
-    return c.json({ ok: true, items: service.capture(body.text) }, 202);
+    return c.json({ ok: true, items: service.capture(body.text, mode) }, 202);
   }));
   app.get("/api/v3/cognitive/items", withCognitive((c, service) => {
     const status = c.req.query("status");
@@ -3011,11 +3032,28 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         (sourceKind !== undefined && !cognitiveSources.some((value) => value === sourceKind))) {
       throw new Error("cognitive_filter_invalid");
     }
-    return c.json({ ok: true, canCapture: service.canCapture, items: service.items({ ...cognitivePagination(c), status, verdict, sourceKind }) });
+    const view = (["active", "dismissed", "failed", "all"] as const).find((value) => value === (c.req.query("view") ?? "active"));
+    if (!view) throw new Error("cognitive_filter_invalid");
+    return c.json({ ok: true, canCapture: service.canCapture, items: service.items({
+      ...cognitivePagination(c), status, verdict, sourceKind, view, hideSkipped: c.req.query("hideSkipped") === "1",
+    }) });
   }));
   app.get("/api/v3/cognitive/items/:id", withCognitive((c, service) => {
     const item = service.item(c.req.param("id") ?? "");
     return item ? c.json({ ok: true, item }) : c.json({ ok: false, error: "not_found" }, 404);
+  }));
+  app.post("/api/v3/cognitive/items/dismiss-skipped", withCognitive((c, service) =>
+    c.json({ ok: true, count: service.dismissSkipped() })));
+  app.post("/api/v3/cognitive/items/:id/dismiss", bodyLimit({ maxSize: 1024 }), withCognitive(async (c, service) => {
+    const body = await c.req.json<{ dismissed?: unknown }>().catch(() => null);
+    if (typeof body?.dismissed !== "boolean") return c.json({ ok: false, error: "cognitive_filter_invalid" }, 400);
+    const item = service.dismiss(c.req.param("id") ?? "", body.dismissed);
+    return item ? c.json({ ok: true, item }) : c.json({ ok: false, error: "not_found" }, 404);
+  }));
+  app.post("/api/v3/cognitive/items/:id/retry", withCognitive((c, service) => {
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
+    const item = service.retry(c.req.param("id") ?? "");
+    return item ? c.json({ ok: true, item }, 202) : c.json({ ok: false, error: "not_found" }, 404);
   }));
   app.post("/api/v3/cognitive/items/:id/compile-wiki", withCognitive((c, service) => {
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
@@ -3042,22 +3080,32 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const directory = c.req.query("directory");
     const selected = (["raw", "wiki", "briefings", "_conflicts"] as const).find((value) => value === directory);
     if (directory !== undefined && !selected) return c.json({ ok: false, error: "vault_path_forbidden" }, 403);
-    return c.json({ ok: true, files: service.tree(selected) });
+    return c.json({ ok: true, files: c.req.query("titles") === "1" ? service.titledTree(selected) : service.tree(selected) });
   }));
   app.get("/api/v3/wiki/file", withCognitive((c, service) => {
     const file = service.file(c.req.query("path") ?? "");
     return c.json({ ok: true, file });
+  }));
+  app.post("/api/v3/radar/briefing/refresh", withCognitive(async (c, service) => {
+    await service.radar.refreshBriefing();
+    return c.json({ ok: true, ...service.radar.inbox() });
+  }));
+  app.get("/api/v3/wiki/lint/status", withCognitive((c, service) =>
+    c.json({ ok: true, ...service.radar.lintStatus(), canRun: service.canCapture })));
+  app.post("/api/v3/wiki/lint/run", withCognitive(async (c, service) => {
+    await service.radar.lint();
+    return c.json({ ok: true, ...service.radar.lintStatus() });
   }));
   app.get("/api/v3/radar/inbox", withCognitive((c, service) => c.json({ ok: true, ...service.radar.inbox() })));
   app.get("/api/v3/radar/grok-focus-prompt", withCognitive((c, service) => c.json({ ok: true, prompt: service.radar.focus() })));
   app.get("/api/v3/radar/sources", withCognitive((c, service) => c.json({ ok: true, sources: service.radar.sources() })));
   app.get("/api/v3/cognitive/costs", withCognitive((c, service) => c.json({ ok: true, ...service.radar.costs() })));
   app.post("/api/v3/radar/sources", bodyLimit({ maxSize: 8192 }), withCognitive(async (c, service) => {
-    const source = service.radar.save(await c.req.json().catch(() => null));
+    const source = await service.radar.save(await c.req.json().catch(() => null));
     return c.json({ ok: true, source }, 201);
   }));
   app.patch("/api/v3/radar/sources/:id", bodyLimit({ maxSize: 8192 }), withCognitive(async (c, service) => {
-    const source = service.radar.save(await c.req.json().catch(() => null), c.req.param("id") ?? "");
+    const source = await service.radar.save(await c.req.json().catch(() => null), c.req.param("id") ?? "");
     return source ? c.json({ ok: true, source }) : c.json({ ok: false, error: "not_found" }, 404);
   }));
   app.delete("/api/v3/radar/sources/:id", withCognitive((c, service) =>
@@ -3065,7 +3113,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.post("/api/v3/radar/sources/:id/pull", withCognitive(async (c, service) => {
     const result = await service.radar.pull(c.req.param("id") ?? "");
     if (!result) return c.json({ ok: false, error: "not_found" }, 404);
-    return result.state === "failed" ? c.json({ ok: false, error: "radar_pull_failed" }, 502) : c.json({ ok: true, ...result });
+    return result.state === "failed" ? c.json({ ok: false, error: result.errorCode ?? "radar_pull_failed" }, 502) : c.json({ ok: true, ...result });
   }));
   app.get("/api/v3/cognitive/events", withCognitive((c, service) => {
     const session = c.get("authSession");
@@ -3110,6 +3158,10 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   }));
 
   // Snapshots are authoritative on reconnect. Only currently authorized rows enter deltas.
+  const stageThreeMemory = config.host.config.egressPolicy?.stage === 3;
+  const memoryScope = config.host.config.defaultScopeId ?? "scope:default";
+  let closingMemoryStreams = false;
+
   app.get("/api/events", (c) => {
     if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
     const session = c.get("authSession");
@@ -3123,6 +3175,24 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       const off = config.host.onTodoRemindersFired((principalId) => {
         if (principalId === session.principalId) wake?.();
       });
+      const scopeId = c.req.query("scopeId") ?? memoryScope;
+      const canAccessScope = () => hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId);
+      const vaultBinding = () => {
+        if (!config.cognitive || !canAccessScope()) return undefined;
+        try { return cognitiveConsole(config.cognitive, session.principalId, scopeId).owner.vaultBinding; }
+        catch { return undefined; }
+      };
+      const pending = new Map<string, { event: CognitiveEvent; id: string }>();
+      let binding = vaultBinding();
+      const offCognitive = config.cognitive?.subscribe((owner, event, id) => {
+        if (binding === undefined || owner.principalId !== session.principalId ||
+            owner.scopeId !== scopeId || owner.vaultBinding !== binding) return;
+        if (pending.size >= 100) { abort(); return; }
+        pending.set(event + ":" + id, { event, id });
+        wake?.();
+      });
+      let memoryDigest: string | undefined;
+      let memoryCheckAt = 0;
       let previous: Map<string, string> | undefined;
       const routineWatermark = config.host.govDb.prepare("SELECT coalesce(max(seq), 0) AS seq FROM audit_events");
       let routineCursor = Number(routineWatermark.get()?.seq);
@@ -3139,10 +3209,37 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           ).get(session.tokenDigest, nowFn());
           if (!live) break;
           const reminders = listActiveTodoReminders(config.host.govDb, session.principalId);
+          if (!previous) await stream.writeSSE({ event: "todo_snapshot", data: JSON.stringify({ reminders }) });
+          const activeBinding = vaultBinding();
+          const bindingChanged = activeBinding !== binding;
+          if (bindingChanged) {
+            pending.clear();
+            binding = activeBinding;
+          }
+          if (binding !== undefined && (!previous || bindingChanged)) {
+            await stream.writeSSE({ event: "cognitive_snapshot", data: JSON.stringify({ scopeId }) });
+          }
+          const events = [...pending.values()];
+          pending.clear();
+          for (const { event, id } of events) {
+            if (stream.aborted || vaultBinding() !== binding) break;
+            await stream.writeSSE({ event, data: JSON.stringify({ id, scopeId }) });
+          }
+          if (stageThreeMemory && !closingMemoryStreams && Date.now() >= memoryCheckAt) {
+            memoryCheckAt = Date.now() + 1_000;
+            if (canAccessScope()) {
+              const memory = memoryConsole(config.host, session.principalId, scopeId, nowFn());
+              const digest = sha256Hex(JSON.stringify([memory.revision(), memory.review()]));
+              if (digest !== memoryDigest) {
+                memoryDigest = digest;
+                await stream.writeSSE({ event: "memory_updated", data: JSON.stringify({ scopeId }) });
+              }
+            } else {
+              memoryDigest = undefined;
+            }
+          }
           const current = new Map(reminders.map((todo) => [todo.todoId, JSON.stringify(todo)]));
-          if (!previous) {
-            await stream.writeSSE({ event: "todo_snapshot", data: JSON.stringify({ reminders }) });
-          } else {
+          if (previous) {
             const upsert = reminders.filter((todo) => previous!.get(todo.todoId) !== current.get(todo.todoId));
             const remove = [...previous.keys()].filter((id) => !current.has(id));
             if (upsert.length || remove.length) {
@@ -3163,6 +3260,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           }
           if (notices.length < 50) routineCursor = watermark;
           if (stream.aborted) break;
+          if (pending.size) continue;
           await new Promise<void>((resolve) => {
             const timer = setTimeout(() => wake?.(), 1000);
             wake = () => {
@@ -3174,6 +3272,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         }
       } finally {
         off();
+        offCognitive?.();
         todoStreams.delete(abort);
       }
     });
@@ -3722,10 +3821,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     }
     return c.json({ ok: true });
   });
-
-  const stageThreeMemory = config.host.config.egressPolicy?.stage === 3;
-  const memoryScope = config.host.config.defaultScopeId ?? "scope:default";
-  let closingMemoryStreams = false;
 
   app.get("/api/memory/events", (c) => {
     if (!stageThreeMemory) return c.json({ error: "stage3_required" }, 404);

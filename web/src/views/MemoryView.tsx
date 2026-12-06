@@ -1,5 +1,7 @@
+import { ChatMarkdown } from "../components/ChatMarkdown";
+import { subscribeAppEvents } from "../client/events";
 import { Money, useMoney } from "../client/money";
-import { Button, Card, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
+import { Button, Card, Modal, PageHeader, Section, ButtonLink } from "@earendil-works/elanor-react";
 import { WikiLintReview } from "./WikiLintReview";
 import React, { useEffect, useRef, useState } from "react";
 import { api, formatPromptCache, type BudgetSummary, type MemoryEditor, type MemoryModelContext, type MemoryResponse, type MemoryTier } from "../client/api";
@@ -21,6 +23,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
   const [query, setQuery] = useState("");
   const [lastForgetReceipt, setLastForgetReceipt] = useState<string | null>(null);
   const [modelContext, setModelContext] = useState<MemoryModelContext | null>(null);
+  const [disclosureConfirm, setDisclosureConfirm] = useState<{ id: string; title: string; confirmation: string }>();
   const [savingDisclosure, setSavingDisclosure] = useState(false);
   const [memoryExportPreview, setMemoryExportPreview] = useState<string | null>(null);
   const key = draftKey(principalId, runtimeEpoch, "", "memory");
@@ -59,14 +62,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
   const scopeId = memory?.scopeId;
   useEffect(() => {
     if (!scopeId) return;
-    const source = new EventSource(`/api/memory/events?scopeId=${encodeURIComponent(scopeId)}`);
     const refresh = () => {
       setMemoryExportPreview(null);
       void loadAll(activeQuery.current).catch(() => setMemory(null));
     };
-    source.addEventListener("memory_changed", refresh);
-    source.addEventListener("error", refresh);
-    return () => source.close();
+    return subscribeAppEvents(["open", "memory_updated"], (event) => {
+      if (event.scopeId === undefined || event.scopeId === scopeId) refresh();
+    });
   }, [scopeId]);
 
   const mutate = async (request: () => ReturnType<typeof api.saveMemory>, success: string, onSaved?: () => void) => {
@@ -90,26 +92,24 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
     }
   };
 
+  async function changeDisclosure(noteId: string, authorize: boolean, confirmation: string) {
+    setSavingDisclosure(true);
+    try {
+      const { data } = await api.changeMemoryModelDisclosure(noteId, authorize, confirmation);
+      await loadModelContext();
+      onToast(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销此版本的送模授权。") : "记忆或模型已变化，请复核后重试。");
+    } catch { onToast("无法更新授权，请检查本机连接后重试。"); }
+    finally { setSavingDisclosure(false); }
+  }
+
   function disclosureButton(note: Extract<MemoryModelContext, { available: true }>["notes"][number]) {
     if (!modelContext?.available) return null;
     return note.confirmation && (!note.authorized || note.managedGrant) && (
                         <Button hierarchy="tertiary" type="button" data-memory-disclosure={note.noteId} disabled={savingDisclosure}
                           className="rounded-md border border-line px-2.5 py-1.5 font-medium disabled:opacity-50"
-                          onClick={async () => {
-                            const authorize = !note.authorized;
-                            if (authorize && !window.confirm(
-                              `允许对话将「${note.title}」的当前版本发送给 ${modelContext.provider} / ${modelContext.modelId}（${modelContext.baseUrl}）？`,
-                            )) return;
-                            setSavingDisclosure(true);
-                            try {
-                              const { data } = await api.changeMemoryModelDisclosure(note.noteId, authorize, note.confirmation!);
-                              await loadModelContext();
-                              onToast(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销此版本的送模授权。") : "记忆或模型已变化，请复核后重试。");
-                            } catch {
-                              onToast("无法更新授权，请检查本机连接后重试。");
-                            } finally {
-                              setSavingDisclosure(false);
-                            }
+                          onClick={() => {
+                            if (note.authorized) void changeDisclosure(note.noteId, false, note.confirmation!);
+                            else setDisclosureConfirm({ id: note.noteId, title: note.title, confirmation: note.confirmation! });
                           }}>
                           {note.managedGrant ? "撤销送模授权" : "授权发送给模型"}
                         </Button>
@@ -201,7 +201,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
         )}
 
         {scopeId && memory.review && (
-          <Section.Root className="governance-section space-y-3 text-sm" data-memory-review>
+          <Section.Root className="governance-section space-y-3 rounded-xl border border-line bg-canvas p-4 text-sm" data-memory-review>
             <h3 className="font-bold text-ink">Dreaming 建议</h3>
             {!memory.review.suggestions.length && <p className="text-muted">暂无建议。</p>}
             {memory.review.suggestions.map((item) => (
@@ -402,7 +402,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                         </Button>
                         </div>
                       </div>
-                      <pre className="readable-preview text-ink m-0">{n.body}</pre>
+                      <ChatMarkdown text={n.body} />
                       <div className="font-mono text-[10px] text-muted">
                         {n.domain} · 版本 {n.version}
                       </div>
@@ -454,7 +454,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                 ))}
               </dl>
             )}
-            <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
+            {!budget && <div role="status" aria-label="正在加载预算" className="h-44 animate-pulse rounded-xl border border-line bg-filled" />}
+            {budget && <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
               {budget?.promptCache && <div data-budget-prompt-cache>{formatPromptCache(budget.promptCache)}</div>}
               {budget?.lowCacheCost && <p data-low-cache-cost>
                 缓存命中低于 50% 的请求占花费 {budget.lowCacheCost.percent === null ? "—" : `${budget.lowCacheCost.percent.toFixed(1)}%`}
@@ -515,10 +516,30 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
               </div>
             </div>
 
+            }
             {budget && <BudgetCharts budget={budget} />}
           </div>
         </div>
       </div>
+      {disclosureConfirm && modelContext?.available && <Modal.Root open onOpenChange={(open) => { if (!open) setDisclosureConfirm(undefined); }}>
+        <Modal.Portal>
+          <Modal.Backdrop className="sheet-backdrop" />
+          <Modal.Viewport className="settings-viewport">
+            <Modal.Popup className="conversation-dialog">
+              <Modal.Title>授权发送记忆</Modal.Title>
+              <Modal.Description>允许对话将「{disclosureConfirm.title}」的当前版本发送给 {modelContext.provider} / {modelContext.modelId}（{modelContext.baseUrl}）？</Modal.Description>
+              <div className="conversation-dialog-actions">
+                <Button hierarchy="tertiary" onClick={() => setDisclosureConfirm(undefined)}>取消</Button>
+                <Button hierarchy="primary" data-action="confirm-memory-disclosure" onClick={() => {
+                  const { id, confirmation } = disclosureConfirm;
+                  setDisclosureConfirm(undefined);
+                  void changeDisclosure(id, true, confirmation);
+                }}>确认授权</Button>
+              </div>
+            </Modal.Popup>
+          </Modal.Viewport>
+        </Modal.Portal>
+      </Modal.Root>}
     </section>
   );
 };

@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { listOperatorModelCatalog, resolveOperatorModel } from "../../src/runtime/models.ts";
+import { killProcessForce } from "../fakes/platform-helpers.ts";
+import { rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { eventually } from "./cognitive-fixture.ts";
+
+const catalog = listOperatorModelCatalog();
+for (const id of ["deepseek", "openai", "anthropic", "google", "mistral"]) {
+  const entry = catalog.find((provider) => provider.id === id)?.models.find((model) => model.apiKeySupported);
+  assert.ok(entry);
+  const endpoint = entry.defaultBaseUrl!;
+  assert.ok(resolveOperatorModel(id, entry.id, endpoint, "standard"));
+  if (!entry.verified) assert.equal(resolveOperatorModel(id, entry.id, endpoint, "strict"), null);
+}
+assert.equal(resolveOperatorModel("custom-openai", "test", "http://localhost:9000/v1", "standard",
+  { apiMode: "custom-openai" }), null);
+
+const root = mkdtempSync(path.join(tmpdir(), "aegis-v31-model-"));
+const markerA = "SYNTHETIC_V31_ROTATE_ALPHA";
+const markerB = "SYNTHETIC_V31_ROTATE_BRAVO";
+const observed: { key: string; cap: number }[] = [];
+const fake = createServer(async (req, res) => {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  const input = JSON.parse(text);
+  const cap = input.max_tokens ?? input.max_completion_tokens;
+  const key = req.headers.authorization;
+  observed.push({ key: key === "Bearer " + markerA ? "A" : key === "Bearer " + markerB ? "B" : key === undefined ? "none" : "other", cap });
+  const delta = (entry: { role?: string; content?: string }, finish_reason: string | null) => {
+    const data = { id: "synthetic", object: "chat.completion.chunk", created: 1, model: input.model,
+      choices: [{ index: 0, delta: entry, finish_reason }],
+      ...(finish_reason ? { usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } } : {}) };
+    res.write("data: " + JSON.stringify(data) + "\n\n");
+  };
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  delta({ role: "assistant", content: cap === 3276 ? "Synthetic compact summary" : "Long synthetic passage. ".repeat(510) }, null);
+  delta({}, observed.length === 1 ? "length" : "stop");
+  res.end("data: [DONE]\n\n");
+});
+fake.listen(0, "127.0.0.1");
+await once(fake, "listening");
+const address = fake.address();
+assert.ok(address && typeof address !== "string");
+const modelBase = "http://127.0.0.1:" + address.port + "/v1";
+const token = "SYNTHETIC_V31_OPERATOR_CONSOLE";
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/iu.test(key)));
+const child = spawn(process.execPath, ["src/index.ts", "--stage", "3", "--port", "0", "--data-dir", root],
+  { env: { ...env, AEGISPI_CONSOLE_TOKEN: token }, stdio: ["ignore", "pipe", "pipe"] });
+const closed = once(child, "close");
+let stdout = "";
+let stderr = "";
+child.stdout.on("data", (data) => stdout += String(data));
+child.stderr.on("data", (data) => stderr += String(data));
+try {
+  const origin = await eventually(() => Promise.resolve(/"baseUrl":"(http:\/\/127\.0\.0\.1:\d+)"/u.exec(stdout)?.[1]), 20_000)
+    .catch(() => { throw new Error("Host startup failed: " + stderr.replaceAll(root, "<fixture>")); });
+  let cookie = "";
+  const call = (url: string, method = "GET", body?: unknown) => fetch(origin + url, {
+    method, headers: { origin, cookie: cookie || "", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const auth = await call("/api/auth/login", "POST", { token });
+  assert.equal(auth.status, 200);
+  cookie = auth.headers.get("set-cookie")!.split(";")[0]!;
+  assert.equal((await call("/api/conversations", "POST", {})).status, 409);
+  const settings = "/api/operator-settings";
+  const model = { kind: "model", authorize: true, provider: "custom-openai", apiMode: "custom-openai", modelId: "synthetic-v31",
+    allowLoopback: true, baseUrl: modelBase, contextWindow: 32000, maxTokens: 4096, inputPerMTokMu: 0, outputPerMTokMu: 0 };
+  for (const baseUrl of ["https://10.2.3.4/v1", "https://169.254.169.254/v1", modelBase]) {
+    const res = await call(settings + "/connections", "PUT", { ...model, baseUrl, allowLoopback: false, secret: markerA });
+    assert.equal(res.status, 400);
+  }
+  const save = async (secret: string) => {
+    const response = await call(settings + "/connections", "PUT", { ...model, secret });
+    const payload = await response.text();
+    assert.equal(response.status, 200, payload);
+    assert.ok(![markerA, markerB].some((value) => payload.includes(value)));
+    const state = JSON.parse(payload);
+    assert.equal(state.connections.pendingRestart, false);
+    assert.equal(state.connections.active.model.modelId, model.modelId);
+    assert.equal(state.settings.active.routerMaxTokens, 4096);
+  };
+  await save(markerA);
+  assert.equal((await call(settings, "PATCH", { trustProfile: "strict" })).status, 409);
+  const create = await call("/api/conversations", "POST", {});
+  assert.equal(create.status, 200);
+  const { conversationId, runtimeEpoch } = await create.json();
+  const route = "/api/conversations/" + conversationId;
+  const snapshot = async () => {
+    const res = await call(route + "/snapshot");
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const send = async (i: number) => {
+    const res = await call(route + "/chat", "POST", { content: "Synthetic question " + i + ". ".repeat(1500),
+      chatKey: "synthetic-v31-" + i, runtimeEpoch });
+    assert.ok(res.ok, "Chat rejected: " + await res.text());
+    return eventually(async () => {
+      const state = await snapshot();
+      return !state.foreground?.running && state.messages.filter((m: { role: string }) => m.role === "assistant").length >= i && state;
+    });
+  };
+  const first = await send(1);
+  assert.ok(first.messages.find((m: { truncated?: boolean }) => m.truncated));
+  await save(markerB);
+  const second = await send(2);
+  assert.equal(second.runtimeEpoch, runtimeEpoch);
+  assert.deepEqual(observed.slice(0, 2), [{ key: "A", cap: 4096 }, { key: "B", cap: 4096 }]);
+  const beforeMetrics = second.streamMetrics;
+  const compact = await call(route + "/compact", "POST", { runtimeEpoch });
+  assert.equal(compact.status, 200, await compact.text());
+  assert.deepEqual(observed.at(-1), { key: "B", cap: 3276 });
+  assert.deepEqual((await snapshot()).streamMetrics, beforeMetrics);
+  await save("");
+  // Compaction changes the number of visible messages. Observe the next physical call directly.
+  const sent = await call(route + "/chat", "POST", { content: "Synthetic unauthenticated loopback",
+    chatKey: "synthetic-v31-no-key", runtimeEpoch });
+  assert.ok(sent.ok);
+  await eventually(() => Promise.resolve(observed.length >= 4));
+  assert.equal(observed.at(-1)?.key, "none");
+  for (const name of ["operator-connections.json", "aegis-gov.sqlite", "aegis-gov.sqlite-wal", "pi-durable.sqlite", "pi-durable.sqlite-wal"]) {
+    const file = path.join(root, name);
+    if (existsSync(file)) {
+      const content = readFileSync(file);
+      assert.ok(!content.includes(markerA) && !content.includes(markerB), name);
+    }
+  }
+  console.log(JSON.stringify({ status: "PASS", officialCatalog: true, blockedPrivateEndpoints: 3, strictRejection: true,
+    rotatedKeySameEpoch: true, defaultMaxTokens: 4096, compactionMaxTokens: 3276, truncation: true, compactionMetricsStable: true }));
+} finally {
+  killProcessForce(child.pid!);
+  await closed;
+  fake.closeAllConnections();
+  await new Promise<void>((resolve) => fake.close(() => resolve()));
+  await rmDirWithRetry(root);
+}

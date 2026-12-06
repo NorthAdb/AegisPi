@@ -472,6 +472,10 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateBudgetTokenUsage(db);
     migrateRoutinePrechecks(db);
     migrateCognitiveSchema(db);
+    withImmediateTx(db, () => {
+      const dismissed = db.prepare("PRAGMA table_info(cognitive_items)").all().some((column) => column.name === "dismissed_at");
+      if (!dismissed) db.exec("ALTER TABLE cognitive_items ADD COLUMN dismissed_at INTEGER DEFAULT NULL");
+    });
   } catch (error) {
     db.close();
     throw error;

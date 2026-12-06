@@ -90,18 +90,22 @@ async function subscribe(cookie: string, lastEventId?: string) {
   return {
     close: () => controller.abort(),
     async next(): Promise<{ event: string; data: Record<string, unknown> } | null> {
-      while (!buffered.includes("\n\n")) {
-        const chunk = await reader.read();
-        if (chunk.done) return null;
-        buffered += decoder.decode(chunk.value, { stream: true }).replaceAll("\r\n", "\n");
+      for (;;) {
+        while (!buffered.includes("\n\n")) {
+          const chunk = await reader.read();
+          if (chunk.done) return null;
+          buffered += decoder.decode(chunk.value, { stream: true }).replaceAll("\r\n", "\n");
+        }
+        const end = buffered.indexOf("\n\n");
+        const frame = buffered.slice(0, end).split("\n");
+        buffered = buffered.slice(end + 2);
+        const event = frame.find((line) => line.startsWith("event: "))!.slice(7);
+        if (event === "memory_updated") continue;
+        return {
+          event,
+          data: JSON.parse(frame.find((line) => line.startsWith("data: "))!.slice(6)),
+        };
       }
-      const end = buffered.indexOf("\n\n");
-      const frame = buffered.slice(0, end).split("\n");
-      buffered = buffered.slice(end + 2);
-      return {
-        event: frame.find((line) => line.startsWith("event: "))!.slice(7),
-        data: JSON.parse(frame.find((line) => line.startsWith("data: "))!.slice(6)),
-      };
     },
   };
 }

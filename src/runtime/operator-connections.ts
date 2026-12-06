@@ -2,18 +2,24 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { LOCAL_MODEL_CREDENTIAL } from "../governance/credentials.ts";
 import { atomicOperatorWrite, openOperatorCredentials } from "../governance/operator-credentials.ts";
 import { grantSourceRead, revokeSourceReadGrant } from "../governance/policy.ts";
-import { resolveOperatorModel } from "./models.ts";
+import { validateWebAddress } from "../capabilities/web/http.ts";
+import { resolveOperatorModel, type OperatorModelOptions } from "./models.ts";
 
 const kinds = ["model", "gmail", "github"] as const;
 type Kind = typeof kinds[number];
 type Ref = { credentialRef: string; connectionId: string };
 export type OperatorConnections = {
-  model?: Ref & { provider: string; modelId: string; baseUrl: string };
+  model?: Ref & OperatorModelOptions & { provider: string; modelId: string; baseUrl: string };
   gmail?: Ref & { email: string; mailbox: string };
   github?: Ref & { repoId: string; ref: string; filePath: string };
 };
+
+export type OperatorModelConnection = NonNullable<OperatorConnections["model"]>;
+export type OperatorModelProfile = NonNullable<ReturnType<typeof resolveOperatorModel>>;
+export type ApplyOperatorModel = (profile: OperatorModelProfile, secret: string, persist: () => void) => void;
 
 function address(value: string) {
   return value.length <= 254 && /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(value);
@@ -22,7 +28,12 @@ function address(value: string) {
 function publicConnections(connections: OperatorConnections) {
   const { model, gmail, github } = connections;
   return {
-    model: model && { provider: model.provider, modelId: model.modelId, baseUrl: model.baseUrl, credentialConfigured: true },
+    model: model && {
+      provider: model.provider, modelId: model.modelId, baseUrl: model.baseUrl, credentialConfigured: Boolean(model.credentialRef),
+      apiMode: model.apiMode, customDisplayName: model.customDisplayName, contextWindow: model.contextWindow,
+      maxTokens: model.maxTokens, inputPerMTokMu: model.inputPerMTokMu, outputPerMTokMu: model.outputPerMTokMu,
+      allowLoopback: model.allowLoopback,
+    },
     gmail: gmail && { email: gmail.email, mailbox: gmail.mailbox, credentialConfigured: true },
     github: github && { repoId: github.repoId, ref: github.ref, filePath: github.filePath, credentialConfigured: true },
   };
@@ -40,22 +51,24 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
   let saved = active;
   let saving = false;
   let applying = false;
+  let applyModel: ApplyOperatorModel | undefined;
   return {
-    active,
-    get applying() { return applying; },
+    get active() { return active; },
+    get applying() { return applying || saving; },
+    onApplyModel(callback: ApplyOperatorModel) { applyModel = callback; },
     resolveSecret: credentials.resolve,
     status: () => ({
       available: credentials.available(),
       active: publicConnections(active),
       saved: publicConnections(saved),
-      pendingRestart: saved !== active,
+      pendingRestart: kinds.some((kind) => saved[kind] !== active[kind]),
     }),
     beginApply() {
       if (applying || saving) return false;
       applying = true;
       return true;
     },
-    async save(input: unknown): Promise<string | null> {
+    async save(input: unknown, trustProfile: "standard" | "strict" = "strict"): Promise<string | null> {
       if (applying || saving) return "settings_busy";
       if (!credentials.available()) return "credential_protection_unavailable";
       if (!input || typeof input !== "object" || Array.isArray(input)) return "invalid_connection";
@@ -65,18 +78,35 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
       if (!kinds.includes(kind) || fields["authorize"] !== true) return "connection_authorization_required";
       let secret = get("secret");
       if (kind === "gmail") secret = secret.replace(/ /g, "");
-      if (!secret || secret.length > 2048 || /[\x00-\x20\x7f]/.test(secret)) return "invalid_credential";
+      if ((!secret && kind !== "model") || secret.length > 2048 || /[\x00-\x20\x7f]/.test(secret)) return "invalid_credential";
       const current = saved[kind];
       const connectionId = randomUUID();
       const credentialRef = "";
       let change: OperatorConnections;
+      let modelProfile: OperatorModelProfile | null = null;
       switch (kind) {
         case "model": {
           const provider = get("provider");
           const modelId = get("modelId");
-          const profile = resolveOperatorModel(provider, modelId, get("baseUrl"));
-          if (!profile) return "unverified_model_profile";
-          change = { model: { provider, modelId, baseUrl: profile.baseUrl, credentialRef, connectionId } };
+          const mode = fields["apiMode"];
+          if (mode !== undefined && mode !== "builtin" && mode !== "custom-openai") return "invalid_connection";
+          const modelOptions: OperatorModelOptions = { apiMode: mode };
+          if (mode === "custom-openai") {
+            const customDisplayName = get("customDisplayName");
+            if (customDisplayName.length > 80 || /[\x00-\x1f\x7f]/u.test(customDisplayName)) return "invalid_connection";
+            modelOptions.customDisplayName = customDisplayName || undefined;
+            modelOptions.allowLoopback = fields["allowLoopback"] === true;
+            for (const key of ["contextWindow", "maxTokens", "inputPerMTokMu", "outputPerMTokMu"] as const) {
+              const value = fields[key];
+              if (value === undefined) continue;
+              if (typeof value !== "number" || !Number.isSafeInteger(value)) return "invalid_connection";
+              modelOptions[key] = value;
+            }
+          }
+          modelProfile = resolveOperatorModel(provider, modelId, get("baseUrl"), trustProfile, modelOptions);
+          if (!modelProfile) return "unverified_model_profile";
+          if (!secret && !modelProfile.allowLoopback) return "invalid_credential";
+          change = { model: { ...modelOptions, provider, modelId, baseUrl: modelProfile.baseUrl, credentialRef, connectionId } };
           break;
         }
         case "gmail": {
@@ -114,7 +144,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
           break;
         }
       }
-      if (JSON.stringify(change).includes(secret)) return "invalid_connection";
+      if (secret && JSON.stringify(change).includes(secret)) return "invalid_connection";
       saving = true;
       const entry = change[kind]!;
       try {
@@ -125,10 +155,20 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
             return "github_binary_unavailable";
           }
         }
-        entry.credentialRef = credentials.save(secret);
+        if (modelProfile?.standardCatalog) {
+          try { await validateWebAddress(new URL(modelProfile.baseUrl), modelProfile.allowLoopback); }
+          catch { return "model_endpoint_blocked"; }
+        }
+        if (secret) entry.credentialRef = credentials.save(secret);
         mkdirSync(dataDir, { recursive: true });
         const next = { ...saved, ...change };
-        atomicOperatorWrite(file, JSON.stringify(next, null, 2) + "\n");
+        const persist = () => atomicOperatorWrite(file, JSON.stringify(next, null, 2) + "\n");
+        if (modelProfile && applyModel) {
+          applyModel(modelProfile, secret || LOCAL_MODEL_CREDENTIAL, persist);
+          active = { ...active, model: next.model };
+        } else {
+          persist();
+        }
         saved = next;
       } catch {
         if (entry.credentialRef) {
@@ -138,7 +178,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
       } finally {
         saving = false;
       }
-      if (current) {
+      if (current?.credentialRef) {
         try { credentials.discard(current.credentialRef); } catch { /* encrypted orphan */ }
       }
       return null;

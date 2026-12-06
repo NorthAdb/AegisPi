@@ -5,6 +5,7 @@ import { withImmediateTx } from "./db.ts";
 export const cognitiveStatuses = ["QUEUED", "FETCHING", "TRIAGING", "LINKING", "READY", "FAILED"] as const;
 export const cognitiveVerdicts = ["must_read", "worth_reading", "skim", "summary_only", "skip"] as const;
 export const cognitiveSources = ["batch_paste", "url", "text", "radar", "sentinel", "grok_briefing"] as const;
+export type CognitiveView = "active" | "dismissed" | "failed" | "all";
 export type CognitiveStatus = typeof cognitiveStatuses[number];
 export type CognitiveVerdict = typeof cognitiveVerdicts[number];
 export type CognitiveSource = typeof cognitiveSources[number];
@@ -16,7 +17,7 @@ export type CognitiveItem = {
   triage_json: string | null; critique_json: string | null; connections_json: string | null;
   injection_warnings_json: string; pi_conversation_id: string | null; pi_task_id: string | null;
   error_code: string | null; capture_text: string | null; compile_requested: number; fetched_at: number | null;
-  created_at: number; updated_at: number;
+  created_at: number; updated_at: number; dismissed_at: number | null;
 };
 export type WikiProposal = {
   proposal_id: string; principal_id: string; scope_id: string; vault_binding: string;
@@ -92,13 +93,31 @@ export function createCognitiveStore(db: DatabaseSync) {
       return db.prepare("SELECT item_id FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND content_sha256 = ? AND item_id <> ?")
         .get(owner.principalId, owner.scopeId, hash, except) as { item_id: string } | undefined;
     },
-    listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; offset: number; limit: number }) {
+    listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; view?: CognitiveView;
+      hideSkipped?: boolean; offset: number; limit: number }) {
+      const views = { active: "AND dismissed_at IS NULL", dismissed: "AND dismissed_at IS NOT NULL",
+        failed: "AND status = 'FAILED' AND dismissed_at IS NULL", all: "" };
       return db.prepare(`
-        SELECT * FROM cognitive_items WHERE ${ownerWhere}
+        SELECT * FROM cognitive_items WHERE ${ownerWhere} ${views[filters.view ?? "active"]}
           AND (? IS NULL OR status = ?) AND (? IS NULL OR verdict = ?) AND (? IS NULL OR source_kind = ?)
+          ${filters.hideSkipped ? "AND verdict IS NOT 'skip'" : ""}
         ORDER BY created_at DESC, item_id LIMIT ? OFFSET ?
       `).all(...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
         filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null, filters.limit, filters.offset) as CognitiveItem[];
+    },
+    dismiss(owner: CognitiveOwner, id: string, dismissed: boolean) {
+      db.prepare("UPDATE cognitive_items SET dismissed_at = " + (dismissed ? "coalesce(dismissed_at, ?)" : "?") +
+        " WHERE " + ownerWhere + " AND item_id = ?").run(dismissed ? Date.now() : null, ...ownerArgs(owner), id);
+      return getItem(owner, id);
+    },
+    dismissSkipped(owner: CognitiveOwner) {
+      return db.prepare("UPDATE cognitive_items SET dismissed_at = ? WHERE " + ownerWhere +
+        " AND dismissed_at IS NULL AND verdict = 'skip'").run(Date.now(), ...ownerArgs(owner)).changes;
+    },
+    retry(owner: CognitiveOwner, id: string) {
+      return db.prepare(`UPDATE cognitive_items SET status = 'QUEUED', updated_at = ?, error_code = NULL,
+        pi_task_id = NULL, dismissed_at = NULL WHERE ${ownerWhere} AND item_id = ? AND status = 'FAILED'`)
+        .run(Date.now(), ...ownerArgs(owner), id).changes === 1;
     },
     recover(owner: CognitiveOwner) {
       return db.prepare("SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND " + activeWhere + " ORDER BY created_at, rowid")

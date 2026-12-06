@@ -16,8 +16,16 @@ export const views = [
 ] as const;
 export type ViewId = typeof views[number]["id"];
 
-export function ThemeSelect() {
+export function ThemeSelect({ compact = false }: { compact?: boolean }) {
   const theme = useTheme();
+  if (compact) {
+    const symbols = { system: "◐", light: "☀", dark: "☾" };
+    const next = { system: "light", light: "dark", dark: "system" } as const;
+    return <button type="button" className="btn-framed flex size-8 items-center justify-center rounded-md border border-line"
+      aria-label={`颜色主题：${themes[theme]}。切换至${themes[next[theme]]}`} title={themes[theme]} onClick={() => setTheme(next[theme])}>
+      <span aria-hidden="true">{symbols[theme]}</span>
+    </button>;
+  }
   return <select aria-label="颜色主题" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
     {Object.entries(themes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
   </select>;
@@ -153,8 +161,15 @@ export function ConsoleShell(props: Props) {
                             }}>
                               {item.archived ? "还原" : "归档"}
                             </Menu.Item>
-                            <Menu.LinkItem data-thread-action="export" href={api.conversationExportUrl(item)}
-                              download onClick={() => setActiveMenu(undefined)}>导出 Markdown</Menu.LinkItem>
+                            <Menu.Item data-thread-action="export" onClick={() => {
+                              const link = document.createElement("a");
+                              link.href = api.conversationExportUrl(item);
+                              link.download = `aegispi-conversation-${item.conversationId}.md`;
+                              document.body.append(link);
+                              link.click();
+                              link.remove();
+                              setActiveMenu(undefined);
+                            }}>导出 Markdown</Menu.Item>
                             <Menu.Item data-thread-action="delete" onClick={() => {
                               dismiss(); props.onManageConversation(item, "delete");
                             }}>删除</Menu.Item>
@@ -176,7 +191,7 @@ export function ConsoleShell(props: Props) {
                 </span>
                 <progress aria-label="今日预算占用" value={props.chargedMu + props.heldMu + props.boundMu} max={Math.max(1, props.limitMu)} />
               </div>
-              <ThemeSelect />
+              <ThemeSelect compact={collapsed} />
               <div className="console-footer-actions">
                 {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"
                   onClick={() => { dismiss(); props.onSettings?.(); }}><SettingsIcon /><span>设置</span></Button>}

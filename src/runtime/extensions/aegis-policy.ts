@@ -1367,11 +1367,14 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
 
   const stageThreeReadTools = (["workspace_read_file", "workspace_list_files"] as const).map((name) => defineTool({
     name,
-    description: name === "workspace_read_file" ? "Read an authorized UTF-8 file at a workspace-relative path." :
-      "List authorized workspace-relative files, sizes, and digests.",
+    description: name === "workspace_read_file"
+      ? "Read an authorized UTF-8 file. For a bound Obsidian Vault use vault:<relative path>, e.g. vault:wiki/topics/SQLite.md or vault:raw/2026/source.md."
+      : "List authorized workspace files. For a bound Obsidian Vault use vault: to list its directories or vault:wiki to list the wiki directory.",
     replay: "safe",
     ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
-    parameters: { type: "object", properties: { path: { type: "string" } },
+    parameters: { type: "object", properties: { path: { type: "string", description: name === "workspace_read_file"
+      ? "Workspace-relative path or vault:<relative path> for an authorized file in the bound Vault."
+      : "Workspace-relative directory, vault: for the bound Vault, or a directory such as vault:wiki." } },
       ...(name === "workspace_read_file" ? { required: ["path"] } : {}) },
     async execute(args, api): Promise<ToolExecutionResult> {
       const auth = stageThreeAuthority(String(api.conversationId), name);
@@ -1392,7 +1395,17 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           return { isError: true, output: [{ type: "text", text: error instanceof WorkspaceReadError ? error.code : "workspace_read_failed" }] };
         }
       }
-      if (!root) return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
+      const readDenied = () => {
+        let text = "workspace_read_denied";
+        if (vault && vaultPath && /^(?:wiki|raw|briefings|_conflicts)(?:\/|$)/u.test(vaultPath)) {
+          try {
+            vault.binding(options.govDb, auth);
+            text += ": For files in the bound Vault, retry with the vault: prefix.";
+          } catch { /* The conversation has no accessible Vault binding. */ }
+        }
+        return { isError: true, output: [{ type: "text" as const, text }] };
+      };
+      if (!root) return readDenied();
       const safePath = (relPath: string) => isWorkspaceReadablePath(root, relPath, options.workspaceProtectedDataDir) &&
         !vault?.excludesLegacy(path.resolve(root, relPath));
       const readGrant = (path?: string) => checkSourceReadAuthorized(options.govDb, {
@@ -1412,7 +1425,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           ? undefined : rawCanonical;
         if ((canonical && !safePath(canonical)) ||
             (name === "workspace_read_file" && (!canonical || !allowed(canonical))) || !readGrant().ok) {
-          return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
+          return readDenied();
         }
         const destination = options.resolveWorkspaceDestination?.(auth.conversationId);
         const grants = destination ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];

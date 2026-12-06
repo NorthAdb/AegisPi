@@ -19,8 +19,16 @@ import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../componen
 import type { ChatAttachment } from "../client/api";
 import { clearConversationDrafts, clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
-import { Button, Composer, CopyButton, TextArea } from "@earendil-works/elanor-react";
-import { ActivityPanel, ActivityTicker, chatTurns, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
+import { Button, Composer, CopyButton, Modal, TextArea } from "@earendil-works/elanor-react";
+import { ActivityPanel, ActivityTicker, chatTurns, toolActivityLabel, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
+
+const sourceLabels: Record<string, string> = {
+  workspace_read: "工作区文件", vault_read: "Vault 文件", imap: "邮件", github_mcp: "GitHub 仓库",
+  memory: "记忆笔记", persona: "人设",
+};
+const approvalLabels: Record<string, string> = {
+  PENDING: "待审批", APPROVED: "已批准", REJECTED: "已拒绝", EXPIRED: "已过期", SUPERSEDED: "已替代",
+};
 
 const WORKER_STATUS: Record<string, string> = {
   PREPARED: "准备中", RUNNING: "运行中", REPORT_READY: "待回流", COMPLETED: "已完成",
@@ -97,6 +105,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [sending, setSending] = useState(false);
   const [steer, setSteer] = useState(false);
   const [pendingControl, setPendingControl] = useState(false);
+  const [confirmCompaction, setConfirmCompaction] = useState<string>();
+  const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
   const [messageAction, setMessageAction] = useState<"branch" | "compact" | "handoff" | null>(null);
   const messageActionInFlight = useRef(false);
   const handoffRequestKey = useRef<string | undefined>(undefined);
@@ -148,6 +158,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const [activityTurn, setActivityTurn] = useState<number>();
   const turns = useMemo(() => chatTurns(snapshot), [snapshot]);
+  const toolTitles = useMemo(() => new Map(turns.flatMap(({ steps }) => steps
+    .filter((step) => step.kind === "tool").map((step) => [step.id, step.title] as const))), [turns]);
   const focusedActivity = turns.find((turn) => turn.id === activityTurn);
   const model = snapshot?.thinking?.model;
   const usage = [...(snapshot?.messages ?? [])].reverse().find((message) => message.usage)?.usage;
@@ -297,6 +309,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     };
 
     openSse(snap.cursor ?? "");
+    return true;
   };
 
   useEffect(() => {
@@ -434,9 +447,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
   };
 
-  const handleSend = async () => {
-    const content = chatInput.trim();
-    const attachmentIds = attachmentDraft.current.map((item) => item.attachmentId);
+  const handleSend = async (continuation?: string) => {
+    const content = continuation ?? chatInput.trim();
+    const attachmentIds = continuation ? [] : attachmentDraft.current.map((item) => item.attachmentId);
     if ((!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
         !selectedConversationId || uploadInProgress.current || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
@@ -464,10 +477,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
       });
       if (res.data.ok) {
         clearDraft(storageKey);
-        setChatInput("", chatInput);
-        attachmentDraft.current = [];
-        setAttachments([]);
-        if (!rememberConsent) setAttachmentConsent(null);
+        if (!continuation) {
+          setChatInput("", chatInput);
+          attachmentDraft.current = [];
+          setAttachments([]);
+          if (!rememberConsent) setAttachmentConsent(null);
+        }
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onGlobalRefresh().catch(() => {});
       } else {
@@ -588,14 +603,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <details>
           <summary className="cursor-pointer">本次工具步骤</summary>
           <ul className="mt-1 space-y-1">{run.steps.map((step) => (
-            <li key={step.callId}>{TOOL_LABELS[step.name] ?? step.name} · {STEP_LABELS[step.status]}</li>
+            <li key={step.callId}>{toolTitles.get(step.callId) ?? toolActivityLabel(step.name)} · {STEP_LABELS[step.status]}</li>
           ))}</ul>
         </details>
       )}
       {run.artifacts.length > 0 && <div>产物 {run.artifacts.join("、")}</div>}
       {run.actions.map((action) => {
         const approval = snapshot?.proposals.find((item) => item.proposalId === action.proposalId);
-        return <div key={action.proposalId}>审批 {action.approvalState} · {approval?.uiStatusLabel ?? action.effectState ?? "等待提交"}</div>;
+        return <div key={action.proposalId}>审批 {approvalLabels[action.approvalState] ?? action.approvalState} · {approval?.uiStatusLabel ?? action.effectState ?? "等待提交"}</div>;
       })}
     </div>
   );
@@ -663,9 +678,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   className="bg-surface border border-line rounded-lg p-2"
                 >
                   <summary className="cursor-pointer font-medium text-ink">
-                    [{s.sourceType}] {s.title}
+                    [{sourceLabels[s.sourceType] ?? s.sourceType}] {s.title}
                   </summary>
                   <div className="mt-1.5 font-mono text-[10px] text-muted space-y-0.5 break-all">
+                    <div>sourceType: {s.sourceType}</div>
                     <div>id: {s.sourceId}</div>
                     <div>ref: {s.versionRef}</div>
                     <div>sha: {s.contentDigest.slice(0, 16)}</div>
@@ -737,20 +753,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {foreground && <Button hierarchy="tertiary" className="btn-framed" data-action="compact-context"
+            {foreground && <Button hierarchy="tertiary" className="btn-framed !w-auto whitespace-nowrap" data-action="compact-context"
               disabled={!canChangeHistory || !snapshot?.messages.some(({ role }) => role === "user" || role === "assistant")}
-              onClick={() => void compact()}>{messageAction === "compact" || foreground.compacting ? "压缩中…" : "压缩上下文"}</Button>}
+              onClick={() => setConfirmCompaction(selectedConversationId ?? undefined)}>{messageAction === "compact" || foreground.compacting ? "压缩中…" : "压缩上下文"}</Button>}
             <button
               type="button"
               data-action="refresh-snapshot"
-              onClick={() => {
-                if (selectedConversationId) {
-                  void loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
-                }
+              disabled={refreshingSnapshot || !selectedConversationId}
+              onClick={async () => {
+                if (!selectedConversationId || refreshingSnapshot) return;
+                setRefreshingSnapshot(true);
+                try {
+                  if (await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch)) {
+                    onToast("已刷新最新状态");
+                  }
+                } finally { setRefreshingSnapshot(false); }
               }}
               className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
             >
-              刷新快照
+              {refreshingSnapshot ? "刷新中…" : "刷新快照"}
             </button>
             <button
               type="button"
@@ -850,12 +871,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 const content = Array.isArray(message.content)
                   ? message.content.filter((part) => part?.type === "text").map((part) => String(part.text ?? "")).join("")
                   : extractPlainMessageText(message.content);
-                if (!message.failed && !content.trim()) return null;
+                if (!message.failed && !message.truncated && !content.trim()) return null;
                 const answerRedacted = content.trim() === REDACTED_MARKER;
                 return <div className="chat-answer" data-message-role={message.role} key={index}>
                   {message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
+                  {message.truncated && !answerRedacted && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-caution-surface p-2 text-xs text-caution" role="status">
+                    <span>回复达到最大输出长度上限，内容可能不完整</span>
+                    {turn === turns.at(-1) && message === turn.answers.at(-1) &&
+                      <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={!canChangeHistory}
+                        onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>继续生成</Button>}
+                  </div>}
                   <div className="chat-message-actions">
                     {!message.failed && !answerRedacted && (message.entryId !== undefined || !snapshot?.revokedSourceCount) && <>
                       <CopyButton aria-label="复制 Markdown" value={content} />
@@ -865,9 +892,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           const scope = selectedScope ?? "scope:default";
                           const title = deriveNoteTitle(content, selected?.title || `会话 #${selectedConversationId ?? ""}`);
                           void api.saveMemory(scope, {
-                            title, body: content.slice(0, 8000), tier: "L2", domain: "general",
+                            title, body: content.slice(0, 8000), tier: "L2", domain: "general", deduplicate: true,
                           }).then(({ data }) => {
-                            onToast(data.ok ? `已存入 L2 记忆：${title}` : "存入记忆失败，可能触发内容拦截或权限限制。");
+                            onToast(data.ok ? data.duplicate ? "相同内容已存为笔记。" : `已存入 L2 记忆：${title}` : "存入记忆失败，可能触发内容拦截或权限限制。");
                           }).catch(() => onToast("连接中断，未能存入记忆。")).finally(() => setSavingNote(false));
                         }}>存为笔记</Button>
                       <Button hierarchy="tertiary" type="button" data-action="save-answer-workspace"
@@ -1167,7 +1194,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>}
               {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
               {settledMu !== undefined && <span>会话已扣费 <Money mu={settledMu} /></span>}
-              {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark
+              {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark className="inline-flex items-center gap-2"
                 title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
                 上下文 {contextPercent}%{contextPercent >= 75 ? " · 建议翻页" : ""}
                 <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
@@ -1197,15 +1224,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
           onClose={() => setWorkspaceRefOpen(false)}
           onSelect={(relPath) => {
             const prefix = chatInput.trim() ? `${chatInput}\n` : "";
-            setChatInput(`${prefix}请先读取工作区文件 \`${relPath}\`：`);
+            setChatInput(`${prefix}请先读取${relPath.startsWith("vault:") ? " Vault " : "工作区"}文件 \`${relPath}\`：`);
             setWorkspaceRefOpen(false);
             requestAnimationFrame(() => composerInput.current?.focus());
           }}
         />
       )}
+      {confirmCompaction && confirmCompaction === selectedConversationId && (
+        <Modal.Root open onOpenChange={(open) => { if (!open) setConfirmCompaction(undefined); }}>
+          <Modal.Portal>
+            <Modal.Backdrop className="sheet-backdrop" />
+            <Modal.Viewport className="settings-viewport">
+              <Modal.Popup className="conversation-dialog">
+                <Modal.Title>压缩上下文</Modal.Title>
+                <Modal.Description>压缩会调用一次模型并计入预算，以摘要保留较早的对话内容。</Modal.Description>
+                <div className="conversation-dialog-actions">
+                  <Button hierarchy="tertiary" type="button" onClick={() => setConfirmCompaction(undefined)}>取消</Button>
+                  <Button hierarchy="primary" type="button" data-action="confirm-compaction"
+                    disabled={!canChangeHistory} onClick={() => { setConfirmCompaction(undefined); void compact(); }}>确认压缩</Button>
+                </div>
+              </Modal.Popup>
+            </Modal.Viewport>
+          </Modal.Portal>
+        </Modal.Root>
+      )}
       {saveToWorkspaceText !== null && (
         <SaveAnswerToWorkspaceModal
           content={saveToWorkspaceText}
+          onOpenSettings={onOpenWorkspaceSettings}
           onClose={() => setSaveToWorkspaceText(null)}
           onSaved={(relPath) => {
             setSaveToWorkspaceText(null);

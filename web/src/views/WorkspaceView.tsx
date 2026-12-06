@@ -1,7 +1,7 @@
 import { Money } from "../client/money";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import { RadarSources } from "./RadarSources";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   api,
   type ConnectorsStatus,
@@ -11,13 +11,12 @@ import {
   type SkillBodyDetail,
   type SkillCandidateView,
   type SkillIndexItem,
-  type RuleItem,
   type WorkspaceDisclosure,
   type WorkspaceFilesResponse,
 } from "../client/api";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { SortableTable } from "../components/SortableTable";
-import { RememberedRules } from "../components/RememberedRules";
+import { VaultBrowser } from "./VaultBrowser";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 
@@ -29,9 +28,18 @@ interface WorkspaceViewProps {
   onOpenAuditLog?: (target: { triggerId: string }) => void;
   onOpenWorkspaceSettings?: () => void;
   settingsOpen: boolean;
+  vaultPath?: string;
+  pinRequest?: number;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest }) => {
+  const advancedRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (pinRequest && advancedRef.current) {
+      advancedRef.current.open = true;
+      advancedRef.current.querySelector("[data-mcp-pin-panel]")?.scrollIntoView({ block: "start" });
+    }
+  }, [pinRequest]);
   const [connectors, setConnectors] = useState<ConnectorsStatus | null>(null);
   const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
   const [testing, setTesting] = useState(false);
@@ -46,17 +54,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
   const [routineInput, setRoutineInput] = useState(() => readDraft<string>(routineDraft) ?? "");
   const [routinePreview, setRoutinePreview] = useState<RoutineDraftView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [rules, setRules] = useState<RuleItem[]>([]);
   const [files, setFiles] = useState<WorkspaceDisclosure["files"]>();
   const [inventory, setInventory] = useState<WorkspaceFilesResponse>();
 
   const loadAll = async () => {
-    const [cRes, pRes, sRes, rRes, ruleRes, filesRes, inventoryRes] = await Promise.all([
+    const [cRes, pRes, sRes, rRes, filesRes, inventoryRes] = await Promise.all([
       api.getConnectorsStatus(),
       api.getMcpPins(),
       api.listSkills(),
       api.listRoutines(),
-      api.listRules(),
       onOpenWorkspaceSettings ? api.getWorkspaceDisclosure() : undefined,
       onOpenWorkspaceSettings ? api.getWorkspaceFiles() : undefined,
     ]);
@@ -67,7 +73,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
       setSkills(sRes.data.skills);
     }
     if (rRes.data.ok) setRoutines(rRes.data.routines);
-    if (ruleRes.data.ok) setRules(ruleRes.data.rules);
     if (filesRes?.status === 200) setFiles(filesRes.data.files);
     if (inventoryRes?.status === 200) setInventory(inventoryRes.data);
   };
@@ -125,12 +130,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
     >
       <div className="governance-content">
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>工作台</PageHeader.Title></PageHeader.Row></PageHeader.Root>
-        {onOpenWorkspaceSettings && <><VaultBrowser /><RadarSources onToast={onToast} /></>}
+        {onOpenWorkspaceSettings && <><VaultBrowser selectedPath={vaultPath} /><RadarSources onToast={onToast} /></>}
 
         {onOpenWorkspaceSettings && (
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
         )}
-        <RememberedRules rules={rules} onUpdated={loadAll} onToast={onToast} />
+        <details ref={advancedRef} className="rounded-xl border border-line p-4" data-advanced-workspace open={onOpenWorkspaceSettings ? undefined : true}>
+          <summary className="cursor-pointer font-semibold">高级运行时治理（v2 兼容）</summary>
+          <div className="mt-3 space-y-4">
 
         {/* 1. Read-Only Connectors & Connectivity Test */}
         <div className="space-y-3">
@@ -452,6 +459,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
           )}
         </div>
 
+          </div>
+        </details>
+
         {/* 4. Natural Language Routines */}
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-ink">自然语言例程与 30 秒幂等轮询 (Routines)</h3>
@@ -706,13 +716,13 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
       {data?.ok && <>
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 max-w-full text-xs">来源运行
-            <select className="mt-1 block max-w-full rounded border border-line p-2" value={runId} onChange={(e) => setRunId(e.target.value)}>
+            <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={runId} onChange={(e) => setRunId(e.target.value)}>
               <option value="">选择已结束运行</option>
               {data.runs.map((run) => <option key={run.runId} value={run.runId}>{run.runId} · {run.status === "DONE" ? "完成" : "失败"}</option>)}
             </select>
           </label>
           <label className="min-w-0 max-w-full text-xs">目标技能
-            <select className="mt-1 block max-w-full rounded border border-line p-2" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
+            <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
               <option value="">选择技能</option>
               {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
             </select>
@@ -834,4 +844,3 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
     </Section.Root>
   );
 }
-import { VaultBrowser } from "./VaultBrowser";

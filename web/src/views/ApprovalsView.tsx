@@ -29,7 +29,9 @@ interface ApprovalsViewProps {
   onJumpToConversation: (conversationId: string) => void;
   onGlobalRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
-  onCreateConversation: (draft?: string) => Promise<void>;
+  onOpenVaultFile: (path: string) => void;
+  cognitiveItemId?: string;
+  onCreateConversation: (draft?: string, title?: string) => Promise<void>;
   settingsOpen?: boolean;
 }
 
@@ -41,6 +43,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onGlobalRefresh,
   onToast,
   onCreateConversation,
+  onOpenVaultFile,
+  cognitiveItemId,
   settingsOpen = false,
 }) => {
   const [approvals, setApprovals] = useState<ProposalView[]>([]);
@@ -120,7 +124,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       <div className="governance-content">
         <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>等你处理</PageHeader.Title></PageHeader.Row></PageHeader.Root>
         <RadarInbox onToast={onToast} />
-        <CognitiveInbox onFollowUp={onCreateConversation} onToast={onToast} settingsOpen={settingsOpen} />
+        <CognitiveInbox onFollowUp={onCreateConversation} onOpenVaultFile={onOpenVaultFile} selectedItemId={cognitiveItemId} onToast={onToast} settingsOpen={settingsOpen} />
 
         {reminders.length > 0 && (
           <Section.Root className="space-y-2" data-todo-reminders>

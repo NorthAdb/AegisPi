@@ -41,7 +41,9 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
             <div className="workspace-file-body">
               {loading && <p role="status" className="text-xs text-muted">正在读取工作区文件…</p>}
               {issue && <p role="alert" className="text-xs text-critical">{issue}</p>}
-              {!loading && !issue && (
+              {!loading && issue && onOpenSettings && <Button type="button" hierarchy="tertiary" className="btn-framed"
+                onClick={() => { onClose(); onOpenSettings(); }}>前往工作区设置</Button>}
+              {!loading && (
                 <div className="workspace-directory-list">
                   {inventory?.files.length ? inventory.files.map((file) => {
                     const shared = disclosure?.files.some((entry) => entry.relPath === file.relPath && entry.granted);
@@ -57,7 +59,16 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
                       <span>{file.relPath}</span>
                       <small className="ml-auto text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
                     </Button>
-                  ); }) : <p className="p-3 text-xs text-muted">暂无可引用的工作区文件，请先在「设置 → 工作区与预算」绑定目录与读取白名单。</p>}
+                  ); }) : !issue && <p className="p-3 text-xs text-muted">暂无可引用的工作区文件。
+                    {onOpenSettings && <Button type="button" hierarchy="tertiary" className="btn-framed"
+                      onClick={() => { onClose(); onOpenSettings(); }}>前往工作区设置</Button>}
+                  </p>}
+                  {disclosure?.files.filter((entry) => entry.relPath.startsWith("vault:") && entry.granted).map((file) =>
+                    <Button key={file.relPath} type="button" hierarchy="tertiary"
+                      className="workspace-touch workspace-directory-item break-all" data-workspace-ref-item={file.relPath}
+                      onClick={() => onSelect(file.relPath)}>
+                      <span>{file.relPath}</span><small className="ml-auto text-muted">Vault · 已授权可发送</small>
+                    </Button>)}
                 </div>
               )}
             </div>
@@ -68,10 +79,11 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
   );
 }
 
-export function SaveAnswerToWorkspaceModal({ content, onClose, onSaved }: {
+export function SaveAnswerToWorkspaceModal({ content, onClose, onSaved, onOpenSettings }: {
   content: string;
   onClose: () => void;
   onSaved: (relPath: string) => void;
+  onOpenSettings?: () => void;
 }) {
   const [writePaths, setWritePaths] = useState<string[]>([]);
   const [prefix, setPrefix] = useState("");
@@ -142,6 +154,8 @@ export function SaveAnswerToWorkspaceModal({ content, onClose, onSaved }: {
             </header>
             {loading && <p role="status" className="text-xs text-muted">正在读取工作区写入路径…</p>}
             {issue && <p role="alert" className="text-xs text-critical">{issue}</p>}
+            {!loading && !writePaths.length && onOpenSettings && <Button type="button" hierarchy="tertiary" className="btn-framed"
+              onClick={() => { onClose(); onOpenSettings(); }}>前往工作区设置</Button>}
             {!loading && writePaths.length > 0 && (
               <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
                 <label>写入位置

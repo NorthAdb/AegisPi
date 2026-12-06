@@ -50,6 +50,11 @@ let host: Awaited<ReturnType<typeof startCognitiveFixture>> | undefined;
 const script = (modelId: string, value: unknown) => ({ modelId, kind: "text" as const, text: JSON.stringify(value) });
 try {
   const runtime = host = await startCognitiveFixture(data, vault, fake.baseUrl, origin, { now });
+  for (const target of ["http://127.0.0.1:19/ping", "http://192.168.10.5/feed", "ftp://example.org/feed"]) {
+    const denied = await runtime.call("/radar/sources", { kind: "rss", name: "Blocked fixture", target });
+    assert.equal(denied.status, 400);
+    assert.equal((await denied.json()).error, "radar_url_private_blocked");
+  }
   for (const route of ["/feed", "/mirror"]) await runtime.json("/radar/sources", { kind: "rss", name: route, target: origin + route });
   await runtime.tick(now);
   const list = (await runtime.json("/radar/sources")).sources;
@@ -64,9 +69,8 @@ try {
   });
   await fake.queue({ watchMarkers: ["untrusted_external_web_data", "SYNTHETIC_RADAR_INTEREST"],
     scripts: [script(router, { highlights: [{ itemId: item.id, summary: "Verified fixture summary.", topics: ["Quartz"] }] })] });
+  const inbox = await runtime.json("/radar/briefing/refresh", {});
   const morning = now + 60 * 60_000;
-  await runtime.tick(morning);
-  const inbox = await runtime.json("/radar/inbox");
   assert.equal(inbox.briefing.highlights.length, 1);
   assert.equal(inbox.briefing.highlights[0].itemId, item.id);
   assert.equal(inbox.briefing.costMu, 60);

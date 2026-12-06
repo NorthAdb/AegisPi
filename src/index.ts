@@ -1,3 +1,4 @@
+import { reloadOperatorModel } from "./runtime/operator-model-reload.ts";
 import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
@@ -23,6 +24,7 @@ import {
   assertModelUrlForStage,
   assertSmtpHostForStage,
   getVerifiedModelBoundContract,
+  LOCAL_MODEL_CREDENTIAL,
   HostCredentialVault,
   isLoopbackHost,
   validateModelPriceScheduleForEndpoint,
@@ -38,7 +40,7 @@ import {
   createSaltedMarkerCommitments,
   scanBufferInMemory,
 } from "./governance/leak-scanner.ts";
-import { openOperatorSettings, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
+import { openOperatorSettings, readOperatorTrustProfile, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
@@ -300,7 +302,7 @@ const operatorConnections = stageTwo ? openOperatorConnections(dataDir, async ()
     throw new Error("github_executable_hash_mismatch");
   }
 }) : undefined;
-const { model: browserModel, gmail: browserGmail, github: browserGithub } = operatorConnections?.active ?? {};
+const { model: savedBrowserModel, gmail: browserGmail, github: browserGithub } = operatorConnections?.active ?? {};
 function loadBrowserCredential(ref: string): string | undefined {
   try {
     return operatorConnections?.resolveSecret(ref);
@@ -309,8 +311,13 @@ function loadBrowserCredential(ref: string): string | undefined {
     return undefined;
   }
 }
-const browserModelProfile = browserModel && resolveOperatorModel(browserModel.provider, browserModel.modelId, browserModel.baseUrl);
-if (browserModel && !browserModelProfile) throw new Error("invalid_saved_model_profile");
+const startupTrustProfile = stage === 3 ? readOperatorTrustProfile(dataDir, syntheticOptIn ? "strict" : "standard") : "strict";
+const browserModelProfile = savedBrowserModel && resolveOperatorModel(savedBrowserModel.provider, savedBrowserModel.modelId,
+  savedBrowserModel.baseUrl, startupTrustProfile, savedBrowserModel);
+const browserModel = browserModelProfile ? savedBrowserModel : undefined;
+if (savedBrowserModel && !browserModelProfile) {
+  process.stderr.write("Saved model is unavailable under the current trust profile. Choose an eligible model in Settings.\n");
+}
 const connectorsCfg: TrustedConnectorsConfig | null = trustedConfig || browserModel || browserGmail || browserGithub ? {
   ...trustedConfig,
   ...(browserModelProfile ? { modelProfile: browserModelProfile } : {}),
@@ -442,6 +449,7 @@ const effectivePriceSchedule: ModelPriceSchedule | null =
 
 const modelChoices = setupOnly ? [] : [...new Set([configuredRouterModelId, configuredWorkerModelId])];
 for (const modelId of modelChoices) {
+  if (browserModelProfile?.standardCatalog) continue;
   const priceStartupCheck = validateModelPriceScheduleForEndpoint(
     effectiveModelBaseUrl,
     effectivePriceSchedule,
@@ -455,10 +463,11 @@ for (const modelId of modelChoices) {
   }
 }
 const effectivePriceVersion = effectivePriceSchedule?.priceVersion ?? "none";
-const defaultModelMaxTokens = connectorsCfg?.modelProfile?.maxTokens ?? 1024;
 const outputLimit = setupOnly ? 128_000 : Math.min(...modelChoices.map((id) =>
-  getVerifiedModelBoundContract(modelProvider, id)?.maxTokensHardCeiling ?? 128_000,
+  browserModelProfile?.maxOutputTokens ?? getVerifiedModelBoundContract(modelProvider, id)?.maxTokensHardCeiling ?? 128_000,
 ));
+const defaultModelMaxTokens = connectorsCfg?.modelProfile?.maxTokens ??
+  Math.min(fakeModelProvider && !setupOnly ? 1024 : 4096, outputLimit);
 const trustedGithub = stageTwo ? trustedConfig?.githubMcp : undefined;
 const configuredGithubWrites = trustedGithub?.writeAllowlist ?? [];
 const githubWritesAvailable = trustedGithub?.readOnlyMode === false && configuredGithubWrites.length > 0;
@@ -502,12 +511,15 @@ function validateOperatorWorkspace(input: unknown): OperatorWorkspace | null {
       path.relative(path.resolve(connectorsCfg.workspace.workspaceDir), root) !== "")) throw new Error("workspace_write_binding_required");
   return { root, readPaths, writePaths };
 }
+let activeOperatorEndpoint = browserModelProfile;
 const minimumOperatorBudget = (next: OperatorPreferences): number => Math.max(1, ...(["router", "worker"] as const).map((slotName) => {
   const modelId = next[`${slotName}ModelId`];
   return estimateModelSlotMaximumMu({
-    slotName, modelId, provider: modelProvider, baseUrl: effectiveModelBaseUrl, credentialSlotId: "",
-    priceSchedule: effectivePriceSchedule, maxTokens: next[`${slotName}MaxTokens`], outboundAuthorized: false,
-    contextWindow: getVerifiedModelBoundContract(modelProvider, modelId)?.publishedContextWindowTokens ?? 128_000,
+    slotName, modelId, provider: activeOperatorEndpoint?.provider ?? modelProvider,
+    baseUrl: activeOperatorEndpoint?.baseUrl ?? effectiveModelBaseUrl, credentialSlotId: "",
+    priceSchedule: activeOperatorEndpoint?.priceSchedule ?? effectivePriceSchedule, maxTokens: next[`${slotName}MaxTokens`],
+    outboundAuthorized: false, standardCatalog: activeOperatorEndpoint?.standardCatalog,
+    contextWindow: activeOperatorEndpoint?.contextWindow ?? getVerifiedModelBoundContract(modelProvider, modelId)?.publishedContextWindowTokens ?? 128_000,
   }) ?? 1;
 }));
 const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
@@ -527,8 +539,9 @@ const operatorSettings = stageTwo ? openOperatorSettings(dataDir, {
     validateVaultRoot: validateOperatorVault,
     isInvalidWorkspaceRoot: (error: unknown) => error instanceof WorkspaceReadError && error.code === "invalid_workspace_root",
     minimumBudgetMu: minimumOperatorBudget,
-    thinkingLevels: (id: string) => operatorThinkingLevels(modelProvider, id),
-    normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) => normalizeOperatorThinking(modelProvider, id, level),
+    thinkingLevels: (id: string) => operatorThinkingLevels(activeOperatorEndpoint?.provider ?? modelProvider, id, activeOperatorEndpoint?.standardCatalog),
+    normalizeThinking: (id: string, level: Parameters<typeof normalizeOperatorThinking>[2]) =>
+      normalizeOperatorThinking(activeOperatorEndpoint?.provider ?? modelProvider, id, level, activeOperatorEndpoint?.standardCatalog),
   } : {}),
   outputLimits: { router: outputLimit, worker: outputLimit },
   gmailMailboxes: connectorsCfg?.imap ? (connectorsCfg.imap.allowedMailboxes ?? [connectorsCfg.imap.mailbox]) : [],
@@ -543,7 +556,8 @@ const workerContract = getVerifiedModelBoundContract(modelProvider, workerModelI
 
 const customModelApiKeyVar = stageTwoModelProfile?.apiKeyEnvVar;
 const configuredModelKey = browserModel
-  ? loadBrowserCredential(browserModel.credentialRef)
+  ? browserModel.credentialRef ? loadBrowserCredential(browserModel.credentialRef) :
+    browserModelProfile?.allowLoopback ? LOCAL_MODEL_CREDENTIAL : undefined
   : customModelApiKeyVar ? startupSecrets.get(customModelApiKeyVar) : undefined;
 const routerConfiguredKey = browserModel ? configuredModelKey : configuredModelKey ?? startupSecrets.get("AEGISPI_MODEL_ROUTER_KEY");
 const workerConfiguredKey = browserModel ? configuredModelKey : configuredModelKey ?? startupSecrets.get("AEGISPI_MODEL_WORKER_KEY") ?? routerConfiguredKey;
@@ -790,6 +804,8 @@ const modelSlots: ModelSlotConfig[] = setupOnly ? [] : [
     cacheRetention: process.env["AEGISPI_ROUTER_CACHE_RETENTION"] === "long" ? "long" : "short",
     priceSchedule: effectivePriceSchedule,
     outboundAuthorized: fakeModelProvider || routerModelCredentialConfigured,
+    standardCatalog: browserModelProfile?.standardCatalog,
+    allowLoopback: browserModelProfile?.allowLoopback,
   },
   {
     slotName: "worker",
@@ -805,6 +821,8 @@ const modelSlots: ModelSlotConfig[] = setupOnly ? [] : [
     thinkingLevel: activePreferences?.workerThinkingLevel,
     priceSchedule: effectivePriceSchedule,
     outboundAuthorized: fakeModelProvider || workerModelCredentialConfigured,
+    standardCatalog: browserModelProfile?.standardCatalog,
+    allowLoopback: browserModelProfile?.allowLoopback,
   },
 ];
 if (operatorSettings) {
@@ -893,6 +911,10 @@ const host = await AegisHostRuntime.start({
   dataDir,
   vault,
   modelSlots,
+  ...(stageTwo && !allowSyntheticFakeModel ? {
+    compactionReserveTokens: 4096,
+    compactionKeepRecentTokens: 2048,
+  } : {}),
   reuseForkProviderSession: process.env["AEGISPI_REUSE_FORK_PROVIDER_SESSION"] !== "0",
   followActiveModelSlots: stage === 3,
   webSearch: stage === 3 ? openWebSearch(dataDir) : undefined,
@@ -1571,6 +1593,15 @@ const host = await AegisHostRuntime.start({
     : {}),
 });
 
+if (stage === 3 && operatorSettings) {
+  const reload = reloadOperatorModel(host, operatorSettings, egressPolicy);
+  operatorConnections?.onApplyModel((profile, secret, persist) => {
+    const previous = activeOperatorEndpoint;
+    activeOperatorEndpoint = profile;
+    try { reload(profile, secret, persist); }
+    catch (error) { activeOperatorEndpoint = previous; throw error; }
+  });
+}
 cognitive?.kick();
 cognitive?.startRadar();
 const web = await startWebServer({
@@ -1597,7 +1628,7 @@ const web = await startWebServer({
       }
     } } : {}),
     configuredWorkspaceReadPaths: stage === 3 ? connectorsCfg?.workspace?.allowedReadRelPaths : undefined,
-    ...(stage === 3 && !setupOnly ? { hotApplyModelSettings: (next: OperatorPreferences, persist: () => void) => {
+    ...(stage === 3 ? { hotApplyModelSettings: (next: OperatorPreferences, persist: () => void) => {
       const live = host.config.modelSlots;
       const selected = (["router", "worker"] as const).map((role) => {
         const slot = live.find((entry) => entry.slotName === role && entry.credentialSlotId === `slot:model-${role}` && entry.modelId === next[`${role}ModelId`]);
@@ -1616,8 +1647,10 @@ const web = await startWebServer({
       });
     } } : {}),
     operatorCredentialStatus: {
-      router: routerModelCredentialConfigured,
-      worker: workerModelCredentialConfigured,
+      get router() { return Boolean(vault.resolveSecretInMemory("slot:model-router")) && !fakeModelProvider ||
+        Boolean(operatorConnections?.active.model) || routerModelCredentialConfigured; },
+      get worker() { return Boolean(vault.resolveSecretInMemory("slot:model-worker")) && !fakeModelProvider ||
+        Boolean(operatorConnections?.active.model) || workerModelCredentialConfigured; },
       gmailImap: Boolean(configuredImapEndpoint),
       gmailSmtp: Boolean(configuredSmtpConfig.credentialSlotId),
       github: githubCredentialConfigured,

@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
+import { Readable } from "node:stream";
 
 const MAX_BODY = 1024 * 1024;
 const MAX_URL = 4096;
@@ -85,6 +86,42 @@ async function pinnedAddress(url: URL, signal: AbortSignal, allowPrivate: boolea
     if (!valid || (!publicAddress && !testLoopback && !approvedPrivate)) throw new WebReadError("web_address_blocked");
   }
   return addresses[0]!;
+}
+
+export async function validateWebAddress(url: URL, allowLoopback = false, fixture?: WebHttpFixture) {
+  const policy = allowLoopback ? { ...fixture, loopbackOrigins: [url.origin] } : fixture;
+  return pinnedAddress(url, AbortSignal.timeout(5_000), false, policy);
+}
+
+// Connect to the address verified by DNS policy while preserving the original TLS hostname.
+export function createPinnedModelFetch(origin: string, allowLoopback: boolean, omitAuthorization = false): typeof fetch {
+  return async (input, init) => {
+    const req = new Request(input, init);
+    const url = parseWebUrl(req.url);
+    if (url.origin !== origin || req.method !== "POST") throw new WebReadError("web_address_blocked");
+    const pinned = await pinnedAddress(url, AbortSignal.any([req.signal, AbortSignal.timeout(5_000)]), false,
+      allowLoopback ? { loopbackOrigins: [origin] } : undefined);
+    const headers: Record<string, string> = {};
+    req.headers.forEach((value, key) => { headers[key] = value; });
+    delete headers.host;
+    delete headers["content-length"];
+    if (omitAuthorization) delete headers.authorization;
+    headers["accept-encoding"] = "identity";
+    const response = await requestPinned(url, pinned, req.signal, { headers, body: await req.text() });
+    const responseHeaders = new Headers();
+    for (const [name, value] of Object.entries(response.headers)) {
+      if (value !== undefined) responseHeaders.set(name, Array.isArray(value) ? value.join(", ") : value);
+    }
+    if (responseHeaders.has("content-encoding") && responseHeaders.get("content-encoding") !== "identity") {
+      response.destroy();
+      throw new WebReadError("web_content_encoding_unsupported");
+    }
+    const status = response.statusCode ?? 502;
+    const body = status === 204 || status === 205 || status === 304
+      ? (response.resume(), null)
+      : Readable.toWeb(response) as ReadableStream<Uint8Array>;
+    return new Response(body, { status, headers: responseHeaders });
+  };
 }
 
 export interface WebHttpOptions {

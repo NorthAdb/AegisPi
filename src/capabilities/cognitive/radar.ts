@@ -4,6 +4,7 @@ import { canonicalJson, sha256Hex } from "../../governance/canonical.ts";
 import { createCognitiveStore, type CognitiveBriefing, type CognitiveOwner, type RadarSource } from "../../governance/cognitive-store.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
+import { validateWebAddress, WebReadError, type WebHttpFixture } from "../web/http.ts";
 import { cleanWebText, clipWebText } from "../web/reader.ts";
 import { canonicalCaptureUrl, type CaptureEntry } from "./capture.ts";
 import type { createWikiStore } from "./wiki-store.ts";
@@ -28,7 +29,8 @@ export function radarCapture(input: { title: string; url: string; description: s
   return { title, url, text, hash: sha256Hex(text) };
 }
 
-export function configureRadarSource(raw: unknown, guard: (value: string) => void, previous?: RadarSource): RadarSource {
+export async function configureRadarSource(raw: unknown, guard: (value: string) => void,
+  previous?: RadarSource, fixture?: WebHttpFixture): Promise<RadarSource> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("radar_source_invalid");
   const fields = raw as Record<string, unknown>;
   const kind = radarKinds.find((kind) => kind === (fields.kind ?? previous?.kind));
@@ -49,7 +51,20 @@ export function configureRadarSource(raw: unknown, guard: (value: string) => voi
   if (typeof enabled !== "boolean") throw new Error("radar_source_invalid");
   const input = kind === "grok_imap" ? "" :
     field(fields.target ?? previous?.url_or_query, kind === "search_query" ? 600 : 2048);
-  const target = kind === "rss" || kind === "web_sentinel" ? canonicalCaptureUrl(input) : input;
+  let target = input;
+  if (kind === "rss" || kind === "web_sentinel") {
+    try {
+      target = canonicalCaptureUrl(input);
+      if (target !== previous?.url_or_query || kind !== previous.kind || enabled && !previous.enabled) {
+        await validateWebAddress(new URL(target), false, fixture);
+      }
+    } catch (error) {
+      if (error instanceof WebReadError && ["web_address_blocked", "invalid_web_url"].includes(error.message)) {
+        throw new Error("radar_url_private_blocked");
+      }
+      throw new Error("radar_dns_unavailable");
+    }
+  }
   const rule = kind === "web_sentinel" ? field(fields.watchRule ?? previous?.watch_rule, 1000) : null;
   const changed = kind !== previous?.kind || target !== previous.url_or_query || rule !== previous.watch_rule;
   return {

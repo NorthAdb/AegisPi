@@ -1,7 +1,8 @@
+import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { isGrokBriefing, parseGrokBriefing } from "./grok-bridge.ts";
 import type { CognitiveItem, CognitiveSource } from "../../governance/cognitive-store.ts";
-import { clipWebText, fetchWebPage, scanWebText } from "../web/reader.ts";
+import { fetchWebPage, scanWebText } from "../web/reader.ts";
 import { parseWebUrl, type WebHttpFixture } from "../web/http.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
 import type { createVaultWriter } from "./vault-writer.ts";
@@ -25,18 +26,41 @@ export function canonicalCaptureUrl(value: string): string {
   return url.href;
 }
 
-export function parseCaptureBatch(input: string): CaptureEntry[] {
+export type CaptureMode = "auto" | "briefing" | "batch";
+
+export function captureTitle(text: string): string {
+  const cleaned = text.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
+    .replace(/https?:\/\/[^\s<>]+/giu, "").replace(/[`*#_]/gu, "").replace(/\s+/gu, " ").trim();
+  const firstSentence = cleaned.split(/[。！？!?](?:\s*|$)/u, 1)[0] ?? "";
+  const chars = Array.from(firstSentence || cleaned || "未命名资料");
+  return chars.length > 48 ? chars.slice(0, 48).join("") + "…" : chars.join("");
+}
+
+export function captureLinks(text: string) {
+  const links = new Map<string, { label: string; url: string }>();
+  for (const match of text.matchAll(/\[([^\]\n]{1,60})\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>\[\]()]+)/giu)) {
+    try {
+      const url = canonicalCaptureUrl((match[2] ?? match[3]!).replace(/[.,;，。]+$/u, ""));
+      links.set(url, { label: match[1] ?? new URL(url).hostname, url });
+    } catch { /* Malformed links remain in the original text. */ }
+  }
+  return [...links.values()];
+}
+
+export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): CaptureEntry[] {
   if (typeof input !== "string" || Buffer.byteLength(input) > CAPTURE_LIMIT * CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
-  if (isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
+  if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
   const entries: CaptureEntry[] = [];
   let pending: string[] = [];
+  let group: string[] = [];
   function add(title: string, url: string | null, text: string | null) {
-    entries.push({ title: clipWebText(title, 512), url, text, hash: text === null ? null : sha256Hex(text) });
+    entries.push({ title: captureTitle(title), url, text, hash: text === null ? null : sha256Hex(text) });
     if (entries.length > CAPTURE_LIMIT) throw new Error("capture_count_invalid");
   }
   function flush() {
     if (!pending.length) return;
-    const text = pending.join("\n").normalize("NFC").trim();
+    const text = [...group, ...pending].join("\n").normalize("NFC").trim();
+    group = [];
     if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
     add(pending[0]!, null, text);
     pending = [];
@@ -58,6 +82,12 @@ export function parseCaptureBatch(input: string): CaptureEntry[] {
     const list = /^\s*(?:[-*•]|\d{1,3}[.)、])\s+(.+)$/.exec(line);
     if (list) flush();
     const value = (list?.[1] ?? line).trim();
+    const decoration = /^\*\*([^*，。！？：:;]{1,15})\*\*$/u.exec(value);
+    if (decoration && !/https?:/iu.test(value)) {
+      flush();
+      group.push(value);
+      continue;
+    }
     const markdown = /^\[([^\]\n]{1,512})\]\((https?:\/\/\S+)\)$/i.exec(value);
     const bare = /^(?:(.{1,512}?)\s+)?<?(https?:\/\/[^\s<>]+)>?$/i.exec(value);
     if (markdown || bare) {
@@ -67,7 +97,11 @@ export function parseCaptureBatch(input: string): CaptureEntry[] {
       } else flush();
       const match = markdown ?? bare!;
       const url = canonicalCaptureUrl(match[2]!);
-      add(match[1] ?? (preceding || new URL(url).hostname), url, null);
+      const title = match[1] ?? (preceding || new URL(url).hostname);
+      if (group.length) {
+        add(title, url, [...group, value].join("\n"));
+        group = [];
+      } else add(title, url, null);
     } else pending.push(value);
   }
   flush();
@@ -88,15 +122,15 @@ export async function fetchCaptureText(item: CognitiveItem, options: {
     const response = await fetchWebPage(item.canonical_url, { ...options, maxTextBytes: 65536, preferArticle: true });
     if (response.status < 200 || response.status > 299 || !response.text) throw new Error("capture_web_unavailable");
     body = response.text.normalize("NFC");
-    title = response.title || title;
+    title = response.title ? captureTitle(response.title) : title;
     warnings = [...new Set([...warnings, ...(response.injectionWarning ?? [])])];
   }
   options.guard(title + "\n" + body);
   return { title, body, warnings, hash: sha256Hex(body) };
 }
 
-export function archivePath(item: CognitiveItem, hash: string): string {
-  const month = new Date(item.created_at).toISOString().slice(0, 7);
+export function archivePath(item: CognitiveItem, hash: string, zone?: string): string {
+  const month = formatLocalIsoTimestamp(new Date(item.created_at), zone).slice(0, 7);
   const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "source";
   // Include the item identity so a previous owner or an unrelated short hash cannot claim the archive.
   return "raw/" + month + "/" + slug + "-" + sha256Hex(item.item_id + hash).slice(0, 16);
@@ -112,9 +146,9 @@ export function createArchiveFile(root: string, writer: ReturnType<typeof create
   if (writer.write({ relPath, content, createOnly: true }).outcome !== "WRITTEN") throw new Error("raw_archive_conflict");
 }
 
-export function archiveCapture(root: string, writer: ReturnType<typeof createVaultWriter>, item: CognitiveItem, sensitive = false) {
+export function archiveCapture(root: string, writer: ReturnType<typeof createVaultWriter>, item: CognitiveItem, sensitive = false, zone?: string) {
   const metadata = {
-    sourceKind: item.source_kind, canonicalUrl: item.canonical_url, fetchedAt: new Date(item.fetched_at!).toISOString(),
+    sourceKind: item.source_kind, canonicalUrl: item.canonical_url, fetchedAt: formatLocalIsoTimestamp(new Date(item.fetched_at!), zone),
     contentSha256: item.content_sha256, injectionWarnings: JSON.parse(item.injection_warnings_json) as string[],
     trust: UNTRUSTED_CAPTURE, sensitive,
   };

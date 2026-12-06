@@ -102,6 +102,7 @@ export function CustomMcpSettings({ onOpenPins }: { onOpenPins: () => void }) {
         <Button type="button" hierarchy="tertiary" className="workspace-touch" onClick={cancel} disabled={busy}>取消</Button>
       </div>
     </form>}
+    {!form && !servers.length && !issue && <p className="text-xs text-muted">暂无自定义 MCP 服务器。</p>}
     {servers.map((server) => <div className="space-y-2 border-t border-line pt-3 text-xs" data-custom-mcp-server={server.serverId} key={server.serverId}>
       <div className="flex flex-wrap items-center gap-2">
         <strong className="break-all">{server.displayName}</strong>

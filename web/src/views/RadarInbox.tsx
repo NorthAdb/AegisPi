@@ -1,3 +1,4 @@
+import { subscribeAppEvents } from "../client/events";
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
 import { cognitiveApi, radarApi } from "../client/api";
@@ -6,22 +7,19 @@ type Inbox = Awaited<ReturnType<typeof radarApi.inbox>>["data"];
 
 export function RadarInbox({ onToast }: { onToast: (message: string) => void }) {
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [compiling, setCompiling] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    let source: EventSource | undefined;
     const refresh = async () => {
       const { data } = await radarApi.inbox();
       if (active && data.ok) setInbox(data);
       return data.ok;
     };
     const load = () => { void refresh().catch(() => undefined); };
-    void refresh().then((ok) => {
-      if (!active || !ok) return;
-      source = new EventSource("/api/v3/cognitive/events");
-      for (const event of ["cognitive_snapshot", "radar_briefing_updated", "sentinel_alert"]) source.addEventListener(event, load);
-    }).catch(() => undefined);
-    return () => { active = false; source?.close(); };
+    load();
+    const off = subscribeAppEvents(["open", "cognitive_snapshot", "radar_briefing_updated", "sentinel_alert"], load);
+    return () => { active = false; off(); };
   }, []);
   async function compile(id: string) {
     setCompiling(id);
@@ -44,7 +42,20 @@ export function RadarInbox({ onToast }: { onToast: (message: string) => void }) 
         </Card>)}
       </section>}
       <Card className="border border-line p-4 space-y-3" data-radar-briefing>
-        <h2 className="font-semibold">今日定制早报</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">今日定制早报</h2>
+          <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={refreshing} onClick={async () => {
+            setRefreshing(true);
+            try {
+              const { data } = await radarApi.refreshBriefing();
+              if (!data.ok) throw new Error("briefing_refresh_failed");
+              const next = await radarApi.inbox();
+              if (next.data.ok) setInbox(next.data);
+              onToast(next.data.briefing ? "已刷新今日早报。" : "暂无可汇入今日早报的条目。");
+            } catch { onToast("早报刷新失败，请检查 Vault、预算和模型连接。"); }
+            finally { setRefreshing(false); }
+          }}>{refreshing ? "刷新中…" : "立即刷新早报"}</Button>
+        </div>
         {!inbox.briefing ? <p className="text-sm text-muted">今日暂无早报。</p> : <>
           <time className="text-xs text-muted" dateTime={inbox.briefing.date}>{inbox.briefing.date}</time>
           {inbox.briefing.highlights.map((item) => <article key={item.itemId} className="border-t border-line pt-3 space-y-2">

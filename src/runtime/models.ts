@@ -43,12 +43,14 @@ import {
   type HostCredentialVault,
   getVerifiedModelBoundContract,
   isLoopbackHost,
+  LOCAL_MODEL_CREDENTIAL,
   type ModelPriceSchedule,
   type ModelThinkingLevel,
   type StageEgressPolicy,
   type VerifiedModelBoundContract,
 } from "../governance/credentials.ts";
 import { decodeImageBase64, IMAGE_INPUT_LIMITS, type ImageInputContract } from "../governance/image-input.ts";
+import { createPinnedModelFetch, parseWebUrl } from "../capabilities/web/http.ts";
 import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
@@ -69,6 +71,8 @@ export interface ModelSlotConfig {
   cacheRetention?: "short" | "long";
   priceSchedule: ModelPriceSchedule | null;
   outboundAuthorized: boolean;
+  standardCatalog?: true;
+  allowLoopback?: boolean;
 }
 
 export interface ResolvedBudgetOwner {
@@ -329,7 +333,16 @@ function estimateUpperBoundMu(
   effectiveMaxTokens: number,
   reasoningOption?: unknown,
   allowedImages?: ImageInputContract,
+  standardCatalog?: true,
 ): { upperMu: number; contract: VerifiedModelBoundContract | null } | null {
+  if (standardCatalog) {
+    if (!schedule || schedule.provider !== model.provider || schedule.modelId !== model.id ||
+        hasUnboundedNonTextContent(context, allowedImages) || !Number.isSafeInteger(effectiveMaxTokens) || effectiveMaxTokens <= 0 ||
+        !Number.isSafeInteger(model.contextWindow) || model.contextWindow < effectiveMaxTokens) return null;
+    const inputRate = Math.max(schedule.inputPerMTokMu, schedule.cacheReadPerMTokMu ?? 0, schedule.cacheWritePerMTokMu ?? 0);
+    const amount = Math.ceil((model.contextWindow * inputRate + effectiveMaxTokens * schedule.outputPerMTokMu) / 1_000_000);
+    return Number.isSafeInteger(amount) && amount >= 0 ? { upperMu: Math.max(1, amount), contract: null } : null;
+  }
   const scheduleCheck = validateModelPriceScheduleForEndpoint(effectiveBaseUrl, schedule, {
     provider: model.provider,
     modelId: model.id,
@@ -392,7 +405,7 @@ function estimateUpperBoundMu(
 
 export function estimateModelSlotMaximumMu(slot: ModelSlotConfig): number | null {
   const identity = { provider: slot.provider, id: slot.modelId, contextWindow: slot.contextWindow };
-  return estimateUpperBoundMu({ messages: [] }, identity, slot.priceSchedule, slot.baseUrl, slot.maxTokens, "off")?.upperMu ?? null;
+  return estimateUpperBoundMu({ messages: [] }, identity, slot.priceSchedule, slot.baseUrl, slot.maxTokens, "off", undefined, slot.standardCatalog)?.upperMu ?? null;
 }
 
 export function validateOutgoingWireRequestForContract(
@@ -501,18 +514,19 @@ function computeActualMu(
   schedule: ModelPriceSchedule,
   effectiveBaseUrl: string,
   model: Model<Api>,
+  standardCatalog?: true,
 ): number | null {
   const scheduleCheck = validateModelPriceScheduleForEndpoint(effectiveBaseUrl, schedule, {
     provider: model.provider,
     modelId: model.id,
   });
-  if (!scheduleCheck.ok) return null;
+  if (!scheduleCheck.ok && !standardCatalog) return null;
   const u = msg.usage;
   if (!u) return null;
   const totalTok = (u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
   if (totalTok <= 0) return null;
   if (
-    scheduleCheck.isExplicitFake &&
+    scheduleCheck.ok && scheduleCheck.isExplicitFake &&
     schedule.syntheticFixedActualMu !== undefined &&
     schedule.syntheticFixedActualMu !== null
   ) {
@@ -524,7 +538,7 @@ function computeActualMu(
   const cacheReadCost = ((u.cacheRead ?? 0) * cacheReadRate) / 1_000_000;
   const cacheWriteCost = ((u.cacheWrite ?? 0) * cacheWriteRate) / 1_000_000;
   const outputCost = ((u.output ?? 0) * schedule.outputPerMTokMu) / 1_000_000;
-  return Math.max(1, Math.ceil(inputCost + cacheReadCost + cacheWriteCost + outputCost));
+  return Math.max(standardCatalog ? 0 : 1, Math.ceil(inputCost + cacheReadCost + cacheWriteCost + outputCost));
 }
 
 export function createGuardedModelFetch(
@@ -632,34 +646,100 @@ function getBuiltinProviderById(providerId: string): Provider | undefined {
   return cachedBuiltinProviders.get(providerId);
 }
 
+const preferredProviders = ["deepseek", "openai", "anthropic", "google", "openrouter", "xai", "moonshotai",
+  "moonshotai-cn", "zai", "minimax", "groq", "mistral"];
+const nonKeyProviders = new Set(["amazon-bedrock", "google-vertex", "openai-codex", "github-copilot", "azure", "faux"]);
+const modelApis = new Set(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai", "mistral-conversations"]);
+
+function apiKeySupported(provider: Provider, model: Model<Api>) {
+  return Boolean(provider.auth?.apiKey && !nonKeyProviders.has(provider.id) && modelApis.has(model.api) &&
+    (model.baseUrl ?? provider.baseUrl)?.startsWith("https://") && !/[{}]/u.test(model.baseUrl ?? provider.baseUrl ?? ""));
+}
+
 export function listOperatorModelCatalog() {
-  return builtinProviders().map((provider) => ({
+  const rank = (id: string) => preferredProviders.includes(id) ? preferredProviders.indexOf(id) : preferredProviders.length;
+  return builtinProviders().sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)).map((provider) => ({
     id: provider.id,
     name: provider.name,
     models: provider.getModels().map((model) => {
       const contract = getVerifiedModelBoundContract(provider.id, model.id);
       return {
-        id: model.id,
-        name: model.name,
-        api: model.api,
+        id: model.id, name: model.name, api: model.api,
+        defaultBaseUrl: model.baseUrl ?? provider.baseUrl,
+        contextWindow: model.contextWindow, maxTokens: model.maxTokens,
+        reasoning: model.reasoning, cost: model.cost,
+        supportedThinkingLevels: getSupportedThinkingLevels(model),
+        verified: Boolean(contract),
+        apiKeySupported: apiKeySupported(provider, model),
         verifiedEndpoints: contract?.allowedOfficialBaseUrls ?? [],
       };
     }),
   }));
 }
 
-export function resolveOperatorModel(provider: string, modelId: string, rawBaseUrl: string) {
-  const model = getBuiltinProviderById(provider)?.getModels().find((item) => item.id === modelId);
+export type OperatorModelOptions = {
+  apiMode?: "builtin" | "custom-openai";
+  customDisplayName?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  inputPerMTokMu?: number;
+  outputPerMTokMu?: number;
+  allowLoopback?: boolean;
+};
+
+export function resolveOperatorModel(provider: string, modelId: string, rawBaseUrl: string,
+  trustProfile: "standard" | "strict" = "strict", options: OperatorModelOptions = {}) {
+  const builtin = getBuiltinProviderById(provider);
+  const model = builtin?.getModels().find((item) => item.id === modelId);
   const contract = getVerifiedModelBoundContract(provider, modelId);
-  if (!model || !contract) return null;
-  const baseUrl = rawBaseUrl.trim().replace(/\/+$/, "");
-  if (!contract.allowedOfficialBaseUrls.includes(baseUrl)) return null;
+  const baseUrl = (rawBaseUrl.trim() || (trustProfile === "standard" ? model?.baseUrl ?? builtin?.baseUrl ?? "" : "")).replace(/\/+$/, "");
+  if (options.apiMode !== "custom-openai" && model && contract?.allowedOfficialBaseUrls.includes(baseUrl)) {
+    return verifiedOperatorModel(provider, modelId, baseUrl, contract);
+  }
+  if (trustProfile !== "standard") return null;
+  const custom = options.apiMode === "custom-openai" && provider === "custom-openai";
+  if (!custom && (!builtin || !model || !apiKeySupported(builtin, model))) return null;
+  if (!modelId.trim() || modelId.length > 200 || /[\s<>]/u.test(modelId)) return null;
+  let url: URL;
+  try { url = parseWebUrl(baseUrl); } catch { return null; }
+  if (/[?#{}]/u.test(baseUrl)) return null;
+  const allowLoopback = custom && options.allowLoopback === true && ["127.0.0.1", "localhost"].includes(url.hostname);
+  if (allowLoopback ? url.protocol !== "http:" && url.protocol !== "https:" :
+      url.protocol !== "https:" || isLoopbackHost(url.hostname)) return null;
+  const contextWindow = custom ? options.contextWindow ?? 128_000 : model!.contextWindow;
+  const maxOutputTokens = custom ? options.maxTokens ?? 4096 : model!.maxTokens;
+  const validateSize = (value: number, end: number) => Number.isSafeInteger(value) && value > 0 && value <= end;
+  if (!validateSize(contextWindow, 10_000_000) || !validateSize(maxOutputTokens, contextWindow)) return null;
+  const cost = (price: number | undefined, fallback: number) => Math.ceil((price ?? fallback) * 1_000_000);
+  const inputPerMTokMu = custom ? options.inputPerMTokMu ?? 1_000_000 : cost(model!.cost?.input, 1);
+  const outputPerMTokMu = custom ? options.outputPerMTokMu ?? 3_000_000 : cost(model!.cost?.output, 3);
+  if ([inputPerMTokMu, outputPerMTokMu].some((rate) => !Number.isSafeInteger(rate) || rate < 0 || rate > 1_000_000_000)) return null;
+  return {
+    provider, routerModelId: modelId, workerModelId: modelId,
+    baseUrl: url.href.replace(/\/+$/, ""), allowedRemoteHosts: allowLoopback ? [] : [url.hostname],
+    contextWindow, maxTokens: Math.min(4096, maxOutputTokens), maxOutputTokens, standardCatalog: true as const, allowLoopback,
+    priceSchedule: {
+      provider, modelId, priceVersion: custom ? "operator-custom-v1" : "pi-ai-1.6.0",
+      inputPerMTokMu, outputPerMTokMu,
+      cacheReadPerMTokMu: custom ? inputPerMTokMu : cost(model!.cost?.cacheRead, inputPerMTokMu / 1_000_000),
+      cacheWritePerMTokMu: custom ? inputPerMTokMu : cost(model!.cost?.cacheWrite, inputPerMTokMu / 1_000_000),
+      allowTokenBoundEstimation: true,
+    } satisfies ModelPriceSchedule,
+  };
+}
+
+function verifiedOperatorModel(provider: string, modelId: string, baseUrl: string, contract: VerifiedModelBoundContract) {
   return {
     provider,
     routerModelId: modelId,
     workerModelId: modelId,
     baseUrl,
     allowedRemoteHosts: [new URL(baseUrl).hostname],
+    contextWindow: contract.publishedContextWindowTokens,
+    maxTokens: Math.min(4096, contract.maxTokensHardCeiling),
+    maxOutputTokens: contract.maxTokensHardCeiling,
+    standardCatalog: undefined,
+    allowLoopback: false,
     priceSchedule: {
       provider,
       modelId,
@@ -681,18 +761,19 @@ export function resolveOperatorModel(provider: string, modelId: string, rawBaseU
  * endpoint/disclosure/billing admission, T6 atomic reservation, maxRetries=0, wire
  * contract verification, error reduction, and T7 settlement strictly under host control.
  */
-export function operatorThinkingLevels(provider: string, modelId: string): ModelThinkingLevel[] {
+export function operatorThinkingLevels(provider: string, modelId: string, standardCatalog?: true): ModelThinkingLevel[] {
   const model = getBuiltinProviderById(provider)?.getModels().find((entry) => entry.id === modelId);
   const contract = getVerifiedModelBoundContract(provider, modelId);
+  if (model && standardCatalog) return getSupportedThinkingLevels(model);
   if (!model || !contract?.maxTokensIncludesReasoning || contract.requiredWireThinkingMode !== "allowed") return ["off"];
   return getSupportedThinkingLevels(model).filter((level) => contract.allowedThinkingLevels?.includes(level));
 }
 
-export function normalizeOperatorThinking(provider: string, modelId: string, level: ModelThinkingLevel): ModelThinkingLevel {
+export function normalizeOperatorThinking(provider: string, modelId: string, level: ModelThinkingLevel, standardCatalog?: true): ModelThinkingLevel {
   const model = getBuiltinProviderById(provider)?.getModels().find((entry) => entry.id === modelId);
   if (!model) return "off";
   const clamped = clampThinkingLevel(model, level);
-  return operatorThinkingLevels(provider, modelId).includes(clamped) ? clamped : "off";
+  return operatorThinkingLevels(provider, modelId, standardCatalog).includes(clamped) ? clamped : "off";
 }
 
 export function createHostModelsEgress(config: HostModelsConfig): HostModelsController {
@@ -1025,6 +1106,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       effectiveMaxTokens,
       expectedLevel,
       imageInput,
+      slot.standardCatalog,
     );
     if (boundEst === null) {
       const msg = `Blocked model send (${requestId}): cannot determine provable conservative microUSD upper bound for ${model.provider}/${model.id}`;
@@ -1128,8 +1210,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       }
     }
     let fetchBoundaryOutcome: ModelFetchBoundaryOutcome | null = null;
+    const slotApiKey = config.vault.resolveSecretInMemory(slot.credentialSlotId);
     const guardedFetch = createGuardedModelFetch(
-      config.fetchImpl ?? globalThis.fetch,
+      config.fetchImpl ?? (slot.standardCatalog
+        ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
+          slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL) : globalThis.fetch),
       config.onHttpFetchAttempt,
       egressPolicy,
       {
@@ -1149,8 +1234,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         },
       },
     );
-    // Resolve this exact slot's secret strictly in host memory (S6 per-slot credential separation)
-    const slotApiKey = config.vault.resolveSecretInMemory(slot.credentialSlotId);
     const enforcedOptions: ModelsSimpleStreamOptions = {
       ...options,
       reasoning: expectedLevel === "off" ? undefined : expectedLevel,
@@ -1169,7 +1252,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     let firstTokenMs: number | null = null;
     let accumulatedText = "";
     let accumulatedThinking = "";
-    let lastKind: string | undefined;
     let lastEmitAt = 0;
     installStreamPipeline(underlyingStream, [
       ...config.vault.registeredSlotMarkersForAudit(), ...(config.additionalSecretMarkers?.() ?? []),
@@ -1196,9 +1278,8 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           if (event.type === "text_delta") accumulatedText += event.delta;
           else accumulatedThinking += event.delta;
           const nowPerf = performance.now();
-          if (config.onStreamTextDelta && (isFirst || lastKind !== event.type || nowPerf - lastEmitAt >= 40)) {
+          if (owner.purpose !== "compaction" && config.onStreamTextDelta && (isFirst || nowPerf - lastEmitAt >= 40)) {
             lastEmitAt = nowPerf;
-            lastKind = event.type;
             config.onStreamTextDelta({
               conversationId: owner.conversationId,
               ownerTaskId: owner.ownerTaskId,
@@ -1228,7 +1309,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         const reducedErrCode = isTerminalError
           ? reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
           : null;
-        config.onStreamFinished?.({
+        if (owner.purpose !== "compaction") config.onStreamFinished?.({
           conversationId: owner.conversationId,
           ownerTaskId: owner.ownerTaskId,
           requestId,
@@ -1254,7 +1335,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           return;
         }
         const actualMu = slot.priceSchedule
-          ? computeActualMu(finalMsg, slot.priceSchedule, effectiveBaseUrl, model)
+          ? computeActualMu(finalMsg, slot.priceSchedule, effectiveBaseUrl, model, slot.standardCatalog)
           : null;
         if (actualMu === null) {
           // Usage missing / all-zero: MUST stay HELD (never treat as free!)

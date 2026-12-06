@@ -75,18 +75,18 @@ export function BudgetCharts({ budget }: { budget: BudgetSummary }) {
       <figure>
         <figcaption>近期缓存命中率</figcaption>
         {!days.length ? <p className="text-muted">暂无已结算的缓存记录</p> :
-          <svg viewBox="0 0 300 122" role="img" aria-labelledby={cacheId}>
+          <svg viewBox="0 0 300 132" role="img" aria-labelledby={cacheId}>
             <title id={cacheId}>{days.map(([day, usage]) => `${day} 命中 ${percent(usage.cached / usage.input * 100)}`).join("。")}</title>
-            <text x="0" y="18">100%</text><text x="12" y="95">0%</text>
+            <text x="0" y="26">100%</text><text x="12" y="105">0%</text>
             {days.map(([day, usage], index) => {
               const x = 40 + 256 / days.length * (index + .5);
               const height = 80 * usage.cached / usage.input;
               return <g key={day}>
                 <title>{day}: {percent(usage.cached / usage.input * 100)}</title>
-                <rect className="budget-track" x={x - 10} y="13" width="20" height="80" rx="3" />
-                <rect className="budget-spend" x={x - 10} y={93 - height} width="20" height={height} />
-                <text x={x} y={Math.max(11, 89 - height)} textAnchor="middle">{percent(usage.cached / usage.input * 100)}</text>
-                <text x={x} y="112" textAnchor="middle">{day.slice(5)}</text>
+                <rect className="budget-track" x={x - 10} y="23" width="20" height="80" rx="3" />
+                <rect className="budget-spend" x={x - 10} y={103 - height} width="20" height={height} />
+                <text x={x} y={Math.max(12, 96 - height)} textAnchor="middle">{percent(usage.cached / usage.input * 100)}</text>
+                <text x={x} y="122" textAnchor="middle">{day.slice(5)}</text>
               </g>;
             })}
           </svg>}

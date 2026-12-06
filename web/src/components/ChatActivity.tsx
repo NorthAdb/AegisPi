@@ -18,7 +18,12 @@ export const TOOL_LABELS: Record<string, string> = {
   web_fetch: "读取网页", web_search: "搜索网页",
 };
 
-export function toolActivityLabel(name: string) {
+export function toolActivityLabel(name: string, args?: unknown) {
+  const path = args && typeof args === "object" && "path" in args ? args.path : undefined;
+  if (typeof path === "string" && path.startsWith("vault:")) {
+    if (name === "workspace_read_file") return "读取 Vault 文件";
+    if (name === "workspace_list_files") return "列出 Vault 目录";
+  }
   const custom = /^mcp_(custom-[a-z0-9-]+)__(.+)$/.exec(name);
   return custom ? `MCP · ${custom[1]} · ${custom[2]}` : TOOL_LABELS[name] ?? name;
 }
@@ -65,7 +70,7 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
             turn.steps.push({ id: `thought-${index}-${offset}`, title: "思考过程", kind: "thinking", status: "done", output: block.thinking });
           } else if (block?.type === "toolCall" && typeof block.id === "string" && typeof block.name === "string") {
             const step: Step = {
-              id: block.id, title: toolActivityLabel(block.name), kind: "tool", status: "unknown",
+              id: block.id, title: toolActivityLabel(block.name, block.arguments), kind: "tool", status: "unknown",
               input: JSON.stringify(block.arguments ?? {}, null, 2),
             };
             calls.set(block.id, step);
@@ -95,7 +100,7 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
     }
   }
   const run = snapshot.runs?.[0];
-  turn.live = Boolean(snapshot.foreground?.running || snapshot.livePartial);
+  turn.live = Boolean(!snapshot.foreground?.compacting && (snapshot.foreground?.running || snapshot.livePartial));
   if (run && turn.user && run.startedAt >= (turn.user.timestamp ?? 0)) {
     turn.started = run.startedAt;
     turn.ended = run.endedAt ?? turn.ended;

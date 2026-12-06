@@ -43,21 +43,30 @@ function validLimit(value: unknown, limit: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= limit;
 }
 
-export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPolicy) {
-  const file = path.join(dataDir, "operator-settings.json");
-  let stored: Partial<OperatorPreferences> = {};
+function readSettings(file: string): Partial<OperatorPreferences> {
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("invalid_operator_settings");
     }
-    stored = parsed as Partial<OperatorPreferences>;
+    return parsed as Partial<OperatorPreferences>;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw new Error("Could not load operator-settings.json");
     }
   }
 
+  return {};
+}
+
+export function readOperatorTrustProfile(dataDir: string, fallback: OperatorPreferences["trustProfile"] = "strict") {
+  const stored = readSettings(path.join(dataDir, "operator-settings.json"));
+  return stored.trustProfile === "standard" || !Object.keys(stored).length && fallback === "standard" ? "standard" : "strict";
+}
+
+export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPolicy) {
+  const file = path.join(dataDir, "operator-settings.json");
+  let stored = readSettings(file);
   const { defaults, modelChoices, outputLimits, gmailMailboxes, githubWritesAvailable } = policy;
   let active: OperatorPreferences = {
     trustProfile: stored.trustProfile === "standard" && policy.validateVaultRoot ? "standard" :
@@ -176,5 +185,20 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
     return true;
   }
 
-  return { get, update, hasBudgetOverride };
+  function activateModel(modelId: string, maxTokens: number, outputLimit: number) {
+    modelChoices.splice(0, modelChoices.length, modelId);
+    Object.assign(outputLimits, { router: outputLimit, worker: outputLimit });
+    for (const state of [active, saved]) {
+      for (const role of ["router", "worker"] as const) {
+        const sameModel = state[`${role}ModelId`] === modelId;
+        state[`${role}ModelId`] = modelId;
+        state[`${role}MaxTokens`] = sameModel ? Math.min(state[`${role}MaxTokens`], outputLimit) : maxTokens;
+        if (policy.normalizeThinking) {
+          state[`${role}ThinkingLevel`] = policy.normalizeThinking(modelId, sameModel ? state[`${role}ThinkingLevel`] ?? "off" : "off");
+        }
+      }
+    }
+  }
+
+  return { get, update, hasBudgetOverride, activateModel };
 }

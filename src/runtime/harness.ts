@@ -76,7 +76,7 @@ import {
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import {
-  advanceConversationIndex, changeConversationMetadata, findConversationMatches, getConversationMetadata,
+  advanceConversationIndex, changeConversationMetadata, excludeBackgroundConversations, findConversationMatches, getConversationMetadata,
   normalizeConversationSearch, purgeConversationSearch,
 } from "../governance/conversation-metadata.ts";
 import {
@@ -368,6 +368,7 @@ export interface ConversationLiveSummary {
     entryId?: number;
     canBranch?: true;
     failed?: boolean;
+    truncated?: boolean;
     timestamp?: number;
     durationMs?: number;
     toolResult?: { callId: string; name: string; failed: boolean };
@@ -2540,7 +2541,7 @@ export class AegisHostRuntime {
     const slot = this.config.modelSlots.find((entry) => entry.provider === agent?.model?.provider &&
       entry.slotName === (purpose === "worker" ? "worker" : "router") && (entry.pool ?? "prod") === "prod");
     const model = slot ? { slotName: slot.slotName, modelId: slot.modelId, contextWindow: slot.contextWindow } : null;
-    const supported = slot ? operatorThinkingLevels(slot.provider, slot.modelId) : ["off"] as const;
+    const supported = slot ? operatorThinkingLevels(slot.provider, slot.modelId, slot.standardCatalog) : ["off"] as const;
     if (requested !== undefined) {
       const level = supported.find((value) => value === requested);
       if (!level) return null;
@@ -2776,12 +2777,13 @@ export class AegisHostRuntime {
       title: !current?.title && firstUser ? defaultConversationTitle(firstUser.text) : undefined });
   }
 
-  async searchConversations(principalId: string, query: string) {
+  async searchConversations(principalId: string, query: string, includeBackground = false) {
     const runtimeEpoch = this.runtimeEpoch;
     const owned = this.govDb.prepare(`
       SELECT c.conversation_id, m.indexed_through_id
       FROM conversation_scopes c LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)
       WHERE c.runtime_epoch = ? AND c.principal_id = ? AND m.deleted_at IS NULL AND c.scope_id NOT LIKE 'scope:model-test:%'
+        ${includeBackground ? "" : excludeBackgroundConversations}
     `).all(runtimeEpoch, principalId);
     for (const row of owned) {
       const id = String(row.conversation_id);
@@ -2792,7 +2794,7 @@ export class AegisHostRuntime {
     const terms = [...new Set(normalizeConversationSearch(query).split(/\s+/u).filter(Boolean))];
     if (!terms.length) return [];
     const results: Array<{ conversationId: string; runtimeEpoch: string; title: string | null; archived: boolean; snippet: string }> = [];
-    for (const match of findConversationMatches(this.govDb, { runtimeEpoch, principalId }, terms)) {
+    for (const match of findConversationMatches(this.govDb, { runtimeEpoch, principalId }, terms, includeBackground)) {
       const target = { runtimeEpoch, principalId, scopeId: match.scope_id, conversationId: match.conversation_id };
       if (!hasProductionConversation(this.govDb, target)) continue;
       if (!this.#hasReadableConversationSources(target)) {
@@ -3554,7 +3556,7 @@ export class AegisHostRuntime {
               : getConversationRunForTask(this.govDb, epoch, String(failure.taskId));
             if (runId) this.finishFailedWorkflowRun(conversationId, runId, failure.reason);
           }
-          if (liveDoc?.generation?.message?.content) {
+          if (!liveDoc?.compactions?.length && liveDoc?.generation?.message?.content) {
             const text = liveDoc.generation.message.content
               .map((c) => (c.type === "text" && typeof c.text === "string" ? c.text : ""))
               .join("");
@@ -3577,7 +3579,7 @@ export class AegisHostRuntime {
       // ignore if conversation not active
     }
     const overlay = this.#liveStreamOverlay.get(conversationId);
-    if (overlay) {
+    if (overlay && !foreground?.compacting) {
       const text = (livePartial?.text.length ?? 0) > overlay.text.length ? livePartial!.text : overlay.text;
       const thinking = (livePartial?.thinking?.length ?? 0) > (overlay.thinking?.length ?? 0) ? livePartial!.thinking : overlay.thinking;
       livePartial = { text, thinking, attempt: livePartial?.attempt ?? overlay.attempt };
@@ -3666,6 +3668,7 @@ export class AegisHostRuntime {
         ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && (!attachmentInput?.ids.length || attachments?.length === attachmentInput.ids.length) ? { canBranch: true as const } : {}) } : {}),
         ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
         ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
+        ...(m.role === "assistant" && m.stopReason === "length" ? { truncated: true } : {}),
         ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
         ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
           usage: { modelId: m.model, input: m.usage.input, output: m.usage.output,

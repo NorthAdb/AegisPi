@@ -1,3 +1,4 @@
+import { ChatMarkdown } from "../components/ChatMarkdown";
 import { currencyInput, Money, useMoney } from "../client/money";
 import { Button, Card, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
@@ -68,6 +69,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const modelTestAbort = useRef<AbortController | null>(null);
   const [disclosure, setDisclosure] = useState<OperatorDisclosure | null>(null);
   const [confirmDisclosure, setConfirmDisclosure] = useState(false);
+  const [previewPersona, setPreviewPersona] = useState(false);
+  const [disclosureQuery, setDisclosureQuery] = useState("");
   const [personaText, setPersonaText] = useState("");
   const [personaTemplate, setPersonaTemplate] = useState("");
   const [personaVersion, setPersonaVersion] = useState(0);
@@ -153,12 +156,17 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     try {
       const { data } = await api.saveOperatorConnection(fields);
       if (!data.ok) {
-        setIssue(data.error === "github_binary_unavailable" ? "无法准备或校验官方 GitHub MCP 程序，请检查网络后重试。" :
+        setIssue(data.error === "model_endpoint_blocked" ? "模型端点无法解析或指向受限网络地址。" :
+          data.error === "unverified_model_profile" ? "请选择当前信任档允许的模型和 API 地址。" :
+          data.error === "github_binary_unavailable" ? "无法准备或校验官方 GitHub MCP 程序，请检查网络后重试。" :
           "无法保存接入配置。请检查凭据、授权和读取范围。");
         return false;
       }
       setState(data);
-      setNotice("已保存。点击「应用配置」后测试连接。");
+      setNotice(data.connections?.pendingRestart ? "已保存。点击「应用配置」后测试连接。" : "模型接入配置已生效。");
+      if (fields.kind === "model" && !data.connections?.pendingRestart) {
+        void api.getConnectorsStatus().then((result) => { if (result.data.ok) setConnections(result.data.status); }).catch(() => {});
+      }
       return true;
     } catch {
       setIssue("无法连接到本机宿主。");
@@ -270,6 +278,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
           invalid_vault_root: "请选择现有的 AegisWiki 目录，并确认它与宿主数据目录分开。",
           vault_managed_workspace_overlap: "请选择与受管 Docker 工作区互不重叠的目录。",
           workspace_write_binding_required: "受管写入需要使用已配置沙箱镜像的工作区。",
+          strict_verified_model_required: "请先切换到已核验的官方模型端点，再启用严格档。",
           budget_below_model_reservation: "两项预算都不得低于模型单次保守预留上界。",
         };
         setIssue(issues[data.error ?? ""] ?? "保存失败，请重试。");
@@ -351,7 +360,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
             {issue && <p role="alert" className="mb-4 rounded-lg bg-critical-surface px-3 py-2 text-xs text-critical">{issue}</p>}
             {notice && <p role="status" className="mb-4 rounded-lg bg-positive-surface px-3 py-2 text-xs text-positive">{notice}</p>}
             </div>
-            {(section === "models" || section === "workspace") && settings?.active.vaultRoot !== undefined && (
+            {section === "workspace" && settings?.active.vaultRoot !== undefined && (
               <section className={`${card} mb-4 space-y-3 text-xs`} aria-label="信任档位与 Obsidian Vault">
                 <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={busy}>
                   <legend className="mb-2 font-semibold">信任档位</legend>
@@ -390,14 +399,22 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   <div className={detail + " text-[11px] text-ink"}>
                     当前模型目的端：<span className="font-mono">{personaDestLabel || "未配置"}</span>
                   </div>
-                  <textarea
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span>{Array.from(personaText).length.toLocaleString()} 字符</span>
+                    <Button hierarchy="tertiary" type="button" className={action} onClick={() => setPreviewPersona(!previewPersona)}>
+                      {previewPersona ? "编辑" : "Markdown 预览"}
+                    </Button>
+                    <Button hierarchy="tertiary" type="button" className={action}
+                      onClick={() => { setPersonaText(personaTemplate || "请先给出结论，再说明依据和下一步。"); setPreviewPersona(false); }}>填充默认示例</Button>
+                  </div>
+                  {previewPersona ? <ChatMarkdown text={personaText || "暂无内容。"} /> : <textarea
                     data-persona-textarea
                     rows={6}
                     value={personaText}
                     onChange={(e) => setPersonaText(e.target.value)}
                     placeholder={personaVersion === 0 && personaTemplate ? personaTemplate : "例如：称呼我为 Alex，回复简洁直接，先给结论再给步骤。"}
                     className={field + " font-mono text-xs"}
-                  />
+                  />}
                   <label className="flex items-center gap-2 text-xs text-ink">
                     <input
                       type="checkbox"
@@ -452,8 +469,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     <label className="block">本机工作区目录
                       <input className={field} value={workspace.root} onChange={(event) => setWorkspace({ ...workspace, root: event.target.value })} />
                     </label>
-                    <Button type="button" hierarchy="tertiary" className="workspace-touch" data-workspace-browse
-                      onClick={() => setBrowsingWorkspace(true)}>浏览文件夹</Button>
+                    <Button type="button" hierarchy="tertiary" className={`workspace-touch ${action}`} data-workspace-browse
+                      onClick={() => setBrowsingWorkspace(true)}>选择文件夹</Button>
                     {browsingWorkspace && <WorkspaceDirectoryPicker initialPath={workspace.root.trim() || undefined}
                       onClose={() => setBrowsingWorkspace(false)} onPick={(root) => {
                       setWorkspace({ ...workspace, root });
@@ -468,11 +485,13 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
                 </form>
-                {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <div className="space-y-2 border-t border-line pt-3">
-                  <h3 className="font-semibold">授权将文件发送给模型</h3>
+                {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <details className="space-y-2 border-t border-line pt-3">
+                  <summary className="cursor-pointer font-semibold">授权将文件发送给模型 · 已授权 {workspaceDisclosure.files.filter((file) => file.granted).length} / 共 {workspaceDisclosure.files.length} 个文件</summary>
+                  <input aria-label="筛选授权文件" placeholder="筛选文件" type="search" className={field} value={disclosureQuery}
+                    onChange={(event) => setDisclosureQuery(event.target.value)} />
                   {workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
                   <p className="break-all">送模目的端 {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
-                  {workspaceDisclosure.files.map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
+                  {workspaceDisclosure.files.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="break-all">{file.relPath} {file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
                     {file.automatic ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
                       const authorize = !file.managedGrant;
@@ -485,7 +504,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                       } catch { setIssue("无法更新工作区送模授权。"); } finally { setBusy(false); }
                     }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>}
                   </div>)}
-                </div>}
+                </details>}
                 <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
                   <label>显示币种
                     <select className={field} value={money.currency} onChange={(event) => {
@@ -536,7 +555,11 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               </div>
             ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-muted">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">
-              {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy} onSave={saveConnection} />}
+              {settings?.active.vaultRoot !== undefined && <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full border border-line px-2 py-1">{settings.active.trustProfile === "standard" ? "标准信任档" : "严格信任档"}</span>
+                <Button hierarchy="tertiary" type="button" className={action} onClick={() => setSection("workspace")}>工作区与预算</Button>
+              </div>}
+              {accounts?.available && <AccountConnectionForm kind="model" standard={settings?.active.trustProfile === "standard"} saved={accounts.saved} busy={busy} onSave={saveConnection} />}
               {accounts?.active.model && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</Button>}
               {modelTest && <div role="status" className="space-y-2 rounded-lg bg-surface p-3 text-xs">
                 <p>{modelTest.message}</p>
@@ -593,7 +616,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <input id={`settings-${role}-max`} data-setting={`${role}-max`} className={`${field} max-w-36`} type="number" min={1} max={settings.outputLimits[role]} step={1} required
                           value={limits[role]} onChange={(event) => setLimits({ ...limits, [role]: event.target.value })} />
-                        <span className="text-xs text-muted">当前 {active.toLocaleString()} · 上限 {settings.outputLimits[role].toLocaleString()}</span>
+                        <span className="text-xs text-muted">当前 {active.toLocaleString()} · 上限 {settings.outputLimits[role].toLocaleString()} · 建议 {Math.min(4096, settings.outputLimits[role]).toLocaleString()} token</span>
                       </div>
                     </Card>
                   );
@@ -610,7 +633,9 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 {!connector && state?.webSearch && <WebSearchSettings initial={state.webSearch} />}
                 {!connector && state?.customMcpAvailable && <CustomMcpSettings onOpenPins={onOpenPins} />}
                 {!connector ? (
-                  <div className="grid gap-3 md:grid-cols-2">
+                  <details className={card} open={settings.active.vaultRoot === undefined ? true : undefined}>
+                    <summary className="cursor-pointer text-sm font-semibold">Gmail 与 GitHub</summary>
+                    <div className="mt-3 grid gap-3 md:grid-cols-2">
                     {([["gmail", "Gmail", "@", "读取邮件", gmailLabel],
                       ["github_mcp", "GitHub", "GH", "读取仓库", githubLabel]] as const).map(([id, title, icon, purpose, status]) => (
                       <Button hierarchy="tertiary" key={id} type="button" data-settings-connector={id} onClick={() => { setConnector(id); setTestResult(""); setNotice(""); }}
@@ -620,7 +645,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                         <span className={`text-right text-xs ${status === "待配置" || status === "未连接" ? "text-muted" : status === "工具准入暂停" ? "text-caution" : "text-positive"}`}>{status}<span aria-hidden="true" className="ml-1">›</span></span>
                       </Button>
                     ))}
-                  </div>
+                    </div>
+                  </details>
                 ) : (
                   <>
                     <Button hierarchy="tertiary" type="button" data-action="back-to-connectors" onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</Button>

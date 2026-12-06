@@ -1,3 +1,4 @@
+import { auditEventLabels } from "../client/audit-labels";
 import { Money } from "../client/money";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
@@ -25,6 +26,7 @@ const CATEGORIES = [
 
 export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target, onJumpToConversation }) => {
   const phone = usePhoneLayout();
+  const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
   const [category, setCategory] = useState("");
   const [includeAll, setIncludeAll] = useState(false);
@@ -56,8 +58,13 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
     void load(false);
   }, [date, category, includeAll, target]);
 
-  // Group items by dateKey
-  const grouped = items.reduce<Record<string, AuthorizedAuditLogItem[]>>((acc, item) => {
+  const terms = query.trim().toLowerCase().split(/\s+/u);
+  const matching = items.filter((event) => {
+    const text = [event.eventType, auditEventLabels[event.eventType], event.entityId, event.reason,
+      CATEGORIES.find(({ id }) => id === event.category)?.label].join(" ").toLowerCase();
+    return terms.every((term) => text.includes(term));
+  });
+  const grouped = matching.reduce<Record<string, AuthorizedAuditLogItem[]>>((acc, item) => {
     (acc[item.dateKey] ??= []).push(item);
     return acc;
   }, {});
@@ -66,6 +73,9 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
   const body = (
     <div className="audit-content" data-audit-log-drawer>
         <div className="p-3 border-b border-line space-y-2 text-xs bg-surface">
+          <input type="search" aria-label="关键词搜索操作记录" placeholder="搜索已载入的操作记录"
+            value={query} onChange={(event) => setQuery(event.target.value)}
+            className="w-full rounded-md border border-line bg-canvas px-2 py-1" />
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
@@ -129,14 +139,14 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
                       className="audit-entry text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">{ev.eventType}</span>
+                        <span className="font-semibold text-ink">{auditEventLabels[ev.eventType] ?? ev.eventType}</span>
                         <span className="font-mono text-[10px] text-muted">
                           {new Date(ev.occurredAt).toLocaleTimeString()} · #{ev.seq}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
                         <span className="px-1.5 py-0.5 rounded bg-canvas border border-line font-mono text-[10px]">
-                          {ev.category}
+                          {CATEGORIES.find(({ id }) => id === ev.category)?.label ?? ev.category}
                         </span>
                         <span className="font-mono text-[10px] truncate max-w-[200px]">{ev.entityId}</span>
                         {ev.reason && <span className="text-ink">原因: {ev.reason}</span>}
@@ -144,6 +154,10 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
                           <span className="font-mono text-ink"><Money mu={ev.deltaMu} /></span>
                         )}
                       </div>
+                      <details>
+                        <summary className="cursor-pointer text-muted">事件详情</summary>
+                        <code className="break-all">{ev.eventType} · {ev.entityType} · {ev.entityId}</code>
+                      </details>
                       {ev.canViewRun && ev.conversationId && ev.runId && (
                         <div>
                           <Button hierarchy="tertiary"

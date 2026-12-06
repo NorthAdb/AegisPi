@@ -31,6 +31,7 @@ export interface UpsertMemoryNoteResult {
   note: MemoryNoteRow;
   quarantined: boolean;
   quarantineReasons: string[];
+  duplicate?: true;
 }
 
 interface MemoryNoteWrite {
@@ -51,6 +52,7 @@ type AuthorizedMemoryWrite = MemoryNoteWrite & {
   operator?: boolean;
   expectedVersion?: number;
   rejectUnclean?: boolean;
+  deduplicate?: boolean;
 };
 
 export class MemoryWriteError extends Error {
@@ -80,6 +82,13 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
   }) : params.operator ? hasActiveScopeAccess(db, params.scopeId, params.principalId) : !requiresStoredMemorySources(db);
   if (!authorized) throw new MemoryWriteError(403, "production_authority_required");
   if (params.rejectUnclean && isQuarantined) throw new MemoryWriteError(400, "memory_scan_blocked");
+  if (params.rejectUnclean && params.deduplicate && params.expectedVersion === undefined) {
+    const duplicate = db.prepare(`SELECT * FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND domain = ? AND tier = ?
+      AND body = ? AND deleted_at IS NULL AND archived_at IS NULL AND quarantined = 0
+      AND (expires_at IS NULL OR expires_at > ?) ORDER BY updated_at DESC LIMIT 1`)
+      .get(params.principalId, params.scopeId, params.domain, params.tier, params.body, params.now) as MemoryNoteRow | undefined;
+    if (duplicate) return { note: duplicate, quarantined: false, quarantineReasons: [], duplicate: true };
+  }
   if (params.rejectUnclean) {
     const previous = db.prepare("SELECT * FROM memory_notes WHERE note_id = ?").get(params.noteId) as MemoryNoteRow | undefined;
     const tombstoned = db.prepare("SELECT 1 FROM memory_tombstones WHERE note_id = ?").get(params.noteId);
@@ -190,7 +199,7 @@ export function validateMemoryEditorInput(input: unknown, defaultDomain: string)
 }
 
 export function saveOperatorMemory(
-  db: DatabaseSync, actor: { principalId: string; scopeId: string; now: number }, input: MemoryEditorInput & { domain: string },
+  db: DatabaseSync, actor: { principalId: string; scopeId: string; now: number }, input: MemoryEditorInput & { domain: string; deduplicate?: boolean },
 ) {
   return upsertMemoryNote(db, { ...actor, ...input, noteId: input.noteId ?? mintId("note"),
     version: (input.expectedVersion ?? 0) + 1, operator: true, rejectUnclean: true });

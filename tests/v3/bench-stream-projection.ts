@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
+import { installStreamPipeline } from "../../src/runtime/pi-sdk/stream-pipeline.ts";
+
+type Stream = Parameters<typeof installStreamPipeline>[0];
+type Delta = Extract<Parameters<Stream["push"]>[0], { type: "text_delta" }>;
+const marker = "SYNTHETIC_STREAM_BENCHMARK_CREDENTIAL";
+const reasoning = ("Reasoning about the synthetic benchmark. " + marker + "\n").repeat(1000);
+const deltaCount = 6000;
+function measure() {
+  let calls = 0;
+  let finalText = "";
+  const sink = { push() {}, end() {} } as unknown as Stream;
+  const stream = installStreamPipeline(sink, [{ slotId: "fixture", marker }], { onEvent(event) {
+    if (event.type === "text_delta") {
+      const thinking = event.partial.content[0];
+      assert.ok(thinking?.type === "thinking" && thinking.thinking.includes("[credential_redacted]"));
+      calls++;
+    }
+  }, onResult(result) {
+    const text = result.content[1];
+    if (text?.type === "text") finalText = text.text;
+  } });
+  const partial = { content: [{ type: "thinking", thinking: reasoning }, { type: "text", text: "" }] } as Delta["partial"];
+  const start = performance.now();
+  stream.push({ type: "thinking_delta", contentIndex: 0, delta: reasoning, partial });
+  stream.push({ type: "thinking_end", contentIndex: 0, content: reasoning, partial });
+  const text = partial.content[1];
+  assert.ok(text?.type === "text");
+  for (let i = 0; i < deltaCount; i++) {
+    const delta = i === deltaCount - 2 ? marker.slice(0, 12) : i === deltaCount - 1 ? marker.slice(12) : "a";
+    text.text += delta;
+    stream.push({ type: "text_delta", contentIndex: 1, delta, partial });
+  }
+  stream.end(partial);
+  assert.equal(calls, deltaCount);
+  assert.equal(finalText, "a".repeat(deltaCount - 2) + "[credential_redacted]");
+  return performance.now() - start;
+}
+
+measure();
+const times = Array.from({ length: 5 }, measure).sort((a, b) => a - b);
+console.log(JSON.stringify({ node: process.version, platform: process.platform, deltaCount, reasoningChars: reasoning.length,
+  medianMs: +times[2]!.toFixed(2), samplesMs: times.map((value) => +value.toFixed(2)) }));

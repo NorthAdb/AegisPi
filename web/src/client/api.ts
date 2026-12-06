@@ -239,6 +239,7 @@ export interface ChatMessage {
   entryId?: number;
   canBranch?: true;
   failed?: boolean;
+  truncated?: boolean;
   timestamp?: number;
   durationMs?: number;
   toolResult?: { callId: string; name: string; failed: boolean };
@@ -474,7 +475,9 @@ export interface OperatorSettingsResponse {
 }
 
 interface OperatorConnections {
-  model?: { provider: string; modelId: string; baseUrl: string; credentialConfigured: boolean };
+  model?: { provider: string; modelId: string; baseUrl: string; credentialConfigured: boolean;
+    apiMode?: "builtin" | "custom-openai"; customDisplayName?: string; contextWindow?: number; maxTokens?: number;
+    inputPerMTokMu?: number; outputPerMTokMu?: number; allowLoopback?: boolean };
   gmail?: { email: string; mailbox: string; credentialConfigured: boolean };
   github?: { repoId: string; ref: string; filePath: string; credentialConfigured: boolean };
 }
@@ -482,7 +485,9 @@ interface OperatorConnections {
 export interface CatalogProvider {
   id: string;
   name: string;
-  models: Array<{ id: string; name: string; api: string; verifiedEndpoints: string[] }>;
+  models: Array<{ id: string; name: string; api: string; verifiedEndpoints: string[]; defaultBaseUrl?: string;
+    contextWindow: number; maxTokens: number; reasoning: boolean; verified: boolean; apiKeySupported: boolean;
+    supportedThinkingLevels: ModelThinkingLevel[]; cost: { input: number; output: number; cacheRead: number; cacheWrite: number } }>;
 }
 
 export interface OperatorDisclosure {
@@ -698,7 +703,7 @@ export interface PromptCacheSummary {
 
 export function formatPromptCache(cache: PromptCacheSummary): string {
   const percent = cache.cachedPercent === null ? "—" : `${cache.cachedPercent.toFixed(1)}%`;
-  return `输入 ${cache.inputTokens.toLocaleString()} Token · 缓存命中 ${percent} · 低命中 ${cache.lowHitRequests} 笔`;
+  return `输入 ${cache.inputTokens.toLocaleString()} Token · 缓存命中 ${percent} · 低命中 ${cache.lowHitRequests} 笔`;
 }
 
 export interface BudgetSummary {
@@ -845,6 +850,9 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: nu
   return { status: res.status, data };
 }
 
+export type CognitiveView = "active" | "dismissed" | "failed" | "all";
+export type CaptureMode = "auto" | "briefing" | "batch";
+
 export interface CognitiveItemView {
   id: string;
   title: string;
@@ -856,6 +864,9 @@ export interface CognitiveItemView {
   connections: Array<{ path: string; relation: string; evidence: string }>;
   injectionWarnings: string[];
   errorCode: string | null;
+  dismissedAt: number | null;
+  preview?: string;
+  links?: { label: string; url: string }[];
   compileRequested: boolean;
 }
 
@@ -871,11 +882,15 @@ export interface WikiProposalView {
 }
 
 export const cognitiveApi = {
-  items: (offset = 0) => reqJson<{ ok: boolean; error?: string; canCapture: boolean; items: CognitiveItemView[] }>(
-    "/api/v3/cognitive/items?limit=20&offset=" + offset),
-  capture: (text: string, preview = false) => reqJson<{
+  items: (offset = 0, view: CognitiveView = "active", hideSkipped = false) => reqJson<{ ok: boolean; error?: string; canCapture: boolean; items: CognitiveItemView[] }>(
+    `/api/v3/cognitive/items?limit=20&offset=${offset}&view=${view}&hideSkipped=${hideSkipped ? 1 : 0}`),
+  dismiss: (id: string, dismissed: boolean) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/dismiss",
+    { method: "POST", body: JSON.stringify({ dismissed }) }),
+  retry: (id: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/retry", { method: "POST" }),
+  dismissSkipped: () => reqJson<{ ok: boolean; count: number }>("/api/v3/cognitive/items/dismiss-skipped", { method: "POST" }),
+  capture: (text: string, preview = false, mode: CaptureMode = "auto") => reqJson<{
     ok: boolean; error?: string; count?: number; items?: Array<{ id: string; duplicate: boolean }>;
-  }>("/api/v3/cognitive/capture-batch", { method: "POST", body: JSON.stringify({ text, preview }) }),
+  }>("/api/v3/cognitive/capture-batch", { method: "POST", body: JSON.stringify({ text, preview, mode }) }),
   item: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView & { source: string | null } }>(
     "/api/v3/cognitive/items/" + encodeURIComponent(id)),
   compile: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView }>(
@@ -884,15 +899,18 @@ export const cognitiveApi = {
     "/api/v3/wiki/proposals?limit=20&offset=" + offset + (origin ? "&origin_kind=" + origin + "&status=PENDING" : "")),
   decide: (id: string, action: "apply" | "reject") => reqJson<{ ok: boolean; proposal: WikiProposalView }>(
     "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/" + action, { method: "POST" }),
-  tree: (directory: string) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number }> }>(
-    "/api/v3/wiki/tree?directory=" + encodeURIComponent(directory)),
+  tree: (directory?: string, titles = false) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number; title?: string }> }>(
+    "/api/v3/wiki/tree?" + new URLSearchParams({
+      ...(directory ? { directory } : {}), ...(titles ? { titles: "1" } : {}),
+    }).toString()),
   file: (path: string) => reqJson<{ ok: boolean; file: { relPath: string; content: string } }>(
     "/api/v3/wiki/file?path=" + encodeURIComponent(path)),
 };
 
 export type RadarKind = "rss" | "search_query" | "grok_imap" | "web_sentinel";
 export type RadarSourceView = { source_id: string; kind: RadarKind; name: string; url_or_query: string;
-  watch_rule: string | null; interval_minutes: number; consecutive_failures: number; enabled: number; last_checked_at: number | null };
+  watch_rule: string | null; interval_minutes: number; consecutive_failures: number; enabled: number; last_checked_at: number | null;
+  last_content_hash: string | null; last_triggered_at: number | null; lastError?: string | null };
 export type RadarSourceForm = { kind: RadarKind; name: string; target: string; watchRule: string; intervalMinutes: number };
 export const radarApi = {
   inbox: () => reqJson<{ ok: boolean; briefing?: { date: string; path: string; costMu: number;
@@ -903,7 +921,10 @@ export const radarApi = {
     reqJson<{ ok: boolean; error?: string }>("/api/v3/radar/sources" + (id ? "/" + encodeURIComponent(id) : ""),
       { method: id ? "PATCH" : "POST", body: JSON.stringify(fields) }),
   remove: (id: string) => reqJson<{ ok: boolean }>("/api/v3/radar/sources/" + encodeURIComponent(id), { method: "DELETE" }),
-  pull: (id: string) => reqJson<{ ok: boolean; state?: string }>("/api/v3/radar/sources/" + encodeURIComponent(id) + "/pull", { method: "POST" }),
+  refreshBriefing: () => reqJson<{ ok: boolean }>("/api/v3/radar/briefing/refresh", { method: "POST" }),
+  lintStatus: () => reqJson<{ ok: boolean; start: string; end: string; zone: string; lastRunAt: number | null; canRun?: boolean }>("/api/v3/wiki/lint/status"),
+  runLint: () => reqJson<{ ok: boolean }>("/api/v3/wiki/lint/run", { method: "POST" }),
+  pull: (id: string) => reqJson<{ ok: boolean; state?: string; error?: string }>("/api/v3/radar/sources/" + encodeURIComponent(id) + "/pull", { method: "POST" }),
   focus: () => reqJson<{ ok: boolean; prompt?: string }>("/api/v3/radar/grok-focus-prompt"),
   costs: () => reqJson<{ ok: boolean; cache: { cachedPercent: number | null; cacheReadTokens: number; inputTokens: number };
     costs: Record<"router" | "worker", number> }>("/api/v3/cognitive/costs"),
@@ -935,10 +956,10 @@ export const api = {
       { method: "DELETE" }),
   conversationExportUrl: (item: ConversationItem) =>
     `/api/conversations/${encodeURIComponent(item.conversationId)}/export?epoch=${encodeURIComponent(item.runtimeEpoch)}`,
-  createConversation: (slotName: "router" | "worker" = "router") =>
+  createConversation: (slotName: "router" | "worker" = "router", title?: string) =>
     reqJson<{ ok: boolean; conversationId: string; runtimeEpoch: string }>("/api/conversations", {
       method: "POST",
-      body: JSON.stringify({ slotName }),
+      body: JSON.stringify({ slotName, title }),
     }),
   getSnapshot: (conversationId: string, epoch?: string) =>
     reqJson<ConversationSnapshot>(
@@ -1186,8 +1207,8 @@ export const api = {
     }),
   getMemory: (q?: string) =>
     reqJson<{ ok: boolean } & MemoryResponse>(q ? `/api/memory?q=${encodeURIComponent(q)}` : "/api/memory"),
-  saveMemory: (scopeId: string, input: MemoryEditor | { draftId: string; revision: string; remember: boolean }) =>
-    reqJson<{ ok: boolean; error?: string; noteId?: string }>("/api/memory", {
+  saveMemory: (scopeId: string, input: (MemoryEditor & { deduplicate?: boolean }) | { draftId: string; revision: string; remember: boolean }) =>
+    reqJson<{ ok: boolean; error?: string; noteId?: string; duplicate?: boolean }>("/api/memory", {
       method: "POST", body: JSON.stringify({ ...input, scopeId }),
     }),
   decideDreaming: (scopeId: string, id: string, revision: string, action: "accept" | "ignore") =>

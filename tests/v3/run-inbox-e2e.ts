@@ -10,7 +10,7 @@ import { eventually, router, startCognitiveFixture, tokens, triage, worker } fro
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-inbox-")));
 const vault = path.join(root, "Vault");
 mkdirSync(path.join(vault, "wiki/topics"), { recursive: true });
-writeFileSync(path.join(vault, "wiki/topics/Manual.md"), "# Navigable handbook\n");
+writeFileSync(path.join(vault, "wiki/topics/Manual.md"), "# Navigable handbook\n\n3. First\n\n4. Second\n\n5. Third\n");
 writeFileSync(path.join(root, "outside.md"), "# Outside fixture\n");
 const fake = await startFakeModelServer(path.join(root, "fake"));
 let host: Awaited<ReturnType<typeof startCognitiveFixture>> | undefined;
@@ -23,11 +23,37 @@ try {
   assert.equal((await api.call("/cognitive/items", undefined, null)).status, 401);
   assert.equal((await api.call("/cognitive/items", undefined, alternate)).status, 403);
   assert.equal((await api.call("/cognitive/items?scopeId=scope%3Aother")).status, 403);
+  const searchable = await api.json("/wiki/tree?titles=1");
+  assert.ok(searchable.files.some((file: { relPath: string; title?: string }) =>
+    file.relPath === "wiki/topics/Manual.md" && file.title === "Navigable handbook"));
   assert.equal((await api.call("/cognitive/capture-batch", { text: "Synthetic" }, api.cookie, "http://other.test")).status, 403);
   for (const relative of ["../outside.md", "wiki/../../outside.md", "wiki/index.md:stream"]) {
     assert.equal((await api.call("/wiki/file?path=" + encodeURIComponent(relative))).status, 403);
   }
-  const stream = await fetch(api.origin + "/api/v3/cognitive/events", { headers: { cookie: api.cookie }, signal: AbortSignal.timeout(35_000) });
+  const appEvents = process.argv.includes("--app-events");
+  async function checkUnprivilegedStream(cookie: string, suffix: string) {
+    const abort = new AbortController();
+    const url = api.origin + "/api/events" + suffix;
+    const res = await fetch(url, { headers: { cookie }, signal: abort.signal });
+    assert.equal(res.status, 200);
+    const reader = res.body!.getReader();
+    let output = "";
+    const timer = setTimeout(() => abort.abort(), 1200);
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        output += new TextDecoder().decode(chunk.value);
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) throw error;
+    } finally { clearTimeout(timer); }
+    assert.match(output, /event: todo_snapshot/u);
+    assert.doesNotMatch(output, /event: (?:cognitive_|memory_updated)/u);
+  }
+  const isolation = appEvents ? Promise.all([checkUnprivilegedStream(alternate, ""),
+    checkUnprivilegedStream(api.cookie, "?scopeId=scope%3Aother")]) : undefined;
+  const stream = await fetch(api.origin + (appEvents ? "/api/events" : "/api/v3/cognitive/events"), { headers: { cookie: api.cookie }, signal: AbortSignal.timeout(35_000) });
   assert.equal(stream.status, 200);
   const reader = stream.body!.getReader();
   let events = "";
@@ -39,13 +65,33 @@ try {
     }
   }
   try {
-    await observe("cognitive_snapshot");
+    await observe(appEvents ? "todo_snapshot" : "cognitive_snapshot");
+    if (appEvents) {
+      await observe("memory_updated");
+      events = "";
+      const saved = await fetch(api.origin + "/api/memory", { method: "POST", headers: { origin: api.origin,
+        cookie: api.cookie, "content-type": "application/json" }, body: JSON.stringify({
+        title: "Synthetic app stream note", body: "Synthetic note content", tier: "L2", domain: "general",
+      }) });
+      assert.equal(saved.status, 200);
+      await observe("memory_updated");
+      assert.doesNotMatch(events, /Synthetic (?:app stream note|note content)/u);
+    }
     await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Quasar\nSee [[Manual]].\n", summary: "Quasar introduction" })] });
     const input = await api.json("/cognitive/capture-batch", { text: "Quasar introduction prose" });
     assert.equal(input.items[0].duplicate, false);
     assert.equal((await api.json("/cognitive/capture-batch", { text: "Quasar introduction prose" })).items[0].duplicate, true);
     await observe("cognitive_item_updated");
     await observe("wiki_proposal_created");
+    const listConversations = async (query = "") => {
+      const response = await fetch(api.origin + "/api/conversations" + query, { headers: { cookie: api.cookie } });
+      assert.equal(response.status, 200);
+      return (await response.json()).conversations as { conversationId: string }[];
+    };
+    const visible = await listConversations();
+    const includingBackground = await listConversations("?includeBackground=1");
+    assert.ok(includingBackground.length > visible.length, "background conversations must be filtered by default");
+
     const { proposals: [first] } = await api.json("/wiki/proposals?status=PENDING");
     assert.equal(first.originId, input.items[0].id);
     assert.equal((await api.json("/wiki/proposals/" + first.id + "/apply", {})).proposal.status, "APPLIED");
@@ -64,6 +110,7 @@ try {
       (file: { relPath: string }) => file.relPath === outcome.conflictPath));
   } finally {
     await reader.cancel();
+    await isolation;
   }
 
   await fake.queue({ scripts: [response(router, { ...triage("skim"), takeaways: ["Unique browser material"] })] });
@@ -73,6 +120,13 @@ try {
   const equal = api.cookie.indexOf("=");
   await cdp.send("Network.setCookie", { url: api.origin, name: api.cookie.slice(0, equal),
     value: api.cookie.slice(equal + 1), httpOnly: true });
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    window.aegisFixtureStreams = [];
+    const NativeSource = window.EventSource;
+    window.EventSource = class extends NativeSource {
+      constructor(url, options) { super(url, options); window.aegisFixtureStreams.push(this); }
+    };
+  ` });
   await cdp.send("Page.navigate", { url: api.origin });
   await cdp.waitFor('Boolean(document.querySelector(\'[data-nav-view="approvals"]\'))');
   await clickConsole(cdp, '[data-nav-view="approvals"]');
@@ -83,6 +137,7 @@ try {
   await clickConsole(cdp, '#batch-paste ~ div button[type="submit"]');
   await cdp.waitFor("[...document.querySelectorAll('[data-cognitive-item]')].some(el => el.textContent.includes('Browser capture fixture prose') && el.textContent.includes('已消化'))");
   assert.ok(await cdp.evalJs("document.querySelectorAll('[data-wiki-proposal]').length >= 2"));
+  assert.deepEqual(await cdp.evalJs("aegisFixtureStreams.filter(s => s.readyState !== 2).map(s => new URL(s.url).pathname)"), ["/api/events"]);
   await clickConsole(cdp, '[data-nav-view="workspace"]');
   await clickConsole(cdp, "[data-vault-toggle]");
   await cdp.waitFor("document.querySelector('[data-vault-browser]')?.textContent.includes('wiki/index.md')");
@@ -92,6 +147,8 @@ try {
   await cdp.waitFor("[...document.querySelectorAll('[data-vault-browser] article button')].some(b => b.textContent === 'Manual')");
   await cdp.evalJs("[...document.querySelectorAll('[data-vault-browser] article button')].find(b => b.textContent === 'Manual').click()");
   await cdp.waitFor("document.querySelector('[data-vault-browser] article')?.textContent.includes('Navigable handbook')");
+  assert.equal(await cdp.evalJs("document.querySelector('[data-vault-browser] article ol')?.start"), 3);
+  assert.equal(await cdp.evalJs("document.querySelectorAll('[data-vault-browser] article ol li').length"), 3);
   await cdp.evalJs("[...document.querySelectorAll('[data-vault-browser] [role=tab]')].find(b => b.textContent === '原典').click()");
   await cdp.waitFor("Boolean(document.querySelector('[data-vault-browser] li button'))");
   await cdp.evalJs("[...document.querySelectorAll('[data-vault-browser] li button')].find(b => b.textContent.endsWith('/source.md')).click()");
@@ -107,7 +164,24 @@ try {
   assert.equal(local.errorCode, "cognitive_disclosure_required");
   assert.match(local.source, /sensitive: true/);
   assert.equal((await fake.stats()).totalPhysicalRequests, modelRequests);
-  console.log(JSON.stringify({ status: "PASS", authentication: true, csrf: true, scopeIsolation: true,
+  const skipResponse = response(router, triage("skip"));
+  await fake.queue({ scripts: [response(router, "invalid schema"), response(router, "invalid schema")] });
+  const retryId = (await api.json("/cognitive/capture-batch", { text: "Retry and archive synthetic material." })).items[0].id;
+  await eventually(async () => (await api.json("/cognitive/items?view=failed")).items.some(
+    (item: { id: string }) => item.id === retryId));
+  await fake.queue({ scripts: [skipResponse] });
+  await api.json("/cognitive/items/" + retryId + "/retry", {});
+  await eventually(async () => (await api.json("/cognitive/items/" + retryId)).item.status === "READY");
+  assert.equal((await api.call("/cognitive/items/" + retryId + "/dismiss", { dismissed: true }, alternate)).status, 403);
+  const dismiss = await api.json("/cognitive/items/" + retryId + "/dismiss", { dismissed: true });
+  assert.ok(dismiss.item.dismissedAt);
+  assert.ok((await api.json("/cognitive/items?view=dismissed")).items.some((item: { id: string }) => item.id === retryId));
+  const restore = await api.json("/cognitive/items/" + retryId + "/dismiss", { dismissed: false });
+  assert.equal(restore.item.dismissedAt, null);
+  assert.ok(!(await api.json("/cognitive/items?hideSkipped=1")).items.some((item: { id: string }) => item.id === retryId));
+  assert.ok((await api.json("/cognitive/items/dismiss-skipped", {})).count >= 1);
+  assert.ok((await api.json("/cognitive/items?view=dismissed")).items.some((item: { id: string }) => item.id === retryId));
+  console.log(JSON.stringify({ status: "PASS", queueRetried: true, dismissedAndRestored: true, skippedArchived: true, authentication: true, csrf: true, scopeIsolation: true,
     pathJail: true, sseEvents: 3, browserCapture: true, browserWikilink: true, browserCritique: true,
     localOnlyModelRequests: 0, conflictSaved: true }));
 } finally {

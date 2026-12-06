@@ -1,16 +1,17 @@
 import { sha256Hex } from "../../governance/canonical.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
-import { clipWebText } from "../web/reader.ts";
-import type { CaptureEntry } from "./capture.ts";
+import { captureTitle, type CaptureEntry } from "./capture.ts";
 
 export const GROK_BRIEFING_TAG = "[Grok-Briefing]";
 export const GROK_BRIEFING_LIMIT = 20;
 
 export function isGrokBriefing(text: string) {
   const intro = text.slice(0, 400);
-  const tag = /^\s*(?:#{1,6}\s*)?(?:\[Grok-Briefing\]|Grok(?: Bot)?\s*(?:技术)?(?:早报|briefing))(?=\s|[:：]|$)/iu;
+  const tag = /^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:\[Grok-Briefing\]|Grok(?: Bot)?\s*(?:技术)?(?:早报|briefing)|(?:AI\s*)?每日早报|技术早报|Daily Briefing)(?=\s|[·:：*]|$)/iu;
   if (tag.test(intro)) return true;
   const sample = text.slice(0, 16_000);
+  const linkedItems = sample.match(/^\s*(?:[-*•]|\d{1,2}[.)、])\s+[^\r\n]+https?:\/\/(?:www\.)?(?:x\.com|github\.com)\//gimu) ?? [];
+  if (linkedItems.length >= 2) return true;
   return /^(?:#{1,6}\s+|\s*\d{1,2}[.)、]\s+)\S/imu.test(sample) &&
     /(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?(?:亮点|highlights?)\s*[:：]/iu.test(sample) &&
     /(?:^|\n)\s*(?:[-*]\s*)?(?:\*\*)?(?:争议点|controversy|caveats?)\s*[:：]/iu.test(sample) &&
@@ -31,16 +32,33 @@ export function parseGrokBriefing(input: string, normalizeUrl: (value: string) =
     if (!url && !material.trim()) return;
     if (Buffer.byteLength(material) > 64 * 1024) throw new Error("capture_size_invalid");
     const warnings = [...new Set(scanMemoryText(material, { capacityChars: 64 * 1024 }).hits.map((hit) => hit.class))];
-    entries.push({ title: clipWebText(current.title, 512), url, text: material, hash: sha256Hex(material),
+    entries.push({ title: captureTitle(current.title), url, text: material, hash: sha256Hex(material),
       kind: "grok_briefing", warnings });
     if (entries.length > GROK_BRIEFING_LIMIT) throw new Error("capture_count_invalid");
   };
   const intro: string[] = [];
-  for (const line of text.split("\n")) {
-    const heading = /^(?:#{1,6}\s+|\s*\d{1,2}[.)、]\s+)(\S.*)$/u.exec(line)?.[1];
-    if (heading && !isGrokBriefing(line)) {
+  const lines = text.split("\n");
+  for (const [index, line] of lines.entries()) {
+    if (isGrokBriefing(line)) continue;
+    const item = /^\s*(?:[-*•]|\d{1,2}[.)、])\s+(\S.*)$/u.exec(line)?.[1];
+    const heading = /^#{1,6}\s+(\S.*)$/u.exec(line)?.[1];
+    let following = index + 1;
+    if (heading) while (following < lines.length && !lines[following]?.trim()) following++;
+    if (/^\s*\*\*[^*]+\*\*\s*$/u.test(line) ||
+        (heading && /^\s*(?:[-*•]|\d{1,2}[.)、])\s/u.test(lines[following] ?? ""))) {
       append();
-      current = { title: heading, lines: [] };
+      current = undefined;
+      intro.push(line);
+      continue;
+    }
+    const title = item ?? heading;
+    if (title) {
+      if (item && /^(?:\*\*)?(?:亮点|争议点|highlights?|caveats?)\s*[:：]/iu.test(item) && current) {
+        current.lines.push(line);
+        continue;
+      }
+      append();
+      current = { title, lines: [] };
     } else if (current) current.lines.push(line);
     else if (!isGrokBriefing(line)) intro.push(line);
   }

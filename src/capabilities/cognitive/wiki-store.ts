@@ -1,3 +1,4 @@
+import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { createCognitiveStore, type CognitiveOwner, type WikiProposal } from "../../governance/cognitive-store.ts";
@@ -50,7 +51,7 @@ export function unifiedDiff(path: string, before: string | null, after: string):
 
 export function createWikiStore(options: {
   db: DatabaseSync; owner: CognitiveOwner; root: string; writer: ReturnType<typeof createVaultWriter>;
-  guard: (text: string) => void; mayDisclose: (content: string) => boolean;
+  zone?: string; guard: (text: string) => void; mayDisclose: (content: string) => boolean;
 }) {
   const { db, owner, root, writer, guard, mayDisclose } = options;
   const store = createCognitiveStore(db);
@@ -101,6 +102,16 @@ export function createWikiStore(options: {
   };
   return {
     read, optional, tree, indexText, topicSnapshot, allowedForModel,
+    titledTree(selected?: typeof directories[number]) {
+      return tree(selected).map((file) => {
+        if (!file.relPath.endsWith(".md")) return file;
+        try {
+          const content = read(file.relPath).content;
+          const title = content.match(/^#\s+([^\r\n]+)/mu)?.[1]?.trim().slice(0, 200);
+          return { ...file, title };
+        } catch { return file; }
+      });
+    },
     retrieveRelatedWikiPages(query: string, topK = 5) {
       const terms = [...new Set(query.toLowerCase().match(/[\p{Script=Han}\p{L}\p{N}]{3,}/gu) ?? [])].slice(0, 24);
       if (!terms.length) return [];
@@ -175,7 +186,7 @@ export function createWikiStore(options: {
       const stamp = " (" + id + ")";
       if (!logContent.split("\n").some((line) => line.endsWith(stamp))) {
         const source = store.getItem(owner, proposal.origin_id)?.raw_rel_path ?? proposal.origin_id;
-        const entry = "- " + new Date().toISOString() + " " + source + " → [[" + name + "]]" + stamp + "\n";
+        const entry = "- " + formatLocalIsoTimestamp(new Date(), options.zone) + " " + source + " → [[" + name + "]]" + stamp + "\n";
         writeMetadata("wiki/log.md", logContent + (logContent.endsWith("\n") ? "" : "\n") + entry, log?.contentDigest ?? null);
       }
       withImmediateTx(db, () => {

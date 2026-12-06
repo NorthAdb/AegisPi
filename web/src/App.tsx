@@ -1,3 +1,4 @@
+import { forwardAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
 import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
@@ -34,6 +35,9 @@ export const App: React.FC = () => {
   const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
+  const [pinRequest, setPinRequest] = useState(0);
+  const [vaultPath, setVaultPath] = useState<string>();
+  const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [chatThinking, setChatThinking] = useState<{ conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null>(null);
   const [modelChoices, setModelChoices] = useState<string[]>([]);
   const switchingModel = useRef(false);
@@ -222,6 +226,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!principalId) return;
     const source = new EventSource("/api/events");
+    forwardAppEvents(source);
     source.addEventListener("todo_snapshot", (event: MessageEvent<string>) => {
       const { reminders } = JSON.parse(event.data) as { reminders: PersonalTodoView[] };
       setTodoReminders(reminders);
@@ -321,11 +326,11 @@ export const App: React.FC = () => {
     broadcastAuthEnded();
   };
 
-  const handleCreateConversation = async (draft?: string) => {
+  const handleCreateConversation = async (draft?: string, title?: string) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     try {
-      const res = await api.createConversation("router");
+      const res = await api.createConversation("router", title);
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
@@ -342,6 +347,7 @@ export const App: React.FC = () => {
                   runtimeEpoch: epoch,
                   isActiveEpoch: true,
                   createdAt: Date.now(),
+                  title,
                 },
               ],
         );
@@ -388,11 +394,15 @@ export const App: React.FC = () => {
   const draftEpoch = conversations.find((item) => item.conversationId === selectedConversationId)?.runtimeEpoch ?? activeRuntimeEpoch;
   const chatDraftKey = draftKey(principalId, draftEpoch, selectedConversationId ?? "new", "chat");
   const chatDraft = readDraft<unknown>(chatDraftKey);
+  const openVaultFile = (file: string) => { setVaultPath(file); changeView("workspace"); };
+  const openCognitiveItem = (id: string) => { setCognitiveItemId(id); changeView("approvals"); };
   const commands: Command[] = [
     ...views.map(({ id, label }) => ({ id: `view-${id}`, title: label, group: "视图", keywords: id, run: () => changeView(id) })),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
     { id: "audit", title: "操作记录", group: "控制台", keywords: "审计 audit", run: () => openAuditLog() },
     ...(canManageSettings ? [{ id: "settings", title: "打开设置", group: "控制台", keywords: "settings", run: () => setSettingsSection("models") }] : []),
+    ...(canManageWorkspace ? [{ id: "settings-workspace", title: "打开工作区设置", group: "控制台",
+      keywords: "workspace vault budget", run: () => setSettingsSection("workspace") }] : []),
     ...Object.entries(themes).map(([theme, label]) => ({
       id: `theme-${theme}`, title: label, group: "主题", keywords: theme, run: () => setTheme(theme as Theme),
     })),
@@ -477,7 +487,7 @@ export const App: React.FC = () => {
           />
         )}
         {activeView === "workspace" && (
-          <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch}
+          <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
             onToast={showToast}
             onJumpToConversation={openConversation}
             onOpenAuditLog={openAuditLog}
@@ -488,6 +498,8 @@ export const App: React.FC = () => {
         {activeView === "approvals" && (
           <ApprovalsView
             principalId={principalId}
+            onOpenVaultFile={openVaultFile}
+            cognitiveItemId={cognitiveItemId}
             settingsOpen={Boolean(settingsSection)}
             reminders={todoReminders}
             onFollowUpTodo={handleFollowUpTodo}
@@ -500,7 +512,8 @@ export const App: React.FC = () => {
         {activeView === "memory" && <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />}
       </ConsoleShell>
       <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen}
-        conversationSearch={conversationManagement} onConversation={openConversation} />
+        conversationSearch={conversationManagement} onConversation={openConversation}
+        onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
       {conversationDialog && <ConversationDialog {...conversationDialog} onClose={() => setConversationDialog(undefined)}
         onSave={(title) => title === undefined ? deleteConversation(conversationDialog.item) :
           saveConversation(conversationDialog.item, { title })} />}
@@ -521,7 +534,7 @@ export const App: React.FC = () => {
             openConversation(id);
             void refreshGlobalData();
           }}
-          onOpenPins={() => { setSettingsSection(null); changeView("workspace"); }}
+          onOpenPins={() => { setSettingsSection(null); setPinRequest((value) => value + 1); changeView("workspace"); }}
         />
       )}
     </>

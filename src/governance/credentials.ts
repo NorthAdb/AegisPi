@@ -69,6 +69,8 @@ export class Stage1EgressBlockedError extends Error {
   }
 }
 
+export const LOCAL_MODEL_CREDENTIAL = "aegispi-loopback-no-auth";
+
 export function isLoopbackHost(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase();
   return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "::1" || normalized === "[::1]";
@@ -787,6 +789,11 @@ export class HostCredentialVault {
       allowedModelIds: [...binding.allowedModelIds],
     });
     this.#secrets.set(binding.slotId, secretValue);
+  }
+
+  removeModelSlot(slotId: string): void {
+    this.#bindings.delete(slotId);
+    this.#secrets.delete(slotId);
   }
 
   getBinding(slotId: string): CredentialSlotBinding | undefined {

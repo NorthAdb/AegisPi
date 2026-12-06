@@ -6,6 +6,7 @@ type StreamEvent = Parameters<AssistantMessageEventStream["push"]>[0];
 function createSecretProjection(markers: readonly SlotMarkerSpec[]) {
   const blocks = new Map<number, { text: string; scanner: ReturnType<typeof createStreamingSecretScanner> }>();
   const completedTools = new Map<number, ToolCall>();
+  const completedText = new Map<number, { original: string; redacted: string }>();
   const complete = (value: string) => {
     const scanner = createStreamingSecretScanner(markers);
     return scanner.write(value) + scanner.flush();
@@ -41,13 +42,17 @@ function createSecretProjection(markers: readonly SlotMarkerSpec[]) {
     content: message.content.map((block, index) => {
       if (block.type === "toolCall") return pending && completedTools.has(index) ?
         structuredClone(completedTools.get(index)!) : safeTool(block, pending);
+      const original = block.type === "text" ? block.text : block.thinking;
       const buffered = pending ? blocks.get(index)?.text : undefined;
+      const cached = pending ? completedText.get(index) : undefined;
+      const redacted = buffered ?? (cached?.original === original ? cached.redacted : complete(original));
+      if (pending && buffered === undefined && cached?.original !== original) completedText.set(index, { original, redacted });
       if (block.type === "text") return {
-        ...block, text: buffered ?? complete(block.text),
+        ...block, text: redacted,
         ...(block.textSignature ? { textSignature: complete(block.textSignature) } : {}),
       };
       return {
-        ...block, thinking: buffered ?? complete(block.thinking),
+        ...block, thinking: redacted,
         ...(block.thinkingSignature ? { thinkingSignature: complete(block.thinkingSignature) } : {}),
       };
     }),
@@ -72,7 +77,9 @@ function createSecretProjection(markers: readonly SlotMarkerSpec[]) {
       case "text_end":
       case "thinking_end":
         blocks.delete(event.contentIndex);
-        return { ...event, content: complete(event.content), partial: safeMessage(event.partial, true) };
+        const redacted = complete(event.content);
+        completedText.set(event.contentIndex, { original: event.content, redacted });
+        return { ...event, content: redacted, partial: safeMessage(event.partial, true) };
       case "toolcall_delta":
         // A partial JSON argument may contain a credential encoded with JSON escapes.
         return { ...event, delta: "", partial: safeMessage(event.partial, true) };

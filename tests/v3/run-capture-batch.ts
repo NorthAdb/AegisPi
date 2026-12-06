@@ -1,3 +1,5 @@
+import { formatLocalIsoTimestamp } from "../../src/governance/local-time.ts";
+import { parseCognitiveJson } from "../../src/runtime/pi-sdk/cognitive-job.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
@@ -49,6 +51,17 @@ try {
     "https://example.test/additional",
     "最后一段记录",
   ].join("\r\n\r\n");
+  const chinese = parseCaptureBatch("**AI 每日早报 · 12 月 6 日**\n\n**AI 讨论**\n" +
+    "- **新功能发布** [帖](https://x.com/example/status/9)\n\n### 你的关注\n- 公开仓库 [仓库](https://github.com/example/repo)");
+  assert.equal(chinese.length, 2);
+  assert.ok(chinese.every((entry) => entry.kind === "grok_briefing"));
+  assert.deepEqual(chinese.map((entry) => entry.title), ["新功能发布 帖", "公开仓库 仓库"]);
+  const grouped = parseCaptureBatch("**AI 讨论**\n\n一条合成记录。", "batch");
+  assert.equal(grouped.length, 1);
+  assert.match(grouped[0]!.text!, /AI 讨论/);
+  assert.deepEqual(parseCognitiveJson('前缀 {bad} 示例 {"nested":{"value":"} 内部括号"}} 后缀'), { nested: { value: "} 内部括号" } });
+  assert.equal(formatLocalIsoTimestamp(new Date("2026-12-06T06:26:43Z"), "Asia/Hong_Kong"), "2026-12-06T14:26:43+08:00");
+  assert.equal(formatLocalIsoTimestamp(new Date("2026-07-06T06:26:43Z"), "America/St_Johns"), "2026-07-06T03:56:43-02:30");
   const entries = parseCaptureBatch(paste);
   assert.equal(entries.length, 12);
   assert.equal(entries[0]?.title, "微信转发标题");

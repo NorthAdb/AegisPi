@@ -185,6 +185,9 @@ try {
   await controlK();
   await setInput("[data-command-panel] input", "quarterlyforecast");
   await has(historyRow);
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+  await has(historyRow + '[data-keyboard-highlighted="true"]');
   await click(historyRow);
   await cdp.waitFor("!document.querySelector('[data-command-panel]')");
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { KeyboardKey, KeyboardShortcut, SearchDialog } from "@earendil-works/elanor-react";
-import { api, type ConversationSearchResult } from "../client/api";
+import { api, cognitiveApi, type CognitiveItemView, type ConversationSearchResult } from "../client/api";
 
 export type Command = {
   id: string;
@@ -11,16 +11,32 @@ export type Command = {
   run: () => void;
 };
 
-export function CommandPalette({ commands, open, onOpenChange, conversationSearch, onConversation }: {
+export function CommandPalette({ commands, open, onOpenChange, conversationSearch, onConversation, onVaultFile, onCognitiveItem }: {
   commands: Command[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   conversationSearch: boolean;
   onConversation: (id: string) => void;
+  onVaultFile: (path: string) => void;
+  onCognitiveItem: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<{ query: string; rows: ConversationSearchResult[]; failed?: boolean }>();
+  const [vaultFiles, setVaultFiles] = useState<{ relPath: string; title?: string }[]>([]);
+  const [recent, setRecent] = useState<CognitiveItemView[]>([]);
+  const [highlighted, setHighlighted] = useState<string>();
   const trimmed = query.trim();
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void cognitiveApi.tree(undefined, true).then(({ data }) => {
+      if (active) setVaultFiles(data.ok ? data.files : []);
+    }).catch(() => { if (active) setVaultFiles([]); });
+    void cognitiveApi.items(0, "all").then(({ data }) => {
+      if (active) setRecent(data.ok ? data.items : []);
+    }).catch(() => { if (active) setRecent([]); });
+    return () => { active = false; setVaultFiles([]); setRecent([]); };
+  }, [open]);
   useEffect(() => {
     if (!open || !conversationSearch || !trimmed || Array.from(trimmed).length > 128) return;
     const controller = new AbortController();
@@ -56,13 +72,24 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
   const searches = currentHistory?.rows.map((item): Command => ({
     id: `history-${item.runtimeEpoch}-${item.conversationId}`,
     title: item.title || `会话 #${item.conversationId}`, group: item.archived ? "已归档" : "历史会话",
-    snippet: item.snippet, run: () => onConversation(item.conversationId),
+    snippet: item.snippet.replace(/\[([^\]]+)\]\([^)]+\)/gu, "$1").replace(/[`*#]/gu, ""), run: () => onConversation(item.conversationId),
   })) ?? [];
-  const results = [...searches, ...matches];
+  const matchesQuery = (text: string) => terms.every((term) => text.toLocaleLowerCase().includes(term));
+  const knowledge: Command[] = trimmed ? [
+    ...vaultFiles.filter(({ relPath, title }) => matchesQuery(relPath + " " + (title ?? ""))).slice(0, 10).map(({ relPath, title }) => ({
+      id: "vault-" + relPath, title: title || relPath.split("/").at(-1)!, snippet: relPath, group: "Vault",
+      run: () => onVaultFile(relPath),
+    })),
+    ...recent.filter((item) => matchesQuery(item.title + " " + (item.preview ?? ""))).slice(0, 8).map((item) => ({
+      id: "cognitive-" + item.id, title: item.title, snippet: item.preview, group: "消化条目", run: () => onCognitiveItem(item.id),
+    })),
+  ] : [];
+  const results = [...searches, ...knowledge, ...matches];
   const pending = conversationSearch && trimmed && Array.from(trimmed).length <= 128 && !currentHistory;
   function close(next: boolean) {
     setQuery("");
     setHistory(undefined);
+    setHighlighted(undefined);
     onOpenChange(next);
   }
   return (
@@ -70,15 +97,23 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
       <SearchDialog.Popup aria-label="命令面板" className="command-panel" data-command-panel value={query} onValueChange={(value) => {
         setQuery(value);
         setHistory(undefined);
+        setHighlighted(undefined);
       }}>
         <SearchDialog.Form onSubmit={(event) => {
           event.preventDefault();
-          if (searches.length && !pending) {
+          const chosen = results.find((entry) => entry.id === highlighted) ?? (!pending ? results[0] : undefined);
+          if (chosen) {
             close(false);
-            searches[0]!.run();
+            chosen.run();
           }
         }}>
-          <SearchDialog.Input aria-label="搜索命令或会话" placeholder="搜索命令或会话…" />
+          <SearchDialog.Input aria-label="搜索命令、会话和 Vault" placeholder="搜索命令、会话和 Vault…"
+            onKeyDownCapture={(event) => {
+              if (results.length !== 1 || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              setHighlighted(results[0]!.id);
+            }} />
           <SearchDialog.Close aria-label="关闭命令面板" />
         </SearchDialog.Form>
         <SearchDialog.Results>
@@ -86,7 +121,8 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
             currentHistory?.failed ? "无法搜索历史会话，请重试。" : "未找到匹配项。"}</SearchDialog.Message>}
           <SearchDialog.List aria-label="命令结果">
             {results.map((command) => (
-              <SearchDialog.Result className="command-result" key={command.id} href="/" value={command.id} data-command={command.id}
+              <SearchDialog.Result className={`command-result ${highlighted === command.id ? "bg-filled" : ""}`} key={command.id} href="/" value={command.id} data-command={command.id}
+                data-keyboard-highlighted={highlighted === command.id || undefined}
                 onClick={(event) => {
                   event.preventDefault();
                   close(false);

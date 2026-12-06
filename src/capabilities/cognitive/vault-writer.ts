@@ -1,3 +1,4 @@
+import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync,
   unlinkSync, writeFileSync, type BigIntStats } from "node:fs";
@@ -91,7 +92,7 @@ function digestAt(root: string, relative: string): string | null {
   return lstatSync(absolutePath, { throwIfNoEntry: false }) ? readOperatorWorkspaceFile(root, relative, "download").contentDigest : null;
 }
 
-export function createVaultWriter(options: { activeRoot: () => string | null | undefined; dataDir: string; auditDenial: AuditDenial }) {
+export function createVaultWriter(options: { activeRoot: () => string | null | undefined; dataDir: string; auditDenial: AuditDenial; zone?: string }) {
   const deny = (code: string, reasons?: readonly string[]): never => {
     options.auditDenial(code, reasons);
     throw new Error(code);
@@ -150,7 +151,7 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
         }
       }
 
-      const timestamp = new Date().toISOString();
+      const timestamp = formatLocalIsoTimestamp(new Date(), options.zone);
       const date = timestamp.slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
       const slug = path.posix.basename(relative, ".md").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48) || "note";
       const metadata = { targetRelPath: relative, expectedBaseSha256: input.expectedBaseSha256 ?? null, diskSha256, savedAt: timestamp };

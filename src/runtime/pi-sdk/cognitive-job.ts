@@ -15,12 +15,31 @@ type Execution = { signal: AbortSignal;
 type RadarRequest = { prompt: string; payload: string; signal: AbortSignal; authorized: () => boolean;
   output?: { value: unknown; costMu: number } };
 
-function parseCognitiveJson(text: string): unknown {
-  // Some providers wrap otherwise valid JSON in a single Markdown fence.
-  // The host still scans the result and validates each phase's schema before persisting it.
+export function parseCognitiveJson(text: string): unknown {
   const trimmed = text.trim();
-  const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]+)\r?\n```$/i.exec(trimmed);
-  return JSON.parse(fenced?.[1] ?? trimmed);
+  try { return JSON.parse(trimmed); } catch { /* Providers may wrap an object in prose or a fence. */ }
+  const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]+)\r?\n```$/iu.exec(trimmed);
+  if (fenced) {
+    try { return JSON.parse(fenced[1]!); } catch { /* Extract a balanced object below. */ }
+  }
+  let start = -1;
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"' && depth) quoted = true;
+    else if (ch === "{") {
+      if (depth++ === 0) start = i;
+    } else if (ch === "}" && depth && --depth === 0) {
+      try { return JSON.parse(trimmed.slice(start, i + 1)); } catch { /* Skip invalid objects in surrounding prose. */ }
+    }
+  }
+  throw new Error("cognitive_model_json_invalid");
 }
 export const COGNITIVE_TASK_KIND = "aegis.cognitive";
 export const RADAR_TASK_KIND = "aegis.radar-analysis";

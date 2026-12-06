@@ -136,6 +136,7 @@ try {
   await click('[aria-label="关闭设置"]');
   await cdp.waitFor("!document.querySelector('[data-settings-dialog]')");
   await click('[data-nav-view="workspace"]');
+  await click("[data-advanced-workspace] > summary");
   const readRow = '[data-mcp-pin="custom-fixture:read_report"]';
   await has(readRow + '[data-pin-state="QUARANTINED"]');
   const quarantineShots = await reviewConsoleThemes(cdp, out, "mcp-quarantine", readRow);

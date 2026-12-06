@@ -424,7 +424,7 @@ select[aria-label="颜色主题"] {
 .chat-composer button, .chat-composer label:has(input[type="checkbox"]), .chat-transcript summary { min-height: 44px; }
 .chat-transcript summary { align-content: center; }
 .composer-inner .composer-footer, .composer-status {
-  display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; min-width: 0;
 }
 .composer-footer > span { white-space: nowrap; }
 .composer-footer progress { width: clamp(24px, 8vw, 80px); flex: 0 1 auto; height: 4px; accent-color: var(--muted); }
@@ -659,3 +659,14 @@ select[aria-label="颜色主题"] {
 .governance-page select, .settings-layout select, .audit-content select { height: 44px; }
 .console-shell :is(button, a)[data-action="preview-memory-md"], .console-shell [data-workspace-browse] { border: 1px solid var(--line); }
 .memory-notes-table .chat-table-scroll table { min-width: 0; table-layout: fixed; }
+
+
+:root[data-theme="dark"] button:disabled {
+  opacity: 0.72;
+}
+[data-view-panel="workspace"] button[data-hierarchy="tertiary"]:not([class*="border"]) {
+  border: 1px solid var(--line);
+}
+[data-view-panel="workspace"] button[data-hierarchy="tertiary"]:hover:not(:disabled) {
+  background-color: var(--filled);
+}

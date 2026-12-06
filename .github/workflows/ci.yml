@@ -69,6 +69,7 @@ jobs:
       - run: node tests/v3/run-trust-profile-and-vault-writer.ts
       - run: node tests/v3/run-db-v19-migration.ts
       - run: node tests/v3/run-capture-batch.ts
+      - run: node tests/v3/run-v31-model-reload.ts
       - run: node tests/v3/run-cognitive-pipeline.ts
       - run: node tests/v3/run-rss-and-briefing.ts
       - run: node tests/v3/run-radar-grok-sentinel.ts
@@ -103,3 +104,4 @@ jobs:
       - run: node tests/stage3/run-sandbox-pipeline.ts
       - run: node tests/stage2/run-browser-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts
+      - run: node tests/v3/run-inbox-e2e.ts --app-events

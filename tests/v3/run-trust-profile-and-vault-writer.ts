@@ -54,14 +54,16 @@ async function checkLiveSettings() {
   const closed = once(child, "close");
   let stdout = "";
   child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-  child.stderr.resume();
+  let stderr = "";
+  child.stderr.on("data", (chunk) => { stderr = (stderr + chunk.toString()).slice(-2400); });
   try {
     let origin: string | undefined;
-    for (let attempt = 0; attempt < 250 && !origin && child.exitCode === null; attempt++) {
+    const deadline = Date.now() + 60_000;
+    while (!origin && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
       origin = /"baseUrl":"(http:\/\/127\.0\.0\.1:\d+)"/.exec(stdout)?.[1];
       if (!origin) await delay(100);
     }
-    assert.ok(origin, "fixture host did not start");
+    assert.ok(origin, "fixture host did not start: " + stderr.replaceAll(root, "<fixture>"));
     const call = (route: string, method = "GET", body?: unknown, cookie?: string) => fetch(origin + route, {
       method, headers: { origin, ...(cookie ? { cookie } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),

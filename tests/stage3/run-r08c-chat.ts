@@ -123,6 +123,23 @@ try {
   await cdp.send("Page.bringToFront");
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   const click = (selector: string) => clickConsole(cdp, selector);
+  const activateLastMessageButton = (selector: string) => until(async () => {
+    const { result } = await cdp.send<{ result: { value: boolean } }>("Runtime.evaluate", {
+      expression: `(() => {
+        const button = [...document.querySelectorAll(${JSON.stringify(selector)})].at(-1);
+        if (!button || button.disabled) return false;
+        button.scrollIntoView({ block: "center", behavior: "instant" });
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+        if (!button.contains(hit)) return false;
+        button.click();
+        return true;
+      })()`,
+      returnByValue: true,
+      userGesture: true,
+    });
+    return result.value;
+  });
   const parentSelector = `[data-conversation-item="${id}"]`;
   try { await until(() => cdp.evalJs(`Boolean(document.querySelector(${JSON.stringify(parentSelector)}))`)); }
   catch (error) {
@@ -153,13 +170,37 @@ try {
     return table.scrollWidth > table.clientWidth && document.documentElement.scrollWidth === innerWidth;
   })()`), true);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await clickConsole(cdp, '[aria-label="复制 Markdown"]', true);
-  const copied = await until(async () => (await cdp.evalJs<string>("navigator.clipboard.readText()")) || undefined);
-  assert.equal(copied.replace(/\r\n/g, "\n"), markdown);
+  await cdp.send("Page.bringToFront");
+  await cdp.evalJs(`(() => {
+    const writeText = navigator.clipboard.writeText.bind(navigator.clipboard);
+    Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async (value) => {
+      try {
+        await writeText(value);
+        window.aegisClipboardWrite = { value };
+      } catch (error) {
+        window.aegisClipboardWrite = { error: String(error) };
+        throw error;
+      }
+    } });
+  })()`);
+  await activateLastMessageButton('[aria-label="复制 Markdown"]');
+  // Verify the actual browser write completed with the full Markdown. The OS clipboard is shared with the desktop.
+  const copied = await until(() => cdp.evalJs<{ value?: string; error?: string } | undefined>("window.aegisClipboardWrite"));
+  assert.equal(copied.error, undefined);
+  assert.equal(copied.value?.replace(/\r\n/g, "\n"), markdown);
 
   await fake.queue({ scripts: [text("Pi 分支重新生成完成")] });
-  await clickConsole(cdp, '[data-action="retry-message"]', true);
-  await until(() => cdp.evalJs("document.querySelector('[data-chat-stream]')?.textContent.includes('Pi 分支重新生成完成')"));
+  await activateLastMessageButton('[data-action="retry-message"]');
+  try {
+    await until(() => cdp.evalJs("document.querySelector('[data-chat-stream]')?.textContent.includes('Pi 分支重新生成完成')"));
+  } catch (error) {
+    const status = await cdp.evalJs(`({
+      selected: document.querySelector('[data-conversation-item][aria-current=true]')?.dataset.conversationItem,
+      toast: document.querySelector('[data-toast]')?.textContent,
+      state: document.querySelector('[data-chat-stream] [role=alert]')?.textContent,
+    })`);
+    throw new Error("Browser branch did not finish " + JSON.stringify(status), { cause: error });
+  }
   const selectedBranch = await cdp.evalJs<string>("document.querySelector('[data-conversation-item][aria-current=true]').dataset.conversationItem");
   assert.notEqual(selectedBranch, id);
   const retry = await snapshot(selectedBranch);
@@ -187,6 +228,7 @@ try {
 
   await fake.queue({ scripts: [{ kind: "hold_then_text", modelId, holdBarrierKey: "compact", text: "压缩核对摘要" }] });
   await click('[data-action="compact-context"]');
+  await click('[data-action="confirm-compaction"]');
   assert.equal((await fake.waitBarrier("compact", 8_000)).arrived, true);
   assert.equal(await cdp.evalJs("document.querySelector('[data-action=compact-context]').disabled"), true);
   assert.equal((await call(at(editBranch, "compact"), "POST", { runtimeEpoch: epoch })).status, 409);

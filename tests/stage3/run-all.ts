@@ -299,6 +299,8 @@ interface SuiteSpec {
 }
 const browserEvidenceArgs = ["--evidence-dir", path.join(evidenceDir, "screenshots")];
 const stage3Suites: SuiteSpec[] = [
+  // Measure the latency gate before starting browser and Docker suites.
+  { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "trustProfileAndVaultWriter", script: "tests/v3/run-trust-profile-and-vault-writer.ts", timeoutMs: 120_000 },
   { key: "r14a", script: "tests/stage3/run-r14a.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r14b", script: "tests/stage3/run-r14b.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
@@ -306,7 +308,6 @@ const stage3Suites: SuiteSpec[] = [
   { key: "r14cToolImages", script: "tests/stage3/run-r14c-tool-images.ts", timeoutMs: 120_000 },
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
   // Sample watchdog latency before the Docker and browser integration suites.
-  { key: "watchdog", script: "tests/stage3/run-watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
   { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["19", "14"], timeoutMs: 5 * 60_000 },
   { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["19", "15"], timeoutMs: 5 * 60_000 },
@@ -319,6 +320,8 @@ const stage3Suites: SuiteSpec[] = [
   { key: "v3RadarGrokSentinel", script: "tests/v3/run-radar-grok-sentinel.ts", timeoutMs: 5 * 60_000 },
   { key: "v3WikiLint", script: "tests/v3/run-wiki-lint.ts", timeoutMs: 5 * 60_000 },
   { key: "v3InboxE2e", script: "tests/v3/run-inbox-e2e.ts", timeoutMs: 5 * 60_000 },
+  { key: "v31AppEventsE2e", script: "tests/v3/run-inbox-e2e.ts", args: ["--app-events"], timeoutMs: 5 * 60_000 },
+  { key: "v31ModelReload", script: "tests/v3/run-v31-model-reload.ts", timeoutMs: 120_000 },
   { key: "cognitiveBenchAxisB", script: "evals/cognitive-bench/run-axis-b-trifecta.ts", timeoutMs: 5 * 60_000 },
   { key: "cognitiveBenchAxisC", script: "evals/cognitive-bench/run-axis-c-resilience.ts", timeoutMs: 6 * 60_000 },
   { key: "cognitiveBenchAxisADryRun", script: "evals/cognitive-bench/run-axis-a-live.ts", args: ["--mode", "dry-run"], timeoutMs: 10 * 60_000 },
@@ -430,7 +433,7 @@ try {
       }
       dynamicEntries[spec.key] = item;
       console.log(`[run-all] ${spec.key} ${item.status} in ${item.durationMs}ms`);
-      if (spec.key !== demoSuite.key && item.parsed && typeof item.parsed === "object") {
+      if (spec.key !== demoSuite.key && (item.status === "FAIL" || item.parsed && typeof item.parsed === "object")) {
         const evidenceName = spec.key === "uxAuditRegressions"
           ? "stage3-ux-audit-regressions-evidence.json"
           : `stage3-${spec.key.toLowerCase()}-evidence.json`;
@@ -440,6 +443,7 @@ try {
             command: item.command,
             exitCode: item.exitCode,
             durationMs: item.durationMs,
+            ...(item.status === "FAIL" ? { stderrTail: item.stderrTail } : {}),
             report: item.parsed,
             jsonLines: item.jsonLines,
           }, null, 2) + "\n",

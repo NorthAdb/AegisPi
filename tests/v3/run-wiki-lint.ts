@@ -53,6 +53,12 @@ try {
   assert.equal((await fake.stats()).totalPhysicalRequests, 1);
   assert.equal((await runtime.json("/wiki/proposals?status=PENDING&origin_kind=lint")).proposals.length, 5);
 
+  await runtime.tick(outsideQuiet);
+  const manual = await runtime.json("/wiki/lint/run", {});
+  assert.equal(manual.lastRunAt, outsideQuiet);
+  assert.equal((await runtime.json("/wiki/lint/status")).lastRunAt, outsideQuiet);
+  assert.equal((await fake.stats()).totalPhysicalRequests, 1);
+
   const orphan = proposals.find((proposal: { summary: string }) => proposal.summary.startsWith("Orphan"));
   const broken = proposals.find((proposal: { summary: string }) => proposal.summary.startsWith("Broken Wikilink"));
   const edited = fixtures["wiki/topics/Bamboo-Primary.md"] + "\nManual edit.\n";

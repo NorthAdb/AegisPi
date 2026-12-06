@@ -30,6 +30,9 @@ export function memoryConsole(host: AegisHostRuntime, principalId: string, scope
   const actor = { principalId, scopeId, runtimeEpoch: host.runtimeEpoch, now };
   const db = host.govDb;
   return {
+    revision: () => db.prepare(`SELECT note_id, version, archived_at, deleted_at
+      FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND (expires_at IS NULL OR expires_at > ?)
+      ORDER BY note_id`).all(principalId, scopeId, now),
     review: () => ({
       suggestions: listDreamingSuggestions(db, actor, now), drafts: listToolMemoryDrafts(db, actor),
       archived: listArchivedMemory(db, actor).map((note) => ({
@@ -47,8 +50,9 @@ export function memoryConsole(host: AegisHostRuntime, principalId: string, scope
       if (scanBufferInMemory(input.title + "\n" + input.body, host.config.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) {
         throw new MemoryWriteError(400, "memory_scan_blocked");
       }
-      const { note } = saveOperatorMemory(db, actor, input);
-      return { noteId: note.note_id, version: note.version, contentDigest: note.content_digest };
+      const deduplicate = raw !== null && typeof raw === "object" && "deduplicate" in raw && raw.deduplicate === true;
+      const { note, duplicate } = saveOperatorMemory(db, actor, { ...input, deduplicate });
+      return { noteId: note.note_id, version: note.version, contentDigest: note.content_digest, duplicate };
     },
     decide: (id: string, action: "accept" | "ignore", revision: string) =>
       decideDreamingSuggestion(db, actor, id, { action, revision, now, markers: host.config.vault.registeredSlotMarkersForAudit() }),

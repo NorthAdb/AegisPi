@@ -12,6 +12,7 @@ import type { createVaultWriter } from "../capabilities/cognitive/vault-writer.t
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import { readImapMessageReadOnly } from "../capabilities/mail/imap-client.ts";
 import { createQuietWindow } from "../capabilities/memory/dreaming.ts";
+import { WebReadError } from "../capabilities/web/http.ts";
 import { clipWebText } from "../capabilities/web/reader.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace/reader.ts";
 import type { AegisHostRuntime } from "./harness.ts";
@@ -32,10 +33,13 @@ export function createRadarScheduler(options: {
   const now = () => host().config.now?.() ?? Date.now();
   const store = () => createCognitiveStore(host().govDb);
   const shutdown = new AbortController();
-  const inFlight = new Map<string, Promise<{ state: "unchanged" | "baseline" | "changed" | "failed" }>>();
+  const inFlight = new Map<string, Promise<{ state: "unchanged" | "baseline" | "changed" | "failed"; errorCode?: string }>>();
   let interval: ReturnType<typeof setInterval> | undefined;
   let tick: Promise<void> | undefined;
+  let pollRequested = false;
   let lastBriefingAttempt = 0;
+  let briefingRun: Promise<unknown> | undefined;
+  let lintRun: Promise<void> | undefined;
   let quiet: ReturnType<typeof createQuietWindow> | undefined;
   let lastLintAttempt = 0;
 
@@ -182,9 +186,17 @@ export function createRadarScheduler(options: {
       allowed();
       recordRadarCheck(db, owner, source, checkTime, { hash, triggered });
       return { state: baseline ? "baseline" : hash === source.last_content_hash ? "unchanged" : "changed" } as const;
-    } catch {
-      try { checkCurrent(); recordRadarCheck(db, owner, source, checkTime, null); } catch { /* Source or runtime was revoked. */ }
-      return { state: "failed" } as const;
+    } catch (error) {
+      const errorCode = error instanceof WebReadError ? error.message :
+        error instanceof Error && ["radar_source_changed", "radar_model_unavailable", "sentinel_content_blocked",
+          "radar_content_blocked", "search_not_configured"].includes(error.message) ? error.message : "radar_pull_failed";
+      try {
+        checkCurrent();
+        recordRadarCheck(db, owner, source, checkTime, null);
+        writeAuditEvent(db, { entityType: "radar_source", entityId: source.source_id, eventKey: "pull:" + checkTime,
+          eventType: "radar_pull_failed", occurredAt: checkTime, details: { reason: errorCode } });
+      } catch { /* Source or runtime was revoked. */ }
+      return { state: "failed", errorCode } as const;
     }
   }
 
@@ -218,6 +230,24 @@ export function createRadarScheduler(options: {
       analyze: (prompt, data) => analyze(owner, shutdown.signal, prompt, data),
     });
   }
+  function refreshBriefing(owner: CognitiveOwner) {
+    ensure(owner);
+    const time = now();
+    const date = localDate(time).date;
+    if (briefingRun) return briefingRun;
+    lastBriefingAttempt = time;
+    const service = briefing(owner);
+    const previous = service.get(date);
+    briefingRun = service.generate(date, time).then((result) => {
+      if (result && result.highlights_json !== previous?.highlights_json) options.emit(owner, "radar_briefing_updated", date);
+      return result;
+    }).finally(() => { briefingRun = undefined; });
+    return briefingRun;
+  }
+  const quietSettings = () => host().config.dreamingQuietHours ?? { zone: host().config.zone ?? "Asia/Hong_Kong",
+    start: "01:00", end: "05:00" };
+  const lintOwnerKey = (owner: CognitiveOwner) => sha256Hex(canonicalJson([owner.principalId, owner.scopeId, owner.vaultBinding]));
+
   async function turn() {
     let owner: CognitiveOwner;
     try { owner = options.owner(); ensure(owner); } catch { return; }
@@ -230,25 +260,31 @@ export function createRadarScheduler(options: {
     const time = now();
     const clock = localDate(time);
     if (clock.hour >= 7 && time - lastBriefingAttempt >= 60_000) {
-      lastBriefingAttempt = time;
-      try {
-        const service = briefing(owner);
-        const previous = service.get(clock.date);
-        const result = await service.generate(clock.date, time);
-        if (result && result.highlights_json !== previous?.highlights_json) options.emit(owner, "radar_briefing_updated", clock.date);
-      } catch { /* The next scheduled turn can recover a pending publish. */ }
+      try { await refreshBriefing(owner); } catch { /* The next scheduled turn can recover a pending publish. */ }
     }
-    quiet ??= createQuietWindow(host().config.dreamingQuietHours ?? { zone: host().config.zone ?? "Asia/Hong_Kong",
-      start: "01:00", end: "05:00" });
+    await runLint(owner, false);
+  }
+
+  function runLint(owner: CognitiveOwner, manual: boolean) {
+    ensure(owner);
+    if (lintRun) return lintRun;
+    const time = now();
+    quiet ??= createQuietWindow(quietSettings());
     const window = quiet(time);
-    if (!window || time - lastLintAttempt < 60_000) return;
+    if (!manual && (!window || time - lastLintAttempt < 60_000)) return;
     lastLintAttempt = time;
+    const eventKey = window?.key ?? "manual:" + time;
+    lintRun = lintPass(owner, time, eventKey, manual).finally(() => { lintRun = undefined; });
+    return lintRun;
+  }
+
+  async function lintPass(owner: CognitiveOwner, time: number, eventKey: string, manual: boolean) {
     const db = host().govDb;
-    const key = sha256Hex(canonicalJson([owner.principalId, owner.scopeId, owner.vaultBinding]));
+    const key = lintOwnerKey(owner);
     if (db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'wiki_lint' AND entity_id = ? AND event_key = ?")
-      .get(key, window.key)) return;
+      .get(key, eventKey)) return;
     const lint = createWikiLint({ owner, root: ensure(owner).root, wiki: options.wiki(owner), guard, staleDays: host().config.dreamingStaleDays ?? 120,
-      assertActive: () => { ensure(owner); if (!quiet?.(now())) throw new Error("wiki_lint_window_closed"); },
+      assertActive: () => { ensure(owner); if (!manual && !quiet?.(now())) throw new Error("wiki_lint_window_closed"); },
       analyze: (prompt, input) => analyze(owner, shutdown.signal, prompt, input),
       checked: (id) => Boolean(db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'wiki_lint_check' AND entity_id = ? AND event_key = ?")
         .get(key, id)),
@@ -260,14 +296,23 @@ export function createRadarScheduler(options: {
     });
     await lint.run(time);
     ensure(owner);
-    writeAuditEvent(db, { entityType: "wiki_lint", entityId: key, eventKey: window.key, eventType: "wiki_lint_completed",
+    writeAuditEvent(db, { entityType: "wiki_lint", entityId: key, eventKey, eventType: "wiki_lint_completed",
       occurredAt: now(), details: { principalId: owner.principalId, scopeId: owner.scopeId } });
   }
   function kick() {
-    if (!shutdown.signal.aborted) {
-      tick ??= turn().catch(() => { /* Retry on the next tick. */ }).finally(() => { tick = undefined; });
-      return tick;
-    }
+    if (shutdown.signal.aborted) return;
+    pollRequested = true;
+    tick ??= Promise.resolve().then(async () => {
+      try {
+        while (pollRequested && !shutdown.signal.aborted) {
+          pollRequested = false;
+          await turn().catch(() => { /* Retry on the next requested poll. */ });
+        }
+      } finally {
+        tick = undefined;
+      }
+    });
+    return tick;
   }
   return {
     start() { if (!interval) { interval = setInterval(kick, 15_000); interval.unref(); kick(); } },
@@ -275,18 +320,33 @@ export function createRadarScheduler(options: {
     async stop() {
       shutdown.abort();
       clearInterval(interval);
-      await Promise.allSettled([tick, ...inFlight.values()]);
+      await Promise.allSettled([tick, briefingRun, lintRun, ...inFlight.values()]);
     },
     console(owner: CognitiveOwner) {
       const repo = store();
       const source = (id: string) => repo.getRadarSource(owner, id);
       return {
-        sources: () => repo.listRadarSources(owner),
-        save(raw: unknown, id?: string) {
+        refreshBriefing: () => refreshBriefing(owner),
+        lint: () => runLint(owner, true),
+        lintStatus() {
+          const row = host().govDb.prepare(`SELECT occurred_at FROM audit_events
+            WHERE entity_type = 'wiki_lint' AND entity_id = ? AND event_type = 'wiki_lint_completed' ORDER BY seq DESC LIMIT 1`)
+            .get(lintOwnerKey(owner));
+          return { ...quietSettings(), lastRunAt: row?.occurred_at ?? null };
+        },
+        sources: () => repo.listRadarSources(owner).map((item) => ({
+          ...item,
+          lastError: item.consecutive_failures ? host().govDb.prepare(`SELECT json_extract(details_json, '$.reason') AS reason
+            FROM audit_events WHERE entity_type = 'radar_source' AND entity_id = ? AND event_type = 'radar_pull_failed' ORDER BY seq DESC LIMIT 1`)
+            .get(item.source_id)?.reason ?? "radar_pull_failed" : null,
+        })),
+        async save(raw: unknown, id?: string) {
           ensure(owner);
           const previous = id ? source(id) : undefined;
           if (id && !previous) return null;
-          const saved = configureRadarSource(raw, guard, previous);
+          const saved = await configureRadarSource(raw, guard, previous, host().config.webFetchFixture);
+          ensure(owner);
+          if (id && canonicalJson(source(id) ?? null) !== canonicalJson(previous ?? null)) throw new Error("radar_source_changed");
           if (saved.kind === "grok_imap" && repo.listRadarSources(owner).some((item) => item.kind === saved.kind && item.source_id !== saved.source_id)) {
             throw new Error("radar_source_invalid");
           }

@@ -1,10 +1,11 @@
 import { sha256Hex } from "../governance/canonical.ts";
 import { cognitiveVerdicts, createCognitiveStore, type CognitiveItem, type CognitiveOwner, type CognitiveVerdict,
   type WikiProposal } from "../governance/cognitive-store.ts";
+import { writeAuditEvent } from "../governance/db.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 import { createRadarScheduler } from "./radar-scheduler.ts";
-import { archiveCapture, archivePath, createArchiveFile, fetchCaptureText, parseCaptureBatch, UNTRUSTED_CAPTURE, type CaptureEntry } from "../capabilities/cognitive/capture.ts";
+import { archiveCapture, archivePath, createArchiveFile, fetchCaptureText, parseCaptureBatch, UNTRUSTED_CAPTURE, captureLinks, type CaptureMode, type CaptureEntry } from "../capabilities/cognitive/capture.ts";
 import { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import { clipWebText, rejectWebSecret } from "../capabilities/web/reader.ts";
 import { WebReadError } from "../capabilities/web/http.ts";
@@ -14,8 +15,10 @@ import { requiresVaultConsent, type createVaultWorkspace } from "./vault-workspa
 
 export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert";
 const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
-  "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
+  "cognitive_model_json_invalid", "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
   "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
+
+const normalizeEvidence = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim();
 
 const object = (value: unknown) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("cognitive_model_output_invalid");
@@ -87,8 +90,8 @@ export function createCognitivePipeline(options: {
   function wiki(owner: CognitiveOwner, requireStandard = true) {
     const active = binding(owner, requireStandard);
     if (active.id !== owner.vaultBinding) throw new Error("vault_binding_changed");
-    const writer = options.vault.writer(host().govDb, owner);
-    return createWikiStore({ db: host().govDb, owner, root: active.root, writer, guard, mayDisclose: (text) => !requiresVaultConsent(text) });
+    const writer = options.vault.writer(host().govDb, owner, host().config.zone);
+    return createWikiStore({ db: host().govDb, owner, root: active.root, writer, guard, zone: host().config.zone, mayDisclose: (text) => !requiresVaultConsent(text) });
   }
   function update(owner: CognitiveOwner, item: CognitiveItem, to: CognitiveItem["status"],
     changes: Parameters<ReturnType<typeof createCognitiveStore>["updateItem"]>[4] = {}) {
@@ -143,10 +146,14 @@ export function createCognitivePipeline(options: {
             return;
           }
           update(owner, item, "FETCHING", { title, content_sha256: hash, capture_text: body, fetched_at: Date.now(),
-            raw_rel_path: archivePath({ ...item, title }, hash), injection_warnings_json: JSON.stringify(warnings) });
+            raw_rel_path: archivePath({ ...item, title }, hash, host().config.zone), injection_warnings_json: JSON.stringify(warnings) });
           item = latest()!;
         }
-        archiveCapture(active.root, options.vault.writer(host().govDb, owner), item, requiresVaultConsent(item.capture_text ?? ""));
+        if (item.capture_text === null) {
+          archiveBody(owner, item);
+        } else {
+          archiveCapture(active.root, options.vault.writer(host().govDb, owner, host().config.zone), item, requiresVaultConsent(item.capture_text), host().config.zone);
+        }
         update(owner, item, "TRIAGING", { capture_text: null });
       }
       if (phase === "triage" && item.status === "TRIAGING") {
@@ -169,10 +176,17 @@ export function createCognitivePipeline(options: {
               summaries.push(textField(object(answer).summary, 1600));
             }
           }
-          const result = triageResult(await ask(owner, execution, "router",
-            'Return one JSON object shaped as {"verdict":"skim","readMinutes":1,"densityScore":1,"originalityScore":1,"takeaways":[],"critique":{"assumptions":[],"biases":[],"verifyPoints":[]}}. ' +
-            "Choose verdict from must_read, worth_reading, skim, summary_only, skip. All three numbers are integers. Use readMinutes at least 1 even for low-value content. Use densityScore and originalityScore from 1 to 10. All arrays contain only strings.",
-            { title: item.title, material: summaries.length ? summaries : body }));
+          const instructions = 'Return one JSON object shaped as {"verdict":"skim","readMinutes":1,"densityScore":1,"originalityScore":1,"takeaways":[],"critique":{"assumptions":[],"biases":[],"verifyPoints":[]}}. ' +
+            "Choose verdict from must_read, worth_reading, skim, summary_only, skip. All three numbers are integers. Use readMinutes at least 1 even for low-value content. Use densityScore and originalityScore from 1 to 10. All arrays contain only strings.";
+          const material = { title: item.title, material: summaries.length ? summaries : body };
+          const classify = async (correction = "") => triageResult(await ask(owner, execution, "router", instructions + correction, material));
+          let result;
+          try { result = await classify(); }
+          catch (error) {
+            if (!(error instanceof Error) || !["cognitive_model_json_invalid", "cognitive_model_output_invalid"].includes(error.message)) throw error;
+            execution.signal.throwIfAborted();
+            result = await classify(" Your previous answer was invalid. Return exactly one JSON object matching the keys and types above.");
+          }
           execution.signal.throwIfAborted();
           if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
           const { critique, ...triage } = result;
@@ -181,7 +195,7 @@ export function createCognitivePipeline(options: {
           item = latest()!;
         }
         const path = item.raw_rel_path + "/critique.json";
-        const writer = options.vault.writer(host().govDb, owner);
+        const writer = options.vault.writer(host().govDb, owner, host().config.zone);
         createArchiveFile(active.root, writer, path, item.critique_json! + "\n");
         update(owner, item, "LINKING");
       }
@@ -197,7 +211,7 @@ export function createCognitivePipeline(options: {
             const answer = object(await ask(owner, execution, "router",
               'Return {"connections":[{"path":"exact supplied page path","relation":"contradicts","evidence":"verbatim excerpt from source"}]}. ' +
               "Choose one relation per entry from supports, repeats, contradicts. Evidence must be an exact contiguous substring of source. Use an empty array when no claim is supported.",
-              { source: excerpt, index: knowledge.indexText(), pages }, AbortSignal.timeout(12_000)));
+              { source: excerpt, index: knowledge.indexText(), pages }, AbortSignal.timeout(25_000)));
             if (!Array.isArray(answer.connections) || answer.connections.length > pages.length) throw new Error("cognitive_model_output_invalid");
             connections = answer.connections.map((value) => {
               const row = object(value);
@@ -205,11 +219,17 @@ export function createCognitivePipeline(options: {
               const relation = textField(row.relation, 16);
               const evidence = textField(row.evidence, 600);
               if (!pages.some((page) => page.path === path) || !["supports", "repeats", "contradicts"].includes(relation) ||
-                  !excerpt.includes(evidence)) throw new Error("cognitive_model_output_invalid");
+                  !(excerpt.includes(evidence) || normalizeEvidence(excerpt).includes(normalizeEvidence(evidence)))) throw new Error("cognitive_model_output_invalid");
               return { path, relation, evidence };
             });
           }
-        } catch { error = "cognitive_link_unavailable"; }
+        } catch (failure) {
+          error = "cognitive_link_unavailable";
+          const reason = failure instanceof Error && knownFailures.has(failure.message) ? failure.message :
+            failure instanceof Error && failure.name === "TimeoutError" ? "timeout" : "link_execution_failed";
+          writeAuditEvent(host().govDb, { entityType: "cognitive_item", entityId: item.item_id,
+            eventKey: "cognitive_link_unavailable", eventType: error, occurredAt: Date.now(), details: { reason } });
+        }
         execution.signal.throwIfAborted();
         update(owner, item, "LINKING", { connections_json: JSON.stringify(connections), error_code: error });
       }
@@ -239,7 +259,7 @@ export function createCognitivePipeline(options: {
       const code = error instanceof WebReadError ? error.message : error instanceof Error && knownFailures.has(error.message)
         ? error.message : "cognitive_" + phase + "_failed";
       if (phase === "compile") update(owner, item, "READY", { error_code: code, compile_requested: 0 });
-      else update(owner, item, "FAILED", { error_code: code, capture_text: null });
+      else update(owner, item, "FAILED", { error_code: code });
     }
   }
 
@@ -247,7 +267,7 @@ export function createCognitivePipeline(options: {
     if (input.runtimeEpoch !== host().runtimeEpoch) return;
     const item = store().getItem(input, input.itemId);
     if (item && item.status !== "FAILED") update(input, item, item.status === "READY" ? "READY" : "FAILED",
-      { compile_requested: 0, error_code: "cognitive_cancelled", capture_text: null });
+      { compile_requested: 0, error_code: "cognitive_cancelled" });
   } });
   let stopping = false;
   let pump: Promise<void> | undefined;
@@ -277,7 +297,7 @@ export function createCognitivePipeline(options: {
             if (stopping) return;
             const item = store().getItem(owner, queued.item_id);
             if (item && item.status !== "FAILED") update(owner, item, item.status === "READY" ? "READY" : "FAILED",
-              { error_code: "cognitive_scheduling_failed", compile_requested: 0, capture_text: null });
+              { error_code: "cognitive_scheduling_failed", compile_requested: 0 });
           }
         }
       }
@@ -295,7 +315,7 @@ export function createCognitivePipeline(options: {
   }
   const radar = createRadarScheduler({
     host, owner: firstOwner, wiki, guard, emit,
-    writer: (owner) => options.vault.writer(host().govDb, owner),
+    writer: (owner) => options.vault.writer(host().govDb, owner, host().config.zone),
     assertActive(owner) {
       const live = binding(owner);
       if (live.id !== owner.vaultBinding) throw new Error("vault_binding_changed");
@@ -325,11 +345,11 @@ export function createCognitivePipeline(options: {
         owner,
         radar: radar.console(owner),
         canCapture: active.trustProfile === "standard",
-        preview: (text: string) => parseCaptureBatch(text).length,
-        capture(text: string) {
+        preview: (text: string, mode: CaptureMode) => parseCaptureBatch(text, mode).length,
+        capture(text: string, mode?: CaptureMode) {
           binding(owner);
           guard(text);
-          const entries = parseCaptureBatch(text);
+          const entries = parseCaptureBatch(text, mode);
           const result = entries.map((entry) => {
             const { item, duplicate } = enqueue(owner, entry);
             return { id: item.item_id, duplicate, status: item.status };
@@ -337,13 +357,43 @@ export function createCognitivePipeline(options: {
           kick();
           return result;
         },
-        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map(projectItem),
+        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map((item) => {
+          let material = item.capture_text ?? "";
+          if (!material && item.raw_rel_path && item.status !== "FETCHING") {
+            try { material = archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
+          }
+          const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
+          const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
+            .replace(/https?:\/\/[^\s<>]+/giu, "");
+          return { ...projectItem(item), preview: clipWebText(preview, 360), links };
+        }),
         item(id: string) {
           const item = get(id);
           if (!item) return null;
           const source = item.raw_rel_path && item.status !== "FETCHING"
             ? knowledge.read(item.raw_rel_path + "/source.md").content : null;
           return { ...projectItem(item), source };
+        },
+        dismiss(id: string, dismissed: boolean) {
+          const item = repository.dismiss(owner, id, dismissed);
+          if (item) emit(owner, "cognitive_item_updated", id);
+          return item ? projectItem(item) : null;
+        },
+        dismissSkipped() {
+          const count = Number(repository.dismissSkipped(owner));
+          if (count) emit(owner, "cognitive_item_updated", "dismiss-skipped");
+          return count;
+        },
+        retry(id: string) {
+          binding(owner);
+          const item = get(id);
+          if (!item) return null;
+          if (item.error_code === "cognitive_injection_quarantined") throw new Error("cognitive_retry_quarantined");
+          if (!item.raw_rel_path && !item.canonical_url && !item.capture_text) throw new Error("cognitive_retry_source_missing");
+          if (!repository.retry(owner, id)) throw new Error("cognitive_retry_invalid");
+          emit(owner, "cognitive_item_updated", id);
+          kick();
+          return projectItem(get(id)!);
         },
         compile(id: string) {
           binding(owner);
@@ -367,7 +417,7 @@ export function createCognitivePipeline(options: {
           const proposal = repository.getProposal(owner, id);
           return proposal && projectProposal(proposal);
         },
-        tree: knowledge.tree, file: knowledge.read,
+        tree: knowledge.tree, titledTree: knowledge.titledTree, file: knowledge.read,
       };
     },
   };
@@ -378,7 +428,7 @@ function projectItem(item: CognitiveItem) {
     sourceKind: item.source_kind, canonicalUrl: item.canonical_url, rawPath: item.raw_rel_path,
     triage: JSON.parse(item.triage_json ?? "null"), critique: JSON.parse(item.critique_json ?? "null"),
     connections: JSON.parse(item.connections_json ?? "[]"), injectionWarnings: JSON.parse(item.injection_warnings_json),
-    errorCode: item.error_code, compileRequested: Boolean(item.compile_requested), createdAt: item.created_at, updatedAt: item.updated_at };
+    errorCode: item.error_code, dismissedAt: item.dismissed_at, compileRequested: Boolean(item.compile_requested), createdAt: item.created_at, updatedAt: item.updated_at };
 }
 
 function projectProposal(proposal: WikiProposal) {

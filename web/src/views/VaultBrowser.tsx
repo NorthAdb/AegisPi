@@ -1,15 +1,31 @@
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
+import { ChatMarkdown } from "../components/ChatMarkdown";
 import { cognitiveApi } from "../client/api";
 
 const sections = ["raw", "wiki", "briefings", "_conflicts"] as const;
 const labels = { raw: "原典", wiki: "Wiki", briefings: "简报", _conflicts: "冲突副本" };
 
-export function VaultBrowser() {
+const button = "btn-framed rounded-md border border-line px-2 py-1";
+type VaultFile = { relPath: string; content: string };
+
+function markdownParts(content: string) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content);
+  const properties = match?.[1]?.split(/\r?\n/u).flatMap((line) => {
+    const field = /^([^:#][^:]{0,79}):\s*(.*)$/u.exec(line);
+    return field ? [[field[1]!, field[2]!]] : [];
+  }) ?? [];
+  return { properties, body: match ? content.slice(match[0].length).trimStart() : content };
+}
+
+export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<typeof sections[number]>("wiki");
   const [rootFiles, setRootFiles] = useState<string[]>([]);
-  const [file, setFile] = useState<{ relPath: string; content: string }>();
+  const [file, setFile] = useState<VaultFile>();
+  const [compare, setCompare] = useState<VaultFile>();
+  const [source, setSource] = useState(false);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const request = useRef(0);
 
@@ -26,13 +42,28 @@ export function VaultBrowser() {
     return () => { active = false; };
   }, [open, section]);
 
+  useEffect(() => {
+    const directory = sections.find((entry) => selectedPath?.startsWith(entry + "/"));
+    if (directory && selectedPath) {
+      setOpen(true);
+      setSection(directory);
+      setQuery("");
+      void select(selectedPath);
+    }
+  }, [selectedPath]);
+
   async function select(path: string) {
     const id = ++request.current;
+    setCompare(undefined);
     try {
       const { data } = await cognitiveApi.file(path);
       if (id !== request.current) return;
-      if (data.ok) { setFile(data.file); setError(""); }
-      else setError("无法打开该文件。");
+      if (data.ok) {
+        const directory = sections.find((entry) => data.file.relPath.startsWith(entry + "/"));
+        if (directory) setSection(directory);
+        setFile(data.file);
+        setError("");
+      } else setError("无法打开该文件。");
     } catch { if (id === request.current) setError("无法载入文件。"); }
   }
 
@@ -42,11 +73,30 @@ export function VaultBrowser() {
     setSection(next);
   };
   const archive = file?.relPath.match(/^(raw\/.+)\/(?:source\.md|critique\.json)$/u)?.[1];
-  const parts = file?.content.split(/(\[\[[^\]\r\n]+\]\])/gu) ?? [];
-
+  const markdown = file?.relPath.endsWith(".md") ? markdownParts(file.content) : undefined;
+  const target = markdown?.properties.find(([name]) => name === "targetRelPath")?.[1]?.replace(/^"|"$/gu, "");
+  const groups = new Map<string, string[]>();
+  for (const path of rootFiles.filter((name) => name.toLowerCase().includes(query.toLowerCase()))) {
+    const directory = path.split("/").slice(0, -1).join("/");
+    groups.set(directory, [...groups.get(directory) ?? [], path]);
+  }
+  const wikiLink = (target: string, label: string) => {
+    const name = target.split("#")[0]!.trim();
+    if (!name || name.includes("..")) return label;
+    const direct = name.endsWith(".md") ? name : name + ".md";
+    const candidates = [direct, "wiki/topics/" + direct, "wiki/" + direct];
+    const path = candidates.find((candidate) => rootFiles.includes(candidate)) ??
+      (section === "wiki" ? undefined : direct.startsWith("wiki/") ? direct : "wiki/topics/" + direct);
+    return path ? <button type="button" className="underline text-accent" onClick={() => void select(path)}>{label}</button> : "[[" + target + "]]";
+  };
+  let formatted = file?.content ?? "";
+  if (!source && file?.relPath.endsWith(".json")) {
+    try { formatted = JSON.stringify(JSON.parse(formatted), null, 2); } catch { /* Keep malformed source visible. */ }
+  }
   return <Card className="rounded-xl border border-line bg-canvas p-4">
     <Button type="button" hierarchy="tertiary" data-vault-toggle aria-expanded={open}
-      className="font-semibold" onClick={() => setOpen((value) => !value)}>Vault 浏览器</Button>
+      className="btn-framed !justify-start text-left font-semibold" onClick={() => setOpen((value) => !value)}>
+      <span aria-hidden="true">{open ? "▼" : "▶"}</span> Vault 浏览器</Button>
     {open && <div className="mt-3 space-y-3" data-vault-browser>
       <div role="tablist" aria-label="Vault 目录" className="flex flex-wrap gap-2">
         {sections.map((entry) => <Button key={entry} role="tab" aria-selected={entry === section} hierarchy="tertiary"
@@ -55,29 +105,59 @@ export function VaultBrowser() {
       </div>
       {error && <p role="status" className="text-sm text-critical">{error}</p>}
       <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <ul className="max-h-72 overflow-auto" aria-label="文件列表">
-          {rootFiles.filter((path) => !path.endsWith("/critique.json")).map((path) => <li key={path}>
-            <Button hierarchy="tertiary" className="w-full break-all px-2 py-1 text-left text-xs" onClick={() => void select(path)}>
-              {path}
-            </Button>
-          </li>)}
-        </ul>
+        <div className="min-w-0 space-y-2">
+          <input type="search" aria-label="筛选 Vault 文件" value={query} onChange={(event) => setQuery(event.target.value)}
+            placeholder="筛选文件" className="w-full rounded-md border border-line bg-surface px-2 py-1 text-sm" />
+          <div className="max-h-72 overflow-auto">
+            {!groups.size && <p className="text-xs text-muted">{query ? "没有匹配文件。" : section === "_conflicts" ?
+              "暂无并发编辑冲突副本" : "此目录暂无文件。"}</p>}
+            {[...groups].map(([directory, paths]) => <section className="mb-2" key={directory}>
+              <h4 className="px-1 text-xs font-medium text-muted">{directory}</h4>
+              <ul aria-label={directory}>{paths.map((path) => <li key={path}>
+                <Button hierarchy="tertiary" aria-current={file?.relPath === path ? "true" : undefined}
+                  className={button + " w-full !justify-start break-all !text-left text-xs"} onClick={() => void select(path)}>{path}</Button>
+              </li>)}</ul>
+            </section>)}
+          </div>
+        </div>
+        {!file && <p className="rounded-lg border border-line p-3 text-sm text-muted">选择文件查看内容。</p>}
         {file && <article className="min-w-0 space-y-2">
           <h3 className="break-all text-sm font-semibold">{file.relPath}</h3>
           {archive && <div className="flex gap-2">
-            <Button hierarchy="tertiary" onClick={() => void select(archive + "/source.md")}>原文</Button>
-            <Button hierarchy="tertiary" disabled={!rootFiles.includes(archive + "/critique.json")}
+            <Button hierarchy="tertiary" className={button} onClick={() => void select(archive + "/source.md")}>原文</Button>
+            <Button hierarchy="tertiary" className={button} disabled={!rootFiles.includes(archive + "/critique.json")}
               onClick={() => void select(archive + "/critique.json")}>Critique</Button>
           </div>}
-          <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded bg-surface p-3 text-sm">{parts.map((part, index) => {
-            if (index % 2 === 0 || !file.relPath.startsWith("wiki/")) return part;
-            const [target, label] = part.slice(2, -2).split("|");
-            const name = target!.split("#")[0]!.trim();
-            const relative = name.startsWith("wiki/topics/") ? name : "wiki/topics/" + name;
-            const candidate = relative.endsWith(".md") ? relative : relative + ".md";
-            const path = rootFiles.find((entry) => entry === candidate || entry === "wiki/" + name + ".md");
-            return path ? <button key={index} type="button" className="underline" onClick={() => void select(path)}>{label ?? target}</button> : part;
-          })}</pre>
+          <div className="flex flex-wrap gap-2">
+            <Button hierarchy="tertiary" className={button} onClick={() => setSource(!source)}>{source ? "渲染视图" : "源码视图"}</Button>
+            {target && <Button hierarchy="tertiary" className={button} onClick={async () => {
+              if (compare) { setCompare(undefined); return; }
+              const id = request.current;
+              try {
+                const { data } = await cognitiveApi.file(target);
+                if (id !== request.current) return;
+                if (data.ok) setCompare(data.file);
+                else setError("无法打开当前版本。");
+              } catch { if (id === request.current) setError("无法打开当前版本。"); }
+            }}>{compare ? "关闭对比" : "与当前版本对比"}</Button>}
+          </div>
+          {!source && !!markdown?.properties.length && <dl className="flex flex-wrap gap-2 text-xs">
+            {markdown.properties.map(([name, value], index) => <div key={index} className="rounded border border-line px-2 py-1 break-all">
+              <dt className="font-medium">{name}</dt><dd>{value}</dd>
+            </div>)}
+          </dl>}
+          <div className={compare ? "grid gap-2 lg:grid-cols-2" : ""}>
+            <div className="max-h-[32rem] min-w-0 overflow-auto rounded bg-surface p-3 text-sm">
+              {compare && <h4 className="font-medium">冲突副本</h4>}
+              {!source && markdown ? <ChatMarkdown text={markdown.body} wikiLink={wikiLink} /> :
+                <pre className="whitespace-pre-wrap break-words">{formatted}</pre>}
+            </div>
+            {compare && <div className="max-h-[32rem] min-w-0 overflow-auto rounded bg-surface p-3 text-sm">
+              <h4 className="font-medium">当前版本</h4>
+              {source ? <pre className="whitespace-pre-wrap break-words">{compare.content}</pre> :
+                <ChatMarkdown text={markdownParts(compare.content).body} wikiLink={wikiLink} />}
+            </div>}
+          </div>
         </article>}
       </div>
     </div>}

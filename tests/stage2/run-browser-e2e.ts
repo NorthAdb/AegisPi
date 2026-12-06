@@ -933,7 +933,9 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
       assert.equal(countSources(await sendSynthetic("task_budget_exceeded")), 0);
       await cdp.evalJs(`document.querySelector('[data-nav-view="memory"]').click()`);
       await cdp.waitFor(`Boolean(document.querySelector('[data-memory-disclosure="${noteId}"]'))`, 10_000);
-      await cdp.evalJs(`window.confirm = () => true; document.querySelector('[data-memory-disclosure="${noteId}"]').click()`);
+      await cdp.evalJs(`document.querySelector('[data-memory-disclosure="${noteId}"]').click()`);
+      await cdp.waitFor("Boolean(document.querySelector('[data-action=confirm-memory-disclosure]'))");
+      await cdp.evalJs("document.querySelector('[data-action=confirm-memory-disclosure]').click()");
       await cdp.waitFor(`document.querySelector('[data-memory-disclosure="${noteId}"]')?.textContent.includes('撤销')`, 10_000);
       const authorizedConversation = await sendSynthetic("task_budget_exceeded");
       assert.equal(countSources(authorizedConversation), 1);

@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { CopyButton, Prose } from "@earendil-works/elanor-react";
 import { SortableTable } from "./SortableTable";
 
-const inlineToken = /\\[\\|*_~`\[\]]|`[^`\n]+`|!?\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*\)|<[^<>\n]+>|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s|\*)[^*\n]+\*/g;
+const inlineToken = /\[\[[^\]\n]+\]\]|\\[\\|*_~`\[\]]|`[^`\n]+`|!?\[[^\]\n]*\]\((?:[^()\s]|\([^()\s]*\))*\)|<[^<>\n]+>|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*(?!\s|\*)[^*\n]+\*/g;
 const markdownLink = /^\[([^\]\n]*)\]\((.+)\)$/;
 const unorderedOrOrdered = /^\s{0,3}([-*+]|\d+[.)])\s+(.+)$/;
 const fencedCode = /^\s{0,3}```/;
@@ -20,7 +20,9 @@ function safeLink(raw: string) {
   }
 }
 
-function inline(text: string): ReactNode[] {
+type WikiLink = (target: string, label: string) => ReactNode;
+
+function inline(text: string, wikiLink?: WikiLink): ReactNode[] {
   const nodes: ReactNode[] = [];
   let offset = 0;
   for (const match of text.matchAll(inlineToken)) {
@@ -29,7 +31,10 @@ function inline(text: string): ReactNode[] {
     nodes.push(text.slice(offset, start));
     offset = start + token.length;
     const link = markdownLink.exec(token);
-    if (link) {
+    if (wikiLink && token.startsWith("[[")) {
+      const [target, label = target] = token.slice(2, -2).split("|");
+      nodes.push(<Fragment key={start}>{wikiLink(target!, label!)}</Fragment>);
+    } else if (link) {
       const url = safeLink(link[2]!);
       nodes.push(url ? <a key={start} href={url} target="_blank" rel="noopener noreferrer">{link[1]}</a> : token);
     } else if (token.startsWith("\\")) nodes.push(token.slice(1));
@@ -84,7 +89,8 @@ function highlightedCode(code: string, language: string) {
   return nodes;
 }
 
-function renderBlocks(lines: string[], depth = 0): ReactNode[] {
+function renderBlocks(lines: string[], wikiLink?: WikiLink, depth = 0): ReactNode[] {
+  const renderInline = (text: string) => inline(text, wikiLink);
   const blocks: ReactNode[] = [];
   for (let index = 0; index < lines.length;) {
     const start = index;
@@ -117,12 +123,12 @@ function renderBlocks(lines: string[], depth = 0): ReactNode[] {
         index++;
         group.push(next[1]!);
       }
-      blocks.push(<blockquote key={start}>{renderBlocks(group, depth + 1)}</blockquote>);
+      blocks.push(<blockquote key={start}>{renderBlocks(group, wikiLink, depth + 1)}</blockquote>);
       continue;
     }
     const title = heading.exec(line);
     if (title) {
-      blocks.push(<h2 key={start} className="font-semibold">{inline(title[1]!)}</h2>);
+      blocks.push(<h2 key={start} className="font-semibold">{renderInline(title[1]!)}</h2>);
       continue;
     }
     const table = tableAt(line, lines[index]);
@@ -132,8 +138,8 @@ function renderBlocks(lines: string[], depth = 0): ReactNode[] {
       while (index < lines.length && lines[index]!.includes("|") &&
         !quote.test(lines[index]!) && !fencedCode.test(lines[index]!)) rows.push(tableCells(lines[index++]!));
       blocks.push(<SortableTable key={start} label="可横向滚动的表格" interactive={rows.length >= 4}
-        columns={table.names.map((label, index) => ({ label, align: table.columns[index], content: rows.length < 4 ? inline(label) : undefined }))}
-        rows={rows.map((cells, index) => ({ id: String(index), cells: cells.map((value) => ({ value, content: inline(value) })) }))} />);
+        columns={table.names.map((label, index) => ({ label, align: table.columns[index], content: rows.length < 4 ? renderInline(label) : undefined }))}
+        rows={rows.map((cells, index) => ({ id: String(index), cells: cells.map((value) => ({ value, content: renderInline(value) })) }))} />);
       continue;
     }
     const first = unorderedOrOrdered.exec(line);
@@ -142,13 +148,16 @@ function renderBlocks(lines: string[], depth = 0): ReactNode[] {
       const List = ordered ? "ol" : "ul";
       const items = [first[2]!];
       while (index < lines.length) {
-        const next = unorderedOrOrdered.exec(lines[index]!);
-        if (!next || /^\d/.test(next[1]!) !== ordered || divider.test(lines[index]!)) break;
+        const nextIndex = lines[index]!.trim() ? index : index + 1;
+        const line = lines[nextIndex] ?? "";
+        const next = unorderedOrOrdered.exec(line);
+        if (!next || /^\d/.test(next[1]!) !== ordered || divider.test(line)) break;
         items.push(next[2]!);
-        index++;
+        index = nextIndex + 1;
       }
-      blocks.push(<List key={start} className={ordered ? "list-decimal pl-5" : "list-disc pl-5"}>
-        {items.map((value, itemIndex) => <li key={itemIndex}>{inline(value)}</li>)}
+      const startNumber = ordered ? Number.parseInt(first[1]!, 10) : undefined;
+      blocks.push(<List key={start} start={Number.isSafeInteger(startNumber) ? startNumber : undefined} className={ordered ? "list-decimal pl-5" : "list-disc pl-5"}>
+        {items.map((value, itemIndex) => <li key={itemIndex}>{renderInline(value)}</li>)}
       </List>);
       continue;
     }
@@ -160,13 +169,13 @@ function renderBlocks(lines: string[], depth = 0): ReactNode[] {
       paragraph.push(next);
       index++;
     }
-    blocks.push(<p key={start} className="whitespace-pre-wrap">{inline(paragraph.join("\n"))}</p>);
+    blocks.push(<p key={start} className="whitespace-pre-wrap">{renderInline(paragraph.join("\n"))}</p>);
   }
   return blocks;
 }
 
-export function ChatMarkdown({ text }: { text: string }) {
+export function ChatMarkdown({ text, wikiLink }: { text: string; wikiLink?: WikiLink }) {
   return <Prose className="chat-prose">
-    <Fragment>{renderBlocks(text.replace(/\r\n?/g, "\n").split("\n"))}</Fragment>
+    <Fragment>{renderBlocks(text.replace(/\r\n?/g, "\n").split("\n"), wikiLink)}</Fragment>
   </Prose>;
 }
