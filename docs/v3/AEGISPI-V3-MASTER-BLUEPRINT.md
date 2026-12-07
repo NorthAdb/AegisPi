@@ -2,7 +2,7 @@
 
 > **总纲摘要（2 句话）**：AegisPi v3 将现有 v2 零信任持久运行时重塑为 **「跨平台（Windows + Linux）、基于 `pi-durable` 的持久化非对称安全个人认知与情报引擎（Governed LLM Wiki & Tech Radar）」**，通过 **100% 宿主自持数据（Obsidian Markdown + `aegis-gov.sqlite`）+ `standard/strict` 双信任档位 + Grok Bot 云边早报联动 + GitHub Actions Linux CI + 三合一量化评测**，同时实现日常真实可用与春招双项目（配合 Java 项目 `LinkForge`）互补。底座核验结论为：**锁定 `@earendil-works/pi-*@1.6.0` 作为隔离可替换的执行引擎，不盲追上游实验性小版本，并通过薄防腐蚀层与 4 项金丝雀探针封堵已审计出的 6 处 P0 隐式耦合。**
 >
-> **基线状态**：2026-12-05，已将 v2 封存至只读 Tag `v2-zero-trust-runtime-baseline`（`6e5315c`）并切出本分支 `v3`。前期完整调研见 [v3 方向调研报告](DIRECTION-RESEARCH-REPORT.md)。
+> **基线与实施状态**：2026-12-05 封存 v2 至只读 Tag `v2-zero-trust-runtime-baseline`（`6e5315c`）并切出 `v3`；**本蓝图规划的 `TB-V3-0` 至 `TB-V3-4` 已全部验收落地（Tag `v3.0.0` `73477cd`）**，并在 `v3.1` / `v3.1.1` 完成 [ADR-0010](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) 加固。最新交付与实测证据见 [v3.1 验收报告](audit/V3.1-ACCEPTANCE.md)，前期调研见 [v3 方向调研报告](DIRECTION-RESEARCH-REPORT.md)。
 
 ---
 
@@ -48,7 +48,7 @@
 2. **`src/runtime/` 之外直接碰了 `pi-durable.sqlite` 私有格式**：[src/cli/trace.ts](../../src/cli/trace.ts#L13-L66) 直接写裸 SQL 查询私有 `entries` 表与 JSON 路径；[src/governance/recovery.ts](../../src/governance/recovery.ts#L33-L44) 直接按字节偏移 `24..27` 读 SQLite 文件头并操作 `-wal/-shm`。
 3. **以未文档化 Telemetry Span 名与 WeakMap 引用身份作为安全计费门禁**：[telemetry.ts](../../src/runtime/telemetry.ts#L36-L54) 硬拦截 `"pi.durable.phase"`，[models.ts](../../src/runtime/models.ts#L856-L865) 查不到 WeakMap 即全量 fail-closed（`unknown_budget_owner`），且 [harness.ts](../../src/runtime/harness.ts#L1305-L1308) 在 3 处手工伪造假 Span 调离线模型。
 4. **未文档化的 Signal Memo 键格式**：[harness.ts](../../src/runtime/harness.ts#L478-L496) 依赖 `task.memos["pi.signal.${name}/${key}"]` 返回 `{ value }` 做重复信号核验。
-5. **双重 Monkey-Patch 流实例 + 强耦合 Wire 序列化与 Codemode 子类化**：[models.ts](../../src/runtime/models.ts#L1173-L1222) 与 [model-stream-secrets.ts](../../src/runtime/model-stream-secrets.ts#L55-L91) 两次就地覆写 `stream.push`/`stream.end`；[code-mode.ts](../../src/runtime/code-mode.ts#L53-L130) 继承 `CodemodeSandbox` 并硬拼接 `// @options:` 注释指令。
+5. **双重 Monkey-Patch 流实例 + 强耦合 Wire 序列化与 Codemode 子类化**：[models.ts](../../src/runtime/models.ts#L1173-L1222) 与原 `model-stream-secrets.ts`（已在 `TB-V3-0` 收敛至 [stream-pipeline.ts](../../src/runtime/pi-sdk/stream-pipeline.ts)）两次就地覆写 `stream.push`/`stream.end`；[code-mode.ts](../../src/runtime/code-mode.ts#L53-L130) 继承 `CodemodeSandbox` 并硬拼接 `// @options:` 注释指令。
 6. **单体膨胀风险**：[harness.ts](../../src/runtime/harness.ts) 已达 **4,122 行**（`start()` 单函数 1,733 行），[aegis-policy.ts](../../src/runtime/extensions/aegis-policy.ts) 达 **1,870 行**，Pi SDK 底层胶水与业务编排高度混写。
 
 ### 4. v3 必守的 4 条底座解耦硬规约（写入后续 ADR-0008）

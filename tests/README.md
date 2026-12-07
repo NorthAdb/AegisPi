@@ -1,8 +1,8 @@
-# AegisPi v2 测试目录说明（`tests/`）
+# AegisPi v3 测试与评测目录说明（`tests/` & `evals/`）
 
-本目录覆盖 AegisPi v2 全部三个阶段（阶段一、阶段二、UX-Next 与阶段三）的自动化验收、契约探针、浏览器端到端（Edge CDP）、真实 Docker 沙箱流水线、崩溃强杀恢复与同机性能对照。
+本目录覆盖 AegisPi v3（含 v3.1 演进）以及历史 v2 全部三个阶段（阶段一、阶段二、UX-Next、阶段三）的自动化验收、Pi SDK 金丝雀探针、三合一量化评测、浏览器端到端（Edge / Chromium CDP）、真实 Docker 沙箱流水线、崩溃强杀恢复与同机性能对照。
 
-> **核心原则**：宿主进程、双 SQLite WAL 数据库、React 四视图、Microsoft Edge 浏览器与本机 Docker Desktop 均为**真实组件**；凡涉及外部计费或真实写入的远端服务（模型 API、SMTP、IMAP、GitHub MCP、外网下载源）一律由本机环回假替身（`tests/fakes/`）与私有隔离网络承载，并按替身独立落盘计数核验，避免误发真邮件或产生真实模型费用。
+> **核心原则**：宿主进程、双 SQLite WAL 数据库、React 四视图、Edge/Chromium 浏览器与本机 Docker 均为**真实组件**；凡涉及外部计费或真实写入的远端服务（模型 API、SMTP、IMAP、GitHub MCP、外网下载源）一律由本机环回假替身（`tests/fakes/`）与私有隔离网络承载，并按替身独立落盘计数核验，避免误发真邮件或产生真实模型费用。仅显式执行 `npm run eval:cognitive-bench:live` 且提供 `DEEPSEEK_API_KEY` 时才会发起真实计费模型调用。
 
 ---
 
@@ -10,19 +10,42 @@
 
 ```text
 tests/
-├── fakes/          # 本机环回测试替身（假模型、假 SMTP、假 IMAP、假 GitHub MCP、CONNECT 代理、自签 TLS）
-├── stage3/         # 阶段三核心套件、十分钟端到端演示、同机性能对照与全局统一验收入口（run-all.ts）
+├── v3/             # v3 专项套件：SDK 金丝雀、跨平台凭据、POSIX 管理、Trust Profile/Vault、v19 迁移、批投递/早报/哨兵/Lint、模型热加载、收件箱 E2E、流式投影基准
+├── fakes/          # 本机环回测试替身（假模型、假 SMTP、假 IMAP、假 GitHub MCP、CONNECT 代理、自签 TLS、跨平台测试辅助）
+├── stage3/         # 阶段三核心套件（46 项）、十分钟端到端演示、同机性能对照与全局统一验收入口（run-all.ts）
 ├── stage2/         # 阶段二 P0 核心治理与四视图/窄屏浏览器 E2E 回归
 ├── ux-next/        # 流式体验、断线重同步、宿主并发与崩溃恢复回归
-├── week1/          # [阶段三冻结] 阶段一第 1 周：Pi SDK S1–S5 契约、单次授权矩阵、预算与双库恢复
-└── week2/          # [阶段三冻结] 阶段一第 2 周：只读连接器、V01–V06、S6 凭据零泄漏与 Edge/CLI 工具封装
+├── week1/          # 历史安全基线：Pi SDK S1–S5 契约、单次授权矩阵、预算与双库恢复
+└── week2/          # 历史安全基线：只读连接器、V01–V06、S6 凭据零泄漏、Docker 生命周期回收与 CLI 工具封装
+
+evals/
+└── cognitive-bench/ # v3 三合一量化评测（轴 A 质量/成本与 conv.fork A/B、轴 B 10/10 注入攻防、轴 C 5/5 崩溃恢复与幂等）
 ```
 
-> **历史回归边界**：v3 中 Week 1 和 Week 2 的安全与恢复断言沿用历史基线。[ADR-0008](../docs/adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) 授权跨平台测试辅助适配，[ADR-0009](../docs/adr/0009-week2-docker-test-lifecycle.md) 授权 Week 2 入口统一回收 Docker 资源。
+> **历史回归与冻结边界**：`src/governance/approvals.ts` 与 `src/governance/effects.ts` 为冻结路径。Week 1 和 Week 2 的安全与恢复断言沿用历史基线；[ADR-0008](../docs/adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) 授权跨平台测试辅助适配，[ADR-0009](../docs/adr/0009-week2-docker-test-lifecycle.md) 授权 Week 2 入口按 run UUID 统一回收 Docker 资源，[ADR-0010](../docs/adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) 约束 v3.1 标准档模型目录与 SSE 复用测试。
 
 ---
 
 ## 二、各目录测试内容清单
+
+### 0. `tests/v3/`（v3 / v3.1 核心套件与基准）与 `evals/cognitive-bench/`
+
+| 文件 | 测试内容 |
+| --- | --- |
+| `tests/v3/run-sdk-compat.ts` | Pi SDK `1.6.0` 金丝雀探针（`npm run test:sdk-compat`）：S1–S5、`"pi.durable.phase"` WeakMap 身份、`pi.signal.*` memo、`ProviderDoc.sessionId` fork 与线协议字段 |
+| `tests/v3/run-cross-platform-credentials.ts` | 跨平台凭据库：Windows DPAPI / Linux `AES-256-GCM`（`0600` 权限、错密钥与篡改拒绝、`.env` 注入、落盘零明文） |
+| `tests/v3/run-posix-management.ts` | Linux/POSIX 本地管理：Unix Domain Socket `0600` 权限、令牌鉴权停机、`SIGTERM`/`SIGINT` 与双库 WAL 检查点（Windows 按设计跳过） |
+| `tests/v3/run-trust-profile-and-vault-writer.ts` | `standard`/`strict` 双信任档位、Vault 免重启热加载、免 Docker 原子写、`raw/` 硬只读、Path Jail 与 `_conflicts/` 冲突副本保留 |
+| `tests/v3/run-db-v19-migration.ts` | 治理库 `v18 -> v19` 停机配对备份、向前迁移、逐字节回滚与跨版本兼容 |
+| `tests/v3/run-capture-batch.ts` | 微信批投递解析、中英文 Grok 早报识别与分组过滤、短标题与外链分离、配平 JSON 提取、本地时区偏移（含香港及半小时偏移） |
+| `tests/v3/run-cognitive-pipeline.ts` | 三段式持久消化流水线（Triage / Critique / 跨库关联 / Wiki 编译）、双断点强杀续跑、0 重复归档与手写笔记保留 |
+| `tests/v3/run-v31-model-reload.ts` | `ADR-0010` 专项：5 家内置官方供应商解析、自定义 OpenAI 兼容端点线请求、SSRF 私网拒绝、strict 档切换拦截、同代际 API Key 热轮换、4,096 默认输出与 3,276 压缩上限、环回免密与全库/WAL 零明文 |
+| `tests/v3/run-rss-and-briefing.ts` | 纯 TS RSS/Atom 解析、SSRF 私网/环回/非 HTTP(S) 前置拒绝、失败计数恢复、定制早报手动刷新与去重 |
+| `tests/v3/run-radar-grok-sentinel.ts` | Grok 只读 IMAP（`EXAMINE`/`BODY.PEEK`）与直贴融合、语义网页哨兵基线/变化/无变化 0 Token 预检与 SSE 推送 |
+| `tests/v3/run-wiki-lint.ts` | 夜间静默窗口与手动 Wiki 巡检、上次巡检时间记录、孤儿页/断链/矛盾/过期提案生成与去重 |
+| `tests/v3/run-inbox-e2e.ts` | 真实浏览器收件箱 E2E：消化队列筛选/忽略/恢复/重试/批量归档、后台会话隐藏、Vault 跳转与格式化 `critique.json`、宽松有序列表；附加 `--app-events` 参数额外校验应用级 SSE 复用、连接数与会话/作用域隔离 |
+| `tests/v3/bench-stream-projection.ts` | 本地流式脱敏投影微基准（79,000 字符思考块 + 6,000 正文增量 + 跨增量密钥脱敏断言） |
+| `evals/cognitive-bench/` | 三合一量化评测：`run-axis-a-live.ts`（`dry-run` / `live`）、`run-axis-b-trifecta.ts`（10/10 注入攻防）、`run-axis-c-resilience.ts`（5/5 故障注入），入口为 `npm run eval:cognitive-bench:ci` 与 `npm run eval:cognitive-bench:live` |
 
 ### 1. `tests/fakes/`（本机可控替身与客户端）
 
@@ -85,7 +108,7 @@ tests/
 ### 5. `tests/week1/` 与 `tests/week2/`（历史基线回归，阶段三冻结）
 
 - **`tests/week1/`**：`run-sdk-contracts.ts`（S1–S5 契约）、`run-w1-a.ts` / `run-w1-b.ts`（审批/效应两次 CAS 与崩溃恢复）、`run-matrix.ts`（零信任权限矩阵）、`audit-regressions.ts`、`run-all.ts`。
-- **`tests/week2/`**：`run-v02.ts`（只读连接器与脱敏）、`run-v03.ts`（受管工作区 Docker 导入与冲突保护）、`run-v04-v05.ts`（幂等入队与预算）、`run-v01-v06-browser.ts`（视图①与强杀恢复）、`run-s6.ts`（全库/WAL/日志/容器环境凭据零泄漏扫描）、`cli-helpers.ts`（无头 Edge CDP 启动器、端口分配与带重试目录清理）、`run-all.ts`。
+- **`tests/week2/`**：`run-v02.ts`（只读连接器与脱敏）、`run-v03.ts`（受管工作区 Docker 导入与冲突保护）、`run-v04-v05.ts`（幂等入队与预算）、`run-v01-v06-browser.ts`（视图①与强杀恢复）、`run-s6.ts`（全库/WAL/日志/容器环境凭据零泄漏扫描）、`docker-lifecycle.ts` 与 `run-docker-lifecycle.ts`（`ADR-0009` 按 run UUID 回收与复查）、`cli-helpers.ts`（无头浏览器 CDP 启动器、端口分配与带重试目录清理）、`run-all.ts`。
 
 ---
 
@@ -121,28 +144,47 @@ tests/
 
 ---
 
-## 五、常用运行命令（Windows 锁定工具链）
+## 五、常用运行命令（Windows & Linux 锁定 Node `22.23.5`）
 
-所有命令均在仓库根目录使用锁定 Node `D:\AegisPi\tools\node-v22.23.5\node.exe` 执行：
+Windows 若存在锁定路径 `D:\AegisPi\tools\node-v22.23.5\node.exe` 优先显式调用；Linux / WSL / CI 直接使用同版本 `node`。
 
 ```powershell
 $NODE = "D:\AegisPi\tools\node-v22.23.5\node.exe"
 
-# 1. 全量阶段三统一验收（8 静态门 + 33 阶段三套件 + 十分钟演示 + 8 历史回归）
-& $NODE tests/stage3/run-all.ts --evidence-dir docs/v2/stage3-audit/evidence
+# 1. 静态门禁（分层边界、锁文件完整性、冻结路径）与 SDK 金丝雀
+& $NODE tests/stage3/run-all.ts --check-foundation
+npm run test:sdk-compat
 
-# 2. 单独运行十分钟端到端演示（真实 Edge + 真实 Docker，约 75–95 秒）
-& $NODE tests/stage3/run-demo-10min.ts
+# 2. v3 核心与 v3.1 专项套件 + 三合一评测（CI 替身）
+& $NODE tests/v3/run-v31-model-reload.ts
+& $NODE tests/v3/run-capture-batch.ts
+& $NODE tests/v3/run-cognitive-pipeline.ts
+& $NODE tests/v3/run-rss-and-briefing.ts
+& $NODE tests/v3/run-radar-grok-sentinel.ts
+& $NODE tests/v3/run-wiki-lint.ts
+& $NODE tests/v3/run-inbox-e2e.ts
+& $NODE tests/v3/run-inbox-e2e.ts --app-events
+& $NODE tests/v3/bench-stream-projection.ts
+npm run eval:cognitive-bench:ci
 
-# 3. 单独运行某项阶段三套件（示例：沙箱流水线 / 后台 Worker / Dreaming）
-& $NODE tests/stage3/run-sandbox-pipeline.ts
-& $NODE tests/stage3/run-bg-worker.ts
-& $NODE tests/stage3/run-dreaming.ts
+# 3. Week 2 Docker 生命周期回收验证（ADR-0009）
+& $NODE tests/week2/run-docker-lifecycle.ts
 
-# 4. 单独运行阶段二 / UX 浏览器回归
-& $NODE tests/stage2/run-browser-e2e.ts
-& $NODE tests/ux-next/run-ux-browser-e2e.ts
+# 4. 全量阶段三统一验收（8 静态门 + 46 阶段三套件 + 十分钟演示 + 8 历史回归）
+& $NODE tests/stage3/run-all.ts --evidence-dir "$env:TEMP\aegis-stage3-evidence"
+```
 
-# 5. 同机性能基线对照（需已有 d159900 worktree）
-& $NODE tests/stage3/run-perf-compare.ts --baseline-dir D:\AegisPi\aegis-pi-perf-baseline --evidence-dir docs/v2/stage3-audit/evidence
+Linux / WSL 对应命令（同版本 Node `22.23.5`）：
+
+```sh
+npm run typecheck
+npx --prefix web tsc -p web/tsconfig.json --noEmit
+npm run build --prefix web
+node tests/stage3/run-all.ts --check-foundation
+npm run test:sdk-compat
+npm run eval:cognitive-bench:ci
+node tests/v3/run-posix-management.ts
+node tests/v3/run-v31-model-reload.ts
+node tests/v3/run-inbox-e2e.ts --app-events
+node tests/week2/run-docker-lifecycle.ts
 ```

@@ -94,13 +94,13 @@ TB-V3-4 交付提交 `f709345` 的 `typecheck-build-sdk`、`linux-core-and-v3-ga
 
 ## 待人工签收与切换
 
-远端默认分支仍为 `v2`，尚无 `v3.0.0`。本地两个归档 Tag 分别解析到 `3a88b68` 与 `6e5315c`。
+本地及远端归档 Tag 分别解析到 `v1-zero-trust-baseline`（`3a88b68`）、`v2-zero-trust-runtime-baseline`（`6e5315c`）与 `v3.0.0`（`73477cd`，Linux CI [Run #47597002018](https://github.com/NorthAdb/AegisPi/actions/runs/47597002018)）。后续 `v3.1` / `v3.1.1` 的交付与验收记录见 [V3.1-ACCEPTANCE.md](V3.1-ACCEPTANCE.md)。
 
 - [x] 审阅双端退出码、轴 A 真模型与替身各自证据，以及轴 B/C 的零风险计数。
 - [x] 在独立审阅后提交批准的文件，确认 `v3` 分支目标提交 `f709345` 的三个 Actions Job 均成功（[Run #47596375151](https://github.com/NorthAdb/AegisPi/actions/runs/47596375151)）。
 - [x] 确认 v1/v2 封存 Tag（`v1-zero-trust-baseline` `3a88b68`、`v2-zero-trust-runtime-baseline` `6e5315c`）保持可访问，留存双库配对备份与迁移证据。
-- [ ] 经项目所有者确认，在 GitHub 将默认分支从 `v2` 切换到 `v3`。
-- [ ] 经项目所有者确认，在通过验收的最终绿灯提交创建 `v3.0.0` Tag，核对发布页和 README 徽章。
+- [x] 在通过验收的绿灯提交创建 `v3.0.0` Tag（`73477cd`），核对发布与 README 徽章。
+- [ ] 经项目所有者确认，在 GitHub 将默认分支从 `v2` 切换到 `v3`（如需切换默认展示分支）。
 
 可选 `extensions/aegispi-clipper/` 已跳过。Grok 与哨兵回归使用合成 IMAP 和环回网页，真实账号联动与录屏标为 `NOT_RUN`。
 
