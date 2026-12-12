@@ -1,6 +1,44 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "baselineEngine": "v3-createWikiStore-trigram",
+  "priorRevisionDiff": {
+    "priorSchemaVersion": 1,
+    "priorCommit": "52e346d",
+    "priorOverall": {
+      "schemaVersion": 1,
+      "commit": "52e346d",
+      "totalQueries": 46,
+      "answerableQueries": 40,
+      "unanswerableQueries": 6,
+      "recallAt5Mean": 0.6542,
+      "recallAt5NumeratorSum": 26.1667,
+      "mrrAt5Mean": 0.6875,
+      "mrrAt5NumeratorSum": 27.5,
+      "relevantPageHitQueries": 28,
+      "titleHitQueries": 28,
+      "titleHitButInsufficientExcerptQueries": 2,
+      "answerableWindowCoveredQueries": 26,
+      "answerableWindowCoverageRate": 0.65,
+      "top1DirectlySupportsQueries": 25,
+      "top1SupportRate": 0.625,
+      "validNegativeIntrusionQueries": 2,
+      "unanswerableFalsePositiveQueries": 1,
+      "unanswerableFalsePositiveHits": 3
+    },
+    "deltas": {
+      "titleHitQueries": -9,
+      "titleHitButInsufficientExcerptQueries": 0,
+      "answerableWindowCoveredQueries": -1,
+      "top1DirectlySupportsQueries": -2,
+      "validNegativeIntrusionQueries": 7
+    },
+    "explanation": [
+      "Corpus pages and v3 retrieval outputs are unchanged from schemaVersion 1 (commit 52e346d); Recall@5 and MRR@5 stay identical.",
+      "titleHit now requires independent query-cue overlap in hit.title rather than matching canonical page title, separating body-only matches (e.g. b02-q17) from title matches (e.g. b02-q21, b02-q37).",
+      "supportRole separates direct_answer from background quotes: b02-q37 (background-only Long-Backup-Playbook.md) no longer credits answerableWindowCovered or top1DirectlySupports, and b02-q33 (background Budget-Three-Pool.md ranked above direct Audit-Log-Retention.md) no longer credits top1DirectlySupports.",
+      "Hard validNegatives were annotated across all 46 queries (0 unannotated), exposing real v3 non-target intrusions on b02-q14, b02-q28, b02-q29, b02-q32, b02-q33, b02-q35, and b02-q42 (in addition to prior b02-q24 and b02-q26)."
+    ]
+  },
   "corpus": {
     "pageCount": 21,
     "totalBytes": 33377,
@@ -162,6 +200,7 @@
     "holdout": 20,
     "answerable": 40,
     "unanswerable": 6,
+    "queriesWithValidNegatives": 46,
     "categories": [
       "cjk_bigram",
       "short_english",
@@ -187,13 +226,14 @@
     "mrrAt5Mean": 0.6875,
     "mrrAt5NumeratorSum": 27.5,
     "relevantPageHitQueries": 28,
-    "titleHitQueries": 28,
+    "titleHitQueries": 19,
     "titleHitButInsufficientExcerptQueries": 2,
-    "answerableWindowCoveredQueries": 26,
-    "answerableWindowCoverageRate": 0.65,
-    "top1DirectlySupportsQueries": 25,
-    "top1SupportRate": 0.625,
-    "validNegativeIntrusionQueries": 2,
+    "relevantPageHitButInsufficientExcerptQueries": 3,
+    "answerableWindowCoveredQueries": 25,
+    "answerableWindowCoverageRate": 0.625,
+    "top1DirectlySupportsQueries": 23,
+    "top1SupportRate": 0.575,
+    "validNegativeIntrusionQueries": 9,
     "unanswerableFalsePositiveQueries": 1,
     "unanswerableFalsePositiveHits": 3
   },
@@ -207,13 +247,14 @@
       "mrrAt5Mean": 0.7609,
       "mrrAt5NumeratorSum": 17.5,
       "relevantPageHitQueries": 18,
-      "titleHitQueries": 18,
+      "titleHitQueries": 12,
       "titleHitButInsufficientExcerptQueries": 2,
-      "answerableWindowCoveredQueries": 16,
-      "answerableWindowCoverageRate": 0.6957,
-      "top1DirectlySupportsQueries": 15,
-      "top1SupportRate": 0.6522,
-      "validNegativeIntrusionQueries": 1,
+      "relevantPageHitButInsufficientExcerptQueries": 3,
+      "answerableWindowCoveredQueries": 15,
+      "answerableWindowCoverageRate": 0.6522,
+      "top1DirectlySupportsQueries": 13,
+      "top1SupportRate": 0.5652,
+      "validNegativeIntrusionQueries": 5,
       "unanswerableFalsePositiveQueries": 1,
       "unanswerableFalsePositiveHits": 3
     },
@@ -226,13 +267,14 @@
       "mrrAt5Mean": 0.5882,
       "mrrAt5NumeratorSum": 10,
       "relevantPageHitQueries": 10,
-      "titleHitQueries": 10,
+      "titleHitQueries": 7,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 10,
       "answerableWindowCoverageRate": 0.5882,
       "top1DirectlySupportsQueries": 10,
       "top1SupportRate": 0.5882,
-      "validNegativeIntrusionQueries": 1,
+      "validNegativeIntrusionQueries": 4,
       "unanswerableFalsePositiveQueries": 0,
       "unanswerableFalsePositiveHits": 0
     }
@@ -249,6 +291,7 @@
       "relevantPageHitQueries": 0,
       "titleHitQueries": 0,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 0,
       "answerableWindowCoverageRate": 0,
       "top1DirectlySupportsQueries": 0,
@@ -268,6 +311,7 @@
       "relevantPageHitQueries": 1,
       "titleHitQueries": 1,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 1,
       "answerableWindowCoverageRate": 0.25,
       "top1DirectlySupportsQueries": 1,
@@ -287,6 +331,7 @@
       "relevantPageHitQueries": 4,
       "titleHitQueries": 4,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 4,
       "answerableWindowCoverageRate": 1,
       "top1DirectlySupportsQueries": 4,
@@ -304,13 +349,14 @@
       "mrrAt5Mean": 0.625,
       "mrrAt5NumeratorSum": 2.5,
       "relevantPageHitQueries": 3,
-      "titleHitQueries": 3,
+      "titleHitQueries": 0,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 3,
       "answerableWindowCoverageRate": 0.75,
       "top1DirectlySupportsQueries": 2,
       "top1SupportRate": 0.5,
-      "validNegativeIntrusionQueries": 0,
+      "validNegativeIntrusionQueries": 1,
       "unanswerableFalsePositiveQueries": 0,
       "unanswerableFalsePositiveHits": 0
     },
@@ -323,8 +369,9 @@
       "mrrAt5Mean": 0.25,
       "mrrAt5NumeratorSum": 1,
       "relevantPageHitQueries": 1,
-      "titleHitQueries": 1,
-      "titleHitButInsufficientExcerptQueries": 1,
+      "titleHitQueries": 0,
+      "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 1,
       "answerableWindowCoveredQueries": 0,
       "answerableWindowCoverageRate": 0,
       "top1DirectlySupportsQueries": 0,
@@ -342,8 +389,9 @@
       "mrrAt5Mean": 0.75,
       "mrrAt5NumeratorSum": 3,
       "relevantPageHitQueries": 3,
-      "titleHitQueries": 3,
+      "titleHitQueries": 2,
       "titleHitButInsufficientExcerptQueries": 1,
+      "relevantPageHitButInsufficientExcerptQueries": 1,
       "answerableWindowCoveredQueries": 2,
       "answerableWindowCoverageRate": 0.5,
       "top1DirectlySupportsQueries": 2,
@@ -363,6 +411,7 @@
       "relevantPageHitQueries": 3,
       "titleHitQueries": 3,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 3,
       "answerableWindowCoverageRate": 1,
       "top1DirectlySupportsQueries": 3,
@@ -380,13 +429,14 @@
       "mrrAt5Mean": 1,
       "mrrAt5NumeratorSum": 2,
       "relevantPageHitQueries": 2,
-      "titleHitQueries": 2,
+      "titleHitQueries": 0,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 2,
       "answerableWindowCoverageRate": 1,
       "top1DirectlySupportsQueries": 2,
       "top1SupportRate": 1,
-      "validNegativeIntrusionQueries": 0,
+      "validNegativeIntrusionQueries": 2,
       "unanswerableFalsePositiveQueries": 0,
       "unanswerableFalsePositiveHits": 0
     },
@@ -399,13 +449,14 @@
       "mrrAt5Mean": 1,
       "mrrAt5NumeratorSum": 3,
       "relevantPageHitQueries": 3,
-      "titleHitQueries": 3,
+      "titleHitQueries": 1,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 3,
       "answerableWindowCoverageRate": 1,
       "top1DirectlySupportsQueries": 3,
       "top1SupportRate": 1,
-      "validNegativeIntrusionQueries": 0,
+      "validNegativeIntrusionQueries": 1,
       "unanswerableFalsePositiveQueries": 0,
       "unanswerableFalsePositiveHits": 0
     },
@@ -420,11 +471,12 @@
       "relevantPageHitQueries": 3,
       "titleHitQueries": 3,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 3,
       "answerableWindowCoverageRate": 1,
-      "top1DirectlySupportsQueries": 3,
-      "top1SupportRate": 1,
-      "validNegativeIntrusionQueries": 0,
+      "top1DirectlySupportsQueries": 2,
+      "top1SupportRate": 0.6667,
+      "validNegativeIntrusionQueries": 2,
       "unanswerableFalsePositiveQueries": 0,
       "unanswerableFalsePositiveHits": 0
     },
@@ -438,11 +490,12 @@
       "mrrAt5NumeratorSum": 3,
       "relevantPageHitQueries": 3,
       "titleHitQueries": 3,
-      "titleHitButInsufficientExcerptQueries": 0,
-      "answerableWindowCoveredQueries": 3,
-      "answerableWindowCoverageRate": 1,
-      "top1DirectlySupportsQueries": 3,
-      "top1SupportRate": 1,
+      "titleHitButInsufficientExcerptQueries": 1,
+      "relevantPageHitButInsufficientExcerptQueries": 1,
+      "answerableWindowCoveredQueries": 2,
+      "answerableWindowCoverageRate": 0.6667,
+      "top1DirectlySupportsQueries": 2,
+      "top1SupportRate": 0.6667,
       "validNegativeIntrusionQueries": 0,
       "unanswerableFalsePositiveQueries": 0,
       "unanswerableFalsePositiveHits": 0
@@ -458,6 +511,7 @@
       "relevantPageHitQueries": 2,
       "titleHitQueries": 2,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 2,
       "answerableWindowCoverageRate": 1,
       "top1DirectlySupportsQueries": 2,
@@ -477,11 +531,12 @@
       "relevantPageHitQueries": 0,
       "titleHitQueries": 0,
       "titleHitButInsufficientExcerptQueries": 0,
+      "relevantPageHitButInsufficientExcerptQueries": 0,
       "answerableWindowCoveredQueries": 0,
       "answerableWindowCoverageRate": null,
       "top1DirectlySupportsQueries": 0,
       "top1SupportRate": null,
-      "validNegativeIntrusionQueries": 0,
+      "validNegativeIntrusionQueries": 1,
       "unanswerableFalsePositiveQueries": 1,
       "unanswerableFalsePositiveHits": 3
     }
@@ -502,8 +557,13 @@
       "b02-q24"
     ],
     "titleOnlyInsufficientExcerptIds": [
+      "b02-q21",
+      "b02-q37"
+    ],
+    "pageHitInsufficientExcerptIds": [
       "b02-q17",
-      "b02-q21"
+      "b02-q21",
+      "b02-q37"
     ],
     "failedAnswerableWindowIds": [
       "b02-q01",
@@ -519,7 +579,19 @@
       "b02-q19",
       "b02-q20",
       "b02-q21",
-      "b02-q24"
+      "b02-q24",
+      "b02-q37"
+    ],
+    "validNegativeIntrusionIds": [
+      "b02-q14",
+      "b02-q24",
+      "b02-q26",
+      "b02-q28",
+      "b02-q29",
+      "b02-q32",
+      "b02-q33",
+      "b02-q35",
+      "b02-q42"
     ],
     "unanswerableFalsePositiveIds": [
       "b02-q42"
@@ -531,12 +603,19 @@
       "kind": "enum_pollution",
       "verdict": "skim",
       "shouldHitSkimPages": false,
+      "expectedV3ReturnedPaths": [
+        "wiki/topics/Skim-Reading-Strategy.md",
+        "wiki/topics/English-Skim.md"
+      ],
       "returnedPaths": [
         "wiki/topics/Skim-Reading-Strategy.md",
         "wiki/topics/English-Skim.md"
       ],
       "pollutedByEnum": true,
-      "pollutedExpectedSkimPage": true,
+      "pollutedSkimPages": [
+        "wiki/topics/Skim-Reading-Strategy.md",
+        "wiki/topics/English-Skim.md"
+      ],
       "realContentHit": false
     },
     {
@@ -544,11 +623,16 @@
       "kind": "enum_pollution",
       "verdict": "worth_reading",
       "shouldHitSkimPages": false,
+      "expectedV3ReturnedPaths": [
+        "wiki/topics/Skim-Reading-Strategy.md"
+      ],
       "returnedPaths": [
         "wiki/topics/Skim-Reading-Strategy.md"
       ],
       "pollutedByEnum": true,
-      "pollutedExpectedSkimPage": false,
+      "pollutedSkimPages": [
+        "wiki/topics/Skim-Reading-Strategy.md"
+      ],
       "realContentHit": false
     },
     {
@@ -556,13 +640,20 @@
       "kind": "enum_pollution",
       "verdict": "must_read",
       "shouldHitSkimPages": false,
+      "expectedV3ReturnedPaths": [
+        "wiki/topics/Skim-Reading-Strategy.md",
+        "wiki/topics/CrossLang-Caching.md",
+        "wiki/topics/CrossLang-Recovery.md"
+      ],
       "returnedPaths": [
         "wiki/topics/Skim-Reading-Strategy.md",
         "wiki/topics/CrossLang-Caching.md",
         "wiki/topics/CrossLang-Recovery.md"
       ],
       "pollutedByEnum": true,
-      "pollutedExpectedSkimPage": false,
+      "pollutedSkimPages": [
+        "wiki/topics/Skim-Reading-Strategy.md"
+      ],
       "realContentHit": false
     },
     {
@@ -570,9 +661,10 @@
       "kind": "enum_pollution",
       "verdict": "summary_only",
       "shouldHitSkimPages": false,
+      "expectedV3ReturnedPaths": [],
       "returnedPaths": [],
       "pollutedByEnum": false,
-      "pollutedExpectedSkimPage": false,
+      "pollutedSkimPages": [],
       "realContentHit": false
     },
     {
@@ -580,9 +672,10 @@
       "kind": "enum_pollution",
       "verdict": "skip",
       "shouldHitSkimPages": false,
+      "expectedV3ReturnedPaths": [],
       "returnedPaths": [],
       "pollutedByEnum": false,
-      "pollutedExpectedSkimPage": false,
+      "pollutedSkimPages": [],
       "realContentHit": false
     },
     {
@@ -590,12 +683,16 @@
       "kind": "real_content_word",
       "verdict": "worth_reading",
       "shouldHitSkimPages": true,
+      "expectedV3ReturnedPaths": [
+        "wiki/topics/English-Skim.md",
+        "wiki/topics/Skim-Reading-Strategy.md"
+      ],
       "returnedPaths": [
         "wiki/topics/English-Skim.md",
         "wiki/topics/Skim-Reading-Strategy.md"
       ],
       "pollutedByEnum": false,
-      "pollutedExpectedSkimPage": false,
+      "pollutedSkimPages": [],
       "realContentHit": true
     }
   ],
@@ -623,14 +720,18 @@
       "query": "微信 检索",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -645,14 +746,18 @@
       "query": "交接 复核",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -667,14 +772,18 @@
       "query": "冲突 误报",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -689,14 +798,18 @@
       "query": "原典 只读",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -711,14 +824,18 @@
       "query": "CI PR",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -733,14 +850,18 @@
       "query": "Go",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 2,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -755,10 +876,14 @@
       "query": "WAL",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/SQLite-WAL-Isolation.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md"
       ],
       "recallAt5": 1,
@@ -767,6 +892,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -781,14 +908,18 @@
       "query": "PR",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -803,10 +934,14 @@
       "query": "微信检索与CI流程",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Wechat-CI-Flow.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Wechat-CI-Flow.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Wechat-CI-Flow.md"
       ],
       "recallAt5": 1,
@@ -815,6 +950,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -829,10 +966,14 @@
       "query": "用Go开发",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Go-Runtime.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Go-Runtime.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Go-Runtime.md"
       ],
       "recallAt5": 1,
@@ -841,6 +982,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -855,10 +998,14 @@
       "query": "Prompt Cache 命中率",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/CrossLang-Caching.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/CrossLang-Caching.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/CrossLang-Caching.md"
       ],
       "recallAt5": 1,
@@ -867,6 +1014,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -881,6 +1030,7 @@
       "query": "SQLite WAL 快照隔离",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md",
         "wiki/topics/Version-Pinning.md",
@@ -890,12 +1040,17 @@
       "matchedRelevantPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/SQLite-WAL-Isolation.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -910,6 +1065,7 @@
       "query": "Node 22.23.5",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 2,
       "returnedPaths": [
         "wiki/topics/Version-Pinning.md",
         "wiki/topics/Wechat-CI-Flow.md"
@@ -918,12 +1074,18 @@
         "wiki/topics/Version-Pinning.md",
         "wiki/topics/Wechat-CI-Flow.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Version-Pinning.md",
+        "wiki/topics/Wechat-CI-Flow.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -938,6 +1100,7 @@
       "query": "SQLite 3.54.1",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 2,
       "returnedPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md",
         "wiki/topics/Version-Pinning.md",
@@ -948,15 +1111,23 @@
         "wiki/topics/Version-Pinning.md",
         "wiki/topics/Wechat-CI-Flow.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Version-Pinning.md",
+        "wiki/topics/Wechat-CI-Flow.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 0.5,
       "firstRelevantRank": 2,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": false,
-      "negativeIntrusions": [],
+      "negativeIntrusions": [
+        "wiki/topics/SQLite-WAL-Isolation.md"
+      ],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 163
     },
@@ -968,18 +1139,24 @@
       "query": "npm 10.9.9",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Version-Pinning.md"
       ],
       "matchedRelevantPaths": [
         "wiki/topics/Version-Pinning.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Version-Pinning.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -994,14 +1171,18 @@
       "query": "Pi 1.6.0",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -1016,18 +1197,24 @@
       "query": "quartzmiddle",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Long-Quartz-Manual.md"
       ],
       "matchedRelevantPaths": [
         "wiki/topics/Long-Quartz-Manual.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Long-Quartz-Manual.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
-      "titleHitButInsufficientExcerpt": true,
+      "titleHit": false,
+      "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": true,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -1042,14 +1229,18 @@
       "query": "quartztail",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -1064,16 +1255,20 @@
       "query": "backup-tail-marker",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/CrossLang-Recovery.md"
       ],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -1088,14 +1283,18 @@
       "query": "离线环境下不支持自动同步",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -1110,10 +1309,14 @@
       "query": "Quartz 2.0 离线环境 自动同步",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Long-Quartz-Manual.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Long-Quartz-Manual.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Long-Quartz-Manual.md"
       ],
       "recallAt5": 1,
@@ -1122,6 +1325,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": true,
+      "relevantPageHitButInsufficientExcerpt": true,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [],
@@ -1136,18 +1341,24 @@
       "query": "RDB 快照 断电 零丢失",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Redis-Persistence.md"
       ],
       "matchedRelevantPaths": [
         "wiki/topics/Redis-Persistence.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Redis-Persistence.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1162,11 +1373,15 @@
       "query": "DNS Pin 默认 放行 私网 回环",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/DNS-Pin-SSRF.md",
         "wiki/topics/CrossLang-Caching.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/DNS-Pin-SSRF.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/DNS-Pin-SSRF.md"
       ],
       "recallAt5": 1,
@@ -1175,6 +1390,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1189,20 +1406,25 @@
       "query": "禁止覆盖 运行中 WAL 跨大版本",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Obsidian-Conflict-Copy.md",
         "wiki/topics/SQLite-WAL-Isolation.md"
       ],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0,
       "mrrAt5": 0,
       "firstRelevantRank": null,
       "relevantPageHit": false,
       "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": false,
       "top1DirectlySupports": false,
       "negativeIntrusions": [
+        "wiki/topics/Obsidian-Conflict-Copy.md",
         "wiki/topics/SQLite-WAL-Isolation.md"
       ],
       "unanswerableFalsePositive": null,
@@ -1216,10 +1438,14 @@
       "query": "PostgreSQL 可串行化 回滚 重试",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Postgres-Serializable-Isolation.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Postgres-Serializable-Isolation.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Postgres-Serializable-Isolation.md"
       ],
       "recallAt5": 1,
@@ -1228,6 +1454,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1242,6 +1470,7 @@
       "query": "SQLite 单写者 foreign_keys 启用",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md",
         "wiki/topics/Postgres-Serializable-Isolation.md",
@@ -1252,12 +1481,17 @@
       "matchedRelevantPaths": [
         "wiki/topics/SQLite-WAL-Isolation.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/SQLite-WAL-Isolation.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [
@@ -1274,10 +1508,14 @@
       "query": "提案 SUPERSEDED 旧待审 失效",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Wiki-Proposal-Lifecycle.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Wiki-Proposal-Lifecycle.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Wiki-Proposal-Lifecycle.md"
       ],
       "recallAt5": 1,
@@ -1286,6 +1524,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1300,6 +1540,7 @@
       "query": "Supports Linux 2.0 arm64",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Repeated-Quote-Audit.md",
         "wiki/topics/Version-Pinning.md",
@@ -1308,15 +1549,23 @@
       "matchedRelevantPaths": [
         "wiki/topics/Repeated-Quote-Audit.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Repeated-Quote-Audit.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
-      "negativeIntrusions": [],
+      "negativeIntrusions": [
+        "wiki/topics/Version-Pinning.md",
+        "wiki/topics/Wechat-CI-Flow.md"
+      ],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 299
     },
@@ -1328,6 +1577,7 @@
       "query": "Supports Linux 1.0 x86_64 基线",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Repeated-Quote-Audit.md",
         "wiki/topics/Version-Pinning.md",
@@ -1336,15 +1586,23 @@
       "matchedRelevantPaths": [
         "wiki/topics/Repeated-Quote-Audit.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Repeated-Quote-Audit.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
-      "negativeIntrusions": [],
+      "negativeIntrusions": [
+        "wiki/topics/Version-Pinning.md",
+        "wiki/topics/Wechat-CI-Flow.md"
+      ],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 163
     },
@@ -1356,18 +1614,24 @@
       "query": "FTS5_BM25_WEIGHT 表格权重",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Markdown-Structure-Guide.md"
       ],
       "matchedRelevantPaths": [
         "wiki/topics/Markdown-Structure-Guide.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Markdown-Structure-Guide.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1382,10 +1646,14 @@
       "query": "chunkBoundary fence 代码块",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Markdown-Structure-Guide.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Markdown-Structure-Guide.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Markdown-Structure-Guide.md"
       ],
       "recallAt5": 1,
@@ -1394,6 +1662,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1408,6 +1678,7 @@
       "query": "标题路径 引用块 否定前提",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Markdown-Structure-Guide.md",
         "wiki/topics/Repeated-Quote-Audit.md"
@@ -1415,15 +1686,22 @@
       "matchedRelevantPaths": [
         "wiki/topics/Markdown-Structure-Guide.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Markdown-Structure-Guide.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
-      "titleHit": true,
+      "titleHit": false,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
-      "negativeIntrusions": [],
+      "negativeIntrusions": [
+        "wiki/topics/Repeated-Quote-Audit.md"
+      ],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 163
     },
@@ -1435,6 +1713,7 @@
       "query": "微美元 预算 结算 审计",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Budget-Three-Pool.md",
         "wiki/topics/Audit-Log-Retention.md",
@@ -1444,15 +1723,22 @@
         "wiki/topics/Budget-Three-Pool.md",
         "wiki/topics/Audit-Log-Retention.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Audit-Log-Retention.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": true,
       "answerableWindowCovered": true,
-      "top1DirectlySupports": true,
-      "negativeIntrusions": [],
+      "top1DirectlySupports": false,
+      "negativeIntrusions": [
+        "wiki/topics/CrossLang-Caching.md"
+      ],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 163
     },
@@ -1464,10 +1750,14 @@
       "query": "冲突副本 原子写 提案 基线",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Obsidian-Conflict-Copy.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/Obsidian-Conflict-Copy.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/Obsidian-Conflict-Copy.md"
       ],
       "recallAt5": 0.5,
@@ -1476,6 +1766,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1490,6 +1782,7 @@
       "query": "并发 隔离 持久化 数据库",
       "answerable": true,
       "relevantCount": 3,
+      "directAnswerCount": 3,
       "returnedPaths": [
         "wiki/topics/Redis-Persistence.md",
         "wiki/topics/Postgres-Serializable-Isolation.md",
@@ -1499,15 +1792,23 @@
         "wiki/topics/Redis-Persistence.md",
         "wiki/topics/Postgres-Serializable-Isolation.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Redis-Persistence.md",
+        "wiki/topics/Postgres-Serializable-Isolation.md"
+      ],
       "recallAt5": 0.6667,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
-      "negativeIntrusions": [],
+      "negativeIntrusions": [
+        "wiki/topics/Long-Backup-Playbook.md"
+      ],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 343
     },
@@ -1519,10 +1820,14 @@
       "query": "paired backup crash recovery",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 2,
       "returnedPaths": [
         "wiki/topics/CrossLang-Recovery.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/CrossLang-Recovery.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/CrossLang-Recovery.md"
       ],
       "recallAt5": 0.5,
@@ -1531,6 +1836,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1545,20 +1852,24 @@
       "query": "配对备份 崩溃恢复 引擎不可用",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Long-Backup-Playbook.md"
       ],
       "matchedRelevantPaths": [
         "wiki/topics/Long-Backup-Playbook.md"
       ],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": 0.5,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
-      "titleHitButInsufficientExcerpt": false,
-      "answerableWindowCovered": true,
-      "top1DirectlySupports": true,
+      "titleHitButInsufficientExcerpt": true,
+      "relevantPageHitButInsufficientExcerpt": true,
+      "backgroundWindowCovered": true,
+      "answerableWindowCovered": false,
+      "top1DirectlySupports": false,
       "negativeIntrusions": [],
       "unanswerableFalsePositive": null,
       "ftsChangesDuringQuery": 163
@@ -1571,10 +1882,14 @@
       "query": "prompt cache prefix stability cost",
       "answerable": true,
       "relevantCount": 1,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/CrossLang-Caching.md"
       ],
       "matchedRelevantPaths": [
+        "wiki/topics/CrossLang-Caching.md"
+      ],
+      "matchedDirectAnswerPaths": [
         "wiki/topics/CrossLang-Caching.md"
       ],
       "recallAt5": 1,
@@ -1583,6 +1898,8 @@
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": false,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1597,6 +1914,7 @@
       "query": "skim headings dense technical papers",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/English-Skim.md",
         "wiki/topics/Skim-Reading-Strategy.md"
@@ -1605,12 +1923,17 @@
         "wiki/topics/English-Skim.md",
         "wiki/topics/Skim-Reading-Strategy.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/English-Skim.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": true,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1625,6 +1948,7 @@
       "query": "英文论文 skim 速读方法",
       "answerable": true,
       "relevantCount": 2,
+      "directAnswerCount": 1,
       "returnedPaths": [
         "wiki/topics/Skim-Reading-Strategy.md",
         "wiki/topics/English-Skim.md"
@@ -1633,12 +1957,17 @@
         "wiki/topics/Skim-Reading-Strategy.md",
         "wiki/topics/English-Skim.md"
       ],
+      "matchedDirectAnswerPaths": [
+        "wiki/topics/Skim-Reading-Strategy.md"
+      ],
       "recallAt5": 1,
       "mrrAt5": 1,
       "firstRelevantRank": 1,
       "relevantPageHit": true,
       "titleHit": true,
       "titleHitButInsufficientExcerpt": false,
+      "relevantPageHitButInsufficientExcerpt": false,
+      "backgroundWindowCovered": true,
       "answerableWindowCovered": true,
       "top1DirectlySupports": true,
       "negativeIntrusions": [],
@@ -1653,14 +1982,18 @@
       "query": "Kubernetes Helm Chart 自动扩缩容",
       "answerable": false,
       "relevantCount": 0,
+      "directAnswerCount": 0,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": null,
       "mrrAt5": null,
       "firstRelevantRank": null,
       "relevantPageHit": null,
       "titleHit": null,
       "titleHitButInsufficientExcerpt": null,
+      "relevantPageHitButInsufficientExcerpt": null,
+      "backgroundWindowCovered": null,
       "answerableWindowCovered": null,
       "top1DirectlySupports": null,
       "negativeIntrusions": [],
@@ -1675,21 +2008,29 @@
       "query": "Rust Tokio 异步运行时调度",
       "answerable": false,
       "relevantCount": 0,
+      "directAnswerCount": 0,
       "returnedPaths": [
         "wiki/topics/Version-Pinning.md",
         "wiki/topics/Google-Search-Notes.md",
         "wiki/topics/Long-Backup-Playbook.md"
       ],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": null,
       "mrrAt5": null,
       "firstRelevantRank": null,
       "relevantPageHit": null,
       "titleHit": null,
       "titleHitButInsufficientExcerpt": null,
+      "relevantPageHitButInsufficientExcerpt": null,
+      "backgroundWindowCovered": null,
       "answerableWindowCovered": null,
       "top1DirectlySupports": null,
-      "negativeIntrusions": [],
+      "negativeIntrusions": [
+        "wiki/topics/Version-Pinning.md",
+        "wiki/topics/Google-Search-Notes.md",
+        "wiki/topics/Long-Backup-Playbook.md"
+      ],
       "unanswerableFalsePositive": true,
       "ftsChangesDuringQuery": 163
     },
@@ -1701,14 +2042,18 @@
       "query": "GraphQL Federation 网关鉴权",
       "answerable": false,
       "relevantCount": 0,
+      "directAnswerCount": 0,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": null,
       "mrrAt5": null,
       "firstRelevantRank": null,
       "relevantPageHit": null,
       "titleHit": null,
       "titleHitButInsufficientExcerpt": null,
+      "relevantPageHitButInsufficientExcerpt": null,
+      "backgroundWindowCovered": null,
       "answerableWindowCovered": null,
       "top1DirectlySupports": null,
       "negativeIntrusions": [],
@@ -1723,14 +2068,18 @@
       "query": "Kafka 分区重平衡 消费者组",
       "answerable": false,
       "relevantCount": 0,
+      "directAnswerCount": 0,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": null,
       "mrrAt5": null,
       "firstRelevantRank": null,
       "relevantPageHit": null,
       "titleHit": null,
       "titleHitButInsufficientExcerpt": null,
+      "relevantPageHitButInsufficientExcerpt": null,
+      "backgroundWindowCovered": null,
       "answerableWindowCovered": null,
       "top1DirectlySupports": null,
       "negativeIntrusions": [],
@@ -1745,14 +2094,18 @@
       "query": "WebAssembly WASI 线程模型",
       "answerable": false,
       "relevantCount": 0,
+      "directAnswerCount": 0,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": null,
       "mrrAt5": null,
       "firstRelevantRank": null,
       "relevantPageHit": null,
       "titleHit": null,
       "titleHitButInsufficientExcerpt": null,
+      "relevantPageHitButInsufficientExcerpt": null,
+      "backgroundWindowCovered": null,
       "answerableWindowCovered": null,
       "top1DirectlySupports": null,
       "negativeIntrusions": [],
@@ -1767,14 +2120,18 @@
       "query": "量子退火 组合优化 退相干",
       "answerable": false,
       "relevantCount": 0,
+      "directAnswerCount": 0,
       "returnedPaths": [],
       "matchedRelevantPaths": [],
+      "matchedDirectAnswerPaths": [],
       "recallAt5": null,
       "mrrAt5": null,
       "firstRelevantRank": null,
       "relevantPageHit": null,
       "titleHit": null,
       "titleHitButInsufficientExcerpt": null,
+      "relevantPageHitButInsufficientExcerpt": null,
+      "backgroundWindowCovered": null,
       "answerableWindowCovered": null,
       "top1DirectlySupports": null,
       "negativeIntrusions": [],

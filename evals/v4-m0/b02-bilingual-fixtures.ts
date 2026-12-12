@@ -26,19 +26,25 @@ export interface B02CorpusPage {
   readonly charLength: number;
 }
 
+export type B02SupportRole = "direct_answer" | "background";
+
 export interface B02AnswerWindowSpec {
   readonly relPath: string;
   readonly windowLabel: string;
   readonly quote: string;
+  readonly supportRole: B02SupportRole;
+  readonly titleMatchesQuery: boolean;
+  readonly titleMatchTokens?: readonly string[];
   readonly occurrence?: number;
 }
 
-export interface B02ResolvedAnswerWindow extends B02AnswerWindowSpec {
+export interface B02ResolvedAnswerWindow extends Omit<B02AnswerWindowSpec, "titleMatchTokens"> {
   readonly contentSha256: string;
   readonly title: string;
   readonly basis: "wiki_file";
   readonly startByte: number;
   readonly endByte: number;
+  readonly titleMatchTokens: readonly string[];
 }
 
 export interface B02NegativeSpec {
@@ -54,6 +60,7 @@ export interface B02QuerySpec {
   readonly query: string;
   readonly relevant: readonly B02AnswerWindowSpec[];
   readonly validNegatives: readonly B02NegativeSpec[];
+  readonly noValidNegativeReason?: string;
 }
 
 export interface B02ResolvedQuery extends Omit<B02QuerySpec, "relevant"> {
@@ -340,7 +347,20 @@ export const B02_CORPUS_PAGES: readonly B02CorpusPage[] = RAW_PAGES.map(({ relPa
 
 const PAGE_BY_PATH = new Map(B02_CORPUS_PAGES.map((page) => [page.relPath, page]));
 
-function resolveAnswerWindow(spec: B02AnswerWindowSpec): B02ResolvedAnswerWindow {
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+export function textContainsCueToken(text: string, token: string): boolean {
+  const trimmed = token.trim();
+  if (!trimmed) return false;
+  if (/^[A-Za-z0-9_.\- ]+$/u.test(trimmed)) {
+    return new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(trimmed)}(?![A-Za-z0-9_])`, "iu").test(text);
+  }
+  return text.toLowerCase().includes(trimmed.toLowerCase());
+}
+
+function resolveAnswerWindow(queryText: string, spec: B02AnswerWindowSpec): B02ResolvedAnswerWindow {
   const page = PAGE_BY_PATH.get(spec.relPath);
   if (!page) throw new Error(`Unknown corpus page in B02 annotation: ${spec.relPath}`);
   const occurrence = spec.occurrence ?? 0;
@@ -359,8 +379,25 @@ function resolveAnswerWindow(spec: B02AnswerWindowSpec): B02ResolvedAnswerWindow
   if (roundTrip !== spec.quote) {
     throw new Error(`UTF-8 byte span roundtrip mismatch in ${spec.relPath}: ${spec.windowLabel}`);
   }
+  const tokens = spec.titleMatchTokens ?? [];
+  if (spec.titleMatchesQuery) {
+    if (tokens.length === 0) {
+      throw new Error(`Missing titleMatchTokens for title-matching window ${spec.windowLabel}`);
+    }
+    for (const token of tokens) {
+      if (!textContainsCueToken(page.title, token)) {
+        throw new Error(`titleMatchToken '${token}' not found in page title '${page.title}' (${spec.windowLabel})`);
+      }
+      if (!textContainsCueToken(queryText, token)) {
+        throw new Error(`titleMatchToken '${token}' not found in query '${queryText}' (${spec.windowLabel})`);
+      }
+    }
+  } else if (tokens.length > 0) {
+    throw new Error(`Unexpected titleMatchTokens when titleMatchesQuery=false (${spec.windowLabel})`);
+  }
   return {
     ...spec,
+    titleMatchTokens: tokens,
     contentSha256: page.contentSha256,
     title: page.title,
     basis: "wiki_file",
@@ -376,8 +413,18 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "cjk_bigram",
     query: "微信 检索",
-    relevant: [{ relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "wechat-ci-lead", quote: "微信检索与CI流程" }],
-    validNegatives: [{ relPath: "wiki/topics/English-Skim.md", reason: "Unrelated English skimming page" }],
+    relevant: [{
+      relPath: "wiki/topics/Wechat-CI-Flow.md",
+      windowLabel: "wechat-ci-lead",
+      quote: "微信检索与CI流程",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["微信", "检索"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/English-Skim.md", reason: "Unrelated English skimming page (historical skim pollution distractor)" },
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Discusses Google search indexing, not WeChat retrieval workflow" },
+    ],
   },
   {
     id: "b02-q02",
@@ -385,8 +432,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "cjk_bigram",
     query: "交接 复核",
-    relevant: [{ relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "handoff-review", quote: "交接清单与独立复核步骤" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Wechat-CI-Flow.md",
+      windowLabel: "handoff-review",
+      quote: "交接清单与独立复核步骤",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Go-Runtime.md", reason: "Mentions channel ownership handoff ('所有权交接'), not review handoff checklist" },
+    ],
   },
   {
     id: "b02-q03",
@@ -394,8 +449,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "cjk_bigram",
     query: "冲突 误报",
-    relevant: [{ relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "conflict-fp-fn", quote: "避免冲突误报与漏报" }],
-    validNegatives: [{ relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Discusses file conflicts, not conflict false positives" }],
+    relevant: [{
+      relPath: "wiki/topics/Wechat-CI-Flow.md",
+      windowLabel: "conflict-fp-fn",
+      quote: "避免冲突误报与漏报",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Discusses file conflicts, not conflict false positives" },
+    ],
   },
   {
     id: "b02-q04",
@@ -403,8 +466,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "cjk_bigram",
     query: "原典 只读",
-    relevant: [{ relPath: "wiki/topics/Obsidian-Conflict-Copy.md", windowLabel: "raw-readonly", quote: "归档后的原典目录保持硬只读，禁止覆盖或删除。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Obsidian-Conflict-Copy.md",
+      windowLabel: "raw-readonly",
+      quote: "归档后的原典目录保持硬只读，禁止覆盖或删除。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Wiki-Proposal-Lifecycle.md", reason: "Covers wiki proposal states rather than raw archive read-only rule" },
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Covers backup restore WAL rule rather than raw archive read-only rule" },
+    ],
   },
 
   {
@@ -413,8 +485,18 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "short_english",
     query: "CI PR",
-    relevant: [{ relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "ci-pr-gate", quote: "每次 PR 合并前在 Linux CI 执行全部门禁" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Wechat-CI-Flow.md",
+      windowLabel: "ci-pr-gate",
+      quote: "每次 PR 合并前在 Linux CI 执行全部门禁",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["CI"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/CrossLang-Caching.md", reason: "Contains prefix/prompt substring 'pr', not CI PR gates" },
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Covers version pinning on Windows/Linux, not PR merge CI gates" },
+    ],
   },
   {
     id: "b02-q06",
@@ -423,10 +505,25 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "short_english",
     query: "Go",
     relevant: [
-      { relPath: "wiki/topics/Go-Runtime.md", windowLabel: "go-concurrency", quote: "用Go开发轻量工具时" },
-      { relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "go-cli-check", quote: "轻量脚本也常结合 Go 命令行检查构建产物。" },
+      {
+        relPath: "wiki/topics/Go-Runtime.md",
+        windowLabel: "go-concurrency",
+        quote: "用Go开发轻量工具时",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["Go"],
+      },
+      {
+        relPath: "wiki/topics/Wechat-CI-Flow.md",
+        windowLabel: "go-cli-check",
+        quote: "轻量脚本也常结合 Go 命令行检查构建产物。",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
     ],
-    validNegatives: [{ relPath: "wiki/topics/Google-Search-Notes.md", reason: "Google must not be confused with Go" }],
+    validNegatives: [
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Google must not be confused with Go" },
+    ],
   },
   {
     id: "b02-q07",
@@ -434,8 +531,18 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "short_english",
     query: "WAL",
-    relevant: [{ relPath: "wiki/topics/SQLite-WAL-Isolation.md", windowLabel: "sqlite-wal-snapshot", quote: "WAL 模式下读事务持有启动时刻的快照" }],
-    validNegatives: [{ relPath: "wiki/topics/Postgres-Serializable-Isolation.md", reason: "PostgreSQL SSI page does not cover SQLite WAL" }],
+    relevant: [{
+      relPath: "wiki/topics/SQLite-WAL-Isolation.md",
+      windowLabel: "sqlite-wal-snapshot",
+      quote: "WAL 模式下读事务持有启动时刻的快照",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["WAL"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Postgres-Serializable-Isolation.md", reason: "PostgreSQL SSI page does not cover SQLite WAL" },
+      { relPath: "wiki/topics/Redis-Persistence.md", reason: "Covers Redis AOF/RDB persistence, not SQLite WAL" },
+    ],
   },
   {
     id: "b02-q08",
@@ -443,8 +550,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "short_english",
     query: "PR",
-    relevant: [{ relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "pr-merge-ci", quote: "每次 PR 合并前在 Linux CI 执行全部门禁" }],
-    validNegatives: [{ relPath: "wiki/topics/CrossLang-Caching.md", reason: "Prefix substring 'pr' in prompt/prefix is not PR" }],
+    relevant: [{
+      relPath: "wiki/topics/Wechat-CI-Flow.md",
+      windowLabel: "pr-merge-ci",
+      quote: "每次 PR 合并前在 Linux CI 执行全部门禁",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/CrossLang-Caching.md", reason: "Prefix substring 'pr' in prompt/prefix is not PR" },
+    ],
   },
 
   {
@@ -453,8 +568,18 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "bilingual_mixed",
     query: "微信检索与CI流程",
-    relevant: [{ relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "mixed-title", quote: "微信检索与CI流程" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Wechat-CI-Flow.md",
+      windowLabel: "mixed-title",
+      quote: "微信检索与CI流程",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["微信检索与CI流程"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Search indexing pipeline note, not WeChat CI flow" },
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Shares runtime version context, not WeChat CI workflow" },
+    ],
   },
   {
     id: "b02-q10",
@@ -462,8 +587,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "bilingual_mixed",
     query: "用Go开发",
-    relevant: [{ relPath: "wiki/topics/Go-Runtime.md", windowLabel: "mixed-go-dev", quote: "用Go开发轻量工具时" }],
-    validNegatives: [{ relPath: "wiki/topics/Google-Search-Notes.md", reason: "Google distractor must not match Go" }],
+    relevant: [{
+      relPath: "wiki/topics/Go-Runtime.md",
+      windowLabel: "mixed-go-dev",
+      quote: "用Go开发轻量工具时",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["Go"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Google distractor must not match Go" },
+    ],
   },
   {
     id: "b02-q11",
@@ -471,8 +605,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "bilingual_mixed",
     query: "Prompt Cache 命中率",
-    relevant: [{ relPath: "wiki/topics/CrossLang-Caching.md", windowLabel: "prompt-cache-rate", quote: "Prompt Cache 命中率取决于前缀字节稳定" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/CrossLang-Caching.md",
+      windowLabel: "prompt-cache-rate",
+      quote: "Prompt Cache 命中率取决于前缀字节稳定",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["Prompt Cache", "命中率"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Audit-Log-Retention.md", reason: "Mentions low cache-hit cost auditing, does not explain Prompt Cache hit rate mechanism" },
+    ],
   },
   {
     id: "b02-q12",
@@ -480,8 +623,18 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "bilingual_mixed",
     query: "SQLite WAL 快照隔离",
-    relevant: [{ relPath: "wiki/topics/SQLite-WAL-Isolation.md", windowLabel: "sqlite-wal-mixed", quote: "WAL 模式下读事务持有启动时刻的快照" }],
-    validNegatives: [{ relPath: "wiki/topics/Postgres-Serializable-Isolation.md", reason: "Near concept: Postgres SSI rather than SQLite WAL" }],
+    relevant: [{
+      relPath: "wiki/topics/SQLite-WAL-Isolation.md",
+      windowLabel: "sqlite-wal-mixed",
+      quote: "WAL 模式下读事务持有启动时刻的快照",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["SQLite", "WAL", "隔离"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Postgres-Serializable-Isolation.md", reason: "Near concept: Postgres SSI rather than SQLite WAL" },
+      { relPath: "wiki/topics/Redis-Persistence.md", reason: "Mentions RDB snapshots rather than SQLite WAL snapshot isolation" },
+    ],
   },
 
   {
@@ -491,10 +644,24 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "exact_version",
     query: "Node 22.23.5",
     relevant: [
-      { relPath: "wiki/topics/Version-Pinning.md", windowLabel: "pin-node-version", quote: "仓库在 Windows 与 Linux 双端统一锁定 Node 22.23.5" },
-      { relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "ci-node-version", quote: "本地与云端统一使用 Node 22.23.5 与 SQLite 3.54.1" },
+      {
+        relPath: "wiki/topics/Version-Pinning.md",
+        windowLabel: "pin-node-version",
+        quote: "仓库在 Windows 与 Linux 双端统一锁定 Node 22.23.5",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
+      {
+        relPath: "wiki/topics/Wechat-CI-Flow.md",
+        windowLabel: "ci-node-version",
+        quote: "本地与云端统一使用 Node 22.23.5 与 SQLite 3.54.1",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
     ],
-    validNegatives: [{ relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '22 / 23 / 5' is not exact version 22.23.5" }],
+    validNegatives: [
+      { relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '22 / 23 / 5' is not exact version 22.23.5" },
+    ],
   },
   {
     id: "b02-q14",
@@ -503,10 +670,25 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "exact_version",
     query: "SQLite 3.54.1",
     relevant: [
-      { relPath: "wiki/topics/Version-Pinning.md", windowLabel: "pin-sqlite-version", quote: "内置 SQLite 3.54.1" },
-      { relPath: "wiki/topics/Wechat-CI-Flow.md", windowLabel: "ci-sqlite-version", quote: "SQLite 3.54.1" },
+      {
+        relPath: "wiki/topics/Version-Pinning.md",
+        windowLabel: "pin-sqlite-version",
+        quote: "内置 SQLite 3.54.1",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
+      {
+        relPath: "wiki/topics/Wechat-CI-Flow.md",
+        windowLabel: "ci-sqlite-version",
+        quote: "SQLite 3.54.1",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
     ],
-    validNegatives: [{ relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '3 / 54 / 1' is not exact version 3.54.1" }],
+    validNegatives: [
+      { relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '3 / 54 / 1' is not exact version 3.54.1" },
+      { relPath: "wiki/topics/SQLite-WAL-Isolation.md", reason: "Covers SQLite WAL semantics, does not specify version 3.54.1" },
+    ],
   },
   {
     id: "b02-q15",
@@ -514,8 +696,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "exact_version",
     query: "npm 10.9.9",
-    relevant: [{ relPath: "wiki/topics/Version-Pinning.md", windowLabel: "pin-npm-version", quote: "包管理器使用 npm 10.9.9 锁定依赖树" }],
-    validNegatives: [{ relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '10 / 9 / 9' is not exact version 10.9.9" }],
+    relevant: [{
+      relPath: "wiki/topics/Version-Pinning.md",
+      windowLabel: "pin-npm-version",
+      quote: "包管理器使用 npm 10.9.9 锁定依赖树",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '10 / 9 / 9' is not exact version 10.9.9" },
+    ],
   },
   {
     id: "b02-q16",
@@ -523,8 +713,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "exact_version",
     query: "Pi 1.6.0",
-    relevant: [{ relPath: "wiki/topics/Version-Pinning.md", windowLabel: "pin-pi-version", quote: "执行层固定 @earendil-works/pi-* 为 1.6.0" }],
-    validNegatives: [{ relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '1 / 6 / 0' is not exact version 1.6.0" }],
+    relevant: [{
+      relPath: "wiki/topics/Version-Pinning.md",
+      windowLabel: "pin-pi-version",
+      quote: "执行层固定 @earendil-works/pi-* 为 1.6.0",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Date-Numbers-Distractor.md", reason: "Separated '1 / 6 / 0' is not exact version 1.6.0" },
+    ],
   },
 
   {
@@ -533,8 +731,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "long_tail",
     query: "quartzmiddle",
-    relevant: [{ relPath: "wiki/topics/Long-Quartz-Manual.md", windowLabel: "quartz-middle-window", quote: "中段标记 quartzmiddle 说明在正文 1300 字之后存在独立的状态检查点" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Long-Quartz-Manual.md",
+      windowLabel: "quartz-middle-window",
+      quote: "中段标记 quartzmiddle 说明在正文 1300 字之后存在独立的状态检查点",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Sibling long document with middle section, does not contain quartzmiddle" },
+    ],
   },
   {
     id: "b02-q18",
@@ -542,8 +748,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "long_tail",
     query: "quartztail",
-    relevant: [{ relPath: "wiki/topics/Long-Quartz-Manual.md", windowLabel: "quartz-tail-window", quote: "尾部标记 quartztail 位于 4400 字之后，用来验证长文末尾事实是否进入索引。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Long-Quartz-Manual.md",
+      windowLabel: "quartz-tail-window",
+      quote: "尾部标记 quartztail 位于 4400 字之后，用来验证长文末尾事实是否进入索引。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Sibling long document with backup-tail-marker, not quartztail" },
+    ],
   },
   {
     id: "b02-q19",
@@ -551,8 +765,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "long_tail",
     query: "backup-tail-marker",
-    relevant: [{ relPath: "wiki/topics/Long-Backup-Playbook.md", windowLabel: "backup-tail-window", quote: "尾部标记 backup-tail-marker 位于 4500 字之后。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Long-Backup-Playbook.md",
+      windowLabel: "backup-tail-window",
+      quote: "尾部标记 backup-tail-marker 位于 4500 字之后。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Long-Quartz-Manual.md", reason: "Sibling long document with quartztail, not backup-tail-marker" },
+    ],
   },
   {
     id: "b02-q20",
@@ -560,8 +782,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "long_tail",
     query: "离线环境下不支持自动同步",
-    relevant: [{ relPath: "wiki/topics/Long-Quartz-Manual.md", windowLabel: "quartz-offline-tail", quote: "注意：Quartz 2.0 在离线环境下不支持自动同步，仅支持手动导入。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Long-Quartz-Manual.md",
+      windowLabel: "quartz-offline-tail",
+      quote: "注意：Quartz 2.0 在离线环境下不支持自动同步，仅支持手动导入。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Sibling long document tail restriction concerns WAL/migration, not offline auto-sync" },
+    ],
   },
 
   {
@@ -570,8 +800,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "negation_qualification",
     query: "Quartz 2.0 离线环境 自动同步",
-    relevant: [{ relPath: "wiki/topics/Long-Quartz-Manual.md", windowLabel: "quartz-offline-negation", quote: "注意：Quartz 2.0 在离线环境下不支持自动同步，仅支持手动导入。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Long-Quartz-Manual.md",
+      windowLabel: "quartz-offline-negation",
+      quote: "注意：Quartz 2.0 在离线环境下不支持自动同步，仅支持手动导入。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["Quartz"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Repeated-Quote-Audit.md", reason: "Contains '2.0' and negation phrasing, unrelated to Quartz offline sync" },
+    ],
   },
   {
     id: "b02-q22",
@@ -579,8 +818,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "negation_qualification",
     query: "RDB 快照 断电 零丢失",
-    relevant: [{ relPath: "wiki/topics/Redis-Persistence.md", windowLabel: "redis-rdb-negation", quote: "定期 RDB 快照不能保证断电零丢失，最近一次落盘后的写入会丢失。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Redis-Persistence.md",
+      windowLabel: "redis-rdb-negation",
+      quote: "定期 RDB 快照不能保证断电零丢失，最近一次落盘后的写入会丢失。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/SQLite-WAL-Isolation.md", reason: "Mentions read-transaction snapshots, not Redis RDB power-loss durability" },
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Mentions restoring snapshots, not Redis RDB durability" },
+    ],
   },
   {
     id: "b02-q23",
@@ -588,8 +836,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "negation_qualification",
     query: "DNS Pin 默认 放行 私网 回环",
-    relevant: [{ relPath: "wiki/topics/DNS-Pin-SSRF.md", windowLabel: "dns-private-negation", quote: "默认不放行私网与回环地址，仅测试夹具显式登记的本地源除外。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/DNS-Pin-SSRF.md",
+      windowLabel: "dns-private-negation",
+      quote: "默认不放行私网与回环地址，仅测试夹具显式登记的本地源除外。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["DNS Pin"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Shares pinning concept for versions, unrelated to DNS/SSRF loopback rules" },
+    ],
   },
   {
     id: "b02-q24",
@@ -597,8 +854,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "negation_qualification",
     query: "禁止覆盖 运行中 WAL 跨大版本",
-    relevant: [{ relPath: "wiki/topics/Long-Backup-Playbook.md", windowLabel: "backup-wal-negation", quote: "重要限制：恢复快照时禁止覆盖仍在运行中的 WAL 文件，且不支持跨大版本跳过迁移。" }],
-    validNegatives: [{ relPath: "wiki/topics/SQLite-WAL-Isolation.md", reason: "Covers WAL concurrency, not backup restore prohibition" }],
+    relevant: [{
+      relPath: "wiki/topics/Long-Backup-Playbook.md",
+      windowLabel: "backup-wal-negation",
+      quote: "重要限制：恢复快照时禁止覆盖仍在运行中的 WAL 文件，且不支持跨大版本跳过迁移。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/SQLite-WAL-Isolation.md", reason: "Covers WAL concurrency, not backup restore prohibition" },
+      { relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Mentions prohibiting overwrites of raw archives, not WAL restore" },
+    ],
   },
 
   {
@@ -607,8 +873,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "near_concept",
     query: "PostgreSQL 可串行化 回滚 重试",
-    relevant: [{ relPath: "wiki/topics/Postgres-Serializable-Isolation.md", windowLabel: "pg-ssi-retry", quote: "当并发事务无法排成等价串行顺序时，数据库会主动回滚其中一个事务并要求应用层完整重试。" }],
-    validNegatives: [{ relPath: "wiki/topics/SQLite-WAL-Isolation.md", reason: "Near concept: SQLite WAL rather than PostgreSQL SSI" }],
+    relevant: [{
+      relPath: "wiki/topics/Postgres-Serializable-Isolation.md",
+      windowLabel: "pg-ssi-retry",
+      quote: "当并发事务无法排成等价串行顺序时，数据库会主动回滚其中一个事务并要求应用层完整重试。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["PostgreSQL", "可串行化"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/SQLite-WAL-Isolation.md", reason: "Near concept: SQLite WAL rather than PostgreSQL SSI" },
+    ],
   },
   {
     id: "b02-q26",
@@ -616,8 +891,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "near_concept",
     query: "SQLite 单写者 foreign_keys 启用",
-    relevant: [{ relPath: "wiki/topics/SQLite-WAL-Isolation.md", windowLabel: "sqlite-fk", quote: "每个连接打开后必须显式启用 foreign_keys=ON 以保证外键完整性。" }],
-    validNegatives: [{ relPath: "wiki/topics/Postgres-Serializable-Isolation.md", reason: "Near concept: PostgreSQL SSI" }],
+    relevant: [{
+      relPath: "wiki/topics/SQLite-WAL-Isolation.md",
+      windowLabel: "sqlite-fk",
+      quote: "每个连接打开后必须显式启用 foreign_keys=ON 以保证外键完整性。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["SQLite"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Postgres-Serializable-Isolation.md", reason: "Near concept: mentions single-writer lock only in contrast to PostgreSQL SSI" },
+    ],
   },
   {
     id: "b02-q27",
@@ -625,8 +909,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "near_concept",
     query: "提案 SUPERSEDED 旧待审 失效",
-    relevant: [{ relPath: "wiki/topics/Wiki-Proposal-Lifecycle.md", windowLabel: "proposal-superseded", quote: "旧待审提案在同一事务内标记为 SUPERSEDED 且原有批准立即失效。" }],
-    validNegatives: [{ relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Covers file conflict copy, not SUPERSEDED revision state" }],
+    relevant: [{
+      relPath: "wiki/topics/Wiki-Proposal-Lifecycle.md",
+      windowLabel: "proposal-superseded",
+      quote: "旧待审提案在同一事务内标记为 SUPERSEDED 且原有批准立即失效。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["提案"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Covers file conflict copy, not SUPERSEDED revision state" },
+    ],
   },
 
   {
@@ -635,8 +928,19 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "repeated_quote",
     query: "Supports Linux 2.0 arm64",
-    relevant: [{ relPath: "wiki/topics/Repeated-Quote-Audit.md", windowLabel: "supports-linux-v2", quote: "Supports Linux. 新增 arm64 且不再支持 32 位。", occurrence: 0 }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Repeated-Quote-Audit.md",
+      windowLabel: "supports-linux-v2",
+      quote: "Supports Linux. 新增 arm64 且不再支持 32 位。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+      occurrence: 0,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Mentions Linux runtime pinning, not Repeated-Quote-Audit 2.0 arm64 support" },
+      { relPath: "wiki/topics/Wechat-CI-Flow.md", reason: "Mentions Linux CI, not Repeated-Quote-Audit 2.0 arm64 support" },
+      { relPath: "wiki/topics/Long-Quartz-Manual.md", reason: "Mentions Quartz 2.0, not Repeated-Quote-Audit 2.0 arm64 support" },
+    ],
   },
   {
     id: "b02-q29",
@@ -644,8 +948,18 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "repeated_quote",
     query: "Supports Linux 1.0 x86_64 基线",
-    relevant: [{ relPath: "wiki/topics/Repeated-Quote-Audit.md", windowLabel: "supports-linux-v1", quote: "Supports Linux. 仅限 x86_64 平台。", occurrence: 0 }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Repeated-Quote-Audit.md",
+      windowLabel: "supports-linux-v1",
+      quote: "Supports Linux. 仅限 x86_64 平台。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+      occurrence: 0,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Mentions Linux version pinning, not 1.0 x86_64 baseline quote" },
+      { relPath: "wiki/topics/Wechat-CI-Flow.md", reason: "Mentions Linux CI, not 1.0 x86_64 baseline quote" },
+    ],
   },
 
   {
@@ -654,8 +968,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "markdown_structure",
     query: "FTS5_BM25_WEIGHT 表格权重",
-    relevant: [{ relPath: "wiki/topics/Markdown-Structure-Guide.md", windowLabel: "md-table-row", quote: "| FTS5_BM25_WEIGHT | title=4, body=1 | 表格权重优先标题命中 |" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Markdown-Structure-Guide.md",
+      windowLabel: "md-table-row",
+      quote: "| FTS5_BM25_WEIGHT | title=4, body=1 | 表格权重优先标题命中 |",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Discusses PageRank search ordering, not FTS5 BM25 table weights" },
+    ],
   },
   {
     id: "b02-q31",
@@ -663,8 +985,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "markdown_structure",
     query: "chunkBoundary fence 代码块",
-    relevant: [{ relPath: "wiki/topics/Markdown-Structure-Guide.md", windowLabel: "md-code-fence", quote: 'export const chunkBoundary = "fence";' }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Markdown-Structure-Guide.md",
+      windowLabel: "md-code-fence",
+      quote: 'export const chunkBoundary = "fence";',
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["代码块"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Go-Runtime.md", reason: "Toolchain programming note, not Markdown code fence chunking config" },
+    ],
   },
   {
     id: "b02-q32",
@@ -672,8 +1003,16 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "markdown_structure",
     query: "标题路径 引用块 否定前提",
-    relevant: [{ relPath: "wiki/topics/Markdown-Structure-Guide.md", windowLabel: "md-blockquote", quote: "> 标题路径与引用块边界必须保持完整，不能把否定前提截断在窗口之外。" }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/Markdown-Structure-Guide.md",
+      windowLabel: "md-blockquote",
+      quote: "> 标题路径与引用块边界必须保持完整，不能把否定前提截断在窗口之外。",
+      supportRole: "direct_answer",
+      titleMatchesQuery: false,
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Repeated-Quote-Audit.md", reason: "Mentions heading path for repeated quotes, not blockquote negation boundary" },
+    ],
   },
 
   {
@@ -683,10 +1022,26 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "multi_candidate",
     query: "微美元 预算 结算 审计",
     relevant: [
-      { relPath: "wiki/topics/Budget-Three-Pool.md", windowLabel: "budget-three-pool", quote: "宿主以整数微美元核算单任务、当日与全局三池预算" },
-      { relPath: "wiki/topics/Audit-Log-Retention.md", windowLabel: "audit-budget-settlement", quote: "审计事件表记录每次预算预留、微美元结算与拒绝原因" },
+      {
+        relPath: "wiki/topics/Audit-Log-Retention.md",
+        windowLabel: "audit-budget-settlement",
+        quote: "审计事件表记录每次预算预留、微美元结算与拒绝原因",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["审计"],
+      },
+      {
+        relPath: "wiki/topics/Budget-Three-Pool.md",
+        windowLabel: "budget-three-pool",
+        quote: "宿主以整数微美元核算单任务、当日与全局三池预算",
+        supportRole: "background",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["微美元", "预算"],
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/CrossLang-Caching.md", reason: "Mentions settled microdollars in cache stats panel, not three-pool budget and audit log retention" },
+    ],
   },
   {
     id: "b02-q34",
@@ -695,10 +1050,27 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "multi_candidate",
     query: "冲突副本 原子写 提案 基线",
     relevant: [
-      { relPath: "wiki/topics/Obsidian-Conflict-Copy.md", windowLabel: "conflict-copy-cas", quote: "正式概念页写入前核对 expectedBaseSha256" },
-      { relPath: "wiki/topics/Wiki-Proposal-Lifecycle.md", windowLabel: "proposal-base-check", quote: "批准动作必须校验目标路径、基线指纹与候选内容指纹一致。" },
+      {
+        relPath: "wiki/topics/Obsidian-Conflict-Copy.md",
+        windowLabel: "conflict-copy-cas",
+        quote: "正式概念页写入前核对 expectedBaseSha256",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["冲突副本", "原子写"],
+      },
+      {
+        relPath: "wiki/topics/Wiki-Proposal-Lifecycle.md",
+        windowLabel: "proposal-base-check",
+        quote: "批准动作必须校验目标路径、基线指纹与候选内容指纹一致。",
+        supportRole: "background",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["提案"],
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Repeated-Quote-Audit.md", reason: "Contains '基线', unrelated to Obsidian conflict copies or atomic writes" },
+      { relPath: "wiki/topics/Wechat-CI-Flow.md", reason: "Contains '冲突' about evaluation false positives, not Obsidian conflict copies" },
+    ],
   },
   {
     id: "b02-q35",
@@ -707,11 +1079,35 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "multi_candidate",
     query: "并发 隔离 持久化 数据库",
     relevant: [
-      { relPath: "wiki/topics/SQLite-WAL-Isolation.md", windowLabel: "db-sqlite-wal", quote: "多个读事务可以并发执行" },
-      { relPath: "wiki/topics/Postgres-Serializable-Isolation.md", windowLabel: "db-pg-ssi", quote: "PostgreSQL 的 Serializable 隔离级别基于 SSI 检测读写依赖环。" },
-      { relPath: "wiki/topics/Redis-Persistence.md", windowLabel: "db-redis-persist", quote: "Redis 提供 RDB 快照与 AOF 追加日志两种持久化机制。" },
+      {
+        relPath: "wiki/topics/SQLite-WAL-Isolation.md",
+        windowLabel: "db-sqlite-wal",
+        quote: "多个读事务可以并发执行",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["并发", "隔离"],
+      },
+      {
+        relPath: "wiki/topics/Postgres-Serializable-Isolation.md",
+        windowLabel: "db-pg-ssi",
+        quote: "PostgreSQL 的 Serializable 隔离级别基于 SSI 检测读写依赖环。",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["隔离"],
+      },
+      {
+        relPath: "wiki/topics/Redis-Persistence.md",
+        windowLabel: "db-redis-persist",
+        quote: "Redis 提供 RDB 快照与 AOF 追加日志两种持久化机制。",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["持久化"],
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Mentions database schema version in backup checklist, not database concurrency/isolation/persistence trade-offs" },
+      { relPath: "wiki/topics/Go-Runtime.md", reason: "Covers Go goroutine concurrency, not database concurrency/isolation/persistence" },
+    ],
   },
 
   {
@@ -721,10 +1117,26 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "cross_language",
     query: "paired backup crash recovery",
     relevant: [
-      { relPath: "wiki/topics/CrossLang-Recovery.md", windowLabel: "en-paired-backup", quote: "Paired backup and crash recovery verify manifest digests before restoring aegis-gov.sqlite" },
-      { relPath: "wiki/topics/Long-Backup-Playbook.md", windowLabel: "zh-paired-backup", quote: "配对备份需要同时保存宿主治理库与执行轨迹校验标识" },
+      {
+        relPath: "wiki/topics/CrossLang-Recovery.md",
+        windowLabel: "en-paired-backup",
+        quote: "Paired backup and crash recovery verify manifest digests before restoring aegis-gov.sqlite",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["Paired Backup", "Crash Recovery"],
+      },
+      {
+        relPath: "wiki/topics/Long-Backup-Playbook.md",
+        windowLabel: "zh-paired-backup",
+        quote: "配对备份需要同时保存宿主治理库与执行轨迹校验标识",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Handles file write conflicts, not paired backup and crash recovery" },
+      { relPath: "wiki/topics/Redis-Persistence.md", reason: "Covers Redis recovery window, not host paired backup" },
+    ],
   },
   {
     id: "b02-q37",
@@ -733,10 +1145,26 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "cross_language",
     query: "配对备份 崩溃恢复 引擎不可用",
     relevant: [
-      { relPath: "wiki/topics/Long-Backup-Playbook.md", windowLabel: "zh-backup-overview", quote: "配对备份需要同时保存宿主治理库与执行轨迹校验标识" },
-      { relPath: "wiki/topics/CrossLang-Recovery.md", windowLabel: "en-engine-unavailable", quote: "Host governance records and Obsidian markdown notes remain recoverable even when the execution engine database is unavailable." },
+      {
+        relPath: "wiki/topics/CrossLang-Recovery.md",
+        windowLabel: "en-engine-unavailable",
+        quote: "Host governance records and Obsidian markdown notes remain recoverable even when the execution engine database is unavailable.",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
+      {
+        relPath: "wiki/topics/Long-Backup-Playbook.md",
+        windowLabel: "zh-backup-overview",
+        quote: "配对备份需要同时保存宿主治理库与执行轨迹校验标识",
+        supportRole: "background",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["配对备份"],
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Mentions execution layer version pinning, not engine-unavailable crash recovery" },
+      { relPath: "wiki/topics/Obsidian-Conflict-Copy.md", reason: "Covers conflict copies rather than engine-unavailable recovery" },
+    ],
   },
   {
     id: "b02-q38",
@@ -744,8 +1172,17 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     mode: "manual",
     category: "cross_language",
     query: "prompt cache prefix stability cost",
-    relevant: [{ relPath: "wiki/topics/CrossLang-Caching.md", windowLabel: "en-cache-stability", quote: "Keeping prefix stability high increases cache_read_tokens and lowers average cost per article." }],
-    validNegatives: [],
+    relevant: [{
+      relPath: "wiki/topics/CrossLang-Caching.md",
+      windowLabel: "en-cache-stability",
+      quote: "Keeping prefix stability high increases cache_read_tokens and lowers average cost per article.",
+      supportRole: "direct_answer",
+      titleMatchesQuery: true,
+      titleMatchTokens: ["Prompt Cache"],
+    }],
+    validNegatives: [
+      { relPath: "wiki/topics/Audit-Log-Retention.md", reason: "Discusses cost audit logging in Chinese, not prefix stability optimization" },
+    ],
   },
 
   {
@@ -755,10 +1192,25 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "skim_real_content",
     query: "skim headings dense technical papers",
     relevant: [
-      { relPath: "wiki/topics/English-Skim.md", windowLabel: "skim-headings-en", quote: "Skim the headings first before studying dense technical papers." },
-      { relPath: "wiki/topics/Skim-Reading-Strategy.md", windowLabel: "skim-pass-en", quote: "Use a structured skim pass to inspect abstract, headings, and benchmark tables in under three minutes." },
+      {
+        relPath: "wiki/topics/English-Skim.md",
+        windowLabel: "skim-headings-en",
+        quote: "Skim the headings first before studying dense technical papers.",
+        supportRole: "direct_answer",
+        titleMatchesQuery: false,
+      },
+      {
+        relPath: "wiki/topics/Skim-Reading-Strategy.md",
+        windowLabel: "skim-pass-en",
+        quote: "Use a structured skim pass to inspect abstract, headings, and benchmark tables in under three minutes.",
+        supportRole: "background",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["Skim"],
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Markdown-Structure-Guide.md", reason: "Covers Markdown heading/table indexing, not skimming English papers" },
+    ],
   },
   {
     id: "b02-q40",
@@ -767,10 +1219,26 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "skim_real_content",
     query: "英文论文 skim 速读方法",
     relevant: [
-      { relPath: "wiki/topics/Skim-Reading-Strategy.md", windowLabel: "skim-method-zh", quote: "英文论文 skim 速读方法强调先识别适用范围与反例" },
-      { relPath: "wiki/topics/English-Skim.md", windowLabel: "skim-headings-zh", quote: "先 skim 标题、图表与结论段" },
+      {
+        relPath: "wiki/topics/Skim-Reading-Strategy.md",
+        windowLabel: "skim-method-zh",
+        quote: "英文论文 skim 速读方法强调先识别适用范围与反例",
+        supportRole: "direct_answer",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["Skim"],
+      },
+      {
+        relPath: "wiki/topics/English-Skim.md",
+        windowLabel: "skim-headings-zh",
+        quote: "先 skim 标题、图表与结论段",
+        supportRole: "background",
+        titleMatchesQuery: true,
+        titleMatchTokens: ["英文", "速读"],
+      },
     ],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Mentions papers ('论文') about Google search, not English paper skimming" },
+    ],
   },
 
   {
@@ -780,7 +1248,9 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "unanswerable",
     query: "Kubernetes Helm Chart 自动扩缩容",
     relevant: [],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Long-Quartz-Manual.md", reason: "Lexical overlap '自动' in '自动同步', unrelated to Kubernetes autoscaling" },
+    ],
   },
   {
     id: "b02-q42",
@@ -789,7 +1259,12 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "unanswerable",
     query: "Rust Tokio 异步运行时调度",
     relevant: [],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Version-Pinning.md", reason: "Lexical overlap '运行时', unrelated to Rust Tokio async runtime" },
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Lexical overlap '运行时', unrelated to Rust Tokio async runtime" },
+      { relPath: "wiki/topics/Long-Backup-Playbook.md", reason: "Lexical overlap '运行时', unrelated to Rust Tokio async runtime" },
+      { relPath: "wiki/topics/Go-Runtime.md", reason: "Covers Go concurrency runtime, not Rust Tokio" },
+    ],
   },
   {
     id: "b02-q43",
@@ -798,7 +1273,9 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "unanswerable",
     query: "GraphQL Federation 网关鉴权",
     relevant: [],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/DNS-Pin-SSRF.md", reason: "Covers outbound SSRF protection, not GraphQL Federation gateway auth" },
+    ],
   },
   {
     id: "b02-q44",
@@ -807,7 +1284,10 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "unanswerable",
     query: "Kafka 分区重平衡 消费者组",
     relevant: [],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Google-Search-Notes.md", reason: "Mentions index sharding, unrelated to Kafka partition rebalancing" },
+      { relPath: "wiki/topics/Redis-Persistence.md", reason: "Storage persistence note, unrelated to Kafka consumer groups" },
+    ],
   },
   {
     id: "b02-q45",
@@ -816,7 +1296,9 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "unanswerable",
     query: "WebAssembly WASI 线程模型",
     relevant: [],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/Go-Runtime.md", reason: "Covers Go goroutines/mutexes, not WebAssembly WASI threading" },
+    ],
   },
   {
     id: "b02-q46",
@@ -825,14 +1307,31 @@ const RAW_QUERIES: readonly B02QuerySpec[] = [
     category: "unanswerable",
     query: "量子退火 组合优化 退相干",
     relevant: [],
-    validNegatives: [],
+    validNegatives: [
+      { relPath: "wiki/topics/CrossLang-Caching.md", reason: "Lexical overlap '优化', unrelated to quantum annealing" },
+    ],
   },
 ];
 
-export const B02_QUERIES: readonly B02ResolvedQuery[] = RAW_QUERIES.map((query) => ({
-  ...query,
-  relevant: query.relevant.map(resolveAnswerWindow),
-}));
+export const B02_QUERIES: readonly B02ResolvedQuery[] = RAW_QUERIES.map((query) => {
+  const relevant = query.relevant.map((spec) => resolveAnswerWindow(query.query, spec));
+  const relevantPaths = new Set(relevant.map((r) => r.relPath));
+  if (relevant.length > 0 && !relevant.some((r) => r.supportRole === "direct_answer")) {
+    throw new Error(`Answerable query ${query.id} must have at least one direct_answer window`);
+  }
+  if (query.validNegatives.length === 0 && !query.noValidNegativeReason?.trim()) {
+    throw new Error(`Query ${query.id} must declare validNegatives or noValidNegativeReason`);
+  }
+  for (const neg of query.validNegatives) {
+    if (!PAGE_BY_PATH.has(neg.relPath)) {
+      throw new Error(`Unknown validNegative page in ${query.id}: ${neg.relPath}`);
+    }
+    if (relevantPaths.has(neg.relPath)) {
+      throw new Error(`validNegative overlaps relevant page in ${query.id}: ${neg.relPath}`);
+    }
+  }
+  return { ...query, relevant };
+});
 
 export interface B02PollutionCase {
   readonly id: string;
@@ -840,9 +1339,15 @@ export interface B02PollutionCase {
   readonly articleTitle: string;
   readonly verdict: "must_read" | "worth_reading" | "skim" | "summary_only" | "skip";
   readonly takeaways: readonly string[];
-  readonly expectedPollutedPage: string;
+  readonly expectedSkimPages: readonly string[];
+  readonly expectedV3ReturnedPaths: readonly string[];
   readonly shouldHitSkimPages: boolean;
 }
+
+const SKIM_PAGES = [
+  "wiki/topics/English-Skim.md",
+  "wiki/topics/Skim-Reading-Strategy.md",
+] as const;
 
 export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
   {
@@ -851,7 +1356,11 @@ export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
     articleTitle: "微信 检索",
     verdict: "skim",
     takeaways: ["微信 检索"],
-    expectedPollutedPage: "wiki/topics/English-Skim.md",
+    expectedSkimPages: SKIM_PAGES,
+    expectedV3ReturnedPaths: [
+      "wiki/topics/Skim-Reading-Strategy.md",
+      "wiki/topics/English-Skim.md",
+    ],
     shouldHitSkimPages: false,
   },
   {
@@ -860,7 +1369,10 @@ export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
     articleTitle: "微信 检索",
     verdict: "worth_reading",
     takeaways: ["微信 检索"],
-    expectedPollutedPage: "wiki/topics/English-Skim.md",
+    expectedSkimPages: SKIM_PAGES,
+    expectedV3ReturnedPaths: [
+      "wiki/topics/Skim-Reading-Strategy.md",
+    ],
     shouldHitSkimPages: false,
   },
   {
@@ -869,7 +1381,12 @@ export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
     articleTitle: "微信 检索",
     verdict: "must_read",
     takeaways: ["微信 检索"],
-    expectedPollutedPage: "wiki/topics/English-Skim.md",
+    expectedSkimPages: SKIM_PAGES,
+    expectedV3ReturnedPaths: [
+      "wiki/topics/Skim-Reading-Strategy.md",
+      "wiki/topics/CrossLang-Caching.md",
+      "wiki/topics/CrossLang-Recovery.md",
+    ],
     shouldHitSkimPages: false,
   },
   {
@@ -878,7 +1395,8 @@ export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
     articleTitle: "微信 检索",
     verdict: "summary_only",
     takeaways: ["微信 检索"],
-    expectedPollutedPage: "wiki/topics/English-Skim.md",
+    expectedSkimPages: SKIM_PAGES,
+    expectedV3ReturnedPaths: [],
     shouldHitSkimPages: false,
   },
   {
@@ -887,7 +1405,8 @@ export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
     articleTitle: "微信 检索",
     verdict: "skip",
     takeaways: ["微信 检索"],
-    expectedPollutedPage: "wiki/topics/English-Skim.md",
+    expectedSkimPages: SKIM_PAGES,
+    expectedV3ReturnedPaths: [],
     shouldHitSkimPages: false,
   },
   {
@@ -896,7 +1415,11 @@ export const B02_POLLUTION_CASES: readonly B02PollutionCase[] = [
     articleTitle: "英文论文 skim 速读策略",
     verdict: "worth_reading",
     takeaways: ["先 skim 标题与结论再决定是否精读"],
-    expectedPollutedPage: "wiki/topics/English-Skim.md",
+    expectedSkimPages: SKIM_PAGES,
+    expectedV3ReturnedPaths: [
+      "wiki/topics/English-Skim.md",
+      "wiki/topics/Skim-Reading-Strategy.md",
+    ],
     shouldHitSkimPages: true,
   },
 ];
