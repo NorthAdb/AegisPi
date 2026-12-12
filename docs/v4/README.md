@@ -1,6 +1,6 @@
 # AegisPi v4 开发入口
 
-**当前状态：[M0 基线与反例](DEVELOPMENT.md#m0)（B01～B04 与 G04 CLI 分层检查）已完成本地开发与 Windows 自检，待独立审查，暂不进入 M1。** 运行代码仍是 v3，M0 尚未签收；WSL/Linux（本机 WSL 未安装锁定 Node 22.23.5）与 GitHub Actions（本阶段不推送远端）为 `NOT_RUN`，可重复验证入口为 `node evals/v4-m0/run-all.ts`。日常开发只看对应章节，提交前核对[通用门禁](DEVELOPMENT.md#gates)。[五项裁决](AEGISPI-V4-MASTER-BLUEPRINT.md#final-review)约束后续阶段，无需通读评审原稿。
+**当前状态：[M0 基线与反例](DEVELOPMENT.md#m0)（B01～B04 与 G04 CLI 分层检查）已完成独立审查退回项修订与 Windows 复验，待复核签收，暂不进入 M1。** 运行代码仍是 v3，M0 尚未签收；WSL/Linux（本机 WSL 未安装锁定 Node 22.23.5）与 GitHub Actions（本阶段不推送远端）为 `NOT_RUN`，可重复验证入口为 `node evals/v4-m0/run-all.ts`。日常开发只看对应章节，提交前核对[通用门禁](DEVELOPMENT.md#gates)。[五项裁决](AEGISPI-V4-MASTER-BLUEPRINT.md#final-review)约束后续阶段，无需通读评审原稿。
 
 **界面重构安排在 M1 检索与同源接口验收后、M2 开始前。** 四个视图统一改版，重点重排“等你处理”和“工作台”。查看[深色方向稿](assets/workbench-direction.png)与[浅色方向稿](assets/workbench-light.png)，实施时以[界面重构要求](DEVELOPMENT.md#ui)为准。[交互样机](prototype/index.html)只演示业务规则。
 
