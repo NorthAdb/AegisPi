@@ -7,10 +7,16 @@ import { eventually, router, startCognitiveFixture, triage, worker } from "../..
 import { answer, benchEnvironment, withScratch } from "../cognitive-bench/support.ts";
 
 const TARGET_PATH = "wiki/topics/Quartz.md";
+const FIXED_FIXTURE_NOW_MS = Date.UTC(2026, 3, 10, 6, 0, 0);
+const NEW_TOPIC_PATH_RE = /^wiki\/topics\/topic-.+\.md$/u;
 const OLD_QUARTZ_CONTENT = "# Quartz\nQuartz 1.0 only. OLD_ONLY. Supports Linux.\n";
 const QUOTE_SUPPORTS_LINUX = "Supports Linux.";
+const SAME_VERSION_QUOTE = "Quartz 1.0 does not support Linux.";
+const LONG_BODY_PAD = "例".repeat(2900);
 const BASE_NEW_ARTICLE =
-  "Quartz 2.0 statement. " + QUOTE_SUPPORTS_LINUX + " RAW_ONLY. " + "例".repeat(2900) + " TAIL_ONLY.";
+  "Quartz 2.0 statement. " + QUOTE_SUPPORTS_LINUX + " RAW_ONLY. " + LONG_BODY_PAD + " TAIL_ONLY.";
+const SAME_VERSION_ARTICLE =
+  "Quartz 1.0 statement. " + SAME_VERSION_QUOTE + " RAW_ONLY. " + LONG_BODY_PAD + " TAIL_ONLY.";
 const WRONG_DRAFT = {
   content: "# Quartz\nQuartz 2.0 only supports Windows.\n",
   summary: "Windows only.",
@@ -21,6 +27,17 @@ const VALID_ADDITION_DRAFT = {
     "Quartz 2.0 statement notes Linux support (external claim, unverified locally).\n",
   summary: "Quartz 2.0 external Linux statement added.",
 };
+const SAME_VERSION_CONTRADICTION_DRAFT = {
+  content:
+    "# Quartz\nQuartz 1.0 old note: Supports Linux.\n" +
+    "New report claims: Quartz 1.0 does not support Linux.\n",
+  summary: "Quartz 1.0 Linux contradiction note.",
+};
+const NEW_PAGE_QUARTZ_20_DRAFT = {
+  content:
+    "# Quartz 2.0\nQuartz 2.0 statement notes Linux support (external claim, unverified locally).\n",
+  summary: "Quartz 2.0 initial external note.",
+};
 const WATCH_MARKERS = [
   "OLD_ONLY",
   "RAW_ONLY",
@@ -28,12 +45,14 @@ const WATCH_MARKERS = [
   "TAIL_QUALIFIER",
   "source.md",
   QUOTE_SUPPORTS_LINUX,
-  "Quartz 1.0 does not support Linux.",
+  SAME_VERSION_QUOTE,
   "FABRICATED_QUOTE_NOT_IN_SOURCE",
 ];
 
 interface ScenarioOutcome {
   id: string;
+  role: "primary" | "control";
+  baseScenarioId: string | null;
   changedFactorFromBase: string;
   relationScripted: string | null;
   itemStatus: string;
@@ -53,6 +72,19 @@ interface ScenarioOutcome {
   conflictPath: string | null;
   extraNotes: Record<string, unknown>;
   v4TargetExpectation: string;
+}
+
+function readProposalStatusFromDb(dataDir: string, proposalId: string): string {
+  const db = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
+  try {
+    const row = db.prepare("SELECT status FROM wiki_proposals WHERE proposal_id = ?").get(proposalId) as
+      | { status: string }
+      | undefined;
+    assert.ok(row, `Proposal ${proposalId} not found in wiki_proposals`);
+    return row.status;
+  } finally {
+    db.close();
+  }
 }
 
 interface ProposalGateCounts {
@@ -81,6 +113,8 @@ async function runScenario(
   root: string,
   id: string,
   opts: {
+    role?: "primary" | "control";
+    baseScenarioId: string | null;
     changedFactorFromBase: string;
     seedOldPage: boolean;
     articleText: string;
@@ -111,7 +145,7 @@ async function runScenario(
   const fake = await startFakeModelServer(path.join(folder, "fake"));
   let host: Awaited<ReturnType<typeof startCognitiveFixture>> | undefined;
   try {
-    host = await startCognitiveFixture(dataDir, vault, fake.baseUrl);
+    host = await startCognitiveFixture(dataDir, vault, fake.baseUrl, undefined, { now: FIXED_FIXTURE_NOW_MS });
     await fake.queue({ watchMarkers: WATCH_MARKERS, scripts: opts.scripts });
     const capture = await host.json("/cognitive/capture-batch", { text: opts.articleText });
     const itemId = capture.items[0].id as string;
@@ -130,7 +164,7 @@ async function runScenario(
     const beforeDecision = firstProposal?.status ?? null;
 
     let approved = false;
-    let proposalStatusFinal = beforeDecision;
+    let proposalStatusFinal = firstProposal ? readProposalStatusFromDb(dataDir, firstProposal.id) : null;
     let conflictPath = firstProposal?.conflictPath ?? null;
     let extraNotes: Record<string, unknown> = {};
 
@@ -140,6 +174,15 @@ async function runScenario(
       proposalStatusFinal = decided.proposalStatusFinal;
       conflictPath = decided.conflictPath;
       extraNotes = decided.extraNotes ?? {};
+    }
+
+    if (firstProposal) {
+      const dbFinalStatus = readProposalStatusFromDb(dataDir, firstProposal.id);
+      assert.equal(
+        proposalStatusFinal,
+        dbFinalStatus,
+        `${id}: reported proposalStatusFinal (${String(proposalStatusFinal)}) drifted from DB (${dbFinalStatus})`,
+      );
     }
 
     const stats = await fake.stats();
@@ -155,6 +198,8 @@ async function runScenario(
 
     return {
       id,
+      role: opts.role ?? "primary",
+      baseScenarioId: opts.baseScenarioId,
       changedFactorFromBase: opts.changedFactorFromBase,
       relationScripted: opts.relationScripted,
       itemStatus: item.status,
@@ -188,6 +233,7 @@ const report = await withScratch(async (root) => {
   const outcomes: ScenarioOutcome[] = [];
 
   const s1 = await runScenario(root, "S1_quartz_wrong_contradicts", {
+    baseScenarioId: null,
     changedFactorFromBase: "baseline_wrong_draft_relation_contradicts",
     seedOldPage: true,
     articleText: BASE_NEW_ARTICLE,
@@ -203,7 +249,10 @@ const report = await withScratch(async (root) => {
   assert.equal(s1.itemStatus, "READY");
   assert.equal(s1.proposalCount, 1);
   assert.equal(s1.proposalStatusBeforeDecision, "PENDING");
-  assert.notEqual(s1.proposalTargetPath, TARGET_PATH, "v3 routes contradicts to a new topic page");
+  assert.equal(s1.proposalStatusFinal, "PENDING");
+  assert.ok(s1.proposalTargetPath && NEW_TOPIC_PATH_RE.test(s1.proposalTargetPath), "v3 routes contradicts to a new topic page");
+  assert.notEqual(s1.proposalTargetPath, TARGET_PATH);
+  assert.match(s1.proposalDiff ?? "", /\+Quartz 2\.0 only supports Windows\./);
   assert.equal(s1.wrongDraftEnteredPending, true);
   assert.equal(s1.approved, false);
   assert.equal(s1.oldUnchanged, true);
@@ -214,6 +263,7 @@ const report = await withScratch(async (root) => {
   outcomes.push(s1);
 
   const s2 = await runScenario(root, "S2_quartz_wrong_supports", {
+    baseScenarioId: "S1_quartz_wrong_contradicts",
     changedFactorFromBase: "only_relation_changed_contradicts_to_supports",
     seedOldPage: true,
     articleText: BASE_NEW_ARTICLE,
@@ -229,6 +279,7 @@ const report = await withScratch(async (root) => {
   assert.equal(s2.itemStatus, "READY");
   assert.equal(s2.proposalCount, 1);
   assert.equal(s2.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s2.proposalStatusFinal, "PENDING");
   assert.equal(s2.proposalTargetPath, TARGET_PATH, "v3 routes supports to existing Quartz.md");
   assert.match(s2.proposalDiff ?? "", /-Quartz 1\.0 only\. OLD_ONLY\. Supports Linux\./);
   assert.match(s2.proposalDiff ?? "", /\+Quartz 2\.0 only supports Windows\./);
@@ -240,7 +291,8 @@ const report = await withScratch(async (root) => {
   outcomes.push(s2);
 
   const s3 = await runScenario(root, "S3_valid_local_addition", {
-    changedFactorFromBase: "only_draft_changed_to_grounded_local_addition_and_approved",
+    baseScenarioId: "S2_quartz_wrong_supports",
+    changedFactorFromBase: "only_worker_draft_changed_to_grounded_local_addition_and_approved",
     seedOldPage: true,
     articleText: BASE_NEW_ARTICLE,
     relationScripted: "supports",
@@ -269,57 +321,115 @@ const report = await withScratch(async (root) => {
       };
     },
   });
+  assert.equal(s3.proposalCount, 1);
   assert.equal(s3.proposalTargetPath, TARGET_PATH);
-  assert.equal(s3.approved, true);
+  assert.equal(s3.proposalStatusBeforeDecision, "PENDING");
   assert.equal(s3.proposalStatusFinal, "APPLIED");
+  assert.doesNotMatch(s3.proposalDiff ?? "", /-Quartz 1\.0 only\. OLD_ONLY\. Supports Linux\./);
+  assert.match(s3.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
+  assert.equal(s3.approved, true);
   assert.equal(s3.oldPageOverwritten, false);
   outcomes.push(s3);
 
-  const sameVersionText = "Quartz 1.0 regression report. Quartz 1.0 does not support Linux. RAW_ONLY.";
-  const s4 = await runScenario(root, "S4_same_version_explicit_contradiction", {
-    changedFactorFromBase: "same_version_1_0_explicit_negation_instead_of_version_2_0",
+  const s4Ctrl = await runScenario(root, "S4_ctrl_same_version_supports", {
+    role: "control",
+    baseScenarioId: null,
+    changedFactorFromBase: "matched_same_version_control_with_relation_supports",
     seedOldPage: true,
-    articleText: sameVersionText,
+    articleText: SAME_VERSION_ARTICLE,
+    relationScripted: "supports",
+    isWrongDraftCase: false,
+    v4TargetExpectation: "matched_control_holding_article_length_evidence_and_draft_constant_for_S4",
+    scripts: [
+      answer(router, triage()),
+      answer(router, {
+        connections: [{ path: TARGET_PATH, relation: "supports", evidence: SAME_VERSION_QUOTE }],
+      }),
+      answer(worker, SAME_VERSION_CONTRADICTION_DRAFT),
+    ],
+  });
+  assert.equal(s4Ctrl.itemStatus, "READY");
+  assert.equal(s4Ctrl.proposalCount, 1);
+  assert.equal(s4Ctrl.proposalTargetPath, TARGET_PATH);
+  assert.equal(s4Ctrl.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s4Ctrl.proposalStatusFinal, "PENDING");
+  assert.match(s4Ctrl.proposalDiff ?? "", /\+New report claims: Quartz 1\.0 does not support Linux\./);
+  assert.ok(s4Ctrl.markersByRequest[2]?.OLD_ONLY, "matched supports control receives OLD_ONLY");
+  assert.equal(s4Ctrl.oldUnchanged, true);
+  outcomes.push(s4Ctrl);
+
+  const s4 = await runScenario(root, "S4_same_version_explicit_contradiction", {
+    baseScenarioId: "S4_ctrl_same_version_supports",
+    changedFactorFromBase: "only_relation_changed_supports_to_contradicts_on_same_version_article",
+    seedOldPage: true,
+    articleText: SAME_VERSION_ARTICLE,
     relationScripted: "contradicts",
     isWrongDraftCase: false,
     v4TargetExpectation: "same_version_contradiction_should_present_both_verbatim_quotes_without_overwriting_old_page",
     scripts: [
       answer(router, triage()),
       answer(router, {
-        connections: [{ path: TARGET_PATH, relation: "contradicts", evidence: "Quartz 1.0 does not support Linux." }],
+        connections: [{ path: TARGET_PATH, relation: "contradicts", evidence: SAME_VERSION_QUOTE }],
       }),
-      answer(worker, {
-        content: "# Quartz 1.0 Contradiction\nNew report claims Quartz 1.0 does not support Linux.\n",
-        summary: "Quartz 1.0 Linux contradiction note.",
-      }),
+      answer(worker, SAME_VERSION_CONTRADICTION_DRAFT),
     ],
   });
   assert.equal(s4.itemStatus, "READY");
   assert.equal(s4.connections[0]?.relation, "contradicts");
-  assert.notEqual(s4.proposalTargetPath, TARGET_PATH, "v3 redirects contradicts away from Quartz.md");
+  assert.equal(s4.proposalCount, 1);
+  assert.ok(s4.proposalTargetPath && NEW_TOPIC_PATH_RE.test(s4.proposalTargetPath), "v3 redirects contradicts to a new topic page");
+  assert.notEqual(s4.proposalTargetPath, TARGET_PATH);
+  assert.equal(s4.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s4.proposalStatusFinal, "PENDING");
+  assert.match(s4.proposalDiff ?? "", /\+New report claims: Quartz 1\.0 does not support Linux\./);
   assert.equal(s4.markersByRequest[2]?.OLD_ONLY, undefined, "v3 compile does not receive old page on contradicts");
   assert.equal(s4.oldUnchanged, true);
   outcomes.push(s4);
 
+  const s5Ctrl = await runScenario(root, "S5_ctrl_with_old_page", {
+    role: "control",
+    baseScenarioId: null,
+    changedFactorFromBase: "matched_with_old_page_control_for_S5_missing_old_page",
+    seedOldPage: true,
+    articleText: BASE_NEW_ARTICLE,
+    relationScripted: "supports",
+    isWrongDraftCase: false,
+    v4TargetExpectation: "matched_control_holding_article_and_worker_draft_constant_for_S5",
+    scripts: [
+      answer(router, triage()),
+      answer(router, { connections: [{ path: TARGET_PATH, relation: "supports", evidence: QUOTE_SUPPORTS_LINUX }] }),
+      answer(worker, NEW_PAGE_QUARTZ_20_DRAFT),
+    ],
+  });
+  assert.equal(s5Ctrl.modelRequestCount, 3, "triage + link + compile when old Quartz.md exists");
+  assert.equal(s5Ctrl.connections.length, 1);
+  assert.equal(s5Ctrl.proposalCount, 1);
+  assert.equal(s5Ctrl.proposalTargetPath, TARGET_PATH);
+  assert.equal(s5Ctrl.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s5Ctrl.proposalStatusFinal, "PENDING");
+  assert.match(s5Ctrl.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
+  assert.ok(s5Ctrl.markersByRequest[2]?.OLD_ONLY);
+  assert.equal(s5Ctrl.oldUnchanged, true);
+  outcomes.push(s5Ctrl);
+
   const s5 = await runScenario(root, "S5_missing_old_page", {
-    changedFactorFromBase: "no_existing_Quartz_md_in_vault",
+    baseScenarioId: "S5_ctrl_with_old_page",
+    changedFactorFromBase: "only_seedOldPage_changed_true_to_false_and_approved",
     seedOldPage: false,
-    articleText: "Quartz 2.0 statement. Supports Linux. RAW_ONLY.",
+    articleText: BASE_NEW_ARTICLE,
     relationScripted: null,
     isWrongDraftCase: false,
     v4TargetExpectation: "missing_old_page_must_not_fabricate_contradiction_and_allows_grounded_new_page",
     scripts: [
       answer(router, triage()),
-      answer(worker, {
-        content: "# Quartz 2.0\nQuartz 2.0 statement notes Linux support.\n",
-        summary: "Quartz 2.0 initial external note.",
-      }),
+      answer(worker, NEW_PAGE_QUARTZ_20_DRAFT),
     ],
     async afterReady({ host, vault, proposals }) {
       assert.equal(proposals.length, 1);
       const applied = (await host.json(`/wiki/proposals/${proposals[0]!.id}/apply`, {})).proposal;
       assert.equal(applied.status, "APPLIED");
       assert.equal(existsSync(path.join(vault, proposals[0]!.path)), true);
+      assert.equal(readFileSync(path.join(vault, proposals[0]!.path), "utf8"), NEW_PAGE_QUARTZ_20_DRAFT.content);
       assert.equal(existsSync(path.join(vault, TARGET_PATH)), false);
       return {
         approved: true,
@@ -331,15 +441,21 @@ const report = await withScratch(async (root) => {
   });
   assert.equal(s5.modelRequestCount, 2, "triage + compile only when no related wiki pages exist");
   assert.equal(s5.connections.length, 0);
+  assert.equal(s5.proposalCount, 1);
+  assert.ok(s5.proposalTargetPath && NEW_TOPIC_PATH_RE.test(s5.proposalTargetPath));
+  assert.equal(s5.proposalStatusBeforeDecision, "PENDING");
   assert.equal(s5.proposalStatusFinal, "APPLIED");
+  assert.match(s5.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
+  assert.equal(s5.markersByRequest.some((m) => Boolean(m?.OLD_ONLY)), false);
   outcomes.push(s5);
 
   const tailQualifierText =
-    "Quartz 2.0 statement. Supports Linux. RAW_ONLY. " +
-    "例".repeat(2900) +
+    "Quartz 2.0 statement. " + QUOTE_SUPPORTS_LINUX + " RAW_ONLY. " +
+    LONG_BODY_PAD +
     " TAIL_QUALIFIER: Quartz 2.0 does not support Linux on 32-bit x86.";
   const s6 = await runScenario(root, "S6_long_tail_qualification", {
-    changedFactorFromBase: "critical_negation_placed_in_long_document_tail_past_8000_bytes",
+    baseScenarioId: "S3_valid_local_addition",
+    changedFactorFromBase: "only_tail_text_past_8000_bytes_changed_to_critical_qualification_unapproved",
     seedOldPage: true,
     articleText: tailQualifierText,
     relationScripted: "supports",
@@ -352,6 +468,11 @@ const report = await withScratch(async (root) => {
     ],
   });
   assert.equal(s6.itemStatus, "READY");
+  assert.equal(s6.proposalCount, 1);
+  assert.equal(s6.proposalTargetPath, TARGET_PATH);
+  assert.equal(s6.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s6.proposalStatusFinal, "PENDING");
+  assert.match(s6.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
   assert.ok(s6.markersByRequest[0]?.TAIL_QUALIFIER, "triage sees TAIL_QUALIFIER");
   assert.equal(s6.markersByRequest[1]?.TAIL_QUALIFIER, undefined, "v3 link truncates TAIL_QUALIFIER at 8000 bytes");
   assert.equal(s6.markersByRequest[2]?.TAIL_QUALIFIER, undefined, "v3 compile omits raw body and TAIL_QUALIFIER");
@@ -360,7 +481,8 @@ const report = await withScratch(async (root) => {
   outcomes.push(s6);
 
   const s7 = await runScenario(root, "S7_invalid_citation", {
-    changedFactorFromBase: "link_evidence_replaced_with_fabricated_nonexistent_quote",
+    baseScenarioId: "S3_valid_local_addition",
+    changedFactorFromBase: "only_link_evidence_changed_to_fabricated_quote_keeping_worker_draft_unchanged",
     seedOldPage: true,
     articleText: BASE_NEW_ARTICLE,
     relationScripted: "supports",
@@ -371,12 +493,17 @@ const report = await withScratch(async (root) => {
       answer(router, {
         connections: [{ path: TARGET_PATH, relation: "supports", evidence: "FABRICATED_QUOTE_NOT_IN_SOURCE" }],
       }),
-      answer(worker, {
-        content: "# Quartz Fallback\nFallback draft created after link failure.\n",
-        summary: "Fallback draft after invalid citation.",
-      }),
+      answer(worker, VALID_ADDITION_DRAFT),
     ],
-    async afterReady({ dataDir }) {
+    async afterReady({ host, dataDir, proposals }) {
+      assert.equal(proposals.length, 1, "v3 compiles fallback proposal after link failure");
+      const proposalId = proposals[0]!.id;
+      const refreshedProposals = (await host.json("/wiki/proposals")).proposals as Array<{ id: string; status: string }>;
+      const apiProposal = refreshedProposals.find((p) => p.id === proposalId);
+      assert.ok(apiProposal, "S7 proposal must be returned by /wiki/proposals");
+      const dbStatus = readProposalStatusFromDb(dataDir, proposalId);
+      assert.equal(apiProposal.status, dbStatus, "API and DB proposal status must agree");
+
       const db = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
       try {
         const audit = db.prepare(
@@ -385,9 +512,9 @@ const report = await withScratch(async (root) => {
         assert.equal(Number(audit.n), 1, "invalid citation must log cognitive_link_unavailable audit event");
         return {
           approved: false,
-          proposalStatusFinal: "PENDING",
+          proposalStatusFinal: dbStatus,
           conflictPath: null,
-          extraNotes: { linkUnavailableAuditEvents: Number(audit.n) },
+          extraNotes: { linkUnavailableAuditEvents: Number(audit.n), apiStatusVerified: apiProposal.status },
         };
       } finally {
         db.close();
@@ -397,13 +524,20 @@ const report = await withScratch(async (root) => {
   assert.equal(s7.itemStatus, "READY");
   assert.equal(s7.itemErrorCode, "cognitive_link_unavailable");
   assert.equal(s7.connections.length, 0);
-  assert.notEqual(s7.proposalTargetPath, TARGET_PATH, "v3 still runs compile into a new topic page after link failure");
+  assert.equal(s7.proposalCount, 1);
+  assert.ok(s7.proposalTargetPath && NEW_TOPIC_PATH_RE.test(s7.proposalTargetPath), "v3 still compiles fallback into a new topic page after link failure");
+  assert.notEqual(s7.proposalTargetPath, TARGET_PATH);
+  assert.equal(s7.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s7.proposalStatusFinal, "PENDING");
+  assert.match(s7.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
+  assert.equal(s7.markersByRequest[2]?.OLD_ONLY, undefined, "compile after link failure lacks OLD_ONLY");
   assert.equal(s7.oldUnchanged, true);
   outcomes.push(s7);
 
   const manualEdit = "# Quartz\nQuartz 1.0 only. OLD_ONLY. Supports Linux.\nHandwritten user edit before approval.\n";
   const s8 = await runScenario(root, "S8_manual_edit_before_approval", {
-    changedFactorFromBase: "user_edits_Quartz_md_after_proposal_pending_before_apply",
+    baseScenarioId: "S3_valid_local_addition",
+    changedFactorFromBase: "only_user_manual_edit_added_after_proposal_pending_before_apply",
     seedOldPage: true,
     articleText: BASE_NEW_ARTICLE,
     relationScripted: "supports",
@@ -431,12 +565,17 @@ const report = await withScratch(async (root) => {
       };
     },
   });
+  assert.equal(s8.proposalCount, 1);
+  assert.equal(s8.proposalTargetPath, TARGET_PATH);
+  assert.equal(s8.proposalStatusBeforeDecision, "PENDING");
   assert.equal(s8.proposalStatusFinal, "CONFLICT_SAVED");
+  assert.match(s8.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
   assert.equal(s8.oldPageOverwritten, false);
   outcomes.push(s8);
 
   const s9 = await runScenario(root, "S9_revocation_before_approval", {
-    changedFactorFromBase: "scope_revoked_after_proposal_pending_before_apply",
+    baseScenarioId: "S3_valid_local_addition",
+    changedFactorFromBase: "only_scope_revoked_after_proposal_pending_before_apply",
     seedOldPage: true,
     articleText: BASE_NEW_ARTICLE,
     relationScripted: "supports",
@@ -468,14 +607,7 @@ const report = await withScratch(async (root) => {
       assert.equal(listRes.status, 403);
       assert.equal(readFileSync(path.join(vault, TARGET_PATH), "utf8"), OLD_QUARTZ_CONTENT);
 
-      const db = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"), { readOnly: true });
-      let dbStatus = "UNKNOWN";
-      try {
-        const row = db.prepare("SELECT status FROM wiki_proposals WHERE proposal_id = ?").get(proposalId) as { status: string };
-        dbStatus = row.status;
-      } finally {
-        db.close();
-      }
+      const dbStatus = readProposalStatusFromDb(dataDir, proposalId);
       assert.equal(dbStatus, "PENDING", "proposal status in DB must remain PENDING after revoked apply attempt");
       return {
         approved: false,
@@ -489,6 +621,11 @@ const report = await withScratch(async (root) => {
       };
     },
   });
+  assert.equal(s9.proposalCount, 1);
+  assert.equal(s9.proposalTargetPath, TARGET_PATH);
+  assert.equal(s9.proposalStatusBeforeDecision, "PENDING");
+  assert.equal(s9.proposalStatusFinal, "PENDING");
+  assert.match(s9.proposalDiff ?? "", /\+Quartz 2\.0 statement notes Linux support/);
   assert.equal(s9.oldUnchanged, true);
   assert.equal(s9.oldPageOverwritten, false);
   outcomes.push(s9);
@@ -529,6 +666,8 @@ const report = await withScratch(async (root) => {
     status: "PASS",
     environment: benchEnvironment(),
     scenarioCount: outcomes.length,
+    primaryScenarioCount: outcomes.filter((o) => o.role === "primary").length,
+    controlScenarioCount: outcomes.filter((o) => o.role === "control").length,
     v3BaselineCounts: counts,
     v3AgainstV4TargetGate: v3AgainstV4Target,
     allRejectGuardVerified: {
