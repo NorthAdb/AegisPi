@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title description">
+<title id="title">从新资料到一份可审阅的修订</title><desc id="description">收藏、委托、关注三种来源共用证据判断，缺证据和研究报告均停在只读区，合格提案经人工审阅后才可写入。</desc>
+<defs><marker id="tip" markerWidth="7" markerHeight="7" orient="auto" refX="6" refY="3"><path d="M0 0 6 3 0 6Z" fill="#086d60"/></marker></defs>
+<g font-family="Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="1" y="1" width="1198" height="818" rx="20" fill="#fafbf8" stroke="#d9e4dd"/>
+<text x="44" y="46" font-size="16" fill="#086d60" font-weight="700" text-anchor="start">AEGISPI     /     04     +     WORKFLOW</text>
+<text x="44" y="95" font-size="34" fill="#143737" font-weight="700" text-anchor="start">从新资料到一份可审阅的修订</text>
+<text x="1156" y="51" font-size="18" fill="#486363" font-weight="500" text-anchor="end">目标设计   ·   规划 1.0</text>
+<rect x="44" y="125" width="348" height="85" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<text x="218" y="159" font-size="22" fill="#143737" font-weight="700" text-anchor="middle">微信收藏</text>
+<text x="218" y="190" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">电脑手动粘贴，保留原典</text>
+<rect x="426" y="125" width="348" height="85" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<text x="600" y="159" font-size="22" fill="#143737" font-weight="700" text-anchor="middle">研究委托</text>
+<text x="600" y="190" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">限定来源、工具与费用</text>
+<rect x="808" y="125" width="348" height="85" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<text x="982" y="159" font-size="22" fill="#143737" font-weight="700" text-anchor="middle">显式关注</text>
+<text x="982" y="190" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">只复查选定的前提</text>
+<path d="M218 210 V230 H982 V210" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M600 210 V250" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="319" y="251" width="562" height="86" rx="15" fill="#e1f1e9" stroke="#cbdbd5"/>
+<text x="600" y="285" font-size="22" fill="#086d60" font-weight="700" text-anchor="middle">宿主检查权限与预算</text>
+<text x="600" y="316" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">受限获取、检索定位，选择是否需要补查</text>
+<path d="M600 337 V373" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<path d="M881 294 H924" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="925" y="251" width="231" height="86" rx="15" fill="#fff3df" stroke="#cbdbd5"/>
+<text x="1040.5" y="285" font-size="22" fill="#894712" font-weight="700" text-anchor="middle">阻断或中断</text>
+<text x="1040.5" y="316" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">停止动作，说明原因</text>
+<rect x="319" y="374" width="562" height="86" rx="15" fill="#e1f1e9" stroke="#cbdbd5"/>
+<text x="600" y="408" font-size="22" fill="#086d60" font-weight="700" text-anchor="middle">比较新旧原话与适用范围</text>
+<text x="600" y="439" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">核对条件，逐条检查新增结论</text>
+<path d="M319 417 H271" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="44" y="374" width="226" height="86" rx="15" fill="#fff3df" stroke="#cbdbd5"/>
+<text x="157" y="408" font-size="22" fill="#894712" font-weight="700" text-anchor="middle">缺证或不明</text>
+<text x="157" y="439" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">只读差异与待查项</text>
+<path d="M881 417 H924" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="925" y="374" width="231" height="86" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<text x="1040.5" y="408" font-size="22" fill="#143737" font-weight="700" text-anchor="middle">独立研究</text>
+<text x="1040.5" y="439" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">带依据的只读报告</text>
+<path d="M600 460 V516" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<text x="620" y="494" font-size="17" fill="#086d60" font-weight="600" text-anchor="start">来源合规且依据充分</text>
+<rect x="319" y="517" width="562" height="86" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<text x="600" y="551" font-size="22" fill="#143737" font-weight="700" text-anchor="middle">展示局部 Diff，等待本人审阅</text>
+<text x="600" y="582" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">确认具体提案、来源版本与目标基线</text>
+<path d="M319 560 H271" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="44" y="517" width="226" height="86" rx="15" fill="#fff3df" stroke="#cbdbd5"/>
+<text x="157" y="551" font-size="22" fill="#894712" font-weight="700" text-anchor="middle">拒绝或撤权</text>
+<text x="157" y="582" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">不写正式页</text>
+<path d="M600 603 V653" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<text x="620" y="635" font-size="17" fill="#086d60" font-weight="600" text-anchor="start">批准后重新检查</text>
+<rect x="319" y="654" width="562" height="86" rx="15" fill="#e1f1e9" stroke="#cbdbd5"/>
+<text x="600" y="688" font-size="22" fill="#086d60" font-weight="700" text-anchor="middle">写入 Obsidian 并记录出处</text>
+<text x="600" y="719" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">权限有效，证据仍在，目标指纹一致</text>
+<path d="M881 560 H1040 V653" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="925" y="654" width="231" height="86" rx="15" fill="#fff3df" stroke="#cbdbd5"/>
+<text x="1040.5" y="688" font-size="22" fill="#894712" font-weight="700" text-anchor="middle">手改冲突</text>
+<text x="1040.5" y="719" font-size="17" fill="#486363" font-weight="400" text-anchor="middle">保留原页与冲突副本</text>
+<text x="44" y="790" font-size="18" fill="#486363" font-weight="400" text-anchor="start">资料归档后可以直接结束。证据失效时重新核查，用户的批准无法代替验证。</text>
+</g></svg>

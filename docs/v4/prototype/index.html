@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>AegisPi · 研究与知识维护 · v4 交互样机</title>
+<style>
+:root{--paper:#f6f7f3;--ink:#173936;--muted:#57706b;--key:#006b58;--soft:#e4f2e9;--line:#dae4dd;--gold:#90500c;--cream:#fff4df}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;overflow-wrap:anywhere}
+header{background:white;border-bottom:1px solid var(--line)}
+.wrap{max-width:1180px;margin:auto;padding:0 32px}
+.flex,.head,.title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.head,.title{justify-content:space-between}.head{min-height:72px;padding:12px 0}
+.brand{font-size:21px;font-weight:730;letter-spacing:-.7px;gap:9px}
+svg{display:block}.meta,small{font-size:13px;color:var(--muted)}.sep{border-left:1px solid var(--line);padding-left:15px}
+main.wrap{padding-top:31px;padding-bottom:24px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3vw,32px);line-height:1.42;letter-spacing:-1px}
+h2{font-size:21px;line-height:1.48}h3{font-size:16px}p{color:var(--muted)}
+.intro{margin:6px 0 19px}
+button{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--line);border-radius:9px;background:white;color:var(--ink);cursor:pointer;padding:8px 14px;line-height:1.55}
+button:hover{background:var(--soft);border-color:#accdbf}button:focus-visible,summary:focus-visible{outline:3px solid #ba7506;outline-offset:2px}
+.primary,button[aria-pressed="true"]{color:white;background:var(--key);border-color:var(--key)}
+.primary:hover,button[aria-pressed="true"]:hover{background:#005447}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 20px}
+.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(315px,1fr);gap:18px;align-items:start}
+.panel{border:1px solid var(--line);background:white;border-radius:17px;box-shadow:0 3px 6px #20372f03;min-width:0}
+section.panel{padding:24px 26px}
+.eyebrow{font-size:12px;font-weight:700;color:var(--key);letter-spacing:1.7px;margin-bottom:9px}
+.pill{display:inline-block;color:var(--key);background:var(--soft);font-size:13px;font-weight:600;line-height:1.6;padding:3px 10px;border-radius:6px}
+.warn{background:var(--cream)!important;color:var(--gold)!important}
+.weak{background:#eff3f1;color:var(--muted)}
+.note{margin-top:18px;background:var(--soft);color:#075948;padding:16px 18px;border-radius:10px}
+.note p{color:inherit;font-size:14px;margin-top:4px}
+.source{margin-top:18px;padding:13px 16px;background:#f7f9f6;border:1px solid var(--line);border-radius:10px}
+.source p{margin-top:5px;font-size:14px}
+.row{display:flex;align-items:flex-start;gap:15px;border-top:1px solid #e6ece8;padding:14px 0}
+.row .pill{flex:none;min-width:62px;text-align:center}.row:last-child{padding-bottom:0}
+.row p{font-size:13px;margin-top:2px}
+.list{margin-top:16px}
+.rail{padding:22px}
+.rail>p{font-size:14px;margin-top:7px}
+.steps{display:flex;flex-wrap:wrap;gap:5px 8px;margin:15px 0}
+.step{font-size:13px;color:var(--muted);font-weight:500}.step.on{color:var(--key);font-weight:700}
+.rail .primary{width:100%;display:flex;justify-content:space-between;font-size:15px;text-align:left;padding:12px 16px}
+dl{margin:18px 0 0;border-top:1px solid var(--line);padding-top:10px}
+dl div{display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:4px 0;font-size:14px}
+dt{color:var(--muted);flex:none}dd{margin:0;text-align:right;font-weight:600}
+.tip{font-size:14px;background:#f1f5f2;padding:12px 14px;border-radius:9px;margin-top:14px;color:#365e54}
+.actions{padding:17px 22px;margin-top:18px}.actions .flex{gap:7px;margin-top:10px}
+.actions button{font-size:13px;padding:6px 10px}
+code,.literal{font:14px/1.6 Consolas,"Microsoft YaHei UI",monospace}
+.diff{margin-top:14px;padding:12px 14px;font-size:14px;background:#edf7f0;border-left:3px solid var(--key);color:#175746}
+details{margin-top:11px}summary{cursor:pointer;font-weight:600;color:var(--key);font-size:14px}
+footer{margin-top:18px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.wrap{padding:0 20px}.rail{padding:19px}.head{min-height:60px}main.wrap{padding-top:20px}}
+@media(max-width:550px){.wrap{padding:0 13px}.sep{display:none}section.panel,.rail,.actions{padding:16px}button{padding:7px 10px;font-size:13px}.brand{font-size:18px}.head{gap:5px}.row{gap:10px}.note{padding:13px}h2{font-size:19px}nav{gap:5px}.head .pill{font-size:12px}.row .pill{min-width:52px;padding:3px 6px}.intro{font-size:14px}.meta{font-size:12px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="head">
+<div class="flex"><div class="brand flex"><svg width="29" height="32" viewBox="0 0 30 32" aria-hidden="true"><path d="M15 1 28 6v10q0 9-13 15Q2 25 2 16V6Z" fill="#006b58"/><path d="m8 20 7-13 7 13M12 16h6" stroke="white" stroke-width="2.3" stroke-linejoin="round" fill="none"/></svg>AegisPi</div><span class="sep meta">个人工作台　/　研究与知识维护</span></div>
+<div class="flex"><span class="pill weak">v4 离线样机</span><button id="reset">重新开始</button></div>
+</div></div></header>
+<main class="wrap">
+<h1>这条新消息，值得改动旧笔记吗？</h1>
+<p class="intro">试试从微信收藏、研究委托或已关注的问题出发。对照新旧原话，看助手何时能提议修改，何时应该停下。</p>
+<nav id="nav" aria-label="切换演练，切换后重新开始"></nav>
+<div class="grid">
+<section class="panel" id="work" aria-label="当前工作"></section>
+<aside class="panel rail">
+<div class="eyebrow" id="counter"></div><h2 id="heading"></h2><p id="help"></p>
+<div class="steps" id="steps"></div><button class="primary" id="next"></button>
+<dl id="facts"></dl><div id="notice" class="tip" role="status" aria-live="polite"></div>
+</aside></div>
+<div class="panel actions"><div class="title"><h3>自由试一试</h3><span class="meta">随意操作，条件不足时会说明原因。切换情景可重置。</span></div><div class="flex" id="buttons"></div></div>
+<footer class="meta">合成的 Quartz 案例 · 仅在内存中演示 · 不接入微信、模型、网络或磁盘。所有执行、费用和写入均为模拟。</footer>
+</main>
+<script>
+const labels={paste:'粘贴 4 条资料',digest:'整理这一批',end:'今天读到这里',ask:'委托研究',check:'对照两边原话',pause:'模拟宿主中断',resume:'恢复任务',finish:'生成只读报告',limit:'模拟预算用尽',wrong:'尝试无依据的改写',draft:'提议局部增补',edit:'在 Obsidian 手改',approve:'批准本次修订',decline:'拒绝提案',revoke:'撤销读取许可',watch:'复查关注的前提'}
+const scenarios={
+reading:['收藏与笔记','把有用的内容留下来','现有的 1.0 笔记可以保留。看看如何只增补公告中的原话。',['paste','digest','check','draft','approve']],
+research:['研究与恢复','离开电脑后继续研究','只查指定公告与旧笔记。重启时保留已用额度，最后带回一个明确的待查问题。',['ask','pause','resume','check','finish']],
+review:['错误草稿','一句真引文能证明什么？','试着把“支持 Linux”写成“只支持 Windows”，再尝试批准。',['paste','digest','check','wrong','approve']],
+conflict:['手改保护','保留刚写下的内容','在提案生成后手改原页，观察批准时哪一份文字会被保留。',['paste','digest','check','draft','edit','approve']],
+budget:['预算耗尽','工作只做了一半','给任务一个很小的预算。用完以后尝试继续调用。',['ask','limit','check']],
+revoked:['撤销授权','让旧提案立即失效','撤销读取许可后，看已经打开的提案能否继续审批。',['paste','digest','check','draft','revoke','approve']],
+watch:['再次复查','当时的判断还成立吗？','从一条已关注的版本变化开始。资料中的新声明仍需项目复验。',['watch','check','finish']]
+}
+function initial(cap=20000){return {phase:'idle',origin:'none',used:0,cost:0,cap,manual:false,prior:'',note:'选择上面的情景，按绿色按钮逐步体验。'}}
+function advance(s,a){
+ const deny=note=>({...s,note,blocked:true})
+ const go=(phase,note,extra={})=>({...s,phase,note,blocked:false,...extra})
+ const p=s.phase, source=s.origin==='capture'
+ if(p==='revoked') return deny('许可已撤销。旧卡不能再次查看或批准。')
+ if(['applied','declined','archived','partial','conflict','report'].includes(p))return deny('本轮已经结束。继续操作需要新的委托或版本。')
+ if(a==='revoke'&&p!=='idle')return go('revoked','隐藏引用与提案，停止后续动作。已披露的内容无法远程收回。')
+ if(a==='paste'&&p==='idle')return go('pasted','从电脑端手动粘贴，不会连接微信账号。',{origin:'capture'})
+ if(a==='digest'&&p==='pasted')return go('ready','两份资料已归档。重复项跳过，受限页面可自行补充正文。')
+ if(a==='end'&&p==='ready')return go('archived','原典和阅读建议保留。没有启动研究，也没有改写 Wiki。')
+ if((a==='ask'&&['idle','ready'].includes(p))||(a==='watch'&&p==='idle'))return go('running','已读取指定公告。下一步要找出旧判断适用的版本。',{origin:a==='ask'?'research':'watch',used:1,cost:4000})
+ if(a==='pause'&&['running','compared'].includes(p)&&!source)return go('paused','已保存上一步记录。宿主停止期间不会执行任务。',{prior:p})
+ if(a==='resume'&&p==='paused')return go(s.prior,'重新核对许可、材料版本和剩余额度。已完成的读取无需重做。',{prior:''})
+ if((a==='limit'||a==='check'&&s.cost+7000>s.cap)&&['running','compared'].includes(p)&&!source)return go('partial','下一步无法获得足够的预算。已停止调用，未做项目验证。')
+ if(a==='check'&&['ready','running'].includes(p))return go('compared','版本不同。新公告没有推翻旧测试，也无法替代新版本实测。',source?{}:{used:3,cost:11000})
+ if(a==='wrong'&&p==='compared')return go('blocked','新资料明确说支持 Linux。排他性的 Windows 结论没有依据，未生成可批准的提案。')
+ if(a==='finish'&&p==='compared'&&!source)return go('report','研究到此结束。独立报告只读，未创建正式页提案。',{cost:15000})
+ if(a==='draft'&&p==='compared')return source?go('pending','已回读原典，检查新增句子。请审阅针对原页第 1 版的差异。'):deny('独立报告与关注复查只读，不能借用采集来源发起写入。')
+ if(a==='edit'&&p==='pending'&&!s.manual)return go('pending','你已在原页补了一行。提案仍基于第 1 版，不能覆盖新编辑。',{manual:true})
+ if(a==='approve'&&p==='pending')return s.manual?go('conflict','基线不一致，正式页保留手改。草稿另存到 _conflicts/，等待重新核对。'):go('applied','已模拟应用一次局部增补。原来的项目结论仍然保留。')
+ if(a==='decline'&&p==='pending')return go('declined','提案已拒绝，原典和原页仍然保留。')
+ if(a==='approve')return deny('没有可批准的有效提案。一次点击不能补足证据。')
+ return deny('当前不能执行“'+labels[a]+'”。'+(p==='paused'?'请先恢复宿主。':'可以跟随当前演练，或重新开始。'))
+}
+</script>
+<script>
+const $=id=>document.getElementById(id)
+const phases={idle:'等待开始',pasted:'已解析',ready:'整理完成',running:'研究中',paused:'已中断',compared:'已对照',blocked:'草稿已拦截',pending:'等待审阅',conflict:'保留冲突副本',applied:'已增补',partial:'部分完成',archived:'阅读已结束',declined:'已拒绝',revoked:'已撤权',report:'只读报告'}
+const origins={none:'尚未选择',capture:'批量投递',research:'研究委托',watch:'显式关注'}
+let selected='reading',seq=0,state=initial(),free=false
+const chip=(s,c='')=>'<span class="pill '+c+'">'+s+'</span>'
+const head=(n,title,status,c)=>'<div class="eyebrow">'+n+'</div><div class="title"><h2>'+title+'</h2>'+chip(status,c)+'</div>'
+const note=(title,txt,c='')=>'<div class="note '+c+'"><h3>'+title+'</h3><p>'+txt+'</p></div>'
+const block=(title,txt,more='')=>'<div class="source"><h3>'+title+'</h3><p>'+txt+'</p>'+(more?'<details><summary>查看证据位置</summary><p class="literal">'+more+'</p></details>':'')+'</div>'
+const row=(tag,title,sub,c='')=>'<div class="row">'+chip(tag,c)+'<div><h3>'+title+'</h3><p>'+sub+'</p></div></div>'
+function workspace(s){
+ const p=s.phase, lab=phases[p]
+ if(p==='revoked')return head('访问控制','内容已隐藏',lab,'warn')+note('上次访问的许可已经失效','不再返回来源、片段、提案和路径。请重新开始一轮模拟。','warn')
+ if(p==='idle'&&['research','budget','watch'].includes(selected)){
+  const w=selected==='watch',cap=selected==='budget'?'4,000':'20,000'
+  return head(w?'01　/　已关注':'01　/　研究委托',w?'Quartz 版本更新':'Quartz 2.0 适合当前项目吗？',lab)+block(w?'复查条件':'研究问题',w?'当下一个大版本宣布 Linux 支持，检查我们原先的选型依据。':'请核对 2.0 对 Linux 的支持情况。缺少项目测试时，告诉我还需要补什么。')+block('允许读取','仅限已指定的版本公告、旧笔记与对应测试摘要。')+note('最多 6 次工具调用 · '+cap+' 微美元','只读，禁止执行项目命令或对外写入。')
+ }
+ if(['idle','pasted','ready','archived'].includes(p)){
+  const done=['ready','archived'].includes(p)
+  return head('01　/　微信收藏','来自文件传输助手的资料',lab)+
+   (done?note('2 份已归档，1 份值得细读','一份重复，一份需要登录。只有第一份可能影响已有的项目判断。'):block(p==='idle'?'模拟剪贴板 · 4 条':'投递预览 · 4 条','电脑端一次粘贴，就可以离开。原始材料留在自己的 Obsidian 中。'))+
+   '<div class="list">'+row(done?'值得读':'01','Quartz 2.0 发布说明','可能关联旧笔记「Quartz · Linux 兼容性」')+
+   row(done?'略读':'02','如何阅读版本公告','一段摘录，可独立保留。','weak')+
+   row(done?'重复':'03','Quartz 2.0 发布说明','与第一条相同，跳过重复投递。','weak')+
+   row(done?'待补':'04','社区实测对照表','该页面要求登录，尚未获取正文。','warn')+'</div>'+
+   (p==='ready'?'<div class="flex" style="margin-top:20px"><button data-act="end">今天读到这里</button><button data-act="ask">另开只读研究</button></div>':'')
+ }
+ if(['running','paused','partial'].includes(p))return head('02　/　'+origins[s.origin],'Quartz 2.0 与当前项目',lab,p==='running'?'':'warn')+
+  block('已读取 · 版本公告','Quartz 2.0 声明 “Supports Linux.”','raw/2026-12/quartz-2/source.md · 第 2 段')+
+  block(s.used===3?'已核对 · 旧笔记与旧测试':'待核对 · 旧笔记与旧测试','只在本次授权范围内回查，不执行项目命令。')+
+  note(p==='partial'?'剩余额度不足':p==='paused'?'等待宿主恢复':'还缺什么？','目前无法确认 2.0 已在本项目通过测试。',p==='running'?'':'warn')
+ const blocked=p==='blocked',diff=['pending','conflict','applied'].includes(p)
+ const info=blocked?note('拦截草稿　“Quartz 2.0 只支持 Windows。”','引文存在，但原话说的是支持 Linux。这句话无法进入待审队列。','warn'):
+  note('保留 1.0 的判断，另记 2.0 的声明','两份材料适用版本不同。下一步应在原环境复验 2.0。')
+ let tail=diff?'<div class="diff"><strong>'+(p==='applied'?'已增补':p==='conflict'?'冲突副本':'局部增补 · 等待批准')+'</strong>　wiki/topics/Quartz.md<br>　1.0 在本项目的 Linux 环境通过测试。<br>＋2.0 公告声明支持 Linux，项目复验待补。[公告第 2 段]</div>':''
+ if(s.manual)tail+=block('Obsidian 中保留的手改','“下次测试还要覆盖离线场景。” · 原页第 2 版')
+ if(p==='report')tail+=block('建议复验 · 尚未执行','在同一环境对 2.0 重跑兼容性测试，保留提交、平台、命令和结果。')
+ return head('03　/　'+origins[s.origin],diff?'审阅拟保留的知识':'这两条说法矛盾吗？',lab,blocked||p==='conflict'?'warn':'')+info+
+  block('新材料　·　外部声明','“Supports Linux.”　适用于 Quartz 2.0。','raw/2026-12/quartz-2/source.md · 第 2 段')+
+  block('旧依据　·　项目实测','“Linux smoke test passed.”　仅在 1.0 的测试环境验证。','旧页第 1 版 → raw/2026-09/quartz-test/source.md · 第 4 段<br>示例仓库 @ q1 · Linux x64 · npm test · 退出 0 · 2026-09-20')+tail
+}
+function paint(){
+ const [title,h,desc,steps]=scenarios[selected],p=state.phase
+ for(const b of $('nav').children)b.setAttribute('aria-pressed',String(b.dataset.tab===selected))
+ $('work').innerHTML=workspace(state)
+ $('heading').textContent=h
+ $('counter').textContent=free?'自由操作　/　'+title:seq===steps.length?'本轮结束　/　'+title:'第 '+(seq+1)+' 步　/　共 '+steps.length+' 步'
+ $('help').textContent=desc
+ $('steps').innerHTML=steps.map((a,i)=>'<span class="step '+(!free&&i===seq?'on':'')+'">'+(!free&&i<seq?'✓ ':i+1+' · ')+labels[a]+'</span>').join('')
+ $('next').innerHTML='<span>'+(free||seq===steps.length?'从头演练':labels[steps[seq]])+'</span><span aria-hidden="true">→</span>'
+ const hidden=p==='revoked',task=['research','watch'].includes(state.origin)
+ const page=hidden?'已隐藏':p==='applied'?'已局部增补':state.manual?'保留手改':'未改动'
+ const fields=[['处理进度',phases[p]],['任务来源',origins[state.origin]],['研究工具',task?state.used+' / 6 次':'未启动'],['研究费用',task?state.cost.toLocaleString('en-US')+' / '+state.cap.toLocaleString('en-US')+' 微美元':'—'],['提案',p==='pending'?'等待批准':p==='conflict'?'冲突副本':hidden?'已隐藏':p==='applied'?'已应用':'无待审项'],['正式笔记',page]]
+ $('facts').innerHTML=fields.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')
+ $('notice').textContent=state.note;$('notice').classList.toggle('warn',!!state.blocked||p==='blocked')
+}
+function start(key){
+ selected=Object.hasOwn(scenarios,key)?key:'reading';state=initial(selected==='budget'?4000:20000);seq=0;free=false;paint()
+}
+function act(a){
+ const steps=scenarios[selected][3]
+ if(!free&&a===steps[seq])seq++
+ else free=true
+ state=advance(state,a)
+ paint()
+}
+$('buttons').innerHTML=Object.entries(labels).map(([a,l])=>'<button data-act="'+a+'">'+l+'</button>').join('')
+$('nav').innerHTML=Object.entries(scenarios).map(([k,[l]])=>'<button data-tab="'+k+'">'+l+'</button>').join('')
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button')
+ if(!b)return
+ if(b.dataset.tab){start(b.dataset.tab);if(location.hash!=='#'+selected)location.hash=selected}
+ if(b.dataset.act)act(b.dataset.act)
+ if(b.id==='reset')start(selected)
+ if(b.id==='next'){const a=scenarios[selected][3][seq];if(!free&&a)act(a);else start(selected)}
+})
+window.addEventListener('hashchange',()=>{if(location.hash.slice(1)!==selected)start(location.hash.slice(1))})
+start(location.hash.slice(1))
+</script>
+</body>
+</html>

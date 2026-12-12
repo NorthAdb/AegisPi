@@ -1,6 +1,8 @@
 # AegisPi 文档总索引
 
-## 一、使用与工程入口（当前 `v3` 分支）
+**当前开发分支 `codex/v4`**　从 [v4 开发入口](v4/README.md)按阶段直达实现要求和验收用例。已交付版本的使用与历史证据见下文。
+
+## 一、使用与工程入口（v3.1.1 基线）
 
 1. [项目主页（README.md）](../README.md)：AegisPi v3 定位、四层架构、双端快速启动与三合一量化基准总览。
 2. [自用操作指南（SELF-USE-GUIDE.md）](v3/SELF-USE-GUIDE.md)：双端部署与启停、多模型供应商与自定义/本机环回端点配置、Obsidian Vault 挂载与冲突处理、批投递/早报/哨兵/巡检工作流与常见排查。
@@ -48,6 +50,7 @@
 
 本分支已清理 v1/v2 过程态多轮审计 JSON 与过渡草稿，完整历史档案永久封存于对应只读 Tag：
 
+- **AegisPi v3.1.1**　`v3.1.1`（`ac333f0`）固定 v4 开发前的代码与[验收记录](v3/audit/V3.1-ACCEPTANCE.md)。
 - **AegisPi v3.0.0**：Tag `v3.0.0`（`73477cd`，Linux CI [Run #47597002018](https://github.com/NorthAdb/AegisPi/actions/runs/47597002018)）。
 - **AegisPi v2 零信任运行时基线**：分支 `v2` / Tag [`v2-zero-trust-runtime-baseline`](https://github.com/NorthAdb/AegisPi/tree/v2-zero-trust-runtime-baseline)（`6e5315c`）。本分支保留三份收官汇总与依赖清单以便对照：[阶段三验收总清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [R-01 DeepSeek 真实联调报告](v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md) · [R-14 实机体验收口报告](v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) · [根目录依赖完整性](v2/dependency-integrity.json) · [前端依赖完整性](v2/web-dependency-integrity.json)。
 - **AegisPi v1 零信任基线**：分支 `main` / Tag [`v1-zero-trust-baseline`](https://github.com/NorthAdb/AegisPi/tree/v1-zero-trust-baseline)（`3a88b68`，自动化 `327/327`、selfuse `31/31`）。

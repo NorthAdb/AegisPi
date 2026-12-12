@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title description">
+<title id="title">一个工作台，四层职责</title><desc id="description">从 Web、运行时到能力与治理单向依赖。Pi 保存执行，宿主持有知识和证据。</desc>
+<defs><marker id="tip" markerWidth="7" markerHeight="7" orient="auto" refX="6" refY="3"><path d="M0 0 6 3 0 6Z" fill="#086d60"/></marker></defs>
+<g font-family="Microsoft YaHei UI, PingFang SC, Noto Sans CJK SC, sans-serif">
+<rect x="1" y="1" width="1198" height="818" rx="20" fill="#fafbf8" stroke="#d9e4dd"/>
+<text x="44" y="46" font-size="16" fill="#086d60" font-weight="700" text-anchor="start">AEGISPI     /     04     +     ARCHITECTURE</text>
+<text x="44" y="95" font-size="34" fill="#143737" font-weight="700" text-anchor="start">一个工作台，四层职责</text>
+<text x="1156" y="51" font-size="18" fill="#486363" font-weight="500" text-anchor="end">目标设计   ·   规划 1.0</text>
+<text x="44" y="134" font-size="20" fill="#486363" font-weight="400" text-anchor="start">左侧箭头表示代码依赖方向，右侧说明数据归属。</text>
+<rect x="44" y="165" width="658" height="120" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<rect x="65" y="185" width="58" height="42" rx="10" fill="#086d60" stroke="#086d60"/>
+<text x="94" y="214" font-size="21" fill="white" font-weight="700" text-anchor="middle">L4</text>
+<text x="145" y="203" font-size="24" fill="#143737" font-weight="700" text-anchor="start">工作台与 Web</text>
+<text x="145" y="238" font-size="20" fill="#486363" font-weight="400" text-anchor="start">批量投递   /   对话委托   /   进度与审阅</text>
+<text x="145" y="267" font-size="17" fill="#086d60" font-weight="400" text-anchor="start">宿主鉴权，前端不直接接触数据库或 Pi</text>
+<path d="M94 285 v23" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="44" y="309" width="658" height="120" rx="15" fill="#e1f1e9" stroke="#6ba998"/>
+<rect x="65" y="329" width="58" height="42" rx="10" fill="#086d60" stroke="#086d60"/>
+<text x="94" y="358" font-size="21" fill="white" font-weight="700" text-anchor="middle">L3</text>
+<text x="145" y="347" font-size="24" fill="#143737" font-weight="700" text-anchor="start">Agent 运行时</text>
+<text x="145" y="382" font-size="20" fill="#486363" font-weight="400" text-anchor="start">研究下一步   /   证据核对   /   任务恢复</text>
+<text x="145" y="411" font-size="17" fill="#086d60" font-weight="400" text-anchor="start">Pi SDK 仅经运行时适配器接入</text>
+<path d="M94 429 v23" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="44" y="453" width="658" height="120" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<rect x="65" y="473" width="58" height="42" rx="10" fill="#086d60" stroke="#086d60"/>
+<text x="94" y="502" font-size="21" fill="white" font-weight="700" text-anchor="middle">L2</text>
+<text x="145" y="491" font-size="24" fill="#143737" font-weight="700" text-anchor="start">只读工具与知识操作</text>
+<text x="145" y="526" font-size="20" fill="#486363" font-weight="400" text-anchor="start">受限抓取   /   检索与定位   /   原子写入</text>
+<text x="145" y="555" font-size="17" fill="#086d60" font-weight="400" text-anchor="start">正文是数据，工具权限来自宿主</text>
+<path d="M94 573 v23" stroke="#086d60" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#tip)"/>
+<rect x="44" y="597" width="658" height="120" rx="15" fill="#fff" stroke="#cbdbd5"/>
+<rect x="65" y="617" width="58" height="42" rx="10" fill="#086d60" stroke="#086d60"/>
+<text x="94" y="646" font-size="21" fill="white" font-weight="700" text-anchor="middle">L1</text>
+<text x="145" y="635" font-size="24" fill="#143737" font-weight="700" text-anchor="start">治理与业务存储</text>
+<text x="145" y="670" font-size="20" fill="#486363" font-weight="400" text-anchor="start">主体与授权   /   扫描和预算   /   事务审计</text>
+<text x="145" y="699" font-size="17" fill="#086d60" font-weight="400" text-anchor="start">按主体、项目与 Vault 绑定隔离</text>
+<rect x="730" y="165" width="426" height="149" rx="15" fill="#143737" stroke="#143737"/>
+<text x="756" y="203" font-size="22" fill="white" font-weight="700" text-anchor="start">执行引擎   /   可替换</text>
+<text x="756" y="246" font-size="22" fill="#c1eede" font-weight="500" text-anchor="start">pi-durable.sqlite</text>
+<text x="756" y="284" font-size="19" fill="white" font-weight="400" text-anchor="start">任务引用、执行轨迹、检查点</text>
+<rect x="730" y="332" width="426" height="385" rx="15" fill="#e1f1e9" stroke="#b4d7c7"/>
+<text x="756" y="374" font-size="23" fill="#086d60" font-weight="700" text-anchor="start">宿主   /   长期业务资产</text>
+<text x="756" y="422" font-size="22" fill="#143737" font-weight="700" text-anchor="start">aegis-gov.sqlite</text>
+<text x="756" y="456" font-size="19" fill="#486363" font-weight="400" text-anchor="start">任务范围、预算、证据与提案</text>
+<text x="756" y="487" font-size="19" fill="#486363" font-weight="400" text-anchor="start">派生索引可丢弃重建</text>
+<path d="M756 517 H1126" stroke="#c1dad0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<text x="756" y="560" font-size="22" fill="#143737" font-weight="700" text-anchor="start">Obsidian   /   AegisWiki</text>
+<text x="756" y="598" font-size="19" fill="#486363" font-weight="400" text-anchor="start">raw   ·   只追加的原典</text>
+<text x="756" y="630" font-size="19" fill="#486363" font-weight="400" text-anchor="start">wiki   ·   已审阅的知识</text>
+<text x="756" y="662" font-size="19" fill="#486363" font-weight="400" text-anchor="start">briefings   ·   简报</text>
+<text x="756" y="694" font-size="19" fill="#486363" font-weight="400" text-anchor="start">_conflicts   ·   竞争写入副本</text>
+<text x="44" y="774" font-size="20" fill="#086d60" font-weight="700" text-anchor="start">跨层验收</text>
+<text x="165" y="774" font-size="19" fill="#486363" font-weight="400" text-anchor="start">执行恢复      /      检索质量      /      结论依据      /      授权与副作用      /      自用收益</text>
+</g></svg>

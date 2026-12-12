@@ -1,4 +1,6 @@
-# AegisPi v3
+# AegisPi
+
+**[v4 开发入口](docs/v4/README.md)**　`codex/v4` 从 `v3.1.1`（`ac333f0`）开始，面向微信收藏、Obsidian 知识修订和异步研究。以下使用说明、CI 徽章和评测成绩对应 v3 基线。
 
 [![AegisPi Linux CI (v3)](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=v3)](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av3)
 
@@ -94,5 +96,6 @@ npm run eval:cognitive-bench:live
 | `v1-zero-trust-baseline`（`3a88b68`） | 327/327 |
 | `v2-zero-trust-runtime-baseline`（`6e5315c`） | Stage 1–3 + R-14 |
 | `v3.0.0`（`73477cd`） | v3 五批次完整交付 + 三合一量化评测 + Linux CI 全绿 |
+| `v3.1.1`（`ac333f0`） | v4 开发起点，含 `261943f` 的实现及后续文档收尾，见 [v3.1.1 验收记录](docs/v3/audit/V3.1-ACCEPTANCE.md) |
 
 [v2 R-14 验收报告](docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) · [v3 总蓝图](docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md) · [测试与评测说明](tests/README.md)
