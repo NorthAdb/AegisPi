@@ -1,6 +1,8 @@
-# AGENTS · AegisPi v3 分支实现仓库工程约束
+# AGENTS · AegisPi v4 开发与仓库工程约束
 
-本文件约束在 `v3` 分支内实施的 agent。v3 权威规划总纲为 [docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md](docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md) 与 [docs/v3/DIRECTION-RESEARCH-REPORT.md](docs/v3/DIRECTION-RESEARCH-REPORT.md)。历史完整基线已只读封存于 Tag `v2-zero-trust-runtime-baseline`（`6e5315c`）与 `v1-zero-trust-baseline`（`3a88b68`），`v3.0.0` 已打标（`73477cd`），架构决策沿用 `docs/adr/0001`–`0007` 并续编至 `ADR-0008`–`ADR-0010`。
+`codex/v4` 从 `v3.1.1`（`ac333f0`）开始。先看[当前任务](docs/v4/README.md)，按[开发与验收手册](docs/v4/DEVELOPMENT.md)对应阶段实施，提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。产品范围与顺序以[总蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)为准。M0 仅固化基线、反例和分层检查，保持生产行为不变。规划、评审和样机不能代替实现或验收。
+
+以下 v3 工程约束在 v4 继续生效，适用于新增数据和运行路径。架构决策沿用 [ADR-0001 至 ADR-0010](docs/README.md)。[v3 蓝图](docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md)、[方向调研](docs/v3/DIRECTION-RESEARCH-REPORT.md)与[历史标签](README.md#历史安全基线与封存-tag)用于追溯。
 
 1. **跨平台工具链与纯 TypeScript 约束**。支持 **Windows + Linux（含 GitHub Actions `ubuntu-latest`）** 双端运行与验收，统一锁定 Node `22.23.5`（内置 SQLite `3.54.1`；Windows 本机存在 `D:\AegisPi\tools\node-v22.23.5\node.exe` 时优先显式调用，Linux/CI 使用同版本 `node`）与 npm `10.9.9`。所有直接依赖禁止 `^` / `~`，锁定 exact `1.6.0` 的 `@earendil-works/pi-*` 家族包，不盲追上游实验性小版本，不引入 `@earendil-works/chord` 应用层；提交真实 `package-lock.json` 与依赖完整性记录。后端坚持 Node 22 原生可擦除 TypeScript：相对导入必须带 `.ts` 扩展名，启用 `allowImportingTsExtensions`、`verbatimModuleSyntax`、`erasableSyntaxOnly`，通过 `tsc --noEmit` 校验。
 2. **四层单向依赖与单点 Pi SDK 防腐蚀边界**。严格遵守 `src/web/` (L4) -> `src/runtime/` (L3) -> `src/capabilities/` (L2) -> `src/governance/` (L1) 的单向依赖。全仓业务源码仅允许 `src/runtime/` 导入 `@earendil-works/*`；v3 新增运行期编排须走 `src/runtime/pi-sdk/` 薄适配边界与独立模块，严禁继续往 `harness.ts` 或 `aegis-policy.ts` 单体中堆砌业务胶水，严禁在 `src/runtime/` 之外直接读写 `pi-durable.sqlite` 私有表或文件头。
