@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { checkLayerBoundary } from "../stage3/layer-boundary.ts";
 import { rmDirWithRetry } from "../week2/cli-helpers.ts";
 
@@ -124,6 +125,87 @@ assert.deepEqual(cliExtensionAndExisting.violations, [
   "pi-sdk-outside-runtime:../web/src/bad.tsx",
 ]);
 fixtureResults.push({ id: "cli_ts_extension_and_existing_layer_assertions", ...cliExtensionAndExisting });
+
+const webCliCrossImport = await withFixtureCase("web-cli-cross", {
+  "src/web/server.ts": "import { run } from '../cli/trace.ts';\nexport const s = run;\n",
+  "src/cli/trace.ts": "import { s } from '../web/server.ts';\nexport const run = s;\n",
+  "src/cli/frontend-ref.ts": "import { App } from '../../web/src/App.tsx';\nexport const ref = App;\n",
+  "web/src/App.tsx": "import { run } from '../../src/cli/trace.ts';\nexport const App = () => run;\n",
+}, (roots) => checkLayerBoundary(roots));
+assert.equal(webCliCrossImport.ok, false);
+assert.deepEqual(webCliCrossImport.violations, [
+  "backend-import-without-ts-extension:cli/frontend-ref.ts",
+  "l4-entry-cross-import-cli-web:cli/frontend-ref.ts",
+  "l4-entry-cross-import-cli-web:cli/trace.ts",
+  "l4-entry-cross-import-web-cli:../web/src/App.tsx",
+  "l4-entry-cross-import-web-cli:web/server.ts",
+]);
+fixtureResults.push({ id: "web_cli_entry_cross_imports_rejected", ...webCliCrossImport });
+
+const missingWebRoot = checkLayerBoundary({
+  srcRoot: path.resolve("src"),
+  webSrcRoot: path.resolve("nonexistent-web-src-root-for-g04"),
+});
+assert.equal(missingWebRoot.ok, false);
+assert.deepEqual(missingWebRoot.violations, ["missing-source-root:web/src"]);
+fixtureResults.push({ id: "missing_web_source_root_rejected", ...missingWebRoot });
+
+const bothRootsMissing = checkLayerBoundary({
+  srcRoot: path.resolve("nonexistent-src-root-for-g04"),
+  webSrcRoot: path.resolve("nonexistent-web-src-root-for-g04"),
+});
+assert.equal(bothRootsMissing.ok, false);
+assert.deepEqual(bothRootsMissing.violations, [
+  "missing-source-root:src",
+  "missing-source-root:web/src",
+]);
+fixtureResults.push({ id: "both_source_roots_missing_rejected", ...bothRootsMissing });
+
+const explicitWebRootNull = checkLayerBoundary({
+  srcRoot: path.resolve("src"),
+  webSrcRoot: null,
+});
+assert.equal(explicitWebRootNull.ok, true);
+assert.deepEqual(explicitWebRootNull.violations, []);
+fixtureResults.push({ id: "explicit_web_root_null_allowed", ...explicitWebRootNull });
+
+const emptyAndInvalidRoots = await (async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-g04-root-guards-")));
+  try {
+    const emptySrc = path.join(root, "empty-src");
+    mkdirSync(emptySrc, { recursive: true });
+    const emptyRes = checkLayerBoundary({ srcRoot: emptySrc, webSrcRoot: null });
+    assert.equal(emptyRes.ok, false);
+    assert.deepEqual(emptyRes.violations, ["empty-source-root:src"]);
+
+    const fileAsSrc = path.join(root, "not-a-dir.ts");
+    writeFileSync(fileAsSrc, "export const x = 1;\n", "utf8");
+    const fileRes = checkLayerBoundary({ srcRoot: fileAsSrc, webSrcRoot: null });
+    assert.equal(fileRes.ok, false);
+    assert.deepEqual(fileRes.violations, ["invalid-source-root:src"]);
+
+    const defaultMissingWebDir = path.join(root, "default-missing-web");
+    mkdirSync(path.join(defaultMissingWebDir, "src", "cli"), { recursive: true });
+    writeFileSync(path.join(defaultMissingWebDir, "src", "cli", "ok.ts"), "export const ok = 1;\n", "utf8");
+    const moduleUrl = pathToFileURL(path.resolve("tests/stage3/layer-boundary.ts")).href;
+    const child = spawnSync(
+      process.execPath,
+      ["-e", `import(${JSON.stringify(moduleUrl)}).then((m) => console.log(JSON.stringify(m.checkLayerBoundary())))`],
+      { encoding: "utf8", cwd: defaultMissingWebDir },
+    );
+    assert.equal(child.status, 0, `default-missing-web probe failed: ${child.stderr}`);
+    const defaultMissingWeb = JSON.parse(child.stdout.trim()) as { ok: boolean; violations: string[] };
+    assert.equal(defaultMissingWeb.ok, false);
+    assert.deepEqual(defaultMissingWeb.violations, ["missing-source-root:web/src"]);
+
+    return { emptyRes, fileRes, defaultMissingWeb };
+  } finally {
+    await rmDirWithRetry(root);
+  }
+})();
+fixtureResults.push({ id: "empty_src_root_rejected", ...emptyAndInvalidRoots.emptyRes });
+fixtureResults.push({ id: "file_as_src_root_rejected", ...emptyAndInvalidRoots.fileRes });
+fixtureResults.push({ id: "default_missing_web_src_rejected", ...emptyAndInvalidRoots.defaultMissingWeb });
 
 console.log(JSON.stringify({
   id: "G04",

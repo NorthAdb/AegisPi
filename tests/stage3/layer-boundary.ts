@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
@@ -17,13 +17,36 @@ const FRONTEND_DESIGN_PACKAGES = new Set([
   "@earendil-works/elanor-react",
 ]);
 
-function* collectSourceFiles(dir: string): Iterable<string> {
-  if (!existsSync(dir)) return;
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) yield* collectSourceFiles(full);
-    else if (ent.isFile() && /\.[cm]?[jt]sx?$/.test(ent.name)) yield full;
+function collectRootFiles(root: string, label: "src" | "web/src", violations: Set<string>): string[] {
+  let rootStat;
+  try {
+    rootStat = statSync(root);
+  } catch {
+    violations.add(`missing-source-root:${label}`);
+    return [];
   }
+  if (!rootStat.isDirectory()) {
+    violations.add(`invalid-source-root:${label}`);
+    return [];
+  }
+  const files: string[] = [];
+  function walk(dir: string): void {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      const rel = path.relative(root, dir).replaceAll(path.sep, "/");
+      violations.add(`unreadable-source-dir:${label}${rel ? "/" + rel : ""}`);
+      return;
+    }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(full);
+      else if (ent.isFile() && /\.[cm]?[jt]sx?$/.test(ent.name)) files.push(full);
+    }
+  }
+  walk(root);
+  return files;
 }
 
 function isWithinDir(root: string, target: string): boolean {
@@ -31,10 +54,15 @@ function isWithinDir(root: string, target: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
-function layerOf(relFromSrc: string): number {
+function topDirOf(relFromSrc: string): string | null {
   const top = relFromSrc.split("/")[0];
-  if (!top || !Object.hasOwn(LAYER_INDEX, top)) return -1;
-  return LAYER_INDEX[top]!;
+  if (!top || !Object.hasOwn(LAYER_INDEX, top)) return null;
+  return top;
+}
+
+function layerOf(relFromSrc: string): number {
+  const top = topDirOf(relFromSrc);
+  return top === null ? -1 : LAYER_INDEX[top]!;
 }
 
 export function checkLayerBoundary(options?: {
@@ -44,15 +72,18 @@ export function checkLayerBoundary(options?: {
   const violations = new Set<string>();
   const srcRoot = path.resolve(options?.srcRoot ?? "src");
   const webRoot = options?.webSrcRoot === null ? null : path.resolve(options?.webSrcRoot ?? "web/src");
-  const files = [
-    ...collectSourceFiles(srcRoot),
-    ...(webRoot ? [...collectSourceFiles(webRoot)] : []),
-  ];
+  const srcFiles = collectRootFiles(srcRoot, "src", violations);
+  const webFiles = webRoot === null ? [] : collectRootFiles(webRoot, "web/src", violations);
+  if (srcFiles.length === 0 && !violations.has("missing-source-root:src") && !violations.has("invalid-source-root:src")) {
+    violations.add("empty-source-root:src");
+  }
+  const files = [...srcFiles, ...webFiles];
 
   for (const file of files) {
     const rel = path.relative(srcRoot, file).replaceAll(path.sep, "/");
     const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
     const frontend = webRoot !== null && isWithinDir(webRoot, file);
+    const fromTop = frontend ? null : topDirOf(rel);
     const fromLayer = frontend ? 3 : layerOf(rel);
 
     function inspectImport(specifier: ts.Node | undefined) {
@@ -67,13 +98,22 @@ export function checkLayerBoundary(options?: {
       if (!frontend && !spec.endsWith(".ts")) {
         violations.add("backend-import-without-ts-extension:" + rel);
       }
-      const targetRel = path.relative(srcRoot, path.resolve(path.dirname(file), spec)).replaceAll(path.sep, "/");
-      const targetLayer = layerOf(targetRel);
+      const targetAbs = path.resolve(path.dirname(file), spec);
+      const targetIsFrontend = webRoot !== null && isWithinDir(webRoot, targetAbs);
+      const targetRel = path.relative(srcRoot, targetAbs).replaceAll(path.sep, "/");
+      const targetTop = targetIsFrontend ? null : topDirOf(targetRel);
+      const targetLayer = targetIsFrontend ? 3 : layerOf(targetRel);
       if (fromLayer >= 0 && targetLayer > fromLayer) {
         violations.add("l" + (fromLayer + 1) + "-upward-import:" + rel);
       }
       if (fromLayer === 3 && targetLayer === 1) {
         violations.add("l4-bypass-runtime-import-capabilities:" + rel);
+      }
+      if ((frontend || fromTop === "web") && targetTop === "cli") {
+        violations.add("l4-entry-cross-import-web-cli:" + rel);
+      }
+      if (fromTop === "cli" && (targetTop === "web" || targetIsFrontend)) {
+        violations.add("l4-entry-cross-import-cli-web:" + rel);
       }
     }
 
