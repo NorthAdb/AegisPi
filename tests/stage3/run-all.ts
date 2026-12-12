@@ -8,15 +8,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
 import { WEEK2_DOCKER_RUN_ENV } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import { resolveNpmCli } from "../fakes/platform-helpers.ts";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
 import { parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../week2/docker-lifecycle.ts";
+import { checkLayerBoundary } from "./layer-boundary.ts";
 
 const EXPECTED_ROOT_LOCK_SHA256 = "ff30c890504dc06c90bfd6e9f84745477b64e75d9c92d37a1756fba39d130f8a";
 const EXPECTED_ROOT_MANIFEST_SHA256 = "e253d065ed608a7daf820bff004a663ca8a7c7410da7b5344cc46245401e2752";
@@ -43,55 +43,6 @@ type ItemResult = {
   stderrTail?: string;
   notRunReason?: string;
 };
-
-function* collectSourceFiles(dir: string): Iterable<string> {
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) yield* collectSourceFiles(full);
-    else if (ent.isFile() && /\.[cm]?[jt]sx?$/.test(ent.name)) yield full;
-  }
-}
-
-function checkLayerBoundary(): { ok: boolean; violations: string[] } {
-  const violations = new Set<string>();
-  const srcRoot = path.resolve("src");
-  const layer = (name: string) => ["governance", "capabilities", "runtime", "web"].indexOf(name.split("/")[0]!);
-  // The separate React package already depends on Elanor for its UI.
-  const frontendDesignPackages = new Set([
-    "@earendil-works/design-tokens", "@earendil-works/elanor-fonts",
-    "@earendil-works/elanor-icons-react", "@earendil-works/elanor-react",
-  ]);
-  for (const file of [...collectSourceFiles(srcRoot), ...collectSourceFiles(path.resolve("web/src"))]) {
-    const rel = path.relative(srcRoot, file).replaceAll(path.sep, "/");
-    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-    const frontend = rel.startsWith("../web/src/");
-    const fromLayer = frontend ? 3 : layer(rel);
-    function inspectImport(specifier: ts.Node | undefined) {
-      if (!specifier || !ts.isStringLiteralLike(specifier)) return;
-      const spec = specifier.text;
-      const packageName = spec.split("/").slice(0, 2).join("/");
-      if (spec.startsWith("@earendil-works/") && fromLayer !== 2 &&
-          !(frontend && frontendDesignPackages.has(packageName))) {
-        violations.add("pi-sdk-outside-runtime:" + rel);
-      }
-      if (!spec.startsWith(".")) return;
-      if (!frontend && !spec.endsWith(".ts")) violations.add("backend-import-without-ts-extension:" + rel);
-      const targetLayer = layer(path.relative(srcRoot, path.resolve(path.dirname(file), spec)).replaceAll(path.sep, "/"));
-      if (fromLayer >= 0 && targetLayer > fromLayer) violations.add("l" + (fromLayer + 1) + "-upward-import:" + rel);
-      if (fromLayer === 3 && targetLayer === 1) violations.add("l4-bypass-runtime-import-capabilities:" + rel);
-    }
-    function visit(node: ts.Node) {
-      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) inspectImport(node.moduleSpecifier);
-      else if (ts.isExternalModuleReference(node)) inspectImport(node.expression);
-      else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) inspectImport(node.argument.literal);
-      else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require"))) inspectImport(node.arguments[0]);
-      ts.forEachChild(node, visit);
-    }
-    visit(source);
-  }
-  return { ok: violations.size === 0, violations: [...violations].sort() };
-}
 
 if (process.argv.slice(2).includes("--check-foundation")) {
   const boundary = checkLayerBoundary();
