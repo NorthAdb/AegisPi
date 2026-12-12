@@ -37,6 +37,7 @@ jobs:
       - run: npx --prefix web tsc -p web/tsconfig.json --noEmit
       - run: npm run build --prefix web
       - run: node tests/stage3/run-all.ts --check-foundation
+      - run: node tests/v4/run-g04-cli-boundary.ts
       - run: npm run test:sdk-compat
       - run: node tests/v3/run-cross-platform-credentials.ts
 
@@ -58,6 +59,7 @@ jobs:
       - *install-dependencies
       - run: npm run build --prefix web
       - run: npm run eval:cognitive-bench:ci
+      - run: node evals/v4-m0/run-all.ts
       -
         name: Prepare Chromium and the legacy V03 sandbox image
         run: |
