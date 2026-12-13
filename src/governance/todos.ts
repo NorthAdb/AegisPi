@@ -131,7 +131,7 @@ export function createPersonalTodo(
   }
   const todoId = params.dedupeKey === undefined ? mintId("todo") :
     "todo:radar:" + sha256Hex(JSON.stringify([params.principalId, params.scopeId, params.dedupeKey]));
-  const row = withImmediateTx(db, () => {
+  const insert = () => {
     if (params.dedupeKey !== undefined) {
       const existing = db.prepare("SELECT * FROM personal_todos WHERE todo_id = ? AND principal_id = ? AND scope_id = ?")
         .get(todoId, params.principalId, params.scopeId) as PersonalTodoRow | undefined;
@@ -171,7 +171,10 @@ export function createPersonalTodo(
       },
     });
     return db.prepare("SELECT * FROM personal_todos WHERE todo_id = ?").get(todoId) as unknown as PersonalTodoRow;
-  });
+  };
+  // An authorized watch transition owns the outer transaction: never commit
+  // an event without its todo (or a todo without its event).
+  const row = db.isTransaction ? insert() : withImmediateTx(db, insert);
   return { ok: true, todo: toTodoView(db, row, params.principalId) };
 }
 
@@ -217,8 +220,23 @@ export function listActiveTodoReminders(db: DatabaseSync, principalId: string): 
     .map((row) => toTodoView(db, row, principalId));
 }
 
-function canAccessTodo(db: DatabaseSync, row: PersonalTodoRow, principalId: string): boolean {
-  return row.principal_id === principalId && hasActiveScopeAccess(db, row.scope_id, principalId);
+// Watch reminders have an additional read boundary. Historical databases,
+// manual todos and ordinary radar reminders keep their original semantics.
+function watchTodoAllowed(db: DatabaseSync, row: PersonalTodoRow, delivering = false): boolean {
+  if (!row.todo_id.startsWith("todo:radar:") || Number(db.prepare("PRAGMA user_version").get()?.user_version) < 24) return true;
+  const link = db.prepare(`SELECT w.principal_id,w.scope_id,w.read_revoked,w.vault_binding,v.binding,
+    w.active,w.rule_version,m.rule_version AS issued_version,e.status AS epoch_status
+    FROM watch_reminders m LEFT JOIN watches w ON w.watch_id=m.watch_id
+    LEFT JOIN vault_policy v ON v.principal_id=w.principal_id AND v.scope_id=w.scope_id
+    LEFT JOIN runtime_epochs e ON e.runtime_epoch=w.runtime_epoch WHERE m.todo_id=?`).get(row.todo_id);
+  return !link || (link.principal_id === row.principal_id && link.scope_id === row.scope_id &&
+    link.read_revoked === 0 && link.vault_binding === link.binding && link.epoch_status === "ACTIVE" &&
+    (!delivering || (link.active === 1 && link.rule_version === link.issued_version)));
+}
+
+function canAccessTodo(db: DatabaseSync, row: PersonalTodoRow, principalId: string, delivering = false): boolean {
+  return row.principal_id === principalId && hasActiveScopeAccess(db, row.scope_id, principalId) &&
+    watchTodoAllowed(db, row, delivering);
 }
 
 export function fireDueTodoReminders(db: DatabaseSync, now: number): string[] {
@@ -235,7 +253,7 @@ export function fireDueTodoReminders(db: DatabaseSync, now: number): string[] {
     `);
     const principals = new Set<string>();
     for (const row of due) {
-      if (!canAccessTodo(db, row, row.principal_id)) continue;
+      if (!canAccessTodo(db, row, row.principal_id, true)) continue;
       if (claim.run(now, row.todo_id, row.principal_id, row.scope_id, row.version, row.remind_at).changes !== 1) continue;
       const written = writeAuditEvent(db, {
         entityType: "personal_todo",
@@ -282,7 +300,9 @@ export function updatePersonalTodo(
     const row = db.prepare("SELECT * FROM personal_todos WHERE todo_id = ?").get(params.todoId) as
       | PersonalTodoRow
       | undefined;
-    if (!row) return { ok: false, httpStatus: 404, code: "todo_not_found", message: "To-do not found" };
+    if (!row || !watchTodoAllowed(db, row)) {
+      return { ok: false, httpStatus: 404, code: "todo_not_found", message: "To-do not found" };
+    }
     if (row.principal_id !== params.principalId || (params.scopeId !== undefined && params.scopeId !== row.scope_id)) {
       return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for this to-do" };
     }
@@ -358,7 +378,9 @@ export function setPersonalTodoStatus(
     const row = db.prepare("SELECT * FROM personal_todos WHERE todo_id = ?").get(params.todoId) as
       | PersonalTodoRow
       | undefined;
-    if (!row) return { ok: false, httpStatus: 404, code: "todo_not_found", message: "To-do not found" };
+    if (!row || !watchTodoAllowed(db, row)) {
+      return { ok: false, httpStatus: 404, code: "todo_not_found", message: "To-do not found" };
+    }
     if (row.principal_id !== params.principalId || (params.scopeId !== undefined && params.scopeId !== row.scope_id)) {
       return { ok: false, httpStatus: 403, code: "forbidden", message: "Not authorized for this to-do" };
     }
