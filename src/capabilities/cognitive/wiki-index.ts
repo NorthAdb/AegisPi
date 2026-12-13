@@ -129,7 +129,14 @@ export function createWikiIndex(options: {
       const content = page.file.content;
       const hit = bestOccurrence(content, values);
       if (!hit) return [];
-      const score = occurrences(page.title, values).length * 4 + occurrences(content, values).length;
+      // Reward distinct terms before repetition. A frontmatter alias is only
+      // evidence when its literal bytes are present in the visible document.
+      const aliases = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content)?.[1]
+        ?.match(/^aliases?:[^\r\n]*(?:\r?\n[ \t]*- [^\r\n]*)*/imu)?.[0] ?? "";
+      const terms = occurrences(content, values);
+      const distinct = (text: string) => new Set(occurrences(text, values).map(t => t.value)).size;
+      const score = new Set(terms.map(t => t.value)).size * 10 + distinct(page.title) * 2 +
+        distinct(aliases) + terms.length / (1 + terms.length);
       return [{ doc, page, hit, score }];
     });
     candidates.sort((a,b) => b.score - a.score || (a.doc.rel_path < b.doc.rel_path ? -1 : 1));
