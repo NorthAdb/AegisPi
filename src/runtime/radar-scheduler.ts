@@ -41,8 +41,6 @@ export function createRadarScheduler(options: {
   const shutdown = new AbortController();
   const inFlight = new Map<string, Promise<{ state: "unchanged" | "baseline" | "changed" | "failed"; errorCode?: string }>>();
   let interval: ReturnType<typeof setInterval> | undefined;
-  let tick: Promise<void> | undefined;
-  let pollRequested = false;
   let lastBriefingAttempt = 0;
   let briefingRun: Promise<unknown> | undefined;
   let lintRun: Promise<void> | undefined;
@@ -327,20 +325,34 @@ export function createRadarScheduler(options: {
     writeAuditEvent(db, { entityType: "wiki_lint", entityId: key, eventKey: issued(eventKey), eventType: "wiki_lint_completed",
       occurredAt: now(), details: { principalId: owner.principalId, scopeId: owner.scopeId } });
   }
+  // A refresh belongs to both lanes, but one lane's slow I/O must never
+  // hold the other lane behind an earlier refresh. Coalesce bursts per
+  // lane, preserving the one host timer and the shared cancellation signal.
+  function lane(turn: () => Promise<void>) {
+    let active: Promise<void> | undefined;
+    let requested = false;
+    function request() {
+      if (shutdown.signal.aborted) return;
+      requested = true;
+      active ??= Promise.resolve().then(async () => {
+        try {
+          while (requested && !shutdown.signal.aborted) {
+            requested = false;
+            try { await turn(); } catch { /* Retry only on another scheduled or explicit poll. */ }
+          }
+        } finally {
+          active = undefined;
+        }
+      });
+      return active;
+    }
+    return { request, drain: () => active };
+  }
+  const radarLane = lane(legacyTurn);
+  const watchLane = lane(() => watches.poll());
   function kick() {
     if (shutdown.signal.aborted) return;
-    pollRequested = true;
-    tick ??= Promise.resolve().then(async () => {
-      try {
-        while (pollRequested && !shutdown.signal.aborted) {
-          pollRequested = false;
-          await Promise.allSettled([legacyTurn(), watches.poll()]);
-        }
-      } finally {
-        tick = undefined;
-      }
-    });
-    return tick;
+    return Promise.allSettled([radarLane.request(), watchLane.request()]).then(() => undefined);
   }
   return {
     start() { if (!interval) { interval = setInterval(kick, 15_000); interval.unref(); kick(); } },
@@ -349,7 +361,7 @@ export function createRadarScheduler(options: {
     async stop() {
       shutdown.abort();
       clearInterval(interval);
-      await Promise.allSettled([tick, briefingRun, lintRun, watches.drain(), ...inFlight.values()]);
+      await Promise.allSettled([radarLane.drain(), watchLane.drain(), briefingRun, lintRun, watches.drain(), ...inFlight.values()]);
     },
     console(owner: CognitiveOwner) {
       const repo = store();
