@@ -45,3 +45,5 @@ C1 `10a0589` 后仅更换关联查询生成。Windows `node evals/v4-m1/run-k01.
 截至 `2331040`，查询仍会重建 FTS，尚无 C2 同源接口，不满足 M1 签收条件。[C1 首次 CI](https://github.com/NorthAdb/AegisPi/actions/runs/49059269430) 的 Week 2 V02 在预期首次 503 前观测到 0 次请求。观察回调先于最后的同步发送检查，提前触发了撤权。修复 `1e39c0d` 将回调放在同步发起请求后，保留原门禁。Windows `node tests/week2/run-v02.ts` 退出 0，首次请求 1 次，撤权后重试 0 次。
 
 [本分支 CI](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Acodex%2Fv4) 包含上述回归和 K01～K03 入口。继续开发时从 v20 接 K04，先在隔离数据检查 K05 第三行，再启用增量索引。K04 生产接入、C2、完整 K05、K06 保留集和 G05 验收均为 NOT_RUN。禁止将开发集成绩当作 K06 全量成绩。
+
+[第二次 CI](https://github.com/NorthAdb/AegisPi/actions/runs/49060294972) 与 Windows 均复现了 K03 的 B04 正常 BOM 文档误隔离。恢复原严格 UTF-8 解码，扫描器仍检查正文零宽字符。原文件定位按文件字节数与解码后字节数之差校正，含 BOM、CRLF 与四字节字符的实查用例断言从字节 3 到原文件末尾。Windows `node tests/v4/run-wiki-window.ts`、`node evals/v4-m0/run-b04-scanner-baseline.ts`、`npm.cmd run typecheck` 和 `node tests/stage3/run-all.ts --check-foundation` 复跑退出 0，原扫描断言未变。

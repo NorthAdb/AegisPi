@@ -69,7 +69,7 @@ export function createWikiStore(options: {
   const ftsOwner = [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
   const read = (path: string) => {
     guard(path);
-    const file = readWorkspaceFile(root, visiblePath(root, path, "file"), { preserveBom: topic.test(path) });
+    const file = readWorkspaceFile(root, visiblePath(root, path, "file"));
     guard(file.content);
     if (options.disclosure && file.relPath.endsWith(".md")) observeVaultFile(db, owner, root, file);
     return file;
@@ -106,7 +106,9 @@ export function createWikiStore(options: {
     const title = content.match(/^#\s+([^\n]+)/mu)?.[1]?.slice(0, 200) ?? path.slice(12, -3);
     db.prepare("INSERT INTO wiki_pages_fts (principal_id,scope_id,vault_binding,rel_path,title,summary) VALUES (?,?,?,?,?,?)")
       .run(...ftsOwner, path, indexedTerms(title), indexedTerms(content));
-    return { title, content };
+    // The strict UTF-8 decoder consumes a leading signature. Scan the same
+    // decoded text as the reader and map spans back to the original file.
+    return { title, content, byteOffset: file.sizeBytes - Buffer.byteLength(content) };
   };
   const writeMetadata = (path: string, next: string, base: string | null) => {
     if (writer.write({ relPath: path, content: next, expectedBaseSha256: base }).outcome !== "WRITTEN") {
@@ -129,7 +131,7 @@ export function createWikiStore(options: {
     retrieveRelatedWikiPages(query: string, topK = 5) {
       const { match, values, truncated } = wikiQuery(query);
       if (!match) return [];
-      const documents = new Map<string, { title: string; content: string }>();
+      const documents = new Map<string, NonNullable<ReturnType<typeof indexPage>>>();
       withImmediateTx(db, () => {
         db.prepare("DELETE FROM wiki_pages_fts WHERE " + scopes).run(...ftsOwner);
         for (const file of tree("wiki")) {
@@ -145,10 +147,12 @@ export function createWikiStore(options: {
         " AND wiki_pages_fts MATCH ? ORDER BY bm25(wiki_pages_fts,0,0,0,0,4,1),rel_path LIMIT ?")
         .all(...ftsOwner, match, Math.min(Math.max(topK, 1), 5)) as { rel_path: string }[];
       return related.flatMap(({ rel_path: path }) => {
-        const { title, content } = documents.get(path)!;
+        const { title, content, byteOffset } = documents.get(path)!;
         const hit = bestOccurrence(content, values);
         if (!hit) return [];
         const window = wikiWindow(content, hit.offset, hit.length, { units: 1200 });
+        window.span.startByte += byteOffset;
+        window.span.endByte += byteOffset;
         window.coverage.truncated ||= truncated;
         options.disclosure?.include(path);
         const { text: excerpt, ...metadata } = window;

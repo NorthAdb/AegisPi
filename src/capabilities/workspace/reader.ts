@@ -114,13 +114,13 @@ export function isWorkspaceReadablePath(root: string, relativePath: string, prot
   return relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
 }
 
-export function readWorkspaceFile(root: string, relPath: string, options: { preserveBom?: boolean } = {}) {
+export function readWorkspaceFile(root: string, relPath: string) {
   try {
     const result = readRegularFile(validateWorkspaceReadRoot(root), relPath, MAX_FILE_BYTES);
     const { bytes, ...metadata } = result;
     let content: string;
     try {
-      content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: options.preserveBom }).decode(bytes);
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
       throw new WorkspaceReadError("workspace_file_invalid_utf8");
     }

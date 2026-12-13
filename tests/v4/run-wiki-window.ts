@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { withScratch } from "../../evals/cognitive-bench/support.ts";
+import { fixture } from "../../evals/v4-m1/fixture.ts";
 import { wikiBlocks, wikiWindow } from "../../src/capabilities/cognitive/wiki-window.ts";
 
 function exact(text: string, from: string, match: string, after: string) {
@@ -73,5 +77,17 @@ for (const index of [-1, 2, 0.5, NaN]) assert.throws(() => wikiWindow("ab", inde
 assert.throws(() => wikiWindow("a", 0, 0), RangeError);
 assert.throws(() => wikiWindow("a", 0, 2), RangeError);
 assert.equal(Buffer.byteLength(wikiWindow("a".repeat(9000), 4500, 1, { bytes: 5000 }).text), 3600);
+await withScratch(async directory => {
+  const { db, wiki, root } = fixture(directory);
+  try {
+    const original = Buffer.from("\uFEFF# 标题\r\n🪴 MapSignature\r\n");
+    writeFileSync(path.join(root, "wiki/topics/Signature.md"), original);
+    const [hit] = wiki.retrieveRelatedWikiPages("MapSignature");
+    assert.ok(hit);
+    assert.equal(hit.span.startByte, 3);
+    assert.equal(hit.span.endByte, original.length);
+    assert.deepEqual(Buffer.from(hit.excerpt), original.subarray(3));
+  } finally { db.close(); }
+});
 console.log(JSON.stringify({ status: "PASS", node: process.version, blocks: blocks.length, longOffsets: [1301, 4001, 8100],
   repeatedQuote: true, surrogateSplitRejected: true, maxBytes: 3600, comparableUnits: 1200 }));
