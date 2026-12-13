@@ -1,5 +1,6 @@
 import type { WatchJudgment, WatchRule } from "../../governance/watch.ts";
 import { cleanWebText } from "../web/reader.ts";
+import { architecture } from "./research-scope.ts";
 import { readSentinelMatch } from "./sentinel.ts";
 import { parseFact, sentences, type Unit } from "./wiki-facts.ts";
 
@@ -7,6 +8,7 @@ const invalid = (): never => { throw new Error("watch_rule_invalid"); };
 const keys = ["subject", "scope", "metric", "operator", "threshold", "unit"];
 const label = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*(?: [\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*)*$/u;
 const release = /^([\p{L}][\p{L}\p{N}_+.-]{0,63}) v?(\d+(?:\.\d+){0,4})$/u;
+const unitLabel = /^[\p{L}%°][\p{L}\p{N}°%/²³]{0,15}$/u;
 const decimal = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,6})?$/u;
 
 export function parseWatchRule(input: unknown): WatchRule {
@@ -18,7 +20,7 @@ export function parseWatchRule(input: unknown): WatchRule {
       typeof metric !== "string" || metric.length > 48 || !label.test(metric) ||
       typeof operator !== "string" || !["gte", "gt", "lte", "lt", "eq"].includes(operator) ||
       typeof threshold !== "number" || !decimal.test(String(threshold)) || threshold > Number.MAX_SAFE_INTEGER ||
-      typeof unit !== "string" || !/^[\p{L}%°][\p{L}\p{N}°%/²³]{0,15}$/u.test(unit)) return invalid();
+      typeof unit !== "string" || !unitLabel.test(unit)) return invalid();
   if (metric === "主版本" && (unit !== "版" || !release.test(subject) || !scope || !Number.isInteger(threshold))) {
     return invalid();
   }
@@ -66,32 +68,63 @@ const unknown = (reason: string): WatchJudgment =>
 const caveats = [
   /\b(?:if|unless|when|only|except|excluding|without|however|but|instead|despite|require[ds]?|depends?|depending|assum(?:ing|ed)|conditions?|conditional|subject to|limited to|restricted)\b/iu,
   /\b(?:not|never|denied|no|false|invalid|obsolete|historical|previously|deprecated|unverified|pending|withdrawn|retracted|revoked|wrong|incorrect|correction|errat(?:a|um)|amendment)\b/iu,
-  /\b(?:estimated?|probably|might|may|possibly|example|sample|reportedly|rumou?rs?|hypothetical|unconfirmed|uncertain|provisional)\b/iu,
+  /\b(?:estimated?|probably|might|possibly|example|sample|reportedly|rumou?rs?|hypothetical|unconfirmed|uncertain|provisional)\b/iu,
   /不支持|尚未|尚无|未经|未获|不能|没有|并非|不再|不适用|仅限|只限|限于|只在|仅在|仅适用|仅支持|只有|除非|如果|例外|前提|条件|限制|但|另需|必须/u,
   /更正|纠正|勘误|修正|撤回|撤销|作废|失效|误报|错误|未确认|可能|据称|据说|传闻|推测|推断|估计|示例|假设|以下为例|待核实|暂不|转述|不要采用|不可用|不成立|勿信|不准确|有误|历史记录|旧数据/u,
 ];
-const numberUnit = /^(?: *[:：=] *| +(?:is )?| *为 *)(\d+(?:\.\d+)?) *([^\s]+)$/u;
+const numberUnit = /^(?: *[:：=] *| +(?:is )?| *为 *)(\d{1,16}(?:\.\d{1,6})?) *([^\s]+)$/u;
 type Observation = { row: Unit; value: number };
 
-// A neighboring value might be a correction stated in shorthand ("CPU: 2"
-// or just "2 cores"). Ignore it only when it is a separate measurement
-// with an explicit version and as many qualifiers as the selected rule.
-function overlaps(rule: WatchRule, body: string, prefix: string) {
+// A missing qualifier cannot be established by a longer blacklist.
+// Permit structurally independent observations, short navigation labels,
+// publication dates and strictly presentational changes. Leave all other
+// prose for review, even if it contains no familiar warning word.
+const section = /^(?:(?:other|more|related|recent|latest|featured|all|technical|release)\s+)?(?:reports?|sources?|references?|notes?|links?|articles?|news|updates?|topics?|documentation|specifications?)$/iu;
+const heading = /^(?:其他|相关|更多|最近|最新|全部|技术|发布)?(?:报告|来源|原文|参考|说明|链接|文章|新闻|资讯|公告|主题|文档|规格)$/u;
+const stamp = /^(?:(?:(?:last )?(?:published|updated|edited|modified)(?: on)?|publication date)|(?:本文|本页|文章|页面)?(?:最后|最近|上次)?(?:发布|更新|编辑|修改)(?:于|时间|日期)?) *[:：]? */iu;
+const calendar = /^(?:\d{4}(?:[-/.]\d{1,2}[-/.]\d{1,2}| *年(?: *\d{1,2} *月(?: *\d{1,2} *日)?)?)?|(?:January|February|March|April|May|June|July|August|September|October|November|December) (?:\d{1,2},? )?\d{4})$/iu;
+const layoutEn = /^(?:(?:page|site|footer|header|font|theme|layout|navigation|style|typography|formatting)\s*){1,4}$/iu;
+const layoutZh = /^(?:页面|网站|页眉|页脚|页尾|字体|字号|主题|布局|导航|样式|排版|格式|版式|配色){1,4}$/u;
+
+function decorative(body: string) {
+  if (body.length > 128) return false;
+  if (stamp.test(body) && calendar.test(body.replace(stamp, ""))) return true;
+  const plain = body.replace(/\s+\p{Extended_Pictographic}[\p{M}\p{S}\u{10000}-\u{10FFFF}\u200D]{0,5}$/u, "");
+  if (section.test(plain) || heading.test(plain)) return true;
+  const [change, note, ...more] = body.split(/[,，;；]/u);
+  if (more.length || note && (!/^\s*(?:不(?:改|变|影响)|未(?:改|变)|no change\b|unchanged\b)/iu.test(note) ||
+      /\d/u.test(note))) return false;
+  const en = change!.replace(/^(?:new|updated|changed|modified|refreshed) | (?:was )?(?:updated|changed|modified|refreshed)$/iu, "");
+  const zh = change!.replace(/^(?:本次|此次)?(?:只|仅|已)?(?:修改|更改|改|更新|调整|优化|刷新)了?|(?:已)?(?:修改|更新|调整|优化|刷新)$/u, "");
+  return layoutEn.test(en) || layoutZh.test(zh);
+}
+
+function releaseFact(row: Unit) {
+  // A CPU suffix belongs to the platform; never silently drop it.
+  const suffix = /\s([\w-]{1,32})(?=[。.]?$)/u.exec(row.text);
+  const scoped = suffix && architecture.exec(suffix[1]!)?.[0] === suffix[1];
+  const text = scoped ? row.text.slice(0, suffix.index).trimEnd() : row.text;
+  const fact = parseFact({ ...row, text });
+  return { fact, text, scope: scoped ? [fact.platform, suffix[1]].join(" ") : fact.platform };
+}
+
+function independent(rule: WatchRule, row: Unit) {
+  const body = row.text.replace(/[ \t]+/gu, " ").replace(/[。.]$/u, "");
+  if (decorative(body)) return true;
+  const { fact } = releaseFact(row);
+  if (fact.subject && fact.version && fact.platform && fact.polarity && !fact.condition) return true;
+  // A neighboring scalar might be a correction in shorthand ("CPU: 2"
+  // or "2 cores"). Require a full, separately qualified measurement.
+  const split = body.search(/[:：=]| is |为/u);
+  if (split < 0) return false;
+  const match = numberUnit.exec(body.slice(split));
+  const head = body.slice(0, split).trim();
+  const fields = head.split(" ");
+  const target = [rule.subject, rule.scope, rule.metric].filter(Boolean).join(" ");
   const fold = (s: string) => s.normalize("NFKC").toLowerCase();
-  if (fold(body).includes(fold(prefix))) return true;
-  const numeric = body.matchAll(/\d+(?:\.\d+)? */gu);
-  const metric = fold(body).includes(fold(rule.metric));
-  for (const number of numeric) {
-    const end = number.index + number[0].length;
-    if (!metric && !body.startsWith(rule.unit, end)) continue;
-    const split = body.search(/[:：=]| is |为/u);
-    if (split < 0 || !numberUnit.test(body.slice(split))) return true;
-    const head = body.slice(0, split).trim();
-    const fields = head.split(" ");
-    return !label.test(head) || !release.test(fields.slice(0, 2).join(" ")) ||
-      fields.length !== prefix.split(" ").length;
-  }
-  return false;
+  return match && decimal.test(match[1]!) && unitLabel.test(match[2]!) && label.test(head) &&
+    release.test(fields.slice(0, 2).join(" ")) && fields.length === target.split(" ").length &&
+    fold(head) !== fold(target);
 }
 
 // null means an ambiguous statement on this premise; undefined is unrelated.
@@ -100,9 +133,7 @@ function overlaps(rule: WatchRule, body: string, prefix: string) {
 function quantity(rule: WatchRule, row: Unit): Observation | null | undefined {
   const prefix = [rule.subject, rule.scope, rule.metric].filter(Boolean).join(" ");
   const body = row.text.replace(/[ \t]+/gu, " ").replace(/[。.]$/u, "");
-  if (!body.startsWith(prefix)) {
-    return overlaps(rule, body, prefix) ? null : undefined;
-  }
+  if (!body.startsWith(prefix)) return body.includes(prefix) ? null : undefined;
   const match = numberUnit.exec(body.slice(prefix.length));
   if (!match || !decimal.test(match[1]!) || match[2] !== rule.unit) return null;
   const value = Number(match[1]!);
@@ -117,14 +148,14 @@ function quantity(rule: WatchRule, row: Unit): Observation | null | undefined {
 // release. This is a statement in a source, not proof that a project ran.
 function majorVersion(rule: WatchRule, row: Unit): Observation | null | undefined {
   const subject = release.exec(rule.subject)![1]!;
-  const fact = parseFact(row);
+  const { fact, text, scope } = releaseFact(row);
   if (fact.subject !== subject) return row.text.includes(subject) && row.text.includes(rule.scope) ? null : undefined;
-  if (fact.platform !== rule.scope) return;
+  if (scope !== rule.scope) return;
   if (fact.polarity !== "yes" || !fact.version || !/^\d+(?:\.\d+){0,4}$/u.test(fact.version) ||
       fact.condition || /[?？]$/u.test(row.text)) return null;
   // C3 also recognizes second-hand reports. For a release trigger we
   // require a direct support statement, not an attribution or a title.
-  const rest = row.text.slice(subject.length).trim().replace(/^v?\d+(?:\.\d+){0,4}/iu, "").trim();
+  const rest = text.slice(subject.length).trim().replace(/^v?\d+(?:\.\d+){0,4}/iu, "").trim();
   if (!/^(?:(?:supports?\s+[\p{L}\p{N}_+-]+|[\p{L}\p{N}_+-]+\s+support)|(?:版)?支持\s*[\p{L}\p{N}_+-]+)[。.]?$/iu.test(rest)) {
     return null;
   }
@@ -188,6 +219,7 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
     const hit = rule.metric === "主版本" ? majorVersion(rule, row) : quantity(rule, row);
     if (hit === null || hit && found) return unknown("ambiguous_source");
     if (hit) found = hit;
+    else if (!independent(rule, row)) return unknown("qualified_source");
   }
   if (!found) return unknown("no_scoped_observation");
   const { row, value } = found;
