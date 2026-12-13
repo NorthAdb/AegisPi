@@ -13,6 +13,7 @@ import type { AegisHostRuntime } from "./harness.ts";
 import { createCognitiveJobAdapter, type CognitiveExecution, type CognitiveJobInput, type CognitivePhase } from "./pi-sdk/cognitive-job.ts";
 import type { createVaultWorkspace } from "./vault-workspace.ts";
 import { createCognitiveDisclosure, triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
+import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 
 export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert";
 const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
@@ -224,7 +225,7 @@ export function createCognitivePipeline(options: {
           const knowledge = wiki(owner, true, disclosure);
           const body = archiveBody(owner, item, disclosure);
           disclosure.triage(item);
-          const pages = knowledge.retrieveRelatedWikiPages(item.title + " " + item.triage_json);
+          const pages = knowledge.retrieveRelatedWikiPages(relatedQuery(item.title, body, JSON.parse(item.triage_json!)));
           if (pages.length) {
             const excerpt = clipWebText(body, 8_000);
             const answer = object(await ask(disclosure, execution, "router",
