@@ -367,6 +367,10 @@ try {
         }>(`(async () => {
           await document.fonts.ready;
           await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          await Promise.race([
+            Promise.allSettled(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished)),
+            new Promise(r => setTimeout(r, 250)),
+          ]);
           const viewport = [innerWidth, innerHeight];
           const panels = document.querySelectorAll('[data-view-panel], .chat-heading, [data-command-panel], [data-settings-dialog], [data-audit-log-drawer]');
           const overflow = Math.max(document.documentElement.scrollWidth - innerWidth,

@@ -142,3 +142,4 @@ jobs:
       - run: node tests/stage2/run-browser-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts --app-events
+      - run: node tests/v4/run-g05-browser-e2e.ts
