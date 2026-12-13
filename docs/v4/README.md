@@ -1,6 +1,6 @@
 # AegisPi v4 开发入口
 
-**[M0 已签收](#m0-results)，[M1 暂停在 K03 后](M1-HANDOFF.md)。** C1、首批 K05 和 K01～K03 已分段提交。恢复工作从 K04 开始，当前治理库版本为 20。查看[分段实测记录](M1-RESULTS.md)。M1 尚未签收。
+**[M0 已签收](#m0-results)，M1 检索与同源接口进入独立复核。** 治理库版本 21。查看[分段实测记录](M1-RESULTS.md)与[交接契约](M1-HANDOFF.md)。按最新委派将 G05 拆为独立小阶段，保留其全部验收要求。M2 未启动。
 
 **界面重构安排在 M1 检索与同源接口验收后、M2 开始前。** 四个视图统一改版，重点重排“等你处理”和“工作台”。查看[深色方向稿](assets/workbench-direction.png)与[浅色方向稿](assets/workbench-light.png)，实施时以[界面重构要求](DEVELOPMENT.md#ui)为准。[交互样机](prototype/index.html)只演示业务规则。
 

@@ -220,3 +220,24 @@ node tests/v3/run-v31-model-reload.ts
 node tests/v3/run-inbox-e2e.ts --app-events
 node tests/week2/run-docker-lifecycle.ts
 ```
+
+## v4 M1 检索与披露
+
+在仓库根目录按 [v4 锁定环境](../docs/v4/README.md)运行。Linux CI 分开运行历史 M0 与当前检出。历史引擎回放需要完整 Git 历史与 tar。
+```sh
+node tests/v4/run-vault-privacy.ts
+node tests/v4/run-vault-ledger.ts
+node tests/v4/run-wiki-migration.ts
+node tests/v4/run-cognitive-disclosure.ts
+node evals/v4-m1/run-k01.ts
+node tests/v4/run-wiki-terms.ts
+node tests/v4/run-wiki-window.ts
+node tests/v4/run-archive-window.ts
+node tests/v4/run-wiki-index.ts
+node tests/v4/run-wiki-refresh.ts
+node tests/v4/run-wiki-references.ts
+node tests/v4/run-wiki-http.ts
+node evals/v4-m1/run-dev.ts
+node evals/v4-m1/run-k06.ts --full
+```
+日常调试只运行 dev。冻结候选后执行最后一条命令，标准输出为逐行 JSON，包含历史阶段、双预算、逐题差异及门禁结论。不得更新冻结快照。见 [M1 实测](../docs/v4/M1-RESULTS.md)。
