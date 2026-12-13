@@ -1,9 +1,10 @@
 import { DEFAULT_TASK_LIMIT_MU } from "../governance/budget.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
-import { createResearchTask, getResearchReceipt, getResearchTask, listResearchTasks, pendingResearchTasks,
+import { createResearchTask, finishResearchTask, getResearchReceipt, getResearchTask, listResearchTasks, pendingResearchTasks,
   requestResearchPause, researchCanRead, researchCanRun, researchUsage, startResearchTask,
-  type ResearchKey, type ResearchTask } from "../governance/research.ts";
+  type ResearchKey, type ResearchSource, type ResearchTask } from "../governance/research.ts";
+import { vaultPolicyRevision, vaultVersion } from "../governance/vault-ledger.ts";
 import { createResearchJobAdapter } from "./pi-sdk/research-job.ts";
 import { allowedTools, identifier, integer, only, record, researchIntent, researchKey } from "./research-actions.ts";
 import { createResearchEvidence } from "./research-evidence.ts";
@@ -49,9 +50,35 @@ export function createResearchRuntime(options: ResearchServices) {
     }).catch(() => { /* Reconcile from the host's durable queue on the next kick. */ });
   }
 
+  // Only a trusted host wake can close an inaccessible checkpoint. A
+  // denied HTTP lookup or a temporarily unavailable file proves nothing.
+  function reconcilePaused(task: ResearchTask) {
+    const h = host(), db = h.govDb;
+    if (researchCanRead(db, task)) {
+      // Refresh the local ledger only; do not contact a model or web source.
+      try { createResearchEvidence(h, task).check(task); } catch { /* require durable evidence below */ }
+    }
+    const current = getResearchTask(db, task);
+    if (!current || current.status !== "paused") return;
+    const revoked = current.readRevoked ||
+      (researchCanRead(db, current) && vaultPolicyRevision(db, current) !== current.policyRevision);
+    if (!revoked) {
+      const visited = new Set<string>();
+      const retired = (id: string, depth: number): boolean => {
+        if (depth >= 64 || visited.has(id)) return false;
+        visited.add(id);
+        const known = vaultVersion(db, current, id);
+        return Boolean(known && (!known.current || known.parents.some(parent => retired(parent, depth + 1))));
+      };
+      if (!current.request.materials.some(raw => retired((raw as ResearchSource).versionId, 0))) return;
+    }
+    finishResearchTask(db, current, { status: "blocked", reason: revoked ? "unauthorized" : "input_changed", now: now() });
+  }
+
   function kick() {
     if (stopping || !host().isAcceptingCommands) return;
     for (const task of records()) {
+      if (task.status === "paused") { reconcilePaused(task); continue; }
       if (!running(task) || live.has(task.ownerTaskId)) continue;
       if (!researchCanRun(host().govDb, task)) { loop.stop(task, "blocked", "unauthorized"); continue; }
       if (task.request.deadlineAt <= now()) { loop.stop(task, "partial", "deadline"); continue; }
