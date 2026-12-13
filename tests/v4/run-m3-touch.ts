@@ -27,8 +27,16 @@ await withLayoutFixture(async ({ cdp }) => {
     const rail = document.getElementById('console-navigation');
     const trace = window.threadTrace = [];
     const start = performance.now();
+    // Record only event timing and layout booleans. Never call focus,
+    // scroll, change visibility or switch the page to the foreground.
+    const frames = window.drawerFrames = [];
+    const observeFrame = stamp => {
+      frames.push(Math.round(stamp - start));
+      if (frames.length < 3) requestAnimationFrame(observeFrame);
+    };
     const mark = (code, target) => {
       if (trace.length === 32) return;
+      if (code === 8 && opener.getAttribute("aria-expanded") === "true") requestAnimationFrame(observeFrame);
       // Each row: event kind, elapsed ms, thread opener, closer, expanded.
       trace.push([code, Math.round(performance.now() - start), opener.contains(target), closer.contains(target),
         opener.getAttribute("aria-expanded") === "true"]);
@@ -64,6 +72,16 @@ await withLayoutFixture(async ({ cdp }) => {
     passed = true;
   } finally {
     const drawerEvents = await cdp.evalJs("window.threadTrace");
-    console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha, tapXY: [point.x, point.y], drawerEvents }));
+    const drawerFrames = await cdp.evalJs("window.drawerFrames");
+    const drawerState = await cdp.evalJs(`(() => {
+      const el = document.querySelector('[data-close-drawer=threads]');
+      const box = el.getBoundingClientRect();
+      return [!document.hidden, document.hasFocus(), el.isConnected, !el.disabled,
+        getComputedStyle(el).visibility === "visible", box.width > 0 && box.height > 0,
+        el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+        document.activeElement === el, !!document.querySelector('[data-mobile-drawer=threads]')];
+    })()`);
+    console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha,
+      tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState }));
   }
 });
