@@ -1,4 +1,5 @@
 import { sha256Hex } from "../governance/canonical.ts";
+import { createResearchRuntime } from "./research-runtime.ts";
 import { cognitiveVerdicts, createCognitiveStore, type CognitiveItem, type CognitiveOwner, type CognitiveVerdict,
   type WikiProposal } from "../governance/cognitive-store.ts";
 import { writeAuditEvent } from "../governance/db.ts";
@@ -20,7 +21,7 @@ import { createWikiCompiler } from "./wiki-compiler.ts";
 import { createWikiReview, projectProposal } from "./wiki-publication.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 
-export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert";
+export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert" | "research_updated";
 const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
   "cognitive_model_json_invalid", "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
   "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_revision_stale", "wiki_revision_unresolved", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
@@ -76,6 +77,7 @@ export function createCognitivePipeline(options: {
   host: () => AegisHostRuntime;
   vault: ReturnType<typeof createVaultWorkspace>;
   principalId: string; scopeId: string;
+  researchCheckpoint?: (at: "result" | "before-terminal" | "after-terminal") => void;
 }) {
   const host = options.host;
   const store = () => createCognitiveStore(host().govDb);
@@ -315,7 +317,9 @@ export function createCognitivePipeline(options: {
   // callback from that task must not relabel a completed compilation.
   const activeJob = (item: CognitiveItem | undefined): item is CognitiveItem =>
     !!item && item.status !== "FAILED" && (item.status !== "READY" || item.compile_requested === 1);
-  const adapter = createCognitiveJobAdapter({ host, advance, aborted(input) {
+  const research = createResearchRuntime({ host, guard, checkpoint: options.researchCheckpoint,
+    emit: owner => emit(owner, "research_updated", "") });
+  const adapter = createCognitiveJobAdapter({ host, advance, research: research.task, aborted(input) {
     if (input.runtimeEpoch !== host().runtimeEpoch) return;
     const item = store().getItem(input, input.itemId);
     if (activeJob(item)) update(input, item, item.status === "READY" ? "READY" : "FAILED",
@@ -357,6 +361,7 @@ export function createCognitivePipeline(options: {
     // Startup and settings changes call kick even when no jobs are pending.
     refreshTimer ??= setInterval(() => refreshWiki(true), 15_000).unref();
     refreshWiki();
+    research.kick();
     rerun = true;
     if (pump) return;
     pump = (async () => {
@@ -412,6 +417,7 @@ export function createCognitivePipeline(options: {
     stop() {
       stopping = true;
       clearInterval(refreshTimer);
+      research.stop();
       return radar.stop();
     },
     subscribe(listener: (owner: CognitiveOwner, event: CognitiveEvent, id: string) => void) {
@@ -439,6 +445,7 @@ export function createCognitivePipeline(options: {
       return {
         owner,
         radar: radar.console(owner),
+        research: research.service(owner),
         canCapture: active.trustProfile === "standard",
         preview: (text: string, mode: CaptureMode) => parseCaptureBatch(text, mode).length,
         capture(text: string, mode?: CaptureMode) {

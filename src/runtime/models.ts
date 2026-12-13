@@ -35,6 +35,7 @@ import {
 import { hasConversationAccess } from "../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import { COGNITIVE_TASK_KIND, RADAR_TASK_KIND, verifyCognitiveSend } from "./pi-sdk/cognitive-job.ts";
+import { RESEARCH_TASK_KIND, verifyResearchSend } from "./pi-sdk/research-job.ts";
 import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
@@ -967,6 +968,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       return createImmediateErrorStream(model, msg, now);
     }
 
+    const research = attr.taskName === RESEARCH_TASK_KIND;
+    if (research !== owner.ownerTaskId.startsWith("research:")) {
+      return createImmediateErrorStream(model, "Research task authority is unavailable.", now);
+    }
+
     // 2. Validate model slot, outbound authorization, and credential/endpoint binding
     const poolBinding = getBudgetPoolBinding(config.govDb, config.getRuntimeEpoch(), owner.ownerTaskId);
     const pool = poolBinding?.pool ?? "prod";
@@ -1029,7 +1035,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     if (config.resolveConversationAuth) {
       if (convAuth) {
         const disclosureSlot = owner.purpose === "compaction" ? "compaction" : slot.slotName;
-        if (egressPolicy.stage === 3 && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
+        if (egressPolicy.stage === 3 && !research && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
           const prepared = prepareVaultHistory(config.govDb, { ...convAuth, runtimeEpoch: config.getRuntimeEpoch(),
             conversationId: owner.conversationId, provider: model.provider, modelId: model.id,
             baseUrl: model.baseUrl ?? slot.baseUrl, slotName: disclosureSlot, now }, ctx);
@@ -1104,9 +1110,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const configuredLevel = config.followActiveSlots && pool === "prod" && !config.hasExplicitThinkingOff?.(owner.conversationId)
       ? slot.thinkingLevel : undefined;
     const rawLevel = options?.reasoning ?? configuredLevel ?? "off";
-    const expectedLevel = owner.purpose === "compaction" || owner.purpose === "summary" || attr.taskName === COGNITIVE_TASK_KIND || attr.taskName === RADAR_TASK_KIND ? "off" :
+    const expectedLevel = research || owner.purpose === "compaction" || owner.purpose === "summary" || attr.taskName === COGNITIVE_TASK_KIND || attr.taskName === RADAR_TASK_KIND ? "off" :
       model.reasoning ? clampThinkingLevel(model, rawLevel) : rawLevel;
-    const attachmentsTextOnly = owner.purpose !== "router" && owner.purpose !== "worker" || pool !== "prod";
+    const attachmentsTextOnly = research || owner.purpose !== "router" && owner.purpose !== "worker" || pool !== "prod";
     const imageInput = attachmentsTextOnly ? undefined : allowedModelImages(slot, egressPolicy.stage);
     try {
       ctx = config.resolveAttachmentInputs?.(ctx, owner, slot, attachmentsTextOnly) ?? ctx;
@@ -1138,6 +1144,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       return createImmediateErrorStream(model, msg, now);
     }
     const { upperMu, contract } = boundEst;
+    if (research && !verifyResearchSend(options?.signal, {
+      provider: model.provider, modelId: model.id, baseUrl: effectiveBaseUrl, slotName: slot.slotName,
+    }, attr.taskId, owner.ownerTaskId)) {
+      return createImmediateErrorStream(model, "Research disclosure is unavailable.", now);
+    }
 
     // 4. Atomic dual-account reservation (T6) strictly BEFORE any physical send
     try {
@@ -1239,6 +1250,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       try {
         if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || findSlot(model, owner.purpose, pool) !== slot) return false;
         if (cognitive && !verifyCognitiveSend(options?.signal, actual)) return false;
+        if (research && !verifyResearchSend(options?.signal, actual, attr.taskId, owner.ownerTaskId)) return false;
         if (!convAuth) return true;
         const live = config.resolveConversationAuth?.(owner.conversationId);
         if (live?.principalId !== convAuth.principalId || live.scopeId !== convAuth.scopeId) return false;
@@ -1257,8 +1269,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const transport = config.fetchImpl ?? (slot.standardCatalog
       ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
         slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, beforeSend) : globalThis.fetch);
+    let dispatched = false;
     const guardedFetch = createGuardedModelFetch(
-      (input, init) => { beforeSend(); return transport(input, init); },
+      (input, init) => {
+        beforeSend();
+        if (research && dispatched) throw new Error("research_duplicate_transport");
+        dispatched = true;
+        return transport(input, init);
+      },
       config.onHttpFetchAttempt,
       egressPolicy,
       {
