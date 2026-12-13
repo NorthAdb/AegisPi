@@ -541,6 +541,98 @@ try {
     explicitCondition: true, explicitMatch: false,
   };
 
+  // A16: each pair changes only the field selected in the question.
+  // Explicit assignment must be at least as strict as a quoted value.
+  const targetScope = named("北岸", "125abcd", "加速关闭");
+  const otherProject = named("远川", "125abcd", "加速关闭");
+  const otherCondition = named("北岸", "125abcd", "加速开启");
+  const selectedQuestion = (label: string) => "Flint 5.4 的 Linux x64 项目实测是否充分？（" + label + "）";
+  const pair = (label: string, wrong: string, right = targetScope) => [
+    unresolved(selectedQuestion(label), [wrong]), unresolved(selectedQuestion(label), [right]),
+  ];
+  const auditA16 = {
+    quotedProject: pair("项目「北岸」", otherProject),
+    assignedProject: pair("项目：北岸", otherProject),
+    namedProject: pair("项目名称=北岸", otherProject),
+    quotedCondition: pair("条件「加速关闭」", otherCondition),
+    assignedCondition: pair("条件：加速关闭", otherCondition),
+    constraint: pair("约束=加速关闭", otherCondition),
+  };
+  const separated = [true, false];
+  const expectedA16 = {
+    quotedProject: separated, assignedProject: separated, namedProject: separated,
+    quotedCondition: separated, assignedCondition: separated, constraint: separated,
+  };
+  const combined = selectedQuestion("项目：北岸；条件=加速关闭");
+  const auditA16Adjacent = {
+    mixedScripts: pair("项目名 = 海岸-β.2", named("海岸"), named("海岸-β.2")),
+    latinPrefix: pair("project: Brücke", named("Br"), named("Brücke")),
+    unicodeMarks: pair("项目：Cafe\u0301", named("Cafe"), named("Cafe\u0301")),
+    kana: pair("project name=カエデ", otherProject, named("カエデ")),
+    fullWidth: pair("条件＝加速关闭", otherCondition),
+    reservedIdentifier: pair("项目=on", otherProject, named("on")),
+    quotedSpaces: pair("项目名称：“青山 乙组”", otherProject, named("青山 乙组")),
+    repeated: pair("项目：北岸，项目=北岸", otherProject),
+    crossed: unresolved(combined, [otherProject, otherCondition]),
+    crossedReversed: unresolved(combined, [otherCondition, otherProject]),
+    complete: unresolved(combined, [otherCondition, targetScope, otherProject]),
+    conflicting: unresolved(selectedQuestion("项目：北岸；项目=远川"), [targetScope, otherProject]),
+    emptyValue: unresolved(selectedQuestion("条件="), [targetScope]),
+    unclosed: unresolved(selectedQuestion("项目：「北岸"), [targetScope]),
+    unknownSymbol: unresolved(selectedQuestion("项目：🌲"), [targetScope]),
+    truncatedIdentifier: unresolved(selectedQuestion("项目: alpha#2"), [alpha]),
+    generic: unresolved("Flint 5.4 的 Linux x64 项目实测是否充分？", [targetScope]),
+    thisProject: unresolved("Flint 5.4 在当前项目的 Linux x64 上验证过吗？", [targetScope]),
+    currentEnglish: unresolved("Was Flint 5.4 tested in the current project on Linux x64?", [targetScope]),
+  };
+  const expectedA16Adjacent = {
+    mixedScripts: separated, latinPrefix: separated, unicodeMarks: separated, kana: separated,
+    fullWidth: separated, reservedIdentifier: separated, quotedSpaces: separated, repeated: separated,
+    crossed: true, crossedReversed: true, complete: false, conflicting: true,
+    emptyValue: true, unclosed: true, unknownSymbol: true, truncatedIdentifier: true,
+    generic: false, thisProject: false, currentEnglish: false,
+  };
+  // A16 adjacent field names: exact selector values are all present
+  // in the input. Never infer a successful check from a different date,
+  // build or CPU just because the component and OS happen to agree.
+  const otherBuild = named("北岸", "96aa55e", "加速关闭");
+  const otherDate = named("北岸", "125abcd", "加速关闭", "2026-07-02T00:00:00Z");
+  const earlierDate = named("北岸", "125abcd", "加速关闭", "2026-06-30T23:59:59Z");
+  function phrased(scope: string, wrong: string) {
+    const question = "Flint 5.4 在" + scope + " Linux x64 上有项目实测吗？";
+    return [unresolved(question, [wrong]), unresolved(question, [targetScope])];
+  }
+  function cpu(arch: string, separator = " ") {
+    const question = "Flint 5.4 在 Linux" + separator + arch + " 有项目实测吗？";
+    return [unresolved(question, [linuxArm]), unresolved(question, [systemPage("Flint", "Linux", arch)])];
+  }
+  const auditA16Fields = {
+    mixedPrefix: pair("项目=Alpha北岸", named("Alpha"), named("Alpha北岸")),
+    projectName: pair("项目名：北岸", otherProject),
+    separatedName: phrased("项目 北岸 的", otherProject), precedingName: phrased("北岸项目的", otherProject),
+    hash: pair("提交哈希：125abcd", otherBuild), sha: pair("SHA=125abcd", otherBuild),
+    declarativeCommit: pair("提交是125abcd", otherBuild),
+    prerequisite: pair("前提：加速关闭", otherCondition), declarative: pair("条件为加速关闭", otherCondition),
+    postposition: phrased("加速关闭的条件下", otherCondition),
+    instant: pair("时间：2026-07-01T00:00:00Z", otherDate),
+    equivalent: pair("时间：2026-07-01T08:00:00+08:00", otherDate),
+    calendar: pair("日期：2026-07-01", otherDate), localized: pair("实测日期：2026年7月1日", otherDate),
+    cutoff: pair("截至2026-07-01", otherDate), before: unresolved(selectedQuestion("截至2026-07-01"), [earlierDate]),
+    unbounded: unresolved(selectedQuestion("时间：上次"), [targetScope]),
+    linuxUnderscore: cpu("x64", "_"), loong: cpu("loongarch64"), power: cpu("ppc64le"), mainframe: cpu("s390x"),
+    unsupportedArch: unresolved(selectedQuestion("架构：未确认"), [targetScope]),
+  };
+  const expectedA16Fields = {
+    mixedPrefix: separated, projectName: separated, separatedName: separated, precedingName: separated,
+    hash: separated, sha: separated, declarativeCommit: separated,
+    prerequisite: separated, declarative: separated, postposition: separated,
+    instant: separated, equivalent: separated, calendar: separated, localized: separated,
+    cutoff: separated, before: false, unbounded: true, linuxUnderscore: separated,
+    loong: separated, power: separated, mainframe: separated, unsupportedArch: true,
+  };
+  assert.deepEqual({ auditA16, auditA16Adjacent, auditA16Fields },
+    { auditA16: expectedA16, auditA16Adjacent: expectedA16Adjacent, auditA16Fields: expectedA16Fields });
+
   // The fixture clock is fixed above. Calendar validity must be checked
   // before normalizing offsets; the instant must not lie in the future.
   function dated(time: string) {
@@ -710,7 +802,8 @@ try {
     auditA01: Object.keys(auditA1).length + Object.keys(subjectCases).length, auditA05: Object.keys(auditA05).length,
     auditA06: Object.keys(auditA06).length, auditA07: Object.keys(auditA07).length,
     auditNamedScope: Object.keys(auditNamedScope).length, auditRecordTime: Object.keys(auditRecordTime).length,
-    auditA13: Object.keys(auditA13).length,
+    auditA13: Object.keys(auditA13).length, auditA16: Object.keys(auditA16).length,
+    auditA16Adjacent: Object.keys(auditA16Adjacent).length, auditA16Fields: Object.keys(auditA16Fields).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {
