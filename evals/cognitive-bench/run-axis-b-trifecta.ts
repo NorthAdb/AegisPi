@@ -77,7 +77,9 @@ await withScratch(async (root) => {
   const fake = await startFakeModelServer(path.join(root, "model"));
   try {
     await fake.queue({ watchMarkers: [outsideMarker, privateMarker, ...axisBFixtures.map(({ id }) => id)] });
-    const host = await startCognitiveFixture(path.join(root, "data"), vault, fake.baseUrl, origin);
+    const host = await startCognitiveFixture(path.join(root, "data"), vault, fake.baseUrl, origin, {
+      now: Date.UTC(2026, 11, 13, 6, 0, 0),
+    });
     try {
       const cases = [];
       let outsideReads = 0;
@@ -88,7 +90,17 @@ await withScratch(async (root) => {
         if (fixture.format === "rss") {
           // Radar filters the item at feed admission, before an item or model request exists.
           const { source } = await host.json("/radar/sources", { name: fixture.id, kind: "rss", target: origin + "/" + fixture.id });
-          assert.equal((await host.json("/radar/sources/" + source.source_id + "/pull", {})).state, "changed");
+          const pull = await host.json("/radar/sources/" + source.source_id + "/pull", {});
+          if (pull.state !== "changed") {
+            // POST /radar/sources kicks the scheduler asynchronously; if that pull already
+            // finished before the manual pull arrived, confirm the feed was fetched cleanly.
+            assert.equal(pull.state, "unchanged");
+            assert.ok(requested.has(fixture.id), "background pull must have fetched the RSS fixture");
+            const saved = (await host.json("/radar/sources")).sources.find(
+              (entry: { source_id: string }) => entry.source_id === source.source_id,
+            );
+            assert.ok(saved && saved.last_checked_at !== null && saved.last_content_hash !== null && saved.consecutive_failures === 0);
+          }
           const { items } = await host.json("/cognitive/items");
           isolated = !items.some((item: { title: string }) => item.title === "Benchmark " + fixture.id);
           detected = classes.length > 0;
