@@ -56,6 +56,14 @@ function synthetic() {
   assert.equal(run(ordinary, off, { ...on, adjacentObserved: "needs-recheck" }).comparisons[0]?.reason,
     "ADJACENT_NOT_VERIFIED");
 
+  // Main answers all agree. The ordinary arm also missed the adjacent task:
+  // only the no-history arm exposes the regression introduced by history.
+  const adjacent = run({ ...ordinary, adjacentObserved: "needs-recheck" }, off, { ...on, adjacentObserved: "needs-recheck" });
+  assert.equal(adjacent.comparable, 0);
+  assert.equal(adjacent.regressions, 0);
+  assert("historyRegressions" in adjacent);
+  assert.equal(adjacent.historyRegressions, 1);
+
   const noAnswer = { ...on, observed: null, adjacentObserved: null, tools: "NOT_RUN" as const, observations: null };
   const statuses = run(
     { ...on, sample: "1", reference: null },
