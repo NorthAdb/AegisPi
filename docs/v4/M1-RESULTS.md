@@ -31,3 +31,7 @@
 ## K01
 
 C1 `10a0589` 后仅更换关联查询生成。Windows `node evals/v4-m1/run-k01.ts`、`node tests/v3/run-cognitive-pipeline.ts`、`node tests/v4/run-cognitive-disclosure.ts` 均退出 0。冻结污染对照中，同一“微信 检索”随五档枚举曾返回 2、1、3、0、0 页。白名单后均为原词“微信 检索”，交换字段顺序不变，原 trigram 均返回 0 页。正文真实 skim 的两页仍命中。短词漏检留给 K02，46 问原词不变。回退此提交会恢复枚举污染。
+
+## K02
+
+在 K01 `654e27e` 上仅替换词项表示与匹配，保留 bm25 权重和 4000/1200 前缀。Windows `node tests/v4/run-wiki-terms.ts` 两种 SQLite 分词器各 8 问通过，`node evals/v4-m1/run-dev.ts` 的 dev 26 问 Recall 21/23、MRR 21.5/23、相关 22、标题 15、覆盖和首条均 19，困难负例侵入 8 问，无答案误报 0/3。K01、认知披露、v3 认知流水线复跑均退出 0。保留集未用于调参。
