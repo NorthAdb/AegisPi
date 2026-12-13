@@ -124,14 +124,28 @@ export const App: React.FC = () => {
     }, 3500);
   };
 
+  // Budget-only invalidations must not reload the conversation list, change
+  // selection, or let an older day summary win a race with a checkpoint.
+  const budgetSeq = useRef(0);
+  const refreshBudget = useCallback(async () => {
+    const seq = ++budgetSeq.current;
+    const { status, data } = await api.getBudgetSummary();
+    if (seq !== budgetSeq.current || status !== 200 || !data.ok) return;
+    const prod = data.poolTotals?.find((pool) => pool.pool === "prod");
+    setTodayChargedMu(prod?.settledMu ?? data.totals.settledMu);
+    setTodayBoundMu(prod?.chargedBoundMu ?? data.totals.chargedBoundMu);
+    setTodayHeldMu(data.dayAccount.heldMu);
+    setTodayLimitMu(data.dayAccount.limitMu);
+  }, []);
+
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
     const myRefreshSeq = ++refreshSeqRef.current;
     const selSeqAtStart = selectionSeqRef.current;
-    const [cRes, aRes, dRes, bRes] = await Promise.all([
+    const [cRes, aRes, dRes] = await Promise.all([
       api.listConversations(),
       api.listApprovals(),
       api.listDecisions({ onlyPending: true }),
-      api.getBudgetSummary(),
+      refreshBudget(),
     ]);
     if (myRefreshSeq !== refreshSeqRef.current) return;
     if (cRes.status === 200 && cRes.data.conversations) {
@@ -166,14 +180,7 @@ export const App: React.FC = () => {
         : 0;
     const pendingDec = dRes.status === 200 && dRes.data.ok ? dRes.data.decisions.length : 0;
     setPendingApprovalCount(pendingApr + pendingDec);
-    if (bRes.status === 200 && bRes.data.ok) {
-      const prod = bRes.data.poolTotals?.find((pool) => pool.pool === "prod");
-      setTodayChargedMu(prod?.settledMu ?? bRes.data.totals.settledMu);
-      setTodayBoundMu(prod?.chargedBoundMu ?? bRes.data.totals.chargedBoundMu);
-      setTodayHeldMu(bRes.data.dayAccount.heldMu);
-      setTodayLimitMu(bRes.data.dayAccount.limitMu);
-    }
-  }, []);
+  }, [refreshBudget]);
 
   const restoreNavigation = (owner: string) => {
     const { view } = readNavigation(owner);
@@ -312,6 +319,11 @@ export const App: React.FC = () => {
   const endSession = useCallback(() => {
     clearAllDrafts();
     refreshSeqRef.current += 1;
+    budgetSeq.current += 1;
+    setTodayChargedMu(0);
+    setTodayBoundMu(0);
+    setTodayHeldMu(0);
+    setTodayLimitMu(5_000_000);
     selectionSeqRef.current = 0;
     selectedIdRef.current = null;
     setPrincipalId(null);
@@ -534,6 +546,7 @@ export const App: React.FC = () => {
               onTarget: setResearchTarget,
               onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
               onUnavailable: retireResearchRevision,
+              refreshBudget,
             } : undefined}
             onOpenAuditLog={openAuditLog}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}

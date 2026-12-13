@@ -10,6 +10,7 @@ export type ResearchNavigation = {
   onTarget: (target?: TaskRef | "list") => void;
   onRevise: (task: TaskRef) => void;
   onUnavailable: (task: TaskRef) => void;
+  refreshBudget: () => Promise<void>;
 };
 type Snapshot = { tasks: ResearchSummary[]; next: TaskRef | null; task?: never } |
   { task: ResearchDetail; tasks?: never; next?: never };
@@ -119,12 +120,19 @@ function useSnapshot(target: ResearchNavigation["target"], suspended: boolean, a
 export function ResearchPanel({ navigation, settingsOpen }: {
   navigation: ResearchNavigation; settingsOpen: boolean;
 }) {
-  const { target, onTarget, onRevise, onUnavailable } = navigation;
+  const { target, onTarget, onRevise, onUnavailable, refreshBudget } = navigation;
   // Remember only in-memory cursors, never the rows from previous pages.
   // Going back must consult the host again, even if the list just loaded.
   const [cursors, setCursors] = useState<TaskRef[]>([]);
   const after = target === "list" ? cursors.at(-1) : undefined;
   const { snapshot, error, streamLost, refresh, deny } = useSnapshot(target, settingsOpen, after);
+  // These are only invalidation hints. Never add task costs to the sidebar:
+  // its production-day pool includes work outside the visible task or page.
+  const billing = snapshot && (snapshot.task ? [snapshot.task] : snapshot.tasks).map(({ usage }) =>
+    [usage.settledMu, usage.heldMu, usage.conservativeMu, usage.unresolved].join(":")).join("|");
+  useEffect(() => {
+    if (billing !== undefined) void refreshBudget().catch(() => {});
+  }, [billing, refreshBudget]);
   // The editor is a portal outside this panel. Retire its inherited data
   // before painting the unavailable state, never an unrelated new draft.
   useLayoutEffect(() => {
