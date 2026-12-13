@@ -266,6 +266,12 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
   if (group !== "gap") selected.push("current");
   if (reverse) selected.reverse();
   await pages(row, selected, group === "lookup");
+  if (group === "lookup") {
+    const scope = await content("[data-materials] > .research-note");
+    assert.match(scope, /归档资料和 Wiki 页.*补查页.*提交时在本地核验并冻结/u);
+    assert.match(scope, /补查页正文仅在获准定位后用于模型分析和报告/u);
+    assert.match(scope, /网页须另行授权，成功读取后才冻结/u);
+  }
   await act("review-research");
   await see("[data-research-review]");
   const review = await content("[data-research-review]");
@@ -364,6 +370,30 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
     if (group === "gap") await snap("partial");
   }
   records.push({ subject: row.subject, entry, order: reverse ? "reversed" : "normal", group, calls: scripts.length, status });
+}
+
+async function historyPage() {
+  const count = recordCount();
+  assert.equal(count, 24);
+  const rowCount = "document.querySelectorAll('[data-research-row]').length";
+  await act("research-back");
+  await see("[data-research-row]");
+  assert.equal(await cdp.evalJs(rowCount), 20);
+  await act("research-next");
+  await cdp.waitFor(rowCount + " === 4");
+  assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-action=research-next]'))"), false);
+  await click("[data-research-row]");
+  await see("[data-research-report]");
+  assert.ok((await content("[data-research-status]")).includes(samples[0].question));
+  await act("research-back");
+  await cdp.waitFor("document.activeElement.matches('[data-research-row]')");
+  assert.equal(await cdp.evalJs(rowCount), 4, "returning from an older task must keep the page");
+  await act("research-prev");
+  await cdp.waitFor(rowCount + " === 20");
+  await click("[data-research-row]");
+  await see("[data-research-report]");
+  assert.ok((await content("[data-research-status]")).includes(samples[1].question));
+  assert.equal(recordCount(), count);
 }
 
 async function offlineAndBack() {
@@ -496,6 +526,7 @@ try {
     }
   }
   assert.equal(records.length, 24);
+  await historyPage();
   await offlineAndBack();
   const task = await revise();
   await cancel();

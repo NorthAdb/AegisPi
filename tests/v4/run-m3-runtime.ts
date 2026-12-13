@@ -238,7 +238,22 @@ try {
   }
   assert.equal(matrix, 24);
   assert.equal(modelCalls, 32);
-  assert.equal((await post("list", {})).tasks.length, 24);
+  const direct = await post("list", {});
+  assert.equal(direct.tasks.length, 24);
+  const visible: Ref[] = [];
+  let after: Ref | null = null;
+  for (const expected of [7, 7, 7, 3]) {
+    const view = await post("list", { limit: 7, ...(after ? { after } : {}) });
+    assert.deepEqual(Object.keys(view).sort(), ["next", "ok", "tasks"]);
+    assert.equal(view.tasks.length, expected);
+    visible.push(...view.tasks.map(ref));
+    if (expected === 7) assert.deepEqual(view.next, visible.at(-1));
+    after = view.next;
+  }
+  assert.equal(after, null);
+  assert.deepEqual(visible, direct.tasks.map(ref));
+  await post("list", { limit: 0 }, 400);
+  await post("list", { after: { taskId: randomUUID(), revision: 1 } }, 404);
 
   // A1. The independent reviewer varied only component or version, not
   // the project, platform, artifact, command, time, question or input.
@@ -395,6 +410,7 @@ try {
     await post("list", {}, 403);
   } finally { scope.run(0, owner.scopeId); }
   await post("detail", normal.key, 404);
+  await post("list", { after: normal.key, limit: 7 }, 404);
   await post("receipt", { receipt: normal.request.receipt }, 404);
   await post("locate", quote, 404);
   assert.deepEqual((await post("list", {})).tasks, []);

@@ -129,6 +129,34 @@ async function scenario(changes: object, sequence: unknown[], reason: string, se
   return result;
 }
 try {
+  // A09. Intentional timestamp ties; a stable cursor must not lose the
+  // 101st readable row, count an unavailable one or expose an aggregate.
+  const retired = "wiki/topics/Retired-page.md";
+  writeFileSync(join(vaultRoot, retired), "Pilot 2.0 supports Linux.");
+  const hidden = await terminal(submit(input({ pages: [retired], maxCostMu: 1 })));
+  assert.equal(hidden.reason, "cost_limit");
+  writeFileSync(join(vaultRoot, retired), "Pilot 2.1 supports Linux.");
+  const history: string[] = [];
+  while (history.length < 101) {
+    const batch = Array.from({ length: Math.min(10, 101 - history.length) }, () => submit(input({ pages: [] })));
+    const completed = await Promise.all(batch.map(terminal));
+    assert.ok(completed.every(t => t.status === "partial" && t.reason === "missing_source"));
+    history.push(...completed.map(t => t.taskId));
+  }
+  const list = (body: object) => call("list", body) as { tasks: ResearchKey[]; next: ResearchKey | null };
+  const firstPage = list({});
+  assert.equal(firstPage.tasks.length, 100);
+  assert.deepEqual(firstPage.next, key(firstPage.tasks.at(-1)!));
+  const secondPage = list({ after: firstPage.next });
+  assert.equal(secondPage.next, null);
+  const complete = [...firstPage.tasks, ...secondPage.tasks].map(t => t.taskId);
+  assert.deepEqual(complete, [...history].sort());
+  assert.equal(complete.includes(hidden.taskId), false);
+  assert.throws(() => list({ after: key(hidden) }), /research_not_found/);
+  assert.throws(() => list({ limit: 101 }), /research_invalid/);
+  assert.throws(() => list({ limit: -1 }), /research_invalid/);
+  assert.deepEqual(list({ limit: 7 }).tasks, firstPage.tasks.slice(0, 7));
+  assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   const exact = await scenario({ maxCostMu: 200, extraPages: [supplement] },
     [{ tool: "locate", index: 1 }, finish], "scope_complete", 2);
   assert.deepEqual(researchSteps(db, exact).map(s => s.action), ["decide", "locate", "decide"]);
@@ -177,7 +205,7 @@ try {
   assert.equal(timing.filter(t => t === "sent").length, physical);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations WHERE state='SETTLED'").get()!.n, physical);
   console.log(JSON.stringify({ status: "PASS", fixture: "SDK MemoryStorage + loopback, not a durable host",
-    physical, exactPrice: [200, 199], physicalByCost: [2, 1], raced: 1, watchdog: 1,
+    visibleHistory: complete.length, physical, exactPrice: [200, 199], physicalByCost: [2, 1], raced: 1, watchdog: 1,
     noProgress: 1, afterDeadline: 0, wrongDestination: 0, unknownAttribution: 0, unknownPrice: 0 }));
 } finally {
   runtime.stop();
