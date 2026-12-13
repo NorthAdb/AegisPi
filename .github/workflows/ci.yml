@@ -183,3 +183,63 @@ jobs:
           fc-list :lang=zh family | sort -u
           node tests/v4/capture-g05-evidence.ts --out "$RUNNER_TEMP/g05" --label after --strict
           cat "$RUNNER_TEMP/g05/fonts.json"
+
+  # Additional hosted gates, not a replacement for any historical Linux job.
+  m3-research:
+    name: M3 research / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: signed-m2
+          ref: fe8f8232d09785f55d68a9df51518ed5129d9c50
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - run: npm run typecheck
+      - run: node web/node_modules/typescript/bin/tsc -p web/tsconfig.json --noEmit
+      - run: npm run build --prefix web
+      - name: Build the signed M2 comparison UI in its own checkout
+        working-directory: signed-m2
+        run: |
+          test "$(git rev-parse HEAD)" = fe8f8232d09785f55d68a9df51518ed5129d9c50
+          npm ci
+          npm ci --prefix web
+          npm run build --prefix web
+      - name: Verify M3, paired recovery, browser flow and visual controls
+        id: research
+        env:
+          M3_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: M3_NPM_VERSION="$(npm -v)" node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out "$RUNNER_TEMP/m3-proof"
+      - name: Preserve synthetic evidence, including failed attempts
+        if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m3-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/m3-proof/results.json
+            ${{ runner.temp }}/m3-proof/before/*.png
+            ${{ runner.temp }}/m3-proof/after/*.png
+            ${{ runner.temp }}/m3-proof/research/*.png
