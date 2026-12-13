@@ -182,6 +182,47 @@ function receipts(output: string) {
   return { verified, observations: observations.map(publicValue) };
 }
 
+function verifySignedComparisons() {
+  assert.equal(signedDiagnostics.length, 7);
+  assert(signedDiagnostics.every(c => c.checkout === "signed-m2" && c.exitCode !== null && !c.signal &&
+    (c.status === "PASS" || c.comparisonIssue === "signed_close_focus" || c.comparisonIssue === "signed_settings_write")),
+    "Signed comparisons must run and must not have unrelated failures");
+  // A signed build cannot be repaired by changing the candidate. Its known
+  // focus failure is diagnosable only with the same measured media setting,
+  // a real open drawer, a healthy application, and positive controls for
+  // BOTH checkouts on this engine. Missing telemetry is not a comparison.
+  for (const engine of ["edge", "chrome"] as const) {
+    const observations = signedDiagnostics.filter(c => c.browser === engine);
+    assert.equal(observations.length, 3);
+    const positive = commands.filter(c => c.browser === engine && c.command.endsWith("run-m3-touch.ts --motion"));
+    assert.deepEqual(positive.map(c => c.checkout), ["signed-m2", "candidate"]);
+    for (const row of positive) {
+      assert.equal(row.status, "PASS");
+      const result = row.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
+      assert.equal(result?.reducedMotion, false);
+    }
+    if (!observations.some(c => c.comparisonIssue === "signed_close_focus")) continue;
+    const actual = commands.find(c => c.browser === engine && c.checkout === "candidate" &&
+      c.command.endsWith("run-m3-touch.ts"));
+    assert.equal(actual?.status, "PASS");
+    const active = actual?.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
+    assert(active && active.reducedMotion === true && Array.isArray(active.engineParts) && active.engineParts.length === 4);
+    const signedTouches = observations.filter(c => c.command.includes("run-m3-touch.ts"));
+    assert.equal(signedTouches.length, 2);
+    for (const row of signedTouches) {
+      const result = row.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
+      assert(result && result.reducedMotion === true);
+      assert.deepEqual(result.engineParts, active.engineParts);
+      if (row.status === "PASS") continue;
+      assert.equal(result.status, "FAIL");
+      assert.deepEqual(result.drawerState, [true, true, true, true, true, true, true, false, true]);
+      assert(Array.isArray(result.drawerEvents) &&
+        result.drawerEvents.some(event => event[0] === 5 && event[2] === true) &&
+        result.drawerEvents.some(event => event[0] === 8 && event[4] === true));
+    }
+  }
+}
+
 // Continue independent checks after a failure, but never convert failure or omission to success.
 let browserUnavailable = false;
 let browser: Run["browser"];
@@ -212,7 +253,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   if (compareSigned) {
     assert(process.platform === "win32" && cwd === baseline);
     assert(command === "tests/stage3/run-r08c-web.ts" ||
-      (browser === "edge" && ["tests/v4/run-g05-browser-e2e.ts", "tests/v4/run-m3-touch.ts",
+      ((browser === "edge" || browser === "chrome") && ["tests/v4/run-g05-browser-e2e.ts", "tests/v4/run-m3-touch.ts",
         "tests/v4/run-m3-touch.ts --trace"].includes(command)));
   }
   const [entry, ...args] = command.split(" ");
@@ -242,7 +283,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
     const diagnostic = child?.stderr ?? "";
     const expectedFocus = diagnostic.includes("Browser waitFor timed out (20000ms): " +
       "document.activeElement.matches('[data-close-drawer=threads]')");
-    if (row.exitCode === 1 && browser === "edge" && expectedFocus && (
+    if (row.exitCode === 1 && (browser === "edge" || browser === "chrome") && expectedFocus && (
       command === "tests/v4/run-g05-browser-e2e.ts" && diagnostic.includes("run-g05-browser-e2e.ts:362:") ||
       command.startsWith("tests/v4/run-m3-touch.ts") && diagnostic.includes("run-m3-touch.ts:")
     )) row.comparisonIssue = "signed_close_focus";
@@ -374,17 +415,17 @@ try {
   run("tests/v4/run-m3-touch.ts --reduced", candidate, [], true);
   if (process.platform === "win32") {
     run("tests/v4/run-m3-touch.ts --trace", baseline, [], true, candidate, true);
+    for (const dir of [baseline, candidate]) run("tests/v4/run-m3-touch.ts --motion", dir, [], true, candidate);
     selectBrowser("chrome");
     for (const dir of [baseline, candidate]) {
-      run("tests/v4/run-g05-browser-e2e.ts", dir);
-      run("tests/v4/run-m3-touch.ts", dir, [], true, candidate);
+      run("tests/v4/run-g05-browser-e2e.ts", dir, [], false, undefined, dir === baseline);
+      run("tests/v4/run-m3-touch.ts", dir, [], true, candidate, dir === baseline);
+      run("tests/v4/run-m3-touch.ts --motion", dir, [], true, candidate);
     }
+    run("tests/v4/run-m3-touch.ts --trace", baseline, [], true, candidate, true);
     run("tests/v4/run-m3-touch.ts --guards", candidate, [], true);
     run("tests/v4/run-m3-touch.ts --reduced", candidate, [], true);
-    assert.equal(signedDiagnostics.length, 4);
-    assert(signedDiagnostics.every(c => c.checkout === "signed-m2" && c.exitCode !== null &&
-      (c.status === "PASS" || c.comparisonIssue === "signed_close_focus" || c.comparisonIssue === "signed_settings_write")),
-      "Signed comparisons must run and must not have unrelated failures");
+    verifySignedComparisons();
   }
   const failed = commands.filter(c => c.status !== "PASS").length;
   console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed,

@@ -7,23 +7,26 @@ import { captureConsole, checkoutSha, clickConsole, withLayoutFixture } from "./
 await withLayoutFixture(async ({ cdp }) => {
   const mode = process.argv[2];
   const reduced = mode === "--reduced";
-  assert.ok(mode === undefined || mode === "--trace" || mode === "--guards" || reduced);
+  const motion = mode === "--motion";
+  const tracing = mode === "--trace" || mode === "--guards" || reduced;
+  assert.ok(mode === undefined || tracing || motion);
   const media = "matchMedia('(prefers-reduced-motion: reduce)').matches";
   await clickConsole(cdp, "[data-nav-view=workspace]");
   await cdp.waitFor("!!document.querySelector('[data-wiki-search-input]')");
   await cdp.send("Emulation.setEmulatedMedia", { features: [
-    { name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "dark" },
+    { name: "prefers-reduced-motion", value: motion ? "no-preference" : "reduce" },
+    { name: "prefers-color-scheme", value: "dark" },
   ] });
   await cdp.evalJs("window.aegisTheme.set('system')");
   await cdp.waitFor("document.documentElement.dataset.theme === 'dark'");
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-  if (reduced) assert.equal(await cdp.evalJs(media), true);
+  if (reduced || motion) assert.equal(await cdp.evalJs(media), reduced);
   await captureConsole(cdp, undefined, "mobile-dark");
   await cdp.send("Emulation.setEmulatedMedia", { features: [
-    ...(reduced ? [{ name: "prefers-reduced-motion", value: "reduce" }] : []),
+    ...(reduced || motion ? [{ name: "prefers-reduced-motion", value: motion ? "no-preference" : "reduce" }] : []),
     { name: "prefers-color-scheme", value: "light" },
   ] });
-  if (reduced) assert.equal(await cdp.evalJs(media), true);
+  if (reduced || motion) assert.equal(await cdp.evalJs(media), reduced);
   await cdp.waitFor("document.documentElement.dataset.theme === 'light'");
   await captureConsole(cdp, undefined, "mobile-light");
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
@@ -60,7 +63,8 @@ await withLayoutFixture(async ({ cdp }) => {
   })()`);
   // A separate trace run observes access to the existing native method;
   // it never replaces that method or calls focus. Keep the control untouched.
-  if (mode) await cdp.evalJs(`(() => {
+  // --motion is a media-only control: no getter, disabled target or focus intervention.
+  if (tracing) await cdp.evalJs(`(() => {
     const closer = document.querySelector('[data-close-drawer=threads]');
     const opener = document.querySelector('[data-open-drawer=threads]');
     const focus = closer.focus;
@@ -104,7 +108,7 @@ await withLayoutFixture(async ({ cdp }) => {
       type, key: "Escape", code: "Escape", modifiers: 0, windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
     });
     await cdp.waitFor("document.activeElement.matches('[data-open-drawer=threads]') && !document.querySelector('[data-mobile-drawer]')", 20_000);
-    if (mode) assert.equal(await cdp.evalJs("window.focusStates.length > 0"), true, "No native closer focus lookup");
+    if (tracing) assert.equal(await cdp.evalJs("window.focusStates.length > 0"), true, "No native closer focus lookup");
     if (mode === "--guards" || reduced) {
       // Only these added cases simulate an unavailable target. No delayed
       // input, scripted focus or substituted DOM click can satisfy the gate.
@@ -159,6 +163,10 @@ await withLayoutFixture(async ({ cdp }) => {
       }
     }
     assert.deepEqual(await cdp.evalJs("window.aegisUiIssues"), { consoleErrors: [], resizeObserver: [], csp: [], external: [] });
+    if (motion) {
+      assert.equal(await cdp.evalJs(media), false);
+      assert.equal(await cdp.evalJs("matchMedia('(prefers-reduced-motion: no-preference)').matches"), true);
+    }
     passed = true;
   } finally {
     const drawerEvents = await cdp.evalJs("window.threadTrace");
@@ -176,6 +184,6 @@ await withLayoutFixture(async ({ cdp }) => {
     const engineParts = product.split("/")[1]!.split(".").map(Number);
     console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha, browser: product, engineParts,
       tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState, reducedMotion: await cdp.evalJs(media),
-      ...(mode ? { focusStates: await cdp.evalJs("window.focusStates"), focusGuards } : {}) }));
+      ...(tracing ? { focusStates: await cdp.evalJs("window.focusStates"), focusGuards } : {}) }));
   }
 });
