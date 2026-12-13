@@ -81,6 +81,39 @@ async function viewport(width: number, height: number) {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await painted();
 }
+// A PNG of missing-glyph boxes can have perfect dimensions and zero
+// overflow. Inspect the visible title's rendered font runs, then compare
+// independent glyph masks using its computed face, weight and size.
+async function titleGlyphs(viewportWidth: number) {
+  const selector = "[data-research-panel] h1";
+  await cdp.send("DOM.enable");
+  await cdp.send("CSS.enable");
+  const { root } = await cdp.send<{ root: { nodeId: number } }>("DOM.getDocument");
+  const { nodeId } = await cdp.send<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector });
+  const { fonts } = await cdp.send<{ fonts: { glyphCount: number }[] }>("CSS.getPlatformFontsForNode", { nodeId });
+  const platformGlyphs = fonts.reduce((count, font) => count + font.glyphCount, 0);
+  const masks = await cdp.evalJs<{ expectedGlyphs: number; inkGlyphs: number; distinctGlyphs: number }>(`(() => {
+    const heading = document.querySelector("${selector}");
+    const face = getComputedStyle(heading);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.font = [face.fontStyle, face.fontWeight, face.fontSize, face.fontFamily].join(" ");
+    const glyphs = Array.from(new Set(heading.innerText.trim()));
+    const ink = [];
+    for (const glyph of glyphs) {
+      ctx.clearRect(0, 0, 96, 96);
+      ctx.fillText(glyph, 8, 64);
+      const pixels = ctx.getImageData(0, 0, 96, 96).data;
+      const mask = [];
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i] >= 128) mask.push(i);
+      if (mask.length) ink.push(mask.join(","));
+    }
+    return { expectedGlyphs: glyphs.length, inkGlyphs: ink.length, distinctGlyphs: new Set(ink).size };
+  })()`);
+  return { viewportWidth, platformGlyphs, ...masks };
+}
+const researchGlyphs: Awaited<ReturnType<typeof titleGlyphs>>[] = [];
 const shots: string[] = [];
 async function snap(stage: string, reveal?: string) {
   for (const [width, height] of [[1280, 800], [390, 844]] as const) {
@@ -95,6 +128,7 @@ async function snap(stage: string, reveal?: string) {
       assert.equal(await cdp.evalJs(`[...document.querySelectorAll(
         '.research-dialog,.research-scroll,.research-options,.research-task,.research-content,.research-list,.research-grid'
       )].every(panel => panel.scrollWidth <= panel.clientWidth)`), true, "inner overflow: " + name);
+      if (stage === "empty") researchGlyphs.push(await titleGlyphs(width));
       shots.push(name);
     }
   }
@@ -549,11 +583,16 @@ try {
   await revoke(task);
   assert.equal(await physical(), calls);
   assert.deepEqual(frozenVault(), disk);
-  console.log(JSON.stringify({ id: "m3-browser", status: "PASS", platform: process.platform, node: process.version, sqlite: process.versions.sqlite,
+  const legible = researchGlyphs.length === 4 && researchGlyphs.every(sample => sample.expectedGlyphs === 4 &&
+    sample.platformGlyphs >= sample.expectedGlyphs && sample.inkGlyphs === sample.expectedGlyphs &&
+    sample.distinctGlyphs === sample.expectedGlyphs);
+  console.log(JSON.stringify({ id: "m3-browser", status: legible ? "PASS" : "FAIL", researchGlyphs,
+    platform: process.platform, node: process.version, sqlite: process.versions.sqlite,
     browser: (await cdp.send<{ product: string }>("Browser.getVersion")).product, records, matrix: records.length,
     physicalIncludingCaptures: calls, hostTasks: recordCount(), screenshotsRequested: Boolean(process.env.M3_SCREENSHOTS),
     checkedFrames: shots.length, lostReceiptCreates: 1, pausedResume: true, closedBrowser: true, restart: true,
     readRevoked: true, noWriteback: true, model: "synthetic", realModel: "NOT_RUN", humanReview: "NOT_RUN" }));
+  assert.ok(legible, "Expected four distinct rendered Chinese glyphs in the research heading");
 } finally {
   await Promise.all(["pause", "close", "cancel"].map(name => fake.releaseBarrier(name).catch(() => {})));
   await browser?.close();
