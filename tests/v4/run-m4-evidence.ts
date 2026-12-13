@@ -160,7 +160,7 @@ assert.deepEqual(wrong.map(([label]) => label), [], "ambiguous observations must
 for (const [label, text, change] of adjacent) check(label, text, "unknown", null, change);
 for (const [label, text] of independent) check(label, text, "met", 4, {}, undefined, B);
 
-const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0 };
+const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0, additive: 0 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m4-evidence-"));
 const dataDir = join(dir, "data"), root = join(dir, "vault"), file = join(dataDir, "evidence.sqlite");
@@ -203,12 +203,12 @@ const wiki = () => {
   const review = createWikiReview({ db, owner, root, disclosure, knowledge, emit() {} });
   return { disclosure, writer, knowledge, review };
 };
-function authorize() {
+function authorize(statement = published) {
   const store = createCognitiveStore(db);
-  const { item } = store.enqueue(owner, { ...parseCaptureBatch(published)[0]!, kind: "batch_paste" });
+  const { item } = store.enqueue(owner, { ...parseCaptureBatch(statement)[0]!, kind: "batch_paste" });
   const id = item.item_id;
   const get = () => store.getItem(owner, id)!;
-  const folder = archivePath(item, hash(published), "UTC");
+  const folder = archivePath(item, hash(statement), "UTC");
   assert.ok(store.updateItem(owner, id, "QUEUED", "FETCHING", { raw_rel_path: folder, fetched_at: now }));
   const { disclosure, writer, knowledge } = wiki();
   archiveCapture(root, writer, get(), false, "UTC");
@@ -216,12 +216,12 @@ function authorize() {
   const raw = folder + "/source.md";
   disclosure.capture(get(), knowledge.read(raw).contentDigest);
   assert.ok(store.updateItem(owner, id, "TRIAGING", "LINKING", { verdict: "worth_reading",
-    triage_json: JSON.stringify({ verdict: "worth_reading", takeaways: [published] }), critique_json: "{}" }));
+    triage_json: JSON.stringify({ verdict: "worth_reading", takeaways: [statement] }), critique_json: "{}" }));
   disclosure.record("triage", id, triageDigest(get()));
   assert.ok(store.updateItem(owner, id, "LINKING", "READY", { connections_json: "[]" }));
-  const input = createWikiCompiler({ db, owner, knowledge, disclosure }).prepare(get(), published);
+  const input = createWikiCompiler({ db, owner, knowledge, disclosure }).prepare(get(), statement);
   assert.equal(input.material.target, path);
-  const row = input.propose(original + published + "\n");
+  const row = input.propose(fileText() + statement + "\n");
   const proposalId = row.proposal_id;
   assert.equal(row.status, "PENDING");
   assert.throws(() => open().choices(proposalId), blocked);
@@ -231,18 +231,18 @@ function authorize() {
   assert.equal(fileText(), row.proposed_content);
   return { proposalId, id, raw, bytes: readFileSync(join(root, raw)), reviewed: view.reviewDigest };
 }
-function makeReport(id: string, prompt: string) {
+function makeReport(id: string, prompt: string, pages: string[] = []) {
   const evidence = createResearchEvidence(host, owner);
   const itemIds = id ? [id] : [];
-  const selected = evidence.prepare(itemIds, [], []);
+  const selected = evidence.prepare(itemIds, pages, []);
   const receipt = randomUUID();
   const task = createResearchTask(db, { ...owner, now, runtimeEpoch, receipt, intentHash: hash(receipt),
-    snapshots: selected.snapshots, request: { entry: "chat", question: prompt, itemIds, pages: [], extraPages: [],
+    snapshots: selected.snapshots, request: { entry: "chat", question: prompt, itemIds, pages, extraPages: [],
       materials: selected.materials, urls: [], target: slot, tools: ["locate"], maxTools: 1, maxModels: 1,
       maxCostMu: 100, deadlineAt: now + 60_000 } });
   const active = startResearchTask(db, task, now);
   const report = evidence.report(active);
-  const status = id ? "completed" : "partial";
+  const status = selected.snapshots.length ? "completed" : "partial";
   finishResearchTask(db, active, { status, reason: "fixture", report: { ...report, question: prompt }, now });
   return { taskId: task.taskId, revision: task.revision, report };
 }
@@ -316,7 +316,7 @@ try {
       url: "https://review.invalid/notes", now });
   });
   assert.equal(count("watches"), 2);
-  const approved = fileText();
+  const firstPage = fileText();
   db.close();
   db = openGovernanceDb(file).db;
   for (const w of saved) {
@@ -324,6 +324,55 @@ try {
     assert.deepEqual(open().resolve(live.origin, live.originSnapshot), w.originSnapshot);
     h03.history++;
   }
+  // M3: preserve the selected next step, not a purported finding. Only
+  // damaged *frozen* evidence may degrade to a gap: unavailable originals,
+  // retired parents, fabricated reports and read revocations stay hidden.
+  const withPage = makeReport("", question, [path]);
+  const pageGap: WatchOrigin = { kind: "research", taskId: withPage.taskId, revision: withPage.revision,
+    gapIndex: withPage.report.nextChecks.indexOf("待复验：Cobalt 3.7 Linux") };
+  const pageBasis = open().resolve(pageGap);
+  assert.ok(open().accepts(pageBasis, rule));
+  h03.research++;
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE research_tasks SET report_json=json_set(report_json,?,'changed') WHERE task_id=?")
+      .run("$.nextChecks[" + gapIndex + "]", gap.taskId);
+    assert.throws(() => open().resolve(gap, research), blocked);
+    assert.throws(() => open().resolve(gap), blocked);
+  } finally { db.exec("ROLLBACK"); }
+  for (const sql of ["DELETE FROM research_snapshots WHERE task_id=?",
+    "UPDATE research_snapshots SET content=x'FF' WHERE task_id=?"]) {
+    db.exec("BEGIN");
+    try {
+      assert.equal(db.prepare(sql).run(gap.taskId).changes, 1);
+      const lost = open().resolve(gap, research);
+      assert.equal(lost.state, "missing");
+      assert.equal(lost.text, research.text);
+      assert.deepEqual([lost.quotes, lost.anchors], [[], []]);
+      assert.ok(!open().accepts(lost, rule));
+      assert.throws(() => open().resolve(gap), blocked);
+      assert.throws(() => open().resolve(gap, gapBasis), blocked);
+      assert.deepEqual(open().resolve(latest.origin, latest.decision), latest.decision);
+      db.prepare("UPDATE cognitive_items SET error_code='cognitive_injection_quarantined' WHERE item_id=?").run(id);
+      assert.throws(() => open().resolve(gap, research), blocked);
+      h03.missing++;
+    } finally { db.exec("ROLLBACK"); }
+  }
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM research_snapshots WHERE task_id=?").run(pageGap.taskId);
+    assert.equal(open().resolve(pageGap, pageBasis).state, "missing");
+    const source = latest.decision.anchors[0]!.versionId;
+    assert.equal(db.prepare("UPDATE vault_versions SET current=0 WHERE version_id=?").run(source).changes, 1);
+    assert.throws(() => open().resolve(pageGap, pageBasis), blocked);
+  } finally { db.exec("ROLLBACK"); }
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM research_snapshots WHERE task_id=?").run(gap.taskId);
+    db.prepare("UPDATE research_tasks SET read_revoked=1 WHERE task_id=?").run(gap.taskId);
+    assert.throws(() => open().resolve(gap, research), blocked);
+  } finally { db.exec("ROLLBACK"); }
+  assert.deepEqual(open().resolve(gap, research), research);
   for (const sql of ["DELETE FROM wiki_frozen_sources WHERE basis='archived_body'",
     "UPDATE wiki_frozen_sources SET content=x'FF' WHERE basis='archived_body'"]) {
     // The negative is scoped to a fresh transaction in this synthetic copy.
@@ -340,6 +389,22 @@ try {
     } finally { db.exec("ROLLBACK"); }
   }
   assert.deepEqual(open().resolve(latest.origin), latest.decision);
+  // A new, explicit E06 approval for a different version retains the
+  // original C3 anchors. It must not be mistaken for a manual replacement.
+  assert.equal(count("wiki_revisions"), 1);
+  assert.equal(fileText(), firstPage);
+  const otherVersion = "Cobalt 3.6 does not support Linux.";
+  const later = authorize(otherVersion);
+  const approved = fileText();
+  assert.ok(approved.startsWith(firstPage) && approved.includes(otherVersion));
+  const retained = open().choices(later.proposalId);
+  assert.ok(retained.some(c => c.decision.text === otherVersion));
+  assert.ok(retained.some(c => c.decision.reason === personal.reason));
+  assert.deepEqual(open().resolve(latest.origin, latest.decision), latest.decision);
+  assert.deepEqual(open().resolve(chosen.origin, chosen.decision), chosen.decision);
+  assert.throws(() => open().resolve(pageGap, pageBasis), blocked); // M3 did not select the new version.
+  assert.equal(count("watches"), 2);
+  h03.additive++;
   now = Date.parse(personal.reviewAt);
   const expired = open().resolve(chosen.origin, chosen.decision);
   assert.equal(expired.state, "expired");
@@ -362,7 +427,7 @@ try {
   writeFileSync(join(root, path), approved);
   assert.equal(open().resolve(latest.origin, latest.decision).state, "edited");
   h03.edited++;
-  assert.equal(count("wiki_revisions"), 1);
+  assert.equal(count("wiki_revisions"), 2);
   assert.equal(count("wiki_proposals"), 0);
   assert.equal(count("memory_notes"), 0);
   assert.deepEqual(readFileSync(join(root, raw)), bytes);
