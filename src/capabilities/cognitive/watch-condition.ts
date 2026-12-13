@@ -62,9 +62,36 @@ const unknown = (reason: string): WatchJudgment =>
 
 // Keep full-statement scope. A suffix, correction or second possible value
 // must not disappear just because a model selected the first sentence.
-const caveat = /\b(?:unless|if|only|except|excluding|without|however|but|instead|despite|requires?|not|never|denied|no|false|invalid|previously|deprecated|unverified|pending|withdrawn|wrong|incorrect|estimated?|probably|might|may|possibly|example|sample|reportedly|rumou?rs?|correction|errat(?:a|um)|amendment|assuming|conditional|subject to|limited to)\b|不支持|尚未|未经|未获|不能|没有|并非|不再|不适用|仅限|只限|限于|只在|仅在|仅适用|仅支持|只有|除非|如果|例外|前提|但|更正|纠正|勘误|修正|撤回|作废|已失效|误报|错误|未确认|可能|据称|据说|传闻|推测|推断|估计|示例|假设|以下为例|待核实|暂不|转述|不要采用|不可用|不成立|勿信|不准确|有误|另需|必须/iu;
+const caveats = [
+  /\b(?:if|unless|when|only|except|excluding|without|however|but|instead|despite|require[ds]?|depends?|depending|assum(?:ing|ed)|conditions?|conditional|subject to|limited to|restricted)\b/iu,
+  /\b(?:not|never|denied|no|false|invalid|obsolete|historical|previously|deprecated|unverified|pending|withdrawn|retracted|revoked|wrong|incorrect|correction|errat(?:a|um)|amendment)\b/iu,
+  /\b(?:estimated?|probably|might|may|possibly|example|sample|reportedly|rumou?rs?|hypothetical|unconfirmed|uncertain|provisional)\b/iu,
+  /不支持|尚未|尚无|未经|未获|不能|没有|并非|不再|不适用|仅限|只限|限于|只在|仅在|仅适用|仅支持|只有|除非|如果|例外|前提|条件|限制|但|另需|必须/u,
+  /更正|纠正|勘误|修正|撤回|撤销|作废|失效|误报|错误|未确认|可能|据称|据说|传闻|推测|推断|估计|示例|假设|以下为例|待核实|暂不|转述|不要采用|不可用|不成立|勿信|不准确|有误|历史记录|旧数据/u,
+];
 const numberUnit = /^(?: *[:：=] *| +(?:is )?| *为 *)(\d+(?:\.\d+)?) *([^\s]+)$/u;
 type Observation = { row: Unit; value: number };
+
+// A neighboring value might be a correction stated in shorthand ("CPU: 2"
+// or just "2 cores"). Ignore it only when it is a separate measurement
+// with an explicit version and as many qualifiers as the selected rule.
+function overlaps(rule: WatchRule, body: string, prefix: string) {
+  const fold = (s: string) => s.normalize("NFKC").toLowerCase();
+  if (fold(body).includes(fold(prefix))) return true;
+  const numeric = body.matchAll(/\d+(?:\.\d+)? */gu);
+  const metric = fold(body).includes(fold(rule.metric));
+  for (const number of numeric) {
+    const end = number.index + number[0].length;
+    if (!metric && !body.startsWith(rule.unit, end)) continue;
+    const split = body.search(/[:：=]| is |为/u);
+    if (split < 0 || !numberUnit.test(body.slice(split))) return true;
+    const head = body.slice(0, split).trim();
+    const fields = head.split(" ");
+    return !label.test(head) || !release.test(fields.slice(0, 2).join(" ")) ||
+      fields.length !== prefix.split(" ").length;
+  }
+  return false;
+}
 
 // null means an ambiguous statement on this premise; undefined is unrelated.
 // Only plain measured values are accepted. No inference from ranges, prices
@@ -73,7 +100,7 @@ function quantity(rule: WatchRule, row: Unit): Observation | null | undefined {
   const prefix = [rule.subject, rule.scope, rule.metric].filter(Boolean).join(" ");
   const body = row.text.replace(/[ \t]+/gu, " ").replace(/[。.]$/u, "");
   if (!body.startsWith(prefix)) {
-    return body.includes(prefix) ? null : undefined;
+    return overlaps(rule, body, prefix) ? null : undefined;
   }
   const match = numberUnit.exec(body.slice(prefix.length));
   if (!match || !decimal.test(match[1]!) || match[2] !== rule.unit) return null;
@@ -94,6 +121,12 @@ function majorVersion(rule: WatchRule, row: Unit): Observation | null | undefine
   if (fact.platform !== rule.scope) return;
   if (fact.polarity !== "yes" || !fact.version || !/^\d+(?:\.\d+){0,4}$/u.test(fact.version) ||
       fact.condition || /[?？]$/u.test(row.text)) return null;
+  // C3 also recognizes second-hand reports. For a release trigger we
+  // require a direct support statement, not an attribution or a title.
+  const rest = row.text.slice(subject.length).trim().replace(/^v?\d+(?:\.\d+){0,4}/iu, "").trim();
+  if (!/^(?:(?:supports?\s+[\p{L}\p{N}_+-]+|[\p{L}\p{N}_+-]+\s+support)|(?:版)?支持\s*[\p{L}\p{N}_+-]+)[。.]?$/iu.test(rest)) {
+    return null;
+  }
   const major = fact.version.split(".")[0]!;
   const value = Number(major);
   return Number.isSafeInteger(value) && String(value) === major ? { row, value } : null;
@@ -105,7 +138,7 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
       /[\u0000\uFFFD\uD800-\uDFFF\u202A-\u202E\u2066-\u2069]|\x60{3}|~{3}/u.test(content)) return unknown("invalid_source");
   const proposed = candidate === undefined ? undefined : suggestion(candidate, content);
   if (proposed === null) return unknown("ambiguous_candidate");
-  if (caveat.test(content)) return unknown("qualified_source");
+  if (caveats.some(pattern => pattern.test(content))) return unknown("qualified_source");
   let found: Observation | undefined;
   for (const row of sentences(content)) {
     const hit = rule.metric === "主版本" ? majorVersion(rule, row) : quantity(rule, row);
