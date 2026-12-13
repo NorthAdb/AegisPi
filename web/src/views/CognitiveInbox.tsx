@@ -19,7 +19,7 @@ export const VERDICT_TONES: Record<string, "accent" | "positive" | "caution" | "
 };
 
 export const RELATION_LABELS: Record<string, string> = {
-  supports: "支持",
+  supports: "内容相关 · 非实测结论",
   repeats: "重复",
   contradicts: "冲突",
 };

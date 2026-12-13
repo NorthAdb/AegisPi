@@ -404,12 +404,12 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           placeholder="新增个人待办…"
           className="flex-1 min-w-[180px] rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
         />
-        <label className="grid gap-1 text-[11px] text-muted">
+        <label className="grid gap-1 text-xs text-muted">
           到期日期
           <input type="date" aria-label="待办到期日期" value={newTodoDue} onChange={(e) => setNewTodoDue(e.target.value)}
             className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink" />
         </label>
-        <label className="grid gap-1 text-[11px] text-muted">
+        <label className="grid gap-1 text-xs text-muted">
           提醒时间
           <input type="datetime-local" aria-label="提醒时间" value={newTodoReminder} onChange={(e) => setNewTodoReminder(e.target.value)}
             className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink" />
@@ -437,7 +437,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="space-y-0.5 min-w-0">
                 <div className={`font-medium ${t.status === "DONE" ? "line-through text-muted" : "text-ink"}`}>{t.title}</div>
-                <div className="text-[11px] text-muted flex flex-wrap gap-2">
+                <div className="text-xs text-muted flex flex-wrap gap-2">
                   {t.dueAt && <span>到期：{new Date(t.dueAt).toLocaleDateString()}</span>}
                   {t.remindAt !== null && <span>提醒：{new Date(t.remindAt).toLocaleString()}</span>}
                   {t.sourceLabel && <span>来源：{t.sourceLabel}</span>}
@@ -463,7 +463,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 }}>起草例程</Button>
                 {t.canOpenSourceConversation && t.sourceConversationId && (
                   <Button hierarchy="tertiary" type="button" onClick={() => onJumpToConversation(t.sourceConversationId!)}
-                    className="px-2 py-1 rounded border border-line text-[11px] text-ink">
+                    className="px-2 py-1 rounded border border-line text-xs text-ink">
                     原会话
                   </Button>
                 )}
@@ -471,7 +471,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   const next = t.status === "OPEN" ? "DONE" : "OPEN";
                   await api.setTodoStatus(t.todoId, next, t.version);
                   await loadGovernance();
-                }} className="px-2.5 py-1 rounded border border-line bg-surface text-ink text-[11px] font-medium">
+                }} className="px-2.5 py-1 rounded border border-line bg-surface text-ink text-xs font-medium">
                   {t.status === "OPEN" ? "完成" : "重开"}
                 </Button>
               </div>
@@ -649,7 +649,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     <option key={id} value={id}>{label}</option>
                   ))}
                 </select>
-                <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                <label className="inline-flex items-center gap-1 text-xs cursor-pointer">
                   <input type="checkbox" checked={hideSkipped} onChange={(e) => { setItemPage(0); setHideSkipped(e.target.checked); }} />
                   隐藏跳过
                 </label>
@@ -663,7 +663,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   setItemPage(0);
                   onToast(`已归档 ${data.count} 条跳过项。`);
                 })}
-                className="text-[11px] text-accent hover:underline disabled:opacity-40"
+                className="text-xs text-accent hover:underline disabled:opacity-40"
               >
                 归档跳过项
               </button>
@@ -702,12 +702,12 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <strong className="text-[13px] font-semibold text-ink line-clamp-2 break-words">{item.title}</strong>
-                        <span className="shrink-0 text-[11px] text-muted">{PROGRESS_LABELS[item.status]}</span>
+                        <span className="shrink-0 text-xs text-muted">{PROGRESS_LABELS[item.status]}</span>
                       </div>
                       {summaryText && (
                         <p className="text-xs text-muted line-clamp-1 break-words">{summaryText}</p>
                       )}
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                         <span className="inline-flex items-center gap-1.5">
                           <span className="verdict-dot" data-tone={tone} aria-hidden="true" />
                           <span className={isQuarantined ? "text-critical font-medium" : isSelected ? "text-accent font-medium" : ""}>
@@ -766,12 +766,12 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <strong className="text-[13px] font-semibold text-ink break-all line-clamp-1">{proposal.path}</strong>
-                        <span className={`shrink-0 text-[11px] font-medium ${isConflict ? "text-critical" : proposal.status === "PENDING" ? "text-accent" : "text-muted"}`}>
+                        <span className={`shrink-0 text-xs font-medium ${isConflict ? "text-critical" : proposal.status === "PENDING" ? "text-accent" : "text-muted"}`}>
                           {PROPOSAL_STATE_LABELS[proposal.status]}
                         </span>
                       </div>
                       <p className="text-xs text-muted line-clamp-2 break-words">{proposal.summary || "待审阅局部变更"}</p>
-                      <div className="text-[11px] text-muted">
+                      <div className="text-xs text-muted">
                         来源：{proposal.originKind === "ingest" ? "资料编译" : "夜间巡检"}
                       </div>
                     </button>
@@ -879,7 +879,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       {activeItem.rawPath ? "已归档 · 原典只读" : activeItem.status === "FAILED" ? "未完成归档或已拦截" : "已接收 · 仅含粘贴内容"}
                     </span>
                     {activeItem.dismissedAt && (
-                      <span className="rounded-md border border-line bg-surface px-2 py-0.5 text-[11px] text-muted">已忽略</span>
+                      <span className="rounded-md border border-line bg-surface px-2 py-0.5 text-xs text-muted">已忽略</span>
                     )}
                   </div>
 
@@ -891,10 +891,6 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       <>
                         <span aria-hidden="true">·</span>
                         <span>阅读约 {activeItem.triage.readMinutes} 分钟</span>
-                        <span aria-hidden="true">·</span>
-                        <span>信息密度 {activeItem.triage.densityScore}/10</span>
-                        <span aria-hidden="true">·</span>
-                        <span>原创度 {activeItem.triage.originalityScore}/10</span>
                       </>
                     )}
                   </div>
@@ -923,8 +919,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
                 {activeItem.triage && activeItem.triage.takeaways.length > 0 && (
                   <section className="space-y-2">
-                    <h3 className="text-sm font-semibold text-ink">阅读要点</h3>
-                    <ul className="space-y-1.5 text-sm text-ink leading-relaxed list-disc pl-5">
+                    <h3 className="text-sm font-semibold text-ink">阅读要点 <span className="text-xs font-normal text-muted">模型整理</span></h3>
+                    <ul className="reading-points space-y-1.5 text-ink">
                       {activeItem.triage.takeaways.map((point, idx) => (
                         <li key={idx}>{point}</li>
                       ))}
@@ -957,30 +953,6 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </section>
                 )}
 
-                {activeItem.critique && (
-                  <section className="space-y-2">
-                    <h3 className="text-sm font-semibold text-ink">批判与待核查</h3>
-                    <div className="grid gap-3 sm:grid-cols-3 text-xs">
-                      {([
-                        ["隐含假设", activeItem.critique.assumptions],
-                        ["潜在偏见", activeItem.critique.biases],
-                        ["待核查点", activeItem.critique.verifyPoints],
-                      ] as const).map(([label, list]) => (
-                        <div key={label} className="rounded-xl border border-line bg-surface p-3 space-y-1.5">
-                          <div className="font-semibold text-ink">{label}</div>
-                          {list.length === 0 ? (
-                            <p className="text-muted">无</p>
-                          ) : (
-                            <ul className="list-disc pl-4 space-y-1 text-muted">
-                              {list.map((entry, idx) => <li key={idx}>{entry}</li>)}
-                            </ul>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
                 {activeItem.connections.length > 0 && (
                   <section className="space-y-2">
                     <h3 className="text-sm font-semibold text-ink">相关笔记</h3>
@@ -988,9 +960,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       {activeItem.connections.map((conn, idx) => (
                         <div key={idx} className="rounded-xl border border-line bg-surface p-3.5 space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold text-ink break-all">
-                              {conn.path}
-                              <span className="ml-2 rounded border border-line bg-canvas px-1.5 py-0.5 text-[11px] font-normal text-muted">
+                            <span className="text-[15px] font-medium text-ink break-all">
+                              {conn.path.split("/").pop()?.replace(/\.md$/i, "")}
+                              <span className="ml-2 rounded border border-line bg-canvas px-1.5 py-0.5 text-xs font-normal text-muted">
                                 {RELATION_LABELS[conn.relation] ?? conn.relation}
                               </span>
                             </span>
@@ -1002,11 +974,41 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                               查看笔记
                             </button>
                           </div>
-                          {conn.evidence && <p className="text-xs text-muted leading-relaxed">“{conn.evidence}”</p>}
+                          <p className="text-xs text-muted break-all">{conn.path}</p>
+                          {conn.evidence && <p className="text-sm text-ink leading-relaxed">“{conn.evidence}”</p>}
                         </div>
                       ))}
                     </div>
                   </section>
+                )}
+
+                {(activeItem.critique || activeItem.triage) && (
+                  <details key={activeItem.id} className="reading-analysis space-y-3">
+                    <summary>模型分析 · 批判与待核查</summary>
+                    {activeItem.triage && (
+                      <p className="text-sm text-muted">
+                        信息密度 {activeItem.triage.densityScore}/10 · 原创度 {activeItem.triage.originalityScore}/10
+                      </p>
+                    )}
+                    {activeItem.critique && <div className="grid gap-3 text-sm leading-relaxed">
+                      {([
+                        ["隐含假设", activeItem.critique.assumptions],
+                        ["潜在偏见", activeItem.critique.biases],
+                        ["待核查点", activeItem.critique.verifyPoints],
+                      ] as const).map(([label, list]) => (
+                        <div key={label} className="space-y-1">
+                          <div className="font-semibold text-ink">{label}</div>
+                          {list.length === 0 ? (
+                            <p className="text-muted">无</p>
+                          ) : (
+                            <ul className="list-disc pl-4 space-y-1 text-muted">
+                              {list.map((entry, idx) => <li key={idx}>{entry}</li>)}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>}
+                  </details>
                 )}
 
                 {linkedProposals.length > 0 && (

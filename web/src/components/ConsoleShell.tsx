@@ -66,7 +66,7 @@ export function ConsoleShell(props: Props) {
   const [drawer, setDrawer] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
-  const [width, setWidth] = useState(252);
+  const [width, setWidth] = useState(224);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
