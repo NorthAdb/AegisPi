@@ -1,6 +1,6 @@
 # 云端交付记录 · M3 → M4 → 总审
 
-**当前：M3 第四轮复验已退回。第五轮复核 A16 适用范围、双浏览器焦点、R08C 和 Watchdog。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
+**当前：M3 第五轮复验已退回。第六轮复核原生和常规动画对照、挂账展示及历史门禁。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
 
 ## 起点与复现
 
@@ -63,3 +63,13 @@
 - 续跑：从本分支干净检出，按 [M3 结果](M3-RESULTS.md) 执行两套构建和 `node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence`。双端检查本轮的产品头、检出、独立原门禁与签收对照诊断，不把历史版本自己的失败记为成功。待同版独审、CI 和视觉通过，再写技术决定；M4 仍未启动。
 
 补充移动焦点：`f4018230` 记录浏览器版本和动画后焦点，`cbea2778` 在真实动画完成后仅对未成功且用户未换焦点的情形补一次。`aed34085` 全程减少动画控制仍在 20s 超时，`9e992b7a` 对窄屏下的继承 visibility 过渡作局部修复。原控制、`--guards` 和 `--reduced` 在 Chrome 151 合成传输预检均 0；不替代签收、候选、Edge、Chrome 操作系统实测。
+
+### 第五轮退回与第六轮复核
+
+固定 `66607be4951ba57ee4ef93f1865155259ea04169`，签收后 64 个提交。重新获取远端历史，树和祖先一致。真实 [运行 49125877914](https://github.com/NorthAdb/AegisPi/actions/runs/49125877914) 检出 `620d8712c90b6dff9664e304914ee562b6bad7e2`，7/8 作业。Linux 19/19。Windows 主命令 46/48，其中候选 44/44，未通过的两条是签收旧版本的 Chrome 焦点对照。另有 4 个单列的旧版诊断 1 成功 3 失败。原始时间、减动状态、触摸轨迹和实际结论见 [第五轮证据](evidence/M3/retest-49125877914.json)，不将旧失败重记为 PASS。签收和候选 R08C 均退出 0。两端 G05 前后图与 M3 图各 156/156 SHA 和尺寸已核。独审 21 个组件调用及 100 个合成范围对照的定义见[独审记录](M3-AUDIT.md)。
+
+`1fdf7261` 固定首轮 Chrome 红况，`136e7d3c` 保留原生两浏览器真实结果，四个签收/候选同机常规动画正控另为必过条件。原候选和既有四个作业的门禁不动。没有 M4 生产改动。
+
+续跑：安装锁定的两套依赖，执行 `node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence`、独立双端 Watchdog 和历史作业。检查同一受审树，核对两种原生浏览器、减动及明示常规动画、所有单列旧版诊断、跨视图结算展示、G01–G06 和独立审计；未实证一律不得放行。
+
+A15b：`1534f844` 先固定侧栏展示红测，`53108d2b` 在有挂账时仅补一次默认到期窗口后的快照。云 Linux `node tests/v4/run-m3-sidebar.ts` 采用独立合成日账与页面时钟，真实账本和浏览器控制另列。另复跑 `node tests/v4/run-m3-{storage,adapter,evidence,scope-audit}.ts`、`node tests/v4/run-m2-{evidence,provenance,recovery,compile-recovery}.ts`（花括号表示分别执行每条）、`npm run typecheck`、`node tests/stage3/run-all.ts --check-foundation`、`git diff --check` 与受保护文件差异各退出 0。

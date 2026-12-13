@@ -14,6 +14,7 @@
 | `node tests/v4/run-m3-recovery.ts` | 五个真实进程强杀点、双重启、顺序和跨日控制。只中断脚本自己启动的合成子进程 |
 | `node tests/v4/run-m3-isolation.ts`，另跑 `node tests/v4/run-m3-isolation.ts --existing` | 两个独立临时库分别验证新页与保留无关段落的旧页，核对研究零写入、报告重开、原始资料另走 M2 审阅及幂等 |
 | `node tests/v4/run-m3-browser.ts` | 生产前端与真实宿主，登录、两个入口、后台完成、窄屏、键盘、撤权和中文轮廓。可把 `M3_SCREENSHOTS` 指向新临时目录 |
+| `node tests/v4/run-m3-sidebar.ts` | 独立合成日账和单页时钟，真实构建与回环 HTTP/SSE，超时/仍挂/提前释放/隐藏/离线/换视图；不代替账本或真实宿主 |
 | `node tests/v4/run-m3-fonts.ts`、`node tests/v4/run-m3-touch.ts` | 在各自已构建的工作目录，用相同候选脚本绝对路径分别验证签收版和候选。真实可见详情 8 组字形，200% 缩放恢复后原生触摸与 Escape 焦点。不是旧 G05 的替代 |
 | `node tests/v4/run-m3-touch.ts --guards`，另跑 `--reduced` | 追加检查聚焦首次不可用、用户已换控件及全程减少动画；Windows 候选在 Edge 和 Chrome 运行，均另跑原生无干预入口 |
 | `node tests/v4/run-m3-touch.ts --motion` | Windows 两引擎各在签收、候选真实检出按常规动画复核触摸；保留两侧操作系统原始设置结果，不改旧 G05 |

@@ -25,7 +25,7 @@ const theme = readFileSync(resolve("web/dist/theme-init.js"));
 const assets = new Set(readdirSync(resolve("web/dist/assets")));
 let events: ServerResponse | undefined;
 let connections = 0, lists = 0, summaries = 0;
-let heldMu = 0, chargedBoundMu = 0;
+let heldMu = 0, chargedBoundMu = 0, limitMu = 5_000_000;
 const server = createServer((req, res) => {
   const path = new URL(req.url!, "http://127.0.0.1").pathname;
   res.setHeader("Cache-Control", "no-store");
@@ -39,7 +39,7 @@ const server = createServer((req, res) => {
   if (path === "/api/budget/summary") {
     summaries++;
     const totals = { settledMu: 0, heldMu, chargedBoundMu };
-    replies.set(path, { ok: true, dayAccount: { heldMu, limitMu: 5_000_000 }, totals, poolTotals: [{ pool: "prod", ...totals }] });
+    replies.set(path, { ok: true, dayAccount: { heldMu, limitMu }, totals, poolTotals: [{ pool: "prod", ...totals }] });
   }
   if (path === "/api/conversations") lists++;
   if (path === "/") return void res.writeHead(200, { "Content-Type": "text/html" }).end(index);
@@ -104,9 +104,16 @@ try {
     await watchConsole(cdp);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await cdp.send("Page.navigate", { url: "http://127.0.0.1:" + address.port });
-    await cdp.waitFor("!!document.querySelector('[data-action=blank-research]')");
+    await cdp.waitFor("document.readyState === 'complete' && !!document.querySelector('[data-action=blank-research]')");
+    await cdp.evalJs("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
     assert.equal(connections, 1);
     assert.ok(events && lists && summaries);
+    // Drain the native SSE open/150 ms coalescing cycle first. Require an
+    // actual round trip with a distinct limit instead of a fixed sleep.
+    limitMu++;
+    events.write("event: research_updated\ndata: {}\n\n");
+    await cdp.waitFor("document.querySelector('.console-budget progress')?.max === 5000001");
+    limitMu--;
     const initialLists = lists;
     await cdp.evalJs(installClock);
     const advance = (ms: number) => cdp.evalJs("window.advanceTo(" + ms + ")");
