@@ -148,3 +148,10 @@ jobs:
       - run: node tests/v3/run-inbox-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts --app-events
       - run: node tests/v4/run-g05-browser-e2e.ts
+      - name: Check rendered workbench layouts and report local font coverage
+        env:
+          AEGIS_VISUAL_REVIEW: "1"
+        run: |
+          fc-list :lang=zh family | sort -u
+          node tests/v4/capture-g05-evidence.ts --out "$RUNNER_TEMP/g05" --label after --strict
+          cat "$RUNNER_TEMP/g05/fonts.json"
