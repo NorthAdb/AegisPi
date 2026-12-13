@@ -1,6 +1,6 @@
 # 云端交付记录 · M3 → M4 → 总审
 
-**当前：M3 第五轮复验已退回。第六轮复核原生和常规动画对照、挂账展示及历史门禁。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
+**当前：M3 第六轮审计未放行，第七轮仅调整新增托管 Windows 验证环境，全部应用与原门禁不变。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
 
 ## 起点与复现
 
@@ -73,3 +73,9 @@
 续跑：安装锁定的两套依赖，执行 `node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence`、独立双端 Watchdog 和历史作业。检查同一受审树，核对两种原生浏览器、减动及明示常规动画、所有单列旧版诊断、跨视图结算展示、G01–G06 和独立审计；未实证一律不得放行。
 
 A15b：`1534f844` 先固定侧栏展示红测，`53108d2b` 在有挂账时仅补一次默认到期窗口后的快照。云 Linux `node tests/v4/run-m3-sidebar.ts` 采用独立合成日账与页面时钟，真实账本和浏览器控制另列。另复跑 `node tests/v4/run-m3-{storage,adapter,evidence,scope-audit}.ts`、`node tests/v4/run-m2-{evidence,provenance,recovery,compile-recovery}.ts`（花括号表示分别执行每条）、`npm run typecheck`、`node tests/stage3/run-all.ts --check-foundation`、`git diff --check` 与受保护文件差异各退出 0。
+
+## 第六轮退回，保留真实失败
+
+受审 `ab9d14389fb9851e36246d8b45a40fa71a80ff86`，合并检出 `b74c39542c8c4febd44433fc7a887ba7a5764b42`。[49128513549](https://github.com/NorthAdb/AegisPi/actions/runs/49128513549) 6/8；独审 21/21、额外 A15b 10/10 与 312 张原始截图复核均不能抵消两处硬红。Linux 候选/签收 Watchdog 31.325452 / 31.310634ms；Windows Server 2025 现行候选 R08C:137 失败，签收版其后通过。完整[初始记录](evidence/M3/retest-49128513549.json) 于 `b6a14268` 固定，见[证据、原因及限制](M3-AUDIT.md)。
+
+`2f926779` 仅在新增作业固定受支持的 Windows Server 2022 x64，加入一次无敏前置探针并保留后置探针。原四作业和产品代码未改。不重置成绩，不豁免 25s 辅助进程上限，原始 30 对和 20ms 限额不变。第七轮须完整重跑双端，并复核候选、对照与独立审计依据。恢复：核对本分支、Draft PR #3 与最近 Actions 实际 checkout，按 M3 结果文档运行同版命令；M4 仍未开工。
