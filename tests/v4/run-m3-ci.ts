@@ -222,6 +222,7 @@ try {
   m3("tests/v4/run-m3-runtime.ts");
   m3("tests/v4/run-m3-recovery.ts");
   m3("tests/v4/run-m3-isolation.ts");
+  m3("tests/v4/run-m3-isolation.ts --existing");
   run("tests/stage3/run-r08c-web.ts");
   if (process.platform === "win32") {
     // The original Linux gates remain separate and unchanged.

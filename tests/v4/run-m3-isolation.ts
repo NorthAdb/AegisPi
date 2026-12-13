@@ -2,7 +2,7 @@
 // The local model suggests a stop. It cannot create a task, determine provenance or approve the revision.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +11,10 @@ import { eventually, router, startCognitiveFixture, triage, worker } from "../v3
 import { rmDirWithRetry } from "../week2/cli-helpers.ts";
 
 type Host = Awaited<ReturnType<typeof startCognitiveFixture>>;
+const existing = process.argv[2] === "--existing";
+assert.deepEqual(process.argv.slice(2), existing ? ["--existing"] : []);
+const previous = "---\r\ncustom-field: intact\r\n---\r\n# Cobalt\r\nCobalt 3.6 supports Linux.\r\nUnrelated notes: 原始项目记录。\r\n";
+const oldTarget = "wiki/topics/Cobalt.md";
 const statement = "Cobalt 3.7 supports Linux.";
 const question = "Which platform does the Cobalt 3.7 announcement name?";
 const digest = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -73,11 +77,15 @@ function publication(id: string, path: string, status: "PENDING" | "APPLIED") {
     assert.equal(rows.length, 1);
     const row = rows[0]!;
     assert.equal(row.status, status);
-    assert.equal(row.base, null);
+    assert.equal(row.base, existing ? digest(previous) : null);
     assert.match(String(row.fingerprint), /^[a-f0-9]{64}$/);
     assert.equal(digest(String(row.body)), row.candidate);
-    if (status === "PENDING") {
+    if (status === "PENDING" && !existing) {
       assert.equal(row.version, null);
+    } else if (status === "PENDING") {
+      assert(typeof row.version === "string" && row.version && row.file);
+      assert.equal(row.digest, digest(previous));
+      assert.equal(readFileSync(join(vault, path), "utf8"), previous);
     } else {
       assert(typeof row.version === "string" && row.version && row.file);
       const actual = digest(readFileSync(join(vault, path)));
@@ -108,7 +116,7 @@ const fake = await startFakeModelServer(join(root, "model"));
 const start = () => startCognitiveFixture(data, vault, fake.baseUrl);
 let host: Host | undefined;
 try {
-  const first = host = await start();
+  let first = host = await start();
   // Skim archives the original but never auto-compiles it; the absence of a review queue is observable.
   await fake.queue({ watchMarkers: [statement, question], scripts: [
     { kind: "text", modelId: router, text: JSON.stringify({ ...triage("skim"), takeaways: [statement] }) },
@@ -119,6 +127,15 @@ try {
   const archived = await finishedItem(first, itemId);
   assert.equal(archived.verdict, "skim");
   assert(archived.source.endsWith("\n\n" + statement + "\n"));
+  if (existing) {
+    // An independent local edit between archiving and research, never a model write.
+    // Starting a fresh host also forces normal discovery and versioning of the old page.
+    await first.close();
+    host = undefined;
+    writeFileSync(join(vault, oldTarget), previous, { flag: "wx" });
+    first = host = await start();
+    assert.equal(readFileSync(join(vault, oldTarget), "utf8"), previous);
+  }
   const before = files();
   const initial = durable();
   assert.equal(initial.legacy, 0);
@@ -209,7 +226,7 @@ try {
 
   // Positive control: the independent original follows every M2 step, including explicit review.
   await fake.queue({ scripts: [{ kind: "text", modelId: worker,
-    text: JSON.stringify({ content: "# Cobalt\n" + statement + "\n", summary: "Cobalt release." }) }] });
+    text: JSON.stringify({ content: (existing ? previous : "# Cobalt\n") + statement + "\n", summary: "Cobalt release." }) }] });
   await request(next, items + itemId + "/compile-wiki", {}, 202);
   await finishedItem(next, itemId);
   const pending = (await request(next, proposals + "?status=PENDING&origin_kind=ingest")).proposals;
@@ -217,19 +234,25 @@ try {
   const row = pending[0];
   assert.equal(row.originId, itemId);
   assert.match(row.path, /^wiki\/topics\/[^/\\]+\.md$/);
+  if (existing) assert.equal(row.path, oldTarget);
   const route = proposals + "/" + row.id;
   const review = await request(next, route + "/review", {});
   assert.equal(review.proposal.canApply, true);
   assert.equal(review.proposal.status, "PENDING");
   assert(review.proposal.claims.length > 0 && JSON.stringify(review.proposal.quotes).includes(statement));
-  assert.equal(review.proposal.sources.length, 1);
-  const [source] = review.proposal.sources;
+  assert.equal(review.proposal.sources.length, existing ? 2 : 1);
+  const [source, prior] = review.proposal.sources;
   assert.equal(source.basis, "archived_body");
   assert.equal(source.sourceId, anchor.sourceId);
   assert.equal(source.versionId, anchor.versionId);
   assert.equal(typeof review.reviewRef, "string");
   assert.deepEqual(files(), before);
   const candidate = publication(row.id, row.path, "PENDING");
+  if (existing) {
+    assert.equal(prior.basis, "wiki_file");
+    assert.equal(prior.versionId, candidate.version);
+    assert.notEqual(prior.sourceId, source.sourceId);
+  }
   const approval = { reviewRef: review.reviewRef };
   const applied = await request(next, route + "/apply", approval);
   assert.equal(applied.proposal.status, "APPLIED");
@@ -244,6 +267,12 @@ try {
   assert.equal(published.fingerprint, candidate.fingerprint);
   assert.equal(published.candidate, candidate.candidate);
   assert.notEqual(published.version, anchor.versionId);
+  if (existing) {
+    assert.notEqual(published.version, candidate.version);
+    const written = readFileSync(join(vault, oldTarget));
+    assert.deepEqual(written.subarray(0, Buffer.byteLength(previous)), Buffer.from(previous));
+    assert(written.subarray(Buffer.byteLength(previous)).toString().startsWith(statement));
+  }
   const final = { ...expected, revisions: [{ origin_kind: "ingest", origin_id: itemId, proposal_id: row.id, status: "APPLIED" }],
     events: ["wiki_proposal_created", "wiki_proposal_updated", "wiki_published:" + published.version] };
   assert.deepEqual(durable(), final);
@@ -261,7 +290,8 @@ try {
   assert.equal(stats.queuedScripts, 0);
   assert.equal(stats.totalPhysicalRequests, 3);
   console.log(JSON.stringify({ id: "R06", status: "PASS", groups: { report: 1, boundary: 1, e06: 1 },
-    restart: 1, refused, researchWikiWrites: 0, researchProposals: 0, memoryChanges: 0,
+    restart: existing ? 2 : 1, refused, researchWikiWrites: 0, researchProposals: 0, memoryChanges: 0,
+    existing,
     chargedResearchMu: 60, physicalRequests: stats.totalPhysicalRequests, approved: 1, publicationEvents: final.events.length, duplicateWrites: 0 }));
 } finally {
   try { await host?.close(); } finally {
