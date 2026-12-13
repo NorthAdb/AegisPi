@@ -85,3 +85,9 @@ A15b：`1534f844` 先固定侧栏展示红测，`53108d2b` 在有挂账时仅补
 受审产品 `5fbf40e4bf46c13897534395284597fcaa55a33e`，PR 实跑 `276ebfce5f66418c88b0ae9bb7a8190e09451778`。原 [首次尝试](https://github.com/NorthAdb/AegisPi/actions/runs/49131303389/attempts/1) 6/8，前置 Windows 非业务进程检查与 Linux Watchdog 失败。工具链、产品和工作流不变，仅对上述两项 [同版定向复验](https://github.com/NorthAdb/AegisPi/actions/runs/49131303389/attempts/2)，7/8，Linux 通过、Windows 前置仍失败。两个系统的候选主程序测试均通过，不把系统准备失败混作程序失败，也不由此宣布 CI 通过。独立复核仍为退回。原始命令、日志、两次对照、系统准备和 [完整审核](M3-AUDIT.md) 均保留。
 
 下一步不再重跑该版，仅在同一分支的补充 Windows 作业准备一次原生 .NET 程序集后再启动原全部门禁，包含原限时 25 秒的前后检查；不改变 Ubuntu、生产参数、采样、超时和历史契约。准备后通过也不宣称冷启动通过。待核实实际 PR 检出和每个作业后再作技术裁决，仍不启动 M4。
+
+## 第八轮：Windows 系统准备已测，Linux Watchdog 超限退回
+
+[运行 49136470293](https://github.com/NorthAdb/AegisPi/actions/runs/49136470293)，候选 `d750973e8964d3ba3d697d910724e5eeb03b7cdd`、合并检出 `3804336aa0bf3983f0bb5abc87873cfe5b22cb47`，7/8。Windows 主 51/51、准备和原 25s 前后各两次均成功，Windows Watchdog 9.130600ms。Linux 主 20/20，Ubuntu 26.04 独立 Watchdog 候选 35.940194ms、签收 30.041058ms，均超过 20ms、退出 1。[两次原始 30 对及双端完整检查](evidence/M3/retest-49136470293.json)，[独审与运行边界](M3-AUDIT.md)。本版未放行，不再对本版重试。
+
+续跑：只切换新增 Watchdog 作业的 Linux 代际，Windows、生产、测试、历史作业与阈值不改。完整历史下运行 `node tests/stage3/run-watchdog.ts`，再在同机签收检出依原工作流复核；同时核对新检出的全部 CI、原 20/51 条命令、7 项签收诊断及独审结论。核对本文件与分支最新 HEAD 后再继续，M4 尚未开始。
