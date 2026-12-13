@@ -31,7 +31,7 @@ mkdirSync(root);
 mkdirSync(dataDir);
 ensureVaultStructure(root, dataDir);
 const file = join(dataDir, "evidence.sqlite");
-const now = Date.UTC(2026, 11, 13, 8);
+let now = Date.UTC(2026, 11, 13, 8);
 const runtimeEpoch = "fixture-epoch";
 const subject = { principalId: "operator", scopeId: "synthetic" };
 const target = { slotName: "worker" as const, provider: "fake-local", modelId: "fixture", baseUrl: "http://127.0.0.1:9" };
@@ -575,6 +575,80 @@ try {
   assert.deepEqual({ auditA1, subjectCases, auditA05 },
     { auditA1: expectedA1, subjectCases: expectedSubject, auditA05: expectedA05 });
 
+  // A13: the project observation is one second in the future when a
+  // report is made. Only a new revision can use it after that second.
+  // Save one body before, but commit it at, the boundary to disambiguate
+  // assessment time from terminal-write time. Reopen SQLite before lookup.
+  const fixtureTime = now;
+  const transition = Date.parse("2026-07-01T00:00:00Z");
+  now = transition - 1000;
+  const temporal = named("alpha");
+  const temporalTask = (parent?: ResearchTask) => task({ question: byProject, pages: [temporal], parent });
+  const firstTrial = temporalTask();
+  const priorAssessment = evidence.report(firstTrial);
+  const originalClaim = priorAssessment.claims[0]!;
+  assert.equal(originalClaim.checkedAt, transition - 1000);
+  assert.equal(originalClaim.origin, "unclassified");
+  assert.equal(originalClaim.assessment.support, "needs_review");
+  const priorVerdict = finish(firstTrial);
+  const pending = temporalTask(), pendingBody = evidence.report(pending);
+  const incompleteTrial = temporalTask();
+  const incomplete = finishResearchTask(db, incompleteTrial,
+    { status: "partial", reason: "fixture_partial", report: evidence.report(incompleteTrial), now });
+  const legacyTrial = temporalTask(), legacyBody = evidence.report(legacyTrial);
+  const legacy = finishResearchTask(db, legacyTrial, { status: "completed", reason: "fixture_legacy",
+    report: { ...legacyBody, claims: legacyBody.claims.map(({ checkedAt: _, ...c }) => c) }, now });
+  const changedSource = named("alpha");
+  const changedTrial = finish(task({ question: byProject, pages: [changedSource] }));
+  const changedId = evidence.report(changedTrial).claims[0]!.claimId;
+  now = transition;
+  const delayed = finishResearchTask(db, pending, { status: "completed", reason: "fixture_delayed",
+    report: pendingBody, now });
+  assert.equal(delayed.updatedAt - originalClaim.checkedAt, 1000);
+  db.close();
+  db = openGovernanceDb(file).db;
+  evidence = open();
+  function replay(saved: ResearchTask, caller = saved) {
+    const currentRow = getResearchTask(db, saved)!;
+    const expected = (saved.report as typeof priorAssessment).claims[0]!;
+    assert.deepEqual(currentRow.report, saved.report);
+    const replayed = evidence.report(caller).claims[0]!;
+    assert.equal(replayed.claimId, expected.claimId);
+    assert.deepEqual(replayed.anchors, expected.anchors);
+    assert.deepEqual(replayed.quotes, expected.quotes);
+    let status = "located";
+    try {
+      assert.deepEqual(evidence.locate(caller, expected.claimId, 0), {
+        anchor: expected.anchors[0], quote: bytes.get(temporal),
+      });
+    } catch (err) {
+      if (!(err instanceof Error) || !blocked.test(err.message)) throw err;
+      status = "blocked";
+    }
+    assert.deepEqual(getResearchTask(db, saved)!.report, saved.report);
+    return [replayed.origin, replayed.assessment.support, replayed.text === expected.text,
+      replayed.checkedAt === (expected.checkedAt ?? saved.updatedAt), status];
+  }
+  const freshTrial = finish(temporalTask(priorVerdict));
+  const freshClaim = (freshTrial.report as typeof priorAssessment).claims[0]!;
+  assert.equal(freshTrial.revision, priorVerdict.revision + 1);
+  assert.equal(freshClaim.claimId, originalClaim.claimId);
+  assert.deepEqual(freshClaim.quotes, originalClaim.quotes);
+  assert.deepEqual(freshClaim.anchors, originalClaim.anchors);
+  assert.notEqual(freshClaim.text, originalClaim.text);
+  const auditA13 = {
+    previous: replay(priorVerdict), partial: replay(incomplete), delayed: replay(delayed), legacy: replay(legacy),
+    staleProjection: replay(priorVerdict, { ...priorVerdict, report: freshTrial.report, updatedAt: now }),
+    newRevision: replay(freshTrial),
+  };
+  const historical = ["unclassified", "needs_review", true, true, "located"];
+  assert.deepEqual(auditA13, { previous: historical, partial: historical, delayed: historical,
+    legacy: historical, staleProjection: historical, newRevision: ["project_verified", "supported", true, true, "located"] });
+  now = fixtureTime;
+  assert.deepEqual(replay(priorVerdict), historical);
+  writeFileSync(join(root, changedSource), "Flint 5.4 supports Windows.");
+  assert.throws(() => evidence.locate(changedTrial, changedId, 0), blocked);
+
   const restricted = page("---\nsensitivity: private\n---\nPrivate 2.0 supports Linux.");
   const local = page("---\nsensitivity: local-only\n---\nLocal 1.0 supports Linux.");
   const privateTask = task({ pages: [restricted] });
@@ -622,9 +696,11 @@ try {
   assert.throws(() => evidence.modelInput(allowed), blocked, "new grant never revives old outbound approval");
   assert.equal(evidence.locate(accessible, c.claimId, 0).quote, "Private 2.0 supports Linux.");
   db.exec("UPDATE scopes SET allowed_principals_json='[]'");
+  assert.throws(() => evidence.locate(priorVerdict, originalClaim.claimId, 0), blocked);
   assert.throws(() => evidence.locate(accessible, c.claimId, 0), blocked);
   assert.throws(() => evidence.report(accessible), blocked);
   db.exec('UPDATE scopes SET allowed_principals_json=\'["operator"]\'');
+  assert.throws(() => evidence.locate(priorVerdict, originalClaim.claimId, 0), blocked);
   assert.throws(() => evidence.locate(accessible, c.claimId, 0), blocked);
   assert.throws(() => evidence.report(accessible), blocked);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM wiki_all_proposals").get()?.n, 0);
@@ -634,6 +710,7 @@ try {
     auditA01: Object.keys(auditA1).length + Object.keys(subjectCases).length, auditA05: Object.keys(auditA05).length,
     auditA06: Object.keys(auditA06).length, auditA07: Object.keys(auditA07).length,
     auditNamedScope: Object.keys(auditNamedScope).length, auditRecordTime: Object.keys(auditRecordTime).length,
+    auditA13: Object.keys(auditA13).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {
