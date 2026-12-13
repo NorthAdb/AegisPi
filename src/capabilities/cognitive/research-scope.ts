@@ -10,10 +10,10 @@ export const architecture = /(?<![a-z0-9])(?:aarch64|amd64|x86[_-]64|x64|x86|i[3
 // after an explicit label is not permission to ignore that dimension.
 const fields = {
   project: ["项目", "项目名", "项目名称", "project", "project name"],
-  commit: ["提交", "提交号", "提交哈希", "提交哈希值", "commit", "commit hash", "sha"],
+  commit: ["提交", "提交号", "提交哈希", "提交哈希值", "commit", "commit hash", "commit sha", "sha"],
   constraint: ["条件", "约束", "前提", "condition", "constraint"],
   time: ["时间", "日期", "实测日期", "实测时间", "time", "date"],
-  until: ["截至", "截止", "as of"],
+  until: ["截至", "截止", "截止到", "as of"],
   arch: ["架构", "指令集", "arch", "architecture", "cpu"],
   platform: ["平台", "操作系统", "platform", "os"],
   environment: ["环境", "environment"],
@@ -31,6 +31,20 @@ const quotes = new Map([["「", "」"], ["“", "”"], ['"', '"'], ["'", "'"], 
 const identifier = /^[@\p{L}\p{N}_][\p{L}\p{N}\p{M}_+./-]*$/u;
 const anonymous = /^(?:当前|本|此|该|这个|本地|目标|现有)$/u;
 const generic = /^(?:on|in|at|with|under|has|have|is|was|for|and|or|test(?:s|ed|ing)?|实测|测试|验证)$/iu;
+
+const nextMarker = new RegExp("^(?:" + markers.source + ")(?=\\s*[:：=＝为是「“'\"\\x60])", "iu");
+const suffix = /^[的上下中里内时](?=$|\s|[，,。；;！？?!（）()[\]{}、])/u;
+const projectPosition = /(?:^|[（(【\[，,；;：:在于对按])\s*$/u;
+
+// A quote closes a value, not a prefix of a longer identifier. For an
+// assignment, require punctuation, another selector or a clear transition
+// back to prose; multi-word values must be quoted as a unit.
+function valueBoundary(rest: string) {
+  const next = rest.trimStart();
+  if (!next || /^[，,。；;！？?!（）()[\]{}、]/u.test(next) || suffix.test(next)) return true;
+  if (rest === next) return /^[上下中里内时](?:是否|能否|可否|有无|[有能可已](?=\s))/u.test(next);
+  return nextMarker.test(next) || /^(?:on|in|at|under|for|with|and)\b/iu.test(next);
+}
 
 // Date.parse alone normalizes e.g. February 30 into March. Require a
 // real local calendar date before applying an explicit UTC offset.
@@ -89,7 +103,16 @@ export function requestedScope(input: string) {
     const tail = assignment ? rest.slice(assignment[0].length) : rest.trimStart();
     const close = quotes.get(tail[0]!);
     const explicit = assignment || close || field === "until";
-    if (!explicit && (tail === rest && !/^[a-z0-9_@]/iu.test(tail) || !tail)) continue;
+    const prefix = input.slice(0, match.index);
+    if (!explicit) {
+      // In CJK a project label at a phrase boundary may directly
+      // precede its name. A reference to the current project, a noun
+      // such as "项目实测", or a suffix following a CPU isn't a selector.
+      if (!tail || suffix.test(tail) || /^是否/u.test(tail)) continue;
+      if (field === "arch" && architecture.test(/[\w-]+$/u.exec(prefix.trimEnd())?.[0] ?? "")) continue;
+      if (tail === rest && !/^[a-z0-9_@]/iu.test(tail) &&
+          (field !== "project" || !projectPosition.test(prefix) || /^(?:实测|测试|验证|记录|证据|范围)(?:是否|结果|吗|(?=\P{L}|$))/u.test(tail))) continue;
+    }
     let value: string;
     let size: number;
     if (close) {
@@ -100,13 +123,15 @@ export function requestedScope(input: string) {
     } else {
       const token = /^[^\s，,。；;！？?!（）()[\]{}、]+/u.exec(tail)?.[0] ?? "";
       if (!explicit && (!token || field === "project" && (generic.test(token) ||
-          /(?:当前|本|此|该|\b(?:current|this|our)\s+)$/iu.test(input.slice(0, match.index))))) continue;
+          /(?:当前|本|此|该|\b(?:current|this|our)\s+)$/iu.test(prefix)))) continue;
       size = token.length;
-      value = /^\s/u.test(tail.slice(size)) ? token.replace(/的$/u, "") : token;
+      value = /^\s/u.test(tail.slice(size)) || /[在于]$/u.test(prefix) ? token.replace(/的$/u, "") : token;
       // Check the whole identifier. Rejecting a suffix must not silently
       // select a shorter prefix from a different record.
       if (field !== "time" && field !== "until" && !identifier.test(value)) ambiguous = true;
     }
+    // Keep the Chinese possessive particle for the boundary check.
+    if (explicit && !valueBoundary(tail.slice(close ? size : value.length))) ambiguous = true;
     requireValue(field, value);
     consumed = input.length - tail.length + size;
     question = question.slice(0, match.index) + " ".repeat(consumed - match.index) + input.slice(consumed);
@@ -122,7 +147,7 @@ export function requestedScope(input: string) {
       requireValue("constraint", clause.trim());
       return " ";
     });
-  question = question.replace(/(?<![a-z0-9_.-])\d{4}(?:年(?:\d{1,2}月(?:\d{1,2}日)?)?|[-/]\d{1,2}[-/]\d{1,2}(?:T[0-9:.+Z-]+)?)/giu,
+  question = question.replace(/(?<![a-z0-9_.-])\d{4}(?:年(?:\d{1,2}月(?:\d{1,2}日)?)?|[-/]\d{1,2}[-/]\d{1,2})(?:T[0-9:.+Z-]+|\s+\d{1,2}[:：][0-9:.+Z-]+)?/giu,
     date => { requireValue("time", date); return " "; });
   return {
     targets: requestedVersions(question), environments: requestedEnvironments(question),
