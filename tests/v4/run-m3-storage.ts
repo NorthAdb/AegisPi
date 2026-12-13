@@ -51,16 +51,16 @@ function storage(file = ":memory:") {
 function intent(receipt: string, changes: Partial<ResearchRequest> = {}) {
   return { ...owner, runtimeEpoch, receipt, intentHash: sha256Hex(receipt), request: { ...request, ...changes }, now };
 }
-function running(db: DatabaseSync, id: number, changes: Partial<ResearchRequest> = {}) {
-  const task = createResearchTask(db, intent("receipt-" + id, changes));
+function running(db: DatabaseSync, id: number, changes: Partial<ResearchRequest> = {}, at = now) {
+  const task = createResearchTask(db, { ...intent("receipt-" + id, changes), now: at });
   const conversationId = String(30_000 + id);
   db.prepare("INSERT INTO conversation_scopes VALUES(?,?,?,?,?)").run(
-    runtimeEpoch, conversationId, owner.scopeId, owner.principalId, now);
-  attachResearchConversation(db, task, conversationId, now);
-  bindResearchTask(db, task, { piTaskId: id, conversationId, now });
+    runtimeEpoch, conversationId, owner.scopeId, owner.principalId, at);
+  attachResearchConversation(db, task, conversationId, at);
+  bindResearchTask(db, task, { piTaskId: id, conversationId, now: at });
   persistBudgetTaskBinding(db, { runtimeEpoch, bindingKind: "PI_TASK", bindingKey: String(id), conversationId,
-    ownerTaskId: task.ownerTaskId, purpose: "router", now });
-  return startResearchTask(db, task, now);
+    ownerTaskId: task.ownerTaskId, purpose: "router", now: at });
+  return startResearchTask(db, task, at);
 }
 function attempt(task: ResearchTask, requestId: string): ReserveBudgetParams {
   return { requestId, runtimeEpoch, ownerTaskId: task.ownerTaskId, conversationId: task.conversationId!,
@@ -296,6 +296,145 @@ function recovery(root: string) {
     assert.deepEqual(finished.report, { gaps: ["not tested"] });
     clean(db);
   } finally { db.close(); }
+}
+
+// A2: independent calendar boundaries (Hong Kong is UTC+8 in December).
+// Compare the original ledger directly, including which day retained a hold.
+function crossDay(root: string) {
+  const midnight = Date.UTC(2026, 11, 13, 16), sent = midnight - 300;
+  const originalDay = "acct:day:Asia/Hong_Kong:2026-12-13";
+  const nextDay = "acct:day:Asia/Hong_Kong:2026-12-14";
+  const observed = [];
+  for (const mode of ["exact", "short", "held"] as const) {
+    const file = path.join(root, "calendar-" + mode + ".sqlite");
+    const limit = mode === "short" ? 199 : 200;
+    let db = storage(file);
+    const reopen = () => { db.close(); db = openGovernanceDb(file).db; clean(db); };
+    const balance = (account: string) => {
+      const row = db.prepare("SELECT held_mu,charged_mu,limit_mu FROM budget_accounts WHERE account_id=?").get(account);
+      return row && [row.held_mu, row.charged_mu, row.limit_mu];
+    };
+    try {
+      const task = running(db, 27, { maxCostMu: limit, deadlineAt: midnight + 60_000 }, sent);
+      const taskAccount = "acct:task:" + task.ownerTaskId;
+      const pay = (requestId: string, at: number) => reserveBudget(db, {
+        ...attempt(task, requestId), zone: "Asia/Hong_Kong", now: at, defaultTaskLimitMu: 200, defaultDayLimitMu: 100,
+      });
+      const settleAt = (requestId: string, at: number) => settleBudgetReservation(db, {
+        requestId, actualMu: 100, eventKey: "usage:" + requestId, now: at,
+      });
+      beginResearchStep(db, task, { ...start(1), now: sent });
+      pay("yesterday", sent);
+      assert.deepEqual(balance(originalDay), [100, 0, 100]);
+      if (mode !== "held") {
+        settleAt("yesterday", sent + 10);
+        finishResearchStep(db, task, { ...start(1), ...done, now: sent + 11 });
+        pauseResearchTask(db, task, "checkpoint", sent + 12);
+      }
+      reopen();
+      assert.deepEqual(chargeBoundExpiredReservations(db, { now: midnight + 199 }), []);
+      assert.equal(balance(nextDay), undefined);
+      const usage = researchUsage(db, task);
+      assert.equal(usage.remainingMu, limit - 100);
+      assert.equal(usage.models, 1);
+      assert.equal(usage.heldMu, mode === "held" ? 100 : 0);
+      assert.equal(usage.settledMu, mode === "held" ? 0 : 100);
+      if (mode === "held") {
+        assert.deepEqual(usage.unresolved, ["yesterday"]);
+        assert.deepEqual(balance(originalDay), [100, 0, 100]);
+        assert.deepEqual(balance(taskAccount), [100, 0, 200]);
+        assert.throws(() => pay("repeat", midnight + 199), /research_blocked/u);
+        assert.deepEqual(chargeBoundExpiredReservations(db, { now: midnight + 200 }), ["yesterday"]);
+        finishResearchTask(db, task, { status: "partial", reason: "step_unknown", now: midnight + 200 });
+        assert.throws(() => startResearchTask(db, task, midnight + 201), /research_stale/u);
+      } else {
+        startResearchTask(db, task, midnight + 200);
+        beginResearchStep(db, task, { ...start(2), now: midnight + 201 });
+        if (mode === "exact") {
+          pay("today", midnight + 202);
+          assert.deepEqual(balance(nextDay), [100, 0, 100]);
+          settleAt("today", midnight + 203);
+          finishResearchStep(db, task, { ...start(2), ...done, now: midnight + 204 });
+          finishResearchTask(db, task, { status: "completed", reason: "checked", report: {}, now: midnight + 205 });
+        } else {
+          assert.throws(() => pay("over-cap", midnight + 202), /research_cost_limit/u);
+          finishResearchStep(db, task, { ...start(2), status: "failed", now: midnight + 204 });
+          finishResearchTask(db, task, { status: "partial", reason: "cost_limit", now: midnight + 205 });
+        }
+      }
+      for (const at of [midnight + 1_000, midnight + 2_000]) {
+        reopen();
+        assert.deepEqual(chargeBoundExpiredReservations(db, { now: at }), []);
+        assert.deepEqual(balance(originalDay), [0, 100, 100]);
+        assert.deepEqual(balance(nextDay), mode === "exact" ? [0, 100, 100] : undefined);
+        assert.deepEqual(balance(taskAccount), [0, mode === "exact" ? 200 : 100, 200]);
+        const current = researchUsage(db, task);
+        assert.deepEqual(researchUsage(db, task), current);
+        assert.equal(current.conservativeMu, mode === "held" ? 100 : 0);
+        assert.equal(current.heldMu, 0);
+        assert.equal(current.remainingMu, mode === "exact" ? 0 : limit - 100);
+        assert.equal(current.settledMu, mode === "held" ? 0 : mode === "exact" ? 200 : 100);
+        assert.deepEqual(current.unresolved, mode === "held" ? ["yesterday"] : []);
+        const events = db.prepare(`SELECT event_type FROM audit_events WHERE entity_type='budget_reservation'
+          AND entity_id='yesterday' AND event_type IN ('budget_settled','budget_charged_bound')`).all();
+        assert.deepEqual(events.map(e => e.event_type), [mode === "held" ? "budget_charged_bound" : "budget_settled"]);
+        assert.deepEqual(db.prepare("SELECT charge_day FROM budget_reservations ORDER BY reserved_at").all().map(r => r.charge_day),
+          mode === "exact" ? ["2026-12-13", "2026-12-14"] : ["2026-12-13"]);
+      }
+      observed.push({ mode, reservations: db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n,
+        remainingMu: researchUsage(db, task).remainingMu, conservativeMu: researchUsage(db, task).conservativeMu });
+    } finally { db.close(); }
+  }
+  return observed;
+}
+
+// A3: durable accounting and cancellation are independent. Reverse the
+// ordering on both sides of reopening, including a duplicate late delivery.
+function cancelRace(root: string) {
+  const orders = ["cancel-first", "usage-first"] as const;
+  for (const order of orders) {
+    const file = path.join(root, order + ".sqlite");
+    let db = storage(file);
+    const reopen = () => { db.close(); db = openGovernanceDb(file).db; clean(db); };
+    try {
+      const task = running(db, 29);
+      beginResearchStep(db, task, start(1));
+      reserveBudget(db, attempt(task, "inflight"));
+      const cancel = (at: number) => finishResearchTask(db, task, { status: "cancelled", reason: "user_cancelled", now: at });
+      const bill = (at: number) => settleBudgetReservation(db, {
+        requestId: "inflight", actualMu: 60, eventKey: "usage:inflight", now: at,
+      });
+      if (order === "cancel-first") assert.equal(cancel(now + 5).status, "cancelled");
+      else assert.equal(bill(now + 5).duplicate, false);
+      reopen();
+      if (order === "cancel-first") {
+        assert.equal(researchUsage(db, task).heldMu, 100);
+        assert.equal(bill(now + 10).duplicate, false);
+      } else {
+        assert.equal(researchUsage(db, task).settledMu, 60);
+        assert.equal(cancel(now + 10).status, "cancelled");
+      }
+      for (const at of [now + 20, now + 1_000]) {
+        reopen();
+        assert.equal(cancel(at).status, "cancelled");
+        assert.equal(bill(at).duplicate, true);
+        const late = finishResearchStep(db, task, { ...start(1), ...done, now: at });
+        assert.equal(late.status, "unknown");
+        assert.equal(late.result, null);
+        assert.equal(getResearchTask(db, task)?.report, null);
+        assert.deepEqual(pendingResearchTasks(db, runtimeEpoch), []);
+        assert.throws(() => startResearchTask(db, task, at), /research_stale/u);
+        assert.throws(() => reserveBudget(db, { ...attempt(task, "next"), now: at }), /research_blocked/u);
+        assert.deepEqual(chargeBoundExpiredReservations(db, { now: at }), []);
+        assert.deepEqual(researchUsage(db, task), { ...costs, models: 1, remainingMu: 140, settledMu: 60 });
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 1);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE event_type='budget_settled'").get()?.n, 1);
+        const balances = db.prepare("SELECT held_mu,charged_mu FROM budget_accounts").all();
+        assert.deepEqual(balances.map(row => [row.held_mu, row.charged_mu]), [[0, 60], [0, 60]]);
+      }
+    } finally { db.close(); }
+  }
+  return orders;
 }
 
 function authority() {
@@ -658,6 +797,7 @@ else {
       bounds();
       accountLimits();
       recovery(root);
+      const calendar = crossDay(root), cancelOrders = cancelRace(root);
       authority();
       snapshotBytes();
       await race(root, true);
@@ -665,7 +805,7 @@ else {
       console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 23], interrupted: 22, unchangedTables: 12,
         reservations: { worstMu: 100, cap200: 2, cap199: 1, chargedAfterCorrection: 80, chargedAfterCancel: 50 },
         limits: { tools: 2, models: 2, deadline: "exclusive" }, races: { oneStep: 1, oneDay: 1 },
-        storageInterruptions, restarts: 2, staleReadReferences: 0, ...platform }));
+        storageInterruptions, calendar, cancelOrders, restarts: 2, staleReadReferences: 0, ...platform }));
     }
   } finally { await rmDirWithRetry(root); }
 }

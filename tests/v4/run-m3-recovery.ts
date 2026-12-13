@@ -91,8 +91,12 @@ async function boot(dir: string, baseUrl: string, clock: { now: number }, cut?: 
   return { host, pipeline, operatorSettings };
 }
 
+type StepView = {
+  step: number; status: string;
+  billing: { state: string; upperMu: number; actualMu: number | null; corrected: boolean } | null;
+};
 type Detail = ResearchKey & {
-  steps: { step: number; status: string }[];
+  steps: StepView[];
   status: ResearchStatus; reason: string | null; pauseRequested: boolean; report: unknown | null;
   usage: { models: number; tools: number; settledMu: number; conservativeMu: number; heldMu: number;
     remainingMu: number; unresolved: number };
@@ -133,10 +137,10 @@ async function open(dir: string, baseUrl: string, clock: { now: number }, cut?: 
         "research/" + action + ": " + code + " " + (reply.error ?? "no task"));
       return reply.task;
     }
-    const create = () => command("create", { receipt: randomUUID(), entry: "chat",
+    const create = (maxCostMu = 20_000) => command("create", { receipt: randomUUID(), entry: "chat",
       question: "Maple 4.2 声明支持哪种平台？", itemIds: [], pages: [page], extraPages: [], urls: [],
       tools: ["locate"], slotName: "router", provider: "fake-local", modelId: router,
-      maxTools: 3, maxModels: 3, maxCostMu: 20_000, deadlineAt: clock.now + 300_000 });
+      maxTools: 3, maxModels: 3, maxCostMu, deadlineAt: clock.now + 300_000 });
     async function wait(key: ResearchKey, expected: ResearchStatus) {
       return eventually(async () => {
         const detail = await command("detail", keyOf(key));
@@ -264,8 +268,13 @@ async function killScenario(dir: string, fake: FakeModelHandle, cut: Cut) {
       assert.equal(restored.usage.remainingMu, unknown ? 19_900 : 19_940);
       assert.equal(restored.usage.unresolved, unknown ? 1 : 0);
       assert.ok(restored.report);
-      const projected = restored.report as { steps: { step: number; status: string }[]; reason: string };
+      const projected = restored.report as { steps: StepView[]; reason: string; usage: Detail["usage"] };
       assert.equal(projected.reason, expected.reason);
+      const billing = { state: unknown ? "CHARGED_BOUND" : "SETTLED", upperMu: 100,
+        actualMu: unknown ? 100 : 60, corrected: false };
+      assert.deepEqual(projected.usage, restored.usage);
+      assert.deepEqual(projected.steps[0]?.billing, billing);
+      assert.deepEqual(restored.steps[0]?.billing, billing);
       const progression = (rows: { step: number; status: string }[]) => rows.map(s => [s.step, s.status]);
       assert.deepEqual(progression(projected.steps), [[1, unknown ? "unknown" : "succeeded"]]);
       assert.deepEqual(progression(restored.steps), progression(projected.steps));
@@ -276,7 +285,8 @@ async function killScenario(dir: string, fake: FakeModelHandle, cut: Cut) {
       assert.deepEqual(after.record, expected);
       if (report !== null) assert.equal(after.report, report);
       report = after.report;
-      const stored = JSON.parse(String(report)) as { steps: { step: number; status: string }[] };
+      const stored = JSON.parse(String(report)) as { steps: StepView[] };
+      assert.deepEqual(stored.steps[0]?.billing, billing);
       assert.deepEqual(progression(stored.steps), progression(restored.steps));
       await f.host.syncPairedManifestWatermark();
       const manifest = getPairedManifest(f.host.govDb)!;
@@ -447,13 +457,117 @@ async function exerciseControl(dir: string, fake: FakeModelHandle, mode: Control
   console.log(JSON.stringify({ control: mode, calls, before: prior.record, after: persisted(dir).record }));
 }
 
+const dayCases = ["day-exact", "day-short", "cancel-before-day", "cancel-after-day"] as const;
+// The provider is held at a real HTTP arrival. One host closes before the
+// Hong Kong date change; three new hosts observe the same durable pair.
+// Do not reinterpret a disconnected reply as trusted usage.
+async function dayScenario(dir: string, fake: FakeModelHandle, mode: typeof dayCases[number]) {
+  seed(dir);
+  const midnight = Date.UTC(2026, 11, 13, 16);
+  const firstClock = midnight - 300;
+  const cancelled = mode.startsWith("cancel-");
+  const delayed = mode === "cancel-before-day";
+  const exact = mode === "day-exact";
+  const cap = mode === "day-short" ? 159 : 160;
+  const before = await totals(fake);
+  const barrier = "calendar-" + mode;
+  await fake.queue({ clear: true, scripts: [{ kind: "hold_then_text", holdBarrierKey: barrier, text: locate },
+    { kind: "text", text: finish }] });
+  const first = await open(dir, fake.baseUrl, { now: firstClock });
+  let key: ResearchKey;
+  try {
+    key = keyOf(await first.create(cap));
+    assert.equal((await fake.waitBarrier(barrier, 30_000)).arrived, true);
+    const active = await first.command("detail", key);
+    assert.equal(active.usage.heldMu, 100);
+    assert.equal(active.usage.remainingMu, cap - 100);
+    if (delayed) {
+      assert.equal((await first.command("cancel", key)).status, "cancelled");
+    } else {
+      assert.equal((await first.command("pause", key)).pauseRequested, true);
+      await fake.releaseBarrier(barrier);
+      const paused = await first.wait(key, "paused");
+      assert.equal(paused.usage.settledMu, 60);
+      assert.equal(paused.usage.remainingMu, cap - 60);
+    }
+  } finally { await first.close(); }
+  const prior = persisted(dir);
+  assert.equal(prior.record.status, delayed ? "cancelled" : "paused");
+  assert.equal(prior.record.models, 1);
+  assert.equal(prior.record.heldMu, delayed ? 100 : 0);
+  assert.equal((await totals(fake)) - before, 1);
+  const restarts = [];
+  // +199 is one millisecond before the original settlement deadline.
+  // +200 is the exact boundary. The final reopen must not charge it again.
+  for (const [pass, offset] of [199, 200, 1_000].entries()) {
+    const f = await open(dir, fake.baseUrl, { now: midnight + offset });
+    try {
+      if (pass === 0) {
+        const reopened = await f.command("detail", key);
+        assert.equal(reopened.status, delayed ? "cancelled" : "paused");
+        assert.equal(reopened.usage.heldMu, delayed ? 100 : 0);
+        assert.equal(reopened.usage.remainingMu, cap - (delayed ? 100 : 60));
+        if (cancelled) {
+          if (delayed) await fake.releaseBarrier(barrier);
+          assert.equal((await f.command("cancel", key)).status, "cancelled");
+        } else await f.command("resume", key);
+      }
+      const final = await f.wait(key, cancelled ? "cancelled" : exact ? "completed" : "partial");
+      assert.equal(final.reason, cancelled ? "user_cancelled" : exact ? "scope_complete" : "cost_limit");
+      assert.equal(final.usage.models, exact ? 2 : 1);
+      assert.equal(final.usage.tools, cancelled ? 0 : 1);
+      const pending = delayed && pass === 0;
+      assert.equal(final.usage.settledMu, delayed ? 0 : exact ? 120 : 60);
+      assert.equal(final.usage.heldMu, pending ? 100 : 0);
+      assert.equal(final.usage.conservativeMu, delayed && !pending ? 100 : 0);
+      assert.equal(final.usage.unresolved, delayed ? 1 : 0);
+      assert.equal(final.usage.remainingMu, delayed ? 60 : exact ? 40 : cap - 60);
+      assert.equal(final.report === null, cancelled);
+      if (cancelled) {
+        assert.equal((await f.command("cancel", key)).status, "cancelled");
+        assert.equal((await f.post("resume", key)).code, 409);
+        assert.deepEqual(final.steps.map(s => s.status), [delayed ? "unknown" : "succeeded"]);
+      }
+      assert.deepEqual(await f.command("detail", key), final);
+      const db = f.host.govDb;
+      const holds = db.prepare(`SELECT request_id,charge_day,task_account,day_account,state,upper_mu,actual_mu
+        FROM budget_reservations ORDER BY reserved_at`).all();
+      assert.equal(holds[0]!.request_id, prior.requests[0]);
+      assert.equal(new Set(holds.map(r => r.task_account)).size, 1);
+      const days = ["2026-12-13", "2026-12-14"].slice(0, exact ? 2 : 1);
+      assert.deepEqual(holds.map(r => r.charge_day), days);
+      for (const [i, row] of holds.entries()) {
+        assert.equal(row.day_account, "acct:day:Asia/Hong_Kong:" + days[i]);
+        assert.equal(row.upper_mu, 100);
+        assert.equal(row.state, pending ? "HELD" : delayed ? "CHARGED_BOUND" : "SETTLED");
+        assert.equal(row.actual_mu, pending ? null : delayed ? 100 : 60);
+        const daily = db.prepare("SELECT held_mu,charged_mu FROM budget_accounts WHERE account_id=?").get(row.day_account!);
+        assert.equal(daily?.held_mu, pending ? 100 : 0);
+        assert.equal(daily?.charged_mu, pending ? 0 : delayed ? 100 : 60);
+        assert.equal(db.prepare(`SELECT COUNT(*) n FROM audit_events WHERE entity_type='budget_reservation'
+          AND entity_id=? AND event_type IN ('budget_settled','budget_charged_bound')`)
+          .get(row.request_id!)?.n, pending ? 0 : 1);
+      }
+      const task = db.prepare("SELECT held_mu,charged_mu FROM budget_accounts WHERE account_id=?").get(holds[0]!.task_account!);
+      assert.equal(task?.held_mu, final.usage.heldMu);
+      assert.equal(task?.charged_mu, final.usage.settledMu + final.usage.conservativeMu);
+      const runs = db.prepare("SELECT status,reason FROM research_tasks").all();
+      assert.deepEqual(runs.map(r => [r.status, r.reason]), [[final.status, final.reason]]);
+      restarts.push({ restart: pass + 1, status: final.status, reason: final.reason, ...final.usage });
+    } finally { await f.close(); }
+    assert.equal((await totals(fake)) - before, exact ? 2 : 1);
+  }
+  console.log(JSON.stringify({ control: mode, calls: (await totals(fake)) - before, before: prior.record, restarts }));
+}
+
 async function run() {
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m3-recovery-"));
   const fake = await startFakeModelServer(join(root, "model"));
   try {
     for (const cut of cuts) await killScenario(makeDir(root, cut), fake, cut);
     for (const mode of controls) await exerciseControl(makeDir(root, mode), fake, mode);
-    console.log(JSON.stringify({ status: "PASS", strongKills: cuts.length, restartsPerCut: 2, controlCases: controls,
+    for (const mode of dayCases) await dayScenario(makeDir(root, mode), fake, mode);
+    console.log(JSON.stringify({ status: "PASS", strongKills: cuts.length, restartsPerCut: 2, controlCases: [...controls, ...dayCases],
       node: process.version, sqlite: process.versions.sqlite, platform: process.platform }));
   } finally {
     try { await fake.stop(); } finally { await rmDirWithRetry(root); }
