@@ -147,11 +147,25 @@ async function login() {
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `
     const nativeFetch = window.fetch.bind(window);
-    window.observed = { creates: 0, receipts: 0, details: 0, drop: false, unsafe: false };
+    window.observed = { creates: 0, receipts: 0, details: 0, drop: false, unsafe: false, streams: 0, lists: 0 };
+    window.EventSource = class extends EventSource {
+      constructor(url, options) {
+        super(url, options);
+        if (new URL(url, location.origin).pathname === "/api/events") window.observed.streams++;
+      }
+    };
     window.fetch = async (url, init) => {
       const addr = new URL(String(url), location.origin);
-      if (!addr.pathname.startsWith("/api/v3/research/")) return nativeFetch(url, init);
       const stats = window.observed;
+      if (addr.pathname === "/api/conversations" && (!init?.method || init.method === "GET")) stats.lists++;
+      if (addr.pathname === "/api/budget/summary" && stats.defer) {
+        stats.defer = false;
+        const previous = await nativeFetch(url, init);
+        await previous.clone().arrayBuffer();
+        await new Promise(release => { stats.release = release; });
+        return previous;
+      }
+      if (!addr.pathname.startsWith("/api/v3/research/")) return nativeFetch(url, init);
       if (addr.origin !== location.origin || addr.search || addr.hash || init?.method !== "POST") stats.unsafe = true;
       if (addr.pathname.endsWith("/create")) stats.creates++;
       if (addr.pathname.endsWith("/receipt")) stats.receipts++;
@@ -231,7 +245,7 @@ async function newest(): Promise<Task> {
 // panel. Read its source independently after each settled checkpoint. This
 // isolated host has earlier captures/research but no other work in flight.
 let sidebarChecks = 0;
-async function expectSettledSidebar() {
+async function expectSettledSidebar(releaseOlder = false) {
   const summary = await cdp.evalJs<{ settled: number; held: number; bound: number }>(`(async () => {
     const response = await fetch("/api/budget/summary", { cache: "no-store" });
     const data = await response.json();
@@ -241,15 +255,58 @@ async function expectSettledSidebar() {
   assert.ok(Number.isSafeInteger(summary.settled) && summary.settled >= 0);
   assert.equal(summary.held, 0);
   assert.equal(summary.bound, 0);
-  await cdp.waitFor(`(() => {
+  const matches = `(() => {
     const bar = document.querySelector(".console-budget");
     const settled = bar?.querySelector("strong span[title]")?.title;
     const held = bar?.querySelector(".console-budget-row span[title]")?.title;
     return settled?.endsWith(" · ${summary.settled.toLocaleString("en-US")} μUSD") &&
       held?.endsWith(" · 0 μUSD") && !bar.querySelector("[data-sidebar-bound-mu]") &&
       bar.querySelector("progress")?.value === ${summary.settled};
-  })()`, 5_000);
+  })()`;
+  await cdp.waitFor(matches, 5_000);
+  if (releaseOlder) {
+    await cdp.evalJs("window.observed.release(); delete window.observed.release");
+    await painted();
+    assert.equal(await cdp.evalJs(matches), true, "older held summary replaced the settled balance");
+  }
   sidebarChecks++;
+}
+
+// A15: complete existing matrix runs while the owner is typing in chat.
+// Neither a delayed summary nor a missed event may require a view switch.
+async function settleInChat(barrier: "older" | "disconnected") {
+  assert.equal((await fake.waitBarrier(barrier)).arrived, true);
+  await see("[data-research-status=running]");
+  const older = barrier === "older";
+  if (older) await cdp.evalJs("window.observed.defer = true");
+  await click("[data-nav-view=chat]");
+  if (older) await cdp.waitFor("!!window.observed.release");
+  await see("[data-chat-input]:enabled");
+  await click("[data-chat-input]");
+  const draft = "仍在编辑的消息";
+  await cdp.send("Input.insertText", { text: draft });
+  await painted();
+  const lists = await cdp.evalJs<number>("window.observed.lists");
+  await cdp.send("Network.enable");
+  const offline = (value: boolean) => cdp.send("Network.emulateNetworkConditions",
+    { offline: value, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  try {
+    if (!older) { await offline(true); await cdp.waitFor("!navigator.onLine"); }
+    await fake.releaseBarrier(barrier);
+    await eventually(async () => fixture!.host.govDb.prepare(
+      "SELECT status FROM research_tasks ORDER BY created_at DESC LIMIT 1").get()?.status ===
+      (older ? "completed" : "partial"));
+  } finally { if (!older) { await offline(false); await cdp.waitFor("navigator.onLine"); } }
+  await expectSettledSidebar(older);
+  assert.equal(await cdp.evalJs("window.observed.streams"), 1);
+  assert.equal(await cdp.evalJs("window.observed.lists"), lists);
+  assert.equal(await cdp.evalJs("document.querySelector('[data-chat-input]').value"), draft);
+  await cdp.evalJs("document.querySelector('[data-chat-input]').select()");
+  await key("Backspace", 8);
+  await cdp.waitFor("!document.querySelector('[data-chat-input]').value");
+  await click("[data-nav-view=workspace]");
+  await act("open-research");
+  await click("[data-research-row]");
 }
 
 async function cleanBrowser(task: Task) {
@@ -317,8 +374,15 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
   const special = row === samples[0] && entry === "selection" && !reverse;
   const pause = special && group === "lookup";
   const close = row === samples[1] && entry === "chat" && reverse && group === "sufficient";
+  const away = row === samples[0] && entry === "chat" && reverse;
+  const barrier = away && group === "sufficient" ? "older" : away && group === "gap" ? "disconnected" : undefined;
   const count = recordCount();
   const requests = await physical();
+  if (barrier === "older") {
+    await click("[data-nav-view=chat]");
+    await act("new-conversation");
+    await see("[data-chat-input]:enabled");
+  }
   const before = await cdp.evalJs<number>("window.observed.creates");
   await choose(row, entry);
   const selected: Role[] = ["old", "decision"];
@@ -343,9 +407,10 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
   }
   const scripts = group === "lookup"
     ? [model({ tool: "locate", index: 3 }, pause ? "pause" : undefined), model(finish)]
-    : [model({ tool: "finish", gap: group === "gap" }, close ? "close" : undefined)];
+    : [model({ tool: "finish", gap: group === "gap" }, close ? "close" : barrier)];
   await fake.queue({ scripts });
   await act("confirm-research");
+  if (barrier) await settleInChat(barrier);
   if (pause) {
     assert.equal((await fake.waitBarrier("pause")).arrived, true);
     await see("[data-research-status=running]");
@@ -587,7 +652,7 @@ try {
     }
   }
   assert.equal(records.length, 24);
-  assert.equal(sidebarChecks, 4);
+  assert.equal(sidebarChecks, 6);
   await historyPage();
   await offlineAndBack();
   const task = await revise();
@@ -622,7 +687,7 @@ try {
     readRevoked: true, noWriteback: true, model: "synthetic", realModel: "NOT_RUN", humanReview: "NOT_RUN" }));
   assert.ok(legible, "Expected four distinct rendered Chinese glyphs in the research heading");
 } finally {
-  await Promise.all(["pause", "close", "cancel"].map(name => fake.releaseBarrier(name).catch(() => {})));
+  await Promise.all(["pause", "close", "cancel", "older", "disconnected"].map(name => fake.releaseBarrier(name).catch(() => {})));
   await browser?.close();
   await fixture?.close();
   await fake.stop();
