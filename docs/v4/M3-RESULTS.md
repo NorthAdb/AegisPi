@@ -7,11 +7,11 @@
 | 契约 | 可观察结果与独立预期 | 预定入口（仓库根 `node tests/v4/…`） | 必过组数 | 初始 |
 |---|---|---|---:|---|
 | R01 | 选材/空白 × Quartz/Maple × 正反序 × 充足/可补/不可补，实际动作与请求可核对 | run-m3-runtime.ts、run-m3-browser.ts | 3 | NOT_RUN |
-| R02 | 临界次数、费用、角色和池、竞争、截止、失败重试、重复与熔断，无超支 | run-m3-storage.ts、run-m3-runtime.ts | 6 | NOT_RUN |
+| R02 | 临界次数、费用、角色和池、竞争、截止、失败重试、重复与熔断，无超支 | run-m3-storage.ts、run-m3-runtime.ts；另补 run-m3-adapter.ts | 6 | NOT_RUN |
 | R03 | 浏览器关闭、五处进程强杀、复核后恢复、取消晚到；两轮重启不增加已完成或不明调用 | run-m3-recovery.ts、run-m3-browser.ts | 8 | NOT_RUN |
 | R04 | 仅明确授权的范围和目的地可达，分清撤披露与撤读，计算关闭 | run-m3-evidence.ts、run-m3-runtime.ts、run-m3-browser.ts | 5 | NOT_RUN |
 | R05 | 逐条定位冻结原文、矛盾与版本分开，完整记录才算对应环境实测 | run-m3-evidence.ts、run-m3-runtime.ts | 7 | NOT_RUN |
-| R06 | 报告可重看，写入增量 0；独立原条目完整审阅并仅批准一次 | run-m3-runtime.ts、既有 E06 与浏览器 | 3 | NOT_RUN |
+| R06 | 报告可重看，写入增量 0；独立原条目完整审阅并仅批准一次 | run-m3-runtime.ts、既有 E06 与浏览器；主验收 run-m3-isolation.ts（新页和 --existing） | 3 | NOT_RUN |
 
 共 32 个必过组，组内枚举分别计数，不允许抵消。受控网页与本地替身只提出建议，不执行产品调度。迁移、G01–G06、双端与审计另列。未锁定自然收益、视觉偏好或真实性能阈值，不据此作放行判断。
 
@@ -89,3 +89,11 @@ node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence
 ```
 
 R02 的额度及时限还由 `tests/v4/run-m3-adapter.ts` 覆盖；R06 独立正向批准及零越界写入的主入口为 `tests/v4/run-m3-isolation.ts`。下文未登记结果的门禁仍待当前候选复跑。[首个固定候选及修复对照](M3-AUDIT.md)。
+
+### 第四轮之后的同机对照
+
+1. Linux 在原 Watchdog 候选之后独立检出签收版本。单独核对同一原始文件、30 对、额外模型调用和 p95 限额。只要候选不合格就不能通过。
+2. Windows 上保留候选原版 R08C 脚本和 25s 辅助进程配置，之后再做系统预检。预检独立比较系统运行时加载、标准流和临时文件原子改名，不读取保护数据，也不以环境诊断代替业务通过。
+3. G05 原始脚本未更改。Windows 预装的 Edge、Chrome 都须在候选通过 G05、原触控和新增焦点复核；Chrome 还直接运行原签收版 G05 和签收版触控。签收图片与候选图片仍用同机同浏览器。原始脚本从不代替应用程序聚焦，也不因失败加长 20s。
+4. 为什么单列 Windows 签收对照：第三、四轮原签收检出自身在 Edge 上确实不能移焦，候选修复不可能改变历史版本。新增对照不是原四个作业的一部分。`signedDiagnostics` 分别列出签收 R08C、Edge 旧 G05、原触控与额外 trace 的真实退出码；仅这些明确的旧版路径、失败位置可另列，仍记 FAIL，其他错误、不执行、异常信号继续阻断。候选命令从无豁免。考察焦点的是可操作的真实按键，不能用抽屉已显示代替。
+5. `node tests/v4/run-m3-scope-audit.ts` 在两个候选操作系统上按独审归档输入运行，不读取首次评分作为预期。完整匹配、两侧待核、错关分开报告；任何错关或整组全拒绝均失败。这是 R05 之外的补证。
