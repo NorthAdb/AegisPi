@@ -190,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     permissions:
@@ -280,7 +280,15 @@ jobs:
           fs.rmdirSync(probe);
           console.log("Canonical temporary path and rename verified");
           '@ | node
+      - name: Measure the inert Windows helper before the hosted gates
+        id: system_probe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: node tests/v4/run-m3-windows-preflight.ts
+      # Keep either failure red, but still collect the unmodified candidate
+      # and signed results if this isolated system probe alone failed.
       - name: Verify M3, paired recovery, browser flow and visual controls
+        if: ${{ !cancelled() && (success() || (failure() && steps.system_probe.outcome == 'failure')) }}
         shell: pwsh
         id: research
         env:
@@ -309,7 +317,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
