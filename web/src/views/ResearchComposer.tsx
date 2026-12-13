@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { cognitiveApi } from "../client/api";
 import { researchApi, researchError, taskRef, type ResearchIntent, type ResearchOptions,
   type ResearchOrigin, type TaskRef, type Tool } from "../client/research";
-import { MaterialPicker, type Material } from "./ResearchMaterials";
+import { materialName, MaterialPicker, type Material } from "./ResearchMaterials";
 
 type Props = { origin: ResearchOrigin; onClose: () => void; onOpened: (key?: TaskRef) => void };
 type Setup = { options: ResearchOptions; materials: Material[]; question: string; entry: ResearchIntent["entry"] };
@@ -19,7 +19,7 @@ async function prepare({ itemId, parent }: ResearchOrigin, signal: AbortSignal):
     if (signal.aborted) return;
     const result = await cognitiveApi.item(id);
     if (!result.data.ok || result.data.item.status !== "READY" || !result.data.item.rawPath) return;
-    materials.push({ kind: "item", value: id, label: result.data.item.title });
+    materials.push({ kind: "item", value: id, label: result.data.item.title, archive: result.data.item.rawPath });
   }
   for (const value of task?.pages ?? []) materials.push({ kind: "page", value, label: value });
   for (const value of task?.extraPages ?? []) materials.push({ kind: "extra", value, label: value });
@@ -214,7 +214,7 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
           <p className="research-question">{review.question}</p>
           <dl className="research-summary">
             <div><dt>直接读取</dt><dd>{materials.filter((row) => row.kind !== "extra")
-              .map((row) => row.kind === "item" ? row.label : row.value).join("、") || "无"}</dd></div>
+              .map((row) => row.kind === "item" ? materialName(row) : row.value).join("、") || "无"}</dd></div>
             <div><dt>按需补查</dt><dd>{review.extraPages.join("、") || "无"}</dd></div>
             <div><dt>联网</dt><dd>{review.urls.length ? review.urls.join("\n") : "关闭"}</dd></div>
             <div><dt>模型</dt><dd>{review.slotName} · {review.provider} / {review.modelId} · 最多 {review.maxModels} 次</dd></div>
