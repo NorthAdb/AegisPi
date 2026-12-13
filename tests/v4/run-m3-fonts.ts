@@ -110,6 +110,15 @@ await withLayoutFixture(async ({ cdp, fixture, fake, viewport }) => {
   await clickConsole(cdp, "[data-cognitive-item]");
   await cdp.waitFor("!!document.querySelector('[data-mobile-detail=true] [data-inbox-detail]')");
   samples.push(await measure(cdp, 390));
+  // The legacy screenshot can catch different disclosure states. Exercise
+  // one real open and close after the narrow detail actually has layout.
+  await painted(cdp);
+  assert.equal(await cdp.evalJs("document.querySelector('.reading-analysis').open"), false);
+  await clickConsole(cdp, ".reading-analysis summary");
+  await cdp.waitFor("document.querySelector('.reading-analysis').open === true");
+  await painted(cdp);
+  await clickConsole(cdp, ".reading-analysis summary");
+  await cdp.waitFor("document.querySelector('.reading-analysis').open === false");
   assert.deepEqual(await cdp.evalJs("window.aegisUiIssues"), { consoleErrors: [], resizeObserver: [], csp: [], external: [] });
   const ok = samples.length === 2 && samples.every(valid);
   console.log(JSON.stringify({ id: "m3-fonts", checkoutSha, status: ok ? "PASS" : "FAIL", samples }));
