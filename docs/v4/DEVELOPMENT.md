@@ -10,7 +10,7 @@
 
 ## M0　基线与反例
 
-**先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。查看 [M0 签收记录](README.md#m0-results)和 [M1 工作顺序](README.md#next)。
+**先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。查看 [M0 签收记录](README.md#m0-results)和 [M1 签收记录](M1-FINAL-REPORT.md)。
 
 从 B01 开始。复用[现有夹具](../../evals/cognitive-bench/axis-a-fixtures.ts)和历史 JSON，自动检查样本 ID、分支和计分单位。B02 供 K01～K06 前后对照，B03 供 E02～E04 重放，B04 供 G01、R04 复用。同步补 [G04](#gates) 的现有 CLI 分层检查。无需私人文章或真实模型。
 
@@ -105,7 +105,7 @@ node docs/v4/examples/replay-v3.mjs
 
 ## M1　找到原文
 
-**准入。** M0 已签收，[ADR-0011](../adr/0011-v4-vault-disclosure.md) 已裁定。按 [M1 交接单](M1-HANDOFF.md)从 C1 安全修正与首批 K05 开始。核对[迁移边界](#storage)，新隐私键与旧授权的安全修正独立提交，未通过相关 K05 反例前不得启用新索引或向模型提供新结果。K01 单独测去污染，分词和排序另验。
+**准入。** M0 已签收，[ADR-0011](../adr/0011-v4-vault-disclosure.md) 已裁定。M1 已[签收](M1-FINAL-REPORT.md)。历史实施按 [M1 交接单](M1-HANDOFF.md)从 C1 安全修正与首批 K05 开始。核对[迁移边界](#storage)，新隐私键与旧授权的安全修正独立提交，未通过相关 K05 反例前不得启用新索引或向模型提供新结果。K01 单独测去污染，分词和排序另验。
 
 改动入口为 [`cognitive-pipeline.ts` 的自动关联调用](../../src/runtime/cognitive-pipeline.ts)和 [`createWikiStore.retrieveRelatedWikiPages`](../../src/capabilities/cognitive/wiki-store.ts)。
 
@@ -209,6 +209,8 @@ type LocateResult = WindowText & { ok: true };
 <a id="m2"></a>
 
 ## M2　可信知识修订
+
+[M1 已签收](M1-FINAL-REPORT.md)。参阅 [M2 开工交接单](M2-HANDOFF.md)核对 B03 基线和旧提案兼容。
 
 **把双边证据核对和最后一次写入检查分开。** 拒绝无依据草稿，同时保证正确的局部增补可以落盘。 实施前确认[修订与快照的键及兼容方案](#storage)。
 
@@ -359,7 +361,7 @@ type LocateResult = WindowText & { ok: true };
 
 ### 宿主增量迁移与版本键
 
-以 [`openGovernanceDb`](../../src/governance/db.ts) 的 v19 为起点。业务数据仍由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留 [v3 去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。以下是逻辑约定，按需分期建表。每个新迁移从当时的下一个可用 `user_version` 顺序递增，首次预计 20。
+以 [`openGovernanceDb`](../../src/governance/db.ts) 的 v19 为起点。业务数据仍由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留 [v3 去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。以下是逻辑约定，按需分期建表。每个新迁移从当时的下一个可用 `user_version` 顺序递增，M1 已迁移至 v21，M2 首次迁移前复核实际版本。
 
 | 阶段 | 持久化与验证 |
 |---|---|

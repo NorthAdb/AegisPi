@@ -1,14 +1,16 @@
 # M1 分段实测
 
-**最新候选**　[审计复验](M1-AUDIT-RETEST.md)记录 `218a94e` 后的修复与重测。下文 `83471ad` 的搜索缓存实现及其延迟只用于历史比较。原始 B02、M1-K06 和首轮证据均保留。
+> 历史归档 · 保留原提交的结论及复跑条件。当前状态见[正式签收](../../M1-FINAL-REPORT.md)。
 
-以 [交接单](M1-HANDOFF.md) 为判据。以下本机记录均为 Windows x64，Node 22.23.5、npm 10.9.9、SQLite 3.54.1，使用临时 Vault、合成资料和回环替身。未用真实模型。未列为通过的项目不能据此签收。
+**最新候选**　[审计复验](../../M1-AUDIT-RETEST.md)记录 `218a94e` 后的修复与重测。下文 `83471ad` 的搜索缓存实现及其延迟只用于历史比较。原始 B02、M1-K06 和首轮证据均保留。
+
+以 [交接单](../../M1-HANDOFF.md) 为判据。以下本机记录均为 Windows x64，Node 22.23.5、npm 10.9.9、SQLite 3.54.1，使用临时 Vault、合成资料和回环替身。未用真实模型。未列为通过的项目不能据此签收。
 
 ## C1 与首批 K05
 
 独立检出 `c8c26684e178a10e90abd453521ff57b58657f19` 并用 `npm.cmd ci --offline` 安装。历史 `node evals/v4-m0/run-all.ts` 五套退出 0，`node tests/v3/run-trust-profile-and-vault-writer.ts` 退出 0。保留当时仅本地授权可发的反例，CI 用独立 historical-m0 作业复验。
 
-[ADR-0011](../adr/0011-v4-vault-disclosure.md) 收紧披露。限制与父版本由治理库存储，私密许可按来源版本、目标、槽位与用途绑定。删除页头不能降级。无法确认的旧布尔档、可编辑的合成索引与日志不作模型输入。雷达从具备权限的主题重建线索。受限页仍可本地读取。设置只授权当前版本，撤销不能回收已发送字节。
+[ADR-0011](../../../adr/0011-v4-vault-disclosure.md) 收紧披露。限制与父版本由治理库存储，私密许可按来源版本、目标、槽位与用途绑定。删除页头不能降级。无法确认的旧布尔档、可编辑的合成索引与日志不作模型输入。雷达从具备权限的主题重建线索。受限页仍可本地读取。设置只授权当前版本，撤销不能回收已发送字节。
 
 | 本机命令（每项退出 0） | 观察 |
 |---|---|
@@ -70,7 +72,7 @@ Windows 锁定环境，以下各条 node 命令退出 0。每个脚本路径均�
 
 `a732137` 在 Windows 与 [Linux](https://github.com/NorthAdb/AegisPi/actions/runs/49066335997/job/150929638190) 运行 `node evals/v4-m1/run-k06.ts --full`。两端均退出 0。两端均复用相同的 21 页、46 问与 schema 2 标注。每端在同机逐阶段回放。历史阶段只在隔离目录载入固定提交的源码。每个阶段五次独立 q09 冷启动，暖测全量两轮。可比预算每页最多 1200 个 UTF-16 单元且不超过 3600 字节，产品手动模式只限 3600 字节，关联模式仍有限制。每问最多五页各一窗。
 
-[双端原始统计与逐题变化](M1-K06.json) 包含各阶段提交、CPU 与内存、用时、读写、组别分子分母和两套预算的原文区间。rows 与 changes 按查询 ID 对应，含新增、丢失、下降、困难负例与标题证据。两端逐题结果相同，合并保留一份。下表时间为毫秒 p50/p95，库和索引为 dbstat 逻辑字节。冷耗时自初建开始，暖写入为总 SQLite 变化数。共享机器上存在并行回归负载，绝对用时仅供参考。
+[双端原始统计与逐题变化](../../M1-K06.json) 包含各阶段提交、CPU 与内存、用时、读写、组别分子分母和两套预算的原文区间。rows 与 changes 按查询 ID 对应，含新增、丢失、下降、困难负例与标题证据。两端逐题结果相同，合并保留一份。下表时间为毫秒 p50/p95，库和索引为 dbstat 逻辑字节。冷耗时自初建开始，暖写入为总 SQLite 变化数。共享机器上存在并行回归负载，绝对用时仅供参考。
 
 | 系统 | 阶段 | Recall | MRR | 覆盖/40 | 首条/40 | 初建 | 首查 | 冷总计 | 暖查 | 短路/92 | 暖写入 | 库 | 索引 |
 |---|---|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|
@@ -115,16 +117,16 @@ K04 失败作业原样复跑成功。后续 [K06 首轮 CI](https://github.com/N
 | G02、G03 | 通过 | 影子回放与隔离合成夹具，未调用付费模型 |
 | G04 | 通过 | 分层、冻结及完整性、构建、SDK、Docker 与浏览器回归 |
 | G05 | NOT_RUN（交接时）→ PASS（见下方终验） | 交接时单独拆出；下方收尾阶段已完成全站重构、前后对照与双端浏览器 E2E |
-| G06 | 已提交 | 本文、JSON、[最终报告](M1-FINAL-REPORT.md)与 tests/README.md 的复跑命令 |
+| G06 | 已提交 | 本文、JSON、[最终报告](../../M1-FINAL-REPORT.md)与 tests/README.md 的复跑命令 |
 
-建议复核 C1、M1 检索接口与 G05 前端重构，整体见[M1 最终交付报告](M1-FINAL-REPORT.md)。公开合成测试不代表真实 Vault 的质量和开销。
+建议复核 C1、M1 检索接口与 G05 前端重构，整体见[M1 最终交付报告](../../M1-FINAL-REPORT.md)。公开合成测试不代表真实 Vault 的质量和开销。
 
 ## 最终收尾：遗留问题处理、G05 前端重构与双端复验
 
 在交接提交 `0c9d95b` 之后，按 `codex/v4` 原子提交依次完成剩余收尾，不修改历史记录与 `M1-K06.json`：
 
 - **Axis B RSS 时序与静默窗修复（`1046868`）**：在 `evals/cognitive-bench/run-axis-b-trifecta.ts` 固定时钟 `2026-12-13T06:00:00Z`（避开香港时间 01:00–05:00 夜间 Wiki Lint 静默窗），并对 `POST /radar/sources` 后台异步 `kick()` 早于手动 `/pull` 完成拉取的微秒级竞态增加严格数据库状态核验（仅当目标源已由本次请求拉取且 `last_checked_at`/`last_content_hash` 非空、`consecutive_failures === 0` 时接受 `unchanged`），生产策略零改动。Windows 连续 3/3 次及 `npm.cmd run eval:cognitive-bench:ci` 全过。
-- **K04 重复读盘消除与规模实测（`8ed24bd`、`408cf64`）**：在 `src/capabilities/workspace/reader.ts` 新增 `listWorkspaceFilePaths()`，`src/capabilities/cognitive/wiki-index.ts` 的 `reconcile()` 改用路径枚举（对账 21 页无变化读取由 `42 次 / 66,754 B` 降至 `21 次 / 33,377 B`，严格每文件 1 次含权限/扫描/TOCTOU 核验的读取），`search()` 同步复用当次调用 `visible` 缓存消除命中页二次读盘。新增 `evals/v4-m1/bench-scale.ts` 实测 21/50/100/200 合成页线性读盘、查询 0 FTS 写入与单页增改删固定 `14/27/13` 次 SQLite 变更，结果见 [scale-benchmark.json](evidence/M1/scale-benchmark.json)。
+- **K04 重复读盘消除与规模实测（`8ed24bd`、`408cf64`）**：在 `src/capabilities/workspace/reader.ts` 新增 `listWorkspaceFilePaths()`，`src/capabilities/cognitive/wiki-index.ts` 的 `reconcile()` 改用路径枚举（对账 21 页无变化读取由 `42 次 / 66,754 B` 降至 `21 次 / 33,377 B`，严格每文件 1 次含权限/扫描/TOCTOU 核验的读取），`search()` 同步复用当次调用 `visible` 缓存消除命中页二次读盘。新增 `evals/v4-m1/bench-scale.ts` 实测 21/50/100/200 合成页线性读盘、查询 0 FTS 写入与单页增改删固定 `14/27/13` 次 SQLite 变更，结果见 [scale-benchmark.json](../../evidence/M1/scale-benchmark.json)。
 - **G05 改版前基线截图与全站重构（`408cf64`、`20b50ac`、`64f8d8b`、`05da5e5`、`83471ad`）**：在改动任何生产前端文件前，于未改构建 `0c9d95b` 上采集 34 张同数据基线截图至 `docs/v4/evidence/M1/before/`；随后完成石墨深色/冷白浅色主题、斜切品牌标志、钴蓝选中态、PWA `aegispi-static-v2` 升级、`#0f1218` 主题色、无首屏闪烁主题切换、“等你处理”两栏主从结构与“工作台”独立 C2 全文搜索/定位、四视图统一打磨及 R14B 币种选择器显式标记修复，于 `05da5e5` 采集 34 张改版后同数据截图至 `docs/v4/evidence/M1/after/`（全部 `overflow: 0`、零控制台/CSP/外链报错）。新增 `tests/v4/run-g05-browser-e2e.ts` 并接入 `.github/workflows/ci.yml`。
-- **最终冻结候选 `run-k06.ts --full`（`83471ad`）**：Windows 实测另存为 [k06-final-windows.jsonl](evidence/M1/k06-final-windows.jsonl)，`status: "PASS"`，`comparable` 与 `product` 质量指标与 `M1-K06.json` 逐项完全一致（全量 Recall `0.9875`、MRR `1.0000`、覆盖 `39/40`、首条 `39/40`、保留集 `17/17`、无答案误报 `0/6`）。同轮对照中，无变化对账由 `k04` 的 `42 次 / 66,754 B / 171.2 ms` 降至 `21 次 / 33,377 B / 101.0 ms`；冷启动端到端 p50 由 `408.3 ms` 降至 `266.8 ms`；暖查询 p50 为 `100.3 ms`（`product` `99.9 ms`），较同轮 v3 `207.8 ms` 降约 51.7%，查询 FTS 写入保持 `0`。
-- **双端全量 CI 验证**：推送 `83471ad` 触发的 Linux GitHub Actions [49071557273](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273) 四项作业（`historical-m0`、`typecheck-build-sdk`、`linux-core-and-v3-gates`、`linux-docker-and-browser-e2e`）首次全部成功。完整签收汇总与证据索引见 [M1-FINAL-REPORT.md](M1-FINAL-REPORT.md)。
+- **最终冻结候选 `run-k06.ts --full`（`83471ad`）**：Windows 实测另存为 [k06-final-windows.jsonl](../../evidence/M1/k06-final-windows.jsonl)，`status: "PASS"`，`comparable` 与 `product` 质量指标与 `M1-K06.json` 逐项完全一致（全量 Recall `0.9875`、MRR `1.0000`、覆盖 `39/40`、首条 `39/40`、保留集 `17/17`、无答案误报 `0/6`）。同轮对照中，无变化对账由 `k04` 的 `42 次 / 66,754 B / 171.2 ms` 降至 `21 次 / 33,377 B / 101.0 ms`；冷启动端到端 p50 由 `408.3 ms` 降至 `266.8 ms`；暖查询 p50 为 `100.3 ms`（`product` `99.9 ms`），较同轮 v3 `207.8 ms` 降约 51.7%，查询 FTS 写入保持 `0`。
+- **双端全量 CI 验证**：推送 `83471ad` 触发的 Linux GitHub Actions [49071557273](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273) 四项作业（`historical-m0`、`typecheck-build-sdk`、`linux-core-and-v3-gates`、`linux-docker-and-browser-e2e`）首次全部成功。完整签收汇总与证据索引见 [M1-FINAL-REPORT.md](../../M1-FINAL-REPORT.md)。

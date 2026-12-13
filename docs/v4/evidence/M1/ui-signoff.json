@@ -1,0 +1,252 @@
+{
+  "commit": "869eca88576a1150dee2c82d435f211e55cefe0c",
+  "capturedAt": "2026-12-13T07:31:58.913Z",
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1",
+    "browser": "Edg/158.0.4370.61"
+  },
+  "shotCount": 34,
+  "shots": [
+    {
+      "name": "01-offline-1280x800-dark.png",
+      "sha256": "bcf13b629c1de1e5fef9452b0c10292208c8c9a7a84aab2f7b0dedd8cc65ea85",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "01-offline-1280x800-light.png",
+      "sha256": "b89235715352c7f1c762dbbc297ebc36549630835d5275fa6d7e8d3901584a5c",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "01-offline-390x844-dark.png",
+      "sha256": "6ca057711fc6845ba2ca4df925b50253ccd3ece022f6878ccd02bfbf249bc5b4",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "01-offline-390x844-light.png",
+      "sha256": "afa116147e1acf66c1cbe66c0b48cafb90311f5bbac1602cf615310a172b073e",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "02-login-1280x800-dark.png",
+      "sha256": "1fab3104b47bd13e12cd08da19cd6a6fc01e96bba497c6f7bad6c477f1663cb1",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "02-login-1280x800-light.png",
+      "sha256": "8b4751388a6098795db11872a0380e2bd18a6bac840c41c255737ef525693930",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "02-login-390x844-dark.png",
+      "sha256": "13207f5be7de19fcfdfcc2a3e97e8f320ee4518326696e240229ffcce3b73e55",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "02-login-390x844-light.png",
+      "sha256": "b93cbfa7aee6094d9770b36ba6824ffd5b944ff5d63be4a702a628ad17feb0bc",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "03-chat-empty-1280x800-dark.png",
+      "sha256": "cc0a06f14093a5ecdda39ef61b236f6fe3b32484dde5911df8f6def07bffe268",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "03-chat-empty-1280x800-light.png",
+      "sha256": "170702a35c310ec5d7d89f0ab3482b1cfd371dab36266c3bfdcf7f3d03e2ccfe",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "04-chat-1280x800-dark.png",
+      "sha256": "41fca26cafcdedbf49078e39519418bb3a238515a704ed2b4f0a072dec159904",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "04-chat-1280x800-light.png",
+      "sha256": "b705ab456bdb6301738bb7339cebe64a8412b9149ac11f904f35b30d632654f6",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "04-chat-390x844-dark.png",
+      "sha256": "ee4a6273004d8bff7cd7357f216fa22caca7cc54fc88465c1df149db4d675af1",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "04-chat-390x844-light.png",
+      "sha256": "5582b38237660721e0a9a1d1d720d2e65bdcbccbb49462ef9e3a65f678ef2747",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "05-approvals-1280x800-dark.png",
+      "sha256": "f7f397d8a8b42a1e0f25fdc511c7f85660b220f4e318bb1c628af4b9cf14a68a",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "05-approvals-1280x800-light.png",
+      "sha256": "fcc83fe193d1f2dcbbb832bcc7269b7abde2b8b30d9b0e50c7dc5130b771f65d",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "05-approvals-390x844-dark.png",
+      "sha256": "f2a278bc891a7bc0c79183b9b8b8d3b3cbe1b26cc6ed55fffb8cea6c8fa2d518",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "05-approvals-390x844-light.png",
+      "sha256": "30479f8ab79bf0d8b33fe7cde07fffa954b32a90bab5643091466047b9ed8c34",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "06-workspace-1280x800-dark.png",
+      "sha256": "b0c32d1ca0775eab5ab44c05de63fd94a66334a1ca5000c0c4f31e114145046f",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "06-workspace-1280x800-light.png",
+      "sha256": "09739b586eb6a808f1e08a6c55fe8b495dd1e61cb7f33b9eb39697dbe15e3e32",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "06-workspace-390x844-dark.png",
+      "sha256": "24feb0529412403c37172e9731f300db94248d7278a63b5d2cf1d58859cb709e",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "06-workspace-390x844-light.png",
+      "sha256": "1a3976723a0d10a4d0e335485ed05b330d334b7a8a6d9eedd8bf8a555478f96a",
+      "matchesAfter": true,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "07-memory-1280x800-dark.png",
+      "sha256": "8feb62fdace3a0a6128625d8c221bb63a66157dd6758d46965c30ca2e0949f04",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "07-memory-1280x800-light.png",
+      "sha256": "1082fdb601a109c7c680288ac2ca64fc18cccda11f2d2db3ead45799b2ae00ce",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "07-memory-390x844-dark.png",
+      "sha256": "0c9ebb6332a39ba6dba77710868fa6af73753dab3215bae6a6325dae3afa3640",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "07-memory-390x844-light.png",
+      "sha256": "cc643498d952208abef58ea3a2c7ccea9646847c715243fa2335317397973093",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "08-command-palette-1280x800-dark.png",
+      "sha256": "3a67be8bf02468284a8858a3ddc3ce644ca44853985f6495e4399c7ef5bea1e0",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "08-command-palette-1280x800-light.png",
+      "sha256": "e16329f1573d24b2aaa09108996a484d363d87ccaceac3e267a210d1743bb479",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "09-settings-1280x800-dark.png",
+      "sha256": "2fec9aeea9db861b72664c8555161bd66a3e1adb7c98e97ec08cae6db2f2c68c",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "09-settings-1280x800-light.png",
+      "sha256": "9e29eaac4a9f0b43d871738bcce0b9b9d3d7f51bd25c8e3e7dcdbfec8c93e368",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "09-settings-390x844-dark.png",
+      "sha256": "dbd616645b2a3bf64e170911262b4adda956fa018685a472db7f51dfca46163f",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "09-settings-390x844-light.png",
+      "sha256": "503fea7dd98d3f306cf75c102fdbb042c521656738a53c0cbf74857322e4f688",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "10-audit-drawer-1280x800-dark.png",
+      "sha256": "6334ed2bac412cb87301a67b8e8b5c4cd37afd345543a707ba1d15f74f2b112d",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    },
+    {
+      "name": "10-audit-drawer-1280x800-light.png",
+      "sha256": "31789ee3d72623250720dc18039776958e7136e2f48256e9c2f9dc6646990b54",
+      "matchesAfter": false,
+      "overflow": 0,
+      "issues": 0
+    }
+  ]
+}

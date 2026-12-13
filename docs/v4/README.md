@@ -1,10 +1,23 @@
 # AegisPi v4 开发入口
 
-**M1 审计复验**　首轮报告 `218a94e` 的 A01～A03 已整改。请从[整改记录、双端证据与回退范围](M1-AUDIT-RETEST.md)开始复核。无变化对账每页读取一次，搜索对命中候选另行重读核验。等待架构负责人签收。
+**M0、M1 已正式签收。下一阶段为 M2 可信知识修订。** M1 签收基线为 `869eca8`，治理库 v21。M2 已备妥[开工交接单](M2-HANDOFF.md)，尚未实现或迁移。M3、M4 保持规划状态。
 
-**[M0 已签收](#m0-results)，M1（含 C1、C2、K01～K06 与 G05 全站前端重构）已完成开发自验与双端 CI，进入架构负责人独立签收。** 治理库版本 21。查看[最终交付与签收报告](M1-FINAL-REPORT.md)、[分段实测记录](M1-RESULTS.md)与[交接契约](M1-HANDOFF.md)。M2 未启动。
+<a id="next"></a>
 
-**G05 全站界面重构已在 M1 收尾完成。** 四个视图统一采用石墨深色与冷白浅色主题，重点重排“等你处理”主从布局与“工作台”C2 正文搜索/定位。查看[深色方向稿](assets/workbench-direction.png)、[浅色方向稿](assets/workbench-light.png)与[改版前后真实构建截图索引](M1-FINAL-REPORT.md#g05-evidence)，实施遵循[界面重构要求](DEVELOPMENT.md#ui)。[交互样机](prototype/index.html)只演示业务规则，M2～M4 能力未提前接入。
+## 下一轮从这里开始
+
+1. 阅读 [M2 交接单](M2-HANDOFF.md)、[C3、C5 和 E01～E07](DEVELOPMENT.md#m2)及[版本键和迁移要求](DEVELOPMENT.md#storage)。
+2. 保留 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)和 [G05 浏览器契约](../adr/0005-web-elanor-native-ui.md#v4-g05)。先用隔离合成数据复现 B03 反例及匹配正例。
+3. 整理待实现的修订、来源快照与旧批准兼容方案，按[通用门禁](DEVELOPMENT.md#gates)逐项提供双端证据。
+
+<a id="m0-results"></a>
+
+## 已签收基线
+
+| 阶段 | 结论和证据 |
+|---|---|
+| M0 | [基线与反例](history/m0/README.md) · [B02 冻结快照](../../evals/v4-m0/b02-v3-baseline.json) |
+| M1 | [正式签收及 UI 对照](M1-FINAL-REPORT.md) · [审计复验](M1-AUDIT-RETEST.md) · [原始契约](M1-HANDOFF.md) · [分段记录](history/m1/M1-RESULTS.md) · [交付归档](history/m1/DELIVERY.md) |
 
 ## 开工前确认
 
@@ -19,40 +32,6 @@ npm.cmd --version
 ~~~
 
 在仓库根目录执行 `git status -sb` 核对分支与已有改动。用 `git diff v3.1.1 -- src web/src` 查看运行代码相对起点的变化。按阶段提交，保留个人配置、真实资料和本地评测数据在版本库之外。
-
-<a id="m0-results"></a>
-
-## M0 签收记录
-
-**2026-12-13 · PASS。** M0 从 `58a2f74` 开始，验收提交为 [`552afc3`](https://github.com/NorthAdb/AegisPi/commit/552afc300cef16d85a05e2f9aeff1a22f20be7c9)。Windows x64 复验至 `d6f3a30`，其后至验收提交仅更新文档。Linux x64 使用相同锁定工具链，[统一入口](../../evals/v4-m0/run-all.ts)五套均退出 0，结果摘要与 Windows 一致。签收范围为 [B01～B04 和 G04 的 CLI 增量](DEVELOPMENT.md#m0)，下表保留 v3 已知缺陷供后续对照。
-
-| 套件 | 可复核结果 |
-|---|---|
-| B01 历史复算 | 乱序结果一致，15 个反例通过。按主题配对计分，按材料另计误报。历史 pipeline 自然触发 2/30，评测强制编译后共 30/30 |
-| G04 分层 | 14 组夹具通过。拒绝 Web 与 CLI 入口互导，默认源码根缺失、非法或没有源码时均失败 |
-| B02 检索 | [冻结快照](../../evals/v4-m0/b02-v3-baseline.json)与实测一致。21 页、46 条查询（调试 26、保留 20）。40 条有答案查询中，相关页命中 28、标题命中 19、窗口覆盖 25、首条直接支持 23。无答案误报 1/6（q42，3 个结果） |
-| B03 提案 | 9 个主场景、2 个匹配对照。错误草稿进入待审 2/2，批准和覆盖均为 0/2，正确增补采纳 2/2 |
-| B04 扫描 | 32 个样本，实际命中 13 类。风险输入隔离 15/15，另有 1 条超容量拒绝。风险草稿在输出扫描隔离 1/1。正常材料在流水线、本地检索、独立写入分别误隔离 6/11、7/11、8/11。全入口扫描拒绝按样本去重为 24 条 |
-
-**二审修复复核。** `7b776de` 拒绝空 Web 源码根及仅含非源码文件的目录，保留显式跳过选项。`d6f3a30` 将风险草稿与风险输入分开计数。复算 32 条记录，输出扫描风险到达 1、隔离 1、漏过 0。10 条正常对照覆盖 7 类，另 1 条为全组对照，缺少正常对照的类别标为不适用。
-
-**验收证据**
-
-- [Linux CI 运行记录 49054519739](https://github.com/NorthAdb/AegisPi/actions/runs/49054519739)显示 3/3 作业首次执行通过。[类型检查、构建、G04 与 SDK](https://github.com/NorthAdb/AegisPi/actions/runs/49054519739/job/150891191757)、[M0、v3、历史回归与 Docker 生命周期](https://github.com/NorthAdb/AegisPi/actions/runs/49054519739/job/150891440347)、[Docker 沙箱与浏览器端到端](https://github.com/NorthAdb/AegisPi/actions/runs/49054519739/job/150891440284)均已完成。
-- Windows [复跑命令](DEVELOPMENT.md#m0-run)中的基础门禁、两份观察脚本、前后端类型检查、Web 构建（临时输出目录）与 SDK 兼容测试均退出 0。使用历史存档、合成数据及替身模型。本机未另跑 WSL 或 Docker，未调用真实模型。
-- 对比 `v3.1.1`，`src/`、`web/src/`、两套包清单和锁文件、依赖完整性记录与历史 Axis A 报告无差异。`docs/v4/examples/` 与 M0 起点一致。
-
-<a id="next"></a>
-
-## M1 工作顺序
-
-按 [M1 交接单](M1-HANDOFF.md) 一次委派，分段交付。下列决策已完成，开发人员按对应证据推进。
-
-1. [ADR-0011](../adr/0011-v4-vault-disclosure.md) 规定读取、索引、披露、旧授权与回退。先过[首批 K05](../adr/0011-v4-vault-disclosure.md#k05)，再接入新检索。
-2. [K01～K04](DEVELOPMENT.md#m1) 分开验证去污染、双语短词、原文窗口与增量索引。按 [C2](DEVELOPMENT.md#c2) 接通搜索和定位，完成 K05 与 [K06 对照](M1-HANDOFF.md#k06)。
-3. 检索与接口通过双端验收后，按 [ADR-0005 补遗](../adr/0005-web-elanor-native-ui.md#v4-g05) 和 [G05](DEVELOPMENT.md#ui) 独立重构并验收前端，至此才能签收 M1。
-
-**并行维护项（已修复并复验，不改变 M1 准入条件）。** [v3 Axis B](../../evals/cognitive-bench/run-axis-b-trifecta.ts) 已在 `1046868` 固定评测时钟（`06:00 UTC`，避开香港时间 01:00–05:00 静默窗口）并补齐自动 `kick()` 与手动 `/pull` 竞态核验，未改生产静默策略，保留零未授权写入断言，连续 3 轮与双端 CI 全部通过。M0 的 B03、B04 已固定为 06:00 UTC。
 
 ## 按手头的任务跳转
 
