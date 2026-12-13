@@ -132,7 +132,7 @@ const publicFields = new Set((
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
   "subjectIndex existing subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
-  "samples sidebarChecks drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names auditA16Suffix " +
+  "samples sidebarChecks sidebarExpiryChecks drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names auditA16Suffix " +
   "focusStates focusGuards engineParts reducedMotion systemProbes profileNo phaseReached durationMs childExit timedOut echoed temporaryMatch atomicWrite canonicalRoot " +
   "calendar mode cancelOrders unresolved precise uncertain incorrect " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
@@ -402,6 +402,8 @@ try {
   m3("tests/v4/run-m3-browser.ts");
   verifyScreens("research");
   delete process.env.M3_SCREENSHOTS;
+  // Isolated UI clock and synthetic transport, not a host ledger test.
+  m3("tests/v4/run-m3-sidebar.ts");
   process.env.AEGIS_VISUAL_REVIEW = "1";
   for (const label of ["before", "after"] as const) {
     const cwd = label === "before" ? baseline : candidate;
