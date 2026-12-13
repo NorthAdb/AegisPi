@@ -50,9 +50,9 @@ type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
 // G05 samples "发布说明" twice via CSS.getPlatformFontsForNode. A .notdef box
 // also counts as a glyph: the first Linux image rendered four DejaVu Sans
 // boxes. Require a known CJK face for each glyph, not just a matching count.
-function checkCjk(samples: Font[][]) {
+function checkCjk(samples: Font[][], indices = [0, 4]) {
   const cjk = /^(?:Noto (?:Sans|Serif) (?:CJK(?: (?:SC|TC|JP|HK|KR))?|SC|TC)|Source Han (?:Sans|Serif)(?: (?:SC|CN|TC))?|Microsoft YaHei(?: UI)?|SimSun(?:-ExtB)?|SimHei|DengXian|PingFang SC|微软雅黑(?: UI)?|宋体|黑体|等线|苹方-简|思源(?:黑|宋)体(?: CN)?)$/iu;
-  for (const index of [0, 4]) {
+  for (const index of indices) {
     const probe = samples[index]!;
     assert(probe.length && probe.every(font => !font.isCustomFont && cjk.test(font.familyName) &&
       Number.isSafeInteger(font.glyphCount) && font.glyphCount > 0), "Missing CJK face for G05 probe " + index);
@@ -60,7 +60,50 @@ function checkCjk(samples: Font[][]) {
   }
 }
 
-const visual: { label: Label; verified: boolean; count: number; browser?: string; fontSamples?: Font[][] }[] = [];
+type Glyphs = { expectedGlyphs: number; platformGlyphs: number; inkGlyphs: number; distinctGlyphs: number };
+type FontView = { viewportWidth: number; fontSamples: Font[][]; researchGlyphs: Glyphs[] };
+
+function fontRows(input: Font[][]): Font[][] {
+  assert(Array.isArray(input) && input.length === 8, "Expected eight font probes");
+  return input.map(group => {
+    assert(Array.isArray(group));
+    return group.map(({ familyName, glyphCount, isCustomFont }) => {
+      assert(typeof familyName === "string" && /^[\p{L}\p{N} ._-]{1,96}$/u.test(familyName));
+      assert(Number.isSafeInteger(glyphCount) && glyphCount > 0 && typeof isCustomFont === "boolean");
+      return { familyName, glyphCount, isCustomFont };
+    });
+  });
+}
+
+function verifyLiveFonts(output: string, checkoutSha: string) {
+  const { verified, observations } = parseReports(output);
+  const report = observations.at(-1);
+  assert(verified && report?.id === "m3-fonts" && report.checkoutSha === checkoutSha,
+    "Missing or mismatched live font report");
+  const views = report.samples as FontView[];
+  assert(Array.isArray(views));
+  assert.deepEqual(views.map(v => v.viewportWidth).sort((a, b) => a - b), [390, 1280]);
+  const samples = views.map(view => {
+    const fontSamples = fontRows(view.fontSamples);
+    assert.deepEqual(fontSamples.map(group => group.reduce((n, font) => n + font.glyphCount, 0)),
+      [4, 5, 7, 14, 4, 5, 7, 14], "Empty or incomplete live CDP font sample");
+    checkCjk(fontSamples);
+    assert(Array.isArray(view.researchGlyphs) && view.researchGlyphs.length === 2);
+    const researchGlyphs = view.researchGlyphs.map(({ expectedGlyphs, platformGlyphs, inkGlyphs, distinctGlyphs }) => {
+      assert.deepEqual([expectedGlyphs, platformGlyphs, inkGlyphs, distinctGlyphs], [4, 4, 4, 4],
+        "Missing or repeated live CJK outlines");
+      return { expectedGlyphs, platformGlyphs, inkGlyphs, distinctGlyphs };
+    });
+    return { viewportWidth: view.viewportWidth, fontSamples, researchGlyphs };
+  });
+  return { checkoutSha, samples };
+}
+
+const visual: {
+  label: Label; verified: boolean; count: number; browser?: string; fontSamples?: Font[][];
+  captureProbe?: "VALID" | "INVALID_EMPTY_CDP" | "INVALID"; emptyFontSlots?: number[];
+  liveFonts?: ReturnType<typeof verifyLiveFonts>;
+}[] = [];
 const docker = spawnSync("docker", ["version", "--format", "{{.Server.Os}}"], {
   timeout: 10000, windowsHide: true, encoding: "utf8",
 });
@@ -86,7 +129,7 @@ const publicFields = new Set((
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
   "subjectIndex existing subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
-  "researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime " +
+  "samples researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 " +
   "calendar mode cancelOrders unresolved " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
   "reloadedAnchors approvedFixtureRequests unapprovedRequests disclosureRevocation scopeRevocation modelCalls " +
@@ -114,7 +157,7 @@ function publicValue(value: unknown): unknown {
   }
   return undefined;
 }
-function receipts(output: string) {
+function parseReports(output: string) {
   const observations: Record<string, unknown>[] = [];
   let part = "";
   for (const line of output.split(/\r?\n/)) {
@@ -128,19 +171,24 @@ function receipts(output: string) {
   }
   const verified = !part && observations.at(-1)?.status === "PASS" &&
     !observations.some(item => item.status === "FAIL" || item.status === "NOT_RUN");
+  return { verified, observations };
+}
+function receipts(output: string) {
+  const { verified, observations } = parseReports(output);
   return { verified, observations: observations.map(publicValue) };
 }
 
 // Continue independent checks after a failure, but never convert failure or omission to success.
 let browserUnavailable = false;
-function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false) {
+function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false, scriptRoot?: string) {
   const [entry, ...args] = command.split(" ");
   assert(entry);
   const started = Date.now();
   console.log("::group::node " + command);
+  const program = scriptRoot ? join(scriptRoot, entry) : entry;
   const notRunReason = browserUnavailable ? "Chromium or Edge unavailable" :
-    !existsSync(join(cwd, entry)) ? "Required entry is missing" : undefined;
-  const child = notRunReason ? undefined : spawnSync(process.execPath, [entry, ...args, ...extra], {
+    !existsSync(resolve(cwd, program)) ? "Required entry is missing" : undefined;
+  const child = notRunReason ? undefined : spawnSync(process.execPath, [program, ...args, ...extra], {
     cwd, windowsHide: true, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
     stdio: ["ignore", requireReport ? "pipe" : "inherit", "inherit"],
   });
@@ -148,7 +196,8 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   if (child?.stdout) process.stdout.write(child.stdout);
   const row: Run = {
     checkout: cwd === candidate ? "candidate" : "signed-m2",
-    command: "node " + [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
+    command: "node " + (scriptRoot && scriptRoot !== cwd ? "<candidate>/" : "") +
+      [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",
     receipt,
     exitCode: child?.status ?? null, signal: child?.signal ?? null, durationMs: Date.now() - started, notRunReason,
@@ -157,9 +206,10 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   console.log(JSON.stringify(row));
   commands.push(row);
   save();
+  return row.status === "PASS" ? child?.stdout ?? "" : "";
 }
 
-function verifyScreens(label: Label) {
+function verifyScreens(label: Label, fontOutput = "") {
   const source = join(scratch, label);
   const summary: typeof visual[number] = { label, verified: false, count: 0 };
   visual.push(summary);
@@ -192,13 +242,19 @@ function verifyScreens(label: Label) {
       assert(names.size >= 58, "Missing signed G05 visual controls");
       assert.match(meta.environment.browser, /^[a-zA-Z]+\/[0-9.]+$/);
       summary.browser = meta.environment.browser;
+      summary.captureProbe = "INVALID";
       const { fonts } = JSON.parse(readFileSync(join(source, "fonts.json"), "utf8"));
       // CJK, Latin, version and money, then the same four with fallback; an empty probe is not coverage.
       assert.equal(fonts.length, 8);
-      const samples: Font[][] = fonts.map((sample: { fonts: Font[] }) =>
-        sample.fonts.map(({ familyName, glyphCount, isCustomFont }) => ({ familyName, glyphCount, isCustomFont })));
+      const samples = fontRows(fonts.map((sample: { fonts: Font[] }) => sample.fonts));
       summary.fontSamples = samples;
-      checkCjk(samples);
+      // Keep the original empty samples as invalid evidence. Never forgive a
+      // real fallback mismatch. Both checkouts must independently pass the
+      // full live matrix on a visible page even when the legacy probe worked.
+      summary.emptyFontSlots = samples.flatMap((group, i) => group.length ? [] : [i]);
+      checkCjk(samples, [0, 4].filter(i => samples[i]!.length));
+      summary.captureProbe = summary.emptyFontSlots.length ? "INVALID_EMPTY_CDP" : "VALID";
+      summary.liveFonts = verifyLiveFonts(fontOutput, meta.commit);
       if (label === "after") {
         const controls = images.filter(i => i.name.startsWith("before/")).map(i => i.name.slice(7));
         assert.deepEqual([...names].sort(), controls.sort());
@@ -251,9 +307,11 @@ try {
   delete process.env.M3_SCREENSHOTS;
   process.env.AEGIS_VISUAL_REVIEW = "1";
   for (const label of ["before", "after"] as const) {
-    run("tests/v4/capture-g05-evidence.ts", label === "before" ? baseline : candidate,
+    const cwd = label === "before" ? baseline : candidate;
+    run("tests/v4/capture-g05-evidence.ts", cwd,
       ["--out", join(scratch, label), "--label", label, "--strict"]);
-    verifyScreens(label);
+    const fonts = run("tests/v4/run-m3-fonts.ts", cwd, [], true, candidate);
+    verifyScreens(label, fonts);
   }
   const failed = commands.filter(c => c.status !== "PASS").length;
   console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed, visual }));
