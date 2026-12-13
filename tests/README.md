@@ -1,5 +1,23 @@
 # AegisPi 测试与评测目录说明（`tests/` & `evals/`）
 
+## v4 M4 关注与复查，以及跨阶段总审
+
+使用完整 Git 历史和锁定工具链，按 [M4 契约](../evals/v4-m4/acceptance-contract.json) 和 [实测表](../docs/v4/M4-RESULTS.md) 在仓库根运行，先为根和 web 分别 `npm ci`，完成类型检查及前端生产构建。使用临时双库、独立 Vault、合成资料、环回网页及替身模型。不要指向个人数据目录或真实服务。以下检查与既有 M0～M3、G01～G06 各自独立，不能互相代替。
+
+| 命令 | 必查项 |
+|---|---|
+| `node tests/v4/run-m4-migration.ts` 及 `node tests/v4/run-m4-migration.ts --paired` | v22 分步或直升 v24、在途与终态研究、失败回滚、双库配对恢复；另行保护 Vault |
+| `node tests/v4/run-m4-store.ts` | 同源复用与去重、观测和规则、事务中断、提醒去重与撤权 |
+| `node tests/v4/run-m4-evidence.ts` | 数值和原话、范围反证、引文定位；获准依据手改、缺失、过期与撤权 |
+| `node tests/v4/run-m4-projection.ts` | 生产模块和回环网页，含雷达调度与历史读取；不是宿主进程复验 |
+| `node tests/v4/run-m4-runtime.ts`、`node tests/v4/run-m4-recovery.ts` | 实际同源宿主、受控请求、预算、真实待办触发和强杀重开 |
+| `node tests/v4/run-m4-assets.ts` | 六类资产、执行库不可用、换模型、重建索引、配对恢复及故意缺原文 |
+| `node evals/v4-m4/run-value.ts` | 合成三臂计分，不代表实测节省。另见[人工记录和隔离说明](../evals/v4-m4/README.md) |
+| `node tests/v4/run-m4-materials.ts`、`node tests/v4/run-m4-browser.ts` | 同题异文选材、显式确认、待办、取消、撤权、双主题和宽窄屏。后者用 `M4_SCREENSHOTS` 指向独立空目录 |
+| `node tests/v4/run-v4-integration.ts --views` | 同资料、双库、Vault 跨阶段演示。先设 `V4_FLOW_SCREENSHOTS` 为独立空目录；不带 `--views` 只复跑核心链路，不能代替浏览器版 |
+
+[只读 CI 作业](../.github/workflows/ci.yml) 同时检出受审 M3 产品 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`。两树独立安装及构建后，按工作流设置版本、浏览器、字体和目录，再运行 `node tests/v4/run-m4-ci.ts --baseline <M3绝对路径> --out <独立空目录>`，不要在已有证据上覆写。原始 G05 采集与可见文字补测、M3 旧版与当前版、M4 业务和总审分开核对。
+
 ## v4 M3 异步研究
 
 按 [M3 实测与环境](../docs/v4/M3-RESULTS.md) 从完整历史安装两套锁定依赖。先运行根与 web 的类型检查和生产构建，使用独立临时目录、合成资料和环回替身。不连接个人资料、真实账户或付费模型。以下各入口均在仓库根执行，不能只跑组件测试：

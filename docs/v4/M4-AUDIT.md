@@ -28,3 +28,26 @@
 - 并行开发中未落盘的 runtime/console/governance 接口、四参首次联编及负控类型转换引起过 tsc 退出 2；补完接口和测试类型后全树复验 0。首个持久化样例漏传新增的 `quoteReserveMu:null` 导致 `watch_invalid`、退出 1；补齐原本为本地模式的输入后退出 0，不改预期。
 - 云工作检出不可建立宿主进程锁所需的抽象套接字，相关命令以 `listen EPERM` 退出 1，业务断言未到。没有跳过锁或替换正式入口；另在 GitHub 托管的真实进程中验收。正式双库恢复、浏览器写入、强杀后的投递与跨阶段整合必须看托管结果。
 - 静态与组件自审不等于独立审计。后者必须使用固定完整候选与真实结果，保留退回项及复验证据。不将合成 H05 或自动截图称作用户本人效果或视觉签收。
+
+## 首轮退回后的复现与修复
+
+评审对象是 [9025483caf](https://github.com/NorthAdb/AegisPi/tree/9025483cafbe59b4a1c6b1d82082ef134a26af81)，不是开发中的工作树。[首轮 6/10](https://github.com/NorthAdb/AegisPi/actions/runs/49145873559) 已跑完，**退回**。[原始收据](evidence/M4/retest-49145873559.json)与[图索引](evidence/M4/visual-9025483caf.json)保留失败，未重跑首版。独审在固定 Git 树上以 Node 22.23.5、合成原句和内存 SQLite 执行了额外的互斥例、提醒链和计分对照；探索脚本的正常结束只表示采集完成，不表示业务结果正确。独立 18 例中 4 误报，另 20 例中 7 误报；跨指标 6 例中 2 漏报；同秒两次提醒不可分辨。另 4 项撤权对照及 22 个 H05 计分断言通过。两端 4 份官方包，116 条命令收据、808 张实际生成的 PNG 尺寸和摘要核准，缺 8 张。以下修复及其测试在退回之后，**不回填首轮**。
+
+| 发现、原入口 | 复现与处理 | 原始复现 → 修正提交 |
+|---|---|---|
+| 判断误报 · H02 · E | 同一软件 6.1 与 v6.1 的 RAM 数值相反，或 Linux 支持声明带有同版 x64 例外。只给首句的建议不能覆盖反证。:346 退出 1，独审 4/18 错，扩展 92/124 错（误达 68、误判未知 24）。四冲突均曾产生待办和投递。核对版本和范围重叠后，原 156 加 18 和 124 共 298/298（达 76、未达 22、未知 200），另非法规则 14、定位 98。独立六条真账本提醒链，仅两个正控各一单一次投递，六次重放新增 0，E 退出 0。 | [`2f9cb412f43`](https://github.com/NorthAdb/AegisPi/commit/2f9cb412f431c9e663e87e2bbb4d1263230df375) → [`d24b3aabef7`](https://github.com/NorthAdb/AegisPi/commit/d24b3aabef79d646e87c2eabcc5b4c5d532bf381) |
+| 不同事实同值漏报 · H01–02 · S | CPU 4 核与 RAM 4 GiB 是两件事，仅改阈值且已命中的同一事实则不应打扰。:273 退出 1；16 组合成轨迹原错 9。比上次明确证据的主体、范围、指标、单位及数值，不把未知覆盖为已确认；16/16，19 事件、11 次提醒、4 延后确认、16 次重放重复 0，S 退出 0。 | [`1cdbf104db7`](https://github.com/NorthAdb/AegisPi/commit/1cdbf104db78d1c4494cb3ba17e7e72a789dfded) → [`601adf7e02c`](https://github.com/NorthAdb/AegisPi/commit/601adf7e02c0197cd86570b86dab5a8daf58ecd0) |
+| 英文问句污染研究待查项 · R05/H03 · E、F | 两端 report 实图把 “Which platform does the Cobalt 3.7 announcement name?” 中的助动词当成“平台 does”，还可以绑定。:633 退出 1，旧 16/40。区分普通问句和显式限定，否定和歧义不擅自认定。40/40，E 退出 0。同题真实模块落账 completed、1 已核 0 未核，待查依次为无平台、Linux 及复验说明；Linux 项回指原句。F 另核画面顺序和索引。 | [`acb83866770`](https://github.com/NorthAdb/AegisPi/commit/acb838667708daf923877a7db59b1bfc4fec3f69) → [`ad06a1edd69`](https://github.com/NorthAdb/AegisPi/commit/ad06a1edd69c4b9b3ce78ebf5c829961b95a841e) |
+| 共享调度阻塞 · D | 控制一侧未返回、让另一侧再次到期，双向均被阻塞。:215 退出 1；保留一份计时来源，将两路合并在途请求的状态分开。两方向均能独立执行，各轮 2 次、入队 2 次；停机后不启动新轮。D 退出 0，共 35 个断言、5 读、1 次尝试、1 次投递。 | [`1d29683a023`](https://github.com/NorthAdb/AegisPi/commit/1d29683a0236db22957d003d2e45b6d2e08663fb) → [`8b0fcff7cae`](https://github.com/NorthAdb/AegisPi/commit/8b0fcff7cae17621b26035678ea129405bb78ca0) |
+| 同时提醒不可辨别 · S | :107 退出 1。同标题同秒两条，检查次序为 3 和 2；只在重新授权核对后的本地列表投影编号末 8 位和序号，不写到待办文字、持久事件或外发文本。区分 2/2、投递 2，撤权后重授恢复 0，同名普通项保留 1，持久字段新增 0。S 退出 0。 | [`bc9936703e1`](https://github.com/NorthAdb/AegisPi/commit/bc9936703e1b96c94f01ef364802e428637d0e93) → [`a5564770a40`](https://github.com/NorthAdb/AegisPi/commit/a5564770a40230af15b9858d3c26279a7d677d44) |
+| 夜间说明与短窗口焦点 · B | 把 Wiki 巡检窗误写为网页关注免打扰。初焦后强制滚顶，短窗控件被遮住。改为明示夜间可检查，仅在焦点不完整可见时滚入。夜间提示 0→5/5；640×400、320×480、640×320 各两处 3→6/6；附加长理由 4→8/8。夹具将检查时间设在次日 UTC 06:00 起，核对先后并等旧批准通知自然消退，不篡改正式时钟。 | [`3c8bd82ca49`](https://github.com/NorthAdb/AegisPi/commit/3c8bd82ca49613198c531fa5d0d88f480648dc63) → [`e80c433d03e`](https://github.com/NorthAdb/AegisPi/commit/e80c433d03e29a31cd126fc27171ec2775157d09) |
+| 开着待办页撤权 · B | 提醒卡收回后旧行或正在编辑的表单仍在，5.4 秒未重读个人清单。只刷新授权待办，丢弃过时响应，不重读提案、会话。双页面各一条共享事件流，提示 0→2/2，撤回 1→3/3；额外对照无写入、个人普通编辑和新草稿未丢。 | [`4e1d0623ea3`](https://github.com/NorthAdb/AegisPi/commit/4e1d0623ea33e3b9eb61898a6419dc18f9b83eef) → [`8096277bdbe`](https://github.com/NorthAdb/AegisPi/commit/8096277bdbeeeb0c23ea2a425cd700397549c35b) |
+| 总审夹具期望错误 · F | 两端均在 pending :74 期待无脚注的合法新增行，实际 M2 正确加了出处。阻断稿仍须裸行；合法稿独立取来源、版本、基准与原句摘要，计算 64 位摘要及其前 24 位。核对完整 Diff、脚注定义、URN、旧文、换行、落盘正文、手改保留和冲突副本，不用被测 Diff 自校验。隔离 UI 复现同点退出 1→8/8 退出 0，变末位、错来源、错误稿带脚注三个负控均拒绝；独立临时库和 Vault 对照 Cobalt 0–26、Bracken 0–29、3 次观察及仅 1 次提醒。 | 首轮实测 → [`ff52b480875`](https://github.com/NorthAdb/AegisPi/commit/ff52b480875fdd00876e6e75a9ba21df13161376) |
+
+E、S、D、B、F 分别指 `node tests/v4/run-m4-evidence.ts`、`node tests/v4/run-m4-store.ts`、`node tests/v4/run-m4-projection.ts`、`node tests/v4/run-m4-browser.ts`、`node tests/v4/run-v4-integration.ts --views`。审计附加检查由 [`f785ae3ccfa`](https://github.com/NorthAdb/AegisPi/commit/f785ae3ccfa208da45ae47a0ff0fc54d7c0205dd) 纳入双端，未改预登记分母。开发机为 Linux、Node 22.23.5、SQLite 3.54.1；E/S/D 及 migration、M3 evidence、scope-audit、adapter、M2 provenance、H05、基础和根及 web 类型均退出 0。**B/F 这一步只是在 HeadlessChrome 151 和编译后的真实前端上用隔离合成传输复验，以及分开调用生产模块；不是整宿主或 Windows 成绩。** 后续以同一新 SHA 的双端运行和独审为准。
+
+### 未由以上修复解释的两项回归
+
+- [Windows M3 既有 R08C](https://github.com/NorthAdb/AegisPi/actions/runs/49145873559/job/151181278237)：:137 的首次授权设置写入返回 `search_settings_write_failed`，26,458 ms，退出 1，早于 :174 宿主启动。M3 至首候选，搜索写入模块及其静态相对生产依赖 6/6 同对象；此处没有调度 M4 迁移或网页关注。准备和四次无业务探针成功以及稍后签收对照 115,329 ms 成功，都没有证明本次失败原因，也不等于候选通过。
+- [Ubuntu 24.04 的原 Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49145873559/job/151181278333)：30 对中第 18、29 对分别增 26.635524、21.776532 ms，顺序一正一反；差值中位约 0.080609 ms，p95 21.776532 ms 超 20，退出 1。签收后测 11.337913 ms、Windows 11.5885 ms 不冲销。静态非类型相对导入和计时路径核查未见 M4 雷达调度器或 watch-runtime 开始轮询；原有宿主维护未改。没有把额外请求断言已执行推算为失败脚本有最终成功摘要。
+- 两项都保留首红，**没有改脚本、操作系统、保护参数、25 秒上限、30 对或 20 ms**。独立源代码分析不能给出进程耗时的因果结论。因上述真实产品和夹具修复，下一候选连同历史门禁完整重验。
