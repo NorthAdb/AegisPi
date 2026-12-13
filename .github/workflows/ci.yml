@@ -175,6 +175,7 @@ jobs:
       - run: node tests/v3/run-inbox-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts --app-events
       - run: node tests/v4/run-g05-browser-e2e.ts
+      - run: node tests/v4/run-m2-browser.ts
       - name: Check rendered workbench layouts and report local font coverage
         env:
           AEGIS_VISUAL_REVIEW: "1"
