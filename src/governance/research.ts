@@ -77,9 +77,24 @@ export function getResearchReceipt(db: DatabaseSync, owner: VaultOwner, receipt:
   const row = db.prepare(`SELECT * FROM research_tasks WHERE ${partition} AND receipt=?`).get(...ownerArgs(owner), receipt);
   return row ? decodeTask(row) : null;
 }
-export function listResearchTasks(db: DatabaseSync, owner: VaultOwner, limit = 100) {
-  return db.prepare(`SELECT * FROM research_tasks WHERE ${partition} AND read_revoked=0
-    ORDER BY created_at DESC,task_id,revision DESC LIMIT ?`).all(...ownerArgs(owner), limit).map(decodeTask);
+// Internal bounded page. Only the runtime may expose rows after rechecking
+// live sources. Do not deserialize a report merely to find the next cursor.
+export function listResearchTasks(db: DatabaseSync, owner: VaultOwner, limit = 100,
+  after?: ResearchKey & { createdAt: number }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+      (after && (!Number.isSafeInteger(after.createdAt) || !after.taskId ||
+        !Number.isSafeInteger(after.revision) || after.revision < 1))) throw new Error("research_invalid");
+  // Keep the leading timestamp bound seekable. Ties continue by ID upwards,
+  // then by revision downwards, matching the mixed-direction ordering below.
+  const seek = after ? `AND created_at<=? AND
+    (created_at<? OR task_id>? OR (task_id=? AND revision<?))` : "";
+  const cursor = after ? [after.createdAt, after.createdAt, after.taskId, after.taskId, after.revision] : [];
+  return db.prepare(`SELECT task_id,revision,principal_id,scope_id,vault_binding,scope_epoch,
+      policy_revision,read_revoked,pause_requested,runtime_epoch,owner_task_id,conversation_id,
+      pi_task_id,receipt,intent_hash,request_json,request_hash,status,reason,NULL AS report_json,created_at,updated_at
+    FROM research_tasks WHERE ${partition} AND read_revoked=0 ${seek}
+    ORDER BY created_at DESC,task_id ASC,revision DESC LIMIT ?`)
+    .all(...ownerArgs(owner), ...cursor, limit).map(decodeTask);
 }
 export function pendingResearchTasks(db: DatabaseSync, runtimeEpoch: string) {
   return db.prepare(`SELECT * FROM research_tasks WHERE runtime_epoch=? AND status IN ('queued','running','paused')

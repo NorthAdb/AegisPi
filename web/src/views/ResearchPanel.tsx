@@ -11,7 +11,8 @@ export type ResearchNavigation = {
   onRevise: (task: TaskRef) => void;
   onUnavailable: (task: TaskRef) => void;
 };
-type Snapshot = { tasks: ResearchSummary[]; task?: never } | { task: ResearchDetail; tasks?: never };
+type Snapshot = { tasks: ResearchSummary[]; next: TaskRef | null; task?: never } |
+  { task: ResearchDetail; tasks?: never; next?: never };
 const states = {
   queued: "排队中", running: "研究中", paused: "已暂停", completed: "已完成", partial: "部分结果",
   blocked: "已阻断", cancelled: "已取消", failed: "执行失败",
@@ -34,7 +35,7 @@ const active = (row: ResearchSummary) => row.status === "running" || row.status 
 
 // The shared SSE connection only invalidates. Every screen is a scoped host
 // snapshot, including after BFCache, reconnects, service restarts and controls.
-function useSnapshot(target: ResearchNavigation["target"], suspended: boolean) {
+function useSnapshot(target: ResearchNavigation["target"], suspended: boolean, after?: TaskRef) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState("");
   const [streamLost, setStreamLost] = useState(false);
@@ -45,7 +46,7 @@ function useSnapshot(target: ResearchNavigation["target"], suspended: boolean) {
     invalidate.current();
     setError(researchError());
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setSnapshot(undefined);
     setError("");
     if (!target || suspended) return;
@@ -66,7 +67,7 @@ function useSnapshot(target: ResearchNavigation["target"], suspended: boolean) {
       const { signal } = controller;
       let delay = 5000;
       try {
-        const { data } = target === "list" ? await researchApi.list(signal) : await researchApi.detail(target, signal);
+        const { data } = target === "list" ? await researchApi.list(after, signal) : await researchApi.detail(target, signal);
         if (signal.aborted) return;
         if (!data.ok) {
           stopped = true;
@@ -111,7 +112,7 @@ function useSnapshot(target: ResearchNavigation["target"], suspended: boolean) {
       window.removeEventListener("online", reconnect);
       window.removeEventListener("offline", reconnect);
     };
-  }, [target, suspended, reload]);
+  }, [target, suspended, reload, after]);
   return { snapshot: suspended ? undefined : snapshot, error, streamLost, refresh, deny };
 }
 
@@ -119,7 +120,11 @@ export function ResearchPanel({ navigation, settingsOpen }: {
   navigation: ResearchNavigation; settingsOpen: boolean;
 }) {
   const { target, onTarget, onRevise, onUnavailable } = navigation;
-  const { snapshot, error, streamLost, refresh, deny } = useSnapshot(target, settingsOpen);
+  // Remember only in-memory cursors, never the rows from previous pages.
+  // Going back must consult the host again, even if the list just loaded.
+  const [cursors, setCursors] = useState<TaskRef[]>([]);
+  const after = target === "list" ? cursors.at(-1) : undefined;
+  const { snapshot, error, streamLost, refresh, deny } = useSnapshot(target, settingsOpen, after);
   // The editor is a portal outside this panel. Retire its inherited data
   // before painting the unavailable state, never an unrelated new draft.
   useLayoutEffect(() => {
@@ -133,7 +138,18 @@ export function ResearchPanel({ navigation, settingsOpen }: {
   const action = useRef<AbortController | undefined>(undefined);
   const task = target && target !== "list" && snapshot?.task && id(snapshot.task) === id(target) ? snapshot.task : undefined;
   const tasks = target === "list" ? snapshot?.tasks : undefined;
+  const next = target === "list" ? snapshot?.next : undefined;
+  const showPage = (trail: TaskRef[]) => {
+    last.current = undefined;
+    setCursors(trail);
+    heading.current?.focus();
+  };
   useEffect(() => {
+    if (target && target !== "list" && id(target) !== last.current) {
+      // Opening a newly submitted revision starts a new navigation history.
+      last.current = undefined;
+      setCursors((trail) => trail.length ? [] : trail);
+    }
     heading.current?.focus();
     setPending(false);
     setMessage("");
@@ -196,7 +212,23 @@ export function ResearchPanel({ navigation, settingsOpen }: {
               </button>
             </li>)}
           </ul>
-        ) : <p data-research-empty>暂无可查看的研究。可在对话中委托研究，或从「等你处理」选择已归档资料。</p>)}
+        ) : <p data-research-empty>{after ? "本页暂无可查看的研究。" :
+          "暂无可查看的研究。可在对话中委托研究，或从「等你处理」选择已归档资料。"}</p>)}
+        {target === "list" && (next || (after && (tasks || error))) && (
+          <nav className="research-actions" aria-label="研究任务翻页">
+            {after && (error || cursors.length > 1) && (
+              <Button hierarchy="tertiary" data-action="research-first" onClick={() => showPage([])}>返回首页</Button>
+            )}
+            {after && tasks && (
+              <Button hierarchy="tertiary" className="btn-framed" data-action="research-prev"
+                onClick={() => showPage(cursors.slice(0, -1))}>上一页</Button>
+            )}
+            {next && (
+              <Button hierarchy="tertiary" className="btn-framed" data-action="research-next"
+                onClick={() => showPage([...cursors, taskRef(next)])}>下一页</Button>
+            )}
+          </nav>
+        )}
         {task && <TaskView key={id(task)} task={task} pending={pending} onControl={control} onRevise={onRevise} onDenied={deny} />}
       </div>
     </section>

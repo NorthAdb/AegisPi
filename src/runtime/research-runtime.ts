@@ -126,14 +126,26 @@ export function createResearchRuntime(options: ResearchServices) {
           return { ok: true, models, tools: allowedTools, limits: limits() };
         }
         case "list": {
-          only(input, []);
-          // Count only readable rows; stop opening sources as soon as the visible page is full.
+          only(input, ["limit", "after"]);
+          const limit = input.limit === undefined ? 100 : integer(input.limit, 1, 100);
+          const batchSize = Math.min(limit + 1, 32);
+          // Anchor only on a currently readable record. A removed cursor
+          // is not permission to fetch an arbitrary offset into history.
+          let cursor = input.after === undefined ? undefined : byKey(researchKey(input.after));
           const tasks: ReturnType<typeof summary>[] = [];
-          for (const task of listResearchTasks(db, owner, -1)) {
-            if (readable(task)) tasks.push(summary(task));
-            if (tasks.length === 100) break;
+          for (;;) {
+            const batch = listResearchTasks(db, owner, batchSize, cursor);
+            for (const task of batch) {
+              if (!readable(task)) continue;
+              if (tasks.length === limit) {
+                const { taskId, revision } = tasks[limit - 1]!;
+                return { ok: true, tasks, next: { taskId, revision } };
+              }
+              tasks.push(summary(task));
+            }
+            if (batch.length < batchSize) return { ok: true, tasks, next: null };
+            cursor = batch.at(-1);
           }
-          return { ok: true, tasks };
         }
         case "create": return create(input);
         case "receipt":

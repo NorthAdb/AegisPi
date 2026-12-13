@@ -102,7 +102,8 @@ function post<T>(operation: Operation, body: unknown, signal?: AbortSignal) {
 export const taskRef = ({ taskId, revision }: TaskRef): TaskRef => ({ taskId, revision });
 export const researchApi = {
   options: (signal?: AbortSignal) => post<ResearchOptions>("options", {}, signal),
-  list: (signal?: AbortSignal) => post<{ tasks: ResearchSummary[] }>("list", {}, signal),
+  list: (after?: TaskRef, signal?: AbortSignal) => post<{ tasks: ResearchSummary[]; next: TaskRef | null }>(
+    "list", { limit: 20, ...(after ? { after: taskRef(after) } : {}) }, signal),
   create: (intent: ResearchIntent, receipt: string) => post<TaskResult>("create", { ...intent, receipt }),
   receipt: (receipt: string) => post<TaskResult>("receipt", { receipt }),
   detail: (key: TaskRef, signal?: AbortSignal) => post<TaskResult>("detail", taskRef(key), signal),

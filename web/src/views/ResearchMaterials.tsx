@@ -103,7 +103,7 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
           </div>
         </div>
       )}
-      <p className="research-note">只读所选来源。仅补查的页面按需读取，未查不算证据。以提交时宿主复核的版本和权限为准。</p>
+      <p className="research-note">所选归档资料和 Wiki 页（含补查页）提交时在本地核验并冻结。补查页正文仅在获准定位后用于模型分析和报告。网页须另行授权，成功读取后才冻结。</p>
     </fieldset>
   );
 }
