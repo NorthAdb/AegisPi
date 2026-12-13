@@ -27,3 +27,12 @@
 - 892c3e4 为 C3 初版。编译先独立复验归档、旧页和权限，不能依赖关系标签定目标。旧版 ingest 仅凭 ID 不得批准；当前 ingest 需精确审核摘要，经 CAS 进入 WRITING，经写前检查、writer 对原基线/空基线发布或冲突另存，然后只补缺失的索引及日志，最后提交状态。重启先查写意图再刷新索引，结果非基线/候选则 UNKNOWN，禁止盲目重试。通知以修订和事件唯一，保留客户端主动重查；登记和网络投递非原子，不承诺跨断连必达。
 - `node tests/v4/run-m2-recovery.ts` → 首次 1（合成 scope 外键缺失），补全夹具后 0。实际 SIGKILL 10/10：已有及空基线 × 写前、正文后、状态提交前、提交后；其余两例第三值 UNKNOWN。每例重开两次并核对磁盘、日志、索引、通知、FTS 与库完整性。运行时并非宿主锁替身，直接以真实治理库和 writer 隔离测试。
 - 首轮并行开发 `npm run typecheck` → 2（截断标记类型及接口未接全）；完成接线后 → 0。未放宽锁、预算、原典只读或 13 类扫描。
+
+## 05 / M1.1 接口交接
+
+- dd43539 为运行时节点。以下路径前缀 `/api/v3/wiki/proposals`。每次核对同源、会话、主体、scope 和 Vault；仅可选 `?scopeId`，结果 no-store，动作请求 JSON ≤8 KiB。禁止将外部可改路径、Diff 或模型分数当作授权。
+- GET 列表保留原字段 id、originKind、originId、path、summary、status、diff、wikilinks、conflictPath、createdAt、decidedAt 及原过滤，新增 NEEDS_REVIEW（只读核对）、WRITING（写入中）、UNKNOWN（人工核查），其余 PENDING 待审、APPLIED 生效、REJECTED 拒绝、SUPERSEDED 失效、CONFLICT_SAVED 手改另存。
+- POST `/:id/review` 请求 `{}` → 200 `{ok:true,proposal:{...列表字段,revision,canApply,relation,gaps,claims,quotes:[{claimId,quotes}],sources},reviewRef:string|null}`。展示局部 Diff、双边原句、版本、UTF-8 字节范围、来源类型与适用边界；不得自动代阅。仅可批准 PENDING 有引用；服务端摘要不下发。会话、scope、Vault/授权版本和提案绑定，15 分钟过期，上限 1024 个；登出、重启、撤权作废。WRITING、UNKNOWN 无审阅引用。
+- POST `/:id/apply` 请求 `{"reviewRef":"<复核引用>"}` → 200 `{ok:true,proposal}`，仅 APPLIED 或 CONFLICT_SAVED（另见 conflictPath），原引用可重试；旧 ingest 空批准 409，受控新 lint 空正文仍可用。POST `/:id/reject` 空正文或 `{}` → 200 REJECTED，不写文件。POST `/:id/rebuild` 请求 `{}` → 202 `{ok:true,item}`，按 item.id 重读原条目与修订，不保证生成可批准版本。
+- 参数 400、未登录 401、Origin/作用域不符 403、未知或失效引用 404、未审/状态失效/未知 409、超长 413、停机 503。先刷新状态；无引用不可写，UNKNOWN 不自动重试。旧 UI 只读，需本地接入新审阅与引用。
+- `node tests/v4/run-m2-http.ts --transport-only` → 0，真实 TCP Hono、治理库和 SQLite 会话，控制台桩；126 响应（200:21, 202:1, 400:59, 401:5, 403:21, 404:11, 409:4, 413:4）。修复首轮跨 scope 误删票据。去掉该选项、`node tests/v4/run-wiki-http.ts` 均 1，宿主锁 EPERM，完整联调 NOT_RUN。

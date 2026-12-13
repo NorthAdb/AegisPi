@@ -1,4 +1,5 @@
 import { wikiRequest } from "./wiki-request.ts";
+import { createWikiReviewRefs, wikiDecision } from "./wiki-review.ts";
 import { createWikiHttp } from "../runtime/wiki-http.ts";
 import { excludeBackgroundConversations } from "../governance/conversation-metadata.ts";
 import { isShadowConversation } from "../governance/conversation-authority.ts";
@@ -21,7 +22,6 @@ import {
   cognitiveVerdicts,
   type CognitiveEvent,
   type CognitiveConsoleService,
-  type WikiProposal,
   confirmRoutineDraft,
   createOrUpdateRoutineDraft,
   createRoutineWithGovernance,
@@ -730,6 +730,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   // Host & Origin guard middleware
   const wikiHttp = createWikiHttp(config.host.govDb, () => Date.now());
+  const reviewRefs = createWikiReviewRefs(() => Date.now());
   app.use("/api/v3/wiki/*", async (c, next) => {
     c.header("cache-control", "no-store");
     await next();
@@ -887,6 +888,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.post("/api/auth/logout", (c) => {
     const session = c.get("authSession");
     wikiHttp.logout(session.tokenDigest);
+    reviewRefs.logout(session.tokenDigest);
     revokeWebSession(config.host.govDb, session.tokenDigest, nowFn());
     projectionHub.closeStreamsForSession(session.tokenDigest);
     for (const [abort, digest] of todoStreams) {
@@ -3027,7 +3029,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           "cognitive_retry_quarantined", "cognitive_retry_invalid", "cognitive_retry_source_missing"].includes(code)) {
           return c.json({ ok: false, error: code }, 409);
         }
-        if (code === "workspace_file_missing") return c.json({ ok: false, error: "not_found" }, 404);
+        if (["wiki_review_required", "wiki_revision_stale", "wiki_revision_unknown"].includes(code)) {
+          return c.json({ ok: false, error: code }, 409);
+        }
+        if (code === "workspace_file_missing" || code === "wiki_review_unavailable") {
+          return c.json({ ok: false, error: "not_found" }, 404);
+        }
         return c.json({ ok: false, error: "cognitive_request_denied" }, 403);
       }
     };
@@ -3088,18 +3095,58 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.get("/api/v3/wiki/proposals", withCognitive((c, service) => {
     const filters = cognitivePagination(c);
     const status = c.req.query("status") ?? null;
-    const states: WikiProposal["status"][] = ["PENDING", "APPLIED", "CONFLICT_SAVED", "REJECTED", "SUPERSEDED"];
+    const states = ["PENDING", "APPLIED", "CONFLICT_SAVED", "REJECTED", "SUPERSEDED",
+      "NEEDS_REVIEW", "WRITING", "UNKNOWN"] as const;
     if (status !== null && !states.some((value) => value === status)) throw new Error("cognitive_filter_invalid");
     const origin = c.req.query("origin_kind");
     if (origin !== undefined && origin !== "lint" && origin !== "ingest") throw new Error("cognitive_filter_invalid");
     return c.json({ ok: true, proposals: service.proposals(states.find((value) => value === status) ?? null, filters.limit, filters.offset, origin) });
   }));
-  for (const action of ["apply", "reject"] as const) {
-    app.post("/api/v3/wiki/proposals/:id/" + action, withCognitive((c, service) => {
-      if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
-      const proposal = service[action](c.req.param("id") ?? "");
-      return proposal ? c.json({ ok: true, proposal }) : c.json({ ok: false, error: "not_found" }, 404);
-    }));
+  for (const action of ["review", "rebuild", "apply", "reject"] as const) {
+    app.post("/api/v3/wiki/proposals/:id/" + action, bodyLimit({ maxSize: 8192,
+      onError: c => c.json({ ok: false, error: "too_large" }, 413) }), async c => {
+      const origin = c.req.header("origin");
+      if (!origin || new URL(origin).host !== c.req.header("host")?.toLowerCase()) {
+        return c.json({ ok: false, error: "invalid_origin" }, 403);
+      }
+      const input = await wikiDecision(action, c.req.raw);
+      // Do not carry a session, scope or binding across an asynchronous body read.
+      const session = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], nowFn());
+      if (!session) return c.json({ error: "unauthorized" }, 401);
+      return withCognitive((ctx, service) => {
+        if (action !== "reject" && !service.canCapture) return ctx.json({ ok: false, error: "cognitive_forbidden" }, 403);
+        if (!input || Object.keys(ctx.req.query()).some(key => key !== "scopeId") ||
+            (ctx.req.queries("scopeId")?.length ?? 0) > 1) return ctx.json({ ok: false, error: "invalid_request" }, 400);
+        if (!config.host.isAcceptingCommands) return ctx.json({ ok: false, error: "host_unavailable" }, 503);
+        const id = ctx.req.param("id") ?? "";
+        const unavailable = () => ctx.json({ ok: false, error: "not_found" }, 404);
+        if (action === "rebuild") {
+          const item = service.rebuild(id);
+          return item ? ctx.json({ ok: true, item }, 202) : unavailable();
+        }
+        const scope = { session: session.tokenDigest, scopeId: service.owner.scopeId, id, policy: service.reviewEpoch() };
+        if (action === "review") {
+          const result = service.review(id);
+          if (!result || service.reviewEpoch() !== scope.policy) return unavailable();
+          const { reviewDigest, ...proposal } = result;
+          const reviewRef = proposal.canApply && proposal.status === "PENDING" && reviewDigest
+            ? reviewRefs.issue(scope, reviewDigest) : null;
+          return ctx.json({ ok: true, proposal, reviewRef });
+        }
+        const digest = input.reviewRef ? reviewRefs.resolve(scope, input.reviewRef) : undefined;
+        if (digest === null) return unavailable();
+        // Only the runtime may identify a newly created, compatible lint fix.
+        // Ingest approvals without a reviewed revision are rejected there.
+        const proposal = action === "apply" ? service.apply(id, digest) : service.reject(id);
+        if (!proposal) return unavailable();
+        if (proposal.status === "WRITING" || proposal.status === "UNKNOWN") {
+          return ctx.json({ ok: false, error: "wiki_revision_unknown" }, 409);
+        }
+        if (action === "apply" ? proposal.status !== "APPLIED" && proposal.status !== "CONFLICT_SAVED"
+          : proposal.status !== "REJECTED") return ctx.json({ ok: false, error: "wiki_revision_stale" }, 409);
+        return ctx.json({ ok: true, proposal });
+      })(c);
+    });
   }
   for (const operation of ["search", "locate"] as const) {
     app.post("/api/v3/wiki/" + operation, bodyLimit({ maxSize: 8192,
@@ -4410,6 +4457,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     projectionHub,
     close: async () => {
       closingMemoryStreams = true;
+      reviewRefs.clear();
       for (const abort of todoStreams.keys()) abort();
       closingWeb = Boolean(config.requestOperatorRestart);
       offHostChanges();
