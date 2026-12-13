@@ -85,7 +85,7 @@ const publicFields = new Set((
   "reservations worstMu cap200 cap199 chargedAfterCorrection chargedAfterCancel limits tools models races oneStep oneDay " +
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
-  "subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
+  "subjectIndex existing subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
   "researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime " +
   "calendar mode cancelOrders unresolved " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +

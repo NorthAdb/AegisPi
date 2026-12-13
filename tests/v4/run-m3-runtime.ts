@@ -232,7 +232,7 @@ try {
         receipts++;
       }
       matrix++;
-      console.log(JSON.stringify({ entry, order: reverse ? "reversed" : "normal", group,
+      console.log(JSON.stringify({ subjectIndex: samples.indexOf(sample), entry, order: reverse ? "reversed" : "normal", group,
         status: task.status, reason: task.reason, calls: count, actions: task.steps.map((s: Step) => s.action) }));
     }
   }

@@ -208,7 +208,7 @@ async function number(field: string, value: number) {
 const recordCount = () => Number(fixture!.host.govDb.prepare("SELECT count(*) AS n FROM research_tasks").get()?.n);
 const proposals = () => Number(fixture!.host.govDb.prepare("SELECT count(*) AS n FROM wiki_all_proposals").get()?.n);
 const physical = async () => (await fake.stats()).totalPhysicalRequests;
-const records: Array<{ subject: string; entry: string; order: string; group: string; calls: number; status: string }> = [];
+const records: Array<{ subjectIndex: number; entry: string; order: string; group: string; calls: number; status: string }> = [];
 
 type Task = { taskId: string; revision: number; entry: string; status: string; reason: string; question: string;
   maxTools: number; maxCostMu: number; urls: string[]; pages: string[]; extraPages: string[]; itemIds: string[];
@@ -403,7 +403,7 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
     }
     if (group === "gap") await snap("partial");
   }
-  records.push({ subject: row.subject, entry, order: reverse ? "reversed" : "normal", group, calls: scripts.length, status });
+  records.push({ subjectIndex: samples.indexOf(row), entry, order: reverse ? "reversed" : "normal", group, calls: scripts.length, status });
 }
 
 async function historyPage() {
