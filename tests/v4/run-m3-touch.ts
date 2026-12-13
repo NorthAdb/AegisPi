@@ -5,6 +5,10 @@ import { captureConsole, checkoutSha, clickConsole, withLayoutFixture } from "./
 // replay has no manual focus, synthetic DOM click or post-zoom delay.
 // Record only times and fixed categories; never capture page text.
 await withLayoutFixture(async ({ cdp }) => {
+  const mode = process.argv[2];
+  const reduced = mode === "--reduced";
+  assert.ok(mode === undefined || mode === "--trace" || mode === "--guards" || reduced);
+  const media = "matchMedia('(prefers-reduced-motion: reduce)').matches";
   await clickConsole(cdp, "[data-nav-view=workspace]");
   await cdp.waitFor("!!document.querySelector('[data-wiki-search-input]')");
   await cdp.send("Emulation.setEmulatedMedia", { features: [
@@ -13,8 +17,13 @@ await withLayoutFixture(async ({ cdp }) => {
   await cdp.evalJs("window.aegisTheme.set('system')");
   await cdp.waitFor("document.documentElement.dataset.theme === 'dark'");
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  if (reduced) assert.equal(await cdp.evalJs(media), true);
   await captureConsole(cdp, undefined, "mobile-dark");
-  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await cdp.send("Emulation.setEmulatedMedia", { features: [
+    ...(reduced ? [{ name: "prefers-reduced-motion", value: "reduce" }] : []),
+    { name: "prefers-color-scheme", value: "light" },
+  ] });
+  if (reduced) assert.equal(await cdp.evalJs(media), true);
   await cdp.waitFor("document.documentElement.dataset.theme === 'light'");
   await captureConsole(cdp, undefined, "mobile-light");
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
@@ -49,8 +58,6 @@ await withLayoutFixture(async ({ cdp }) => {
       {attributes:true, attributeFilter:["data-mobile-drawer"]});
     return true;
   })()`);
-  const mode = process.argv[2];
-  assert.ok(mode === undefined || mode === "--trace" || mode === "--guards");
   // A separate trace run observes access to the existing native method;
   // it never replaces that method or calls focus. Keep the control untouched.
   if (mode) await cdp.evalJs(`(() => {
@@ -98,7 +105,7 @@ await withLayoutFixture(async ({ cdp }) => {
     });
     await cdp.waitFor("document.activeElement.matches('[data-open-drawer=threads]') && !document.querySelector('[data-mobile-drawer]')", 20_000);
     if (mode) assert.equal(await cdp.evalJs("window.focusStates.length > 0"), true, "No native closer focus lookup");
-    if (mode === "--guards") {
+    if (mode === "--guards" || reduced) {
       // Only these added cases simulate an unavailable target. No delayed
       // input, scripted focus or substituted DOM click can satisfy the gate.
       const press = async (key: string, keyCode: number) => {
@@ -145,6 +152,11 @@ await withLayoutFixture(async ({ cdp }) => {
         focusGuards++;
       }
       assert.equal(focusGuards, 2);
+      if (reduced) {
+        assert.equal(await cdp.evalJs(media), true);
+        assert.equal(await cdp.evalJs("window.focusStates.every(row => row[4])"), true,
+          "Reduced-motion drawer must not animate inherited visibility during focus");
+      }
     }
     assert.deepEqual(await cdp.evalJs("window.aegisUiIssues"), { consoleErrors: [], resizeObserver: [], csp: [], external: [] });
     passed = true;
@@ -163,7 +175,7 @@ await withLayoutFixture(async ({ cdp }) => {
     assert.match(product, /^(?:Edg|Chrome|HeadlessChrome|Chromium)\/\d+(?:\.\d+){3}$/);
     const engineParts = product.split("/")[1]!.split(".").map(Number);
     console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha, browser: product, engineParts,
-      tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState,
+      tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState, reducedMotion: await cdp.evalJs(media),
       ...(mode ? { focusStates: await cdp.evalJs("window.focusStates"), focusGuards } : {}) }));
   }
 });
