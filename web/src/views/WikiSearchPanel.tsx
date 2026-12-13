@@ -18,6 +18,21 @@ const basisLabels: Record<WikiSearchHit["basis"], string> = {
   archived_body: "归档原典",
 };
 
+// Keep the located source byte-for-byte intact. Only the list preview is condensed.
+function HitPreview({ text, term }: { text: string; term: string }) {
+  const index = term ? text.indexOf(term) : -1;
+  if (index < 0) return <>{text}</>;
+  const prefix = Array.from(text.slice(0, index));
+  return (
+    <>
+      {prefix.length > 24 && "…"}
+      {prefix.slice(-24).join("")}
+      <mark className="bg-accent-surface text-accent font-medium">{term}</mark>
+      {text.slice(index + term.length)}
+    </>
+  );
+}
+
 function CoverageBadges({ coverage }: { coverage: WikiCoverage }) {
   const badges: Array<{ key: string; label: string; tone: string }> = [];
   if (coverage.truncated) {
@@ -370,8 +385,8 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                       </span>
                     </div>
                     <CoverageBadges coverage={hit.coverage} />
-                    <p className="text-sm leading-relaxed text-ink line-clamp-3 whitespace-pre-wrap break-words bg-surface rounded-md p-2 border border-line">
-                      {hit.text}
+                    <p className="text-sm leading-relaxed text-ink line-clamp-3 break-words">
+                      <HitPreview text={hit.text} term={lastQueryRef.current?.query.trim() ?? ""} />
                     </p>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <span className="text-xs text-muted">相关命中 · 仅反映检索窗口</span>

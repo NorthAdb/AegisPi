@@ -469,6 +469,11 @@ try {
     await cdp.send("Emulation.setDeviceMetricsOverride", {width:390,height:844,deviceScaleFactor:1,mobile:true});
     await clickConsole(cdp, "[data-cognitive-item]");
     await snap("12-mobile", [[390,844]]);
+    await clickConsole(cdp, ".reading-analysis summary");
+    await cdp.evalJs("document.querySelector('.reading-analysis').scrollIntoView({block:'center'})");
+    await snap("16-analysis", [[1280,800]]);
+    await clickConsole(cdp, "[data-cognitive-item]:nth-of-type(2)");
+    await snap("17-title", [[1280,800]]);
     await clickConsole(cdp, "[data-quarantined=true]");
     await snap("13-warning", [[1280,800]]);
     await clickConsole(cdp, "[data-inbox-tab=proposals]");
@@ -499,6 +504,12 @@ try {
   await clickConsole(cdp, '[data-nav-view="memory"]');
   await cdp.waitFor("!!document.querySelector('[data-view-panel=\"memory\"]') && !!document.querySelector('[data-budget-ledger]')");
   await snap("07-memory");
+
+  if (process.env.AEGIS_VISUAL_REVIEW) {
+    await cdp.evalJs("document.querySelector('[data-budget-ledger]').scrollIntoView({block:'center'})");
+    await snap("18-budget");
+    await cdp.evalJs("document.querySelector('[data-view-panel=memory]').scrollTop = 0");
+  }
 
   // 7. Command palette
   await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
