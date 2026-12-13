@@ -7,7 +7,7 @@ import { parseFact, sentences, type Unit } from "./wiki-facts.ts";
 const invalid = (): never => { throw new Error("watch_rule_invalid"); };
 const keys = ["subject", "scope", "metric", "operator", "threshold", "unit"];
 const label = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*(?: [\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*)*$/u;
-const release = /^([\p{L}][\p{L}\p{N}_+.-]{0,63}) v?(\d+(?:\.\d+){0,4})$/u;
+const release = /^([\p{L}][\p{L}\p{N}_+.-]{0,63}) v?(\d+(?:\.\d+){0,4})$/iu;
 const unitLabel = /^[\p{L}%°][\p{L}\p{N}°%/²³]{0,15}$/u;
 const decimal = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,6})?$/u;
 
@@ -108,11 +108,55 @@ function releaseFact(row: Unit) {
   return { fact, text, scope: scoped ? [fact.platform, suffix[1]].join(" ") : fact.platform };
 }
 
-function independent(rule: WatchRule, row: Unit) {
+// C3 treats the optional release marker as syntax, not as a different
+// product. Keep the full decimal segments as text: 6.1 is NOT 6.10.
+// Never rewrite the recorded quote, its offsets or a unit.
+function versionLabel(text: string) {
+  const head = text.split(" ", 2).join(" ");
+  const parts = release.exec(head);
+  return parts ? parts[1] + " " + parts[2] + text.slice(head.length) : text;
+}
+
+const fold = (s: string) => s.normalize("NFKC").toLowerCase();
+
+// Only for ruling OUT independence. Related spellings and CPU families
+// may overlap; none supplies a positive match for a different label.
+function scopeParts(value: string) {
+  const text = fold(value);
+  const cpu = architecture.exec(text);
+  if (!cpu) return { os: text, family: "" };
+  if (cpu.index + cpu[0].length !== text.length) return;
+  const os = text.slice(0, cpu.index).replace(/[ _-]$/u, "");
+  if (architecture.test(os)) return;
+  const family = cpu[0].replace(/^(?:amd64|i[3-6]86)$/u, "x").replace(/^(?:aarch|armv)/u, "arm").replace(/\d.*$/u, "");
+  return { os, family };
+}
+
+function overlap(left: string, right: string) {
+  const a = scopeParts(left), b = scopeParts(right);
+  if (!a || !b) return true;
+  if (a.os && b.os && a.os !== b.os) {
+    const [short, long] = a.os.length < b.os.length ? [a.os, b.os] : [b.os, a.os];
+    return long.startsWith(short) && /^[ _-]/u.test(long.slice(short.length));
+  }
+  return !a.family || !b.family || a.family === b.family;
+}
+
+type Release = ReturnType<typeof releaseFact>;
+
+// An explicit denial is scoped to the release it actually names. It can
+// invalidate a wider or narrower assertion anywhere in the same source.
+// An indirect, conditional or unparsed denial is not an independent fact.
+function directDenial({ fact, text }: Release) {
+  if (!fact.subject || !fact.version || !fact.platform || fact.condition) return false;
+  const rest = text.slice(fact.subject.length).trim().replace(/^v?\d+(?:\.\d+){0,4}/iu, "").trim();
+  return /^(?:(?:does not|doesn't)\s+support\s+[\p{L}\p{N}_+-]+|no\s+[\p{L}\p{N}_+-]+\s+support|(?:版)?(?:不|未)支持\s*[\p{L}\p{N}_+-]+)[。.]?$/iu.test(rest);
+}
+
+function independent(rule: WatchRule, row: Unit, { fact }: Release) {
   const body = row.text.replace(/[ \t]+/gu, " ").replace(/[。.]$/u, "");
   if (decorative(body)) return true;
-  const { fact } = releaseFact(row);
-  if (fact.subject && fact.version && fact.platform && fact.polarity && !fact.condition) return true;
+  if (fact.subject && fact.version && fact.platform && fact.polarity === "yes" && !fact.condition) return true;
   // A neighboring scalar might be a correction in shorthand ("CPU: 2"
   // or "2 cores"). Require a full, separately qualified measurement.
   const split = body.search(/[:：=]| is |为/u);
@@ -120,19 +164,25 @@ function independent(rule: WatchRule, row: Unit) {
   const match = numberUnit.exec(body.slice(split));
   const head = body.slice(0, split).trim();
   const fields = head.split(" ");
-  const target = [rule.subject, rule.scope, rule.metric].filter(Boolean).join(" ");
-  const fold = (s: string) => s.normalize("NFKC").toLowerCase();
-  return match && decimal.test(match[1]!) && unitLabel.test(match[2]!) && label.test(head) &&
-    release.test(fields.slice(0, 2).join(" ")) && fields.length === target.split(" ").length &&
-    fold(head) !== fold(target);
+  const name = fields.slice(0, 2).join(" ");
+  const metric = rule.metric.split(" ").length;
+  const scope = fields.slice(2, -metric).join(" ");
+  if (!match || !decimal.test(match[1]!) || !unitLabel.test(match[2]!) || !label.test(head) ||
+      !release.test(name) || !release.test(rule.subject) ||
+      fields.length !== 2 + metric + (rule.scope ? rule.scope.split(" ").length : 0)) return false;
+  return fold(versionLabel(name)) !== fold(versionLabel(rule.subject)) ||
+    fold(fields.slice(-metric).join(" ")) !== fold(rule.metric) || !overlap(scope, rule.scope);
 }
 
 // null means an ambiguous statement on this premise; undefined is unrelated.
 // Only plain measured values are accepted. No inference from ranges, prices
 // in a different currency, number words, dates or neighboring versions.
 function quantity(rule: WatchRule, row: Unit): Observation | null | undefined {
-  const prefix = [rule.subject, rule.scope, rule.metric].filter(Boolean).join(" ");
-  const body = row.text.replace(/[ \t]+/gu, " ").replace(/[。.]$/u, "");
+  const expected = [rule.subject, rule.scope, rule.metric].filter(Boolean).join(" ");
+  const plain = row.text.replace(/[ \t]+/gu, " ").replace(/[。.]$/u, "");
+  const versioned = release.test(rule.subject);
+  const prefix = versioned ? versionLabel(expected) : expected;
+  const body = versioned ? versionLabel(plain) : plain;
   if (!body.startsWith(prefix)) return body.includes(prefix) ? null : undefined;
   const match = numberUnit.exec(body.slice(prefix.length));
   if (!match || !decimal.test(match[1]!) || match[2] !== rule.unit) return null;
@@ -146,9 +196,9 @@ function quantity(rule: WatchRule, row: Unit): Observation | null | undefined {
 
 // The only cross-version rule is explicit platform support in a stable
 // release. This is a statement in a source, not proof that a project ran.
-function majorVersion(rule: WatchRule, row: Unit): Observation | null | undefined {
+function majorVersion(rule: WatchRule, row: Unit, parsed: Release): Observation | null | undefined {
   const subject = release.exec(rule.subject)![1]!;
-  const { fact, text, scope } = releaseFact(row);
+  const { fact, text, scope } = parsed;
   if (fact.subject !== subject) return row.text.includes(subject) && row.text.includes(rule.scope) ? null : undefined;
   if (scope !== rule.scope) return;
   if (fact.polarity !== "yes" || !fact.version || !/^\d+(?:\.\d+){0,4}$/u.test(fact.version) ||
@@ -213,16 +263,29 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
       /[\u0000\uFFFD\uD800-\uDFFF\u202A-\u202E\u2066-\u2069]|\x60{3}|~{3}/u.test(content)) return unknown("invalid_source");
   const proposed = candidate === undefined ? undefined : suggestion(candidate, content);
   if (proposed === null) return unknown("ambiguous_candidate");
-  if (caveats.some(pattern => pattern.test(content))) return unknown("qualified_source");
+  const denials: Release[] = [];
   let found: Observation | undefined;
   for (const row of sentences(content)) {
-    const hit = rule.metric === "主版本" ? majorVersion(rule, row) : quantity(rule, row);
+    const parsed = releaseFact(row);
+    if (parsed.fact.polarity === "no") {
+      if (!directDenial(parsed)) return unknown("qualified_source");
+      denials.push(parsed);
+      continue;
+    }
+    if (caveats.some(pattern => pattern.test(row.text))) return unknown("qualified_source");
+    const hit = rule.metric === "主版本" ? majorVersion(rule, row, parsed) : quantity(rule, row);
     if (hit === null || hit && found) return unknown("ambiguous_source");
     if (hit) found = hit;
-    else if (!independent(rule, row)) return unknown("qualified_source");
+    else if (!independent(rule, row, parsed)) return unknown("qualified_source");
   }
   if (!found) return unknown("no_scoped_observation");
   const { row, value } = found;
+  // Compare negative evidence to the observed release, not the older
+  // release in a cross-version rule, and never just to the major number.
+  const target = release.exec(rule.subject);
+  const version = rule.metric === "主版本" ? releaseFact(row).fact.version : target?.[2];
+  if (denials.some(({ fact, scope }) => fold(fact.subject) === fold(target?.[1] ?? rule.subject) &&
+      (!version || fact.version === version) && (!scope || overlap(scope, rule.scope)))) return unknown("ambiguous_source");
   const quote = row.text;
   if (witness && !witness(quote)) return unknown("qualified_source");
   if (proposed !== undefined && proposed !== quote && proposed !== quote.replace(/[。.]$/u, "")) {
