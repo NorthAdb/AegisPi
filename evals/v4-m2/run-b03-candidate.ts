@@ -170,6 +170,20 @@ const trials = await withScratch(async root => {
   }
   return results;
 });
+// Independent audit controls, outside the fixed B03 denominator.
+await withScratch(async root => {
+  for (const [id, source, evidence, previous] of [
+    ["correction", "Atlas 2.0 支持 Linux。该说法有误。", "Atlas 2.0 支持 Linux。", null],
+    ["scope", "Atlas 2.0 supports Linux. Support is confined to ARM64.", "Atlas 2.0 supports Linux.", null],
+    ["unclear", "Atlas is offline.", "Atlas is offline.", "# Atlas\nAtlas is online.\n"],
+    ["duplicate", "Atlas is offline.", "Atlas is offline.", "# Atlas\nAtlas is offline.\n"],
+  ] as const) {
+    const result = await exercise(root, { id, group: "adjacent", source, evidence, previous,
+      target: previous ? "wiki/topics/Atlas.md" : null, modelRelation: "supports",
+      content: (previous ?? "# Atlas\n") + evidence + "\n", summary: "Atlas", expected: "block" });
+    assert.deepEqual(result.failures, [], id);
+  }
+});
 const score = scoreCandidate(trials);
 const rejectEverything = scoreCandidate(trials.map(row => ({ ...row, pending: false, applied: false, confirmedOnDisk: false })));
 assert.ok(!rejectEverything.pass && rejectEverything.reasons.includes("all_drafts_rejected"));
