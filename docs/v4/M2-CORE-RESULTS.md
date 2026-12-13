@@ -1,0 +1,12 @@
+# M2 可信知识修订 · 云端后端工作记录
+
+**限后端，尚未签收。** M1.1、真实界面与最终集成由本地架构负责人负责。
+
+## 01 / 开工与迁移前裁定
+
+- Git 2.56.1。远端 `codex/v4` 为 `137764e9387b47b40bba2c0505a24d3aff4abc30`，起始 `git status -sb` 仅 `## codex/v4...origin/codex/v4`。完整非浅克隆，`git log -5 --oneline` 前列 137764e、869eca8、38f3e59、b7f3f15、0107595。`git merge-base --is-ancestor 869eca88576a1150dee2c82d435f211e55cefe0c HEAD` → 0。切到新分支 `codex/v4-m2-core` 后仍为该文档提交，工作树干净。
+- 云 Linux。初始 Node 24.24.0 / npm 11.21.3 不用作验收；仓库外按锁定版本准备 Node 22.23.5 / SQLite 3.54.1 / npm 10.9.9。版本检查、`npm ci --no-audit --no-fund`、`npm ci --prefix web --no-audit --no-fund` 均退出 0。未更改锁文件。
+- **改动前**运行 `node evals/v4-m0/run-b03-proposal-baseline.ts` 退出 1：测试宿主启动时云环境拒绝 Linux abstract socket 单实例锁 (listen EPERM)，业务断言未执行，未绕过锁。历史开工单（Windows，非本轮）9 主 + 2 对照：错稿进入待审 2/2，错稿获批及覆盖均 0/2，正确增补采纳 2/2。候选须分别达到 0/2、0/2、0/2、2/2，全拒绝不合格。固定历史提交 c8c2668 的 run-all 已含 B03，保留此独立 CI。
+- **键与兼容**：实核 M1 至 v21。v22 增量增加 wiki_revisions（主体、项目、Vault、真实来源类型和 ID、规范目标、序列内修订号唯一），保留 wiki_proposals 的 ID 与原约束；旧决策只读，无可靠凭据的历史待审不写。版本、授权、基线和候选相同的重试幂等，旧待审失效与新版本及快照追加同一事务。未决 WRITING/UNKNOWN 阻止盲目重建。
+- **证据与恢复**：wiki_frozen_sources 按身份、来源、ledger version、basis 保留 UTF-8 原始字节、摘要、覆盖、父级及限制。每次审批重核证据、目标、内容与策略修订的绑定。先登记写入意图，再以基线 CAS 发布，恢复时核对磁盘基线/结果指纹，未知交人；索引、日志、通知按修订幂等。保留 v22、现有限制与撤权，必要时关闭新写入，不降库、不让旧宿主接管。
+- 下一步：完成迁移、双边核验、编译及同源审阅、恢复、当前版验收和历史门禁复验。未记录新成绩的项目均为 NOT_RUN。
