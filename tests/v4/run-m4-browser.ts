@@ -20,7 +20,8 @@ const B = "Cobalt 3.7 Linux CPU: 4 核。";
 const noUnit = "Cobalt 3.7 Linux CPU: 4。";
 const source = "/approved";
 let page: string | null = A;
-let now = Date.UTC(2026, 11, 12, 6);
+// Wiki approval uses wall time. Start the isolated watch clock on the following UTC day.
+let now = new Date(Date.now() + 86_400_000).setUTCHours(6, 0, 0, 0);
 const reads: string[] = [];
 const server = createServer((req, res) => {
   reads.push(req.method + " " + req.url);
@@ -75,6 +76,7 @@ type Check = {
   cost: { requests: number; settledMu: number; heldMu: number; conservativeMu: number; unresolved: number };
 };
 type Page = { watch: {
+  decision: { checkedAt: number };
   watchId: string; active: boolean; ruleVersion: number; url: string; rule: Record<string, unknown>;
   origin: { kind: string; gapIndex?: number }; quoteTarget: null | { reserveMu: number }; latest: Check | null;
 }; history: Check[] };
@@ -82,6 +84,12 @@ type ScriptedProposal = { id: string; status: string; path: string; originId: st
 type ReportTask = { taskId: string; revision: number; status: string; report: { nextChecks: string[] } };
 const rule = { subject: "Cobalt 3.7", scope: "Linux", metric: "CPU", operator: "gte", threshold: 4, unit: "核" };
 const frames = new Set<string>();
+let nightNotices = 0, focusInView = 0;
+const focusBounds: number[][] = [];
+function notice(value: string) {
+  if (value.includes("受限频约束") && value.includes("网页检查不受 Wiki 巡检时段限制") &&
+      value.includes("夜间也可能执行") && !value.includes("受静默时段")) nightNotices++;
+}
 let browser = "", watchChecks = 0, watchReminders = 0, watchDelivered = 0, watchReceipts = 0, watchCancels = 0;
 
 try {
@@ -100,6 +108,8 @@ try {
     async function snap(stage: string, reveal: string) {
       console.log("M4 browser: " + stage);
       await see(reveal);
+      // Preserve the real M2 acknowledgement, then wait for its natural expiry.
+      await cdp.waitFor("!document.querySelector('[data-toast]')");
       for (const width of [1280, 390] as const) {
         const height = width === 390 ? 844 : 800;
         await ui.viewport(width);
@@ -110,6 +120,7 @@ try {
           const name = [stage, width + "x" + height, mode].join("-");
           const state = await captureConsole(cdp, process.env.M4_SCREENSHOTS, name);
           assert.deepEqual(state.viewport, [width, height]);
+          assert.equal(await cdp.evalJs("!!document.querySelector('[data-toast]')"), false, "stale toast: " + name);
           assert.equal(state.theme, mode);
           assert.equal(await cdp.evalJs("((r) => r.width>0 && r.height>0 && r.bottom>0 && r.top < innerHeight)(" +
             target + ".getBoundingClientRect())"), true, "not visible: " + name);
@@ -148,6 +159,7 @@ try {
       await see("[data-watch-review]");
       await cdp.waitFor("document.activeElement.matches('[data-watch-review] h3')");
       const review = await text("[data-watch-review]");
+      notice(review);
       for (const part of [url, "Cobalt 3.7", "Linux", "CPU 至少 4 核", "1 分钟",
         advice ? "单次预留 100" : "不调用模型", advice ? "尚未验证" : "当时采纳的结论"]) {
         assert.ok(review.includes(part), "missing confirmation: " + part);
@@ -156,6 +168,7 @@ try {
     }
     async function cancel() {
       const prior = await text("[data-watch-source]");
+      notice(prior);
       assert.ok(prior.includes("每 1 分钟检查一次"));
       const method = watchCancels ? "Router" : "仅本机规则核对";
       assert.ok(prior.includes(method));
@@ -245,6 +258,41 @@ try {
     assert.equal(reads.length, 0);
     assert.equal(await calls(), 3);
 
+    // A control with DOM focus below a scroll pane or behind the
+    // confirmation footer is not usable with a keyboard. Re-open the same
+    // proposal at the 200% layout and two short viewports. Never submit.
+    async function focusVisible(width: number, height: number, which: 0 | 1) {
+      const selector = which === 0 ? "[data-action=select-watch-claim]" : "[data-watch-url]";
+      await cdp.waitFor("document.activeElement.matches(" + JSON.stringify(selector) + ")");
+      await paint();
+      const [top, y, bottom, end, hit] = await cdp.evalJs<[number, number, number, number, boolean]>(`(() => {
+        const el = document.activeElement;
+        const clip = el.closest(".research-scroll").getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return [clip.top, box.top, box.bottom, clip.bottom, el.contains(target)];
+      })()`);
+      focusBounds.push([width, height, which, top, y, bottom, end]);
+      if (hit && top >= 0 && y >= top && bottom > y && bottom <= end && end <= height) focusInView++;
+    }
+    for (const [width, height] of [[640, 400], [320, 480], [640, 320]] as const) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      await paint();
+      await act("watch-proposal");
+      await focusVisible(width, height, 0);
+      await key("Enter", 13);
+      await focusVisible(width, height, 1);
+      await key("Escape", 27);
+      await cdp.waitFor("!document.querySelector('[data-watch-composer]')");
+      await cdp.waitFor("document.activeElement.matches('[data-action=watch-proposal]')");
+      await ui.viewport(1280);
+      await paint();
+    }
+    assert.equal((await probe()).creates, 0);
+    assert.equal((await probe()).streams, 1);
+    assert.equal(count("watches"), 0);
+    assert.equal(reads.length, 0);
+
     console.log("M4 browser: opt-in");
     await act("watch-proposal");
     await see("[data-watch-choices] [data-action=select-watch-claim]");
@@ -267,6 +315,7 @@ try {
     assert.equal((await probe()).creates, 1);
     const wikiId = (await list())[0]!.watchId;
     const initial = (await detail(wikiId)).watch;
+    assert.ok(Number.isSafeInteger(initial.decision.checkedAt) && initial.decision.checkedAt <= now);
     assert.deepEqual(initial.rule, rule);
     assert.equal(initial.url, url);
     assert.equal(initial.origin.kind, "wiki");
@@ -363,6 +412,7 @@ try {
     await act("review-watch");
     await see("[data-watch-review]");
     assert.ok((await text("[data-watch-review]")).includes("CPU 大于 4 核"));
+    notice(await text("[data-watch-review]"));
     await act("confirm-watch");
     await see("[data-watch-state=changed]");
     const revised = (await detail(wikiId)).watch;
@@ -501,9 +551,11 @@ try {
     watchReminders = count("watch_reminders");
     watchDelivered = delivered();
     assert.deepEqual([frames.size, watchChecks, watchReminders, watchDelivered, watchCancels], [32, 8, 1, 1, 2]);
+    assert.deepEqual([nightNotices, focusInView, focusBounds.length], [5, 6, 6]);
   });
   console.log(JSON.stringify({ status: "PASS", browser, wikiWatches: 1, researchWatches: 1,
-    watchScreens: frames.size, watchChecks, watchReminders, watchDelivered, watchReceipts, watchCancels }));
+    watchScreens: frames.size, watchChecks, watchReminders, watchDelivered, watchReceipts, watchCancels,
+    nightNotices, focusInView, focusBounds }));
 } finally {
   server.closeAllConnections();
   server.close();
