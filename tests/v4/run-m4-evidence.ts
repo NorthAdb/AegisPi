@@ -1,0 +1,375 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { archiveCapture, archivePath, parseCaptureBatch } from "../../src/capabilities/cognitive/capture.ts";
+import { readSentinelMatch } from "../../src/capabilities/cognitive/sentinel.ts";
+import { ensureVaultStructure } from "../../src/capabilities/cognitive/vault-writer.ts";
+import { judgeWatch, parseWatchRule } from "../../src/capabilities/cognitive/watch-condition.ts";
+import { createWikiStore } from "../../src/capabilities/cognitive/wiki-store.ts";
+import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
+import { openGovernanceDb } from "../../src/governance/db.ts";
+import { createResearchTask, finishResearchTask, startResearchTask } from "../../src/governance/research.ts";
+import { scanMemoryText } from "../../src/governance/scanner.ts";
+import { revokeVaultPolicy } from "../../src/governance/vault-ledger.ts";
+import { createWatchStore, type WatchOrigin, type WatchRule } from "../../src/governance/watch.ts";
+import { createCognitiveDisclosure, triageDigest } from "../../src/runtime/cognitive-disclosure.ts";
+import { createResearchEvidence } from "../../src/runtime/research-evidence.ts";
+import { createVaultWorkspace } from "../../src/runtime/vault-workspace.ts";
+import { createWatchEvidence } from "../../src/runtime/watch-evidence.ts";
+import { createWikiCompiler } from "../../src/runtime/wiki-compiler.ts";
+import { createWikiReview } from "../../src/runtime/wiki-publication.ts";
+
+// These expectations are fixed independently of the classifier. Exercise
+// real C3/C5/C6 services, using a temporary Vault and synthetic facts only.
+// The separate runtime suite observes HTTP, outbound calls and notification.
+const contract = JSON.parse(readFileSync(new URL("../../evals/v4-m4/acceptance-contract.json", import.meta.url), "utf8"));
+const { A, B, published, question, unrelated }: {
+  A: string; B: string; published: string; question: string; unrelated: string;
+} = contract.fixtures;
+const rule: WatchRule = { subject: "Cobalt 3.7", scope: "Linux", metric: "CPU", operator: "gte", threshold: 4, unit: "核" };
+assert.deepEqual(contract.fixtures.rule, rule);
+assert.equal(A, "Cobalt 3.7 Linux CPU: 2 核。");
+assert.equal(B, "Cobalt 3.7 Linux CPU: 4 核。");
+assert.deepEqual(parseWatchRule(rule), rule);
+const h02 = { cases: 0, met: 0, unmet: 0, unknown: 0, invalidRules: 0, anchors: 0 };
+const envelope = (evidenceQuote: string, matched = true) =>
+  ({ matched, confidence: 1, reason: "at least four", evidenceQuote });
+const suggestion = (evidenceQuote: string) => JSON.stringify({ evidenceQuote });
+const fence = (text: string) => "\x60\x60\x60json\r\n" + text + "\r\n\x60\x60\x60";
+const major: Partial<WatchRule> = { metric: "主版本", unit: "版", operator: "gt", threshold: 3 };
+const cost: Partial<WatchRule> = { subject: "云杉 5.1", metric: "月费", scope: "杭州", unit: "CNY",
+  operator: "lte", threshold: 10.25 };
+
+function check(label: string, content: string, status: "met" | "unmet" | "unknown", value: number | null,
+  changes: Partial<WatchRule> = {}, candidate?: unknown, quote = content) {
+  const result = judgeWatch({ ...rule, ...changes }, content, candidate);
+  assert.equal(result.status, status, label);
+  assert.equal(result.value, value, label);
+  assert.match(result.reason, /^[a-z0-9_]{1,100}$/u, label);
+  if (status === "unknown") {
+    assert.deepEqual([result.quote, result.startByte, result.endByte], [null, null, null], label);
+  } else {
+    const bytes = Buffer.from(content);
+    const start = bytes.indexOf(quote);
+    const end = start + Buffer.byteLength(quote);
+    assert.ok(start >= 0 && start === bytes.lastIndexOf(quote), label);
+    assert.deepEqual([result.quote, result.startByte, result.endByte], [quote, start, end], label);
+    assert.equal(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(start, end)), quote, label);
+    h02.anchors++;
+  }
+  h02.cases++;
+  h02[status]++;
+}
+
+const legacy = readSentinelMatch(envelope(A), A);
+assert.equal(legacy.matched, true); // Old sentinel checks quote presence, not arithmetic. Keep that contract intact.
+check("A", A, "unmet", 2);
+check("B", B, "met", 4);
+check("A-footer", A + "\n" + unrelated, "unmet", 2, {}, undefined, A);
+check("B-footer", B + unrelated, "met", 4, {}, undefined, B);
+check("same bytes; changed threshold", A, "met", 2, { threshold: 2 });
+check("strict above", B, "unmet", 4, { operator: "gt" });
+check("strict above positive", "Cobalt 3.7 Linux CPU: 5 核。", "met", 5, { operator: "gt" });
+check("below equal", B, "met", 4, { operator: "lte" });
+check("below high", "Cobalt 3.7 Linux CPU: 5 核。", "unmet", 5, { operator: "lte" });
+check("strict below", B, "unmet", 4, { operator: "lt" });
+check("strict below positive", A, "met", 2, { operator: "lt" });
+check("equality", B, "met", 4, { operator: "eq" });
+check("equality negative", A, "unmet", 2, { operator: "eq" });
+check("new unit", "Cobalt 3.7 Linux CPU: 4 cores.", "met", 4, { unit: "cores" });
+check("changing both language and units", "云杉 5.1 杭州 月费：10.250 CNY。", "met", 10.25, cost);
+check("at currency boundary", "云杉 5.1 杭州 月费：10.250001 CNY。", "unmet", 10.250001, cost);
+check("wrong currency", "云杉 5.1 杭州 月费：10.25 USD。", "unknown", null, cost);
+check("wrong currency prefix", "云杉 5.1 杭州 月费：$10.25 CNY。", "unknown", null, cost);
+check("independent topic", "Maple 4.2 Windows latency: 30 ms.", "met", 30,
+  { subject: "Maple 4.2", scope: "Windows", metric: "latency", operator: "lt", threshold: 40, unit: "ms" });
+check("a different scale", "Maple 4.2 Windows latency: 30 s.", "unknown", null,
+  { subject: "Maple 4.2", scope: "Windows", metric: "latency", operator: "lt", threshold: 40, unit: "ms" });
+check("misleading legacy vote", A, "unmet", 2, {}, JSON.stringify(legacy));
+check("legacy vote false, factual quote", B, "met", 4, {}, JSON.stringify(envelope(B, false)));
+check("plain", B, "met", 4, {}, suggestion(B));
+check("fence", B, "met", 4, {}, fence(suggestion(B)));
+check("fence false", A, "unmet", 2, {}, fence(suggestion(A)));
+check("fence legacy", A, "unmet", 2, {}, fence(JSON.stringify(legacy)));
+check("invented", A, "unknown", null, {}, suggestion(B));
+check("UTF-8", "原文 ✨𐐀。\r\n" + B + "\r\n" + unrelated, "met", 4, {}, suggestion(B), B);
+for (const bad of [null, "", "{}", JSON.stringify([envelope(B)]), '{"matched":true}', suggestion("4 核"),
+  JSON.stringify({ evidenceQuote: B, other: 1 }), "text " + suggestion(B), fence(fence(suggestion(B))),
+  suggestion(B) + "\n" + suggestion(B), fence(suggestion(A)) + fence(suggestion(B)),
+  '{"evidenceQuote":"not here","evidenceQuote":"' + B + '"}',
+  '{"evidenceQu\\u006fte":"not here","evidenceQuote":"' + B + '"}']) {
+  check("ambiguous suggestion", B, "unknown", null, {}, bad);
+}
+for (const source of ["", "4 核", "2026-12-05. 第 4 页。Cobalt 3.7 Linux CPU: 核。", "Cobalt 3.7 Linux CPU: 4。",
+  "Cobalt 3.7 Linux CPU: 4 台。", "Cobalt 3.7 Linux CPU: 4-8 核。", "Cobalt 3.7 Linux CPU: 4 核或 8 核。",
+  "Cobalt 3.7 Linux CPU: <4 核。", "Cobalt 3.7 Linux CPU: 4 核/台。", "Cobalt 3.7 Linux CPU: 9007199254740993 核。",
+  "Cobalt 3.7 Linux CPU: 3.9999999 核。", "Cobalt 3.7 Linux CPU: 4e3 核。",
+  "Cobalt 3.7 CPU: 4 核。", "Cobalt 3.7 Linux x64 CPU: 4 核。", "Cobalt 3.7 Windows CPU: 4 核。",
+  "Cobalt 3.70 Linux CPU: 4 核。", "Cobalt 3.6 Linux CPU: 4 核。", "CobaltX 3.7 Linux CPU: 4 核。",
+  "Carbon 3.7 Linux CPU: 4 核。", "Cobalt 3.7 Linux GPU: 4 核。", B + "\n" + A, B + B,
+  "据说 " + B, B + " 更正：实际上只有 2 核。", "仅在测试环境。\n" + B, B + " Only on ARM.",
+  "Example:\n" + B, "# " + B, fence(B), B + " 上述数据有误。"]) {
+  check("unknown: " + source, source, "unknown", null);
+}
+check("scope with independent other version", "Cobalt 3.6 Linux CPU: 8 核。\n" + B, "met", 4, {}, undefined, B);
+check("include context despite proposal", B + " Correction: applies only in beta.", "unknown", null, {}, suggestion(B));
+check("next major", "Cobalt 4.0 supports Linux.", "met", 4, major);
+check("same major", "Cobalt 3.8 supports Linux.", "unmet", 3, major);
+check("changed major topic", "Maple 7.2 支持 Windows。", "met", 7,
+  { ...major, subject: "Maple 6.5", scope: "Windows", threshold: 6 });
+for (const text of ["Cobalt 4.0 supports Windows.", "Blue 4.0 supports Linux.", "Cobalt 4.0 does not support Linux.",
+  "Cobalt 4.0 supports Linux x64.", "Cobalt 4.0 supports Linux. Correction: Windows only.",
+  "Cobalt 4.0-beta supports Linux.", "# Cobalt 4.0 supports Linux.", "Cobalt 4.0 reportedly supports Linux.",
+  "Cobalt 4.0 supports Linux. Cobalt 4.0 does not support Linux."]) {
+  check("uncertain new release", text, "unknown", null, major);
+}
+for (const bad of [{ threshold: "4" }, { threshold: 1e-7 }, { threshold: NaN }, { threshold: Infinity },
+  { threshold: 2 ** 53 }, { threshold: -1 }, { metric: "" }, { operator: "==" }, { scope: "Linux\nWindows" },
+  { unit: "" }, { unit: "4" }, { subject: " " }, { actor: "other" }, { metric: "主版本", unit: "核" }]) {
+  assert.throws(() => parseWatchRule({ ...rule, ...bad }), /watch_rule_invalid/);
+  h02.invalidRules++;
+}
+
+const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0 };
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m4-evidence-"));
+const dataDir = join(dir, "data"), root = join(dir, "vault"), file = join(dataDir, "evidence.sqlite");
+mkdirSync(dataDir);
+mkdirSync(root);
+ensureVaultStructure(root, dataDir);
+const path = "wiki/topics/Cobalt.md";
+const personal = { subject: "Cobalt", claim: "保留旧配置。", actor: "记录人", constraint: "预算内运行",
+  reason: "兼容性尚待复验", time: "2025-05-01T00:00:00Z", reviewAt: "2035-01-01T00:00:00Z" };
+const historical = "Cobalt 3.6 supports Linux.";
+const record = "project-test: " + JSON.stringify({ subject: "Cobalt", version: "3.6", platform: "Linux",
+  claim: historical, project: "合成项目", time: "2025-02-01T10:00:00Z", commit: "a7174bc",
+  inputSha256: hash("fixture"), command: "node verify.ts", environment: "Linux", exitCode: "0",
+  result: historical, resultSha256: hash(historical) });
+const decision = "personal-decision: " + JSON.stringify(personal);
+const original = "---\ncustom: preserved\n---\n# Cobalt\n" + record + "\n" + decision + "\n";
+writeFileSync(join(root, path), original);
+const actor = { principalId: "operator", scopeId: "sample" }, runtimeEpoch = "fixture-epoch";
+let trust: "standard" | "strict" = "standard";
+const vault = createVaultWorkspace({ dataDir, owner: actor, legacyRoot: () => undefined,
+  preferences: () => ({ trustProfile: trust, vaultRoot: root }) });
+const slot = { slotName: "worker" as const, provider: "fake-local", modelId: "fixture", baseUrl: "http://127.0.0.1:9" };
+const guard = (text: string) => assert.ok(scanMemoryText(text, { capacityChars: 256 * 1024 }).clean);
+let db = openGovernanceDb(file).db;
+let now = Date.UTC(2030, 0, 1);
+const config = { vaultWorkspace: vault, modelSlots: [{ ...slot, outboundAuthorized: true }], now: () => now,
+  vault: { registeredSecretMarkersForAudit: () => [] } };
+const host = { get govDb() { return db; }, config, runtimeEpoch } as unknown as Parameters<typeof createWatchEvidence>[0];
+db.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES('sample',1,1,'[\"operator\"]');" +
+  "INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('fixture-epoch','trace','ACTIVE');");
+const owner = { ...actor, vaultBinding: vault.binding(db, actor).id };
+const blocked = /watch_unavailable/u;
+const fileText = () => readFileSync(join(root, path), "utf8");
+const count = (table: string) => Number(db.prepare("SELECT count(*) AS n FROM " + table).get()!.n);
+const open = () => createWatchEvidence(host, owner, guard);
+const wiki = () => {
+  const disclosure = createCognitiveDisclosure(host, owner, "worker", () => root, guard);
+  const writer = vault.writer(db, actor, "UTC");
+  const knowledge = createWikiStore({ db, owner, root, writer, guard, disclosure, mayDisclose: disclosure.mayDisclose });
+  const review = createWikiReview({ db, owner, root, disclosure, knowledge, emit() {} });
+  return { disclosure, writer, knowledge, review };
+};
+function authorize() {
+  const store = createCognitiveStore(db);
+  const { item } = store.enqueue(owner, { ...parseCaptureBatch(published)[0]!, kind: "batch_paste" });
+  const id = item.item_id;
+  const get = () => store.getItem(owner, id)!;
+  const folder = archivePath(item, hash(published), "UTC");
+  assert.ok(store.updateItem(owner, id, "QUEUED", "FETCHING", { raw_rel_path: folder, fetched_at: now }));
+  const { disclosure, writer, knowledge } = wiki();
+  archiveCapture(root, writer, get(), false, "UTC");
+  assert.ok(store.updateItem(owner, id, "FETCHING", "TRIAGING", { capture_text: null }));
+  const raw = folder + "/source.md";
+  disclosure.capture(get(), knowledge.read(raw).contentDigest);
+  assert.ok(store.updateItem(owner, id, "TRIAGING", "LINKING", { verdict: "worth_reading",
+    triage_json: JSON.stringify({ verdict: "worth_reading", takeaways: [published] }), critique_json: "{}" }));
+  disclosure.record("triage", id, triageDigest(get()));
+  assert.ok(store.updateItem(owner, id, "LINKING", "READY", { connections_json: "[]" }));
+  const input = createWikiCompiler({ db, owner, knowledge, disclosure }).prepare(get(), published);
+  assert.equal(input.material.target, path);
+  const row = input.propose(original + published + "\n");
+  const proposalId = row.proposal_id;
+  assert.equal(row.status, "PENDING");
+  assert.throws(() => open().choices(proposalId), blocked);
+  const view = wiki().review.review(proposalId)!;
+  assert.ok(view.reviewDigest);
+  assert.equal(wiki().review.apply(proposalId, view.reviewDigest)?.status, "APPLIED");
+  assert.equal(fileText(), row.proposed_content);
+  return { proposalId, id, raw, bytes: readFileSync(join(root, raw)), reviewed: view.reviewDigest };
+}
+function makeReport(id: string, prompt: string) {
+  const evidence = createResearchEvidence(host, owner);
+  const itemIds = id ? [id] : [];
+  const selected = evidence.prepare(itemIds, [], []);
+  const receipt = randomUUID();
+  const task = createResearchTask(db, { ...owner, now, runtimeEpoch, receipt, intentHash: hash(receipt),
+    snapshots: selected.snapshots, request: { entry: "chat", question: prompt, itemIds, pages: [], extraPages: [],
+      materials: selected.materials, urls: [], target: slot, tools: ["locate"], maxTools: 1, maxModels: 1,
+      maxCostMu: 100, deadlineAt: now + 60_000 } });
+  const active = startResearchTask(db, task, now);
+  const report = evidence.report(active);
+  const status = id ? "completed" : "partial";
+  finishResearchTask(db, active, { status, reason: "fixture", report: { ...report, question: prompt }, now });
+  return { taskId: task.taskId, revision: task.revision, report };
+}
+
+try {
+  const { proposalId, id, raw, bytes, reviewed } = authorize();
+  const choices = open().choices(proposalId);
+  assert.equal(choices.length, 3);
+  const latest = choices.find(c => c.decision.text === published)!;
+  const earlier = choices.find(c => c.decision.text === historical)!;
+  const chosen = choices.find(c => c.decision.text === personal.claim)!;
+  assert.ok(latest && earlier && chosen);
+  assert.equal(earlier.decision.subject, "Cobalt 3.6");
+  assert.equal(latest.decision.subject, "Cobalt 3.7");
+  assert.equal(latest.decision.scope, "Linux");
+  assert.deepEqual(latest.decision.quotes, [published, record]);
+  assert.deepEqual(earlier.decision.quotes, [record]);
+  assert.deepEqual(chosen.decision.quotes, [decision]);
+  assert.equal(chosen.decision.reason, personal.reason);
+  assert.equal(chosen.decision.condition, personal.constraint);
+  assert.equal(chosen.decision.reviewAt, Date.parse(personal.reviewAt));
+  for (const { origin, decision: basis } of choices) {
+    assert.equal(basis.state, "current");
+    assert.deepEqual(open().resolve(origin), basis);
+    for (const [i, a] of basis.anchors.entries()) {
+      const source = a.basis === "archived_body" ? published : original;
+      assert.equal(a.contentSha256, hash(source));
+      const quote = Buffer.from(source).subarray(a.startByte, a.endByte).toString();
+      assert.equal(quote, basis.quotes[i]);
+    }
+  }
+  h03.wikiClaims = choices.length;
+  assert.ok(open().accepts(latest.decision, rule));
+  assert.ok(!open().accepts(earlier.decision, rule));
+  assert.ok(!open().accepts(latest.decision, { ...rule, subject: "Cobalt" }));
+  assert.ok(!open().accepts(latest.decision, { ...rule, scope: "Windows" }));
+  assert.ok(!open().accepts(latest.decision, { ...rule, scope: "" }));
+  assert.throws(() => open().resolve(latest.origin, earlier.decision), blocked);
+  const fabricated = { ...latest.origin, path };
+  assert.throws(() => open().resolve(fabricated), blocked);
+  const earlierRule = { ...rule, subject: "Cobalt 3.6" };
+  assert.equal(judgeWatch(earlierRule, B).status, "unknown");
+  assert.equal(judgeWatch(rule, B).status, "met");
+  assert.deepEqual(open().resolve(earlier.origin, earlier.decision), earlier.decision);
+  h03.unrelated++;
+
+  const study = makeReport(id, question);
+  const gapIndex = study.report.nextChecks.indexOf("待复验：Cobalt 3.7 Linux");
+  assert.ok(gapIndex >= 0);
+  const gap: WatchOrigin = { kind: "research", taskId: study.taskId, revision: study.revision, gapIndex };
+  const research = open().resolve(gap);
+  assert.equal(research.text, "待复验：Cobalt 3.7 Linux");
+  assert.equal(research.reason, question);
+  assert.deepEqual(research.quotes, [published]);
+  assert.ok(open().accepts(research, rule));
+  assert.throws(() => open().resolve({ ...gap, gapIndex: 100 }), blocked);
+  assert.throws(() => open().resolve({ ...gap, revision: 2 }), blocked);
+  const gapOnly = makeReport("", "Maple 4.2 在 Windows 下是否实测？");
+  const gapBasis = open().resolve({ kind: "research", taskId: gapOnly.taskId, revision: gapOnly.revision,
+    gapIndex: gapOnly.report.nextChecks.indexOf("待复验：Maple 4.2 Windows") });
+  assert.equal(gapBasis.subject, "Maple 4.2");
+  assert.equal(gapBasis.scope, "Windows");
+  assert.equal(gapBasis.quotes.length, 0);
+  assert.ok(!open().accepts(gapBasis, rule));
+  h03.research += 2;
+  assert.equal(count("watches"), 0); // Reading or approving is not a subscription.
+  const saved = [latest, { origin: gap, decision: research }].map(({ origin, decision: originSnapshot }) => {
+    const receipt = randomUUID();
+    return createWatchStore(db).create({ ...owner, origin, originSnapshot, runtimeEpoch, receipt,
+      intentHash: hash(receipt), rule, intervalMinutes: 1, reviewAt: null, quoteTarget: null, quoteReserveMu: null,
+      url: "https://review.invalid/notes", now });
+  });
+  assert.equal(count("watches"), 2);
+  const approved = fileText();
+  db.close();
+  db = openGovernanceDb(file).db;
+  for (const w of saved) {
+    const live = createWatchStore(db).get(owner, w.watchId)!;
+    assert.deepEqual(open().resolve(live.origin, live.originSnapshot), w.originSnapshot);
+    h03.history++;
+  }
+  for (const sql of ["DELETE FROM wiki_frozen_sources WHERE basis='archived_body'",
+    "UPDATE wiki_frozen_sources SET content=x'FF' WHERE basis='archived_body'"]) {
+    // The negative is scoped to a fresh transaction in this synthetic copy.
+    db.exec("BEGIN");
+    try {
+      db.exec(sql);
+      const lost = open().resolve(latest.origin, latest.decision);
+      assert.equal(lost.state, "missing");
+      assert.deepEqual([lost.quotes, lost.anchors], [[], []]);
+      assert.ok(!open().accepts(lost, rule));
+      assert.throws(() => open().resolve(latest.origin), blocked);
+      assert.deepEqual(open().resolve(gap, research), research);
+      h03.missing++;
+    } finally { db.exec("ROLLBACK"); }
+  }
+  assert.deepEqual(open().resolve(latest.origin), latest.decision);
+  now = Date.parse(personal.reviewAt);
+  const expired = open().resolve(chosen.origin, chosen.decision);
+  assert.equal(expired.state, "expired");
+  assert.equal(expired.text, personal.claim);
+  assert.deepEqual(expired.quotes, [decision]);
+  assert.equal(open().resolve(latest.origin, latest.decision).state, "current");
+  h03.expired++;
+  assert.equal(fileText(), approved);
+  const manual = approved + "独立手改，保持原文。\n";
+  writeFileSync(join(root, path), manual);
+  const edited = open().resolve(latest.origin, latest.decision);
+  assert.equal(edited.state, "edited");
+  assert.ok(!open().accepts(edited, rule));
+  assert.deepEqual(edited.quotes, latest.decision.quotes);
+  assert.throws(() => open().resolve(latest.origin), blocked);
+  assert.throws(() => wiki().review.apply(proposalId), /wiki_review_required/);
+  assert.equal(wiki().review.apply(proposalId, reviewed)?.status, "APPLIED"); // receipt only
+  assert.equal(fileText(), manual);
+  h03.edited++;
+  writeFileSync(join(root, path), approved);
+  assert.equal(open().resolve(latest.origin, latest.decision).state, "edited");
+  h03.edited++;
+  assert.equal(count("wiki_revisions"), 1);
+  assert.equal(count("wiki_proposals"), 0);
+  assert.equal(count("memory_notes"), 0);
+  assert.deepEqual(readFileSync(join(root, raw)), bytes);
+  for (const other of [{ principalId: "other" }, { scopeId: "different" }, { vaultBinding: "new" }]) {
+    const api = createWatchEvidence(host, { ...owner, ...other }, guard);
+    assert.throws(() => api.resolve(gap), blocked);
+    assert.throws(() => api.resolve(latest.origin), blocked);
+    h03.revoked++;
+  }
+  trust = "strict";
+  assert.throws(() => open().resolve(gap), blocked);
+  trust = "standard";
+  revokeVaultPolicy(db, owner); // Disclosure withdrawn: still locally readable, not runnable.
+  for (const w of saved) {
+    assert.ok(createWatchStore(db).canRead(w));
+    assert.ok(!createWatchStore(db).canRun(w));
+    assert.equal(open().resolve(w.origin, w.originSnapshot).text, w.originSnapshot.text);
+  }
+  db.exec("UPDATE scopes SET allowed_principals_json='[]'");
+  assert.throws(() => open().resolve(gap, research), blocked);
+  assert.throws(() => open().resolve(latest.origin, latest.decision), blocked);
+  db.exec("UPDATE scopes SET allowed_principals_json='[\"operator\"]'");
+  assert.throws(() => open().resolve(gap, research), blocked);
+  for (const w of saved) {
+    assert.equal(createWatchStore(db).get(owner, w.watchId), null);
+    assert.equal(createWatchStore(db).receipt(owner, w.receipt), null);
+  }
+  assert.deepEqual(createWatchStore(db).list(owner), []);
+  h03.revoked++;
+  const modelCalls = count("budget_reservations");
+  const notifications = count("watch_reminders");
+  assert.deepEqual([modelCalls, notifications, count("personal_todos"), count("watch_checks")], [0, 0, 0, 0]);
+  console.log(JSON.stringify({ id: "M4_EVIDENCE", status: "PASS", legacyAcceptedMismatch: legacy.matched,
+    h02, h03, modelCalls, notifications }));
+} finally {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+}
