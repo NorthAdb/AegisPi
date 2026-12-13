@@ -1,5 +1,5 @@
 import { Button } from "@earendil-works/elanor-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { subscribeAppEvents } from "../client/events";
 import { researchApi, researchError, taskRef, type ResearchAction, type ResearchDetail, type ResearchSummary,
   type TaskRef } from "../client/research";
@@ -9,6 +9,7 @@ export type ResearchNavigation = {
   target?: TaskRef | "list";
   onTarget: (target?: TaskRef | "list") => void;
   onRevise: (task: TaskRef) => void;
+  onUnavailable: (task: TaskRef) => void;
 };
 type Snapshot = { tasks: ResearchSummary[]; task?: never } | { task: ResearchDetail; tasks?: never };
 const states = {
@@ -117,8 +118,13 @@ function useSnapshot(target: ResearchNavigation["target"], suspended: boolean) {
 export function ResearchPanel({ navigation, settingsOpen }: {
   navigation: ResearchNavigation; settingsOpen: boolean;
 }) {
-  const { target, onTarget, onRevise } = navigation;
+  const { target, onTarget, onRevise, onUnavailable } = navigation;
   const { snapshot, error, streamLost, refresh, deny } = useSnapshot(target, settingsOpen);
+  // The editor is a portal outside this panel. Retire its inherited data
+  // before painting the unavailable state, never an unrelated new draft.
+  useLayoutEffect(() => {
+    if (error && target && target !== "list") onUnavailable(target);
+  }, [error, target, onUnavailable]);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);

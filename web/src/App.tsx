@@ -1,5 +1,5 @@
 import { forwardAppEvents } from "./client/events";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
 import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
   clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
@@ -46,6 +46,10 @@ export const App: React.FC = () => {
   const [canResearch, setCanResearch] = useState(false);
   const [researchDraft, setResearchDraft] = useState<ResearchOrigin>();
   const [researchTarget, setResearchTarget] = useState<TaskRef | "list">();
+  const retireResearchRevision = useCallback((key: TaskRef) => {
+    setResearchDraft((draft) => draft?.parent?.taskId === key.taskId && draft.parent.revision === key.revision
+      ? undefined : draft);
+  }, []);
   const [chatThinking, setChatThinking] = useState<{ conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null>(null);
   const [modelChoices, setModelChoices] = useState<string[]>([]);
   const switchingModel = useRef(false);
@@ -66,6 +70,12 @@ export const App: React.FC = () => {
   const [todayChargedMu, setTodayChargedMu] = useState(0);
   const [todayLimitMu, setTodayLimitMu] = useState(5_000_000);
   const [toast, setToast] = useState<string | null>(null);
+
+  // A form is transient and belongs to exactly one host, view and selection.
+  // Successful refreshes of the same target leave edits untouched.
+  useLayoutEffect(() => {
+    setResearchDraft(undefined);
+  }, [principalId, activeRuntimeEpoch, activeView, researchTarget, canResearch, settingsSection]);
 
   useEffect(() => {
     if (!principalId || settingsSection) return;
@@ -523,6 +533,7 @@ export const App: React.FC = () => {
               target: researchTarget,
               onTarget: setResearchTarget,
               onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
+              onUnavailable: retireResearchRevision,
             } : undefined}
             onOpenAuditLog={openAuditLog}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
@@ -548,6 +559,7 @@ export const App: React.FC = () => {
         {activeView === "memory" && <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />}
       </ConsoleShell>
       {researchDraft && <ResearchComposer origin={researchDraft}
+        key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
         onClose={() => setResearchDraft(undefined)}
         onOpened={(key) => {
           setResearchDraft(undefined);
