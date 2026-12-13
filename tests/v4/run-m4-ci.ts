@@ -92,6 +92,8 @@ const fields = new Set((
   "falseAlerts validCitations citations reuses decisionsChanged covered coverageTotal threeAnswers mismatches regressions historyRegressions costs branch actualMu attempts cacheHits " +
   "sameToolWrongAnswer controls officialSideEffects memory permission wiki external storage physicalRequests naturalRepeats " +
   "naturalEvidence conclusion assertions reads modelAttempts delivered hostChecks scheduled localObservations modelObservations " +
+  "independence watchTurns feedTurns enqueues nightNotices focusInView focusBounds watchRetired " +
+  "factIdentity delayed replayed watchHints sameInstant projected afterRegrant ordinary stored " +
   "approvedModelRequests rejectedTargets todos deliveryEvents ordinaryDuplicates cancelled late kills reopens replays captures " +
   "duplicates located interruptions approvedWrites conflicts historyEvents exhausted zeroWrites " +
   "delayedConfirmation returnTrip retrigger races killPoints reopensPerPoint watchDelivered flowFrames " +
@@ -143,6 +145,8 @@ function check(entry: string, report: Report) {
       assert.deepEqual([report.schema, report.returnTrip, report.retrigger, report.killPoints, report.reopensPerPoint],
         [24, [3, 2, 1], 2, 4, 2]);
       counts(report, ["delayedConfirmation", "observations", "versions", "races"], 1);
+      assert.deepEqual(report.factIdentity, { cases: 16, events: 19, reminders: 11, delayed: 4, replayed: 16, duplicates: 0 });
+      assert.deepEqual(report.watchHints, { sameInstant: 2, projected: 2, delivered: 2, afterRegrant: 0, ordinary: 1, stored: 0 });
       break;
     case "tests/v4/run-m4-evidence.ts": {
       assert.equal(report.legacyAcceptedMismatch, true);
@@ -152,11 +156,14 @@ function check(entry: string, report: Report) {
       counts(h, ["cases", "met", "unmet", "unknown", "invalidRules", "anchors"], 1);
       assert.equal(h.cases, Number(h.met) + Number(h.unmet) + Number(h.unknown));
       assert(Number(h.cases) >= 131 && Number(h.invalidRules) >= 14);
+      assert.deepEqual(h.controls, { cases: 6, todos: 2, deliveryEvents: 2, replays: 6, falseAlerts: 0 });
       counts(report.h03 as Report, ["wikiClaims", "additive", "scopes", "history", "edited", "expired", "missing", "revoked", "research", "unrelated"], 1);
+      assert.deepEqual((report.h03 as Report).controls, { cases: 40 });
       break;
     }
     case "tests/v4/run-m4-projection.ts":
       counts(report, ["assertions", "reads", "modelAttempts", "delivered"], 1);
+      assert.deepEqual([report.independence, report.watchTurns, report.feedTurns, report.enqueues], [[true, true], 2, 2, 2]);
       break;
     case "tests/v4/run-m4-runtime.ts":
       counts(report, ["hostChecks", "scheduled", "localObservations", "modelObservations", "approvedModelRequests",
@@ -194,11 +201,22 @@ function check(entry: string, report: Report) {
     case "tests/v4/run-m4-materials.ts":
       assert.equal(report.materialChecks, 6);
       break;
-    case "tests/v4/run-m4-browser.ts":
+    case "tests/v4/run-m4-browser.ts": {
       assert.deepEqual([report.wikiWatches, report.researchWatches, report.watchScreens], [1, 1, 32]);
       assert.deepEqual([report.watchChecks, report.watchReminders, report.watchDelivered, report.watchReceipts, report.watchCancels],
         [8, 1, 1, 1, 2]);
+      assert.deepEqual([report.nightNotices, report.focusInView, report.watchHints, report.watchRetired], [5, 6, 2, 3]);
+      const bounds = report.focusBounds;
+      const layouts = [[640, 400], [320, 480], [640, 320]];
+      assert(Array.isArray(bounds) && bounds.length === 6);
+      for (const [i, row] of bounds.entries()) {
+        assert(Array.isArray(row) && row.length === 7 && row.every(Number.isFinite));
+        assert.deepEqual(row.slice(0, 3), [...layouts[Math.floor(i / 2)]!, i % 2]);
+        const [, height, , start, top, bottom, end] = row;
+        assert(0 <= start && start <= top && top < bottom && bottom <= end && end <= height);
+      }
       break;
+    }
     case "tests/v4/run-m3-browser.ts": {
       const records = report.records as Report[];
       assert.deepEqual([report.matrix, records.length, report.checkedFrames, report.screenshotsRequested, report.noWriteback,
