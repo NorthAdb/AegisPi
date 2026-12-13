@@ -20,7 +20,7 @@ import { migrateWatches } from "../../src/governance/watch-schema.ts";
 import { createWikiRevisions } from "../../src/governance/wiki-revisions.ts";
 import { rmDirWithRetry } from "../week2/cli-helpers.ts";
 import {
-  clean, epoch, high, identity, intent, killAt, low, minute, model, now, observe, owner, platform, report, schema, stopHere,
+  authorizeFixture, clean, epoch, high, identity, intent, killAt, low, minute, model, now, observe, owner, platform, report, schema, stopHere,
 } from "./m4-store-fixture.ts";
 
 const signed = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
@@ -206,27 +206,33 @@ async function paired(root: string) {
   const note = path.join(vault, "review.md");
   writeFileSync(note, "before");
   const fixture = await openCognitiveFixture(data, vault, model.baseUrl, undefined, { now });
-  const db = fixture.host.govDb;
+  const runtimeEpoch = fixture.host.runtimeEpoch;
+  await fixture.close();
+  // Seed synthetic M3/M4 records only while the real host is stopped.
+  // Its live source resolver is never replaced; the H04 host gate separately
+  // verifies the real publication, research, authority and notification flow.
+  const gov = path.join(data, "aegis-gov.sqlite");
+  const db = openGovernanceDb(gov).db;
+  authorizeFixture(db);
   const synthetic = { ...owner, vaultBinding: String(db.prepare(
     "SELECT binding FROM vault_policy WHERE principal_id=? AND scope_id=?").get(owner.principalId, owner.scopeId)?.binding) };
   const facts = ["watch_rules", "watch_checks", "watch_events", "watch_reminders", "watch_versions", "watch_bodies",
     "personal_todos", "research_snapshots", "budget_reservations", "budget_accounts"];
   let saved: ReturnType<typeof take>, task: ReturnType<typeof report>, watchId: string;
   try {
-    task = report(db, synthetic, fixture.host.runtimeEpoch);
+    task = report(db, synthetic, runtimeEpoch);
     const watch = createWatchStore(db).create(intent(task));
     watchId = watch.watchId;
     observe(db, watch, "first", low(now));
     assert.equal(observe(db, watch, "changed", high(now + minute)).notify, true);
     assert.deepEqual(fireDueTodoReminders(db, now + minute), [owner.principalId]);
-    reserveBudget(db, { runtimeEpoch: fixture.host.runtimeEpoch, requestId: "paired-before", conversationId: "1",
+    reserveBudget(db, { runtimeEpoch, requestId: "paired-before", conversationId: "1",
       ownerTaskId: "paired-test", purpose: "router", upperMu: 100, now, binding: {} });
     settleBudgetReservation(db, { requestId: "paired-before", actualMu: 37, eventKey: "paired-bill", now });
     saved = take(db, facts);
-  } finally { await fixture.close(); }
+  } finally { db.close(); }
   const manifest = await createPairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity, checkpointPairedBackupTrace);
   writeFileSync(note, "manual edit");
-  const gov = path.join(data, "aegis-gov.sqlite");
   const live = openGovernanceDb(gov).db;
   try {
     rotateVaultBinding(live, owner.principalId, owner.scopeId, "other");
@@ -244,6 +250,7 @@ async function paired(root: string) {
   const restored = openGovernanceDb(gov).db;
   try {
     assert.equal(schema(restored), 24);
+    authorizeFixture(restored);
     assert.equal(readFileSync(note, "utf8"), "manual edit");
     rotateVaultBinding(restored, synthetic.principalId, synthetic.scopeId, synthetic.vaultBinding);
     assert.deepEqual(take(restored, facts), saved);

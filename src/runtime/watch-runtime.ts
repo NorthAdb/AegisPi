@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { registerWatchTodoAuthority } from "../governance/todos.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
 import { createWatchStore, type Watch, type WatchCheck, type WatchJudgment } from "../governance/watch.ts";
 import { UNTRUSTED_CAPTURE } from "../capabilities/cognitive/capture.ts";
@@ -40,6 +41,22 @@ export function createWatchRuntime(options: WatchServices) {
   let recovered = false;
   function recover() {
     if (!recovered && !shutdown.aborted && host().isAcceptingCommands) {
+      const h = host();
+      // A queued reminder carries no durable authority. Recheck its basis
+      // even when the caller entered through the generic personal todo API.
+      registerWatchTodoAuthority(h.govDb, (owner, id, delivering) => {
+        try {
+          ensure(owner);
+          const repo = createWatchStore(h.govDb);
+          const w = repo.get(owner, id);
+          if (!w) return false;
+          const evidence = createWatchEvidence(h, owner, guard);
+          const basis = evidence.resolve(w.origin, w.originSnapshot);
+          return !delivering || (repo.canRun(w) && evidence.accepts(basis, w.rule) && liveRouter(h, w));
+        } catch {
+          return false;
+        }
+      });
       store().recover(now());
       recovered = true;
     }

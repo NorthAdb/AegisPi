@@ -12,6 +12,7 @@ import {
   beginResearchStep, createResearchTask, finishResearchStep, finishResearchTask, startResearchTask,
   type ResearchSnapshot, type ResearchTask,
 } from "../../src/governance/research.ts";
+import { registerWatchTodoAuthority } from "../../src/governance/todos.ts";
 import { rotateVaultBinding, type VaultOwner } from "../../src/governance/vault-ledger.ts";
 import { createWatchStore, type Watch, type WatchBasis, type WatchJudgment, type WatchRule } from "../../src/governance/watch.ts";
 
@@ -31,6 +32,15 @@ export function identity(db: DatabaseSync) {
     INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('watch-fixture','trace','ACTIVE')`);
   rotateVaultBinding(db, owner.principalId, owner.scopeId, owner.vaultBinding);
 }
+// This synthetic authority models *only* the L1 read boundary. The runtime
+// suite separately re-opens actual publications and their source chains.
+export function authorizeFixture(db: DatabaseSync) {
+  registerWatchTodoAuthority(db, (owner, id, delivering) => {
+    const repo = createWatchStore(db), w = repo.get(owner, id);
+    return Boolean(w && (!delivering || repo.canRun(w)));
+  });
+}
+
 export function clean(db: DatabaseSync) {
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   assert.equal(db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");

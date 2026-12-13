@@ -3,6 +3,7 @@ import { hasActiveScopeAccess, hasConversationAccess } from "./access.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
+import type { VaultOwner } from "./vault-ledger.ts";
 import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 
 export type TodoStatus = "OPEN" | "DONE";
@@ -220,18 +221,31 @@ export function listActiveTodoReminders(db: DatabaseSync, principalId: string): 
     .map((row) => toTodoView(db, row, principalId));
 }
 
+// Only the host can re-read the current originals and their parents.
+// Keep a resolver per live database, never an authorization decision.
+type WatchTodoAuthority = (owner: VaultOwner, watchId: string, delivering: boolean) => boolean;
+const watchAuthorities = new WeakMap<DatabaseSync, WatchTodoAuthority>();
+export function registerWatchTodoAuthority(db: DatabaseSync, check: WatchTodoAuthority) {
+  watchAuthorities.set(db, check);
+}
+
 // Watch reminders have an additional read boundary. Historical databases,
 // manual todos and ordinary radar reminders keep their original semantics.
 function watchTodoAllowed(db: DatabaseSync, row: PersonalTodoRow, delivering = false): boolean {
   if (!row.todo_id.startsWith("todo:radar:") || Number(db.prepare("PRAGMA user_version").get()?.user_version) < 24) return true;
-  const link = db.prepare(`SELECT w.principal_id,w.scope_id,w.read_revoked,w.vault_binding,v.binding,
+  const link = db.prepare(`SELECT w.watch_id,w.principal_id,w.scope_id,w.read_revoked,w.vault_binding,v.binding,
     w.active,w.rule_version,m.rule_version AS issued_version,e.status AS epoch_status
     FROM watch_reminders m LEFT JOIN watches w ON w.watch_id=m.watch_id
     LEFT JOIN vault_policy v ON v.principal_id=w.principal_id AND v.scope_id=w.scope_id
     LEFT JOIN runtime_epochs e ON e.runtime_epoch=w.runtime_epoch WHERE m.todo_id=?`).get(row.todo_id);
-  return !link || (link.principal_id === row.principal_id && link.scope_id === row.scope_id &&
-    link.read_revoked === 0 && link.vault_binding === link.binding && link.epoch_status === "ACTIVE" &&
-    (!delivering || (link.active === 1 && link.rule_version === link.issued_version)));
+  if (!link) return true;
+  if (link.principal_id !== row.principal_id || link.scope_id !== row.scope_id ||
+      link.read_revoked !== 0 || link.vault_binding !== link.binding || link.epoch_status !== "ACTIVE" ||
+      (delivering && (link.active !== 1 || link.rule_version !== link.issued_version))) return false;
+  try {
+    const owner = { principalId: row.principal_id, scopeId: row.scope_id, vaultBinding: String(link.vault_binding) };
+    return watchAuthorities.get(db)?.(owner, String(link.watch_id), delivering) === true;
+  } catch { return false; }
 }
 
 function canAccessTodo(db: DatabaseSync, row: PersonalTodoRow, principalId: string, delivering = false): boolean {
