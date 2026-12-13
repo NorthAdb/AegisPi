@@ -26,10 +26,14 @@ function claim(text: string, fact: Fact, cites: WikiAnchor[], assessment: Assess
 }
 
 function historical(snapshot: WikiSnapshot, fact: Fact, order: number) {
+  const expired = fact.record?.reviewAt && Date.parse(fact.record.reviewAt) <= Date.now();
+  const gaps = [...fact.gaps];
+  if (expired) gaps.push("review_due");
+  if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
   return claim(fact.record?.claim ?? fact.unit.text, fact, anchors(snapshot, fact), {
     location: "located", relation: null, support: fact.origin === "unclassified" ? "unknown" : "supported",
-    applicability: "historical", by: "deterministic",
-  }, fact.gaps, order);
+    applicability: expired ? "needs_recheck" : "historical", by: "deterministic",
+  }, gaps, order);
 }
 
 function normalize(value: string) {
@@ -37,7 +41,27 @@ function normalize(value: string) {
 }
 
 function headingOf(markdown: string) {
-  return /^#[ \t]+([^\r\n]+)/mu.exec(markdown)?.[1]?.trim() ?? "";
+  return /^\uFEFF?#[ \t]+([^\r\n]+)/mu.exec(markdown)?.[1]?.trim() ?? "";
+}
+
+function matchesHeading(heading: string, selected: Fact[]) {
+  const named = selected.filter(fact => fact.subject);
+  if (!named.length) return selected.some(({ unit }) => unit.text === heading ||
+    unit.text.startsWith(heading + " ") || unit.text.startsWith(heading + "。"));
+  return named.every(({ subject, version }) => heading === subject ||
+    version && (heading === subject + " " + version || heading === subject + " v" + version));
+}
+
+// Heading, blockquote and fence text cannot prove a fact, but may qualify
+// one. Inspect the gaps *between* selected source spans, including the tail.
+function omittedQualifier(text: string, selected: Fact[]) {
+  const spans = selected.flatMap(fact => fact.context ? [fact.context, fact.unit] : [fact.unit]);
+  let at = 0;
+  for (const span of spans.sort((a, b) => a.start - b.start)) {
+    if (span.start > at && qualification.test(text.slice(at, span.start))) return true;
+    at = Math.max(at, span.end);
+  }
+  return qualification.test(text.slice(at));
 }
 
 function counterpart(fact: Fact, old: Fact[], heading: string) {
@@ -49,6 +73,7 @@ function counterpart(fact: Fact, old: Fact[], heading: string) {
     return linked && old.length === 1 && !old[0]!.subject ? old : [];
   }
   const matches = old.filter(row => row.subject === fact.subject);
+  if (!matches.length && old.length === 1 && old[0]!.subject) return old;
   const same = matches.filter(row => row.version === fact.version && row.platform === fact.platform);
   if (same.length) return same;
   const nearby = matches.filter(row => row.platform && row.platform === fact.platform);
@@ -107,8 +132,6 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
     return result();
   }
   const factsSeen = new Set<Fact>();
-  const paired = new Set<Fact>();
-  const headings = new Set<string>();
   const relations = new Set<Relation>();
   function pair(fact: Fact) {
     const choices = counterpart(fact, old, heading);
@@ -125,7 +148,6 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
     const match = pair(original);
     if (match.other) {
       relation = match.rel;
-      paired.add(match.other);
     }
   }
   for (const unit of additions) {
@@ -133,6 +155,7 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
     const draft = parseFact(unit);
     if (/^(?:#|---|>|~{3}|\x60{3}|\[\^|project-test:|personal-decision:)/u.test(unit.text) ||
         /[\u0000-\u001f]|\[\^|!\[|<[^>]*>/u.test(unit.text)) problems.push("non_statement");
+    if (/(?:[;；]|\b(?:but also|and|or)\b|而且|并且|同时|或者)/iu.test(unit.text)) problems.push("compound_claim");
     if (/(?:\b(?:we (?:verified|tested)|project[_ ]verified|verified (?:locally|in our project)|our tests? passed)\b|本项目(?:验证通过|实测)|已验证|实测通过)/iu.test(unit.text)) {
       problems.push("unverified_promotion");
     }
@@ -155,19 +178,23 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
       factsSeen.add(hit);
       cites.push(...anchors(source, hit));
       problems.push(...hit.gaps);
-      if (hit.subject) headings.add(hit.subject);
       if (hit.context && !draft.subject) problems.push("dropped_scope");
-      if (hit.polarity && !hit.version) problems.push("missing_version");
+      if (!hit.version && (hit.polarity || hit.quantity || /\bsupport(?:s|ed)?\b|支持/iu.test(unit.text))) {
+        problems.push("missing_version");
+      }
+      if (/\b(?:only|always|all platforms|every|exclusively|all versions)\b|唯一|只支持|所有平台|任意版本/iu.test(unit.text)) {
+        problems.push("additional_evidence_required");
+      }
       if (previous) {
         const { other, rel: compared, choices } = pair(hit);
         rel = compared;
         if (!other) problems.push(choices.length ? "old_ambiguous" : "old_missing");
         else {
-          paired.add(other);
           cites.push(...anchors(previous, other));
           // Unscoped verbatim additions make no inference about an old
           // fact. Versioned assertions require comparable context.
           if (hit.subject && compared === "unclear") problems.push("unclear_scope");
+          if (compared === "unrelated") problems.push("unrelated_subject");
           if (compared === "repeats") problems.push("already_recorded");
         }
         if (rel !== "unclear") relations.add(rel);
@@ -184,23 +211,22 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
   if (quote && ![...factsSeen].some(fact => fact.unit.text.includes(quote) || fact.context?.text.includes(quote))) {
     gaps.add("quote_not_used");
   }
-  if (!previous && headings.size && ![...headings].every(name => normalize(heading).includes(name.toLowerCase()))) {
-    gaps.add("heading_mismatch");
-  }
+  if (!previous && !matchesHeading(heading, [...factsSeen])) gaps.add("heading_mismatch");
   // Check the *entire* archived input, including the tail. A qualifier
   // outside the cited sentence must not disappear in a short paraphrase.
-  if (current.some(row => !factsSeen.has(row) && qualification.test(row.unit.text))) gaps.add("qualifier_omitted");
+  if (omittedQualifier(source.content, [...factsSeen])) gaps.add("qualifier_omitted");
   if (previous) {
     for (const row of old) {
       claims.push(historical(previous, row, claims.length));
     }
-    if (relation === "contradicts" && linked.length === 1 && !factsSeen.has(linked[0]!)) {
+    if (quoteMatch?.status === "located" && linked.length === 1 && !factsSeen.has(linked[0]!)) {
       const value = linked[0]!;
       const cites = anchors(source, value);
-      for (const other of paired) cites.push(...anchors(previous, other));
+      const { other, rel } = pair(value);
+      if (other) cites.push(...anchors(previous, other));
       claims.push(claim(value.unit.text, value, cites, {
-        location: "located", relation, support: "supported", applicability: "current", by: "deterministic",
-      }, [], claims.length));
+        location: "located", relation: rel, support: "needs_review", applicability: "needs_recheck", by: "deterministic",
+      }, ["quote_not_used"], claims.length));
     }
   }
   if (gaps.size) return result();

@@ -60,6 +60,13 @@ assert.equal(changedOld.relation, "contradicts");
 assert.equal(changedOld.approved, false);
 assert.ok(changedOld.gaps.includes("unrelated_change"));
 assert.ok(changedOld.claims.some(c => c.anchors.length === 2));
+const wrongRewrite = verifyWikiDraft(evidence, "# Nova\nNova 5.2 supports Android.");
+assert.equal(wrongRewrite.approved, false);
+assert.equal(wrongRewrite.relation, "different_scope");
+const linkedOriginal = wrongRewrite.claims.find(c => c.text === newer);
+assert.ok(linkedOriginal);
+assert.deepEqual(linkedOriginal.anchors.map(a => readWikiAnchor(a.basis === "wiki_file" ? evidence.previous! : evidence.source, a)),
+  [newer, "Nova 5.1 supports FreeBSD."]);
 const crossPlatform = "Nova 5.1 does not support Solaris.";
 assert.equal(verifyWikiDraft(pair(crossPlatform, old), old + crossPlatform).relation, "different_scope");
 
@@ -95,6 +102,14 @@ const denied: [string, WikiDraftInput, string][] = [
   ["mismatched basis", { ...evidence, source: snapshot(newer, true) }, old + newer],
   ["truncated source", { ...evidence, source: { ...evidence.source, coverage: "truncated" } }, old + newer],
   ["unsupported title", pair(newer, null), "# Nova on Linux\n" + newer],
+  ["title wrong version", pair("Nova 5.1 statement. " + newer, null), "# Nova 5.1\n" + newer],
+  ["quote exception", pair(newer + "\n> Except in production.", old), old + newer],
+  ["heading exception", pair("## Only in test environments\n" + newer, old), old + newer],
+  ["rescope never", pair("Nova 5.1 never supports FreeBSD.", old), old + negative],
+  ["rescope temporal", pair("Nova 5.1 no longer supports FreeBSD.", old), old + negative],
+  ["unrelated old subject", pair(newer, "# Sol\nSol 5.1 supports FreeBSD.\n"), "# Sol\nSol 5.1 supports FreeBSD.\n" + newer],
+  ["title cannot supply version", pair("Nova supports FreeBSD.", null), "# Nova\nNova supports FreeBSD."],
+  ["compound", pair("Nova supports Linux and BSD.", null), "# Nova\nNova supports Linux and BSD."],
   ["title only", pair("# Nova 5.2 supports FreeBSD.", null), "# Nova\n" + newer],
 ];
 for (const [label, input, draft] of denied) {
@@ -138,6 +153,7 @@ const mixedPage = (row: unknown) => "# Nova\nproject-test: " + JSON.stringify(ro
   JSON.stringify(decision) + "\nExternal claim: release notes.\nLocal claim without evidence.\n";
 const mixed = mixedPage(run);
 const mixedResult = verifyWikiDraft(pair(newer, mixed), mixed + newer);
+assert.equal(mixedResult.approved, true);
 assert.deepEqual(mixedResult.claims.map(claim => claim.origin), [
   "external_claim", "project_verified", "personal_judgment", "external_claim", "unclassified",
 ]);
@@ -149,6 +165,16 @@ for (const key of ["commit", "inputSha256", "command", "environment", "result", 
   assert.ok(!report.claims.some(row => row.origin === "project_verified"), key);
   assert.ok(report.claims.some(row => row.gaps.includes("incomplete_record")), key);
 }
+const expired = mixed.replace(decision.reviewAt, "2026-11-01T00:00:00Z");
+const dated = verifyWikiDraft(pair(newer, expired), expired + newer);
+assert.ok(dated.claims.find(c => c.origin === "personal_judgment")?.gaps.includes("review_due"));
+const copied = pair(newer, mixed);
+copied.previous!.parents.push("external-data");
+assert.ok(!verifyWikiDraft(copied, mixed + newer).claims.some(c => c.origin === "project_verified"));
+const adjacent = "# Nova\nNote with no origin.\nExternal claim: test fixture.\n" + observation + "\n";
+const adjacentClaims = verifyWikiDraft(pair(newer, adjacent), adjacent + newer).claims;
+assert.equal(adjacentClaims.find(c => c.text === "Note with no origin.")?.origin, "unclassified");
+assert.equal(adjacentClaims.find(c => c.text === observation)?.origin, "unclassified");
 const forged = "project-test: " + JSON.stringify(run);
 const foreign = verifyWikiDraft(pair(forged, null), "# Nova\n" + forged);
 assert.equal(foreign.approved, false);

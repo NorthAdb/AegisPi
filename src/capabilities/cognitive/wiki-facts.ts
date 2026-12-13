@@ -21,8 +21,8 @@ export type Relation = "supports" | "repeats" | "contradicts" | "different_scope
 const versioned = /^([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+v?(\d+(?:\.\d+){0,4}(?:-[a-z0-9.-]+)?)(?=\s|$|[版，：]|支持|不支持)/iu;
 const platform = /\b(?:Linux|Windows|macOS|Android|iOS|FreeBSD|OpenBSD|NetBSD|Darwin|Unix|Solaris|ChromeOS)\b/iu;
 const quantity = /\b\d+(?:\.\d+)?\s*(?:[kMGT]i?B|[kMGT]?Hz|ms|seconds?|minutes?|hours?|bytes?|cores?|[μµ]s|s|B)\b|\d+(?:\.\d+)?\s*(?:秒|分钟|毫秒|核|字节|%)/iu;
-const conditional = /\b(?:if|unless|except|when|requires?|provided|only|without|instead|with|before|after|until|assuming|excluding|restricted|under|limited|but|however|depending)\b|条件|前提|仅|必须|不能|除非|例外|不含|但是|只有|只要|需[要求]|限于|不适用/iu;
-export const qualification = /\b(?:no|not|never|except(?:ion)?s?|cannot|unsupported|exclude[ds]?|unless|only|provided|otherwise|requires?|without|but|however|limitation|correction|when|if|incompatible|excluding|deprecated|restricted|instead|false|subject to|limited|doesn't)\b|否定|不支持|没有|不适用|不能|未支持|除非|例外|限制|仅限|只有|前提|条件|但是|不含|更正|必须|不再|排除/iu;
+const conditional = /\b(?:if|unless|except|when|no longer|never|requires?|provided|only|without|instead|with|before|after|until|assuming|excluding|restricted|under|limited|but|however|depending)\b|条件|前提|不再|仅|必须|不能|除非|例外|不含|但是|只有|只要|需[要求]|限于|不适用/iu;
+export const qualification = /\b(?:no|not|never|except(?:ion)?s?|cannot|unsupported|exclude[ds]?|unless|only|provided|otherwise|requires?|without|but|however|limitations?|correction|conditional|caution|warning|excepting|when|if|incompatible|excluding|deprecated|restricted|instead|false|subject to|limited|doesn't)\b|否定|不支持|没有|不适用|不能|未支持|除非|例外|限制|仅限|只有|前提|条件|但是|不含|更正|必须|仅|只在|不过|并非|未能|不再|排除/iu;
 
 // Split at actual sentence boundaries, not decimal points, filenames or CRLF.
 // Markdown headings are navigation, not a replacement for source text.
@@ -114,12 +114,14 @@ function ledgerFact(unit: Unit, snapshot: WikiSnapshot): Fact | undefined {
     if (!value || typeof value !== "object" || Array.isArray(value)) return invalid;
     const r = value as Record<string, string>;
     // Unambiguous local record: disallow duplicate fields, escaped aliases
-    // or extra payloads. JSON.stringify roundtrip also binds the original line.
+    // or noncanonical encodings. The original JSON is preserved for audit.
     if (JSON.stringify(r) !== marker[2] || !complete(r, ["claim", "subject", "time"]) ||
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/u.test(r.time!) ||
       !Number.isFinite(Date.parse(r.time!))) return invalid;
     const claim = parseFact({ ...unit, text: r.claim! });
     if (marker[1] === "personal-decision") {
       if (!complete(r, ["actor", "constraint", "reason", "reviewAt"]) ||
+        (claim.subject && claim.subject !== r.subject) ||
         !Number.isFinite(Date.parse(r.reviewAt!))) return invalid;
       return { ...claim, subject: r.subject!, unit, origin: "personal_judgment", record: r };
     }
@@ -127,7 +129,8 @@ function ledgerFact(unit: Unit, snapshot: WikiSnapshot): Fact | undefined {
       "result", "resultSha256", "exitCode"]) ||
       !/^[0-9a-f]{7,64}$/u.test(r.commit!) || !/^[0-9a-f]{64}$/u.test(r.inputSha256!) ||
       r.exitCode !== "0" || sha256Hex(r.result!) !== r.resultSha256 || !r.result!.split("\n").includes(r.claim!) ||
-      !r.environment!.toLowerCase().includes(r.platform!.toLowerCase()) || claim.subject !== r.subject ||
+      !r.environment!.toLowerCase().split(/[^\p{L}\p{N}_+-]+/u).includes(r.platform!.toLowerCase()) ||
+      claim.subject !== r.subject ||
       claim.platform !== r.platform || claim.version !== r.version) return invalid;
     return { ...claim, unit, origin: "project_verified", record: r };
   } catch { return invalid; }
@@ -147,8 +150,9 @@ export function factsOf(snapshot: WikiSnapshot) {
     const record = ledgerFact(unit, snapshot);
     const value = record ?? parseFact(unit, context);
     if (!record && snapshot.basis === "wiki_file") {
-      value.origin = /(?:\[\^src-[0-9a-f]{24}\]|外部声明|\bexternal (?:claim|statement)\b)/iu
-        .test(snapshot.content.slice(unit.start, unit.end + 32)) ? "external_claim" : "unclassified";
+      const marked = /^\[\^src-[0-9a-f]{24}\]/u.test(snapshot.content.slice(unit.end, unit.end + 31));
+      value.origin = marked || /(?:外部声明|\bexternal (?:claim|statement)\b)/iu.test(unit.text)
+        ? "external_claim" : "unclassified";
       if (/(?:项目实测|已验证|通过测试|verified locally|our tests? passed)/iu.test(statement)) value.gaps.push("original_test_missing");
     }
     facts.push(value);
@@ -165,7 +169,7 @@ export function compareFacts(a: Fact, b: Fact): Relation {
   if (a.subject !== b.subject) return "unrelated";
   if (a.version && b.version && a.version !== b.version ||
       a.platform && b.platform && a.platform.toLowerCase() !== b.platform.toLowerCase()) return "different_scope";
-  if (a.condition && b.condition && a.condition !== b.condition) return "different_scope";
+  // Mere wording differences do not prove that two preconditions are disjoint.
   if (!a.version || !b.version || !a.platform || !b.platform || a.condition !== b.condition ||
       a.quantity !== b.quantity || a.gaps.length || b.gaps.length) return "unclear";
   if (a.unit.text === b.unit.text) return "repeats";
