@@ -568,14 +568,21 @@ export function createGuardedModelFetch(
         throw new Error(`model_wire_contract_violation:${wireCheck.code}`);
       }
     }
-    onHttpFetchAttempt?.(rawUrl);
     const guardedInit: RequestInit = {
       ...init,
       redirect: "manual",
     };
     let response: Response;
     try {
-      response = await underlyingFetch(input, guardedInit);
+      // A synchronous admission failure is not an HTTP attempt. Dispatch
+      // first so a revocation observed here applies to subsequent sends.
+      const request = underlyingFetch(input, guardedInit);
+      try { onHttpFetchAttempt?.(rawUrl); }
+      catch (error) {
+        void request.then(r => r.body?.cancel()).catch(() => {});
+        throw error;
+      }
+      response = await request;
     } catch (err) {
       if (err instanceof Stage1EgressBlockedError) {
         hooks?.onBoundaryOutcome?.({ kind: "egress_blocked" });
