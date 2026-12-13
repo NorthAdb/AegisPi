@@ -69,6 +69,7 @@ interface ChatViewProps {
   onToast: (message: string) => void;
   onOpenMemory: () => void;
   onOpenCapture?: () => void;
+  onResearch?: () => void;
   onOpenWorkspaceSettings?: () => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
@@ -90,6 +91,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onToast,
   onOpenMemory,
   onOpenCapture,
+  onResearch,
   onOpenWorkspaceSettings,
   onOpenConnectors,
   onOpenModelSettings,
@@ -754,7 +756,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+            {selectedConversationId && !modelTest && onResearch && (
+              <Button hierarchy="tertiary" data-action="blank-research" type="button"
+                className="btn-framed text-xs" onClick={onResearch}>委托研究</Button>
+            )}
             {foreground && <Button hierarchy="tertiary" className="btn-framed !w-auto whitespace-nowrap" data-action="compact-context"
               disabled={!canChangeHistory || !snapshot?.messages.some(({ role }) => role === "user" || role === "assistant")}
               onClick={() => setConfirmCompaction(selectedConversationId ?? undefined)}>{messageAction === "compact" || foreground.compacting ? "压缩中…" : "压缩上下文"}</Button>}
@@ -834,6 +840,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   >
                     前往投递资料
                   </Button>
+                )}
+                {onResearch && (
+                  <Button hierarchy="tertiary" data-action="blank-research" type="button"
+                    className="btn-framed px-4 py-2 rounded-lg text-xs" onClick={onResearch}>委托研究</Button>
                 )}
                 {onOpenWorkspaceSettings && (
                   <Button

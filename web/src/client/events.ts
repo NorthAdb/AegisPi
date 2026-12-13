@@ -1,6 +1,6 @@
 const appEventTypes = [
   "cognitive_snapshot", "cognitive_item_updated", "wiki_proposal_created", "wiki_proposal_updated",
-  "radar_briefing_updated", "sentinel_alert", "memory_updated", "open",
+  "radar_briefing_updated", "sentinel_alert", "memory_updated", "research_updated", "open", "error",
 ] as const;
 
 type AppEvent = typeof appEventTypes[number];
@@ -11,7 +11,8 @@ const listeners = new EventTarget();
 export function forwardAppEvents(source: EventSource) {
   for (const type of appEventTypes) {
     source.addEventListener(type, (event) => {
-      const detail = event instanceof MessageEvent ? JSON.parse(event.data) as AppEventData : {};
+      const detail = event instanceof MessageEvent && type !== "research_updated" && event.data
+        ? JSON.parse(event.data) as AppEventData : {};
       listeners.dispatchEvent(new CustomEvent(type, { detail }));
     });
   }

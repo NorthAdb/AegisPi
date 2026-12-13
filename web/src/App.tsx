@@ -15,6 +15,8 @@ import { ChatView } from "./views/ChatView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsPanel } from "./views/SettingsPanel";
 import { WorkspaceView } from "./views/WorkspaceView";
+import { ResearchComposer } from "./views/ResearchComposer";
+import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
 
 function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
   try {
@@ -40,6 +42,10 @@ export const App: React.FC = () => {
   const [vaultPath, setVaultPath] = useState<string>();
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
+  // Only transient host identities cross views. Reports and drafts never enter navigation storage.
+  const [canResearch, setCanResearch] = useState(false);
+  const [researchDraft, setResearchDraft] = useState<ResearchOrigin>();
+  const [researchTarget, setResearchTarget] = useState<TaskRef | "list">();
   const [chatThinking, setChatThinking] = useState<{ conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null>(null);
   const [modelChoices, setModelChoices] = useState<string[]>([]);
   const switchingModel = useRef(false);
@@ -60,6 +66,15 @@ export const App: React.FC = () => {
   const [todayChargedMu, setTodayChargedMu] = useState(0);
   const [todayLimitMu, setTodayLimitMu] = useState(5_000_000);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!principalId || settingsSection) return;
+    const controller = new AbortController();
+    void researchApi.options(controller.signal).then(({ data }) => {
+      if (!controller.signal.aborted) setCanResearch(Boolean(data.ok));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [principalId, activeRuntimeEpoch, settingsSection]);
 
   const refreshSeqRef = useRef(0);
   const selectionSeqRef = useRef(0);
@@ -163,6 +178,7 @@ export const App: React.FC = () => {
   };
 
   const changeView = (view: ViewId) => {
+    setResearchTarget(undefined);
     setActiveView(view);
     rememberNavigation(view, selectedConversationId);
     void refreshGlobalData().catch(() => showToast("连接未恢复，稍后可重试。"));
@@ -291,8 +307,11 @@ export const App: React.FC = () => {
     setPrincipalId(null);
     setCanManageSettings(false);
     setCanManageWorkspace(false);
+    setCanResearch(false);
     setConversationManagement(false);
     setConversationDialog(undefined);
+    setResearchDraft(undefined);
+    setResearchTarget(undefined);
     setSettingsSection(null);
     setAuditLogOpen(false);
     setCommandsOpen(false);
@@ -486,6 +505,7 @@ export const App: React.FC = () => {
             onToast={showToast}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
+            onResearch={canResearch ? () => setResearchDraft({}) : undefined}
             onOpenCapture={() => { setCaptureRequest((v) => v + 1); changeView("approvals"); }}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
@@ -499,6 +519,11 @@ export const App: React.FC = () => {
           <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
             onToast={showToast}
             onJumpToConversation={openConversation}
+            research={canResearch ? {
+              target: researchTarget,
+              onTarget: setResearchTarget,
+              onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
+            } : undefined}
             onOpenAuditLog={openAuditLog}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             settingsOpen={Boolean(settingsSection)}
@@ -508,6 +533,7 @@ export const App: React.FC = () => {
           <ApprovalsView
             principalId={principalId}
             onOpenVaultFile={openVaultFile}
+            onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
             cognitiveItemId={cognitiveItemId}
             captureRequest={captureRequest}
             settingsOpen={Boolean(settingsSection)}
@@ -521,7 +547,14 @@ export const App: React.FC = () => {
         )}
         {activeView === "memory" && <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />}
       </ConsoleShell>
-      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen}
+      {researchDraft && <ResearchComposer origin={researchDraft}
+        onClose={() => setResearchDraft(undefined)}
+        onOpened={(key) => {
+          setResearchDraft(undefined);
+          changeView("workspace");
+          setResearchTarget(key ? taskRef(key) : "list");
+        }} />}
+      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft ? () => {} : setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation}
         onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
       {conversationDialog && <ConversationDialog {...conversationDialog} onClose={() => setConversationDialog(undefined)}

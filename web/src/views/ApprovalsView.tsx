@@ -48,6 +48,7 @@ interface ApprovalsViewProps {
   onGlobalRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
   onOpenVaultFile: (path: string) => void;
+  onResearch?: (itemId: string) => void;
   cognitiveItemId?: string;
   captureRequest?: number;
   onCreateConversation: (draft?: string, title?: string) => Promise<void>;
@@ -63,6 +64,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onToast,
   onCreateConversation,
   onOpenVaultFile,
+  onResearch,
   cognitiveItemId,
   captureRequest = 0,
   settingsOpen = false,
@@ -1155,6 +1157,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 >
                   展开追问
                 </Button>
+              )}
+              {canCapture && onResearch && activeItem.rawPath && activeItem.status === "READY" && (
+                <Button hierarchy="tertiary" type="button" data-action="item-research"
+                  className="btn-framed px-3 py-2 rounded-lg text-xs" disabled={busyIds.has(activeItem.id)}
+                  onClick={() => onResearch(activeItem.id)}>委托研究</Button>
               )}
               {canCapture && activeItem.status === "READY" && linkedProposals.length === 0 && (
                 <Button
