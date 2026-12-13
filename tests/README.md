@@ -8,12 +8,15 @@
 |---|---|
 | `node tests/v4/run-m3-storage.ts`，另跑 `node tests/v4/run-m3-storage.ts --paired` | 旧库升级、配对、进程中断、并发和跨日结算 |
 | `node tests/v4/run-m3-evidence.ts` | 两主题和相反顺序的证据输入、项目实测范围、引用及披露 |
+| `node tests/v4/run-m3-scope-audit.ts` | 重放[独审范围输入](../docs/v4/evidence/M3/A16-independent-scope.json)。100 组，不按模糊字符串判答案；逐条区分精确、待核、错关 |
 | `node tests/v4/run-m3-adapter.ts` | 真实 SDK 内存实例、模拟物理服务、预算边界和失效暂停。不能代替持久宿主 |
 | `node tests/v4/run-m3-runtime.ts` | 同源 HTTP、宿主、实际步骤和出站计数。主题编号 0/1 依次是预登记 Q/N |
 | `node tests/v4/run-m3-recovery.ts` | 五个真实进程强杀点、双重启、顺序和跨日控制。只中断脚本自己启动的合成子进程 |
 | `node tests/v4/run-m3-isolation.ts`，另跑 `node tests/v4/run-m3-isolation.ts --existing` | 两个独立临时库分别验证新页与保留无关段落的旧页，核对研究零写入、报告重开、原始资料另走 M2 审阅及幂等 |
 | `node tests/v4/run-m3-browser.ts` | 生产前端与真实宿主，登录、两个入口、后台完成、窄屏、键盘、撤权和中文轮廓。可把 `M3_SCREENSHOTS` 指向新临时目录 |
 | `node tests/v4/run-m3-fonts.ts`、`node tests/v4/run-m3-touch.ts` | 在各自已构建的工作目录，用相同候选脚本绝对路径分别验证签收版和候选。真实可见详情 8 组字形，200% 缩放恢复后原生触摸与 Escape 焦点。不是旧 G05 的替代 |
+| `node tests/v4/run-m3-touch.ts --guards` | 追加检查聚焦首次不可用、用户已换控件；Windows 候选在 Edge 和 Chrome 运行，均另跑原生无干预入口 |
+| `node tests/v4/run-m3-windows-preflight.ts` | 仅 Windows，原样运行 R08C 后，以固定普通文本核对系统程序集、进程和临时目录；不是业务通过凭证 |
 | `node tests/stage3/run-watchdog.ts` | 既有独立 30 对样本和动作门禁，不包含在第二轮以后的合并证据脚本中，仍须单跑 |
 
 双端汇总、签收前后截图、G05 和历史门禁看 [CI](../.github/workflows/ci.yml)。[首轮审计记录](../docs/v4/M3-AUDIT.md) 保留最初失败与独立对照。若当前系统不支持宿主锁、浏览器或字体，保留实际错误并单列未执行行为，不替换实现来运行测试。

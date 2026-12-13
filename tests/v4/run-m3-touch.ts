@@ -133,7 +133,12 @@ await withLayoutFixture(async ({ cdp }) => {
           await press("Escape", 27);
           await cdp.waitFor("document.activeElement.matches('[data-open-drawer=threads]') && !document.querySelector('[data-mobile-drawer]')", 20_000);
         } else {
-          await cdp.evalJs("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))");
+          await cdp.evalJs(`(async () => {
+            const rail = document.getElementById("console-navigation");
+            await Promise.allSettled(rail.getAnimations().map(animation => animation.finished));
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return true;
+          })()`);
           assert.equal(await cdp.evalJs("document.activeElement.matches('.mobile-search')"), true,
             "Do not take focus back from another control");
         }
@@ -154,7 +159,10 @@ await withLayoutFixture(async ({ cdp }) => {
         el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
         document.activeElement === el, !!document.querySelector('[data-mobile-drawer=threads]')];
     })()`);
-    console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha,
+    const { product } = await cdp.send<{ product: string }>("Browser.getVersion");
+    assert.match(product, /^(?:Edg|Chrome|HeadlessChrome|Chromium)\/\d+(?:\.\d+){3}$/);
+    const engineParts = product.split("/")[1]!.split(".").map(Number);
+    console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha, browser: product, engineParts,
       tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState,
       ...(mode ? { focusStates: await cdp.evalJs("window.focusStates"), focusGuards } : {}) }));
   }
