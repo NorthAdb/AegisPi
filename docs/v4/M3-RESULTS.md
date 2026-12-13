@@ -79,4 +79,13 @@
 M3_NPM_VERSION="$(npm -v)" node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence
 ```
 
-Windows 使用 Git Bash；目标目录须不存在。证据整理器不把缺失、NOT_RUN 或仅退出 0 的 M3 脚本视为通过。浏览器入口包括 24 个 R01 条件、人工确认、焦点与窄屏、回执丢失、关页、重连、恢复、报告定位、取消、撤权。双端历史范围以结果清单中的实际命令为准。R03 的五个真实宿主强杀断点、R06 的旧 E06 流程、R04 物理授权、严格 G05 和可见矩阵在取得结果前均无放行结论。
+首候选时 Windows 使用 Git Bash；第二轮两端入口改用原生 PowerShell，临时根需为真实绝对路径且 Windows 使用系统 tar。Linux 安装系统 Noto CJK 字体供签收版与候选共同复验。两端目标目录均须不存在。证据整理器不把缺失、NOT_RUN 或仅退出 0 的 M3 脚本视为通过。浏览器入口包括 24 个 R01 条件、人工确认、焦点与窄屏、回执丢失、关页、重连、恢复、报告定位、取消、撤权。双端历史范围以结果清单中的实际命令为准。R03 的五个真实宿主强杀断点、R06 的旧 E06 流程、R04 物理授权、严格 G05 和可见矩阵在取得结果前均无放行结论。
+
+第二轮起，单独的双端干净作业仍强制执行 `node tests/stage3/run-watchdog.ts`，先以 `git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts` 验证脚本未变。30 个配对样本和 p95 20 ms 不变，未将该项转成可选。Windows 运行器命令：
+
+```powershell
+$env:M3_NPM_VERSION = (npm --version).Trim()
+node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence
+```
+
+R02 的额度及时限还由 `tests/v4/run-m3-adapter.ts` 覆盖；R06 独立正向批准及零越界写入的主入口为 `tests/v4/run-m3-isolation.ts`。下文未登记结果的门禁仍待当前候选复跑。[首个固定候选及修复对照](M3-AUDIT.md)。

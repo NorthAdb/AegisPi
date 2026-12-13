@@ -1,0 +1,535 @@
+{
+  "runId": 49117368650,
+  "head": "6d6598a6662b9e2081a08b8adc995380f743de1b",
+  "checkout": "19eb663b088337793cf13009ec40b2db41a86b3e",
+  "signedM2": "fe8f8232d09785f55d68a9df51518ed5129d9c50",
+  "node": "22.23.5",
+  "sqlite": "3.54.1",
+  "npm": "10.9.9",
+  "timeUnit": "ms",
+  "jobs": [
+    {
+      "id": 151090615099,
+      "name": "M3 research / ubuntu-latest",
+      "result": "failure",
+      "commands": [
+        {
+          "name": "node tests/v4/run-m3-storage.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 3344
+        },
+        {
+          "name": "node tests/v4/run-m3-storage.ts --paired",
+          "status": "PASS",
+          "code": 0,
+          "time": 1176
+        },
+        {
+          "name": "node tests/v4/run-m3-evidence.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 1595
+        },
+        {
+          "name": "node tests/v4/run-m3-adapter.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 2255
+        },
+        {
+          "name": "node tests/v4/run-m3-runtime.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 13480
+        },
+        {
+          "name": "node tests/v4/run-m3-recovery.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 10778
+        },
+        {
+          "name": "node tests/v4/run-m3-isolation.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 2865
+        },
+        {
+          "name": "node tests/stage3/run-r08c-web.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 1290
+        },
+        {
+          "name": "node tests/stage3/run-watchdog.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 18486
+        },
+        {
+          "name": "node tests/v4/run-m3-browser.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 49938
+        },
+        {
+          "name": "node tests/v4/capture-g05-evidence.ts --out <scratch>/before --label before --strict",
+          "status": "PASS",
+          "code": 0,
+          "time": 10875
+        },
+        {
+          "name": "node tests/v4/capture-g05-evidence.ts --out <scratch>/after --label after --strict",
+          "status": "PASS",
+          "code": 0,
+          "time": 10331
+        }
+      ]
+    },
+    {
+      "id": 151090615251,
+      "name": "historical-m0",
+      "result": "success"
+    },
+    {
+      "id": 151090615265,
+      "name": "typecheck-build-sdk",
+      "result": "success"
+    },
+    {
+      "id": 151090615322,
+      "name": "M3 research / windows-latest",
+      "result": "failure",
+      "commands": [
+        {
+          "name": "node tests/v4/run-m3-storage.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 8964
+        },
+        {
+          "name": "node tests/v4/run-m3-storage.ts --paired",
+          "status": "FAIL",
+          "code": 1,
+          "time": 794
+        },
+        {
+          "name": "node tests/v4/run-m3-evidence.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 10605
+        },
+        {
+          "name": "node tests/v4/run-m3-adapter.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 840
+        },
+        {
+          "name": "node tests/v4/run-m3-runtime.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 973
+        },
+        {
+          "name": "node tests/v4/run-m3-recovery.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 32728
+        },
+        {
+          "name": "node tests/v4/run-m3-isolation.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 1744
+        },
+        {
+          "name": "node tests/stage3/run-r08c-web.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 26052
+        },
+        {
+          "name": "node tests/stage3/run-watchdog.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 9462
+        },
+        {
+          "name": "node tests/stage3/run-all.ts --check-foundation",
+          "status": "PASS",
+          "code": 0,
+          "time": 1209
+        },
+        {
+          "name": "node tests/v4/run-g04-cli-boundary.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 3819
+        },
+        {
+          "name": "node tests/v3/run-sdk-compat.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 2753
+        },
+        {
+          "name": "node tests/v3/run-db-v19-migration.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 3199
+        },
+        {
+          "name": "node tests/v4/run-vault-ledger.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 2450
+        },
+        {
+          "name": "node tests/v4/run-wiki-migration.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 843
+        },
+        {
+          "name": "node tests/v4/run-wiki-revisions.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 2253
+        },
+        {
+          "name": "node tests/v4/run-wiki-revisions.ts --paired",
+          "status": "FAIL",
+          "code": 1,
+          "time": 785
+        },
+        {
+          "name": "node tests/v4/run-cognitive-disclosure.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 964
+        },
+        {
+          "name": "node tests/v3/run-capture-batch.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 988
+        },
+        {
+          "name": "node tests/v3/run-radar-grok-sentinel.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 1834
+        },
+        {
+          "name": "node tests/week1/run-all.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 43311
+        },
+        {
+          "name": "node evals/v4-m1/run-k06.ts --full",
+          "status": "FAIL",
+          "code": 1,
+          "time": 349
+        },
+        {
+          "name": "node evals/v4-m2/run-b03-candidate.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 1730
+        },
+        {
+          "name": "node tests/v4/run-m2-evidence.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 150
+        },
+        {
+          "name": "node tests/v4/run-m2-http.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 1176
+        },
+        {
+          "name": "node tests/v4/run-m2-decisions.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 9737
+        },
+        {
+          "name": "node tests/v4/run-m2-recovery.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 16772
+        },
+        {
+          "name": "node tests/v4/run-m2-compile-recovery.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 6889
+        },
+        {
+          "name": "node tests/v4/run-m2-provenance.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 2368
+        },
+        {
+          "name": "node tests/v4/run-m2-lint-pagination.ts",
+          "status": "PASS",
+          "code": 0,
+          "time": 2268
+        },
+        {
+          "name": "node tests/v4/run-g05-browser-e2e.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 943
+        },
+        {
+          "name": "node tests/v4/run-m2-browser.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 1735
+        },
+        {
+          "name": "node tests/v4/run-m3-browser.ts",
+          "status": "FAIL",
+          "code": 1,
+          "time": 977
+        },
+        {
+          "name": "node tests/v4/capture-g05-evidence.ts --out <scratch>\\before --label before --strict",
+          "status": "FAIL",
+          "code": 1,
+          "time": 973
+        },
+        {
+          "name": "node tests/v4/capture-g05-evidence.ts --out <scratch>\\after --label after --strict",
+          "status": "FAIL",
+          "code": 1,
+          "time": 983
+        }
+      ]
+    },
+    {
+      "id": 151090888880,
+      "name": "linux-docker-and-browser-e2e",
+      "result": "success"
+    },
+    {
+      "id": 151090888928,
+      "name": "linux-core-and-v3-gates",
+      "result": "success"
+    }
+  ],
+  "linuxWatchdog": {
+    "p95AddedMs": 59.505717000000004,
+    "baseline": [
+      38.01,
+      150.51
+    ],
+    "active": [
+      43.63,
+      117.38
+    ],
+    "deltas": [
+      [
+        1,
+        17.6,
+        27.23,
+        44.83
+      ],
+      [
+        2,
+        31.46,
+        26.96,
+        58.42
+      ],
+      [
+        3,
+        -6.94,
+        48.81,
+        41.87
+      ],
+      [
+        4,
+        14.41,
+        27.74,
+        42.15
+      ],
+      [
+        5,
+        -18.05,
+        48.39,
+        30.34
+      ],
+      [
+        6,
+        59.51,
+        61.75,
+        121.26
+      ],
+      [
+        7,
+        -18.98,
+        105.54,
+        86.55
+      ],
+      [
+        8,
+        -21.95,
+        60.1,
+        38.15
+      ],
+      [
+        9,
+        -115.95,
+        171.53,
+        55.58
+      ],
+      [
+        10,
+        3.8,
+        38.01,
+        41.81
+      ],
+      [
+        11,
+        47.45,
+        45.76,
+        93.21
+      ],
+      [
+        12,
+        -51.64,
+        95.53,
+        43.89
+      ],
+      [
+        13,
+        87.61,
+        29.77,
+        117.38
+      ],
+      [
+        14,
+        1.62,
+        28.46,
+        30.08
+      ],
+      [
+        15,
+        17.73,
+        27.46,
+        45.18
+      ],
+      [
+        16,
+        -3.86,
+        29.97,
+        26.11
+      ],
+      [
+        17,
+        -74.37,
+        150.51,
+        76.14
+      ],
+      [
+        18,
+        -21.48,
+        77.78,
+        56.3
+      ],
+      [
+        19,
+        1.5,
+        53.86,
+        55.36
+      ],
+      [
+        20,
+        -8.92,
+        37.06,
+        28.14
+      ],
+      [
+        21,
+        2.61,
+        24.03,
+        26.65
+      ],
+      [
+        22,
+        3.03,
+        24.96,
+        27.99
+      ],
+      [
+        23,
+        2.73,
+        25.68,
+        28.41
+      ],
+      [
+        24,
+        -15.91,
+        59.54,
+        43.63
+      ],
+      [
+        25,
+        -1.12,
+        42.61,
+        41.49
+      ],
+      [
+        26,
+        21.69,
+        28.1,
+        49.79
+      ],
+      [
+        27,
+        9.88,
+        25.65,
+        35.54
+      ],
+      [
+        28,
+        -3.56,
+        30.2,
+        26.64
+      ],
+      [
+        29,
+        -35.36,
+        90.91,
+        55.54
+      ],
+      [
+        30,
+        14.15,
+        89.47,
+        103.62
+      ]
+    ]
+  },
+  "artifacts": [
+    {
+      "id": 16678055684,
+      "platform": "linux",
+      "png": 156,
+      "visual": "FAIL_CJK"
+    },
+    {
+      "id": 16677827272,
+      "platform": "windows",
+      "png": 0,
+      "visual": "NOT_RUN"
+    }
+  ]
+}
