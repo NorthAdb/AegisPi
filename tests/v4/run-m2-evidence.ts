@@ -158,6 +158,18 @@ assert.ok(verifyWikiDraft(pair(complete, null), "# Nimbus\n" + complete).approve
 const first = "Laurel trees have green leaves.";
 assert.ok(verifyWikiDraft(pair(first + "\nLaurel trees grow slowly.", null), "# Laurel\n" + first).approved);
 
+for (const [before, after, expected] of [
+  ["Aster is online.", "Aster is offline.", "unclear"],
+  ["Aster is offline.", "Aster is offline.", "repeats"],
+  ["Aster is offline.", "Aster is offline", "repeats"],
+  ["Aster started.", "Aster stopped.", "unclear"],
+] as const) {
+  const base = "# Aster\n" + before + "\n";
+  const draft = verifyWikiDraft(pair(after, base), base + after);
+  assert.equal(draft.approved, false);
+  assert.equal(draft.claims[0]?.anchors.length, 2);
+  assert.equal(draft.relation, expected);
+}
 const unitOld = "# Helios\nHelios 3.1 allows 16 MiB on Linux.\n";
 const amount = "On Linux, Helios 3.2 allows 64 MiB.";
 const numeric = verifyWikiDraft(pair(amount, unitOld), unitOld + amount);

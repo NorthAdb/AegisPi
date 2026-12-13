@@ -177,7 +177,18 @@ export function factsOf(snapshot: WikiSnapshot, records?: WikiRecordOrigins) {
 }
 
 export function compareFacts(a: Fact, b: Fact): Relation {
-  if (!a.subject || !b.subject) return "unclear";
+  if (!a.subject || !b.subject) {
+    const plain = (f: Fact) => f.unit.text.normalize("NFC").trim().replace(endPunctuation, "").toLowerCase();
+    if (plain(a) === plain(b)) return "repeats";
+    // Only separately attributed, additive observations can stand beside an
+    // unstructured note. Never infer agreement from a shared page heading.
+    if ([a, b].some(f => f.subject || f.platform || f.quantity || f.gaps.length ||
+        qualifies(f.unit.text) || /[\d:;，；]|\b(?:none|only|without|denies|lacks)\b/iu.test(f.unit.text))) return "unclear";
+    const additive = /^(?:[\p{L}-]+ ){1,4}(?:includes?|contains?|documents?|mentions?|lists?|records?|describes?|(?:appears?|grows?|occurs?|lives?) near) [\p{L} -]+$/u;
+    const label = /^(?:a|an) (?:new )?[\p{L}-]+ (?:note|concept|topic|entry|reference)$/u;
+    if (additive.test(plain(a)) || label.test(plain(a))) return "different_scope";
+    return "unclear";
+  }
   if (a.subject !== b.subject) return "unrelated";
   if (a.version && b.version && a.version !== b.version ||
       a.platform && b.platform && a.platform.toLowerCase() !== b.platform.toLowerCase()) return "different_scope";

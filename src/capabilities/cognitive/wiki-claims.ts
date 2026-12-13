@@ -251,9 +251,7 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
         if (!other) problems.push(choices.length ? "old_ambiguous" : "old_missing");
         else {
           cites.push(...anchors(previous, other));
-          // Unscoped verbatim additions make no inference about an old
-          // fact. Versioned assertions require comparable context.
-          if (hit.subject && compared === "unclear") problems.push("unclear_scope");
+          if (compared === "unclear") problems.push("unclear_scope");
           if (compared === "unrelated") problems.push("unrelated_subject");
           if (compared === "repeats") problems.push("already_recorded");
         }
