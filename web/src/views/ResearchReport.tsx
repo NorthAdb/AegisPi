@@ -86,6 +86,8 @@ export function ResearchReport({ report, task, onDenied }: { report: Report; tas
           <span className={claim.assessment.support === "supported" ? "research-note" : "research-warning"}>
             {support[claim.assessment.support] ?? "依据待核实"}
           </span>
+          {claim.origin === "project_verified" && scope.project &&
+            <span className="research-note">项目 {scope.project}</span>}
           {conditions.length > 0 && <span className="research-note">{conditions.join(" · ")}</span>}
         </div>
         <p>{claim.text}</p>
