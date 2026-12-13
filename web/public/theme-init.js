@@ -12,11 +12,14 @@
   let preference = read();
   const apply = () => {
     const scheme = preference === "system" ? (system.matches ? "dark" : "light") : preference;
-    const canvas = scheme === "dark" ? "#151413" : "#fbfaf8";
+    const canvas = scheme === "dark" ? "#0f1218" : "#f7f9fc";
     const root = document.documentElement;
+    root.dataset.themeSwitching = "true";
     root.dataset.theme = root.dataset.colorScheme = scheme;
     root.style.backgroundColor = canvas;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
+    void root.offsetHeight;
+    requestAnimationFrame(() => { delete root.dataset.themeSwitching; });
   };
   const update = (next) => {
     preference = next;

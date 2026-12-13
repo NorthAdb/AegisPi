@@ -40,7 +40,11 @@ export function useMoney() {
       return Number.isSafeInteger(mu) ? mu : NaN;
     },
     input: (mu: number | undefined) => currencyInput(mu, exchange),
-    format: (mu: number) => symbol + (mu / 1_000_000 * exchange).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 }),
+    format: (mu: number, compact = false) => {
+      const value = mu / 1_000_000 * exchange;
+      const maxFractionDigits = compact && Math.abs(value) >= 0.1 ? 2 : 6;
+      return symbol + value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: maxFractionDigits });
+    },
   };
 }
 
@@ -53,7 +57,7 @@ export function exactMoney(mu: number) {
   return `$${(mu / 1_000_000).toFixed(6)} · ${mu.toLocaleString("en-US")} μUSD`;
 }
 
-export function Money({ mu }: { mu: number }) {
+export function Money({ mu, compact = false }: { mu: number; compact?: boolean }) {
   const money = useMoney();
-  return <span title={exactMoney(mu)}>{money.format(mu)}</span>;
+  return <span title={exactMoney(mu)}>{money.format(mu, compact)}</span>;
 }

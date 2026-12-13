@@ -5,6 +5,7 @@ import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConv
   clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
 import { Button, Card, Input } from "@earendil-works/elanor-react";
 import { ConsoleShell, ThemeSelect, views, type ViewId } from "./components/ConsoleShell";
+import { BrandMark } from "./components/BrandMark";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
   const [pinRequest, setPinRequest] = useState(0);
   const [vaultPath, setVaultPath] = useState<string>();
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
+  const [captureRequest, setCaptureRequest] = useState(0);
   const [chatThinking, setChatThinking] = useState<{ conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null>(null);
   const [modelChoices, setModelChoices] = useState<string[]>([]);
   const switchingModel = useRef(false);
@@ -379,10 +381,16 @@ export const App: React.FC = () => {
   if (!principalId) return (
     <div className="login-screen">
       <Card className="login-card">
-        <header><span className="console-mark" aria-hidden="true">π</span><h1>AegisPi</h1><ThemeSelect /></header>
+        <header>
+          <span className="console-mark"><BrandMark size={26} /></span>
+          <h1>AegisPi</h1>
+          <ThemeSelect />
+        </header>
+        <p className="login-subtitle">本机个人认知与治理工作台。输入控制台口令以继续。</p>
         <form onSubmit={(event) => void handleLogin(event)}>
           <label htmlFor="stage2-token-input">本机控制台口令</label>
           <Input id="stage2-token-input" data-login-token type="password" autoComplete="current-password"
+            placeholder="输入本机口令…"
             value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
           {loginError && <div role="alert">{loginError}</div>}
           <Button type="submit" data-action="login" hierarchy="primary">登录控制台</Button>
@@ -478,6 +486,7 @@ export const App: React.FC = () => {
             onToast={showToast}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
+            onOpenCapture={() => { setCaptureRequest((v) => v + 1); changeView("approvals"); }}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
             onThinking={setChatThinking}
@@ -500,6 +509,7 @@ export const App: React.FC = () => {
             principalId={principalId}
             onOpenVaultFile={openVaultFile}
             cognitiveItemId={cognitiveItemId}
+            captureRequest={captureRequest}
             settingsOpen={Boolean(settingsSection)}
             reminders={todoReminders}
             onFollowUpTodo={handleFollowUpTodo}

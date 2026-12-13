@@ -7,6 +7,7 @@ import { MoreHorizIcon } from "@earendil-works/elanor-icons-react/more-horiz";
 import { api, type ConversationItem } from "../client/api";
 import { setTheme, themes, useTheme, type Theme } from "../theme";
 import { SearchIcon } from "@earendil-works/elanor-icons-react/search";
+import { BrandMark } from "./BrandMark";
 
 export const views = [
   { id: "chat", label: "对话", Icon: ChatBubbleIcon },
@@ -26,9 +27,14 @@ export function ThemeSelect({ compact = false }: { compact?: boolean }) {
       <span aria-hidden="true">{symbols[theme]}</span>
     </button>;
   }
-  return <select aria-label="颜色主题" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
-    {Object.entries(themes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-  </select>;
+  return (
+    <div className="theme-row">
+      <span className="theme-row-label" aria-hidden="true">◐ 主题</span>
+      <select aria-label="颜色主题" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+        {Object.entries(themes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </div>
+  );
 }
 
 interface Props {
@@ -60,15 +66,18 @@ export function ConsoleShell(props: Props) {
   const [drawer, setDrawer] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string>();
   const [showArchived, setShowArchived] = useState(false);
-  const [width, setWidth] = useState(264);
+  const [width, setWidth] = useState(252);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
   const visible = props.conversations.filter((item) => Boolean(item.archived) === showArchived &&
     (item.conversationId === props.selectedId || !item.scopeId.startsWith("scope:model-test:")));
+  const usedMu = props.chargedMu + props.heldMu + props.boundMu;
+  const pct = props.limitMu > 0 ? Math.min(100, Math.round((usedMu / props.limitMu) * 100)) : 0;
+
   function dismiss() {
     setActiveMenu(undefined);
-    if (drawer) opener.current?.focus();
+    if (drawer) requestAnimationFrame(() => opener.current?.focus());
     setDrawer(false);
   }
   function resize(next: number) {
@@ -90,7 +99,7 @@ export function ConsoleShell(props: Props) {
         >
           <Sidebar.Root className="console-sidebar" collapsed={collapsed} onCollapsedChange={setCollapsed}>
             <Sidebar.Header className="console-brand">
-              <span className="console-mark" aria-hidden="true">π</span>
+              <span className="console-mark"><BrandMark size={22} /></span>
               <strong>AegisPi</strong>
               <Sidebar.Trigger className="desktop-collapse" aria-label={collapsed ? "展开侧栏" : "收起侧栏"}>
                 {collapsed ? <LeftPanelOpenIcon /> : <LeftPanelCloseIcon />}
@@ -103,10 +112,6 @@ export function ConsoleShell(props: Props) {
               <Button hierarchy="tertiary" className="command-trigger" aria-label="搜索命令或会话"
                 onClick={() => { dismiss(); props.onCommands(); }}>
                 <SearchIcon /><span>搜索</span><kbd>Ctrl K</kbd>
-              </Button>
-              <Button hierarchy="secondary" className="new-conversation" data-action="new-conversation" aria-label="新建对话"
-                onClick={() => { dismiss(); props.onCreate(); }}>
-                <AddIcon /><span>新建对话</span>
               </Button>
               <SideNavigation.Root aria-label="四视图切换">
                 <SideNavigation.List>
@@ -126,17 +131,23 @@ export function ConsoleShell(props: Props) {
               <div className="console-threads">
                 <div className="thread-list-heading">
                   <h2>{showArchived ? "已归档会话" : "最近会话"}</h2>
-                  {props.conversationManagement && <Button hierarchy="tertiary" data-action="toggle-archived"
-                    aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>
-                    {showArchived ? "查看最近" : "查看已归档"}
-                  </Button>}
+                  <div className="thread-list-actions">
+                    {props.conversationManagement && <Button hierarchy="tertiary" data-action="toggle-archived"
+                      aria-pressed={showArchived} onClick={() => setShowArchived(!showArchived)}>
+                      {showArchived ? "最近" : "已归档"}
+                    </Button>}
+                    <Button hierarchy="tertiary" className="new-conversation" data-action="new-conversation" aria-label="新建对话" title="新建对话"
+                      onClick={() => { dismiss(); props.onCreate(); }}>
+                      <AddIcon />
+                    </Button>
+                  </div>
                 </div>
                 <div className="console-thread-scroll custom-scroll" data-thread-list>
                 {!visible.length && <p>{showArchived ? "暂无归档" : "暂无会话"}</p>}
                 {[...visible].reverse().map((item) => {
                   const probe = item.scopeId.startsWith("scope:model-test:");
                   const label = probe ? "模型连接测试" : item.title || `会话 #${item.conversationId}`;
-                  return <div className="thread-row" key={`${item.runtimeEpoch}:${item.conversationId}`}>
+                  return <div className="thread-row" data-active-thread={props.activeView === "chat" && item.conversationId === props.selectedId ? "true" : undefined} key={`${item.runtimeEpoch}:${item.conversationId}`}>
                     <button type="button" className="thread-link" data-conversation-item={item.conversationId}
                       aria-current={item.conversationId === props.selectedId ? "true" : undefined}
                       onClick={() => { dismiss(); props.onConversation(item.conversationId); }}>
@@ -183,23 +194,33 @@ export function ConsoleShell(props: Props) {
               </div>
             </div>
             <Sidebar.Footer className="console-footer">
-              <div className="console-budget" title="今日预算">
-                <span>今日预算{money.currency === "CNY" ? " · 参考折算" : ""}</span>
-                <strong>已结算 <Money mu={props.chargedMu} /> / <Money mu={props.limitMu} /></strong>
-                <span>临时预留 <Money mu={props.heldMu} />
-                  {props.boundMu > 0 && <> · 保守计费 <Money mu={props.boundMu} /></>}
-                </span>
-                <progress aria-label="今日预算占用" value={props.chargedMu + props.heldMu + props.boundMu} max={Math.max(1, props.limitMu)} />
+              <div className="console-budget" title="今日预算（按宿主微美元口径计算）">
+                <div className="console-budget-head">
+                  <span>今日预算{money.currency === "CNY" ? " · 参考折算" : ""}</span>
+                  <span className="console-budget-pct">{pct}%</span>
+                </div>
+                <progress aria-label="今日预算占用" value={usedMu} max={Math.max(1, props.limitMu)} />
+                <strong>已结算 <Money mu={props.chargedMu} compact /> / <Money mu={props.limitMu} compact /></strong>
+                <div className="console-budget-row">
+                  <span>临时预留</span>
+                  <span><Money mu={props.heldMu} compact /></span>
+                </div>
+                {props.boundMu > 0 && (
+                  <div className="console-budget-row console-budget-bound" data-sidebar-bound-mu>
+                    <span>保守计费</span>
+                    <span><Money mu={props.boundMu} compact /></span>
+                  </div>
+                )}
               </div>
               <ThemeSelect compact={collapsed} />
               <div className="console-footer-actions">
+                <Button hierarchy="tertiary" aria-label="操作记录" data-action="open-audit-log" onClick={() => { dismiss(); props.onAudit(); }}>
+                  <HistoryIcon /><span>操作记录</span>
+                </Button>
                 {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"
                   onClick={() => { dismiss(); props.onSettings?.(); }}><SettingsIcon /><span>设置</span></Button>}
                 {props.onWorkspaceSettings && <Button hierarchy="tertiary" aria-label="工作区设置" data-action="open-workspace-settings"
                   onClick={() => { dismiss(); props.onWorkspaceSettings?.(); }}><FolderIcon /><span>工作区设置</span></Button>}
-                <Button hierarchy="tertiary" aria-label="操作记录" data-action="open-audit-log" onClick={() => { dismiss(); props.onAudit(); }}>
-                  <HistoryIcon /><span>操作记录</span>
-                </Button>
                 <Button hierarchy="tertiary" aria-label="注销" data-action="logout" onClick={props.onLogout}><LogoutIcon /><span>注销</span></Button>
               </div>
             </Sidebar.Footer>

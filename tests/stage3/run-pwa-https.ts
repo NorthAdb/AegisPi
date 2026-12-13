@@ -246,7 +246,7 @@ try {
   await navigate("/offline.html");
   await cdp.waitFor("document.body?.innerText.includes('本机 AegisPi 服务离线')");
   assert.equal(await cdp.evalJs("isSecureContext && location.protocol === 'https:'"), true);
-  await cdp.evalJs("Promise.all([caches.open('aegispi-static-fixture-old'), caches.open('fixture-unrelated')]).then(() => true)");
+  await cdp.evalJs("Promise.all([caches.open('aegispi-static-v1'), caches.open('aegispi-static-fixture-old'), caches.open('fixture-unrelated')]).then(() => true)");
   await navigate("/");
   await cdp.waitFor("!!document.querySelector('[data-login-token]') && !!navigator.serviceWorker.controller", 20_000);
   const setTheme = (theme: string) => cdp.evalJs(`(() => {
@@ -259,14 +259,14 @@ try {
   await navigate("/");
   await cdp.waitFor("!!document.querySelector('[data-login-token]')");
   assert.equal(await cdp.evalJs("document.documentElement.dataset.colorScheme"), "dark");
-  assert.equal(await cdp.evalJs("document.querySelector('meta[name=theme-color]').content"), "#151413");
+  assert.equal(await cdp.evalJs("document.querySelector('meta[name=theme-color]').content"), "#0f1218");
   assert.equal(await setTheme("light"), "light");
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   assert.equal(await setTheme("system"), "dark");
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await cdp.waitFor("document.documentElement.dataset.theme === 'light'");
   const loginReview = await reviewConsoleThemes(cdp, evidenceDir, "login");
-  assert.deepEqual((await cdp.evalJs<string[]>("caches.keys()")).sort(), ["aegispi-static-v1", "fixture-unrelated"]);
+  assert.deepEqual((await cdp.evalJs<string[]>("caches.keys()")).sort(), ["aegispi-static-v2", "fixture-unrelated"]);
   const appManifest = await cdp.send<{ url: string; errors: unknown[] }>("Page.getAppManifest");
   assert.equal(appManifest.url, origin + "/manifest.json");
   assert.deepEqual(appManifest.errors, []);

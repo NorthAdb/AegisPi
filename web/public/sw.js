@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "aegispi-static-";
-const CACHE_NAME = CACHE_PREFIX + "v1";
+const CACHE_NAME = CACHE_PREFIX + "v2";
 const OFFLINE = "/offline.html";
 const THEME = "/theme-init.js";
 const STATIC_PATH = /^\/(?:assets|icons)\/(?:[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\/)*[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/i;
