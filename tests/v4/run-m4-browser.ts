@@ -437,6 +437,39 @@ try {
     await ui.clean();
     await cdp.send("Page.reload", { ignoreCache: true });
     await see("[data-action=open-watch]");
+    // A fresh mobile visit is observation only. Use trusted touch input
+    // at the real hit target and restore focus to each original opener.
+    async function tap(selector: string) {
+      await see(selector);
+      await cdp.evalJs("document.querySelector(" + JSON.stringify(selector) + ").scrollIntoView({block:'center',behavior:'instant'})");
+      await paint();
+      const point = await cdp.waitFor<{ x: number; y: number; width: number; height: number }>(`(() => {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        if (!node) return false;
+        const {left,top,width,height} = node.getBoundingClientRect();
+        const x = left + width/2, y = top + height/2;
+        return node.contains(document.elementFromPoint(x,y)) && {x,y,width,height};
+      })()`);
+      assert.ok(point.width >= 44 && point.height >= 44, "mobile target " + selector);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x, y: point.y }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await ui.viewport(390);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    try {
+      await tap("[data-action=open-watch]");
+      await tap("[data-watch-origin=wiki][data-watch-row=cancelled]");
+      await see("[data-watch-detail=cancelled]");
+      await tap("[data-action=watch-back]");
+      await cdp.waitFor("document.activeElement.matches('[data-watch-origin=wiki][data-watch-row=cancelled]')");
+      await tap("[data-action=watch-back]");
+      await cdp.waitFor("document.activeElement.matches('[data-action=open-watch]')");
+      assert.equal((await probe()).streams, 1);
+    } finally {
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await ui.viewport(1280);
+    }
+
     await act("open-watch");
     await click("[data-watch-origin=wiki][data-watch-row=cancelled]");
     await see("[data-watch-detail=cancelled]");

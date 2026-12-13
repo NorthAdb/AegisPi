@@ -103,13 +103,14 @@ export function WatchHistory({ watch, history, onDenied }: {
   return <>
     <Basis decision={decision} gap={gap} />
     <section className="watch-section" data-watch-source>
-      <h3>获准范围</h3>
+      <h3>{watch.active ? "获准范围" : "原获准范围"}</h3>
       <p className="research-note">关注编号 {watch.watchId.slice(-8)}</p>
       <p dir="ltr">{watch.url}</p>
-      <p>每 {watch.intervalMinutes} 分钟检查一次，受静默时段与限频约束。</p>
-      <p className="research-note">{adviser(watch.quoteTarget)}</p>
-      {watch.reviewAt !== null && <p className="research-note">约定复验时间：{localTime(watch.reviewAt)}</p>}
-      <p className="research-note">{gap ? "只跟踪所选待复验项，不代表项目已通过实测。" :
+      <p>{watch.active ? <>每 {watch.intervalMinutes} 分钟检查一次，受静默时段与限频约束。</> :
+        <>原检查间隔：{watch.intervalMinutes} 分钟（已停止）</>}</p>
+      <p className="research-note">{!watch.active && "原方式："}{adviser(watch.quoteTarget)}</p>
+      {watch.reviewAt !== null && <p className="research-note">{!watch.active && "原"}约定复验时间：{localTime(watch.reviewAt)}</p>}
+      <p className="research-note">{gap ? "所选待复验项仅是研究建议，不代表项目已通过实测。" :
         "复查只读。若需修订知识，仍须根据合法原来源逐条核对并审批。"}</p>
     </section>
     {latest && <section className="watch-section" data-watch-comparison>
