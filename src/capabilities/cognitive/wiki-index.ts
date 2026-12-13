@@ -99,15 +99,18 @@ export function createWikiIndex(options: {
   function search(query: string, limit = 5, mode: Mode = "manual", units = mode === "related" ? 1200 : undefined) {
     const { values, match, truncated } = wikiQuery(query);
     const coverage = { truncated, indexLag: false, titleOnly: false };
-    const visible = new Map<number, { doc: Document; page: NonNullable<ReturnType<typeof inspect>> }>();
-    if (match) for (const doc of documents()) {
+    const visible = new Map<number, Document>();
+    function current(doc: Document) {
       const page = inspect(doc.rel_path, mode);
-      if (!page) continue;
+      if (!page) return;
       if (doc.version_id !== page.version.versionId || doc.digest !== page.file.contentDigest) {
         coverage.indexLag = true;
-        continue;
+        return;
       }
-      visible.set(doc.id, { doc, page });
+      return page;
+    }
+    if (match) for (const doc of documents()) {
+      if (current(doc)) visible.set(doc.id, doc);
     }
     // Never use global document frequencies or apply LIMIT before authorization.
     const ids = JSON.stringify([...visible.keys()]);
@@ -115,7 +118,14 @@ export function createWikiIndex(options: {
       "SELECT DISTINCT doc_id FROM wiki_index_blocks JOIN wiki_index_fts ON wiki_index_fts.rowid=wiki_index_blocks.id " +
       "WHERE doc_id IN (SELECT value FROM json_each(?)) AND wiki_index_fts MATCH ?").all(ids, match) : [];
     const candidates = matched.flatMap(row => {
-      const { doc, page } = visible.get(Number(row.doc_id))!;
+      // ADR-0011: the first pass admits IDs only. Reopen each candidate
+      // before using any bytes, including for scoring and result metadata.
+      const doc = visible.get(Number(row.doc_id))!;
+      const page = current(doc);
+      if (!page) {
+        visible.delete(doc.id);
+        return [];
+      }
       const content = page.file.content;
       const hit = bestOccurrence(content, values);
       if (!hit) return [];
@@ -143,7 +153,7 @@ export function createWikiIndex(options: {
       return { ...window, anchorByte, path: doc.rel_path, title: page.title, versionId: doc.version_id,
         sourceId: page.version.sourceId, digest: doc.digest };
     });
-    const indexVersion = sha256Hex(JSON.stringify([mode, ...Array.from(visible.values(), ({ doc }) => doc.version_id)]));
+    const indexVersion = sha256Hex(JSON.stringify([mode, ...Array.from(visible.values(), doc => doc.version_id)]));
     return { hits, coverage, indexVersion };
   }
 
