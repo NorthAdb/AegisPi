@@ -6,10 +6,12 @@ import type { MinimalCdpClient } from "../week2/cli-helpers.ts";
 export async function clickConsole(cdp: MinimalCdpClient, selector: string, last = false) {
   const element = `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).at(${last ? -1 : 0})`;
   await cdp.waitFor(`Boolean(${element})`);
-  await cdp.evalJs(`${element}?.scrollIntoView({block: "center", inline: "nearest"})`);
   const point = `(() => {
     const node = ${element};
     if (!node || node.disabled) return null;
+    // Async panels above the target can move it after the first scroll.
+    // Recenter the current element before each real pointer hit test.
+    node.scrollIntoView({block: "center", inline: "nearest", behavior: "instant"});
     const rect = node.getBoundingClientRect();
     const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
     const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
