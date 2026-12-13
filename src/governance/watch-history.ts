@@ -112,19 +112,26 @@ export function appendObservation(db: DatabaseSync, w: Watch, c: WatchCheck, inp
   if (c.previousVersionId && !prior) stale();
   const changed = Boolean(prior && bytes && (prior.content_sha256 !== sha256BytesHex(bytes) || prior.coverage !== input.coverage));
   const ruleChanged = Boolean(prior && bytes && prior.rule_json !== canonicalJson(w.rule));
-  const known = db.prepare(`SELECT assessment_json,version_id FROM watch_checks
-    WHERE watch_id=? AND status='finished' AND outcome<>'unknown' ORDER BY seq DESC LIMIT 1`).get(w.watchId);
+  const known = db.prepare(`SELECT c.assessment_json,c.version_id,r.rule_json,r.rule_hash FROM watch_checks c
+    JOIN watch_rules r USING(watch_id,rule_version)
+    WHERE c.watch_id=? AND c.status='finished' AND c.outcome<>'unknown' ORDER BY c.seq DESC LIMIT 1`).get(w.watchId);
+  if (known && sha256Hex(String(known.rule_json)) !== known.rule_hash) stale();
   const previous: WatchJudgment | null = known ? JSON.parse(String(known.assessment_json)) : null;
-  // The preceding body may already be B, but a prior failed suggestion
-  // did not establish its value. Bind a later confirmation to the last
-  // provable A, not the intervening unknown and not a sibling's check.
-  const confirmed = !changed && !ruleChanged && prior?.outcome === "unknown" &&
-    previous && a.status !== "unknown" && (previous.status !== a.status || previous.value !== a.value);
+  const before: Watch["rule"] | null = known ? JSON.parse(String(known.rule_json)) : null;
+  // Compare the last proven measurement, not just its bare number or
+  // the immediately preceding (possibly inconclusive) rule. A threshold,
+  // operator or reformat alone has no new impact if the verdict is unchanged.
+  const impact = before && previous && a.status !== "unknown" &&
+    (before.subject !== w.rule.subject || before.scope !== w.rule.scope ||
+     before.metric !== w.rule.metric || before.unit !== w.rule.unit ||
+     previous.value !== a.value || previous.status !== a.status);
+  // The body may already be B, but an earlier failed suggestion did not
+  // establish its value. Bind a later confirmation to the last proven A.
+  const confirmed = !changed && !ruleChanged && prior?.outcome === "unknown" && impact;
   const eventId = changed || ruleChanged || confirmed ? randomUUID() : null;
   const outcome: WatchCheck["outcome"] = a.status === "unknown" ? "unknown"
     : !previous ? "baseline" : !eventId ? "unchanged" : a.status;
-  const notify = Boolean(eventId && a.status === "met" && previous &&
-    (previous.status !== "met" || previous.value !== a.value));
+  const notify = Boolean(eventId && a.status === "met" && impact);
   const committed = db.prepare(`UPDATE watch_checks SET status='finished',outcome=?,version_id=?,assessment_json=?,
     reason=?,finished_at=?,result_hash=? WHERE watch_id=? AND check_id=? AND status='running'`)
     .run(outcome, versionId, canonicalJson(a), a.reason, now, resultHash(input), w.watchId, c.checkId);
