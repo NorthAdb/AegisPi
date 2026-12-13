@@ -337,3 +337,28 @@ jobs:
           git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
           if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
           node tests/stage3/run-watchdog.ts
+      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed=fe8f8232d09785f55d68a9df51518ed5129d9c50
+          fixture=tests/stage3/run-watchdog.ts
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          gate=$(git rev-parse "HEAD:$fixture")
+          test "$gate" = "$(git rev-parse "$signed:$fixture")"
+          control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
+          git worktree add --detach "$control" "$signed"
+          cd "$control"
+          test "$(git rev-parse HEAD)" = "$signed"
+          npm ci
+          npm ci --prefix web
+          git diff --quiet HEAD
+          test "$(git hash-object "$fixture")" = "$gate"
+          # This later control can be warmer. It never replaces the candidate's result.
+          printf 'Signed M2 control: sha=%s fixture=%s order=second\n' "$signed" "$gate"
+          code=0
+          node tests/stage3/run-watchdog.ts || code=$?
+          printf 'Signed M2 control: node tests/stage3/run-watchdog.ts exit=%d\n' "$code"
+          exit "$code"
