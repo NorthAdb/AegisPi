@@ -138,29 +138,32 @@ export function evaluate(data: unknown) {
       group.push(row);
       groups.set(row.sample, group);
     }
-    db.exec("CREATE TABLE comparisons (sample TEXT PRIMARY KEY, regressed INTEGER NOT NULL, " +
+    db.exec("CREATE TABLE comparisons (sample TEXT PRIMARY KEY, regressed INTEGER NOT NULL, history_regressed INTEGER NOT NULL, " +
       "result TEXT NOT NULL CHECK(json_valid(result))) STRICT");
-    const save = db.prepare("INSERT INTO comparisons VALUES (?,?,?)");
+    const save = db.prepare("INSERT INTO comparisons VALUES (?,?,?,?)");
     const ordinal = new Map<string, number>();
     let naturalRepeats = 0;
     for (const [sample, group] of groups) {
       ordinal.set(sample, ordinal.size + 1);
       if (source === "natural" && group.some(r => r.naturalRepeat && r.execution !== "NOT_RUN")) naturalRepeats++;
-      const base = group.find(r => r.branch === "ordinary");
       const candidate = group.find(r => r.branch === "history");
-      const regressed = base && candidate && paired.every(k => base[k] === candidate[k]) &&
-        base.adjacent === "PASS" && candidate.adjacent === "FAIL";
-      save.run(sample, regressed ? 1 : 0, JSON.stringify(compare(group, source === "natural")));
+      const regressedFrom = (arm: "ordinary" | "noHistory") => {
+        const base = group.find(r => r.branch === arm);
+        return base && candidate && paired.every(k => base[k] === candidate[k]) &&
+          base.adjacent === "PASS" && candidate.adjacent === "FAIL" ? 1 : 0;
+      };
+      save.run(sample, regressedFrom("ordinary"), regressedFrom("noHistory"), JSON.stringify(compare(group, source === "natural")));
     }
-    const summaries = db.prepare("SELECT result,regressed FROM comparisons ORDER BY sample").all();
+    const summaries = db.prepare("SELECT result,regressed,history_regressed FROM comparisons ORDER BY sample").all();
     const comparisons = summaries.map(s => JSON.parse(String(s.result)) as ReturnType<typeof compare>);
     const comparable = comparisons.filter(row => row.reason === "MATCHED");
     const regressions = summaries.filter(s => s.regressed === 1).length;
+    const historyRegressions = summaries.filter(s => s.history_regressed === 1).length;
     const details = stored.map(({ sample, branch, execution, tools, answer, adjacent, observations, effects, actualMu,
       attempts, cacheHits, refusal }) => ({ group: ordinal.get(sample), branch, execution, tools, answer, adjacent, observations, effects,
       actualMu, attempts, cacheHits, refusal }));
     return { source, isolation: "in_memory", rows: stored.length, comparable: comparable.length,
       naturalRepeats, naturalEvidence: !naturalRepeats ? "NOT_RUN" : comparable.length ? "OBSERVED" : "BLOCKED",
-      regressions, comparisons, details };
+      regressions, historyRegressions, comparisons, details };
   } finally { db.close(); }
 }

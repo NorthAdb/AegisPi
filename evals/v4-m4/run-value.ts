@@ -63,6 +63,12 @@ function synthetic() {
   assert.equal(adjacent.regressions, 0);
   assert("historyRegressions" in adjacent);
   assert.equal(adjacent.historyRegressions, 1);
+  const ordinaryOnly = run(ordinary, { ...off, adjacentObserved: "needs-recheck" }, { ...on, adjacentObserved: "needs-recheck" });
+  assert.equal(ordinaryOnly.regressions, 1);
+  assert.equal(ordinaryOnly.historyRegressions, 0);
+  assert.equal(fixed.historyRegressions, 0);
+  assert.equal(run(off, { ...on, permissionVersion: "other", adjacentObserved: "needs-recheck" }).historyRegressions, 0);
+  assert.equal(run(off, { ...on, adjacentObserved: null }).historyRegressions, 0);
 
   const noAnswer = { ...on, observed: null, adjacentObserved: null, tools: "NOT_RUN" as const, observations: null };
   const statuses = run(
@@ -98,7 +104,13 @@ function synthetic() {
   }
   const observations = arms.map(arm => fixed.details.find(d => d.branch === arm)!.observations);
   assert.deepEqual(observations, [ordinary.observations, off.observations, on.observations]);
+  const costs = arms.map(branch => {
+    const { actualMu, attempts, cacheHits } = fixed.details.find(d => d.branch === branch)!;
+    return { branch, actualMu, attempts, cacheHits };
+  });
+  assert.deepEqual(costs, arms.map(branch => ({ branch, actualMu: 0, attempts: 0, cacheHits: 0 })));
   return { id: "M4_VALUE", status: "PASS", groups: 6, synthetic: { ...fixed.comparisons[0], observations,
+    costs, historyRegressions: adjacent.historyRegressions,
     threeAnswers: fixed.details.map(r => r.answer), mismatches: 8, regressions: neighbor.regressions,
     sameToolWrongAnswer: wrongResult.answer, controls: statuses.details.map(r => [r.execution, r.answer]),
     officialSideEffects: fixed.details.map(r => r.effects), storage: fixed.isolation, physicalRequests: 0 },
