@@ -155,10 +155,17 @@ try {
       if (advice) assert.ok(review.includes("不会发送原问题、决定或条件"));
     }
     async function cancel() {
+      const prior = await text("[data-watch-source]");
+      assert.ok(prior.includes("每 1 分钟检查一次"));
+      const method = watchCancels ? "Router" : "仅本机规则核对";
+      assert.ok(prior.includes(method));
       await act("watch-cancel");
       assert.equal((await probe()).cancels, watchCancels);
       await act("watch-confirm-cancel");
       await see("[data-watch-detail=cancelled]");
+      const historical = await text("[data-watch-source]");
+      assert.ok(historical.includes("原检查间隔：1 分钟（已停止）") && historical.includes("原方式：" + method) &&
+        !historical.includes("每 1 分钟检查一次"), "a cancelled watch must describe the schedule and method as historical");
       assert.equal(await cdp.evalJs("!!document.querySelector('[data-action=watch-check],[data-action=watch-revise]')"), false);
       assert.equal((await probe()).cancels, ++watchCancels);
     }
