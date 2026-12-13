@@ -924,14 +924,7 @@ select[aria-label="颜色主题"] {
   .settings-sections { flex: none; border: 0; border-bottom: 1px solid var(--line); }
   .settings-content { overflow: visible; padding-inline: 14px; }
   .command-panel { width: calc(100dvw - 16px); max-width: none; }
-  .governance-content h2, .settings-content h2, .audit-content h2 { font: 600 18px/1.5 var(--sans); }
-.settings-content h3, .wiki-hit-card h3 { font: 550 16px/1.5 var(--sans); }
-.settings-content label, .audit-content p { font-size: 14px; line-height: 1.65; }
-.budget-pools dd { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 14px; }
-[data-budget-ledger] { font-size: 14px; font-variant-numeric: tabular-nums; }
-.governance-page pre[data-wiki-located-text], .governance-page pre.readable-preview { font: 16px/1.8 var(--sans); }
-.chat-prose blockquote { border-inline-start: 3px solid var(--solid); padding-inline: 16px; color: var(--muted); }
-.memory-actions { flex-basis: 100%; }
+  .memory-actions { flex-basis: 100%; }
   .sortable-table th button, .budget-toggle button { min-height: 44px; }
 }
 
