@@ -54,3 +54,29 @@
 | `node tests/v4/run-vault-ledger.ts`、`node tests/v4/run-m3-storage.ts --paired`、`node tests/v4/run-wiki-revisions.ts --paired` | 各 1 | 宿主启动于 lock.ts:67 抽象地址监听 EPERM，后续配对与相关断言 NOT_RUN；须在支持环境另跑。 |
 
 以上为开发中分批实测，不代表物理出口、配对恢复、进程强杀、浏览器或首个候选的完整复验。
+
+## 候选前工程实测 · 2026-12-13 UTC
+
+[操作路径、接口和错误语义](M3-USER-GUIDE.md)。下列为云端 Linux、Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Pi 1.6.0，合成材料和环回替身；不是整机验收。每组直接调用入口，未改历史分数与限额。
+
+| 命令（仓库根） | 退出码 | 观察及限制 |
+|---|---:|---|
+| `git diff --check`、`node node_modules/typescript/bin/tsc --noEmit --pretty false`、`node web/node_modules/typescript/bin/tsc -p web/tsconfig.json --noEmit`、`node tests/stage3/run-all.ts --check-foundation` | 各 0 | 无分层违规；锁完整、冻结路径未变。开发中曾有未完成的 Watchdog 导出、测试变量遮蔽和 JSX 括号导致类型检查 2，修正后复测 0。 |
+| `node tests/v4/run-m3-storage.ts` | 1 → 0 | 合成临时库原文合法 U+FFFD，模拟存储字节变为无效 UTF-8；旧逻辑先解码后校验误认相同，`d45aa1b8` 的 snapshotBytes 断言失败。修复 `0eb83c94` 先校验原字节，再校验 UTF-8 往返。9 个治理库进程中断位置，各重开两次；并核对 RELEASED、HELD、SETTLED、保守计费及后续同值/异值纠正。 |
+| `node tests/v4/run-m3-adapter.ts` | 0 | 真实 SDK MemoryStorage + 真实治理库 + 合成环回模型，16 次物理请求；上界和实账均 100，200/199 对应 2/1 次；日限竞争仅 1，重复动作、无进展、失去槽位及截止均受限，无归属/无上界零发送。非配对宿主。 |
+| `node tests/v4/run-m3-evidence.ts` | 0 | 材料层 24/24；不可用/截断等 4/4、重复 2/2、更正 2/2、矛盾与不同范围 6/6、分类 4/4、实测缺字段 7/7、新修订 1/1；另有四个相邻对照。重开独立还原 7 锚点，7 次授权夹具请求、未授权 0、模型 0。 |
+| `node tests/v4/run-m2-evidence.ts`、`run-m2-provenance.ts`、`run-m2-recovery.ts`、`run-m2-compile-recovery.ts`（同目录） | 各 0 | 既有语义否决 28、遗漏 15 等，合法批准 3 轮；E07 14 个边界、编译恢复 7 项。 |
+| `node tests/v3/run-capture-batch.ts` | 0 | 既有采集解析。 |
+| `node tests/v4/run-m3-runtime.ts`、`run-m3-recovery.ts`、`run-m3-isolation.ts`、`run-m3-browser.ts`、`run-cognitive-disclosure.ts`（同目录）、`node tests/stage3/run-r08c-web.ts` | 各 1 | 当前云环境在原有 `src/governance/lock.ts:67` 监听抽象地址报 EPERM，业务断言 NOT_RUN。未更改或绕过锁。托管机器逐项重新验证。 |
+
+前端在锁定 Vite 生产构建、HeadlessChrome 151 与合成传输下做过 12 张基线、68 张候选预检，视口无溢出或控制台/CSP 报错。仅限临时 UI 过程检查，不计作真实宿主前后截图、双端验证或真人观感。正式截图和全流程门禁须从同一受审 SHA 的实际运行取得。
+
+### 托管复验
+
+既有作业保持原样；M3 增量验证采用独立的签收 M2 与候选完全检出，记录实际测试 SHA、合成计数和 PNG 摘要，禁止将日志或个人数据作为证据归档。两个检出均用锁定工具链执行 `npm ci`、`npm ci --prefix web`、`npm run build --prefix web`。从候选根目录：
+
+```bash
+M3_NPM_VERSION="$(npm -v)" node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence
+```
+
+Windows 使用 Git Bash；目标目录须不存在。证据整理器不把缺失、NOT_RUN 或仅退出 0 的 M3 脚本视为通过。浏览器入口包括 24 个 R01 条件、人工确认、焦点与窄屏、回执丢失、关页、重连、恢复、报告定位、取消、撤权。双端历史范围以结果清单中的实际命令为准。R03 的五个真实宿主强杀断点、R06 的旧 E06 流程、R04 物理授权、严格 G05 和可见矩阵在取得结果前均无放行结论。
