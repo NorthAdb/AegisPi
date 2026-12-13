@@ -16,3 +16,8 @@
 - 上一节点 71ae73f。v22 已在独立迁移事务实现，原表和 ID 保留，wiki_all_proposals 合并视图；旧 PENDING（含 lint）改 SUPERSEDED。新 ingest 在 wiki_revisions；新 lint 保持原唯一键，新批准另查宿主策略印记。索引/FTS 不作为历史证据；键、基线、证据、候选正文、局部 Diff、索引摘要、授权和修订号均绑定，重试排除观察时间，不改旧决定。
 - `node tests/v4/run-wiki-revisions.ts` → 0：869eca8 真 v21，迁移中断回滚，21→22→22；5 行旧提案迁移，6 版、2 组冻结，UNKNOWN、防重通知、撤权和 YAML 反例。只识别 C3 主机生成的一组 id/resource，未知嵌套仍拒绝。
 - 附：开工 SHA [Linux B03 历史步骤](https://github.com/NorthAdb/AegisPi/actions/runs/49082720249/job/150981400209#step:9:1) 为成功元数据，不当作本轮或分项数字。本提交只含生产代码和新增测试；旧测试里当前库 21→22 的精确断言修订暂未提交，须解决后方能完整回归。
+
+## 03 / C3 原典与审核
+
+- 3a820d1 为治理节点。当前节点引入 UTF-8 半开字节锚点、定位歧义、原典窗口、结论级支持与适用范围、外部/个人/项目/未分类、保留旧页字节及新增注脚。仅支持保守的逐句引用和有限可判定改写；不能证明时只读，不把批准当项目实测。
+- `node tests/v4/run-m2-evidence.ts` → 0（纯核验，含 20 个语义拒绝、长文与实测记录缺字段）。`node tests/v4/run-vault-privacy.ts` → 0，94 项；工作树精确迁移断言环境下，`node tests/v4/run-wiki-migration.ts` → 0，`node tests/v4/run-vault-ledger.ts` → 1（真 v19 迁移段已执行，后段配对宿主锁 EPERM）。以上非托管 CI。

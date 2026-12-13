@@ -1,0 +1,213 @@
+import { sha256Hex } from "../../governance/canonical.ts";
+import type { WikiAnchor, WikiClaim, WikiSnapshot } from "../../governance/wiki-revisions.ts";
+import { anchorOf, compileMaterial, locateWikiQuote, type WikiDraftInput } from "./wiki-anchors.ts";
+import { compareFacts, factsOf, parseFact, qualification, sameStatement, sentences,
+  type Fact, type Relation } from "./wiki-facts.ts";
+
+export { compileMaterial, locateWikiQuote, readWikiAnchor, type WikiDraftInput } from "./wiki-anchors.ts";
+
+type Location = "located" | "missing" | "stale" | "ambiguous";
+type Support = "supported" | "unknown" | "needs_review" | "refuted";
+type Assessment = { location: Location; relation: Relation | null; support: Support;
+  applicability: "current" | "historical" | "needs_recheck"; by: "deterministic" };
+
+function anchors(snapshot: WikiSnapshot, fact: Fact) {
+  const units = fact.context ? [fact.unit, fact.context] : [fact.unit];
+  return units.map(unit => anchorOf(snapshot, unit.start, unit.end));
+}
+
+function claim(text: string, fact: Fact, cites: WikiAnchor[], assessment: Assessment, gaps: string[], order: number): WikiClaim {
+  return {
+    claimId: sha256Hex(JSON.stringify([order, text, cites])), text, subject: fact.subject,
+    appliesTo: { version: fact.version, platform: fact.platform, project: fact.record?.project ?? null,
+      time: fact.record?.time ?? null, preconditions: fact.record?.constraint ?? fact.condition, quantity: fact.quantity },
+    origin: fact.origin, anchors: cites, assessment, gaps, checkedAt: Date.now(),
+  };
+}
+
+function historical(snapshot: WikiSnapshot, fact: Fact, order: number) {
+  return claim(fact.record?.claim ?? fact.unit.text, fact, anchors(snapshot, fact), {
+    location: "located", relation: null, support: fact.origin === "unclassified" ? "unknown" : "supported",
+    applicability: "historical", by: "deterministic",
+  }, fact.gaps, order);
+}
+
+function normalize(value: string) {
+  return value.toLowerCase().split(/[^\p{L}\p{N}_+-]+/u).filter(Boolean);
+}
+
+function headingOf(markdown: string) {
+  return /^#[ \t]+([^\r\n]+)/mu.exec(markdown)?.[1]?.trim() ?? "";
+}
+
+function counterpart(fact: Fact, old: Fact[], heading: string) {
+  // Never select the target via a model relationship. Here we only pair
+  // facts *inside* the already authorized, host-selected snapshot.
+  if (!fact.subject) {
+    const tokens = normalize(fact.unit.text);
+    const linked = normalize(heading).some(term => term.length >= 2 && tokens.includes(term));
+    return linked && old.length === 1 && !old[0]!.subject ? old : [];
+  }
+  const matches = old.filter(row => row.subject === fact.subject);
+  const same = matches.filter(row => row.version === fact.version && row.platform === fact.platform);
+  if (same.length) return same;
+  const nearby = matches.filter(row => row.platform && row.platform === fact.platform);
+  return nearby.length ? nearby : matches;
+}
+
+function render(input: WikiDraftInput, heading: string, lines: string[]) {
+  const { source, previous } = input;
+  const digest = sha256Hex(JSON.stringify([source.sourceId, source.versionId, source.basis, source.contentSha256]));
+  const id = "src-" + digest.slice(0, 24);
+  const ref = "[^" + id + "]";
+  if (previous?.content.includes(ref)) return null;
+  const resource = "urn:aegispi:source:" + digest;
+  const beginning = previous ? previous.content + (previous.content.endsWith("\n") ? "" : "\n") :
+    "---\ntype: concept\nsources:\n  - id: " + id + "\n    resource: " + resource + "\n---\n# " + heading + "\n";
+  return beginning + lines.map(text => text + ref).join("\n") + "\n\n" + ref +
+    ": 外部声明，未作项目验证。" + resource + "\n";
+}
+
+// The only generative freedom is selecting complete statements and a
+// closed, versioned platform-support grammar. A missing premise is never
+// inferred from a title, a summary, retrieval score or the model relation.
+export function verifyWikiDraft(input: WikiDraftInput, content: string) {
+  const { source, previous, quote } = input;
+  const gaps = new Set<string>();
+  const claims: WikiClaim[] = [];
+  let relation: Relation | null = previous ? "unclear" : null;
+  const result = (rendered = content) => ({ approved: !gaps.size, content: rendered, claims,
+    gaps: [...gaps], relation: relation as Relation | null });
+  try {
+    const material = compileMaterial(input);
+    for (const item of [material.source, material.previous]) {
+      if (item && (item.truncated || item.coverage === "unknown" || item.coverage === "truncated")) gaps.add("coverage_incomplete");
+    }
+  } catch {
+    gaps.add("source_stale");
+    return result();
+  }
+  if (!content.trim() || content.length > 24_000 || Buffer.from(content).toString() !== content) {
+    gaps.add("draft_unavailable");
+    return result();
+  }
+  const current = factsOf(source);
+  const old = previous ? factsOf(previous) : [];
+  const heading = previous ? headingOf(previous.content) : headingOf(content);
+  const raw = previous && content.startsWith(previous.content) ? content.slice(previous.content.length) : content;
+  if (previous && (!content.startsWith(previous.content) ||
+    (!previous.content.endsWith("\n") && !/^\r?\n/u.test(raw)))) gaps.add("unrelated_change");
+  if (!previous && (!heading || !/^# [^\r\n]{1,150}\r?\n/u.test(raw) ||
+      !/^[\p{L}\p{M}\p{N} _+.-]+$/u.test(heading) || !source.content.includes(heading))) gaps.add("heading_unbound");
+  const quoteMatch = quote === undefined ? null : locateWikiQuote(source, quote);
+  if (quoteMatch && quoteMatch.status !== "located") gaps.add("quote_" + quoteMatch.status);
+  const additions = sentences(previous ? raw : raw.replace(/^# [^\r\n]+\r?\n/u, ""));
+  if (!additions.length || additions.length > 32 || old.length > 128 || current.length > 2048) {
+    gaps.add("claim_count_out_of_range");
+    return result();
+  }
+  const factsSeen = new Set<Fact>();
+  const paired = new Set<Fact>();
+  const headings = new Set<string>();
+  const relations = new Set<Relation>();
+  function pair(fact: Fact) {
+    const choices = counterpart(fact, old, heading);
+    const other = choices.length === 1 ? choices[0] : undefined;
+    const rel = other ? compareFacts(fact, other) : "unclear";
+    return { other, rel, choices };
+  }
+
+  // A malformed rewrite may still be useful as read-only evidence. Compute
+  // the relation from the two original statements, not from that rewrite.
+  const linked = quote ? current.filter(row => row.unit.text.includes(quote)) : [];
+  if (previous && linked.length === 1 && quoteMatch?.status === "located") {
+    const original = linked[0]!;
+    const match = pair(original);
+    if (match.other) {
+      relation = match.rel;
+      paired.add(match.other);
+    }
+  }
+  for (const unit of additions) {
+    const problems: string[] = [];
+    const draft = parseFact(unit);
+    if (/^(?:#|---|>|~{3}|\x60{3}|\[\^|project-test:|personal-decision:)/u.test(unit.text) ||
+        /[\u0000-\u001f]|\[\^|!\[|<[^>]*>/u.test(unit.text)) problems.push("non_statement");
+    if (/(?:\b(?:we (?:verified|tested)|project[_ ]verified|verified (?:locally|in our project)|our tests? passed)\b|本项目(?:验证通过|实测)|已验证|实测通过)/iu.test(unit.text)) {
+      problems.push("unverified_promotion");
+    }
+    const found = current.filter(row => row.unit.text === unit.text || sameStatement(draft, row));
+    const hit = found.length === 1 ? found[0] : undefined;
+    const location: Location = found.length > 1 ? "ambiguous" : hit ? "located" : "missing";
+    const cites: WikiAnchor[] = [];
+    let rel: Relation | null = previous ? "unclear" : null;
+    let support: Support = "supported";
+    if (!hit) {
+      problems.push("claim_" + location);
+      support = "unknown";
+      const contrary = current.filter(row => compareFacts(row, draft) === "contradicts");
+      if (contrary.length === 1) {
+        cites.push(...anchors(source, contrary[0]!));
+        support = "refuted";
+      }
+    } else {
+      if (factsSeen.has(hit)) problems.push("repeated_addition");
+      factsSeen.add(hit);
+      cites.push(...anchors(source, hit));
+      problems.push(...hit.gaps);
+      if (hit.subject) headings.add(hit.subject);
+      if (hit.context && !draft.subject) problems.push("dropped_scope");
+      if (hit.polarity && !hit.version) problems.push("missing_version");
+      if (previous) {
+        const { other, rel: compared, choices } = pair(hit);
+        rel = compared;
+        if (!other) problems.push(choices.length ? "old_ambiguous" : "old_missing");
+        else {
+          paired.add(other);
+          cites.push(...anchors(previous, other));
+          // Unscoped verbatim additions make no inference about an old
+          // fact. Versioned assertions require comparable context.
+          if (hit.subject && compared === "unclear") problems.push("unclear_scope");
+          if (compared === "repeats") problems.push("already_recorded");
+        }
+        if (rel !== "unclear") relations.add(rel);
+      }
+    }
+    if (problems.length && support === "supported") support = "needs_review";
+    claims.push(claim(unit.text, hit ?? { ...draft, origin: "unclassified" }, cites, {
+      location, relation: rel, support, applicability: problems.length ? "needs_recheck" : "current", by: "deterministic",
+    }, problems, claims.length));
+    for (const problem of problems) gaps.add(problem);
+  }
+  if (relations.size === 1) relation = [...relations][0]!;
+  if (relations.size > 1) relation = "unclear";
+  if (quote && ![...factsSeen].some(fact => fact.unit.text.includes(quote) || fact.context?.text.includes(quote))) {
+    gaps.add("quote_not_used");
+  }
+  if (!previous && headings.size && ![...headings].every(name => normalize(heading).includes(name.toLowerCase()))) {
+    gaps.add("heading_mismatch");
+  }
+  // Check the *entire* archived input, including the tail. A qualifier
+  // outside the cited sentence must not disappear in a short paraphrase.
+  if (current.some(row => !factsSeen.has(row) && qualification.test(row.unit.text))) gaps.add("qualifier_omitted");
+  if (previous) {
+    for (const row of old) {
+      claims.push(historical(previous, row, claims.length));
+    }
+    if (relation === "contradicts" && linked.length === 1 && !factsSeen.has(linked[0]!)) {
+      const value = linked[0]!;
+      const cites = anchors(source, value);
+      for (const other of paired) cites.push(...anchors(previous, other));
+      claims.push(claim(value.unit.text, value, cites, {
+        location: "located", relation, support: "supported", applicability: "current", by: "deterministic",
+      }, [], claims.length));
+    }
+  }
+  if (gaps.size) return result();
+  const rendered = render(input, heading, additions.map(unit => unit.text));
+  if (!rendered || rendered.length > 24_000) {
+    gaps.add(rendered ? "rendered_too_large" : "source_already_cited");
+    return result();
+  }
+  return result(rendered);
+}
