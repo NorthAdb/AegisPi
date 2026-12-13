@@ -46,6 +46,20 @@ type Run = {
 const commands: Run[] = [];
 const images: { name: string; sha256: string }[] = [];
 type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
+
+// G05 samples "发布说明" twice via CSS.getPlatformFontsForNode. A .notdef box
+// also counts as a glyph: the first Linux image rendered four DejaVu Sans
+// boxes. Require a known CJK face for each glyph, not just a matching count.
+function checkCjk(samples: Font[][]) {
+  const cjk = /^(?:Noto (?:Sans|Serif) (?:CJK(?: (?:SC|TC|JP|HK|KR))?|SC|TC)|Source Han (?:Sans|Serif)(?: (?:SC|CN|TC))?|Microsoft YaHei(?: UI)?|SimSun(?:-ExtB)?|SimHei|DengXian|PingFang SC|微软雅黑(?: UI)?|宋体|黑体|等线|苹方-简|思源(?:黑|宋)体(?: CN)?)$/iu;
+  for (const index of [0, 4]) {
+    const probe = samples[index]!;
+    assert(probe.length && probe.every(font => !font.isCustomFont && cjk.test(font.familyName) &&
+      Number.isSafeInteger(font.glyphCount) && font.glyphCount > 0), "Missing CJK face for G05 probe " + index);
+    assert.equal(probe.reduce((n, font) => n + font.glyphCount, 0), 4, "Incomplete G05 CJK probe " + index);
+  }
+}
+
 const visual: { label: Label; verified: boolean; count: number; browser?: string; fontSamples?: Font[][] }[] = [];
 const docker = spawnSync("docker", ["version", "--format", "{{.Server.Os}}"], {
   timeout: 10000, windowsHide: true, encoding: "utf8",
@@ -71,6 +85,9 @@ const publicFields = new Set((
   "reservations worstMu cap200 cap199 chargedAfterCorrection chargedAfterCancel limits tools models races oneStep oneDay " +
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
+  "subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
+  "researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime " +
+  "calendar mode cancelOrders unresolved " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
   "reloadedAnchors approvedFixtureRequests unapprovedRequests disclosureRevocation scopeRevocation modelCalls " +
   "cut control calls before after restarts restart reports results settledMu heldMu conservativeMu remainingMu " +
@@ -85,6 +102,7 @@ const labels = new Set((
   "migration first-account step-inside step-after terminal-inside terminal-after snapshot-inside snapshot-after " +
   "fingerprint exclusive deadline step_unknown scope_complete user_cancelled user_paused unauthorized input_changed " +
   "tool_limit model_limit cost_limit missing_source model_unavailable execution_failed watchdog no_progress " +
+  "exact short held cancel-first usage-first day-exact day-short cancel-before-day cancel-after-day " +
   "selection chat normal reversed restored retained sufficient lookup gap decide search locate web duplicate finish"
 ).split(" "));
 function publicValue(value: unknown): unknown {
@@ -177,8 +195,10 @@ function verifyScreens(label: Label) {
       const { fonts } = JSON.parse(readFileSync(join(source, "fonts.json"), "utf8"));
       // CJK, Latin, version and money, then the same four with fallback; an empty probe is not coverage.
       assert.equal(fonts.length, 8);
-      summary.fontSamples = fonts.map((sample: { fonts: Font[] }) =>
+      const samples: Font[][] = fonts.map((sample: { fonts: Font[] }) =>
         sample.fonts.map(({ familyName, glyphCount, isCustomFont }) => ({ familyName, glyphCount, isCustomFont })));
+      summary.fontSamples = samples;
+      checkCjk(samples);
       if (label === "after") {
         const controls = images.filter(i => i.name.startsWith("before/")).map(i => i.name.slice(7));
         assert.deepEqual([...names].sort(), controls.sort());
@@ -203,7 +223,6 @@ try {
   m3("tests/v4/run-m3-recovery.ts");
   m3("tests/v4/run-m3-isolation.ts");
   run("tests/stage3/run-r08c-web.ts");
-  run("tests/stage3/run-watchdog.ts");
   if (process.platform === "win32") {
     // The original Linux gates remain separate and unchanged.
     for (const entry of [

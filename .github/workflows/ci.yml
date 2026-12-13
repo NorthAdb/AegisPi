@@ -227,11 +227,55 @@ jobs:
           npm ci
           npm ci --prefix web
           npm run build --prefix web
+      - &native-fixtures
+        name: Prepare canonical Windows fixture root and native archive tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP ("research-" + [guid]::NewGuid().ToString("N"))
+          New-Item -Path $dir -ItemType Directory -ErrorAction Stop | Out-Null
+          $absolute = node -e "process.stdout.write(require('node:fs').realpathSync.native(process.argv[1]))" $dir
+          if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($absolute)) { throw 'Invalid test root' }
+          foreach ($name in 'TMP', 'TEMP', 'TMPDIR') { "$name=$absolute" >> $env:GITHUB_ENV }
+          $tools = Join-Path $env:SystemRoot 'System32'
+          if (!(Test-Path (Join-Path $tools 'tar.exe'))) { throw 'Native tar not available' }
+          $tools >> $env:GITHUB_PATH
+      - name: Supply the signed CJK fallback family for both Linux checkouts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-list :lang=zh family | sort -u
+          fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
+      - &check-fixtures
+        name: Check native temporary paths and tool selection
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ((Get-Command tar.exe).Source -ne (Join-Path $env:SystemRoot 'System32\tar.exe')) { throw 'Unexpected tar' }
+          tar.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Archive tool unavailable' }
+          @'
+          const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+          const root = os.tmpdir();
+          if (path.relative(root, fs.realpathSync.native(root))) throw Error("Temporary root is not canonical");
+          const probe = fs.mkdtempSync(path.join(root, "probe-"));
+          const before = path.join(probe, "before.json"), after = path.join(probe, "after.json");
+          fs.writeFileSync(before, "{}", { flag: "wx" });
+          fs.renameSync(before, after);
+          fs.unlinkSync(after);
+          fs.rmdirSync(probe);
+          console.log("Canonical temporary path and rename verified");
+          '@ | node
       - name: Verify M3, paired recovery, browser flow and visual controls
+        shell: pwsh
         id: research
         env:
           M3_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: M3_NPM_VERSION="$(npm -v)" node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out "$RUNNER_TEMP/m3-proof"
+        run: |
+          $env:M3_NPM_VERSION = (npm --version).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
+          node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'm3-proof')
       - name: Preserve synthetic evidence, including failed attempts
         if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -243,3 +287,40 @@ jobs:
             ${{ runner.temp }}/m3-proof/before/*.png
             ${{ runner.temp }}/m3-proof/after/*.png
             ${{ runner.temp }}/m3-proof/research/*.png
+
+  # Keep the historical 30 paired samples and the 20 ms gate unchanged.
+  # Run the same command in its own clean job rather than behind the
+  # recovery processes, production servers and browser preparation.
+  research-watchdog:
+    name: Watchdog / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - *native-fixtures
+      - *check-fixtures
+      - name: Verify unchanged Watchdog fixture at the tested commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
+          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
+          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
+          node tests/stage3/run-watchdog.ts
