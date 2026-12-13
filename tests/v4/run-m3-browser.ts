@@ -227,6 +227,31 @@ async function newest(): Promise<Task> {
   return result.task;
 }
 
+// A14: the sidebar summarizes the whole day, not the task shown in the
+// panel. Read its source independently after each settled checkpoint. This
+// isolated host has earlier captures/research but no other work in flight.
+let sidebarChecks = 0;
+async function expectSettledSidebar() {
+  const summary = await cdp.evalJs<{ settled: number; held: number; bound: number }>(`(async () => {
+    const response = await fetch("/api/budget/summary", { cache: "no-store" });
+    const data = await response.json();
+    const prod = data.poolTotals.find(pool => pool.pool === "prod");
+    return { settled: prod.settledMu, held: data.dayAccount.heldMu, bound: prod.chargedBoundMu };
+  })()`);
+  assert.ok(Number.isSafeInteger(summary.settled) && summary.settled >= 0);
+  assert.equal(summary.held, 0);
+  assert.equal(summary.bound, 0);
+  await cdp.waitFor(`(() => {
+    const bar = document.querySelector(".console-budget");
+    const settled = bar?.querySelector("strong span[title]")?.title;
+    const held = bar?.querySelector(".console-budget-row span[title]")?.title;
+    return settled?.endsWith(" · ${summary.settled.toLocaleString("en-US")} μUSD") &&
+      held?.endsWith(" · 0 μUSD") && !bar.querySelector("[data-sidebar-bound-mu]") &&
+      bar.querySelector("progress")?.value === ${summary.settled};
+  })()`, 5_000);
+  sidebarChecks++;
+}
+
 async function cleanBrowser(task: Task) {
   assert.equal(await cdp.evalJs(`(async () => {
     const values = [location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)];
@@ -332,6 +357,7 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
     const paused = await newest();
     assert.equal(paused.usage.models, 1);
     assert.equal(paused.usage.settledMu, 60);
+    await expectSettledSidebar();
     await snap("recovery");
     await act("resume-research");
   }
@@ -390,6 +416,7 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
   }
   await cleanBrowser(task);
   if (special) {
+    await expectSettledSidebar();
     if (group === "sufficient") {
       assert.equal(await cdp.evalJs("window.observed.receipts"), 1);
       await snap("report");
@@ -560,6 +587,7 @@ try {
     }
   }
   assert.equal(records.length, 24);
+  assert.equal(sidebarChecks, 4);
   await historyPage();
   await offlineAndBack();
   const task = await revise();
@@ -590,7 +618,7 @@ try {
     platform: process.platform, node: process.version, sqlite: process.versions.sqlite,
     browser: (await cdp.send<{ product: string }>("Browser.getVersion")).product, records, matrix: records.length,
     physicalIncludingCaptures: calls, hostTasks: recordCount(), screenshotsRequested: Boolean(process.env.M3_SCREENSHOTS),
-    checkedFrames: shots.length, lostReceiptCreates: 1, pausedResume: true, closedBrowser: true, restart: true,
+    checkedFrames: shots.length, sidebarChecks, lostReceiptCreates: 1, pausedResume: true, closedBrowser: true, restart: true,
     readRevoked: true, noWriteback: true, model: "synthetic", realModel: "NOT_RUN", humanReview: "NOT_RUN" }));
   assert.ok(legible, "Expected four distinct rendered Chinese glyphs in the research heading");
 } finally {
