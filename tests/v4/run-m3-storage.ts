@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import {
   BudgetDeniedError, chargeBoundExpiredReservations, correctChargedBoundReservation, getBudgetAccount,
@@ -14,7 +14,8 @@ import {
 } from "../../src/governance/budget.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
-import { openGovernanceDb } from "../../src/governance/db.ts";
+import { openGovernanceDb, withImmediateTx } from "../../src/governance/db.ts";
+import { migrateResearch } from "../../src/governance/research-schema.ts";
 import {
   attachResearchConversation, beginResearchStep, bindResearchTask, createResearchTask,
   finishResearchStep, finishResearchTask, getResearchReceipt, getResearchTask, listResearchTasks,
@@ -142,6 +143,7 @@ async function migration(root: string) {
       clean(current);
     } finally { current.close(); }
   }
+  return legacy;
 }
 
 function bounds() {
@@ -420,6 +422,141 @@ async function contender() {
   } finally { db.close(); }
 }
 
+// Separate from R03's whole-host gate. Stop SQLite with the transaction
+// still on the stack and verify the committed side of each boundary twice.
+const points = ["migration", "first-account", "reserved", "step-inside", "step-after",
+  "terminal-inside", "terminal-after", "snapshot-inside", "snapshot-after"] as const;
+type Point = typeof points[number];
+const webSource = "https://example.invalid/reference";
+function samplePage(): ResearchSnapshot {
+  const content = "Maple 支持 Windows。", contentSha256 = sha256Hex(content);
+  const ids = { versionId: "fixture-web", sourceId: "source-web", contentSha256 };
+  return { ...ids, content, source: { kind: "web", id: webSource, ...ids }, capturedAt: now, kind: "web",
+    basis: "archived_body", restriction: "normal", coverage: "extracted", parents: [] };
+}
+function victim(file: string, point: Point) {
+  function barrier(): never {
+    writeSync(1, point + "\n");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
+    throw new Error("storage interruption timed out");
+  }
+  if (point === "migration") {
+    const db = new DatabaseSync(file);
+    db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL");
+    migrateResearch(db, (connection, migrate) => withImmediateTx(connection, () => {
+      migrate();
+      assert.equal(schema(db), 23);
+      assert.equal(db.isTransaction, true);
+      return barrier();
+    }));
+    assert.fail("migration did not reach COMMIT boundary");
+  }
+  const db = openGovernanceDb(file).db;
+  const task = getResearchReceipt(db, owner, "receipt-40")!;
+  db.function("stop_at_write", () => {
+    assert.equal(db.isTransaction, true);
+    return barrier();
+  });
+  if (point.startsWith("snapshot-")) {
+    if (point === "snapshot-inside") db.exec(`CREATE TEMP TRIGGER hold_snapshot AFTER INSERT ON research_snapshots
+      BEGIN SELECT stop_at_write(); END`);
+    finishResearchStep(db, task, { ...start(1, "web", "tool"), ...done, snapshot: samplePage() });
+    assert.equal(point, "snapshot-after");
+    return barrier();
+  }
+  reserveBudget(db, { ...attempt(task, "paid"), injectFaultAfterFirstAccount: point === "first-account" ? barrier : undefined });
+  if (point === "reserved") return barrier();
+  settle(db, "paid", 60);
+  if (point === "step-inside") db.exec(`CREATE TEMP TRIGGER hold_step AFTER UPDATE OF status ON research_steps
+    WHEN new.status='succeeded' BEGIN SELECT stop_at_write(); END`);
+  finishResearchStep(db, task, { ...start(1), ...done });
+  if (point === "step-after") return barrier();
+  if (point === "terminal-inside") db.exec(`CREATE TEMP TRIGGER hold_terminal AFTER UPDATE OF status ON research_tasks
+    WHEN new.status='completed' BEGIN SELECT stop_at_write(); END`);
+  finishResearchTask(db, task, { status: "completed", reason: "checked", report: { checked: 1 }, now });
+  assert.equal(point, "terminal-after");
+  return barrier();
+}
+
+async function interruptDb(file: string, point: Point) {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--store-victim", file, point],
+    { stdio: ["ignore", "pipe", "inherit"], timeout: 40_000, windowsHide: true });
+  let marker = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => {
+    marker += chunk;
+    if (marker === point + "\n") child.kill("SIGKILL");
+  });
+  const [code, signal] = await once(child, "close");
+  assert.equal(marker, point + "\n");
+  assert.equal(code, null);
+  assert.equal(signal, "SIGKILL");
+}
+
+async function storageCrashes(root: string, legacy: typeof import("../../src/governance/db.ts")) {
+  const outcomes: { at: Point; observations: number }[] = [];
+  for (const point of points) {
+    const file = path.join(root, point + ".sqlite");
+    const schemaCut = point === "migration", web = point.startsWith("snapshot-");
+    const db = schemaCut ? legacy.openGovernanceDb(file).db : storage(file);
+    try {
+      if (schemaCut) {
+        assert.equal(schema(db), 22);
+        identity(db);
+      } else {
+        const task = running(db, 40, web ? { tools: ["web"], urls: [webSource] } : {});
+        beginResearchStep(db, task, web ? start(1, "web", "tool") : start(1));
+      }
+    } finally { db.close(); }
+    await interruptDb(file, point);
+    const observed = { at: point, observations: 0 };
+    for (let pass = 0; pass < 2; pass++) {
+      const current = schemaCut ? new DatabaseSync(file) : openGovernanceDb(file).db;
+      try {
+        clean(current);
+        if (schemaCut) {
+          assert.equal(schema(current), 22);
+          assert.equal(current.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name LIKE 'research_%'").get()?.n, 0);
+          assert.equal(current.prepare("SELECT binding FROM vault_policy").get()?.binding, "alpha");
+        } else {
+          const task = getResearchReceipt(current, owner, "receipt-40")!;
+          const steps = researchSteps(current, task);
+          const committedStep = ["step-after", "terminal-inside", "terminal-after", "snapshot-after"].includes(point);
+          assert.equal(task.status, point === "terminal-after" ? "completed" : "running");
+          assert.deepEqual(task.report, point === "terminal-after" ? { checked: 1 } : null);
+          assert.equal(steps.length, 1);
+          assert.equal(steps[0]?.status, committedStep ? "succeeded" : "started");
+          assert.deepEqual(steps[0]?.result, committedStep ? done.result : null);
+          assert.deepEqual(researchSnapshots(current, task), point === "snapshot-after" ? [samplePage()] : []);
+          const noHold = web || point === "first-account";
+          assert.equal(steps[0]?.requestId, noHold ? null : "paid");
+          const held = point === "reserved" ? 100 : 0;
+          const charged = noHold || held ? 0 : 60;
+          const accounts = current.prepare("SELECT held_mu,charged_mu FROM budget_accounts").all();
+          assert.equal(accounts.length, noHold ? 0 : 2);
+          for (const account of accounts) {
+            assert.equal(account.held_mu, held);
+            assert.equal(account.charged_mu, charged);
+          }
+          const usage = researchUsage(current, task);
+          assert.equal(usage.heldMu, held);
+          assert.equal(usage.settledMu, charged);
+          assert.equal(usage.remainingMu, 200 - held - charged);
+          assert.equal(current.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, noHold ? 0 : 1);
+          assert.equal(current.prepare("SELECT COUNT(*) n FROM audit_events WHERE event_type='budget_reserved'").get()?.n,
+            noHold ? 0 : 1);
+        }
+        observed.observations++;
+      } finally { current.close(); }
+    }
+    if (schemaCut) {
+      const retried = openGovernanceDb(file).db;
+      try { assert.equal(schema(retried), 23); clean(retried); } finally { retried.close(); }
+    }
+    outcomes.push(observed);
+  }
+  return outcomes;
+}
+
 async function paired(root: string) {
   const { openCognitiveFixture } = await import("../v3/cognitive-fixture.ts");
   const { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } =
@@ -472,6 +609,7 @@ async function paired(root: string) {
 }
 
 if (!isMainThread) await contender();
+else if (process.argv[2] === "--store-victim") victim(process.argv[3]!, process.argv[4] as Point);
 else {
   const root = mkdtempSync(path.join(tmpdir(), "aegis-research-"));
   const platform = { node: process.version, sqlite: process.versions.sqlite, platform: process.platform };
@@ -481,7 +619,8 @@ else {
       console.log(JSON.stringify({ status: "PASS", schema: 23, paired: "restored", oldRefsReadable: false,
         staleQueuedResumable: false, laterRevocation: "retained", ...platform }));
     } else {
-      await migration(root);
+      const legacy = await migration(root);
+      const storageInterruptions = await storageCrashes(root, legacy);
       bounds();
       accountLimits();
       recovery(root);
@@ -491,7 +630,7 @@ else {
       console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 23], interrupted: 22, unchangedTables: 12,
         reservations: { worstMu: 100, cap200: 2, cap199: 1, chargedAfterCorrection: 80, chargedAfterCancel: 50 },
         limits: { tools: 2, models: 2, deadline: "exclusive" }, races: { oneStep: 1, oneDay: 1 },
-        restarts: 2, staleReadReferences: 0, ...platform }));
+        storageInterruptions, restarts: 2, staleReadReferences: 0, ...platform }));
     }
   } finally { await rmDirWithRetry(root); }
 }
