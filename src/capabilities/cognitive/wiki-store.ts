@@ -3,7 +3,8 @@ import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { createCognitiveStore, type CognitiveOwner, type WikiProposal } from "../../governance/cognitive-store.ts";
-import { createWikiRevisions, type WikiEvidence, type WikiRevision } from "../../governance/wiki-revisions.ts";
+import { putLintFinding } from "../../governance/wiki-lint-proposals.ts";
+import { createWikiRevisions, type CompileRequest, type WikiEvidence, type WikiRevision } from "../../governance/wiki-revisions.ts";
 import { vaultPolicyRevision, vaultSourceAt } from "../../governance/vault-ledger.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
 import { validateAndResolveWorkspacePath } from "../workspace/path-jail.ts";
@@ -125,6 +126,15 @@ export function createWikiStore(options: {
       base_content_sha256: base?.contentDigest ?? null, proposed_content: content, unified_diff: diff,
       wikilinks_json: JSON.stringify(links), index_summary: summary };
   }
+  function lintAuthority(proposal: WikiProposal) {
+    return sha256Hex(JSON.stringify([proposal.origin_id, proposal.target_rel_path, proposal.base_content_sha256,
+      sha256Hex(proposal.proposed_content), vaultPolicyRevision(db, owner)]));
+  }
+  function currentLint(proposal: WikiProposal) {
+    const id = proposal.proposal_id;
+    return vaultSourceAt(db, owner, "authority:" + id, "proposal")?.digest === lintAuthority(proposal) &&
+      options.disclosure?.publicationSources?.(id, sha256Hex(proposal.proposed_content), proposal.target_rel_path) === true;
+  }
   function finishMetadata(proposal: WikiProposal, beforePublish?: () => void) {
     const { target_rel_path: path, proposed_content: content, proposal_id: id } = proposal;
     beforePublish?.();
@@ -172,16 +182,16 @@ export function createWikiStore(options: {
       // No ID-only ingest proposal can enter the writable path.
       if (originKind !== "lint") throw new Error("wiki_review_required");
       const input = prepare(origin, path, base, content, summary, originKind);
-      const proposal = input.unified_diff ? store.putProposal(owner, input) : null;
-      if (proposal) {
-        options.disclosure?.record("proposal", proposal.proposal_id, sha256Hex(content), sources);
-        options.disclosure?.record("proposal", "authority:" + proposal.proposal_id,
-          sha256Hex(JSON.stringify([origin, path, input.base_content_sha256, sha256Hex(content), vaultPolicyRevision(db, owner)])), sources);
-      }
-      return proposal;
+      if (!input.unified_diff) return null;
+      const disclosure = options.disclosure;
+      if (!disclosure) throw new Error("wiki_revision_stale");
+      return putLintFinding(db, owner, input, currentLint, row => {
+        disclosure.record("proposal", row.proposal_id, sha256Hex(content), sources);
+        disclosure.record("proposal", "authority:" + row.proposal_id, lintAuthority(row), sources);
+      });
     },
     proposeRevision(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
-      evidence: WikiEvidence, policy: string, approvable: boolean) {
+      evidence: WikiEvidence, policy: string, approvable: boolean, request?: CompileRequest) {
       const input = prepare(origin, path, base, content, summary);
       if (policy !== vaultPolicyRevision(db, owner)) throw new Error("wiki_revision_stale");
       const fresh = optional(path);
@@ -190,14 +200,21 @@ export function createWikiStore(options: {
       const disclosure = options.disclosure;
       if (!disclosure) throw new Error("wiki_revision_stale");
       return revisions.put(owner, input, evidence, policy, approvable && input.unified_diff ? "PENDING" : "NEEDS_REVIEW",
-        row => disclosure.record("proposal", row.proposal_id, row.candidate_sha256));
+        row => disclosure.record("proposal", row.proposal_id, row.candidate_sha256), request);
     },
     locallyVisible(proposal: WikiProposal) {
       try {
         guard(proposal.target_rel_path + "\n" + proposal.index_summary + "\n" + proposal.unified_diff);
         if (!scanMemoryText(proposal.proposed_content, { capacityChars: 256 * 1024 }).clean) return false;
         const revision = createWikiRevisions(db).get(owner, proposal.proposal_id);
-        if (!revision) return true; // v21 operator history, never an ingest write authority
+        if (!revision) {
+          // Legacy history has no ledger binding. A modern lint result, however,
+          // can contain material from another page that is no longer readable.
+          if (proposal.origin_kind !== "lint" ||
+              !vaultSourceAt(db, owner, "authority:" + proposal.proposal_id, "proposal")) return true;
+          return options.disclosure?.publicationSources?.(proposal.proposal_id, sha256Hex(proposal.proposed_content),
+            proposal.target_rel_path, undefined, true) === true;
+        }
         const source = createWikiRevisions(db).evidence(owner, proposal.proposal_id)?.snapshots
           .find(s => s.basis === "archived_body");
         if (!source || !options.disclosure?.publicationSources?.(proposal.proposal_id,
@@ -237,9 +254,7 @@ export function createWikiStore(options: {
       const beforePublish = (published = false) => {
         const actual = published ? null : optional(path);
         if (actual && !allowedForModel(actual.content, indexOnly ? undefined : actual)) throw new Error("wiki_revision_stale");
-        const digest = sha256Hex(JSON.stringify([proposal.origin_id, path, base, sha256Hex(content), vaultPolicyRevision(db, owner)]));
-        if (vaultSourceAt(db, owner, "authority:" + id, "proposal")?.digest !== digest ||
-            !options.disclosure?.publicationSources?.(id, sha256Hex(content), path)) throw new Error("wiki_revision_stale");
+        if (!currentLint(proposal)) throw new Error("wiki_revision_stale");
       };
       beforePublish();
       guard(content);

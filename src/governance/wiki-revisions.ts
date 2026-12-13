@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalJson, sha256Hex } from "./canonical.ts";
-import type { CognitiveOwner, WikiProposal } from "./cognitive-store.ts";
+import type { CognitiveItem, CognitiveOwner, WikiProposal } from "./cognitive-store.ts";
 import { withImmediateTx } from "./db.ts";
-import { vaultPolicyRevision, vaultVersion } from "./vault-ledger.ts";
+import { vaultPolicyRevision, vaultSourceAt, vaultVersion } from "./vault-ledger.ts";
 
 export type WikiSnapshot = {
   sourceId: string; versionId: string; basis: "archived_body" | "wiki_file";
@@ -26,6 +26,7 @@ export type WikiRevision = WikiProposal & {
 };
 type ProposalInput = Pick<WikiProposal, "origin_kind" | "origin_id" | "target_rel_path" |
   "base_content_sha256" | "proposed_content" | "unified_diff" | "wikilinks_json" | "index_summary">;
+export type CompileRequest = Pick<CognitiveItem, "item_id" | "status" | "compile_requested" | "pi_task_id">;
 type Reference = Omit<WikiSnapshot, "content">;
 type Final = "APPLIED" | "CONFLICT_SAVED" | "UNKNOWN" | "SUPERSEDED";
 const partition = "principal_id=? AND scope_id=? AND vault_binding=?";
@@ -165,10 +166,44 @@ export function createWikiRevisions(db: DatabaseSync) {
       return true;
     } catch { return false; }
   }
+  // A historical classification is an immutable fact, not a reusable
+  // approval. This host-only lookup requires a recorded publication and
+  // gives no authority to display, disclose, approve or recover a write.
+  // Live authorization of the page and ancestors is independently required.
+  function appliedEvidence(owner: CognitiveOwner, id: string, versionId: string): WikiEvidence | undefined {
+    try {
+      const row = get(owner, id);
+      if (row?.status !== "APPLIED" || row.fingerprint !== fingerprint(owner, row) ||
+          row.candidate_sha256 !== sha256Hex(row.proposed_content) ||
+          !db.prepare("SELECT 1 FROM wiki_revision_events WHERE proposal_id=? AND event=?")
+            .get(id, "wiki_published:" + versionId)) return;
+      const page = vaultVersion(db, owner, versionId);
+      if (!page?.fileId || page.kind !== "file" || page.path !== row.target_rel_path ||
+          page.digest !== row.candidate_sha256) return;
+      const data = evidence(owner, id);
+      if (!data) return;
+      validate(db, owner, row, data, true, false);
+      return data;
+    } catch { return; }
+  }
   return {
-    get, evidence, verify,
+    get, evidence, verify, appliedEvidence,
     put(owner: CognitiveOwner, input: ProposalInput, evidenceInput: WikiEvidence, policyRevision: string,
-      status: "PENDING" | "NEEDS_REVIEW" = "PENDING", recordSources?: (row: WikiRevision) => void): WikiRevision {
+      status: "PENDING" | "NEEDS_REVIEW" = "PENDING", recordSources?: (row: WikiRevision) => void,
+      request?: CompileRequest): WikiRevision {
+      // Complete both a new result and an idempotent reuse inside this exact
+      // transaction. A failed task CAS must roll back the ENTIRE revision.
+      function complete(row: WikiRevision) {
+        if (!request) return row;
+        if (request.item_id !== input.origin_id || (request.status !== "LINKING" &&
+            !(request.status === "READY" && request.compile_requested === 1))) invalid();
+        const result = db.prepare(`UPDATE cognitive_items SET status='READY',compile_requested=0,error_code=NULL,updated_at=?
+          WHERE ${partition} AND item_id=? AND status=? AND compile_requested=? AND pi_task_id IS ?
+            AND (compile_requested=1 OR verdict IN ('must_read','worth_reading'))`)
+          .run(Date.now(), ...scope(owner), request.item_id, request.status, request.compile_requested, request.pi_task_id);
+        if (result.changes !== 1) throw new Error("wiki_revision_stale");
+        return row;
+      }
       return withImmediateTx(db, () => {
         if ((status !== "PENDING" && status !== "NEEDS_REVIEW") || policyRevision !== vaultPolicyRevision(db, owner)) invalid();
         const data: WikiEvidence = JSON.parse(JSON.stringify(evidenceInput));
@@ -185,7 +220,7 @@ export function createWikiRevisions(db: DatabaseSync) {
             latest.policy_revision === policyRevision && latest.target_rel_path === input.target_rel_path &&
             identity(evidence(owner, latest.proposal_id) ?? invalid()) === identity(data)) {
           if (!verify(owner, latest.proposal_id)) return invalid();
-          return latest;
+          return complete(latest);
         }
         data.snapshots = data.snapshots.map(snapshot => freeze(owner, snapshot));
         const json = canonicalJson(manifest(data));
@@ -208,7 +243,7 @@ export function createWikiRevisions(db: DatabaseSync) {
         // Keep disclosure lineage in the same transaction as the frozen facts.
         // A crash here must leave the preceding pending revision intact.
         recordSources?.(row);
-        return get(owner, row.proposal_id)!;
+        return complete(get(owner, row.proposal_id)!);
       });
     },
     beginWrite(owner: CognitiveOwner, id: string, expected: string) {
@@ -221,9 +256,23 @@ export function createWikiRevisions(db: DatabaseSync) {
     finish(owner: CognitiveOwner, id: string, state: Final, conflictPath: string | null = null) {
       if (!["APPLIED", "CONFLICT_SAVED", "UNKNOWN", "SUPERSEDED"].includes(state) ||
           (state === "CONFLICT_SAVED" ? !conflictPath : conflictPath !== null)) return false;
-      return db.prepare(`UPDATE wiki_revisions SET status=?,decided_at=?,conflict_rel_path=?
-        WHERE ${partition} AND proposal_id=? AND status='WRITING'`)
-        .run(state, Date.now(), conflictPath, ...scope(owner), id).changes === 1;
+      return withImmediateTx(db, () => {
+        const now = Date.now();
+        const changed = db.prepare(`UPDATE wiki_revisions SET status=?,decided_at=?,conflict_rel_path=?
+          WHERE ${partition} AND proposal_id=? AND status='WRITING'`)
+          .run(state, now, conflictPath, ...scope(owner), id).changes === 1;
+        if (changed && state === "APPLIED") {
+          // Pin the actual observed publication, never infer it from a
+          // matching page digest after a later hand edit or replacement.
+          const row = get(owner, id)!;
+          const page = vaultSourceAt(db, owner, row.target_rel_path);
+          if (page?.fileId && page.digest === row.candidate_sha256) {
+            db.prepare("INSERT INTO wiki_revision_events(proposal_id,event,created_at) VALUES(?,?,?)")
+              .run(id, "wiki_published:" + page.versionId, now);
+          }
+        }
+        return changed;
+      });
     },
     writing(owner: CognitiveOwner) {
       return db.prepare(`SELECT * FROM wiki_revisions WHERE ${partition} AND status='WRITING'`)
@@ -235,6 +284,7 @@ export function createWikiRevisions(db: DatabaseSync) {
         .all(...scope(owner)) as WikiRevision[];
     },
     markNotified(owner: CognitiveOwner, id: string, event: string) {
+      if (event !== "wiki_proposal_created" && event !== "wiki_proposal_updated") return false;
       return db.prepare(`INSERT OR IGNORE INTO wiki_revision_events(proposal_id,event,created_at)
         SELECT proposal_id,?,? FROM wiki_revisions WHERE ${partition} AND proposal_id=?`)
         .run(event, Date.now(), ...scope(owner), id).changes === 1;

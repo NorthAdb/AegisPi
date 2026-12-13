@@ -1,5 +1,7 @@
 import { sha256Hex } from "../../governance/canonical.ts";
-import type { WikiClaim, WikiSnapshot } from "../../governance/wiki-revisions.ts";
+import type { WikiAnchor, WikiClaim, WikiSnapshot } from "../../governance/wiki-revisions.ts";
+
+import type { WikiRecordOrigins } from "./wiki-anchors.ts";
 
 export type Unit = { start: number; end: number; text: string };
 export type Fact = {
@@ -14,6 +16,7 @@ export type Fact = {
   condition: string | null;
   origin: WikiClaim["origin"];
   record?: Record<string, string>;
+  original?: WikiAnchor;
   gaps: string[];
 };
 export type Relation = "supports" | "repeats" | "contradicts" | "different_scope" | "unrelated" | "unclear";
@@ -22,7 +25,11 @@ const versioned = /^([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+v?(\d+(?:\.\d+){0,4}(?:-[a
 const platform = /\b(?:Linux|Windows|macOS|Android|iOS|FreeBSD|OpenBSD|NetBSD|Darwin|Unix|Solaris|ChromeOS)\b/iu;
 const quantity = /\b\d+(?:\.\d+)?\s*(?:[kMGT]i?B|[kMGT]?Hz|ms|seconds?|minutes?|hours?|bytes?|cores?|[μµ]s|s|B)\b|\d+(?:\.\d+)?\s*(?:秒|分钟|毫秒|核|字节|%)/iu;
 const conditional = /\b(?:if|unless|except|when|no longer|never|requires?|provided|only|without|instead|with|before|after|until|assuming|excluding|restricted|under|limited|but|however|depending)\b|条件|前提|不再|仅|必须|不能|除非|例外|不含|但是|只有|只要|需[要求]|限于|不适用/iu;
-export const qualification = /\b(?:no|not|never|except(?:ion)?s?|cannot|unsupported|exclude[ds]?|unless|only|provided|otherwise|requires?|without|but|however|limitations?|correction|conditional|caution|warning|excepting|when|if|incompatible|excluding|deprecated|restricted|instead|false|subject to|limited|doesn't)\b|否定|不支持|没有|不适用|不能|未支持|除非|例外|限制|仅限|只有|前提|条件|但是|不含|更正|必须|仅|只在|不过|并非|未能|不再|排除/iu;
+const caveat = /\b(?:no|not|never|except(?:ion)?s?|cannot|unsupported|exclude[ds]?|unless|only|provided|otherwise|requires?|without|but|however|limitations?|correction|conditional|caution|warning|excepting|when|if|incompatible|excluding|deprecated|restricted|instead|false|subject to|limited|doesn't)\b|否定|不支持|没有|不适用|不能|未支持|除非|例外|限制|仅限|只有|前提|条件|但是|不含|更正|必须|仅|只在|不过|并非|未能|不再|排除/iu;
+
+// A condition recognized in a statement is also a condition if another
+// statement boundary or line break puts it outside the selected quote.
+export const qualifies = (text: string) => conditional.test(text) || caveat.test(text);
 
 // Split at actual sentence boundaries, not decimal points, filenames or CRLF.
 // Markdown headings are navigation, not a replacement for source text.
@@ -104,11 +111,16 @@ function complete(record: Record<string, unknown>, names: string[]) {
 // A second-hand sentence is never a test result. Only an original local
 // record with its own replayable evidence is eligible. This proves the
 // frozen record, not execution by the assistant or a wider platform claim.
-function ledgerFact(unit: Unit, snapshot: WikiSnapshot): Fact | undefined {
+function ledgerFact(unit: Unit, snapshot: WikiSnapshot, records?: WikiRecordOrigins): Fact | undefined {
   const marker = /^(project-test|personal-decision):\s*(\{.*\})$/u.exec(unit.text);
   if (!marker) return;
   const invalid: Fact = { ...parseFact(unit), origin: "unclassified", gaps: ["incomplete_record"] };
-  if (snapshot.kind !== "wiki" || snapshot.basis !== "wiki_file" || snapshot.parents.length) return invalid;
+  if (snapshot.kind !== "wiki" || snapshot.basis !== "wiki_file") return invalid;
+  const proof = snapshot.parents.length ? records?.get(unit.start) : undefined;
+  if (snapshot.parents.length && (!proof || proof.versionId !== snapshot.versionId ||
+      proof.digest !== snapshot.contentSha256 || proof.text !== unit.text)) {
+    return { ...invalid, gaps: ["record_origin_unverified"] };
+  }
   try {
     const value: unknown = JSON.parse(marker[2]!);
     if (!value || typeof value !== "object" || Array.isArray(value)) return invalid;
@@ -118,7 +130,7 @@ function ledgerFact(unit: Unit, snapshot: WikiSnapshot): Fact | undefined {
     if (JSON.stringify(r) !== marker[2] || !complete(r, ["claim", "subject", "time"]) ||
       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/u.test(r.time!) ||
       !Number.isFinite(Date.parse(r.time!))) return invalid;
-    const claim = parseFact({ ...unit, text: r.claim! });
+    const claim = { ...parseFact({ ...unit, text: r.claim! }), original: proof?.original };
     if (marker[1] === "personal-decision") {
       if (!complete(r, ["actor", "constraint", "reason", "reviewAt"]) ||
         (claim.subject && claim.subject !== r.subject) ||
@@ -136,7 +148,7 @@ function ledgerFact(unit: Unit, snapshot: WikiSnapshot): Fact | undefined {
   } catch { return invalid; }
 }
 
-export function factsOf(snapshot: WikiSnapshot) {
+export function factsOf(snapshot: WikiSnapshot, records?: WikiRecordOrigins) {
   const facts: Fact[] = [];
   let context: Unit | undefined;
   for (const unit of bodyUnits(snapshot.content)) {
@@ -147,7 +159,7 @@ export function factsOf(snapshot: WikiSnapshot) {
     if (descriptor) { context = unit; continue; }
     if (context && (unit.start - context.end > 256 || /\n[\t ]*\n|#{1,6}\s/u.test(snapshot.content.slice(context.end, unit.start)))) context = undefined;
 
-    const record = ledgerFact(unit, snapshot);
+    const record = ledgerFact(unit, snapshot, records);
     const value = record ?? parseFact(unit, context);
     if (!record && snapshot.basis === "wiki_file") {
       const marked = /^\[\^src-[0-9a-f]{24}\]/u.test(snapshot.content.slice(unit.end, unit.end + 31));
@@ -158,7 +170,7 @@ export function factsOf(snapshot: WikiSnapshot) {
     facts.push(value);
     // Short labels do not reset a neighboring release heading. A full
     // intervening sentence, a new version or qualifier does.
-    if (value.subject || qualification.test(statement) || /\s/u.test(statement) ||
+    if (value.subject || qualifies(statement) || /\s/u.test(statement) ||
       statement.length > 48 || /\d/u.test(statement)) context = undefined;
   }
   return facts;

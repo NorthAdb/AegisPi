@@ -5,6 +5,7 @@ import { vaultPolicyRevision, vaultSourceAt } from "../governance/vault-ledger.t
 import type { WikiSnapshot } from "../governance/wiki-revisions.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 import { compileMaterial, verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
+import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
 
@@ -91,25 +92,27 @@ export function createWikiCompiler(options: {
           now.content_sha256 !== source.contentSha256 || policy !== vaultPolicyRevision(db, owner)) stale();
     };
     check();
+    function persist(raw: string, finishRequest: boolean) {
+      check();
+      const result = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
+      // A competing page can arrive while the worker is running.
+      const ambiguousNow = uncertain || matchingTargets(knowledge, body, target).length > 0;
+      if (ambiguousNow) result.gaps.push("target_ambiguous");
+      const summary = result.approved && !ambiguousNow ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
+        (claim.assessment as { support?: string }).support === "supported")?.text : null;
+      const preview = summary?.replace(/\s+/gu, " ").trim().slice(0, 240) || "待核对";
+      const evidence = {
+        snapshots: previous ? [source, previous] : [source], claims: result.claims, gaps: result.gaps,
+        relation: result.relation, raw, quote: quote ?? null, title: item.title, destination: disclosure.destination(),
+      };
+      check();
+      return knowledge.proposeRevision(item.item_id, target, base, result.content, preview, evidence,
+        policy, !ambiguousNow && result.approved && Boolean(summary), finishRequest ? item : undefined);
+    }
     return {
       material: compileMaterial(input),
-      propose(raw: string) {
-        check();
-        const result = verifyWikiDraft(input, raw);
-        // A competing page can arrive while the worker is running.
-        const ambiguousNow = uncertain || matchingTargets(knowledge, body, target).length > 0;
-        if (ambiguousNow) result.gaps.push("target_ambiguous");
-        const summary = result.approved && !ambiguousNow ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
-          (claim.assessment as { support?: string }).support === "supported")?.text : null;
-        const preview = summary?.replace(/\s+/gu, " ").trim().slice(0, 240) || "待核对";
-        const evidence = {
-          snapshots: previous ? [source, previous] : [source], claims: result.claims, gaps: result.gaps,
-          relation: result.relation, raw, quote: quote ?? null, title: item.title, destination: disclosure.destination(),
-        };
-        check();
-        return knowledge.proposeRevision(item.item_id, target, base, result.content, preview, evidence,
-          policy, !ambiguousNow && result.approved && Boolean(summary));
-      },
+      propose: (raw: string) => persist(raw, false),
+      complete: (raw: string) => persist(raw, true),
     };
   }
   return { prepare };

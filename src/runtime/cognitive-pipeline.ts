@@ -286,17 +286,26 @@ export function createCognitivePipeline(options: {
             draft.material));
           execution.signal.throwIfAborted();
           textField(answer.summary, 240);
-          const proposal = draft.propose(textField(answer.content, 24_000));
+          // Revision, disclosure lineage and queue completion share a commit.
+          // A lagging SDK checkpoint cannot schedule this item again.
+          const proposal = draft.complete(textField(answer.content, 24_000));
           if (createWikiRevisions(host().govDb).markNotified(owner, proposal.proposal_id, "wiki_proposal_created")) {
             emit(owner, "wiki_proposal_created", proposal.proposal_id);
           }
+          emit(owner, "cognitive_item_updated", item.item_id);
+          return;
         }
         update(owner, item, "READY", { compile_requested: 0, error_code: linked ? null : item.error_code });
       }
     } catch (error) {
       execution.signal.throwIfAborted();
-      item = latest();
-      if (!item || item.status === "FAILED") return;
+      const current = latest();
+      if (!current || current.status === "FAILED") return;
+      // A stale completion or a failed post-commit listener does not own a
+      // newer rebuild, and cannot undo an already committed success.
+      if (phase === "compile" && (item.status !== current.status || item.compile_requested !== current.compile_requested ||
+          item.pi_task_id !== current.pi_task_id)) return;
+      item = current;
       const code = error instanceof WebReadError ? error.message : error instanceof Error && knownFailures.has(error.message)
         ? error.message : "cognitive_" + phase + "_failed";
       if (phase === "compile") update(owner, item, "READY", { error_code: code, compile_requested: 0 });
@@ -304,10 +313,14 @@ export function createCognitivePipeline(options: {
     }
   }
 
+  // The SDK may be behind an already durable business result. A terminal
+  // callback from that task must not relabel a completed compilation.
+  const activeJob = (item: CognitiveItem | undefined): item is CognitiveItem =>
+    !!item && item.status !== "FAILED" && (item.status !== "READY" || item.compile_requested === 1);
   const adapter = createCognitiveJobAdapter({ host, advance, aborted(input) {
     if (input.runtimeEpoch !== host().runtimeEpoch) return;
     const item = store().getItem(input, input.itemId);
-    if (item && item.status !== "FAILED") update(input, item, item.status === "READY" ? "READY" : "FAILED",
+    if (activeJob(item)) update(input, item, item.status === "READY" ? "READY" : "FAILED",
       { compile_requested: 0, error_code: "cognitive_cancelled" });
   } });
   let stopping = false;
@@ -356,7 +369,7 @@ export function createCognitivePipeline(options: {
           } catch {
             if (stopping) return;
             const item = store().getItem(owner, queued.item_id);
-            if (item && item.status !== "FAILED") update(owner, item, item.status === "READY" ? "READY" : "FAILED",
+            if (activeJob(item)) update(owner, item, item.status === "READY" ? "READY" : "FAILED",
               { error_code: "cognitive_scheduling_failed", compile_requested: 0 });
           }
         }
@@ -479,7 +492,7 @@ export function createCognitivePipeline(options: {
         },
         proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) => {
           if (binding(owner, false).id !== owner.vaultBinding) return [];
-          return repository.listProposals(owner, status, limit, offset, origin).filter(knowledge.locallyVisible).map(projectProposal);
+          return repository.listProposals(owner, status, limit, offset, origin, knowledge.locallyVisible).map(projectProposal);
         },
         reviewEpoch: () => vaultPolicyRevision(host().govDb, owner),
         review: (id: string) => reviews(owner).review(id),
@@ -487,6 +500,7 @@ export function createCognitivePipeline(options: {
           const record = repository.getProposal(owner, id);
           if (record?.origin_kind !== "lint") return reviews(owner).apply(id, reviewDigest);
           binding(owner);
+          if (!knowledge.locallyVisible(record)) return null;
           if (reviewDigest !== undefined) throw new Error("wiki_revision_stale");
           const proposal = wiki(owner).applyWikiProposal(id);
           if (proposal && proposal.status !== record.status) emit(owner, "wiki_proposal_updated", id);

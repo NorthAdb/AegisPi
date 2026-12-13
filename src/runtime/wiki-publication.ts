@@ -5,6 +5,7 @@ import { vaultSourceAt } from "../governance/vault-ledger.ts";
 import { createWikiRevisions, wikiQuote, type WikiClaim, type WikiRevision } from "../governance/wiki-revisions.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace/reader.ts";
 import { verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
+import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import type { CognitiveDisclosure } from "./cognitive-disclosure.ts";
 import { matchingTargets } from "./wiki-compiler.ts";
@@ -50,10 +51,10 @@ export function createWikiReview(options: {
     const origin = store.getItem(owner, row.origin_id) ?? stale();
     if (data.destination !== disclosure.destination() || typeof data.raw !== "string" ||
         data.title !== origin.title || !disclosure.publicationSources(id, row.candidate_sha256, target, source.versionId)) return stale();
-    return { data, source, previous, origin };
+    return { data, source, previous, origin, raw: data.raw };
   }
   function validate(row: WikiRevision, published: boolean) {
-    const { data, source, previous, origin } = authorize(row);
+    const { data, source, previous, origin, raw } = authorize(row);
     const target = row.target_rel_path;
     const current = disk(target);
     if (published) {
@@ -72,7 +73,8 @@ export function createWikiReview(options: {
     if (row.status === "PENDING" || row.status === "WRITING") {
       if (!published && matchingTargets(knowledge, source.content, target).length) return stale();
       const draft = verifyWikiDraft({ title: origin.title, target, source, previous,
-        quote: typeof data.quote === "string" ? data.quote : undefined }, data.raw);
+        recordOrigins: wikiRecordOrigins(db, owner, target, previous),
+        quote: typeof data.quote === "string" ? data.quote : undefined }, raw);
       if (!draft.approved || draft.content !== row.proposed_content || facts(draft.claims) !== facts(data.claims) ||
           draft.relation !== data.relation || !Array.isArray(data.gaps) || data.gaps.length) return stale();
     }
@@ -118,6 +120,7 @@ export function createWikiReview(options: {
     const old = store.getProposal(owner, id);
     if (!old) return null;
     if (old.origin_kind === "lint") {
+      if (!knowledge.locallyVisible(old)) return null;
       if (digest !== undefined) return stale();
       const current = knowledge.applyWikiProposal(id);
       if (current && current.status !== old.status) options.emit(id);

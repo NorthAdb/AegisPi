@@ -2,6 +2,7 @@ import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import { summarizePromptCache, type BudgetReservationRow } from "../governance/budget.ts";
 import { createCognitiveStore, type CognitiveOwner, type RadarSource } from "../governance/cognitive-store.ts";
 import { writeAuditEvent } from "../governance/db.ts";
+import { vaultPolicyRevision } from "../governance/vault-ledger.ts";
 import { classifyVaultPrivacy } from "../governance/vault-privacy.ts";
 import { createPersonalTodo } from "../governance/todos.ts";
 import { canonicalCaptureUrl, UNTRUSTED_CAPTURE, type CaptureEntry } from "../capabilities/cognitive/capture.ts";
@@ -293,23 +294,31 @@ export function createRadarScheduler(options: {
   async function lintPass(owner: CognitiveOwner, time: number, eventKey: string, manual: boolean) {
     const db = host().govDb;
     const key = lintOwnerKey(owner);
+    // A pre-M2 pass/check cannot establish that a superseded repair was
+    // re-evaluated under today's disclosure policy. Keep old audit rows intact.
+    const revision = vaultPolicyRevision(db, owner);
+    const issued = (id: string) => sha256Hex(canonicalJson(["wiki-lint:review-v2", revision, id]));
     if (db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'wiki_lint' AND entity_id = ? AND event_key = ?")
-      .get(key, eventKey)) return;
+      .get(key, issued(eventKey))) return;
     const disclosure = options.permission(owner);
     const lint = createWikiLint({ owner, root: ensure(owner).root, wiki: options.wiki(owner, true, disclosure), guard, staleDays: host().config.dreamingStaleDays ?? 120,
-      assertActive: () => { ensure(owner); if (!manual && !quiet?.(now())) throw new Error("wiki_lint_window_closed"); },
+      assertActive: () => {
+        ensure(owner);
+        if (!manual && !quiet?.(now())) throw new Error("wiki_lint_window_closed");
+        disclosure.check();
+      },
       analyze: (prompt, input) => analyze(owner, shutdown.signal, prompt, input, undefined, disclosure),
       checked: (id) => Boolean(db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'wiki_lint_check' AND entity_id = ? AND event_key = ?")
-        .get(key, id)),
+        .get(key, issued(id))),
       markChecked: (id) => {
-        writeAuditEvent(db, { entityType: "wiki_lint_check", entityId: key, eventKey: id, eventType: "wiki_lint_check_completed",
+        writeAuditEvent(db, { entityType: "wiki_lint_check", entityId: key, eventKey: issued(id), eventType: "wiki_lint_check_completed",
           occurredAt: now(), details: { principalId: owner.principalId, scopeId: owner.scopeId } });
       },
       emit: (id) => options.emit(owner, "wiki_proposal_created", id),
     });
     await lint.run(time);
     ensure(owner);
-    writeAuditEvent(db, { entityType: "wiki_lint", entityId: key, eventKey, eventType: "wiki_lint_completed",
+    writeAuditEvent(db, { entityType: "wiki_lint", entityId: key, eventKey: issued(eventKey), eventType: "wiki_lint_completed",
       occurredAt: now(), details: { principalId: owner.principalId, scopeId: owner.scopeId } });
   }
   function kick() {

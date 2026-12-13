@@ -3,6 +3,11 @@ import { sha256Hex } from "../../governance/canonical.ts";
 import type { WikiAnchor, WikiSnapshot } from "../../governance/wiki-revisions.ts";
 import { wikiWindow } from "./wiki-window.ts";
 
+// Host-only provenance. compileMaterial deliberately omits this evidence.
+export type WikiRecordOrigins = ReadonlyMap<number, {
+  versionId: string; digest: string; text: string; original: WikiAnchor;
+}>;
+
 // The caller owns the ledger and checks authorization. Never dereference a
 // path, temporary search reference, current document or model output here.
 export type WikiDraftInput = {
@@ -11,6 +16,7 @@ export type WikiDraftInput = {
   title: string;
   target: string;
   quote?: string;
+  recordOrigins?: WikiRecordOrigins;
 };
 
 function validSnapshot(s: WikiSnapshot) {

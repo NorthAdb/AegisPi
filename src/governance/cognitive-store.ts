@@ -150,10 +150,35 @@ export function createCognitiveStore(db: DatabaseSync) {
       return db.prepare("SELECT * FROM " + proposalTable + " WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
         .all(...ownerArgs(owner), id) as WikiProposal[];
     },
-    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) {
-      return db.prepare("SELECT * FROM " + proposalTable + " WHERE " + ownerWhere +
-        " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?) ORDER BY created_at DESC, proposal_id LIMIT ? OFFSET ?")
-        .all(...ownerArgs(owner), status, status, origin ?? null, origin ?? null, limit, offset) as WikiProposal[];
+    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number,
+      origin?: WikiProposal["origin_kind"], visible?: (row: WikiProposal) => boolean) {
+      const query = "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere +
+        " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?)";
+      const order = " ORDER BY created_at DESC, proposal_id LIMIT ?";
+      const args = [...ownerArgs(owner), status, status, origin ?? null, origin ?? null];
+      if (!visible) return db.prepare(query + order + " OFFSET ?").all(...args, limit, offset) as WikiProposal[];
+      // A visibility check can re-read local files and update their ledger.
+      // Close each bounded SELECT before checking. Advance by the raw sort key,
+      // but count only visible results toward either the offset or page size.
+      const next = db.prepare(query + " AND (created_at < ? OR (created_at = ? AND proposal_id > ?))" + order);
+      const rows: WikiProposal[] = [];
+      const batch = Math.max(16, Math.min(64, limit));
+      let cursor: WikiProposal | undefined;
+      let skip = offset;
+      while (rows.length < limit) {
+        const raw: WikiProposal[] = (cursor
+          ? next.all(...args, cursor.created_at, cursor.created_at, cursor.proposal_id, batch)
+          : db.prepare(query + order).all(...args, batch)) as WikiProposal[];
+        for (const row of raw) {
+          if (!visible(row)) continue;
+          if (skip > 0) { skip--; continue; }
+          rows.push(row);
+          if (rows.length === limit) break;
+        }
+        if (raw.length < batch) break;
+        cursor = raw[raw.length - 1]!;
+      }
+      return rows;
     },
     decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
       // A revision is applied only through the fingerprint-bound WRITING transition.

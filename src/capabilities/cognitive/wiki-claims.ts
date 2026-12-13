@@ -1,7 +1,7 @@
 import { sha256Hex } from "../../governance/canonical.ts";
 import type { WikiAnchor, WikiClaim, WikiSnapshot } from "../../governance/wiki-revisions.ts";
 import { anchorOf, compileMaterial, locateWikiQuote, type WikiDraftInput } from "./wiki-anchors.ts";
-import { compareFacts, factsOf, parseFact, qualification, sameStatement, sentences,
+import { compareFacts, factsOf, parseFact, qualifies, sameStatement, sentences,
   type Fact, type Relation } from "./wiki-facts.ts";
 
 export { compileMaterial, locateWikiQuote, readWikiAnchor, type WikiDraftInput } from "./wiki-anchors.ts";
@@ -9,7 +9,8 @@ export { compileMaterial, locateWikiQuote, readWikiAnchor, type WikiDraftInput }
 type Location = "located" | "missing" | "stale" | "ambiguous";
 type Support = "supported" | "unknown" | "needs_review" | "refuted";
 type Assessment = { location: Location; relation: Relation | null; support: Support;
-  applicability: "current" | "historical" | "needs_recheck"; by: "deterministic" };
+  applicability: "current" | "historical" | "needs_recheck"; by: "deterministic";
+  originalRecord?: Omit<WikiAnchor, "contentSha256"> };
 
 function anchors(snapshot: WikiSnapshot, fact: Fact) {
   const units = fact.context ? [fact.unit, fact.context] : [fact.unit];
@@ -30,7 +31,11 @@ function historical(snapshot: WikiSnapshot, fact: Fact, order: number) {
   const gaps = [...fact.gaps];
   if (expired) gaps.push("review_due");
   if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
-  return claim(fact.record?.claim ?? fact.unit.text, fact, anchors(snapshot, fact), {
+  const cites = anchors(snapshot, fact);
+  const original = fact.original ?? cites[0]!;
+  return claim(fact.record?.claim ?? fact.unit.text, fact, cites, {
+    ...(fact.record ? { originalRecord: { sourceId: original.sourceId, versionId: original.versionId,
+      basis: original.basis, startByte: original.startByte, endByte: original.endByte } } : {}),
     location: "located", relation: null, support: fact.origin === "unclassified" ? "unknown" : "supported",
     applicability: expired ? "needs_recheck" : "historical", by: "deterministic",
   }, gaps, order);
@@ -54,14 +59,48 @@ function matchesHeading(heading: string, selected: Fact[]) {
 
 // Heading, blockquote and fence text cannot prove a fact, but may qualify
 // one. Inspect the gaps *between* selected source spans, including the tail.
-function omittedQualifier(text: string, selected: Fact[]) {
+function omittedQualifier(text: string, selected: Fact[], source = true) {
   const spans = selected.flatMap(fact => fact.context ? [fact.context, fact.unit] : [fact.unit]);
   let at = 0;
   for (const span of spans.sort((a, b) => a.start - b.start)) {
-    if (span.start > at && qualification.test(text.slice(at, span.start))) return true;
+    if (span.start > at && qualifies(text.slice(at, span.start))) return true;
     at = Math.max(at, span.end);
   }
-  return qualification.test(text.slice(at));
+  if (qualifies(text.slice(at))) return true;
+  if (!source) return false;
+  // A physical line is not proof of a sentence boundary. Require coverage
+  // of every other substantive line around a scoped fact, even when a
+  // continuation uses no words in our condition vocabulary. A privacy-only
+  // header and a matching subject heading are not additional assertions.
+  const header = /^\uFEFF?---\r?\n(?:(?:x-aegispi-)?(?:sensitivity|local-only):[ \t]*(?:normal|private|true|false)\r?\n)+---\r?\n/u.exec(text);
+  const start = header?.[0].length ?? 0;
+  const plain = selected.every(row => !row.subject && !row.quantity && !row.platform && !row.condition);
+  for (const line of text.matchAll(/[^\r\n\u2028\u2029]+/gu)) {
+    const value = line[0].trim();
+    if (!value || line.index < start) continue;
+    if (spans.some(s => s.start < line.index + line[0].length && s.end > line.index)) continue;
+    const heading = /^#{1,6}[ \t]+(.+)$/u.exec(value);
+    if (heading && matchesHeading(heading[1]!, selected)) continue;
+    // Separate complete, unscoped observations with a repeated explicit
+    // subject can still be selected individually. Never infer a qualifier
+    // for a versioned assertion from a neighboring, unquoted line.
+    const name = /^(\p{Lu}[\p{L}_-]+) [^:;!?。]+[.]$/u.exec(value)?.[1];
+    if (plain && name && selected.every(row => row.unit.text.startsWith(name + " ") &&
+        row.unit.text.endsWith("."))) continue;
+    return true;
+  }
+  return false;
+}
+
+function omittedOldCondition(page: WikiSnapshot, fact: Fact, old: Fact[]) {
+  // A structured local record binds its own environment and conditions.
+  // An independent, explicitly scoped statement elsewhere in the retained
+  // page is not an exception to this statement (e.g. another version).
+  if (fact.record) return false;
+  const independent = old.filter(row => row === fact || row.record ||
+    row.subject && row.version && row.platform && row.polarity &&
+    (row.subject !== fact.subject || row.version !== fact.version || row.platform !== fact.platform));
+  return omittedQualifier(page.content, independent, false);
 }
 
 function counterpart(fact: Fact, old: Fact[], heading: string) {
@@ -117,7 +156,8 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
     return result();
   }
   const current = factsOf(source);
-  const old = previous ? factsOf(previous) : [];
+  const old = previous ? factsOf(previous, input.recordOrigins) : [];
+  if (old.some(row => row.gaps.includes("record_origin_unverified"))) gaps.add("record_origin_unverified");
   const heading = previous ? headingOf(previous.content) : headingOf(content);
   const raw = previous && content.startsWith(previous.content) ? content.slice(previous.content.length) : content;
   if (previous && (!content.startsWith(previous.content) ||
@@ -136,7 +176,9 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
   function pair(fact: Fact) {
     const choices = counterpart(fact, old, heading);
     const other = choices.length === 1 ? choices[0] : undefined;
-    const rel = other ? compareFacts(fact, other) : "unclear";
+    let rel: Relation = other ? compareFacts(fact, other) : "unclear";
+    if (previous && other && (rel === "supports" || rel === "contradicts") &&
+        (omittedOldCondition(previous, other, old) || omittedQualifier(source.content, [fact]))) rel = "unclear";
     return { other, rel, choices };
   }
 
@@ -214,7 +256,16 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
   if (!previous && !matchesHeading(heading, [...factsSeen])) gaps.add("heading_mismatch");
   // Check the *entire* archived input, including the tail. A qualifier
   // outside the cited sentence must not disappear in a short paraphrase.
-  if (omittedQualifier(source.content, [...factsSeen])) gaps.add("qualifier_omitted");
+  if (omittedQualifier(source.content, [...factsSeen])) {
+    gaps.add("qualifier_omitted");
+    for (const row of claims) {
+      const check = row.assessment as Assessment;
+      if (check.support !== "supported") continue;
+      check.support = "needs_review";
+      check.applicability = "needs_recheck";
+      row.gaps.push("qualifier_omitted");
+    }
+  }
   if (previous) {
     for (const row of old) {
       claims.push(historical(previous, row, claims.length));
