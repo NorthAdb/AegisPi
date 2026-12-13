@@ -78,6 +78,29 @@ export function ConsoleShell(props: Props) {
     previousDrawer.current = drawer;
     const target = drawer ? closer.current : opener.current;
     target?.focus({ preventScroll: true });
+    // A transitioning drawer can ignore a focus request at commit. Retry
+    // once when the rail rests, never after the user chooses another control.
+    const onTrigger = () => document.activeElement === opener.current || document.activeElement === document.body;
+    if (!drawer || !target || !document.hasFocus() || !onTrigger()) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const frame = requestAnimationFrame(async () => {
+      const slide = target.closest(".console-rail")?.getAnimations().find(animation =>
+        "transitionProperty" in animation && animation.transitionProperty === "transform");
+      if (slide) await slide.finished.catch(() => undefined);
+      if (signal.aborted) return;
+      controller.abort();
+      if (target.isConnected && !target.disabled && document.hasFocus() && onTrigger()) {
+        target.focus({ preventScroll: true });
+      }
+    });
+    function stop() {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    }
+    document.addEventListener("focusin", stop, { capture: true, signal });
+    window.addEventListener("blur", stop, { signal });
+    return stop;
   }, [drawer]);
   const visible = props.conversations.filter((item) => Boolean(item.archived) === showArchived &&
     (item.conversationId === props.selectedId || !item.scopeId.startsWith("scope:model-test:")));
