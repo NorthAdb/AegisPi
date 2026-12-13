@@ -210,7 +210,7 @@ type LocateResult = WindowText & { ok: true };
 
 ## M2　可信知识修订
 
-[M1 已签收](M1-FINAL-REPORT.md)。参阅 [M2 开工交接单](M2-HANDOFF.md)核对 B03 基线和旧提案兼容。
+[M2 签收记录](M2-FINAL-REPORT.md) · [开工时的 B03 基线和旧提案兼容要求](M2-HANDOFF.md) · [M1 签收记录](M1-FINAL-REPORT.md)。
 
 **把双边证据核对和最后一次写入检查分开。** 拒绝无依据草稿，同时保证正确的局部增补可以落盘。 实施前确认[修订与快照的键及兼容方案](#storage)。
 

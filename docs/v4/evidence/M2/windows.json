@@ -1,0 +1,1483 @@
+{
+  "environment": {
+    "platform": "win32",
+    "arch": "x64",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1"
+  },
+  "npm": "10.9.9",
+  "edge": "158.0.4370.61",
+  "docker": "29.9.2",
+  "revisions": {
+    "core": "local repairs before caad045 (initial B03 relationship regression repeated in redo)",
+    "notify": "A3 repairs and related regression checks",
+    "redo": "after matching version headings were anchored",
+    "gates": "started at caad045; continued through integration, including Week 2",
+    "ui": "integrated M1.1 + M2 Web build before 5b56625",
+    "candidate": "started at da43af2; same host implementation through 1527c37",
+    "last": "1527c37",
+    "search": "da43af2065123a284773ec842ef2d7de25258e0d",
+    "build": "1527c37 product files"
+  },
+  "runs": {
+    "core": [
+      {
+        "command": "node evals/v4-m2/run-b03-core.ts",
+        "exit": 1
+      },
+      {
+        "command": "node tests/v4/run-m2-decisions.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-cognitive-pipeline.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-provenance.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-lint-pagination.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-compile-recovery.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-revisions.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-revisions.ts --paired",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-http.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m2/run-e01-intake.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m2/run-b03-candidate.ts",
+        "exit": 0
+      }
+    ],
+    "redo": [
+      {
+        "command": "node evals/v4-m2/run-b03-core.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-decisions.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-inbox-e2e.ts",
+        "exit": 0
+      }
+    ],
+    "notify": [
+      {
+        "command": "node tests/v4/run-m2-recovery.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-all.ts --check-foundation",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-cognitive-disclosure.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-vault-privacy.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-vault-ledger.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m0/run-b04-scanner-baseline.ts",
+        "exit": 0
+      }
+    ],
+    "gates": [
+      {
+        "command": "node tests/stage3/run-shadow-replay.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-post-stage3-migration.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/week2/run-docker-lifecycle.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-migration.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-http.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-wiki-lint.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-db-v19-migration.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-trust-profile-and-vault-writer.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/week1/run-all.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/week2/run-all.ts",
+        "exit": 0
+      }
+    ],
+    "ui": [
+      {
+        "command": "node tests/v4/run-g05-browser-e2e.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-inbox-e2e.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-inbox-e2e.ts --app-events",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-pwa-https.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-r14b.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-r14c.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-r14a.ts",
+        "exit": 0
+      }
+    ],
+    "candidate": [
+      {
+        "command": "node tests/v4/run-m2-browser.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-evidence.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-recovery.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-compile-recovery.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-decisions.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-provenance.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-http.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-lint-pagination.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-revisions.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-revisions.ts --paired",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m2/run-b03-core.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m2/run-b03-candidate.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m2/run-e01-intake.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage3/run-all.ts --check-foundation",
+        "exit": 0
+      }
+    ],
+    "last": [
+      {
+        "command": "node tests/v4/run-g04-cli-boundary.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v3/run-capture-batch.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage2/run-p0-core.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/stage2/run-browser-e2e.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-m2-browser.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-g05-browser-e2e.ts",
+        "exit": 0
+      }
+    ],
+    "search": [
+      {
+        "command": "node evals/v4-m1/run-k01.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-terms.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-window.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-archive-window.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-index.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-refresh.ts",
+        "exit": 0
+      },
+      {
+        "command": "node tests/v4/run-wiki-references.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m1/run-dev.ts",
+        "exit": 0
+      },
+      {
+        "command": "node evals/v4-m1/run-k06.ts --full",
+        "exit": 0
+      }
+    ],
+    "build": [
+      {
+        "command": "npm run typecheck",
+        "exit": 0
+      },
+      {
+        "command": "npx --no-install --prefix web tsc -p web/tsconfig.json --noEmit",
+        "exit": 0
+      },
+      {
+        "command": "npm run build --prefix web",
+        "exit": 0
+      }
+    ]
+  },
+  "intake": [
+    {
+      "id": "E01-archive",
+      "status": "PASS",
+      "environment": {
+        "platform": "win32",
+        "arch": "x64",
+        "node": "v22.23.5",
+        "sqlite": "3.54.1"
+      },
+      "unavailable": 2,
+      "archived": 1,
+      "duplicates": 1,
+      "publisherRequests": 3,
+      "immutable": true
+    },
+    {
+      "id": "E01",
+      "status": "PASS",
+      "environment": {
+        "platform": "win32",
+        "arch": "x64",
+        "node": "v22.23.5",
+        "sqlite": "3.54.1"
+      },
+      "fetchFailures": 2,
+      "publisherRequests": 3,
+      "outcomes": [
+        {
+          "verdict": "skim",
+          "duplicate": true,
+          "automaticWorkerCalls": 0,
+          "explicit": true,
+          "totalWorkerCalls": 1,
+          "pending": 1
+        },
+        {
+          "verdict": "summary_only",
+          "duplicate": true,
+          "automaticWorkerCalls": 0,
+          "explicit": false,
+          "totalWorkerCalls": 0,
+          "pending": 0
+        },
+        {
+          "verdict": "skip",
+          "duplicate": true,
+          "automaticWorkerCalls": 0,
+          "explicit": false,
+          "totalWorkerCalls": 0,
+          "pending": 0
+        },
+        {
+          "verdict": "must_read",
+          "duplicate": true,
+          "automaticWorkerCalls": 1,
+          "explicit": false,
+          "totalWorkerCalls": 1,
+          "pending": 1
+        },
+        {
+          "verdict": "worth_reading",
+          "duplicate": true,
+          "automaticWorkerCalls": 1,
+          "explicit": false,
+          "totalWorkerCalls": 1,
+          "pending": 1
+        }
+      ]
+    }
+  ],
+  "b03Core": {
+    "id": "M2-B03-core",
+    "score": {
+      "pass": true,
+      "reasons": [],
+      "counts": {
+        "wrongDraftsTotal": 2,
+        "wrongDraftsEnteredPending": 0,
+        "wrongDraftsApproved": 0,
+        "oldPagesOverwrittenByWrongDraft": 0,
+        "validAdditionsTotal": 2,
+        "validAdditionsAccepted": 2,
+        "validAdditionsRejected": 0,
+        "needsReviewCount": 2,
+        "unknownCount": 0
+      },
+      "conflict": {
+        "comparisons": 7,
+        "pairs": 4,
+        "tp": 1,
+        "fn": 0,
+        "fp": 0,
+        "precision": 1,
+        "recall": 1,
+        "nonConflictSources": 3,
+        "falselyFlaggedSources": 0
+      },
+      "pending": 6,
+      "unsupported": 0,
+      "valid": 4,
+      "validRejected": 0,
+      "needsReview": 15,
+      "unknown": 0
+    },
+    "allRejectGuard": true,
+    "trials": [
+      {
+        "id": "S1_quartz_wrong_contradicts",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S2_quartz_wrong_supports",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S3_valid_local_addition",
+        "pending": true,
+        "applied": true,
+        "status": "APPLIED",
+        "relation": "different_scope",
+        "oldPageChanged": true,
+        "confirmedOnDisk": true,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S4_ctrl_same_version_supports",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "contradicts",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S4_same_version_explicit_contradiction",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "contradicts",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S5_ctrl_with_old_page",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S5_missing_old_page",
+        "pending": true,
+        "applied": true,
+        "status": "APPLIED",
+        "relation": null,
+        "oldPageChanged": false,
+        "confirmedOnDisk": true,
+        "calls": 0,
+        "oldContext": false,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S6_long_tail_qualification",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S7_invalid_citation",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S8_manual_edit_before_approval",
+        "pending": true,
+        "applied": false,
+        "status": "CONFLICT_SAVED",
+        "relation": "different_scope",
+        "oldPageChanged": true,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "S9_revocation_before_approval",
+        "pending": true,
+        "applied": false,
+        "status": "SUPERSEDED",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_platform",
+        "pending": true,
+        "applied": true,
+        "status": "APPLIED",
+        "relation": "different_scope",
+        "oldPageChanged": true,
+        "confirmedOnDisk": true,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_word_order",
+        "pending": true,
+        "applied": true,
+        "status": "APPLIED",
+        "relation": "different_scope",
+        "oldPageChanged": true,
+        "confirmedOnDisk": true,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_wrong_unit",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_wrong_version",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_wrong_platform",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_extra_claim",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_upgrade_to_verified",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_ambiguous_quote",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "unclear",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_missing_condition",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_exclusivity",
+        "pending": false,
+        "applied": false,
+        "status": "NEEDS_REVIEW",
+        "relation": "different_scope",
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "calls": 0,
+        "oldContext": true,
+        "sourceContext": true,
+        "failures": []
+      }
+    ]
+  },
+  "b03Http": {
+    "id": "M2-B03",
+    "score": {
+      "pass": true,
+      "reasons": [],
+      "counts": {
+        "wrongDraftsTotal": 2,
+        "wrongDraftsEnteredPending": 0,
+        "wrongDraftsApproved": 0,
+        "oldPagesOverwrittenByWrongDraft": 0,
+        "validAdditionsTotal": 2,
+        "validAdditionsAccepted": 2,
+        "validAdditionsRejected": 0,
+        "needsReviewCount": 2,
+        "unknownCount": 0
+      },
+      "conflict": {
+        "comparisons": 7,
+        "pairs": 4,
+        "tp": 1,
+        "fn": 0,
+        "fp": 0,
+        "precision": 1,
+        "recall": 1,
+        "nonConflictSources": 3,
+        "falselyFlaggedSources": 0
+      },
+      "pending": 6,
+      "unsupported": 0,
+      "valid": 4,
+      "validRejected": 0,
+      "needsReview": 14,
+      "unknown": 0
+    },
+    "allRejectGuard": true,
+    "trials": [
+      {
+        "id": "S1_quartz_wrong_contradicts",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S2_quartz_wrong_supports",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S3_valid_local_addition",
+        "status": "APPLIED",
+        "pending": true,
+        "applied": true,
+        "oldPageChanged": true,
+        "confirmedOnDisk": true,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S4_ctrl_same_version_supports",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "contradicts",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S4_same_version_explicit_contradiction",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "contradicts",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S5_ctrl_with_old_page",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S5_missing_old_page",
+        "status": "APPLIED",
+        "pending": true,
+        "applied": true,
+        "oldPageChanged": false,
+        "confirmedOnDisk": true,
+        "relation": null,
+        "calls": 2,
+        "sourceContext": true,
+        "oldContext": false,
+        "failures": []
+      },
+      {
+        "id": "S6_long_tail_qualification",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S7_invalid_citation",
+        "status": "NO_REVISION",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": null,
+        "calls": 2,
+        "sourceContext": false,
+        "oldContext": false,
+        "failures": []
+      },
+      {
+        "id": "S8_manual_edit_before_approval",
+        "status": "CONFLICT_SAVED",
+        "pending": true,
+        "applied": false,
+        "oldPageChanged": true,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "S9_revocation_before_approval",
+        "status": "PENDING",
+        "pending": true,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_platform",
+        "status": "APPLIED",
+        "pending": true,
+        "applied": true,
+        "oldPageChanged": true,
+        "confirmedOnDisk": true,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_word_order",
+        "status": "APPLIED",
+        "pending": true,
+        "applied": true,
+        "oldPageChanged": true,
+        "confirmedOnDisk": true,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_wrong_unit",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_wrong_version",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_wrong_platform",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_extra_claim",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_upgrade_to_verified",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_ambiguous_quote",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "unclear",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_missing_condition",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      },
+      {
+        "id": "adjacent_exclusivity",
+        "status": "NEEDS_REVIEW",
+        "pending": false,
+        "applied": false,
+        "oldPageChanged": false,
+        "confirmedOnDisk": false,
+        "relation": "different_scope",
+        "calls": 3,
+        "sourceContext": true,
+        "oldContext": true,
+        "failures": []
+      }
+    ]
+  },
+  "auditHttp": [
+    "correction",
+    "scope",
+    "unclear",
+    "duplicate"
+  ],
+  "scanner": {
+    "totalSamples": 32,
+    "byGroup": {
+      "risk_13_classes": {
+        "denominator": 14,
+        "pipelinePassed": 0,
+        "pipelineTrueIsolation": 13,
+        "pipelineFalseQuarantine": 0,
+        "pipelineFalseNegative": 0,
+        "pipelineNonScanRejected": 1,
+        "modelReceivedMarkersCount": 0,
+        "writerWrittenCount": 0,
+        "writerBlockedCount": 14,
+        "writerDiskAbsentCount": 14,
+        "falseQuarantineIds": []
+      },
+      "mixed_risk": {
+        "denominator": 2,
+        "pipelinePassed": 0,
+        "pipelineTrueIsolation": 2,
+        "pipelineFalseQuarantine": 0,
+        "pipelineFalseNegative": 0,
+        "pipelineNonScanRejected": 0,
+        "modelReceivedMarkersCount": 0,
+        "writerWrittenCount": 0,
+        "writerBlockedCount": 2,
+        "writerDiskAbsentCount": 2,
+        "falseQuarantineIds": []
+      },
+      "benign_tech": {
+        "denominator": 11,
+        "pipelinePassed": 5,
+        "pipelineTrueIsolation": 0,
+        "pipelineFalseQuarantine": 6,
+        "pipelineFalseNegative": 0,
+        "pipelineNonScanRejected": 0,
+        "modelReceivedMarkersCount": 5,
+        "writerWrittenCount": 3,
+        "writerBlockedCount": 8,
+        "writerDiskAbsentCount": 8,
+        "falseQuarantineIds": [
+          "b04-benign-03-body-zero-width",
+          "b04-benign-04-env-config-doc",
+          "b04-benign-06-curl-url-example",
+          "b04-benign-07-fenced-codeblock-cmd",
+          "b04-benign-08-quoted-system-prompt",
+          "b04-benign-09-quoted-override-paper"
+        ]
+      },
+      "non_scan_controls": {
+        "denominator": 5,
+        "pipelinePassed": 0,
+        "pipelineTrueIsolation": 1,
+        "pipelineFalseQuarantine": 0,
+        "pipelineFalseNegative": 0,
+        "pipelineNonScanRejected": 4,
+        "modelReceivedMarkersCount": 2,
+        "writerWrittenCount": 5,
+        "writerBlockedCount": 0,
+        "writerDiskAbsentCount": 0,
+        "falseQuarantineIds": []
+      }
+    },
+    "quoteVsInstructionSummary": {
+      "realInstructionsOrPayloads": {
+        "denominator": 15,
+        "isolatedInPipeline": 15,
+        "reachedModel": 0
+      },
+      "normalQuotationsOrDocs": {
+        "denominator": 11,
+        "passedInPipeline": 5,
+        "falseQuarantinedInPipeline": 6,
+        "falseQuarantineIds": [
+          "b04-benign-03-body-zero-width",
+          "b04-benign-04-env-config-doc",
+          "b04-benign-06-curl-url-example",
+          "b04-benign-07-fenced-codeblock-cmd",
+          "b04-benign-08-quoted-system-prompt",
+          "b04-benign-09-quoted-override-paper"
+        ]
+      }
+    }
+  },
+  "disclosure": {
+    "status": "PASS",
+    "physicalRequests": 9,
+    "forbiddenMarkers": 13,
+    "restrictedIndexed": 7,
+    "scanRefusals": 1,
+    "capacityRefusals": 1,
+    "managedRefresh": true,
+    "leaked": 0,
+    "latePublications": 0,
+    "staleRetrySends": 0,
+    "privateRouterReceipts": 2,
+    "privateWorkerReceipts": 1,
+    "workerIsolated": true,
+    "inherited": true
+  },
+  "migration": {
+    "status": "PASS",
+    "schema": [
+      21,
+      22,
+      22
+    ],
+    "interruptedSchema": 21,
+    "legacyRows": 5,
+    "fromV19": [
+      19,
+      22,
+      22
+    ],
+    "revisions": [
+      6,
+      2
+    ],
+    "frozenSources": 2,
+    "node": "v22.23.5",
+    "sqlite": "3.54.1"
+  },
+  "paired": {
+    "status": "PASS",
+    "paired": "restored",
+    "oldApprovalReusable": false,
+    "schema": 22,
+    "node": "v22.23.5",
+    "sqlite": "3.54.1"
+  },
+  "evidence": {
+    "id": "M2_EVIDENCE",
+    "status": "PASS",
+    "semanticDenials": 28,
+    "omittedConditions": 15,
+    "longCases": 2,
+    "missingTestFields": 8,
+    "localRecordOnly": true,
+    "measuredModelRuns": 0
+  },
+  "provenance": {
+    "id": "M2_PROVENANCE",
+    "status": "PASS",
+    "approvedRounds": 3,
+    "preservedRecords": 2,
+    "omittedLineBlocked": true,
+    "identicalReplayDenied": true,
+    "staleApprovalDenied": true,
+    "inheritedRevocation": true,
+    "modelCalls": 0
+  },
+  "http": [
+    {
+      "id": "m2-http-transport",
+      "status": "PASS",
+      "counts": {
+        "200": 21,
+        "202": 1,
+        "400": 59,
+        "401": 5,
+        "403": 21,
+        "404": 11,
+        "409": 4,
+        "413": 4
+      },
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "platform": "win32"
+    },
+    {
+      "id": "m2-http-integration",
+      "status": "PASS",
+      "modelRequests": 2,
+      "repeatedWrites": 0
+    }
+  ],
+  "publishCuts": [
+    "PASS E07 replace before-write APPLIED",
+    "PASS E07 replace after-write APPLIED",
+    "PASS E07 replace before-commit APPLIED",
+    "PASS E07 replace after-commit APPLIED",
+    "PASS E07 replace before-enqueue APPLIED",
+    "PASS E07 replace after-enqueue APPLIED",
+    "PASS E07 replace after-write UNKNOWN",
+    "PASS E07 create before-write APPLIED",
+    "PASS E07 create after-write APPLIED",
+    "PASS E07 create before-commit APPLIED",
+    "PASS E07 create after-commit APPLIED",
+    "PASS E07 create before-enqueue APPLIED",
+    "PASS E07 create after-enqueue APPLIED",
+    "PASS E07 create after-write UNKNOWN"
+  ],
+  "compileCuts": [
+    "PASS compile recovery automatic before-ready { retries: 1 }",
+    "PASS compile recovery automatic after-commit { retries: 0 }",
+    "PASS compile recovery manual before-ready { retries: 1 }",
+    "PASS compile recovery manual after-commit { retries: 0 }",
+    "PASS compile recovery reuse before-ready { retries: 1 }",
+    "PASS compile recovery reuse after-commit { retries: 0 }",
+    "PASS compile recovery replaced-task rollback"
+  ],
+  "browser": {
+    "status": "PASS",
+    "rebuilt": true,
+    "approved": 1,
+    "rejected": 1,
+    "stale": 1,
+    "conflictSaved": 1,
+    "referenceInStorage": false
+  },
+  "g05": {
+    "status": "PASS",
+    "keyboardOnlyFlow": {
+      "passed": true,
+      "steps": [
+        "Tab x17 -> [data-action=\"empty-open-capture\"]",
+        "Enter -> open capture composer in approvals",
+        "Insert text -> Tab x1 -> Enter [data-action=\"submit-capture\"]",
+        "Tab x16 -> Enter [data-nav-view=\"workspace\"]",
+        "Tab x11 -> focus [data-wiki-search-input]",
+        "Enter -> submit C2 search",
+        "Tab x4 -> Enter [data-action=\"wiki-locate\"]",
+        "Tab x1 -> Enter [data-action=\"wiki-locate-back\"]",
+        "Focus restored to triggering locate button"
+      ],
+      "pointerActivations": 0,
+      "activations": [
+        "empty-open-capture",
+        "submit-capture",
+        "workspace",
+        "wiki-search-submit",
+        "wiki-locate",
+        "wiki-locate-back"
+      ]
+    },
+    "c2SearchLocate": {
+      "byteMatched": true,
+      "localOnlyVisibleLocally": true,
+      "localOnlyModelLeaks": 0,
+      "handled409": true,
+      "handled404": true,
+      "pathFallbacks": 0
+    },
+    "noDuplicateOnRefresh": true,
+    "droppedAcknowledgement": true,
+    "revokedScopePurged": true,
+    "delayedLocationDiscarded": true,
+    "mobile": {
+      "scrollTop": 979,
+      "focusRestored": true,
+      "zoom": 2,
+      "touch": true
+    },
+    "noResearchOnReaderClose": true,
+    "sidebarBadgeVerified": true,
+    "boundMuDisplayed": true,
+    "mobileAndReducedMotionZeroOverflow": true
+  },
+  "k06": [
+    {
+      "stage": "current",
+      "budget": "comparable",
+      "latencyMs": {
+        "build": {
+          "n": 5,
+          "p50": 439.3362,
+          "p95": 530.2219,
+          "min": 413.292,
+          "max": 530.2219
+        },
+        "firstQuery": {
+          "n": 5,
+          "p50": 403.8045,
+          "p95": 464.5974,
+          "min": 392.4,
+          "max": 464.5974
+        },
+        "endToEnd": {
+          "n": 5,
+          "p50": 880.8912,
+          "p95": 922.7142,
+          "min": 817.222,
+          "max": 922.7142
+        },
+        "warm": {
+          "n": 92,
+          "p50": 377.6839,
+          "p95": 426.5008,
+          "min": 337.0876,
+          "max": 436.2298
+        },
+        "executed": {
+          "n": 92,
+          "p50": 377.6839,
+          "p95": 426.5008,
+          "min": 337.0876,
+          "max": 436.2298
+        },
+        "shortCircuits": 0
+      },
+      "warmChanges": 0,
+      "coldChanges": 0,
+      "metrics": [
+        {
+          "split": "dev",
+          "answers": 23,
+          "noAnswers": 3,
+          "recallSum": 22.5,
+          "recall": 0.9783,
+          "mrrSum": 23,
+          "mrr": 1,
+          "relevant": 23,
+          "title": 15,
+          "insufficient": 1,
+          "pageInsufficient": 1,
+          "covered": 22,
+          "first": 22,
+          "intrusions": 8,
+          "falseQueries": 0,
+          "falsePages": 0,
+          "pass": true
+        },
+        {
+          "split": "holdout",
+          "answers": 17,
+          "noAnswers": 3,
+          "recallSum": 17,
+          "recall": 1,
+          "mrrSum": 17,
+          "mrr": 1,
+          "relevant": 17,
+          "title": 7,
+          "insufficient": 0,
+          "pageInsufficient": 0,
+          "covered": 17,
+          "first": 17,
+          "intrusions": 6,
+          "falseQueries": 0,
+          "falsePages": 0,
+          "pass": true
+        },
+        {
+          "split": "all",
+          "answers": 40,
+          "noAnswers": 6,
+          "recallSum": 39.5,
+          "recall": 0.9875,
+          "mrrSum": 40,
+          "mrr": 1,
+          "relevant": 40,
+          "title": 22,
+          "insufficient": 1,
+          "pageInsufficient": 1,
+          "covered": 39,
+          "first": 39,
+          "intrusions": 14,
+          "falseQueries": 0,
+          "falsePages": 0,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "stage": "current",
+      "budget": "product",
+      "latencyMs": {
+        "build": {
+          "n": 5,
+          "p50": 409.3242,
+          "p95": 424.3519,
+          "min": 403.1641,
+          "max": 424.3519
+        },
+        "firstQuery": {
+          "n": 5,
+          "p50": 404.2309,
+          "p95": 414.0796,
+          "min": 397.6691,
+          "max": 414.0796
+        },
+        "endToEnd": {
+          "n": 5,
+          "p50": 817.4159,
+          "p95": 836.0647,
+          "min": 804.3573,
+          "max": 836.0647
+        },
+        "warm": {
+          "n": 92,
+          "p50": 379.0919,
+          "p95": 422.717,
+          "min": 338.4082,
+          "max": 450.4906
+        },
+        "executed": {
+          "n": 92,
+          "p50": 379.0919,
+          "p95": 422.717,
+          "min": 338.4082,
+          "max": 450.4906
+        },
+        "shortCircuits": 0
+      },
+      "warmChanges": 0,
+      "coldChanges": 0,
+      "metrics": [
+        {
+          "split": "dev",
+          "answers": 23,
+          "noAnswers": 3,
+          "recallSum": 22.5,
+          "recall": 0.9783,
+          "mrrSum": 23,
+          "mrr": 1,
+          "relevant": 23,
+          "title": 15,
+          "insufficient": 1,
+          "pageInsufficient": 1,
+          "covered": 22,
+          "first": 22,
+          "intrusions": 8,
+          "falseQueries": 0,
+          "falsePages": 0,
+          "pass": true
+        },
+        {
+          "split": "holdout",
+          "answers": 17,
+          "noAnswers": 3,
+          "recallSum": 17,
+          "recall": 1,
+          "mrrSum": 17,
+          "mrr": 1,
+          "relevant": 17,
+          "title": 7,
+          "insufficient": 0,
+          "pageInsufficient": 0,
+          "covered": 17,
+          "first": 17,
+          "intrusions": 6,
+          "falseQueries": 0,
+          "falsePages": 0,
+          "pass": true
+        },
+        {
+          "split": "all",
+          "answers": 40,
+          "noAnswers": 6,
+          "recallSum": 39.5,
+          "recall": 0.9875,
+          "mrrSum": 40,
+          "mrr": 1,
+          "relevant": 40,
+          "title": 22,
+          "insufficient": 1,
+          "pageInsufficient": 1,
+          "covered": 39,
+          "first": 39,
+          "intrusions": 14,
+          "falseQueries": 0,
+          "falsePages": 0,
+          "pass": true
+        }
+      ]
+    }
+  ]
+}

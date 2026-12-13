@@ -1,16 +1,14 @@
 # AegisPi v4 开发入口
 
-**M0、M1、M1.1 已签收。** M1 产品基线为 `869eca8`，M1.1 视觉基线为 `6ea99c9`，治理库仍为 v21。
-
-M2 可信知识修订的[后端候选 PR #2](https://github.com/NorthAdb/AegisPi/pull/2)待独立验收。界面联调和整体验收尚未完成。M3、M4 保持规划状态。
+**M0、M1、M1.1、M2 已签收。** 当前产品基线 `1527c37`，治理库 v22。M3、M4 保持规划状态。
 
 <a id="next"></a>
 
-## 下一轮从这里开始
+## 当前状态与复验
 
-1. 阅读 [M2 交接单](M2-HANDOFF.md)、[C3、C5 和 E01～E07](DEVELOPMENT.md#m2)及[版本键和迁移要求](DEVELOPMENT.md#storage)。
-2. 保留 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)和 [G05 浏览器契约](../adr/0005-web-elanor-native-ui.md#v4-g05)。先用隔离合成数据复现 B03 反例及匹配正例。
-3. 核验修订、来源快照与旧批准兼容性，按[通用门禁](DEVELOPMENT.md#gates)逐项提供双端证据。
+1. 阅读 [M2 最终报告](M2-FINAL-REPORT.md)和[修订契约](DEVELOPMENT.md#m2)，按[测试说明](../../tests/README.md)复验。
+2. 在「等你处理 → 提案」点击「核对依据」，查看双边原句和 Diff。手改冲突副本可在工作台查看。核对授权和修订后才可批准。
+3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。未启动下一阶段。
 
 <a id="m0-results"></a>
 
@@ -21,6 +19,7 @@ M2 可信知识修订的[后端候选 PR #2](https://github.com/NorthAdb/AegisPi
 | M0 | [基线与反例](history/m0/README.md) · [B02 冻结快照](../../evals/v4-m0/b02-v3-baseline.json) |
 | M1 | [正式签收及 UI 对照](M1-FINAL-REPORT.md) · [审计复验](M1-AUDIT-RETEST.md) · [原始契约](M1-HANDOFF.md) · [分段记录](history/m1/M1-RESULTS.md) · [交付归档](history/m1/DELIVERY.md) |
 | M1.1 | [全站视觉精修签收、实机对照与回退](M1.1-VISUAL.md) |
+| M2 | [签收与回退](M2-FINAL-REPORT.md) · [云端阶段记录](M2-CORE-RESULTS.md) · [开工基线](M2-HANDOFF.md) |
 
 ## 开工前确认
 

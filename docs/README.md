@@ -1,6 +1,6 @@
 # AegisPi 文档总索引
 
-**当前开发分支 `codex/v4`**　从 [v4 开发入口](v4/README.md)按阶段直达实现要求和验收用例。[M1 签收记录](v4/M1-FINAL-REPORT.md) · [M1.1 视觉签收](v4/M1.1-VISUAL.md) · [M2 开工交接](v4/M2-HANDOFF.md)。已交付版本的使用与历史证据见下文。
+**当前开发分支 `codex/v4`**　从 [v4 开发入口](v4/README.md)按阶段直达实现要求和验收用例。[M1 签收记录](v4/M1-FINAL-REPORT.md) · [M1.1 视觉签收](v4/M1.1-VISUAL.md) · [M2 可信修订签收](v4/M2-FINAL-REPORT.md)。已交付版本的使用与历史证据见下文。
 
 ## 一、使用与工程入口（v3.1.1 基线）
 

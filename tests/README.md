@@ -1,8 +1,23 @@
 # AegisPi 测试与评测目录说明（`tests/` & `evals/`）
 
+## v4 M2 可信修订
+
+从完整 Git 历史安装锁定依赖，使用 Node 22.23.5、npm 10.9.9。先执行 `npm run typecheck` 与 `npm run build --prefix web`。在隔离的合成资料上按下列顺序复验。[签收记录与范围](../docs/v4/M2-FINAL-REPORT.md)列出双端环境、失败重测和计分。
+
+| 命令 | 检查 |
+|---|---|
+| `node tests/v4/run-wiki-revisions.ts`，另跑 `node tests/v4/run-wiki-revisions.ts --paired` | v19、v21、重复打开、中断和配对恢复 |
+| `node evals/v4-m2/run-e01-intake.ts` | 真实投递路径，自动与显式编译分列 |
+| `node evals/v4-m2/run-b03-core.ts` 和 `node evals/v4-m2/run-b03-candidate.ts` | 分别验证服务和同源 HTTP，后者附四个独立负例。历史 B03 在隔离检出的 `137764e` 上运行 |
+| `node tests/v4/run-m2-evidence.ts` 和 `node tests/v4/run-m2-provenance.ts` | UTF-8 引用、适用范围、记录来源和多次修订 |
+| `node tests/v4/run-m2-http.ts` 和 `node tests/v4/run-m2-decisions.ts` | 完整宿主、审阅引用、旧批准、撤权、手改和去重 |
+| `node tests/v4/run-m2-lint-pagination.ts` | 旧巡检提案与按可见记录分页 |
+| `node tests/v4/run-m2-recovery.ts` 和 `node tests/v4/run-m2-compile-recovery.ts` | 分别强杀发布与编译子进程，重开核对 |
+| `node tests/v4/run-m2-browser.ts` | 真实浏览器审阅、重建、失效、批准、拒绝和工作台冲突副本。可设置 `AEGIS_M2_SCREENSHOTS` 为新的临时目录保存合成截图 |
+
 ## v4 M1 披露与迁移
 
-使用锁定工具链与完整 Git 历史。在当前提交执行以下合成回归，保留 B01、G04、B03、B04 单项。
+使用锁定工具链与完整 Git 历史。在当前提交执行以下合成回归。历史 B03 与当前候选分开运行。
 
 | 命令 | 独立检查 |
 |---|---|
