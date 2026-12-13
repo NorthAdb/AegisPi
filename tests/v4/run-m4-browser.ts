@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { captureConsole } from "../stage3/elanor-browser-evidence.ts";
 import { eventually, owner, router, triage, worker } from "../v3/cognitive-fixture.ts";
-import { browserCase, model } from "./m4-browser-fixture.ts";
+import { browserCase, model, openInboxObserver } from "./m4-browser-fixture.ts";
 
 const statement = "Cobalt 3.7 supports Linux.";
 const question = "Cobalt 3.7 在 Linux 下是否实测？";
@@ -36,14 +36,14 @@ const url = web + source;
 
 type Probe = {
   creates: number; receipts: number; cancels: number; checks: number; revisions: number; locates: number;
-  streams: number; unsafe: boolean; details: number; detailStatus: number;
+  streams: number; unsafe: boolean; todoReads: number; todoWrites: number; details: number; detailStatus: number;
 };
 // Lose one successful response AFTER the host has accepted it. Do not
 // synthesize success, intercept any body on read, or replay a mutation.
 const observer = `(() => {
   const send = window.fetch.bind(window);
   const stats = window.observed = { creates:0, receipts:0, cancels:0, checks:0, revisions:0, locates:0,
-    streams:0, unsafe:false, details:0, detailStatus:0 };
+    streams:0, unsafe:false, todoReads:0, todoWrites:0, details:0, detailStatus:0 };
   window.EventSource = class extends EventSource {
     constructor(url, options) {
       super(url, options);
@@ -52,6 +52,10 @@ const observer = `(() => {
   };
   window.fetch = async (resource,init) => {
     const addr = new URL(String(resource), location.origin);
+    if (addr.pathname==="/api/todos" || addr.pathname.startsWith("/api/todos/")) {
+      if ((init?.method??"GET")==="GET") stats.todoReads++;
+      else stats.todoWrites++;
+    }
     if (!addr.pathname.startsWith("/api/v3/watch/")) return send(resource,init);
     if (addr.origin!==location.origin || addr.search || addr.hash || init?.method!=="POST") stats.unsafe=true;
     const action = addr.pathname.split("/").at(-1);
@@ -84,7 +88,7 @@ type ScriptedProposal = { id: string; status: string; path: string; originId: st
 type ReportTask = { taskId: string; revision: number; status: string; report: { nextChecks: string[] } };
 const rule = { subject: "Cobalt 3.7", scope: "Linux", metric: "CPU", operator: "gte", threshold: 4, unit: "核" };
 const frames = new Set<string>();
-let nightNotices = 0, focusInView = 0;
+let nightNotices = 0, focusInView = 0, watchHints = 0, watchRetired = 0;
 const focusBounds: number[][] = [];
 function notice(value: string) {
   if (value.includes("受限频约束") && value.includes("网页检查不受 Wiki 巡检时段限制") &&
@@ -399,6 +403,16 @@ try {
     await see('[data-todo-reminder="' + change.todoId + '"]');
     const reminder = await text("[data-todo-reminder]");
     assert.ok(reminder.includes("复验") && !reminder.includes(url) && !reminder.includes("Cobalt"));
+    const reminderSelector = '[data-todo-reminder="' + change.todoId + '"]';
+    const rowSelector = '[data-todo-row="' + change.todoId + '"]';
+    const hint = "关注编号 " + wikiId.slice(-8) + " · 第 4 次";
+    await click("[data-inbox-tab=todos]");
+    for (const selector of [reminderSelector, ".inbox-detail-article " + rowSelector]) {
+      await see(selector);
+      const content = await text(selector);
+      assert.ok(!content.includes(url) && !content.includes("Cobalt") && !content.includes(wikiId));
+      if (content.includes(hint)) watchHints++;
+    }
     await click("[data-nav-view=workspace]");
     await act("open-watch");
     await click("[data-watch-row=active]");
@@ -524,15 +538,44 @@ try {
     await click("[data-watch-origin=wiki][data-watch-row=cancelled]");
     await see("[data-watch-detail=cancelled]");
     await locate(4, B);
-    const access = db.prepare("UPDATE scopes SET cancelled=? WHERE scope_id=?");
+    // Keep a second, independently signed-in profile on a live editor.
+    // Its single event stream and the host's real filtered list must both
+    // retire the lost watch, without a write or a whole-page reload.
+    const inbox = await openInboxObserver(fixture.origin, observer);
     try {
-      access.run(1, owner.scopeId);
-      await see("[data-watch-panel] [role=alert]");
-      const hidden = await text("[data-watch-panel]");
-      for (const value of [url, A, B, statement, wikiId, change.versionId!, "Cobalt", question]) assert.ok(!hidden.includes(value));
-      assert.equal(await cdp.evalJs("!!document.querySelector('[data-watch-detail],[data-watch-quote],[data-watch-history]')"), false);
-      await snap("unavailable", "[data-watch-panel] [role=alert]");
-    } finally { access.run(0, owner.scopeId); }
+      await inbox.click("[data-nav-view=approvals]");
+      await inbox.see(reminderSelector);
+      await inbox.click("[data-inbox-tab=todos]");
+      await inbox.click(".inbox-detail-article " + rowSelector + " [data-action=edit-todo]");
+      await inbox.cdp.waitFor("document.querySelector('.inbox-detail-article [data-todo-title-input]').value === '关注的前提有变化，请复验'");
+      const todoReads = await inbox.cdp.evalJs<number>("window.observed.todoReads");
+      const access = db.prepare("UPDATE scopes SET cancelled=? WHERE scope_id=?");
+      try {
+        access.run(1, owner.scopeId);
+        await see("[data-watch-panel] [role=alert]");
+        const hidden = await text("[data-watch-panel]");
+        for (const value of [url, A, B, statement, wikiId, change.versionId!, "Cobalt", question]) assert.ok(!hidden.includes(value));
+        assert.equal(await cdp.evalJs("!!document.querySelector('[data-watch-detail],[data-watch-quote],[data-watch-history]')"), false);
+        await snap("unavailable", "[data-watch-panel] [role=alert]");
+        await inbox.cdp.waitFor("!document.querySelector(" + JSON.stringify(reminderSelector) + ")");
+        watchRetired++;
+        await inbox.cdp.waitFor("window.observed.todoReads > " + todoReads);
+        await inbox.cdp.waitFor("!document.querySelector(" + JSON.stringify(rowSelector) + ")");
+        watchRetired++;
+        await inbox.cdp.waitFor(`(() => {
+          const fields = [...document.querySelectorAll("[data-todo-title-input]")];
+          return fields.length && fields.every(field => field.value === "") &&
+            [...document.querySelectorAll("[data-action=add-todo]")].every(button => button.textContent.trim() === "添加待办") &&
+            !document.body.textContent.includes(${JSON.stringify(hint)}) && !document.body.textContent.includes("关注的前提有变化，请复验");
+        })()`);
+        watchRetired++;
+        const state = await inbox.cdp.evalJs<Probe>("window.observed");
+        assert.equal(state.streams, 1);
+        assert.equal(state.todoWrites + state.creates + state.revisions + state.checks + state.cancels, 0);
+        assert.equal(state.unsafe, false);
+        await inbox.clean();
+      } finally { access.run(0, owner.scopeId); }
+    } finally { await inbox.close(); }
     // An old error is not proof of a fresh denial. Require an actual
     // response after re-grant and never expose the retired projection.
     const prior = (await probe()).details;
@@ -551,11 +594,12 @@ try {
     watchReminders = count("watch_reminders");
     watchDelivered = delivered();
     assert.deepEqual([frames.size, watchChecks, watchReminders, watchDelivered, watchCancels], [32, 8, 1, 1, 2]);
+    assert.deepEqual([watchHints, watchRetired], [2, 3]);
     assert.deepEqual([nightNotices, focusInView, focusBounds.length], [5, 6, 6]);
   });
   console.log(JSON.stringify({ status: "PASS", browser, wikiWatches: 1, researchWatches: 1,
     watchScreens: frames.size, watchChecks, watchReminders, watchDelivered, watchReceipts, watchCancels,
-    nightNotices, focusInView, focusBounds }));
+    nightNotices, focusInView, focusBounds, watchHints, watchRetired }));
 } finally {
   server.closeAllConnections();
   server.close();

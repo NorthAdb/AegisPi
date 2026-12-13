@@ -48,6 +48,41 @@ function controls(cdp: MinimalCdpClient) {
   return { cdp, paint, see, text, click, act, key, viewport, clean, api };
 }
 
+async function signedInPage(browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>>, origin: string,
+  observer?: string) {
+  const { cdp } = browser;
+  const ui = controls(cdp);
+  await ui.viewport(1280);
+  await watchConsole(cdp);
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  if (observer) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: observer });
+  await cdp.send("Page.navigate", { url: origin });
+  await ui.click("[data-login-token]");
+  await cdp.send("Input.insertText", { text: tokens.owner });
+  await ui.act("login");
+  await ui.see("[data-action=blank-research]");
+  assert.equal(await cdp.evalJs("matchMedia('(prefers-reduced-motion: reduce)').matches"), true);
+  await ui.clean();
+  return ui;
+}
+
+// A second, isolated profile observes the original approval inbox while
+// the main page stays on watch history. No browser state is transferred.
+export async function openInboxObserver(origin: string, observer: string) {
+  const address = new URL(origin);
+  assert.equal(address.hostname, "127.0.0.1");
+  assert.equal(address.protocol, "http:");
+  assert.ok(address.port && address.origin === origin);
+  const browser = await launchReliableHeadlessBrowser();
+  try {
+    const ui = await signedInPage(browser, origin, observer);
+    return { ...ui, close: () => browser.close() };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
 type Context = {
   ui: ReturnType<typeof controls>;
   vault: string;
@@ -69,19 +104,7 @@ export async function browserCase(options: {
     fixture = await openCognitiveFixture(join(root, "host"), vault, fake.baseUrl, options.web,
       options.now === undefined ? undefined : { now: options.now });
     browser = await launchReliableHeadlessBrowser();
-    const { cdp } = browser;
-    const ui = controls(cdp);
-    await ui.viewport(1280);
-    await watchConsole(cdp);
-    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-    if (options.observer) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: options.observer });
-    await cdp.send("Page.navigate", { url: fixture.origin });
-    await ui.click("[data-login-token]");
-    await cdp.send("Input.insertText", { text: tokens.owner });
-    await ui.act("login");
-    await ui.see("[data-action=blank-research]");
-    assert.equal(await cdp.evalJs("matchMedia('(prefers-reduced-motion: reduce)').matches"), true);
-    await ui.clean();
+    const ui = await signedInPage(browser, fixture.origin, options.observer);
     await run({ ui, vault, fixture, fake });
     await ui.clean();
   } finally {
