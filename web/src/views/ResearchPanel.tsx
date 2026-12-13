@@ -4,12 +4,14 @@ import { subscribeAppEvents } from "../client/events";
 import { researchApi, researchError, taskRef, type ResearchAction, type ResearchDetail, type ResearchSummary,
   type TaskRef } from "../client/research";
 import { ResearchReport } from "./ResearchReport";
+import type { WatchDraft } from "../client/watch";
 
 export type ResearchNavigation = {
   target?: TaskRef | "list";
   onTarget: (target?: TaskRef | "list") => void;
   onRevise: (task: TaskRef) => void;
   onUnavailable: (task: TaskRef) => void;
+  onWatch: (draft: WatchDraft) => void;
   refreshBudget: () => Promise<void>;
 };
 type Snapshot = { tasks: ResearchSummary[]; next: TaskRef | null; task?: never } |
@@ -237,7 +239,7 @@ export function ResearchPanel({ navigation, settingsOpen }: {
             )}
           </nav>
         )}
-        {task && <TaskView key={id(task)} task={task} pending={pending} onControl={control} onRevise={onRevise} onDenied={deny} />}
+        {task && <TaskView key={id(task)} task={task} pending={pending} onControl={control} onRevise={onRevise} onWatch={navigation.onWatch} onDenied={deny} />}
       </div>
     </section>
   );
@@ -252,7 +254,8 @@ function chargeLabel({ state, actualMu, upperMu, corrected }: NonNullable<Resear
   return (state === "HELD" ? "预留 " : "计费上界 ") + money(upperMu);
 }
 
-function TaskView({ task, pending, onControl, onRevise, onDenied }: {
+function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
+  onWatch: ResearchNavigation["onWatch"];
   task: ResearchDetail;
   pending: boolean;
   onControl: (action: ResearchAction) => void;
@@ -303,7 +306,9 @@ function TaskView({ task, pending, onControl, onRevise, onDenied }: {
             </>}
         </div>
       )}
-      {report && <ResearchReport task={task} report={report} onDenied={onDenied} />}
+      {report && <ResearchReport task={task} report={report} onDenied={onDenied}
+        onWatch={status === "completed" || status === "partial"
+          ? (gapIndex) => onWatch({ kind: "research", ...taskRef(task), gapIndex }) : undefined} />}
       <details data-research-steps open={!terminal}>
         <summary>执行记录 · 模型 {usage.models}/{task.maxModels} 次，工具 {usage.tools}/{task.maxTools} 次</summary>
         {steps.length === 0 ? <p className="research-note">尚无已记录的步骤。</p> :

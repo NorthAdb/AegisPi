@@ -49,6 +49,8 @@ interface ApprovalsViewProps {
   onToast: (msg: string) => void;
   onOpenVaultFile: (path: string) => void;
   onResearch?: (itemId: string) => void;
+  onWatch?: (proposalId: string) => void;
+  onWatchParent?: (proposalId?: string) => void;
   cognitiveItemId?: string;
   captureRequest?: number;
   onCreateConversation: (draft?: string, title?: string) => Promise<void>;
@@ -65,6 +67,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onCreateConversation,
   onOpenVaultFile,
   onResearch,
+  onWatch,
+  onWatchParent,
   cognitiveItemId,
   captureRequest = 0,
   settingsOpen = false,
@@ -487,6 +491,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   );
 
   const activeProposal = proposals.find((p) => p.id === selectedProposalId) ?? proposals[0] ?? null;
+  const watchParent = cogVisible && canCapture && !settingsOpen && activeTab === "proposals" &&
+    activeProposal?.status === "APPLIED" && activeProposal.originKind === "ingest" ? activeProposal.id : undefined;
+  React.useLayoutEffect(() => { onWatchParent?.(watchParent); }, [watchParent, onWatchParent]);
   const review = useWikiReview(cogVisible && activeTab === "proposals" && !settingsOpen && canCapture ? activeProposal : null,
     JSON.stringify([principalId, cogRefresh, mobileDetail]), reloadCognitive, onToast);
 
@@ -1065,6 +1072,13 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   <p className="text-sm text-muted">{activeProposal.summary || "拟写入该概念页的局部变更。"}</p>
                 </header>
 
+                {watchParent && onWatch && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+                    <p className="text-sm text-muted">选定一项结论和网页，在前提变化时提醒复验。</p>
+                    <Button type="button" hierarchy="tertiary" className="btn-framed px-3 py-2 text-sm"
+                      data-action="watch-proposal" onClick={() => onWatch(watchParent)}>选择结论关注</Button>
+                  </div>
+                )}
                 {activeProposal.originKind === "ingest" && !["WRITING", "UNKNOWN", "SUPERSEDED"].includes(activeProposal.status) && (
                   review.detail ? <WikiEvidence review={review.detail} /> :
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
