@@ -512,6 +512,41 @@ function financial() {
   } finally { db.close(); }
 }
 
+// Re-checking the very same bytes after a new grant is a new capture,
+// not permission to read a prior generation's metadata or version IDs.
+function newGeneration() {
+  for (const change of ["binding", "acl", "scopeEpoch", "runtimeEpoch"]) {
+    const { db, repo, w } = setup();
+    try {
+      const before = observe(db, w, "orig", low(now));
+      if (change === "binding") {
+        for (const binding of ["beta", "alpha"]) rotateVaultBinding(db, owner.principalId, owner.scopeId, binding);
+      } else if (change === "acl") {
+        db.exec(`UPDATE scopes SET allowed_principals_json='["other"]';
+          UPDATE scopes SET allowed_principals_json='["owner","other"]'`);
+      } else if (change === "scopeEpoch") db.exec("UPDATE scopes SET scope_epoch=scope_epoch+1");
+      else db.exec(`UPDATE runtime_epochs SET status='RETIRED';
+        INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('new','trace2','ACTIVE')`);
+      const task = report(db, owner, change === "runtimeEpoch" ? "new" : epoch, "fresh-task");
+      const fresh = repo.create(intent(task, "fresh"));
+      assert.equal(repo.canRead(w), false);
+      const after = observe(db, fresh, "now", low(due));
+      assert.equal(after.notify, false);
+      assert.equal(after.check.outcome, "baseline");
+      assert.notEqual(after.check.versionId, before.check.versionId, change + ": old version reference");
+      assert.equal(repo.snapshot(fresh, before.check.versionId!), null);
+      const current = repo.snapshot(fresh, after.check.versionId!);
+      assert.equal(current?.capturedAt, due);
+      assert.equal(current?.checkId, "now");
+      assert.equal(current?.parentVersionId, null);
+      assert.equal(current?.version, 1);
+      assert.equal(repo.snapshot(w, before.check.versionId!), null);
+      assert.deepEqual(totals(db), [2, 2, 2, 0, 0, 0]);
+      clean(db);
+    } finally { db.close(); }
+  }
+}
+
 // All contenders open independent file-backed connections and cross the same
 // ready barrier. Losers cannot submit work merely because they saw a row.
 type Race = "same" | "trigger" | "commit";
@@ -636,6 +671,7 @@ else {
     returnTrip();
     revisions();
     authority();
+    newGeneration();
     recheck();
     invalidAndUnknown();
     fairScheduling();
