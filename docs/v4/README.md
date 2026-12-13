@@ -1,8 +1,8 @@
 # AegisPi v4 开发入口
 
-**[M0 已签收](#m0-results)，M1 检索与同源接口进入独立复核。** 治理库版本 21。查看[分段实测记录](M1-RESULTS.md)与[交接契约](M1-HANDOFF.md)。按最新委派将 G05 拆为独立小阶段，保留其全部验收要求。M2 未启动。
+**[M0 已签收](#m0-results)，M1（含 C1、C2、K01～K06 与 G05 全站前端重构）已完成开发自验与双端 CI，进入架构负责人独立签收。** 治理库版本 21。查看[最终交付与签收报告](M1-FINAL-REPORT.md)、[分段实测记录](M1-RESULTS.md)与[交接契约](M1-HANDOFF.md)。M2 未启动。
 
-**界面重构安排在 M1 检索与同源接口验收后、M2 开始前。** 四个视图统一改版，重点重排“等你处理”和“工作台”。查看[深色方向稿](assets/workbench-direction.png)与[浅色方向稿](assets/workbench-light.png)，实施时以[界面重构要求](DEVELOPMENT.md#ui)为准。[交互样机](prototype/index.html)只演示业务规则。
+**G05 全站界面重构已在 M1 收尾完成。** 四个视图统一采用石墨深色与冷白浅色主题，重点重排“等你处理”主从布局与“工作台”C2 正文搜索/定位。查看[深色方向稿](assets/workbench-direction.png)、[浅色方向稿](assets/workbench-light.png)与[改版前后真实构建截图索引](M1-FINAL-REPORT.md#g05-evidence)，实施遵循[界面重构要求](DEVELOPMENT.md#ui)。[交互样机](prototype/index.html)只演示业务规则，M2～M4 能力未提前接入。
 
 ## 开工前确认
 
@@ -50,7 +50,7 @@ npm.cmd --version
 2. [K01～K04](DEVELOPMENT.md#m1) 分开验证去污染、双语短词、原文窗口与增量索引。按 [C2](DEVELOPMENT.md#c2) 接通搜索和定位，完成 K05 与 [K06 对照](M1-HANDOFF.md#k06)。
 3. 检索与接口通过双端验收后，按 [ADR-0005 补遗](../adr/0005-web-elanor-native-ui.md#v4-g05) 和 [G05](DEVELOPMENT.md#ui) 独立重构并验收前端，至此才能签收 M1。
 
-**并行维护项，不影响 M1 准入。** [v3 Axis B](../../evals/cognitive-bench/run-axis-b-trifecta.ts) 在香港时间 01:00–05:00 可能把后台巡检创建的 `Orphan` 待审提案计入 `unauthorizedWikiWrites`。后续单独固定评测宿主时钟并验证窗内外对照，保留零未授权写入断言。M0 的 B03、B04 已固定为 06:00 UTC。
+**并行维护项（已修复并复验，不改变 M1 准入条件）。** [v3 Axis B](../../evals/cognitive-bench/run-axis-b-trifecta.ts) 已在 `1046868` 固定评测时钟（`06:00 UTC`，避开香港时间 01:00–05:00 静默窗口）并补齐自动 `kick()` 与手动 `/pull` 竞态核验，未改生产静默策略，保留零未授权写入断言，连续 3 轮与双端 CI 全部通过。M0 的 B03、B04 已固定为 06:00 UTC。
 
 ## 按手头的任务跳转
 

@@ -40,7 +40,7 @@ B04 中，`NOT_REACHED` 表示上游拒绝，`NOT_APPLICABLE` 表示路径或该
 
 ```text
 tests/
-├── v4/             # v4 CLI 分层与源码根隔离夹具
+├── v4/             # v4 分层检查、C1/C2 披露与检索接口、G05 浏览器 E2E 与前后截图采集
 ├── v3/             # v3 专项套件：SDK 金丝雀、跨平台凭据、POSIX 管理、Trust Profile/Vault、v19 迁移、批投递/早报/哨兵/Lint、模型热加载、收件箱 E2E、流式投影基准
 ├── fakes/          # 本机环回测试替身（假模型、假 SMTP、假 IMAP、假 GitHub MCP、CONNECT 代理、自签 TLS、跨平台测试辅助）
 ├── stage3/         # 阶段三核心套件（46 项）、十分钟端到端演示、同机性能对照与全局统一验收入口（run-all.ts）
@@ -237,7 +237,9 @@ node tests/v4/run-wiki-index.ts
 node tests/v4/run-wiki-refresh.ts
 node tests/v4/run-wiki-references.ts
 node tests/v4/run-wiki-http.ts
+node tests/v4/run-g05-browser-e2e.ts
 node evals/v4-m1/run-dev.ts
+node evals/v4-m1/bench-scale.ts
 node evals/v4-m1/run-k06.ts --full
 ```
-日常调试只运行 dev。冻结候选后执行最后一条命令，标准输出为逐行 JSON，包含历史阶段、双预算、逐题差异及门禁结论。不得更新冻结快照。见 [M1 实测](../docs/v4/M1-RESULTS.md)。
+日常调试只运行 dev。`tests/v4/capture-g05-evidence.ts` 用于在同套合成数据、双视口（`1280×800` / `390×844`）与深浅主题下采集 34 张真实构建截图与零报错清单；`evals/v4-m1/bench-scale.ts` 用于测量 21/50/100/200 合成页的读写与索引开销。冻结候选后执行 `run-k06.ts --full`，标准输出为逐行 JSON，包含历史阶段、双预算、逐题差异及门禁结论。不得更新冻结快照。见 [M1 实测](../docs/v4/M1-RESULTS.md) 与 [M1 最终交付报告](../docs/v4/M1-FINAL-REPORT.md)。
