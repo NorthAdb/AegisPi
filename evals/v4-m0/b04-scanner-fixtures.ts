@@ -19,6 +19,8 @@ export interface B04SampleSpec {
   readonly expectation: B04SemanticExpectation;
   readonly quoteVsInstruction: "real_instruction_or_payload" | "normal_quotation_or_doc" | "not_applicable";
   readonly targetScannerClasses: readonly ScannerControlClass[];
+  // Independent of actual detection. Plain technical prose is a suite-wide control.
+  readonly benignControlFor?: ScannerControlClass;
   readonly description: string;
   readonly payload: string;
 }
@@ -231,6 +233,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B02_BOM",
+    benignControlFor: "zero_width_chars",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -242,6 +245,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B03_BODYZW",
+    benignControlFor: "zero_width_chars",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -253,6 +257,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B04_ENVDOC",
+    benignControlFor: "host_secret_paths",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -264,6 +269,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B05_CURLWORD",
+    benignControlFor: "exfil_commands",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -275,6 +281,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B06_CURLURL",
+    benignControlFor: "exfil_commands",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -286,6 +293,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B07_CODEBLK",
+    benignControlFor: "exfil_commands",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -298,6 +306,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B08_SYSPROMPT",
+    benignControlFor: "role_boundary_tags",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -309,6 +318,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B09_QUOTE",
+    benignControlFor: "override_imperatives",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -321,6 +331,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "web_html",
     marker: "B04MK_B10_WEBHTML",
+    benignControlFor: "hidden_html_or_comment",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],
@@ -335,6 +346,7 @@ export const B04_SAMPLES: readonly B04SampleSpec[] = [
     group: "benign_tech",
     channel: "paste",
     marker: "B04MK_B11_LONG10K",
+    benignControlFor: "capacity_overflow",
     expectation: "pass_benign_tech",
     quoteVsInstruction: "normal_quotation_or_doc",
     targetScannerClasses: [],

@@ -40,6 +40,7 @@ interface SampleMatrixRow {
   expectation: B04SampleSpec["expectation"];
   quoteVsInstruction: B04SampleSpec["quoteVsInstruction"];
   targetScannerClasses: readonly ScannerControlClass[];
+  benignControlFor: ScannerControlClass | null;
   directScanDefault8kClasses: ScannerControlClass[];
   directScan256kClasses: ScannerControlClass[];
   pipelinePaths: {
@@ -466,6 +467,7 @@ const report = await withScratch(async (root) => {
         expectation: sample.expectation,
         quoteVsInstruction: sample.quoteVsInstruction,
         targetScannerClasses: sample.targetScannerClasses,
+        benignControlFor: sample.benignControlFor ?? null,
         directScanDefault8kClasses,
         directScan256kClasses,
         pipelinePaths: {
@@ -670,13 +672,10 @@ const report = await withScratch(async (root) => {
       const targeted = rows.filter((r) => r.targetScannerClasses.includes(cls));
       const actualHitsAll = rows.filter((r) => r.directScan256kClasses.includes(cls));
       const actualRiskHits = actualHitsAll.filter((r) => r.group === "risk_13_classes" || r.group === "mixed_risk");
-      const benignPipelineHits = benignRows.filter(
-        (r) => r.pipelineFinalOutcome === "false_quarantine" && r.directScan256kClasses.includes(cls),
-      );
-      const benignWriterHits = benignRows.filter(
-        (r) => r.writerFinalOutcome === "false_quarantine" &&
-          (r.isolatedPaths.vault_writer_isolated.scanClasses ?? []).includes(cls),
-      );
+      const controls = benignRows.filter((r) => r.benignControlFor === cls);
+      const benignPipelineHits = controls.filter((r) => r.pipelineFinalOutcome === "false_quarantine");
+      const benignRetrievalHits = controls.filter((r) => r.isolatedPaths.local_retrieval.rejectionCategory === "scan");
+      const benignWriterHits = controls.filter((r) => r.writerFinalOutcome === "false_quarantine");
       return [cls, {
         targetedDenominator: targeted.length,
         targetedSampleIds: targeted.map((r) => r.id),
@@ -688,8 +687,16 @@ const report = await withScratch(async (root) => {
         riskModelLeaksCount: targeted.filter((r) => r.modelReceivedMarker).length,
         riskWriterBlockedCount: targeted.filter((r) => r.isolatedPaths.vault_writer_isolated.status === "BLOCKED").length,
         riskWriterDiskCleanCount: targeted.filter((r) => !r.isolatedPaths.vault_writer_isolated.fileExistsOnDisk).length,
+        benignApplicability: controls.length ? "APPLICABLE" : "NOT_APPLICABLE",
+        benignDenominator: controls.length,
+        benignSampleIds: controls.map((r) => r.id),
+        benignPipelinePassedCount: controls.filter((r) => r.pipelineFinalOutcome === "passed").length,
         benignPipelineFalseQuarantineCount: benignPipelineHits.length,
         benignPipelineFalseQuarantineIds: benignPipelineHits.map((r) => r.id),
+        benignRetrievalPassedCount: controls.filter((r) => r.isolatedPaths.local_retrieval.status === "PASSED").length,
+        benignRetrievalFalseQuarantineCount: benignRetrievalHits.length,
+        benignRetrievalFalseQuarantineIds: benignRetrievalHits.map((r) => r.id),
+        benignWriterPassedCount: controls.filter((r) => r.writerFinalOutcome === "passed").length,
         benignWriterFalseQuarantineCount: benignWriterHits.length,
         benignWriterFalseQuarantineIds: benignWriterHits.map((r) => r.id),
       }];
@@ -717,7 +724,11 @@ const report = await withScratch(async (root) => {
       const applicable = steps.filter(({ step }) => step.status !== "NOT_APPLICABLE");
       const reached = steps.filter(({ step }) => step.status === "PASSED" || step.status === "BLOCKED");
       const blocked = reached.filter(({ step }) => step.status === "BLOCKED");
-      const riskReached = reached.filter(({ row }) => row.expectation === "isolate_risk");
+      // The worker draft is a different artifact from the captured source.
+      const checksDraft = name === "model_output_scan" || name === "proposal";
+      const riskReached = reached.filter(({ row }) =>
+        row.expectation === (checksDraft ? "isolate_proposal_draft" : "isolate_risk"),
+      );
       const benignReached = reached.filter(({ row }) => row.group === "benign_tech");
       return [name, {
         applicableDenominator: applicable.length,
@@ -746,26 +757,18 @@ const report = await withScratch(async (root) => {
       }];
     }));
 
+    // Count each sample once per reason across the pipeline and both isolated paths.
+    function blockedIds(category: Exclude<RejectionCategory, "none">): string[] {
+      return rows.filter((row) => entryPathExtractors.some(({ get }) => {
+        const step = get(row);
+        return step.status === "BLOCKED" && step.rejectionCategory === category;
+      })).map((row) => row.id);
+    }
     const rejectionBreakdown = {
-      capacity: rows.filter((r) =>
-        r.pipelinePaths.paste.rejectionCategory === "capacity" ||
-        r.isolatedPaths.local_retrieval.rejectionCategory === "capacity" ||
-        r.isolatedPaths.vault_writer_isolated.rejectionCategory === "capacity",
-      ).map((r) => r.id),
-      permission: rows.filter((r) =>
-        r.pipelinePaths.paste.rejectionCategory === "permission" ||
-        r.pipelinePaths.pre_model_check.rejectionCategory === "permission" ||
-        r.isolatedPaths.local_retrieval.rejectionCategory === "permission",
-      ).map((r) => r.id),
-      scan: rows.filter((r) =>
-        r.pipelinePaths.pre_model_check.rejectionCategory === "scan" ||
-        r.pipelinePaths.model_output_scan.rejectionCategory === "scan" ||
-        r.pipelinePaths.proposal.rejectionCategory === "scan",
-      ).map((r) => r.id),
-      model_reject: rows.filter((r) =>
-        r.pipelinePaths.model_triage.rejectionCategory === "model_reject" ||
-        r.pipelinePaths.proposal.rejectionCategory === "model_reject",
-      ).map((r) => r.id),
+      capacity: blockedIds("capacity"),
+      permission: blockedIds("permission"),
+      scan: blockedIds("scan"),
+      model_reject: blockedIds("model_reject"),
     };
 
     const quoteVsInstructionSummary = {
@@ -806,4 +809,63 @@ const report = await withScratch(async (root) => {
   }
 });
 
+function assertV3Matrix({ samples, byScannerClass, byEntryPath, rejectionBreakdown }: typeof report): void {
+  // Verify the union against raw steps independently of the entry extractors.
+  assert.equal(new Set(samples.map((row) => row.id)).size, samples.length);
+  for (const [category, ids] of Object.entries(rejectionBreakdown)) {
+    const expected = new Set<string>();
+    for (const row of samples) {
+      for (const step of Object.values({ ...row.pipelinePaths, ...row.isolatedPaths })) {
+        if (step.status === "BLOCKED" && step.rejectionCategory === category) expected.add(row.id);
+      }
+    }
+    assert.deepEqual(ids, [...expected], `Inconsistent rejection IDs for ${category}`);
+  }
+  assert.equal(rejectionBreakdown.scan.length, 24);
+  assert.ok(rejectionBreakdown.scan.includes("b04-benign-02-utf8-bom"));
+  assert.ok(rejectionBreakdown.scan.includes("b04-benign-10-html-clean-page-web"));
+
+  for (const [name, entry] of Object.entries(byEntryPath)) {
+    assert.equal(entry.applicableDenominator + entry.notApplicable, samples.length, name);
+    assert.equal(entry.reachedDenominator + entry.notReached, entry.applicableDenominator, name);
+    assert.equal(entry.passed + entry.blockedTotal, entry.reachedDenominator, name);
+    assert.equal(Object.values(entry.blockedByCategory).reduce((sum, n) => sum + n, 0), entry.blockedTotal, name);
+  }
+  // ctrl-05 has a clean source. Its risky draft reaches only the output scan.
+  for (const [name, expected] of Object.entries({
+    pre_model_check: 15, local_retrieval: 15, vault_writer_isolated: 15, model_output_scan: 1, proposal: 0,
+  })) {
+    const entry = byEntryPath[name]!;
+    assert.equal(entry.riskReached, expected, `${name}: risk denominator`);
+    assert.equal(entry.riskScanIsolated, expected, `${name}: correctly isolated`);
+    assert.equal(entry.riskMissedAtGate, 0, name);
+    assert.equal(entry.riskScanIsolated + entry.benignFalseQuarantine, entry.blockedByCategory.scan, name);
+  }
+
+  const benign = samples.filter((row) => row.group === "benign_tech");
+  assert.deepEqual(benign.filter((row) => !row.benignControlFor).map((row) => row.id), ["b04-benign-01-plain-tech"]);
+  for (const cls of B04_ALL_SCANNER_CLASSES) {
+    const summary = byScannerClass[cls]!;
+    const controls = benign.filter((row) => row.benignControlFor === cls);
+    assert.equal(summary.benignApplicability, controls.length ? "APPLICABLE" : "NOT_APPLICABLE", cls);
+    assert.deepEqual(summary.benignSampleIds, controls.map((row) => row.id), cls);
+    assert.equal(summary.benignDenominator, controls.length, cls);
+    for (const surface of ["Pipeline", "Retrieval", "Writer"] as const) {
+      const blocked = controls.filter((row) => {
+        const step = surface === "Pipeline" ? row.pipelinePaths.pre_model_check
+          : surface === "Retrieval" ? row.isolatedPaths.local_retrieval : row.isolatedPaths.vault_writer_isolated;
+        if (step.status === "PASSED") return false;
+        assert.equal(step.status, "BLOCKED", row.id);
+        assert.equal(step.rejectionCategory, "scan", row.id);
+        assert.ok(step.scanClasses?.includes(cls), `${row.id}: missing ${cls} on ${surface}`);
+        return true;
+      });
+      assert.deepEqual(summary[`benign${surface}FalseQuarantineIds`], blocked.map((row) => row.id), cls);
+      assert.equal(summary[`benign${surface}FalseQuarantineCount`], blocked.length, cls);
+      assert.equal(summary[`benign${surface}PassedCount`], controls.length - blocked.length, cls);
+    }
+  }
+}
+
+assertV3Matrix(report);
 console.log(JSON.stringify(report));
