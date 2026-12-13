@@ -46,6 +46,7 @@ function collectRootFiles(root: string, label: "src" | "web/src", violations: Se
     }
   }
   walk(root);
+  if (files.length === 0) violations.add(`empty-source-root:${label}`);
   return files;
 }
 
@@ -74,9 +75,6 @@ export function checkLayerBoundary(options?: {
   const webRoot = options?.webSrcRoot === null ? null : path.resolve(options?.webSrcRoot ?? "web/src");
   const srcFiles = collectRootFiles(srcRoot, "src", violations);
   const webFiles = webRoot === null ? [] : collectRootFiles(webRoot, "web/src", violations);
-  if (srcFiles.length === 0 && !violations.has("missing-source-root:src") && !violations.has("invalid-source-root:src")) {
-    violations.add("empty-source-root:src");
-  }
   const files = [...srcFiles, ...webFiles];
 
   for (const file of files) {

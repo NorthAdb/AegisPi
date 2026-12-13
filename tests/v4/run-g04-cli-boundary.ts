@@ -71,7 +71,7 @@ const cliToCapabilities = await withFixtureCase("cli-to-cap", {
   "src/cli/sub/dynamic.ts": "export const load = () => import('../../capabilities/store.ts');\n",
   "src/cli/reexport.ts": "export * from '../capabilities/store.ts';\n",
   "src/cli/typeonly.ts": "export type StoreRef = import('../capabilities/store.ts').store;\n",
-}, (roots) => checkLayerBoundary(roots));
+}, ({ srcRoot }) => checkLayerBoundary({ srcRoot, webSrcRoot: null }));
 assert.equal(cliToCapabilities.ok, false);
 assert.deepEqual(cliToCapabilities.violations, [
   "l4-bypass-runtime-import-capabilities:cli/direct.ts",
@@ -86,7 +86,7 @@ const innerToCli = await withFixtureCase("inner-to-cli", {
   "src/governance/gov-bad.ts": "import { tool } from '../cli/tool.ts';\nexport const g = tool;\n",
   "src/capabilities/cap-bad.ts": "import { tool } from '../cli/tool.ts';\nexport const c = tool;\n",
   "src/runtime/rt-bad.ts": "import { tool } from '../cli/tool.ts';\nexport const r = tool;\n",
-}, (roots) => checkLayerBoundary(roots));
+}, ({ srcRoot }) => checkLayerBoundary({ srcRoot, webSrcRoot: null }));
 assert.equal(innerToCli.ok, false);
 assert.deepEqual(innerToCli.violations, [
   "l1-upward-import:governance/gov-bad.ts",
@@ -99,7 +99,7 @@ const cliPiSdk = await withFixtureCase("cli-pi-sdk", {
   "src/cli/ai.ts": "import { stream } from '@earendil-works/pi-ai';\nexport const s = stream;\n",
   "src/cli/durable.ts": "import { Harness } from '@earendil-works/pi-durable';\nexport const h = Harness;\n",
   "src/cli/ui-pkg.ts": "import { tokens } from '@earendil-works/design-tokens';\nexport const t = tokens;\n",
-}, (roots) => checkLayerBoundary(roots));
+}, ({ srcRoot }) => checkLayerBoundary({ srcRoot, webSrcRoot: null }));
 assert.equal(cliPiSdk.ok, false);
 assert.deepEqual(cliPiSdk.violations, [
   "pi-sdk-outside-runtime:cli/ai.ts",
@@ -184,21 +184,32 @@ const emptyAndInvalidRoots = await (async () => {
     assert.equal(fileRes.ok, false);
     assert.deepEqual(fileRes.violations, ["invalid-source-root:src"]);
 
-    const defaultMissingWebDir = path.join(root, "default-missing-web");
-    mkdirSync(path.join(defaultMissingWebDir, "src", "cli"), { recursive: true });
-    writeFileSync(path.join(defaultMissingWebDir, "src", "cli", "ok.ts"), "export const ok = 1;\n", "utf8");
+    const srcRoot = path.join(root, "src");
+    const webSrcRoot = path.join(root, "web", "src");
+    mkdirSync(path.join(srcRoot, "cli"), { recursive: true });
+    writeFileSync(path.join(srcRoot, "cli", "ok.ts"), "export const ok = 1;\n", "utf8");
     const moduleUrl = pathToFileURL(path.resolve("tests/stage3/layer-boundary.ts")).href;
-    const child = spawnSync(
-      process.execPath,
-      ["-e", `import(${JSON.stringify(moduleUrl)}).then((m) => console.log(JSON.stringify(m.checkLayerBoundary())))`],
-      { encoding: "utf8", cwd: defaultMissingWebDir },
-    );
-    assert.equal(child.status, 0, `default-missing-web probe failed: ${child.stderr}`);
-    const defaultMissingWeb = JSON.parse(child.stdout.trim()) as { ok: boolean; violations: string[] };
-    assert.equal(defaultMissingWeb.ok, false);
-    assert.deepEqual(defaultMissingWeb.violations, ["missing-source-root:web/src"]);
+    function probeDefaultRoots(): ReturnType<typeof checkLayerBoundary> {
+      const child = spawnSync(
+        process.execPath,
+        ["-e", `import(${JSON.stringify(moduleUrl)}).then((m) => console.log(JSON.stringify(m.checkLayerBoundary())))`],
+        { encoding: "utf8", cwd: root },
+      );
+      assert.equal(child.status, 0, `default roots probe failed: ${child.stderr}`);
+      return JSON.parse(child.stdout.trim());
+    }
+    const defaultMissingWeb = probeDefaultRoots();
+    assert.deepEqual(defaultMissingWeb, { ok: false, violations: ["missing-source-root:web/src"] });
+    mkdirSync(webSrcRoot, { recursive: true });
+    const defaultEmptyWeb = probeDefaultRoots();
+    assert.deepEqual(defaultEmptyWeb, { ok: false, violations: ["empty-source-root:web/src"] });
+    writeFileSync(path.join(webSrcRoot, "README.md"), "No source files here.\n", "utf8");
+    const nonSourceWeb = checkLayerBoundary({ srcRoot, webSrcRoot });
+    assert.deepEqual(nonSourceWeb, { ok: false, violations: ["empty-source-root:web/src"] });
+    writeFileSync(path.join(webSrcRoot, "App.tsx"), "export const App = () => null;\n", "utf8");
+    assert.deepEqual(checkLayerBoundary({ srcRoot, webSrcRoot }), { ok: true, violations: [] });
 
-    return { emptyRes, fileRes, defaultMissingWeb };
+    return { emptyRes, fileRes, defaultMissingWeb, defaultEmptyWeb, nonSourceWeb };
   } finally {
     await rmDirWithRetry(root);
   }
@@ -206,6 +217,8 @@ const emptyAndInvalidRoots = await (async () => {
 fixtureResults.push({ id: "empty_src_root_rejected", ...emptyAndInvalidRoots.emptyRes });
 fixtureResults.push({ id: "file_as_src_root_rejected", ...emptyAndInvalidRoots.fileRes });
 fixtureResults.push({ id: "default_missing_web_src_rejected", ...emptyAndInvalidRoots.defaultMissingWeb });
+fixtureResults.push({ id: "default_empty_web_src_rejected", ...emptyAndInvalidRoots.defaultEmptyWeb });
+fixtureResults.push({ id: "non_source_only_web_src_rejected", ...emptyAndInvalidRoots.nonSourceWeb });
 
 console.log(JSON.stringify({
   id: "G04",
