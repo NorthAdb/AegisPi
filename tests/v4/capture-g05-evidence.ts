@@ -439,10 +439,61 @@ try {
   await cdp.waitFor("!!document.querySelector('[data-view-panel=\"approvals\"]') && document.querySelectorAll('[data-cognitive-item]').length >= 4");
   await snap("05-approvals");
 
+  if (process.env.AEGIS_VISUAL_REVIEW) {
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    const metrics = await cdp.evalJs(`(() => {
+      const body = document.querySelector('.inbox-detail-article li');
+      const probe = body.cloneNode(false);
+      probe.id = 'type-probe';
+      for (const fallback of [false,true]) for (const text of ['发布说明','Linux','22.23.5','¥8.64 / ¥36.00']) {
+        const span = document.createElement('span');
+        span.textContent = text;
+        if (fallback) span.style.fontFamily = '"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif';
+        probe.append(span);
+      }
+      body.after(probe);
+      return [document.querySelector('.inbox-detail-title'), body].map(el => {
+        const {fontSize,lineHeight,fontWeight} = getComputedStyle(el);
+        return {fontSize,lineHeight,fontWeight};
+      });
+    })()`);
+    const { root } = await cdp.send<{root:{nodeId:number}}>("DOM.getDocument");
+    const { nodeIds } = await cdp.send<{nodeIds:number[]}>("DOM.querySelectorAll", {nodeId:root.nodeId, selector:"#type-probe span"});
+    assert.equal(nodeIds.length, 8);
+    const fonts = [];
+    for (const nodeId of nodeIds) fonts.push(await cdp.send("CSS.getPlatformFontsForNode", {nodeId}));
+    writeFileSync(path.join(outDir, "fonts.json"), JSON.stringify({metrics,fonts}, null, 2));
+    await cdp.evalJs("document.querySelector('#type-probe').remove()");
+    await snap("11-reading", [[1024,800],[1536,960],[640,400]]);
+    await cdp.send("Emulation.setDeviceMetricsOverride", {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await clickConsole(cdp, "[data-cognitive-item]");
+    await snap("12-mobile", [[390,844]]);
+    await clickConsole(cdp, "[data-quarantined=true]");
+    await snap("13-warning", [[1280,800]]);
+    await clickConsole(cdp, "[data-inbox-tab=proposals]");
+    await cdp.waitFor("!!document.querySelector('[data-proposal-detail]')");
+    await snap("14-review", [[1280,800]]);
+  }
+
   // 5. Workspace
   await clickConsole(cdp, '[data-nav-view="workspace"]');
   await cdp.waitFor("!!document.querySelector('[data-view-panel=\"workspace\"]')");
   await snap("06-workspace");
+
+  if (process.env.AEGIS_VISUAL_REVIEW) {
+    await cdp.evalJs(`(() => {
+      const field = document.querySelector('[data-wiki-search-input]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'Quartz');
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+    })()`);
+    await clickConsole(cdp, "[data-action=wiki-search-submit]");
+    await cdp.waitFor("!!document.querySelector('[data-wiki-hit]')");
+    await clickConsole(cdp, "[data-action=wiki-locate]");
+    await cdp.waitFor("!!document.querySelector('[data-wiki-located-text]')");
+    await snap("15-source");
+    await clickConsole(cdp, "[data-action=wiki-locate-back]");
+  }
 
   // 6. Memory & Budget (with non-zero boundMu)
   await clickConsole(cdp, '[data-nav-view="memory"]');
