@@ -505,6 +505,71 @@ try {
     negativeObservation: "measured", clean: "measured", passed: "measured", passedChinese: "measured",
     affirmed: "measured",
   };
+  // Adjacent A01 scope probes: change only the requested project, commit
+  // or build condition. A matching field on a different row cannot help.
+  function named(project: string, commit = "125abcd", constraint?: string, time = "2026-07-01T00:00:00Z") {
+    return page(record({ ...measurement("Flint", "5.4", "Linux", "Linux x64", "abc",
+      commit, time, project), command: "npm run suite", constraint }));
+  }
+  const byProject = "Flint 5.4 在项目 alpha 的 Linux x64 上有项目实测吗？";
+  const byCommit = "Flint 5.4 在提交 96aa55e 的 Linux x64 上有项目实测吗？";
+  const byCondition = "Flint 5.4 在编译开关关闭时的 Linux x64 上有项目实测吗？";
+  const byBoth = "Flint 5.4 在项目 alpha 的提交 96aa55e 上有 Linux x64 项目实测吗？";
+  const byQuoted = "Flint 5.4 在项目「青松」的 Linux x64 上有实测吗？";
+  const byEnglish = "Was Flint 5.4 tested in project alpha on Linux x64?";
+  const alpha = named("alpha"), bravo = named("bravo");
+  const requested = named("alpha", "96aa55e"), otherScope = named("bravo", "96aa55e");
+  const auditNamedScope = {
+    wrongProject: unresolved(byProject, [bravo]), rightProject: unresolved(byProject, [alpha]),
+    prefixCollision: unresolved(byProject, [named("alpha-kit")]), mixed: unresolved(byProject, [bravo, alpha]),
+    currentProject: unresolved("Flint 5.4 在当前项目的 Linux x64 有实测吗？", [alpha]),
+    quotedMismatch: unresolved(byQuoted, [bravo]), quotedMatch: unresolved(byQuoted, [named("青松")]),
+    englishMismatch: unresolved(byEnglish, [bravo]), englishMatch: unresolved(byEnglish, [alpha]),
+    wrongCommit: unresolved(byCommit, [alpha]), rightCommit: unresolved(byCommit, [requested]),
+    numericCommit: unresolved("Flint 5.4 在提交 1234567 的 Linux x64 有实测吗？", [named("alpha", "1234567")]),
+    wrongCondition: unresolved(byCondition, [enabled]), rightCondition: unresolved(byCondition, [disabled]),
+    unknownCondition: unresolved(byCondition, [alpha]),
+    crossed: unresolved(byBoth, [alpha, otherScope]), rightPair: unresolved(byBoth, [requested]),
+    explicitCondition: unresolved("Flint 5.4 在条件「编译开关打开」下有 Linux x64 实测吗？", [disabled]),
+    explicitMatch: unresolved("Flint 5.4 在条件「编译开关打开」下有 Linux x64 实测吗？", [enabled]),
+  };
+  const expectedNamedScope = {
+    wrongProject: true, rightProject: false, prefixCollision: true, mixed: false, currentProject: false,
+    quotedMismatch: true, quotedMatch: false, englishMismatch: true, englishMatch: false,
+    wrongCommit: true, rightCommit: false, numericCommit: false, wrongCondition: true,
+    rightCondition: false, unknownCondition: true, crossed: true, rightPair: false,
+    explicitCondition: true, explicitMatch: false,
+  };
+
+  // The fixture clock is fixed above. Calendar validity must be checked
+  // before normalizing offsets; the instant must not lie in the future.
+  function dated(time: string) {
+    const candidate = named("alpha", "125abcd", undefined, time);
+    const trial = finish(task({ question: byProject, pages: [candidate] }));
+    const report = evidence.report(trial);
+    const c = report.claims[0]!;
+    assert.equal(evidence.locate(trial, c.claimId, 0).quote, bytes.get(candidate));
+    if (c.origin === "project_verified" && c.assessment.support === "supported" &&
+        !report.gaps.length) return "verified";
+    if (c.origin !== "project_verified" && c.assessment.support !== "supported" &&
+        report.gaps.length) return "unconfirmed";
+    return "inconsistent";
+  }
+  const auditRecordTime = {
+    rollover: dated("2026-02-30T00:00:00Z"), future: dated("2099-02-28T00:00:00Z"),
+    badLeapDay: dated("2025-02-29T02:00:00+08:00"), leapDay: dated("2024-02-29T02:00:00+08:00"),
+    shortMonth: dated("2026-04-31T14:00:00-05:00"), past: dated("2026-04-30T14:00:00-05:00"),
+    boundary: dated("2026-12-13T08:00:00Z"), offsetBoundary: dated("2026-12-13T16:00:00+08:00"),
+    later: dated("2026-12-13T08:00:00.001Z"), laterOffset: dated("2026-12-13T03:00:01-05:00"),
+  };
+  const expectedRecordTime = {
+    rollover: "unconfirmed", future: "unconfirmed", badLeapDay: "unconfirmed", leapDay: "verified",
+    shortMonth: "unconfirmed", past: "verified", boundary: "verified", offsetBoundary: "verified",
+    later: "unconfirmed", laterOffset: "unconfirmed",
+  };
+  assert.deepEqual({ auditNamedScope, auditRecordTime },
+    { auditNamedScope: expectedNamedScope, auditRecordTime: expectedRecordTime });
+
   assert.deepEqual({ auditA06, auditA07 }, { auditA06: expectedA06, auditA07: expectedA07 });
 
   assert.deepEqual({ auditA1, subjectCases, auditA05 },
@@ -568,6 +633,7 @@ try {
       conflict: "6/6", classification: "4/4", incomplete: missingFields.length + "/7", verified: "1/1" },
     auditA01: Object.keys(auditA1).length + Object.keys(subjectCases).length, auditA05: Object.keys(auditA05).length,
     auditA06: Object.keys(auditA06).length, auditA07: Object.keys(auditA07).length,
+    auditNamedScope: Object.keys(auditNamedScope).length, auditRecordTime: Object.keys(auditRecordTime).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {
