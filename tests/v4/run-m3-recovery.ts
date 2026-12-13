@@ -406,6 +406,14 @@ async function exerciseControl(dir: string, fake: FakeModelHandle, mode: Control
         assert.deepEqual(after.requests, prior.requests);
         assert.equal(after.record.reports, 0);
       } else {
+        if (mode === "binding" || mode === "version" || mode === "revoked") {
+          // Trusted startup, before any denied lookup, must persist the
+          // interruption without exposing its cause to an unauthorized client.
+          const restored = ledger(f.host.govDb);
+          assert.equal(restored.record.status, "blocked");
+          assert.equal(restored.record.reason, mode === "version" ? "input_changed" : "unauthorized");
+          assert.deepEqual(restored.requests, prior.requests);
+        }
         const { code, reply } = await f.post("resume", key);
         if (mode === "expired") {
           assert.equal(code, 200);
@@ -440,7 +448,7 @@ async function exerciseControl(dir: string, fake: FakeModelHandle, mode: Control
             WHERE entity_type='budget_reservation' AND entity_id=? AND event_type IN ('budget_settled','budget_charged_bound')`)
             .get(prior.requests[0]!)?.n, 1);
         } else {
-          assert.equal(state.record.status, mode === "expired" ? "partial" : "paused");
+          assert.equal(state.record.status, mode === "expired" ? "partial" : "blocked");
           assert.equal(state.record.reports, mode === "expired" ? 1 : 0);
           assert.equal(state.record.settledMu, 60);
           if (mode === "binding" || mode === "version" || mode === "revoked") {
@@ -451,6 +459,17 @@ async function exerciseControl(dir: string, fake: FakeModelHandle, mode: Control
         }
       }
     } finally { await f.close(); }
+    if (mode === "binding" || mode === "version" || mode === "revoked") {
+      const blocked = persisted(dir);
+      const reopened = await open(dir, fake.baseUrl, { now: now + 1_000 });
+      try {
+        assert.deepEqual(ledger(reopened.host.govDb), blocked);
+        const denied = await reopened.post("resume", key);
+        assert.ok(denied.code === 403 || denied.code === 404);
+        assert.equal(denied.reply.task, undefined);
+        assert.deepEqual(ledger(reopened.host.govDb), blocked);
+      } finally { await reopened.close(); }
+    }
   }
   const calls = (await totals(fake)) - arrived;
   assert.equal(calls, mode === "resume" ? 2 : 1);

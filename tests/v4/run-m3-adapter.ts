@@ -2,7 +2,7 @@
 // locking, HTTP console or restart semantics. Never count it as the host gate.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -191,6 +191,34 @@ try {
   assert.equal(changed.status, "partial");
   afterHold = () => {};
   models.swapModelSlots([slot]);
+  // A11. A transient read failure is not a version change. Do not mutate
+  // on a denied user lookup. Trusted reconciliation handles a retired source.
+  const priorSends = (await fake.stats()).totalPhysicalRequests;
+  await fake.queue({ clear: true, scripts: [{ kind: "hold_then_text", holdBarrierKey: "suspend",
+    modelId: target.modelId, text: JSON.stringify(locate) }] });
+  const pausedKey = submit(input({ pages: [supplement] }));
+  assert.ok((await fake.waitBarrier("suspend", 30_000)).arrived);
+  call("pause", pausedKey);
+  await fake.releaseBarrier("suspend");
+  const pauseState = await terminal(pausedKey);
+  assert.equal(pauseState.status, "paused");
+  const source = join(vaultRoot, supplement);
+  renameSync(source, source + ".off");
+  runtime.kick();
+  assert.equal(getResearchTask(db, pausedKey)?.status, "paused");
+  assert.throws(() => call("resume", pausedKey), /research_not_found/);
+  assert.equal(getResearchTask(db, pausedKey)?.status, "paused");
+  renameSync(source + ".off", source);
+  assert.equal((call("detail", pausedKey).task as { status: string }).status, "paused");
+  writeFileSync(source, "Field-trial Saffron 5.3 supports Linux.");
+  runtime.kick();
+  runtime.kick();
+  const stopped = getResearchTask(db, pausedKey)!;
+  assert.equal(stopped.status, "blocked");
+  assert.equal(stopped.reason, "input_changed");
+  assert.equal(stopped.report, null);
+  assert.throws(() => call("detail", pausedKey), /research_not_found/);
+  assert.equal((await fake.stats()).totalPhysicalRequests - priorSends, 1);
   const dayId = dayAccountIdFor(formatChargeDay(time));
   const prior = getBudgetAccount(db, dayId)!;
   setBudgetAccountLimit(db, { accountId: dayId, kind: "DAY", limitMu: prior.charged_mu + prior.held_mu + 100, now: time });
