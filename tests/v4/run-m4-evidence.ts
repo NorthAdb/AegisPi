@@ -165,6 +165,33 @@ assert.deepEqual(wrong.map(([label]) => label), [], "ambiguous observations must
 for (const [label, text, change] of adjacent) check(label, text, "unknown", null, change);
 for (const [label, text] of independent) check(label, text, "met", 4, {}, undefined, B);
 
+const where = { ...major, scope: "Linux x64" };
+const definite = "Cobalt 4.0 supports Linux x64.";
+const partial = "Cobalt 3.8 supports Linux x64.";
+const contexts: [string, string, "met" | "unmet" | "unknown", number | null, Partial<WatchRule>, string][] = [
+  ["next scoped major", definite, "met", 4, where, definite],
+  ["same scoped major", partial, "unmet", 3, where, partial],
+  ["specific architecture needed", "Cobalt 4.0 supports Linux.", "unknown", null, where, ""],
+  ["different architecture", "Cobalt 4.0 supports Linux ARM64.", "unknown", null, where, ""],
+  ["architecture on another OS", "Cobalt 4.0 supports Windows x64.", "unknown", null, where, ""],
+  ["composite architecture", "Cobalt 4.0 supports Linux x64 ARM.", "unknown", null, where, ""],
+  ["architecture negation", "Cobalt 4.0 does not support Linux x64.", "unknown", null, where, ""],
+  ["navigation", A + "\nOther news.", "unmet", 2, {}, A],
+  ["presentation", B + "\nFooter layout refreshed.", "met", 4, {}, B],
+  ["publication", B + "\nLast updated: May 2026.", "met", 4, {}, B],
+  ["date", B + "\n本页最后更新于 2026 年 1 月 1 日。", "met", 4, {}, B],
+  ["other section", B + "\n相关链接。", "met", 4, {}, B],
+  ["alternate subject", B + "\nFir 7.3 supports macOS.", "met", 4, {}, B],
+];
+for (const fragment of ["测试环境限定。", "上一条已被废弃。", "改为 2 cores。", "仅适配测试版。",
+  "此说法不可信。", "This was a fictional illustration.", "For demonstration purposes.",
+  "仅供参考。", "目前还只是规划。", "已废止。", "工程验证失败。", "Excluded in production."]) {
+  contexts.push(["insufficient context: " + fragment, B + fragment, "unknown", null, {}, ""]);
+}
+const differing = contexts.filter(([, body, expected, , change]) => judgeWatch({ ...rule, ...change }, body).status !== expected);
+assert.deepEqual(differing.map(([name]) => name), [], "scope and context must be provable");
+for (const [label, text, result, value, change, quote] of contexts) check(label, text, result, value, change, undefined, quote);
+
 // A bare heading, quotation, code example or two unrelated blocks must
 // not become an observation just because the standard reader flattens
 // markup. Check the same actual extraction with and without an adviser.
