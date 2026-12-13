@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { dayAccountIdFor, ensureBudgetAccount, formatChargeDay, taskAccountIdFor } from "../../src/governance/budget.ts";
 import { createPersonalTodo } from "../../src/governance/todos.ts";
+import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { captureConsole, clickConsole, watchConsole } from "../stage3/elanor-browser-evidence.ts";
 import { openCognitiveFixture, owner, router, tokens, triage } from "../v3/cognitive-fixture.ts";
@@ -83,10 +84,20 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {
       window.__g05Requests = [];
+      window.captureWrites = 0;
       const origFetch = window.fetch.bind(window);
       window.fetch = async (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
         window.__g05Requests.push({ url, method: init?.method || 'GET' });
+        if (url.endsWith('/capture-batch') && !JSON.parse(init.body).preview) {
+          window.captureWrites++;
+          if (window.dropCaptureReply) {
+            const response = await origFetch(input, init);
+            window.committedReply = response.status;
+            await response.arrayBuffer();
+            throw new TypeError('Failed to fetch');
+          }
+        }
         return origFetch(input, init);
       };
     })()`,
@@ -111,6 +122,15 @@ try {
   // 2. Keyboard-only end-to-end flow:
   // Unselected conversation -> focus & activate capture entry -> paste & submit -> navigate to workspace -> C2 search -> locate -> return to list
   const keyboardSteps: string[] = [];
+  await cdp.evalJs(`(() => {
+    window.pointerActivations = 0;
+    document.addEventListener('pointerdown', () => window.pointerActivations++, true);
+    window.clickTargets = [];
+    document.addEventListener('click', e => {
+      const el = e.target.closest('button,a');
+      window.clickTargets.push(el?.dataset.action ?? el?.dataset.navView ?? el?.tagName);
+    }, true);
+  })()`);
   const pressKey = async (key: string, code: string, vk: number, modifiers = 0) => {
     const text = key === "Enter" ? "\r" : key === " " ? " " : undefined;
     await cdp.send("Input.dispatchKeyEvent", {
@@ -144,21 +164,7 @@ try {
   await pressKey("Enter", "Enter", 13);
   await cdp.waitFor("[...document.querySelectorAll('[data-cognitive-item]')].some(el => el.textContent.includes('Keyboard flow synthetic capture') && el.textContent.includes('已消化'))");
 
-  // Reloading page after capture must NOT duplicate the capture
-  const itemsBeforeReload = await cdp.evalJs<number>("document.querySelectorAll('[data-cognitive-item]').length");
-  await cdp.send("Page.reload", {});
-  await cdp.waitFor("document.querySelectorAll('[data-cognitive-item]').length >= 1");
-  const itemsAfterReload = await cdp.evalJs<number>("document.querySelectorAll('[data-cognitive-item]').length");
-  assert.equal(itemsAfterReload, itemsBeforeReload, "page refresh must not duplicate submitted capture");
-
-  // Closing/switching reader must NOT trigger background research (0 extra model requests)
   const reqsBeforeReaderClose = (await fake.stats()).totalPhysicalRequests;
-  await clickConsole(cdp, '[data-nav-view="chat"]');
-  await cdp.waitFor("!!document.querySelector('[data-view-panel=\"chat\"]')");
-  assert.equal((await fake.stats()).totalPhysicalRequests, reqsBeforeReaderClose, "closing reader must not trigger model/research calls");
-
-  // Continue keyboard-only flow to Workspace -> C2 search -> locate -> return to list
-  await cdp.evalJs("document.body.focus()");
   const tabsToWorkspace = await tabUntilFocused('[data-nav-view="workspace"]');
   keyboardSteps.push(`Tab x${tabsToWorkspace} -> Enter [data-nav-view="workspace"]`);
   await pressKey("Enter", "Enter", 13);
@@ -184,6 +190,11 @@ try {
   await pressKey("Enter", "Enter", 13);
   await cdp.waitFor("!document.querySelector('[data-wiki-located]') && document.activeElement === document.querySelector('[data-action=\"wiki-locate\"]')");
   keyboardSteps.push("Focus restored to triggering locate button");
+  const pointerActivations = await cdp.evalJs<number>("window.pointerActivations");
+  const activations = await cdp.evalJs<string[]>("window.clickTargets");
+  assert.equal(pointerActivations, 0);
+  assert.deepEqual(activations, ["empty-open-capture", "submit-capture", "workspace", "wiki-search-submit", "wiki-locate", "wiki-locate-back"]);
+  assert.equal((await fake.stats()).totalPhysicalRequests, reqsBeforeReaderClose, "closing reader must not trigger model/research calls");
 
   // Verify query and ref never leaked into URL or web storage
   const storageAudit = await cdp.evalJs<{ href: string; ls: string; ss: string }>(`({
@@ -239,6 +250,18 @@ try {
   assert.equal(modelStats.records.filter((r) => r.markerHits?.[localOnlyCanary]).length, 0,
     "local-only canary must have ZERO hits in actual model requests");
 
+  // Cancel real local read access. The next host rejection must purge title,
+  // snippet, count, version and located text, even after access is restored.
+  const setAccess = govDb.prepare("UPDATE scopes SET cancelled=? WHERE scope_id=?");
+  setAccess.run(1, owner.scopeId);
+  try {
+    await clickConsole(cdp, '[data-action="wiki-locate"]');
+    await cdp.waitFor("!!document.querySelector('[data-wiki-search-error=forbidden]')");
+    assert.equal(await cdp.evalJs(`document.querySelectorAll('[data-wiki-hit],[data-wiki-located],[data-wiki-search-meta],[data-wiki-coverage]').length`), 0);
+    assert.equal(await cdp.evalJs(`document.querySelector('[data-wiki-search-panel]').textContent.includes('仅本地私密参考')`), false);
+  } finally { setAccess.run(0, owner.scopeId); }
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-wiki-hit]')"), false);
+
   // 4. File change -> 409 version_changed -> clears located pane, prompts re-search, NO fallback to /api/v3/wiki/file
   await cdp.evalJs(`(() => {
     const input = document.querySelector('[data-wiki-search-input]');
@@ -270,6 +293,38 @@ try {
   const fileReadsAfter404 = await cdp.evalJs<number>("window.__g05Requests.filter(r => r.url.includes('/api/v3/wiki/file')).length");
   assert.equal(fileReadsAfter404, fileReadsBefore409, "404 must never fallback to path read");
 
+  // Drop the acknowledgement only after the real host has accepted a second
+  // capture. Refresh must neither replay the POST nor create a duplicate row.
+  await clickConsole(cdp, '[data-nav-view="approvals"]');
+  await cdp.waitFor("!!document.querySelector('[data-action=open-capture]')");
+  if (!await cdp.evalJs("!!document.querySelector('#batch-paste')")) {
+    await clickConsole(cdp, '[data-action="open-capture"]');
+  }
+  await cdp.waitFor("!!document.querySelector('#batch-paste')");
+  await fake.queue({ scripts: [{ modelId: router, kind: "text", text: JSON.stringify(triage("worth_reading")) }] });
+  await cdp.evalJs("window.dropCaptureReply = true; document.querySelector('#batch-paste').focus()");
+  await cdp.send("Input.insertText", { text: "Dropped acknowledgement synthetic capture." });
+  await cdp.waitFor("document.querySelector('#batch-paste').closest('form').textContent.includes('识别 1 条')");
+  await clickConsole(cdp, '[data-action="submit-capture"]');
+  await cdp.waitFor("document.body.textContent.includes('投递结果未确认') && window.committedReply === 202");
+  await cdp.waitFor("document.querySelectorAll('[data-cognitive-item]').length === 2 && document.body.textContent.includes('Dropped acknowledgement')");
+  assert.equal(await cdp.evalJs("window.captureWrites"), 2);
+  const rows = () => Number(govDb.prepare("SELECT count(*) n FROM cognitive_items").get()?.n);
+  assert.equal(rows(), 2);
+  await cdp.send("Page.reload", {});
+  await cdp.waitFor("window.captureWrites === 0 && document.querySelectorAll('[data-cognitive-item]').length === 2 && [...document.querySelectorAll('[data-cognitive-item]')].every(el => el.textContent.includes('已消化'))");
+  assert.equal(rows(), 2);
+  const store = createCognitiveStore(govDb);
+  const cogOwner = cognitive.console(owner.principalId, owner.scopeId).owner;
+  for (let i = 0; i < 18; i++) {
+    const { item } = store.enqueue(cogOwner, { url: null, hash: "touch-" + i, title: "移动端测试资料 " + i,
+      text: "Synthetic scroll fixture " + i, kind: "batch_paste", warnings: [], now: now - 5000 - i });
+    store.updateItem(cogOwner, item.item_id, "QUEUED", "FAILED", { error_code: "capture_web_unavailable" });
+  }
+  await clickConsole(cdp, '[data-nav-view="workspace"]');
+  await cdp.waitFor("!!document.querySelector('[data-wiki-search-input]')");
+  assert.equal(await cdp.evalJs("window.captureWrites"), 0);
+
   // 6. Responsive 390x844 mobile + dark/light/system + prefers-reduced-motion audit
   await cdp.send("Emulation.setEmulatedMedia", {
     features: [
@@ -286,15 +341,42 @@ try {
   await cdp.waitFor("document.documentElement.dataset.theme === 'light'");
   await captureConsole(cdp, undefined, "g05-mobile-workspace-light");
 
-  // Verify mobile inbox back-button preserves selection and focus
-  await clickConsole(cdp, '[data-open-drawer="threads"]');
-  await clickConsole(cdp, '[data-nav-view="approvals"]');
-  await cdp.waitFor("document.querySelectorAll('[data-cognitive-item]').length >= 1");
-  await clickConsole(cdp, '[data-cognitive-item]');
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
+  await cdp.waitFor("visualViewport.scale >= 1.99");
+  await captureConsole(cdp, undefined, "g05-mobile-zoom-200");
+  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await cdp.waitFor("visualViewport.scale === 1");
+  const tap = async (selector: string) => {
+    const point = await cdp.waitFor<{ x: number; y: number }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      const {left, top, width, height} = el.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2;
+      return el.contains(document.elementFromPoint(x, y)) && {x, y};
+    })()`);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await tap('[data-open-drawer="threads"]');
+  await cdp.waitFor("document.activeElement.matches('[data-close-drawer=threads]')");
+  await pressKey("Escape", "Escape", 27);
+  await cdp.waitFor("document.activeElement.matches('[data-open-drawer=threads]') && !document.querySelector('[data-mobile-drawer]')");
+  await tap('[data-open-drawer="threads"]');
+  await tap('[data-nav-view="approvals"]');
+  await cdp.waitFor("document.querySelectorAll('[data-cognitive-item]').length === 20");
+  const card = '[data-inbox-list] [data-cognitive-item]:nth-child(12)';
+  await cdp.evalJs(`document.querySelector('${card}').scrollIntoView({block:'center', behavior:'instant'})`);
+  const scrollTop = await cdp.waitFor<number>("document.querySelector('[data-inbox-list]').scrollTop");
+  const beforeClose = (await fake.stats()).totalPhysicalRequests;
+  await tap(card);
   await cdp.waitFor("document.querySelector('[data-view-panel=\"approvals\"]')?.dataset.mobileDetail === 'true'");
   await captureConsole(cdp, undefined, "g05-mobile-inbox-detail");
-  await clickConsole(cdp, '[data-action="inbox-back"]');
+  await tap('[data-action="inbox-back"]');
   await cdp.waitFor("!document.querySelector('[data-view-panel=\"approvals\"]')?.dataset.mobileDetail");
+  await cdp.waitFor(`document.activeElement === document.querySelector('${card}') && document.activeElement.dataset.selected === 'true'`);
+  assert.equal(await cdp.evalJs("document.querySelector('[data-inbox-list]').scrollTop"), scrollTop);
+  assert.equal((await fake.stats()).totalPhysicalRequests, beforeClose);
   await captureConsole(cdp, undefined, "g05-mobile-inbox-list");
 
   // 7. Logout clears state cleanly
@@ -304,9 +386,11 @@ try {
 
   console.log(JSON.stringify({
     status: "PASS",
-    keyboardOnlyFlow: { passed: true, steps: keyboardSteps, misclicks: 0, blocks: 0 },
+    keyboardOnlyFlow: { passed: true, steps: keyboardSteps, pointerActivations, activations },
     c2SearchLocate: { byteMatched: true, localOnlyVisibleLocally: true, localOnlyModelLeaks: 0, handled409: true, handled404: true, pathFallbacks: 0 },
     noDuplicateOnRefresh: true,
+    droppedAcknowledgement: true, revokedScopePurged: true, delayedLocationDiscarded: true,
+    mobile: { scrollTop, focusRestored: true, zoom: 2, touch: true },
     noResearchOnReaderClose: true,
     sidebarBadgeVerified: true,
     boundMuDisplayed: true,

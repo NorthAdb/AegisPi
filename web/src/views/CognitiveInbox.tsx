@@ -133,7 +133,7 @@ export function CaptureComposer({
           id="batch-paste"
           rows={3}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => { setFeedback(""); setText(event.target.value); }}
           disabled={!canCapture}
           placeholder="粘贴微信链接、文字摘录或早报。用空行分隔多条内容。"
           className="w-full rounded-lg border border-line bg-surface p-2.5 text-xs text-ink focus:border-accent focus:outline-none"
@@ -152,14 +152,14 @@ export function CaptureComposer({
             aria-label="导入模式"
             className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink"
             value={mode}
-            onChange={(event) => setMode(event.target.value as CaptureMode)}
+            onChange={(event) => { setFeedback(""); setMode(event.target.value as CaptureMode); }}
           >
             <option value="auto">自动识别</option>
             <option value="briefing">作为早报导入</option>
             <option value="batch">普通批量投递</option>
           </select>
           <span role="status" className="text-xs text-muted">
-            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : count ? `识别 ${count} 条` : feedback}
+            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || (count ? `识别 ${count} 条` : "")}
           </span>
         </div>
       </form>
