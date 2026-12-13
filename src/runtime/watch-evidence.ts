@@ -1,6 +1,6 @@
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
-import { getResearchTask, researchCanRead } from "../governance/research.ts";
+import { getResearchTask, researchCanRead, researchSnapshot } from "../governance/research.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 import { vaultVersion } from "../governance/vault-ledger.ts";
 import type { WatchBasis, WatchOrigin } from "../governance/watch.ts";
@@ -47,6 +47,13 @@ export function createWatchEvidence(host: AegisHostRuntime, owner: CognitiveOwne
       state: edited ? "edited" : frozen.reviewAt !== null && frozen.reviewAt <= now() ? "expired" : "current" };
   }
 
+  function missing(origin: WatchOrigin, evidenceId: string, versionId: string, prior: WatchBasis): WatchBasis {
+    const { state: _, fingerprint, ...saved } = prior;
+    const original = basis(origin, evidenceId, saved); // Re-scan every archived field, not just the title.
+    if (versionId !== saved.versionId || original.fingerprint !== fingerprint) return hidden();
+    return { ...original, state: "missing", quotes: [], anchors: [] };
+  }
+
   // A subsequent *approved* additive revision retaining these exact bytes
   // is not a manual edit. Require a complete chain, not just a matching prefix
   // or a current page with the same digest after an intervening edit.
@@ -88,10 +95,7 @@ export function createWatchEvidence(host: AegisHostRuntime, owner: CognitiveOwne
       // still passed C1. A damaged immutable archive must not be silently
       // replaced by the current page or even the earlier cached quote.
       if (!old) return hidden();
-      const { state: _, fingerprint, ...saved } = old.prior;
-      if (saved.versionId !== versionId || stamp(old.origin, row.fingerprint, saved) !== fingerprint) return hidden();
-      guard(saved.text);
-      return [{ origin: old.origin, decision: { ...old.prior, state: "missing", quotes: [], anchors: [] } }];
+      return [{ origin: old.origin, decision: missing(old.origin, row.fingerprint, versionId, old.prior) }];
     }
     const capture = evidence.snapshots.find(s => s.basis === "archived_body");
     if (!capture || capture.versionId !== raw.versionId || capture.content !== raw.content ||
@@ -105,20 +109,43 @@ export function createWatchEvidence(host: AegisHostRuntime, owner: CognitiveOwne
     });
   }
 
-  function gap(origin: Extract<WatchOrigin, { kind: "research" }>) {
+  function gap(origin: Extract<WatchOrigin, { kind: "research" }>, prior?: WatchBasis) {
     rootEpoch();
     const task = getResearchTask(db, origin);
     if (!task || !["completed", "partial"].includes(task.status) || !task.report ||
         task.principalId !== owner.principalId || task.vaultBinding !== owner.vaultBinding ||
         task.scopeId !== owner.scopeId || task.runtimeEpoch !== host.runtimeEpoch || !researchCanRead(db, task)) return hidden();
-    const live = research.report(task);
-    const saved = task.report as typeof live & { question?: string };
-    if (saved.question !== undefined && saved.question !== task.request.question) return hidden();
-    for (const key of Object.keys(live) as (keyof typeof live)[]) {
-      if (canonicalJson(saved[key]) !== canonicalJson(live[key])) return hidden();
+    const { question, itemIds, pages, urls, extraPages, materials } = task.request;
+    const saved = task.report as ReturnType<typeof research.report> & { question?: string };
+    if (saved.question !== undefined && saved.question !== question) return hidden();
+    const versionId = task.taskId + ":" + task.revision;
+    const evidenceId = sha256Hex(canonicalJson([task.intentHash, saved]));
+    let regenerated: ReturnType<typeof research.report> | undefined;
+    try { regenerated = research.report(task); } catch { /* Not proof that a snapshot is missing. */ }
+    const live = regenerated;
+    if (!live || (Object.keys(live) as (keyof typeof live)[]).some(k => canonicalJson(saved[k]) !== canonicalJson(live[k]))) {
+      // A withdrawn parent, a different report or a changed original is not
+      // a missing snapshot. Require the same locally authorized input set,
+      // including each live parent, before returning even a gap title.
+      if (!prior || prior.reason !== question || saved.nextChecks[origin.gapIndex] !== prior.text) return hidden();
+      const active = research.prepare(itemIds, pages, urls, extraPages);
+      if (canonicalJson(active.materials) !== canonicalJson(materials) || canonicalJson(active.urls) !== canonicalJson(urls)) {
+        return hidden();
+      }
+      const required = new Set([...active.materials, ...prior.anchors].map(ref => ref.versionId));
+      let damaged = false;
+      for (const id of required) {
+        try { if (!researchSnapshot(db, task, id)) damaged = true; }
+        catch (error) {
+          if (!(error instanceof Error) || error.message !== "research_stale") return hidden();
+          damaged = true;
+        }
+      }
+      if (!damaged || !researchCanRead(db, task)) return hidden();
+      return missing(origin, evidenceId, versionId, prior);
     }
-    const premise = researchPremise(task.request.question, live, origin.gapIndex, task.updatedAt) ?? hidden();
-    return basis(origin, task.intentHash, { ...premise, versionId: task.taskId + ":" + task.revision });
+    const premise = researchPremise(question, live, origin.gapIndex, task.updatedAt) ?? hidden();
+    return basis(origin, evidenceId, { ...premise, versionId });
   }
 
   function choices(proposalId: string) {
@@ -132,7 +159,7 @@ export function createWatchEvidence(host: AegisHostRuntime, owner: CognitiveOwne
         const rows = wiki(origin.proposalId, prior ? { origin, prior } : undefined);
         decision = rows.find(c => c.origin.kind === "wiki" && c.origin.claimId === origin.claimId)?.decision ?? hidden();
       } else if (origin.kind === "research" && Object.keys(origin).length === 4) {
-        decision = gap(origin);
+        decision = gap(origin, prior);
       } else return hidden();
       if (prior && prior.fingerprint !== decision.fingerprint) return hidden();
       return decision;
