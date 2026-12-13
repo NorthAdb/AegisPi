@@ -3,7 +3,7 @@ import { sha256Hex } from "../../governance/canonical.ts";
 import type { CognitiveOwner } from "../../governance/cognitive-store.ts";
 import { withImmediateTx } from "../../governance/db.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
-import { listWorkspaceFiles, readWorkspaceFile } from "../workspace/reader.ts";
+import { listWorkspaceFilePaths, readWorkspaceFile } from "../workspace/reader.ts";
 import { bestOccurrence } from "./archive-window.ts";
 import { observeVaultFile, verifyVaultParents } from "./vault-evidence.ts";
 import { indexedTerms, occurrences, wikiQuery } from "./wiki-terms.ts";
@@ -76,12 +76,8 @@ export function createWikiIndex(options: {
   function reconcile(only?: string) {
     const stats = { read: 0, bytes: 0, replaced: 0, deleted: 0, blocks: 0 };
     const previous = new Map(documents().map(doc => [doc.rel_path, doc]));
-    const paths = only ? [only] : listWorkspaceFiles(root, {
-      directory: "wiki/topics", skipUnavailable: true, mayWalk: () => false, mayRead: path => topic.test(path),
-    }).map(file => {
-      stats.read++;
-      stats.bytes += file.sizeBytes;
-      return file.relPath;
+    const paths = only ? [only] : listWorkspaceFilePaths(root, {
+      directory: "wiki/topics", mayWalk: () => false, mayRead: path => topic.test(path),
     });
     for (const path of paths) {
       const changed = replace(path, stats, previous.get(path));
@@ -103,7 +99,7 @@ export function createWikiIndex(options: {
   function search(query: string, limit = 5, mode: Mode = "manual", units = mode === "related" ? 1200 : undefined) {
     const { values, match, truncated } = wikiQuery(query);
     const coverage = { truncated, indexLag: false, titleOnly: false };
-    const visible = new Map<number, Document>();
+    const visible = new Map<number, { doc: Document; page: NonNullable<ReturnType<typeof inspect>> }>();
     if (match) for (const doc of documents()) {
       const page = inspect(doc.rel_path, mode);
       if (!page) continue;
@@ -111,7 +107,7 @@ export function createWikiIndex(options: {
         coverage.indexLag = true;
         continue;
       }
-      visible.set(doc.id, doc);
+      visible.set(doc.id, { doc, page });
     }
     // Never use global document frequencies or apply LIMIT before authorization.
     const ids = JSON.stringify([...visible.keys()]);
@@ -119,13 +115,7 @@ export function createWikiIndex(options: {
       "SELECT DISTINCT doc_id FROM wiki_index_blocks JOIN wiki_index_fts ON wiki_index_fts.rowid=wiki_index_blocks.id " +
       "WHERE doc_id IN (SELECT value FROM json_each(?)) AND wiki_index_fts MATCH ?").all(ids, match) : [];
     const candidates = matched.flatMap(row => {
-      const doc = visible.get(Number(row.doc_id))!;
-      const page = inspect(doc.rel_path, mode);
-      if (!page) return [];
-      if (doc.version_id !== page.version.versionId || doc.digest !== page.file.contentDigest) {
-        coverage.indexLag = true;
-        return [];
-      }
+      const { doc, page } = visible.get(Number(row.doc_id))!;
       const content = page.file.content;
       const hit = bestOccurrence(content, values);
       if (!hit) return [];
@@ -153,7 +143,7 @@ export function createWikiIndex(options: {
       return { ...window, anchorByte, path: doc.rel_path, title: page.title, versionId: doc.version_id,
         sourceId: page.version.sourceId, digest: doc.digest };
     });
-    const indexVersion = sha256Hex(JSON.stringify([mode, ...Array.from(visible.values(), doc => doc.version_id)]));
+    const indexVersion = sha256Hex(JSON.stringify([mode, ...Array.from(visible.values(), ({ doc }) => doc.version_id)]));
     return { hits, coverage, indexVersion };
   }
 

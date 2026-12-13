@@ -133,6 +133,49 @@ export function readWorkspaceFile(root: string, relPath: string) {
   }
 }
 
+export function listWorkspaceFilePaths(
+  root: string,
+  options: { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean } = {},
+): string[] {
+  try {
+    const base = validateWorkspaceReadRoot(root);
+    const directory = options.directory ?? "";
+    const selected = directory ? validateAndResolveWorkspacePath(base, directory, "directory") : undefined;
+    if (selected?.ok && selected.segments.length > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
+    if (selected && !selected.ok) throw new WorkspaceReadError(selected.code);
+    const prefix = selected?.normalizedRelPath ?? "";
+    const paths: string[] = [];
+    let entries = 0;
+    function walk(relDir: string, depth: number): void {
+      if (depth > MAX_DEPTH) throw new WorkspaceReadError("workspace_list_too_deep");
+      const current = relDir ? validateAndResolveWorkspacePath(validateWorkspaceReadRoot(base), relDir, "directory") : undefined;
+      if (current && !current.ok) throw new WorkspaceReadError(current.code);
+      const dir = opendirSync(current?.absolutePath ?? validateWorkspaceReadRoot(base));
+      try {
+        for (let item; (item = dir.readSync()) !== null;) {
+          if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");
+          const relPath = relDir ? relDir + "/" + item.name : item.name;
+          if (item.isDirectory()) {
+            if (options.mayWalk && !options.mayWalk(relPath)) continue;
+            const child = validateAndResolveWorkspacePath(base, relPath, "directory");
+            if (!child.ok) throw new WorkspaceReadError(child.code);
+            walk(relPath, depth + 1);
+          } else if (!options.mayRead || options.mayRead(relPath)) {
+            paths.push(relPath);
+          }
+        }
+      } finally {
+        dir.closeSync();
+      }
+    }
+    walk(prefix, selected?.segments.length ?? 0);
+    return paths.sort((a, b) => a.localeCompare(b));
+  } catch (error) {
+    if (error instanceof WorkspaceReadError) throw error;
+    throw new WorkspaceReadError("workspace_list_failed");
+  }
+}
+
 export function listWorkspaceFiles(
   root: string,
   options: { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean; skipUnavailable?: boolean } = {},
