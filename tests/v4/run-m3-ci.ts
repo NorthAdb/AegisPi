@@ -1,0 +1,244 @@
+// Hosted evidence index, not a grader. A zero command exit never substitutes for an R01–R06 audit.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { findHeadlessBrowser } from "../fakes/platform-helpers.ts";
+
+const signed = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
+const candidate = process.cwd();
+const [, , baseFlag, baseDir, outFlag, outDir] = process.argv;
+assert(baseFlag === "--baseline" && baseDir && outFlag === "--out" && outDir && process.argv.length === 6,
+  "Usage: node tests/v4/run-m3-ci.ts --baseline <clean built signed M2> --out <new directory>");
+const baseline = resolve(baseDir);
+const out = resolve(outDir);
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
+const sha = git(candidate, "rev-parse", "HEAD");
+const head = process.env.M3_HEAD_SHA ?? sha;
+assert.match(head, /^[0-9a-f]{40}$/);
+assert.equal(sha, process.env.GITHUB_SHA ?? sha);
+assert.equal(git(baseline, "rev-parse", "HEAD"), signed);
+for (const dir of [baseline, candidate]) {
+  assert.equal(git(dir, "rev-parse", "--is-shallow-repository"), "false");
+  git(dir, "diff", "--quiet", "HEAD");
+  assert(existsSync(join(dir, "web/dist/index.html")), "Build each checkout's production web assets first");
+}
+git(candidate, "merge-base", "--is-ancestor", signed, head);
+git(candidate, "merge-base", "--is-ancestor", head, sha);
+assert.equal(process.version, "v22.23.5");
+assert.equal(process.versions.sqlite, "3.54.1");
+if (process.env.GITHUB_ACTIONS === "true") assert.equal(process.env.M3_NPM_VERSION, "10.9.9");
+const contract = "evals/v4-m3/acceptance-contract.json";
+const groups = JSON.parse(readFileSync(contract, "utf8")).gates as { id: string; denominator: number; checks: unknown[] }[];
+assert.deepEqual(groups.map(g => [g.id, g.denominator, g.checks.length]), [
+  ["R01", 3, 3], ["R02", 6, 6], ["R03", 8, 8], ["R04", 5, 5], ["R05", 7, 7], ["R06", 3, 3],
+]);
+
+type Label = "before" | "after" | "research";
+type Run = {
+  checkout: "candidate" | "signed-m2"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
+  exitCode: number | null; signal: string | null; durationMs: number; notRunReason?: string;
+  receipt?: ReturnType<typeof receipts>;
+};
+const commands: Run[] = [];
+const images: { name: string; sha256: string }[] = [];
+type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
+const visual: { label: Label; verified: boolean; count: number; browser?: string; fontSamples?: Font[][] }[] = [];
+const docker = spawnSync("docker", ["version", "--format", "{{.Server.Os}}"], {
+  timeout: 10000, windowsHide: true, encoding: "utf8",
+});
+const daemon = docker.status === 0 && /^(linux|windows)$/.test(docker.stdout.trim()) ? docker.stdout.trim() : "unavailable";
+mkdirSync(out); // Do not overwrite an earlier attempt.
+const scratch = mkdtempSync(join(tmpdir(), "m3-ci-"));
+const results = {
+  signedM2: signed, branchHead: head, testedCommit: sha, contractBlob: git(candidate, "rev-parse", "HEAD:" + contract),
+  platform: process.platform, arch: process.arch, node: process.version, npm: process.env.M3_NPM_VERSION,
+  sqlite: process.versions.sqlite,
+  dockerServer: daemon, startedAt: new Date().toISOString(), commands, visual, images,
+  scope: "Hosted synthetic fixtures. Exit status is not stage acceptance; no paid models or human review.",
+};
+function save() {
+  writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 2) + "\n");
+}
+
+// Only public counters, categorical outcomes and R03 transitions enter the artifact.
+// A pretty-printed receipt may span lines; supporting log messages are not receipts.
+const publicFields = new Set((
+  "status schema interrupted unchangedTables paired oldRefsReadable staleQueuedResumable laterRevocation " +
+  "reservations worstMu cap200 cap199 chargedAfterCorrection chargedAfterCancel limits tools models races oneStep oneDay " +
+  "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
+  "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
+  "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
+  "reloadedAnchors approvedFixtureRequests unapprovedRequests disclosureRevocation scopeRevocation modelCalls " +
+  "cut control calls before after restarts restart reports results settledMu heldMu conservativeMu remainingMu " +
+  "strongKills restartsPerCut controlCases groups report boundary e06 refused researchWikiWrites researchProposals " +
+  "memoryChanges chargedResearchMu physicalRequests approved duplicateWrites records entry order matrix " +
+  "physicalIncludingCaptures hostTasks screenshotsRequested checkedFrames lostReceiptCreates pausedResume " +
+  "closedBrowser readRevoked noWriteback realModel humanReview"
+).split(" "));
+const labels = new Set((
+  "PASS FAIL NOT_RUN queued running paused completed partial blocked cancelled failed " +
+  "reserved unknown result before-terminal after-terminal resume binding version revoked expired mismatch cancel " +
+  "migration first-account step-inside step-after terminal-inside terminal-after snapshot-inside snapshot-after " +
+  "fingerprint exclusive deadline step_unknown scope_complete user_cancelled user_paused unauthorized input_changed " +
+  "tool_limit model_limit cost_limit missing_source model_unavailable execution_failed watchdog no_progress " +
+  "selection chat normal reversed restored retained sufficient lookup gap decide search locate web duplicate finish"
+).split(" "));
+function publicValue(value: unknown): unknown {
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string" && (labels.has(value) || /^\d+\/\d+$/.test(value))) return value;
+  if (Array.isArray(value)) return value.map(publicValue).filter(v => v !== undefined);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).filter(([k]) => publicFields.has(k)).map(([k, v]) => [k, publicValue(v)]));
+  }
+  return undefined;
+}
+function receipts(output: string) {
+  const observations: Record<string, unknown>[] = [];
+  let part = "";
+  for (const line of output.split(/\r?\n/)) {
+    if (!part && !line.trimStart().startsWith("{")) continue;
+    part += line + "\n";
+    if (!line.trimEnd().endsWith("}")) continue;
+    try {
+      observations.push(JSON.parse(part));
+      part = "";
+    } catch { /* There may be more lines of this object. */ }
+  }
+  const verified = !part && observations.at(-1)?.status === "PASS" &&
+    !observations.some(item => item.status === "FAIL" || item.status === "NOT_RUN");
+  return { verified, observations: observations.map(publicValue) };
+}
+
+// Continue independent checks after a failure, but never convert failure or omission to success.
+let browserUnavailable = false;
+function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false) {
+  const [entry, ...args] = command.split(" ");
+  assert(entry);
+  const started = Date.now();
+  console.log("::group::node " + command);
+  const notRunReason = browserUnavailable ? "Chromium or Edge unavailable" :
+    !existsSync(join(cwd, entry)) ? "Required entry is missing" : undefined;
+  const child = notRunReason ? undefined : spawnSync(process.execPath, [entry, ...args, ...extra], {
+    cwd, windowsHide: true, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
+    stdio: ["ignore", requireReport ? "pipe" : "inherit", "inherit"],
+  });
+  const receipt = requireReport && child ? receipts(child.stdout ?? "") : undefined;
+  if (child?.stdout) process.stdout.write(child.stdout);
+  const row: Run = {
+    checkout: cwd === candidate ? "candidate" : "signed-m2",
+    command: "node " + [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
+    status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",
+    receipt,
+    exitCode: child?.status ?? null, signal: child?.signal ?? null, durationMs: Date.now() - started, notRunReason,
+  };
+  console.log("::endgroup::");
+  console.log(JSON.stringify(row));
+  commands.push(row);
+  save();
+}
+
+function verifyScreens(label: Label) {
+  const source = join(scratch, label);
+  const summary: typeof visual[number] = { label, verified: false, count: 0 };
+  visual.push(summary);
+  try {
+    mkdirSync(join(out, label));
+    const names = new Set<string>();
+    for (const file of readdirSync(source, { withFileTypes: true })) {
+      if (!file.isFile() || !file.name.endsWith(".png")) continue;
+      const match = /^[a-z0-9-]+-(\d+)x(\d+)-(dark|light)\.png$/.exec(file.name);
+      assert(match, "Unexpected PNG name");
+      const data = readFileSync(join(source, file.name));
+      assert.equal(data.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      assert.equal(data.readUInt32BE(16), Number(match[1]));
+      assert.equal(data.readUInt32BE(20), Number(match[2]));
+      writeFileSync(join(out, label, file.name), data, { flag: "wx" });
+      images.push({ name: label + "/" + file.name, sha256: createHash("sha256").update(data).digest("hex") });
+      names.add(file.name);
+      summary.count++;
+    }
+    if (label === "research") {
+      for (const stage of ["running", "partial", "recovery", "report"])
+        for (const size of ["1280x800", "390x844"])
+          for (const theme of ["dark", "light"])
+            assert(names.has([stage, size, theme].join("-") + ".png"), "Missing " + [stage, size, theme].join("-"));
+    } else {
+      const meta = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
+      assert.equal(meta.commit, label === "before" ? signed : sha);
+      assert.equal(meta.label, label);
+      assert.equal(meta.shotCount, names.size);
+      assert(names.size >= 58, "Missing signed G05 visual controls");
+      assert.match(meta.environment.browser, /^[a-zA-Z]+\/[0-9.]+$/);
+      summary.browser = meta.environment.browser;
+      const { fonts } = JSON.parse(readFileSync(join(source, "fonts.json"), "utf8"));
+      // CJK, Latin, version and money, then the same four with fallback; an empty probe is not coverage.
+      assert.equal(fonts.length, 8);
+      summary.fontSamples = fonts.map((sample: { fonts: Font[] }) =>
+        sample.fonts.map(({ familyName, glyphCount, isCustomFont }) => ({ familyName, glyphCount, isCustomFont })));
+      if (label === "after") {
+        const controls = images.filter(i => i.name.startsWith("before/")).map(i => i.name.slice(7));
+        assert.deepEqual([...names].sort(), controls.sort());
+      }
+    }
+    summary.verified = true;
+  } catch (error) {
+    console.error("Incomplete " + label + " screenshots:", error instanceof Error ? error.message : "unknown");
+  }
+  save();
+}
+
+const m3 = (command: string) => run(command, candidate, [], true);
+
+try {
+  save();
+  m3("tests/v4/run-m3-storage.ts");
+  m3("tests/v4/run-m3-storage.ts --paired");
+  m3("tests/v4/run-m3-evidence.ts");
+  m3("tests/v4/run-m3-adapter.ts");
+  m3("tests/v4/run-m3-runtime.ts");
+  m3("tests/v4/run-m3-recovery.ts");
+  m3("tests/v4/run-m3-isolation.ts");
+  run("tests/stage3/run-r08c-web.ts");
+  run("tests/stage3/run-watchdog.ts");
+  if (process.platform === "win32") {
+    // The original Linux gates remain separate and unchanged.
+    for (const entry of [
+      "tests/stage3/run-all.ts --check-foundation", "tests/v4/run-g04-cli-boundary.ts", "tests/v3/run-sdk-compat.ts",
+      "tests/v3/run-db-v19-migration.ts", "tests/v4/run-vault-ledger.ts", "tests/v4/run-wiki-migration.ts",
+      "tests/v4/run-wiki-revisions.ts", "tests/v4/run-wiki-revisions.ts --paired", "tests/v4/run-cognitive-disclosure.ts",
+      "tests/v3/run-capture-batch.ts", "tests/v3/run-radar-grok-sentinel.ts", "tests/week1/run-all.ts", "evals/v4-m1/run-k06.ts --full",
+      "evals/v4-m2/run-b03-candidate.ts", "tests/v4/run-m2-evidence.ts", "tests/v4/run-m2-http.ts",
+      "tests/v4/run-m2-decisions.ts", "tests/v4/run-m2-recovery.ts", "tests/v4/run-m2-compile-recovery.ts",
+      "tests/v4/run-m2-provenance.ts", "tests/v4/run-m2-lint-pagination.ts",
+    ]) run(entry);
+  }
+  try { process.env.AEGISPI_BROWSER_EXE = findHeadlessBrowser(); }
+  catch {
+    console.error("No hosted Chromium/Edge. Browser checks NOT_RUN; mandatory gate cannot pass.");
+    browserUnavailable = true;
+  }
+  if (process.platform === "win32") {
+    run("tests/v4/run-g05-browser-e2e.ts");
+    run("tests/v4/run-m2-browser.ts");
+  }
+  process.env.M3_SCREENSHOTS = join(scratch, "research");
+  m3("tests/v4/run-m3-browser.ts");
+  verifyScreens("research");
+  delete process.env.M3_SCREENSHOTS;
+  process.env.AEGIS_VISUAL_REVIEW = "1";
+  for (const label of ["before", "after"] as const) {
+    run("tests/v4/capture-g05-evidence.ts", label === "before" ? baseline : candidate,
+      ["--out", join(scratch, label), "--label", label, "--strict"]);
+    verifyScreens(label);
+  }
+  const failed = commands.filter(c => c.status !== "PASS").length;
+  console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed, visual }));
+  if (failed || visual.some(v => !v.verified)) process.exitCode = 1;
+} finally {
+  save();
+  rmSync(scratch, { recursive: true, force: true });
+}
