@@ -280,6 +280,50 @@ jobs:
           fs.rmdirSync(probe);
           console.log("Canonical temporary path and rename verified");
           '@ | node
+      # Separate, finite host preparation. No application input,
+      # model call, protection operation or settings change in this step.
+      # A later process does not inherit this assembly. Cache warmth is unknown.
+      - name: Check native Windows PowerShell and framework availability once
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @'
+          const { spawnSync } = require("node:child_process");
+          const { join } = require("node:path");
+          const assert = require("node:assert/strict");
+          const root = process.env.SystemRoot;
+          assert.equal(process.platform, "win32");
+          assert(root);
+          const script = [
+            "$ErrorActionPreference = 'Stop'",
+            "$clock = [Diagnostics.Stopwatch]::StartNew()",
+            "if ([Math]::Sqrt(81) -ne 9) { exit 41 }",
+            "[Console]::Out.WriteLine('started=' + $clock.ElapsedMilliseconds)",
+            "Add-Type -AssemblyName System.Security",
+            "[Console]::Out.WriteLine('loaded=' + $clock.ElapsedMilliseconds)",
+            "$ok = $false",
+            "foreach ($a in [AppDomain]::CurrentDomain.GetAssemblies()) { if ($a.GetName().Name -eq 'System.Security') { $ok = $true; break } }",
+            "if (!$ok) { exit 42 }",
+            "[Console]::Out.WriteLine('available=' + $clock.ElapsedMilliseconds)"
+          ].join("\n");
+          const start = performance.now();
+          const child = spawnSync(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+            ["-NoProfile", "-NonInteractive", "-Command", script], {
+              env: { SystemRoot: root }, windowsHide: true, timeout: 90_000, maxBuffer: 32_768,
+              encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
+            });
+          const durationMs = Math.round(performance.now() - start);
+          const lines = (child.stdout ?? "").trim().split(/\r?\n/);
+          const values = ["started", "loaded", "available"].map((name, i) => {
+            const match = lines[i]?.match(/^([a-z]+)=(\d+)$/);
+            return match?.[1] === name ? Number(match[2]) : null;
+          });
+          const ok = durationMs <= 90_000 && !child.error && child.status === 0 && lines.length === 3 &&
+            values.every((v, i) => Number.isSafeInteger(v) && v >= 0 && (!i || values[i-1] <= v));
+          console.log("Framework readiness " + JSON.stringify({ status: ok ? "PASS" : "FAIL", durationMs,
+            processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
+          if (!ok) process.exitCode = 1;
+          '@ | node --input-type=commonjs
       - name: Measure the inert Windows helper before the hosted gates
         id: system_probe
         if: runner.os == 'Windows'
