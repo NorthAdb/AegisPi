@@ -1,6 +1,6 @@
 # M2 开工交接 · 可信知识修订
 
-**待开工**　[M1 已签收](M1-FINAL-REPORT.md)，产品基线 `869eca8`，分支 `codex/v4`，治理库 v21。此单记录下一轮的输入、实现入口及验收顺序。本轮仅做开工准备，未改生产代码、数据库或测试。M2 的 E01～E07 目标验收均为 NOT_RUN。
+**开工时基线**　[M1 已签收](M1-FINAL-REPORT.md)，产品基线 `869eca8`，分支 `codex/v4`，治理库 v21。此单记录下一轮的输入、实现入口及验收顺序。下文为开工时的历史对照，E01～E07 当时均为 NOT_RUN。后续候选与签收状态见[开发入口](README.md)。
 
 ## 先复现待解决的问题
 
@@ -8,7 +8,7 @@
 
 Windows x64、Node 22.23.5、npm 10.9.9、SQLite 3.54.1，执行 [`node evals/v4-m0/run-b03-proposal-baseline.ts`](../../evals/v4-m0/run-b03-proposal-baseline.ts) 退出 0。9 个主场景和 2 个对照成功复现旧行为，`v3AgainstV4TargetGate.pass=false`，原因为 `wrong_draft_entered_pending`。
 
-| 指标 | 当前实测 | M2 目标 |
+| 指标 | 开工前实测 | M2 目标 |
 |---|---:|---:|
 | 错稿进入可批准队列 | 2/2 | 0/2 |
 | 错稿获批、覆盖旧页 | 各 0/2 | 各 0/2 |
