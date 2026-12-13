@@ -633,6 +633,27 @@ try {
   assert.deepEqual({ auditA16, auditA16Adjacent, auditA16Fields },
     { auditA16: expectedA16, auditA16Adjacent: expectedA16Adjacent, auditA16Fields: expectedA16Fields });
 
+  // An explicit selector must be consumed in full. Ambiguous multiword
+  // identifiers and local times must not become a prefix or a whole day.
+  const multi = named("北岸 分站", "125abcd", "加速关闭");
+  const auditA16Ambiguous = {
+    bareWords: unresolved(selectedQuestion("项目：北岸 分站"), [targetScope]),
+    quotedSuffix: unresolved(selectedQuestion("项目：「北岸」#二号"), [targetScope]),
+    suffixedIdentifier: unresolved(selectedQuestion("项目：“北岸”A"), [targetScope]),
+    quotedWords: pair("项目：「北岸 分站」", targetScope, multi),
+    explicitTime: unresolved(selectedQuestion("时间：2026-07-01 00:00:01"), [targetScope]),
+    standaloneTime: unresolved(selectedQuestion("2026-07-01 00:00:01"), [targetScope]),
+    localTime: unresolved(selectedQuestion("2026-07-01T00:00:00"), [targetScope]),
+    twoSelectors: pair("项目：北岸 条件=加速关闭", otherCondition),
+    writtenDay: pair("日期：2026年7月1日", otherDate),
+    exactMoment: pair("时间：2026-07-01T00:00:00.000Z", otherDate),
+  };
+  assert.deepEqual(auditA16Ambiguous, {
+    bareWords: true, quotedSuffix: true, suffixedIdentifier: true, quotedWords: separated,
+    explicitTime: true, standaloneTime: true, localTime: true, twoSelectors: separated,
+    writtenDay: separated, exactMoment: separated,
+  });
+
   // The fixture clock is fixed above. Calendar validity must be checked
   // before normalizing offsets; the instant must not lie in the future.
   function dated(time: string) {
@@ -804,6 +825,7 @@ try {
     auditNamedScope: Object.keys(auditNamedScope).length, auditRecordTime: Object.keys(auditRecordTime).length,
     auditA13: Object.keys(auditA13).length, auditA16: Object.keys(auditA16).length,
     auditA16Adjacent: Object.keys(auditA16Adjacent).length, auditA16Fields: Object.keys(auditA16Fields).length,
+    auditA16Ambiguous: Object.keys(auditA16Ambiguous).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {
