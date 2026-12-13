@@ -633,6 +633,29 @@ try {
   assert.deepEqual({ auditA16, auditA16Adjacent, auditA16Fields },
     { auditA16: expectedA16, auditA16Adjacent: expectedA16Adjacent, auditA16Fields: expectedA16Fields });
 
+  // Compact project names need no ASCII whitespace in CJK. A plain
+  // project reference or a descriptive suffix is not a second name.
+  function descriptor(question: string, wrong: string, right: string) {
+    return [unresolved(question, [wrong]), unresolved(question, [right])];
+  }
+  const auditA16Names = {
+    bracketed: pair("项目北岸", otherProject),
+    prefixed: phrased("项目北岸的", otherProject),
+    mixed: pair("项目棕榈-γ", named("棕榈"), named("棕榈-γ")),
+    another: descriptor("Flint 5.4 在项目海棠二号的 Linux x64 上有实测吗？", named("海棠"), named("海棠二号")),
+    cpuSuffix: descriptor("Flint 5.4 在 Linux x64架构 上有项目实测吗？", linuxArm, targetScope),
+    spacedSuffix: descriptor("Flint 5.4 在 Linux arm64 架构 下有实测吗？", targetScope, linuxArm),
+    genericMeasurement: unresolved("Flint 5.4 在 Linux x64 有项目实测吗？", [targetScope]),
+    currentProject: unresolved("Flint 5.4 在 Linux x64 通过当前项目的验证了吗？", [targetScope]),
+    thisProject: unresolved("Flint 5.4 在这个项目中的 Linux x64 有实测吗？", [targetScope]),
+    unspecified: unresolved(selectedQuestion("当前项目"), [targetScope]),
+  };
+  assert.deepEqual(auditA16Names, {
+    bracketed: separated, prefixed: separated, mixed: separated, another: separated,
+    cpuSuffix: separated, spacedSuffix: separated, genericMeasurement: false,
+    currentProject: false, thisProject: false, unspecified: false,
+  });
+
   // An explicit selector must be consumed in full. Ambiguous multiword
   // identifiers and local times must not become a prefix or a whole day.
   const multi = named("北岸 分站", "125abcd", "加速关闭");
@@ -825,7 +848,7 @@ try {
     auditNamedScope: Object.keys(auditNamedScope).length, auditRecordTime: Object.keys(auditRecordTime).length,
     auditA13: Object.keys(auditA13).length, auditA16: Object.keys(auditA16).length,
     auditA16Adjacent: Object.keys(auditA16Adjacent).length, auditA16Fields: Object.keys(auditA16Fields).length,
-    auditA16Ambiguous: Object.keys(auditA16Ambiguous).length,
+    auditA16Ambiguous: Object.keys(auditA16Ambiguous).length, auditA16Names: Object.keys(auditA16Names).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {
