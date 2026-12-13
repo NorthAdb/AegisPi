@@ -161,6 +161,12 @@ export function factsOf(snapshot: WikiSnapshot, records?: WikiRecordOrigins) {
 
     const record = ledgerFact(unit, snapshot, records);
     const value = record ?? parseFact(unit, context);
+    // An adjacent release label can repeat an explicit subject/version.
+    // Preserve it as a separate citation rather than omitting that context.
+    if (!record && context && value.subject && !value.context) {
+      const label = versioned.exec(context.text.replace(endPunctuation, ""));
+      if (label?.[1] === value.subject && label[2] === value.version) value.context = context;
+    }
     if (!record && snapshot.basis === "wiki_file") {
       const marked = /^\[\^src-[0-9a-f]{24}\]/u.test(snapshot.content.slice(unit.end, unit.end + 31));
       value.origin = marked || /(?:外部声明|\bexternal (?:claim|statement)\b)/iu.test(unit.text)

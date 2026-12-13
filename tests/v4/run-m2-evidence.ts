@@ -52,6 +52,10 @@ const opposite = verifyWikiDraft(pair(negative, old, negative), old + negative +
 assert.equal(opposite.approved, true);
 assert.equal(opposite.relation, "contradicts");
 assert.ok(opposite.content.startsWith(old));
+const labelled = verifyWikiDraft(pair("Nova 5.1 announcement. " + negative, old, negative), old + negative);
+assert.equal(labelled.relation, "contradicts");
+assert.equal(labelled.approved, true);
+assert.equal(labelled.claims[0]?.anchors.length, 3);
 const chinese = "# 新星\n新星 6.2 支持 Linux。\n";
 const excerpt = "新星 6.2 不支持 Linux。";
 assert.equal(verifyWikiDraft(pair(excerpt, chinese), chinese + excerpt).relation, "contradicts");
