@@ -99,3 +99,9 @@ R02 的额度及时限还由 `tests/v4/run-m3-adapter.ts` 覆盖；R06 独立正
 5. `node tests/v4/run-m3-scope-audit.ts` 在两个候选操作系统上按独审归档输入运行，不读取首次评分作为预期。完整匹配、两侧待核、错关分开报告；任何错关或整组全拒绝均失败。这是 R05 之外的补证。
 
 第六轮起，主机原始模式下签收 M2 自身的 Windows 对照保留在 `signedDiagnostics`（两个浏览器原 G05、原触摸、只读探针各一次及原 R08C）。第五轮的签收 Chrome 两项硬红已归档。只有与原始实证**相同且同时具备正控**的签收旧问题单列；原始 G05 与候选门禁均不受影响。新增两个浏览器、两个检出 `node <候选>/tests/v4/run-m3-touch.ts --motion` 作为常规动画硬正控，当前产品还必须通过同机原 G05、原触控、`--guards` 和 `--reduced`。细节见[第五轮及补充条件](M3-AUDIT.md#增补签收正控)。
+
+### 第七轮同版定向复验记录
+
+受审产品 `5fbf40e4bf46c13897534395284597fcaa55a33e`，PR 实跑 `276ebfce5f66418c88b0ae9bb7a8190e09451778`。原 [首次尝试](https://github.com/NorthAdb/AegisPi/actions/runs/49131303389/attempts/1) 6/8，前置 Windows 非业务进程检查与 Linux Watchdog 失败。工具链、产品和工作流不变，仅对上述两项 [同版定向复验](https://github.com/NorthAdb/AegisPi/actions/runs/49131303389/attempts/2)，7/8，Linux 通过、Windows 前置仍失败。两个系统的候选主程序测试均通过，不把系统准备失败混作程序失败，也不由此宣布 CI 通过。独立复核仍为退回。原始命令、日志、两次对照、系统准备和 [完整审核](M3-AUDIT.md) 均保留。
+
+从第七轮起，Windows 托管 M3 作业在主 runner 前和业务 R08C 后各执行一次 `node tests/v4/run-m3-windows-preflight.ts`。这是独立的空系统验证和后置读数。版本清单里的“后置”指 runner 内部的调用，不含 CI 外层的前置调用。参阅 [逐轮审计记录](M3-AUDIT.md)。
