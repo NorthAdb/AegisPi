@@ -3,11 +3,23 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { subscribeAppEvents } from "../client/events";
 import { watchApi, watchError, type Choice, type Intent, type Options, type Rule, type WatchDetail,
   type WatchDraft, type WatchOrigin } from "../client/watch";
-import { adviser, Basis, condition, localTime, operators, scopeOf } from "./WatchLabels";
+import { adviser, Basis, condition, localTime, operators, scheduleNote, scopeOf } from "./WatchLabels";
 
 type Props = { draft: WatchDraft; onClose: () => void; onOpened: (id?: string) => void };
 class ScopeError extends Error {}
 type Prepared = { choices: Choice[] } | (Choice & { options: Options; previous?: WatchDetail });
+
+// Reset only the panel. Keep the opener context visible when it fits,
+// but never focus a control behind the fixed footer on a short screen.
+function focusInPanel(control: HTMLElement | null) {
+  if (!control) return;
+  control.focus({ preventScroll: true });
+  const pane = control.closest<HTMLElement>(".research-scroll");
+  if (!pane || document.activeElement !== control) return;
+  pane.scrollTop = 0;
+  const excess = control.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom;
+  if (excess > 0) pane.scrollTop = Math.ceil(excess) + 8;
+}
 
 async function prepare(draft: WatchDraft, picked: WatchOrigin | undefined, signal: AbortSignal): Promise<Prepared> {
   const { data: options } = await watchApi.options(signal);
@@ -113,7 +125,7 @@ export function WatchComposer({ draft, onClose, onOpened }: Props) {
       document.removeEventListener("visibilitychange", hidden);
     };
   }, [draft, picked, retry, deny]);
-  useEffect(() => { first.current?.focus({ preventScroll: true }); }, [ready, error]);
+  useEffect(() => { focusInPanel(first.current); }, [ready, error]);
   const editing = draft.kind === "revision";
   return (
     <Modal.Root open onOpenChange={(open) => { if (!open) close(); }}>
@@ -214,9 +226,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     return () => { active.current = false; };
   }, []);
   useEffect(() => {
-    const target = intent ? reviewHeading.current : initial.current;
-    target?.focus({ preventScroll: true });
-    target?.closest(".research-scroll")?.scrollTo(0, 0);
+    focusInPanel(intent ? reviewHeading.current : initial.current);
   }, [intent]);
 
   const check = () => {
@@ -294,7 +304,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <div><dt>适用范围</dt><dd>{scopeOf(intent.rule)}</dd></div>
           {previous && <div><dt>原条件</dt><dd>{condition(previous.rule)} · 规则 {previous.ruleVersion}</dd></div>}
           <div><dt>复查条件</dt><dd>{condition(intent.rule)}</dd></div>
-          <div><dt>检查间隔</dt><dd>{intent.intervalMinutes} 分钟，受静默时段及限频约束</dd></div>
+          <div><dt>检查间隔</dt><dd>{intent.intervalMinutes} 分钟，{scheduleNote}</dd></div>
           <div><dt>复验时间</dt><dd>{intent.reviewAt ? localTime(intent.reviewAt) + "（本地）" : "不指定"}</dd></div>
           <div><dt>引文建议</dt><dd>{adviser(intent.quoteTarget)}</dd></div>
         </dl>

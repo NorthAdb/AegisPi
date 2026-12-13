@@ -1,7 +1,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
 import { watchApi, type Location, type WatchCheck, type WatchDetail } from "../client/watch";
-import { adviser, Basis, condition, localTime, mu, outcomeOf, scopeOf } from "./WatchLabels";
+import { adviser, Basis, condition, localTime, mu, outcomeOf, scheduleNote, scopeOf } from "./WatchLabels";
 
 const reasons: Record<string, string> = {
   invalid_source: "原文不完整或不可用", ambiguous_candidate: "引文建议有歧义，不能据此判定",
@@ -106,7 +106,7 @@ export function WatchHistory({ watch, history, onDenied }: {
       <h3>{watch.active ? "获准范围" : "原获准范围"}</h3>
       <p className="research-note">关注编号 {watch.watchId.slice(-8)}</p>
       <p dir="ltr">{watch.url}</p>
-      <p>{watch.active ? <>每 {watch.intervalMinutes} 分钟检查一次，受静默时段与限频约束。</> :
+      <p>{watch.active ? <>每 {watch.intervalMinutes} 分钟检查一次，{scheduleNote}</> :
         <>原检查间隔：{watch.intervalMinutes} 分钟（已停止）</>}</p>
       <p className="research-note">{!watch.active && "原方式："}{adviser(watch.quoteTarget)}</p>
       {watch.reviewAt !== null && <p className="research-note">{!watch.active && "原"}约定复验时间：{localTime(watch.reviewAt)}</p>}
