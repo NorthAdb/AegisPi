@@ -19,7 +19,7 @@ import { migrateResearch } from "../../src/governance/research-schema.ts";
 import {
   attachResearchConversation, beginResearchStep, bindResearchTask, createResearchTask,
   finishResearchStep, finishResearchTask, getResearchReceipt, getResearchTask, listResearchTasks,
-  pauseResearchTask, pendingResearchTasks, requestResearchPause, researchCanRead, researchCanRun,
+  pauseResearchTask, pendingResearchTasks, requestResearchPause, researchBilling, researchCanRead, researchCanRun,
   researchSnapshot, researchSnapshots, researchSteps, researchUsage, saveResearchSnapshot, startResearchTask,
   type ResearchRequest, type ResearchSnapshot, type ResearchTask,
 } from "../../src/governance/research.ts";
@@ -138,6 +138,7 @@ async function migration(root: string) {
       assert.equal(pragmas.journalMode, "wal");
       assert.equal(pragmas.foreignKeys, 1);
       assert.deepEqual(preserved(current), before);
+      assert.equal(researchBilling(current, "legacy"), null);
       assert.equal(createCognitiveStore(current).getProposal(owner, row.proposal_id)?.status, "REJECTED");
       assert.ok(createWikiRevisions(current).verify(owner, row.proposal_id));
       clean(current);
@@ -203,6 +204,10 @@ function bounds() {
     reserveBudget(db, attempt(retry, "retry"));
     settle(db, "retry", 37);
     finishResearchStep(db, retry, { ...start(2), ...done });
+    assert.deepEqual([researchBilling(db, "not-sent"), researchBilling(db, "retry")], [
+      { state: "RELEASED", upperMu: 100, actualMu: 0, corrected: false },
+      { state: "SETTLED", upperMu: 100, actualMu: 37, corrected: false },
+    ]);
     assert.throws(() => beginResearchStep(db, retry, start(3)), /research_model_limit/u);
     assert.deepEqual(researchUsage(db, retry), { ...costs, models: 2, settledMu: 37, remainingMu: 163 });
 
@@ -268,13 +273,20 @@ function recovery(root: string) {
       assert.equal(researchSteps(db, lost).length, 1);
       assert.equal(pendingResearchTasks(db, runtimeEpoch).length, 1);
     }
+    assert.deepEqual(researchBilling(db, "lost"), { state: "HELD", upperMu: 100, actualMu: null, corrected: false });
     assert.deepEqual(chargeBoundExpiredReservations(db, { now: now + 499 }), []);
     assert.deepEqual(chargeBoundExpiredReservations(db, { now: now + 500 }), ["lost"]);
     assert.deepEqual(chargeBoundExpiredReservations(db, { now: now + 501 }), []);
     assert.deepEqual(researchUsage(db, lost), { ...costs, models: 1, conservativeMu: 100, remainingMu: 100, unresolved: ["lost"] });
     const bill = { requestId: "lost", actualMu: 80, billEventKey: "bill:1", evidenceRef: "fixture:bill", actorId: "owner", now: now + 600 };
+    assert.deepEqual(researchBilling(db, "lost"), { state: "CHARGED_BOUND", upperMu: 100, actualMu: 100, corrected: false });
+    const same = { ...bill, billEventKey: "bill:exact", actualMu: 100, now: now + 550 };
+    assert.equal(correctChargedBoundReservation(db, same).deltaMu, 0);
+    assert.deepEqual(researchBilling(db, "lost"), { state: "CHARGED_BOUND", upperMu: 100, actualMu: 100, corrected: true });
+    assert.deepEqual(researchUsage(db, lost), { ...costs, models: 1, settledMu: 100, remainingMu: 100 });
     assert.equal(correctChargedBoundReservation(db, bill).deltaMu, -20);
     assert.equal(correctChargedBoundReservation(db, bill).duplicate, true);
+    assert.deepEqual(researchBilling(db, "lost"), { state: "CHARGED_BOUND", upperMu: 100, actualMu: 80, corrected: true });
     assert.deepEqual(researchUsage(db, lost), { ...costs, models: 1, settledMu: 80, remainingMu: 120 });
     assert.equal(getResearchTask(db, lost)?.status, "partial");
     startResearchTask(db, paused, now + 1_000);

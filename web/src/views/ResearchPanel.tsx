@@ -197,6 +197,15 @@ export function ResearchPanel({ navigation, settingsOpen }: {
   );
 }
 
+function chargeLabel({ state, actualMu, upperMu, corrected }: NonNullable<ResearchDetail["steps"][number]["billing"]>) {
+  if (state === "RELEASED") return "已释放，计费 0";
+  if (state === "SETTLED" && actualMu !== null) return "已结算 " + money(actualMu);
+  if (state === "CHARGED_BOUND") {
+    return corrected && actualMu !== null ? "已校正 " + money(actualMu) : "保守计费 " + money(upperMu);
+  }
+  return (state === "HELD" ? "预留 " : "计费上界 ") + money(upperMu);
+}
+
 function TaskView({ task, pending, onControl, onRevise, onDenied }: {
   task: ResearchDetail;
   pending: boolean;
@@ -257,10 +266,7 @@ function TaskView({ task, pending, onControl, onRevise, onDenied }: {
               <span className="research-note">{stepStates[step.status]} · {time(step.updatedAt)}</span>
             </div>
             <p>{step.observation}</p>
-            {step.billing && <p className="research-note">{step.billing.state === "SETTLED" && step.billing.actualMu !== null
-              ? "已结算 " + money(step.billing.actualMu)
-              : (step.billing.state === "CHARGED_BOUND" ? "保守计费 " : step.billing.state === "HELD" ? "预留 " : "计费上界 ") +
-                money(step.billing.upperMu)} 微美元</p>}
+            {step.billing && <p className="research-note">{chargeLabel(step.billing)} 微美元</p>}
           </li>)}</ol>}
       </details>
       <details data-research-scope>

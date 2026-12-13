@@ -80,7 +80,7 @@ export type ResearchDetail = ResearchSummary & Materials & ModelTarget & {
     status: "started" | "succeeded" | "failed" | "unknown";
     purpose: string;
     observation: string;
-    billing: { state: string; upperMu: number; actualMu: number | null } | null;
+    billing: { state: string; upperMu: number; actualMu: number | null; corrected: boolean } | null;
     createdAt: number;
     updatedAt: number;
   }[];

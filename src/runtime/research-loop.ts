@@ -5,7 +5,7 @@ import type { CognitiveOwner } from "../governance/cognitive-store.ts";
 import type { VaultDestination } from "../governance/policy.ts";
 import {
   beginResearchStep, finishResearchStep, finishResearchTask, getResearchTask, pauseResearchTask,
-  researchCanRun, researchSteps, researchUsage, startResearchTask,
+  researchBilling, researchCanRun, researchSteps, researchUsage, startResearchTask,
   type ResearchStep, type ResearchTask, type ResearchTerminal,
 } from "../governance/research.ts";
 import { WORKER_MAX_TURNS } from "./background-workers.ts";
@@ -72,11 +72,8 @@ export function presentResearchStep(step: ResearchStep) {
 export function researchStepViews(host: AegisHostRuntime, task: ResearchTask, terminal = false) {
   const db = host.govDb;
   return researchSteps(db, task).map(step => {
-    const amount = step.requestId && db.prepare("SELECT state,upper_mu,actual_mu FROM budget_reservations WHERE request_id=?")
-      .get(step.requestId);
     const view = presentResearchStep(terminal && step.status === "started" ? { ...step, status: "unknown" } : step);
-    return { ...view, billing: amount
-      ? { state: amount.state, upperMu: amount.upper_mu, actualMu: amount.actual_mu } : null };
+    return { ...view, billing: step.requestId ? researchBilling(db, step.requestId) : null };
   });
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { hasActiveScopeAccess, hasConversationAccess } from "./access.ts";
-import { canonicalJson, sha256Hex } from "./canonical.ts";
+import { canonicalJson, sha256BytesHex, sha256Hex } from "./canonical.ts";
 import { withImmediateTx } from "./db.ts";
 import { vaultPolicyRevision, type VaultOwner } from "./vault-ledger.ts";
 import type { WikiSnapshot } from "./wiki-revisions.ts";
@@ -265,15 +265,27 @@ export function researchSteps(db: DatabaseSync, key: ResearchKey) {
   return db.prepare(`SELECT * FROM research_steps WHERE ${taskKey} ORDER BY step`).all(...keyArgs(key)).map(decodeStep);
 }
 
+// A late trusted bill keeps the original CHARGED_BOUND ledger state. Its
+// audit event, not a difference in price, distinguishes a reconciled charge.
+const billingFields = `b.state,b.upper_mu,b.actual_mu,
+  EXISTS(SELECT 1 FROM audit_events a WHERE a.entity_type='budget_reservation'
+    AND a.entity_id=s.request_id AND a.event_type='budget_bill_corrected') corrected`;
+
+export function researchBilling(db: DatabaseSync, requestId: string) {
+  const row = db.prepare(`SELECT ${billingFields}
+    FROM research_steps s JOIN budget_reservations b ON b.request_id=s.request_id
+    WHERE s.request_id=?`).get(requestId);
+  return row ? { state: String(row.state), upperMu: Number(row.upper_mu),
+    actualMu: row.actual_mu === null ? null : Number(row.actual_mu), corrected: row.corrected === 1 } : null;
+}
+
 // Attempts are rows, not successes. Each physical call links to exactly one
 // original reservation. Never reprice or reset a hold when resuming a job.
 export function researchUsage(db: DatabaseSync, key: ResearchKey): ResearchUsage {
   const { request } = requireTask(db, key);
   const usage: ResearchUsage = { tools: 0, models: 0, settledMu: 0, heldMu: 0, conservativeMu: 0,
     remainingMu: request.maxCostMu, unresolved: [] };
-  const rows = db.prepare(`SELECT s.kind,s.request_id,b.state,b.upper_mu,b.actual_mu,
-      EXISTS(SELECT 1 FROM audit_events a WHERE a.entity_type='budget_reservation'
-        AND a.entity_id=s.request_id AND a.event_type='budget_bill_corrected') corrected
+  const rows = db.prepare(`SELECT s.kind,s.request_id,${billingFields}
     FROM research_steps s LEFT JOIN budget_reservations b ON b.request_id=s.request_id
     WHERE s.task_id=? AND s.revision=? ORDER BY s.step`).all(...keyArgs(key));
   for (const r of rows) {
@@ -354,9 +366,11 @@ export function finishResearchStep(db: DatabaseSync, key: ResearchKey, input: Fi
 
 function decodeSnapshot(row: Row): ResearchSnapshot {
   const meta = JSON.parse(String(row.metadata_json)) as Omit<ResearchSnapshot, "content">;
-  const content = Buffer.from(row.content as Uint8Array).toString("utf8");
-  if (meta.versionId !== row.version_id || meta.sourceId !== row.source_id ||
-      meta.contentSha256 !== row.content_sha256 || sha256Hex(content) !== row.content_sha256 ||
+  if (!(row.content instanceof Uint8Array) || sha256BytesHex(row.content) !== row.content_sha256) return stale();
+  const bytes = Buffer.from(row.content);
+  const content = bytes.toString("utf8");
+  if (!bytes.equals(Buffer.from(content, "utf8")) || meta.versionId !== row.version_id || meta.sourceId !== row.source_id ||
+      meta.contentSha256 !== row.content_sha256 ||
       meta.source.versionId !== meta.versionId || meta.source.sourceId !== meta.sourceId ||
       meta.source.contentSha256 !== meta.contentSha256) stale();
   return { ...meta, content };
@@ -366,7 +380,7 @@ function freezeSnapshot(db: DatabaseSync, task: ResearchTask, snapshot: Research
   const { content, ...metadata } = snapshot;
   const { versionId, sourceId, source, contentSha256, basis } = snapshot;
   const bytes = Buffer.from(content, "utf8");
-  if (!sourceId || !versionId || bytes.toString("utf8") !== content || sha256Hex(content) !== contentSha256 ||
+  if (!sourceId || !versionId || bytes.toString("utf8") !== content || sha256BytesHex(bytes) !== contentSha256 ||
       versionId !== source.versionId || sourceId !== source.sourceId || contentSha256 !== source.contentSha256 ||
       basis !== (source.kind === "wiki" ? "wiki_file" : "archived_body") ||
       !Number.isSafeInteger(snapshot.capturedAt) || snapshot.capturedAt < 0) stale();

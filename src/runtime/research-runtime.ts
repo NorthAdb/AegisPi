@@ -125,10 +125,16 @@ export function createResearchRuntime(options: ResearchServices) {
           });
           return { ok: true, models, tools: allowedTools, limits: limits() };
         }
-        case "list":
+        case "list": {
           only(input, []);
-          // Apply every source restriction before counting a visible page.
-          return { ok: true, tasks: listResearchTasks(db, owner, -1).filter(readable).slice(0, 100).map(summary) };
+          // Count only readable rows; stop opening sources as soon as the visible page is full.
+          const tasks: ReturnType<typeof summary>[] = [];
+          for (const task of listResearchTasks(db, owner, -1)) {
+            if (readable(task)) tasks.push(summary(task));
+            if (tasks.length === 100) break;
+          }
+          return { ok: true, tasks };
+        }
         case "create": return create(input);
         case "receipt":
           only(input, ["receipt"]);
