@@ -343,6 +343,28 @@ function authority() {
   } finally { db.close(); }
 }
 
+// A legal replacement character and a damaged octet must not become the
+// same frozen evidence simply because permissive UTF-8 decoding looks alike.
+function snapshotBytes() {
+  const db = storage();
+  try {
+    const content = "Maple\uFFFD";
+    const contentSha256 = sha256Hex(content);
+    const source = { kind: "wiki" as const, id: "wiki/topics/Bytes.md", sourceId: "s2", versionId: "v2", contentSha256 };
+    const good: ResearchSnapshot = { source, content, capturedAt: now, contentSha256, sourceId: "s2", versionId: "v2",
+      restriction: "normal", parents: [], kind: "wiki", coverage: "complete", basis: "wiki_file" };
+    const task = createResearchTask(db, { ...intent("bytes", { pages: [source.id], materials: [source] }), snapshots: [good] });
+    assert.deepEqual(researchSnapshot(db, task, "v2"), good);
+    const broken = Buffer.concat([Buffer.from("Maple"), Buffer.from([0xff])]);
+    assert.equal(broken.toString("utf8"), content);
+    const changed = db.prepare("UPDATE research_snapshots SET content=? WHERE task_id=? AND revision=? AND version_id=?")
+      .run(broken, task.taskId, task.revision, source.versionId);
+    assert.equal(changed.changes, 1);
+    assert.throws(() => researchSnapshot(db, task, "v2"), /research_stale/u);
+    assert.throws(() => researchSnapshots(db, task), /research_stale/u);
+  } finally { db.close(); }
+}
+
 function accountLimits() {
   for (const [field, expected] of [["defaultTaskLimitMu", "task_budget_exceeded"],
     ["defaultDayLimitMu", "day_budget_exceeded"]] as const) {
@@ -625,6 +647,7 @@ else {
       accountLimits();
       recovery(root);
       authority();
+      snapshotBytes();
       await race(root, true);
       await race(root, false);
       console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 23], interrupted: 22, unchangedTables: 12,
