@@ -1,0 +1,168 @@
+import type { DatabaseSync } from "node:sqlite";
+import { sha256Hex } from "../../governance/canonical.ts";
+import type { CognitiveOwner } from "../../governance/cognitive-store.ts";
+import { withImmediateTx } from "../../governance/db.ts";
+import { scanMemoryText } from "../../governance/scanner.ts";
+import { listWorkspaceFiles, readWorkspaceFile } from "../workspace/reader.ts";
+import { bestOccurrence } from "./archive-window.ts";
+import { observeVaultFile, verifyVaultParents } from "./vault-evidence.ts";
+import { indexedTerms, occurrences, wikiQuery } from "./wiki-terms.ts";
+import { wikiBlocks, wikiWindow } from "./wiki-window.ts";
+
+type File = ReturnType<typeof readWorkspaceFile>;
+type Mode = "manual" | "related";
+type Window = ReturnType<typeof wikiWindow>;
+type Reference = Pick<Window, "basis" | "span" | "coverage"> & {
+  anchorByte: number; path: string; sourceId: string; versionId: string; digest: string;
+};
+type Document = { id: number; rel_path: string; digest: string; version_id: string };
+const partition = "principal_id=? AND scope_id=? AND vault_binding=?";
+export const topic = /^wiki\/topics\/(?!\.)[^/\\]{1,100}\.md$/u;
+
+export function createWikiIndex(options: {
+  db: DatabaseSync; owner: CognitiveOwner; root: string; guard: (text: string) => void;
+  mayDisclose: (content: string, file: File) => boolean;
+}) {
+  const { db, owner, root, guard } = options;
+  const keys = [owner.principalId, owner.scopeId, owner.vaultBinding];
+  const documents = () => db.prepare("SELECT * FROM wiki_index_docs WHERE " + partition +
+    " ORDER BY rel_path").all(...keys) as Document[];
+
+  function inspect(path: string, mode: Mode, stats?: { read: number; bytes: number }) {
+    if (!topic.test(path) || !scanMemoryText(path).clean) return;
+    let file: File;
+    try {
+      guard(path);
+      file = readWorkspaceFile(root, path);
+      if (stats) { stats.read++; stats.bytes += file.sizeBytes; }
+      guard(file.content);
+    } catch { return; }
+    const version = observeVaultFile(db, owner, root, file);
+    if (!scanMemoryText(file.content, { capacityChars: 256 * 1024 }).clean) return;
+    if (mode === "related") {
+      if (!options.mayDisclose(file.content, file)) return;
+    } else if (!verifyVaultParents(db, owner, root, version, parent => {
+      if (!scanMemoryText(parent.relPath).clean) return false;
+      guard(parent.relPath);
+      guard(parent.content);
+      return true;
+    })) return;
+    const title = file.content.match(/^#\s+([^\r\n]+)/mu)?.[1]?.slice(0, 200) ?? path.slice(12, -3);
+    return { file, version, title, bom: file.sizeBytes - Buffer.byteLength(file.content) };
+  }
+
+  // Only the disposable rows for this document participate in replacement.
+  // Revocations and observations survive a failed refresh or a full rebuild.
+  function replace(path: string, stats: { read: number; bytes: number }, previous?: Document) {
+    const page = inspect(path, "manual", stats);
+    if (!page && !previous || page && previous?.version_id === page.version.versionId &&
+        previous.digest === page.file.contentDigest) return;
+    const blocks = page ? wikiBlocks(page.file.content) : [];
+    return withImmediateTx(db, () => {
+      db.prepare("DELETE FROM wiki_index_docs WHERE " + partition + " AND rel_path=?").run(...keys, path);
+      if (!page) return { deleted: true, blocks: 0 };
+      const id = db.prepare("INSERT INTO wiki_index_docs(principal_id,scope_id,vault_binding,rel_path,digest,version_id) VALUES(?,?,?,?,?,?)")
+        .run(...keys, path, page.file.contentDigest, page.version.versionId).lastInsertRowid;
+      const add = db.prepare("INSERT INTO wiki_index_blocks(doc_id,start_byte,end_byte,heading_json) VALUES(?,?,?,?)");
+      const index = db.prepare("INSERT INTO wiki_index_fts(rowid,terms) VALUES(?,?)");
+      for (const block of blocks) {
+        const row = add.run(id, page.bom + block.startByte, page.bom + block.endByte, JSON.stringify(block.headingPath));
+        index.run(row.lastInsertRowid, indexedTerms(block.text));
+      }
+      return { deleted: false, blocks: blocks.length };
+    });
+  }
+
+  function reconcile(only?: string) {
+    const stats = { read: 0, bytes: 0, replaced: 0, deleted: 0, blocks: 0 };
+    const previous = new Map(documents().map(doc => [doc.rel_path, doc]));
+    const paths = only ? [only] : listWorkspaceFiles(root, {
+      directory: "wiki/topics", skipUnavailable: true, mayWalk: () => false, mayRead: path => topic.test(path),
+    }).map(file => {
+      stats.read++;
+      stats.bytes += file.sizeBytes;
+      return file.relPath;
+    });
+    for (const path of paths) {
+      const changed = replace(path, stats, previous.get(path));
+      previous.delete(path);
+      if (!changed) continue;
+      if (changed.deleted) stats.deleted++;
+      else stats.replaced++;
+      stats.blocks += changed.blocks;
+    }
+    if (!only && previous.size) withImmediateTx(db, () => {
+      for (const doc of previous.values()) {
+        stats.deleted += Number(db.prepare("DELETE FROM wiki_index_docs WHERE " + partition + " AND id=? AND version_id=?")
+          .run(...keys, doc.id, doc.version_id).changes);
+      }
+    });
+    return stats;
+  }
+
+  function search(query: string, limit = 5, mode: Mode = "manual", units = mode === "related" ? 1200 : undefined) {
+    const { values, match, truncated } = wikiQuery(query);
+    const coverage = { truncated, indexLag: false, titleOnly: false };
+    const visible = new Map<number, Document>();
+    if (match) for (const doc of documents()) {
+      const page = inspect(doc.rel_path, mode);
+      if (!page) continue;
+      if (doc.version_id !== page.version.versionId || doc.digest !== page.file.contentDigest) {
+        coverage.indexLag = true;
+        continue;
+      }
+      visible.set(doc.id, doc);
+    }
+    // Never use global document frequencies or apply LIMIT before authorization.
+    const ids = JSON.stringify([...visible.keys()]);
+    const matched = visible.size ? db.prepare(
+      "SELECT DISTINCT doc_id FROM wiki_index_blocks JOIN wiki_index_fts ON wiki_index_fts.rowid=wiki_index_blocks.id " +
+      "WHERE doc_id IN (SELECT value FROM json_each(?)) AND wiki_index_fts MATCH ?").all(ids, match) : [];
+    const candidates = matched.flatMap(row => {
+      const doc = visible.get(Number(row.doc_id))!;
+      const page = inspect(doc.rel_path, mode);
+      if (!page) return [];
+      if (doc.version_id !== page.version.versionId || doc.digest !== page.file.contentDigest) {
+        coverage.indexLag = true;
+        return [];
+      }
+      const content = page.file.content;
+      const hit = bestOccurrence(content, values);
+      if (!hit) return [];
+      const score = occurrences(page.title, values).length * 4 + occurrences(content, values).length;
+      return [{ doc, page, hit, score }];
+    });
+    candidates.sort((a,b) => b.score - a.score || (a.doc.rel_path < b.doc.rel_path ? -1 : 1));
+    const count = Math.max(1, Math.min(5, limit));
+    coverage.truncated ||= candidates.length > count;
+    const hits = candidates.slice(0, count).map(({ page, hit, doc }) => {
+      const window = wikiWindow(page.file.content, hit.offset, hit.length, { units });
+      window.span.startByte += page.bom;
+      window.span.endByte += page.bom;
+      window.coverage.truncated ||= truncated;
+      coverage.truncated ||= window.coverage.truncated;
+      coverage.titleOnly ||= window.coverage.titleOnly;
+      const anchorByte = page.bom + Buffer.byteLength(page.file.content.slice(0, hit.offset));
+      return { ...window, anchorByte, path: doc.rel_path, title: page.title, versionId: doc.version_id,
+        sourceId: page.version.sourceId, digest: doc.digest };
+    });
+    const indexVersion = sha256Hex(JSON.stringify([mode, ...Array.from(visible.values(), doc => doc.version_id)]));
+    return { hits, coverage, indexVersion };
+  }
+
+  function locate(ref: Reference): Window | "not_found" | "version_changed" {
+    const page = inspect(ref.path, "manual");
+    if (!page || page.version.sourceId !== ref.sourceId || ref.basis !== "wiki_file") return "not_found";
+    if (page.version.versionId !== ref.versionId || page.file.contentDigest !== ref.digest) return "version_changed";
+    const { startByte, endByte } = ref.span;
+    if (!Number.isSafeInteger(startByte) || !Number.isSafeInteger(endByte) || startByte < page.bom ||
+        endByte > page.file.sizeBytes || endByte <= startByte || endByte - startByte > 3600) return "not_found";
+    const bytes = Buffer.from(page.file.content).subarray(startByte - page.bom, endByte - page.bom);
+    const text = bytes.toString("utf8");
+    if (!Buffer.from(text).equals(bytes)) return "not_found";
+    if (!(ref.anchorByte >= startByte && ref.anchorByte < endByte)) return "not_found";
+    const block = wikiBlocks(page.file.content).find(b => b.endByte > ref.anchorByte - page.bom);
+    return { basis: ref.basis, span: ref.span, coverage: ref.coverage, text, headingPath: block?.headingPath ?? [] };
+  }
+  return { reconcile, search, locate };
+}

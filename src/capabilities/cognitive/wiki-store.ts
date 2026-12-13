@@ -1,11 +1,8 @@
-import { indexedTerms, wikiQuery } from "./wiki-terms.ts";
-import { bestOccurrence } from "./archive-window.ts";
-import { wikiWindow } from "./wiki-window.ts";
+import { createWikiIndex, topic } from "./wiki-index.ts";
 import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { createCognitiveStore, type CognitiveOwner, type WikiProposal } from "../../governance/cognitive-store.ts";
-import { withImmediateTx } from "../../governance/db.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
 import { validateAndResolveWorkspacePath } from "../workspace/path-jail.ts";
 import { listWorkspaceFiles, readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
@@ -15,8 +12,6 @@ import { observeVaultFile } from "./vault-evidence.ts";
 type File = ReturnType<typeof readWorkspaceFile>;
 
 const directories = ["raw", "wiki", "briefings", "_conflicts"] as const;
-const topic = /^wiki\/topics\/[^/\\]{1,100}\.md$/u;
-const scopes = "principal_id=? AND scope_id=? AND vault_binding=?";
 
 function visiblePath(root: string, path: string, kind: "file" | "directory") {
   const result = validateAndResolveWorkspacePath(root, path, kind);
@@ -66,7 +61,7 @@ export function createWikiStore(options: {
 }) {
   const { db, owner, root, writer, guard, mayDisclose } = options;
   const store = createCognitiveStore(db);
-  const ftsOwner = [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
+  const wikiIndex = createWikiIndex(options);
   const read = (path: string) => {
     guard(path);
     const file = readWorkspaceFile(root, visiblePath(root, path, "file"));
@@ -100,16 +95,6 @@ export function createWikiStore(options: {
     if (file) options.disclosure?.include(file.relPath);
     return file;
   };
-  const indexPage = (path: string, file: File) => {
-    const { content } = file;
-    if (!allowedForModel(content, file)) return;
-    const title = content.match(/^#\s+([^\n]+)/mu)?.[1]?.slice(0, 200) ?? path.slice(12, -3);
-    db.prepare("INSERT INTO wiki_pages_fts (principal_id,scope_id,vault_binding,rel_path,title,summary) VALUES (?,?,?,?,?,?)")
-      .run(...ftsOwner, path, indexedTerms(title), indexedTerms(content));
-    // The strict UTF-8 decoder consumes a leading signature. Scan the same
-    // decoded text as the reader and map spans back to the original file.
-    return { title, content, byteOffset: file.sizeBytes - Buffer.byteLength(content) };
-  };
   const writeMetadata = (path: string, next: string, base: string | null) => {
     if (writer.write({ relPath: path, content: next, expectedBaseSha256: base }).outcome !== "WRITTEN") {
       throw new Error("wiki_metadata_conflict");
@@ -128,35 +113,11 @@ export function createWikiStore(options: {
         } catch { return file; }
       });
     },
+    ...wikiIndex,
     retrieveRelatedWikiPages(query: string, topK = 5) {
-      const { match, values, truncated } = wikiQuery(query);
-      if (!match) return [];
-      const documents = new Map<string, NonNullable<ReturnType<typeof indexPage>>>();
-      withImmediateTx(db, () => {
-        db.prepare("DELETE FROM wiki_pages_fts WHERE " + scopes).run(...ftsOwner);
-        for (const file of tree("wiki")) {
-          if (!topic.test(file.relPath)) continue;
-          try {
-            const page = indexPage(file.relPath, read(file.relPath));
-            if (page) documents.set(file.relPath, page);
-          }
-          catch (error) { if (!(error instanceof WorkspaceReadError)) throw error; }
-        }
-      });
-      const related = db.prepare("SELECT rel_path FROM wiki_pages_fts WHERE " + scopes +
-        " AND wiki_pages_fts MATCH ? ORDER BY bm25(wiki_pages_fts,0,0,0,0,4,1),rel_path LIMIT ?")
-        .all(...ftsOwner, match, Math.min(Math.max(topK, 1), 5)) as { rel_path: string }[];
-      return related.flatMap(({ rel_path: path }) => {
-        const { title, content, byteOffset } = documents.get(path)!;
-        const hit = bestOccurrence(content, values);
-        if (!hit) return [];
-        const window = wikiWindow(content, hit.offset, hit.length, { units: 1200 });
-        window.span.startByte += byteOffset;
-        window.span.endByte += byteOffset;
-        window.coverage.truncated ||= truncated;
+      return wikiIndex.search(query, topK, "related").hits.map(({ path, title, text, basis, span, coverage, headingPath }) => {
         options.disclosure?.include(path);
-        const { text: excerpt, ...metadata } = window;
-        return [{ path, title, excerpt, ...metadata }];
+        return { path, title, excerpt: text, basis, span, coverage, headingPath };
       });
     },
     propose(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
@@ -219,11 +180,8 @@ export function createWikiStore(options: {
         const entry = "- " + formatLocalIsoTimestamp(new Date(), options.zone) + " " + source + " → [[" + name + "]]" + stamp + "\n";
         writeMetadata("wiki/log.md", logContent + (logContent.endsWith("\n") ? "" : "\n") + entry, log?.contentDigest ?? null);
       }
-      withImmediateTx(db, () => {
-        db.prepare("DELETE FROM wiki_pages_fts WHERE " + scopes + " AND rel_path=?").run(...ftsOwner, path);
-        indexPage(path, published);
-        store.decideProposal(owner, id, "APPLIED");
-      });
+      wikiIndex.reconcile(path);
+      store.decideProposal(owner, id, "APPLIED");
       return store.getProposal(owner, id);
     },
   };

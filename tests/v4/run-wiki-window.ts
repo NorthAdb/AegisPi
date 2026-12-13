@@ -82,6 +82,7 @@ await withScratch(async directory => {
   try {
     const original = Buffer.from("\uFEFF# 标题\r\n🪴 MapSignature\r\n");
     writeFileSync(path.join(root, "wiki/topics/Signature.md"), original);
+    wiki.reconcile();
     const [hit] = wiki.retrieveRelatedWikiPages("MapSignature");
     assert.ok(hit);
     assert.equal(hit.span.startByte, 3);

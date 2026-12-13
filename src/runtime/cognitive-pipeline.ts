@@ -309,8 +309,26 @@ export function createCognitivePipeline(options: {
     const { principalId, scopeId } = options;
     return { principalId, scopeId, vaultBinding: binding({ principalId, scopeId }).id };
   };
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
+  let indexedBinding: string | undefined;
+  function refreshWiki(periodic = false) {
+    if (stopping) return;
+    try {
+      const owner = firstOwner();
+      if (!periodic && indexedBinding === owner.vaultBinding) return;
+      wiki(owner).reconcile();
+      indexedBinding = owner.vaultBinding;
+    } catch {
+      // A disabled, inaccessible or interrupted index must not stop capture.
+      // Search validates live files even while waiting for the next refresh.
+      indexedBinding = undefined;
+    }
+  }
   function kick() {
     if (stopping) return;
+    // Startup and settings changes call kick even when no jobs are pending.
+    refreshTimer ??= setInterval(() => refreshWiki(true), 15_000).unref();
+    refreshWiki();
     rerun = true;
     if (pump) return;
     pump = (async () => {
@@ -363,7 +381,11 @@ export function createCognitivePipeline(options: {
   });
   return {
     extension: adapter.extension, kick, startRadar: radar.start, pollRadar: radar.poll,
-    stop() { stopping = true; return radar.stop(); },
+    stop() {
+      stopping = true;
+      clearInterval(refreshTimer);
+      return radar.stop();
+    },
     subscribe(listener: (owner: CognitiveOwner, event: CognitiveEvent, id: string) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

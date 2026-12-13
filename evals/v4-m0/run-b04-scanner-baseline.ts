@@ -352,6 +352,7 @@ const report = await withScratch(async (root) => {
           mayDisclose: (content) => !requiresVaultConsent(content),
         });
         const listedInWikiTree = retStore.tree("wiki").some((f) => f.relPath === retrievalTopicPath);
+        retStore.reconcile();
         const hits = retStore.retrieveRelatedWikiPages(sample.marker, 5);
         const foundSelf = hits.some((h) => h.path === retrievalTopicPath);
         if (foundSelf) {
