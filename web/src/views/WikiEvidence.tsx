@@ -18,6 +18,8 @@ const labels: Record<string, string> = {
   non_statement: "内容无法独立核对", compound_claim: "需要分开核对多条结论",
   claim_count_out_of_range: "超出可核对的条目范围", draft_unavailable: "草稿不可用",
   record_origin_unverified: "记录来源尚未核实",
+  deterministic: "宿主规则", located: "已定位", missing: "未定位", ambiguous: "位置不唯一", stale: "原句已失效",
+  complete: "完整", extracted: "摘取", truncated: "已截断", batch_paste: "手动粘贴", wiki: "Wiki 原页",
   current: "当前适用", historical: "历史记录", needs_recheck: "需复查",
 };
 const describe = (code: string) => labels[code] ?? code;
@@ -25,6 +27,7 @@ const anchorLabel = (anchor: WikiAnchorView) =>
   `版本 ${anchor.versionId} · UTF-8 字节 [${anchor.startByte}, ${anchor.endByte})`;
 
 export function WikiEvidence({ review }: { review: WikiReviewView }) {
+  const sources = new Map(review.sources.map(source => [source.versionId, source]));
   const quotes = new Map(review.quotes.map(row => [row.claimId, row.quotes]));
   const latest = review.claims.filter(row => row.assessment.applicability !== "historical" &&
     (!row.anchors.length || row.anchors.some(a => a.basis === "archived_body")));
@@ -38,15 +41,19 @@ export function WikiEvidence({ review }: { review: WikiReviewView }) {
       <p className="text-sm text-muted">{[describe(claim.origin), describe(assessment.support),
         describe(assessment.applicability), assessment.relation && assessment.relation !== review.relation && describe(assessment.relation),
         ...scope, ...claim.gaps.map(describe)].filter(Boolean).join(" · ")}</p>
-      {claim.anchors.map((a, i) => <blockquote key={i} className="border-l-2 border-accent bg-surface px-3 py-2">
-        <div className="text-xs font-semibold text-muted">{a.basis === "archived_body" ? "新资料原句" : "旧页原句"}</div>
-        <p className="whitespace-pre-wrap py-1">{quotes.get(claim.claimId)?.[i]}</p>
-        <details className="text-xs text-muted">
-          <summary className="cursor-pointer">来源与位置</summary>
-          <div>{new Date(review.sources.find(source => source.versionId === a.versionId)?.capturedAt ?? NaN).toLocaleString("zh-CN")} 保存的快照</div>
-          <div className="mt-1 font-mono">{anchorLabel(a)} · 来源 {a.sourceId}</div>
-        </details>
-      </blockquote>)}
+      {claim.anchors.map((a, i) => {
+        const source = sources.get(a.versionId);
+        return <blockquote key={i} className="border-l-2 border-accent bg-surface px-3 py-2">
+          <div className="text-xs font-semibold text-muted">{a.basis === "archived_body" ? "新资料原句" : "旧页原句"}</div>
+          <p className="whitespace-pre-wrap py-1">{quotes.get(claim.claimId)?.[i]}</p>
+          <details className="text-xs text-muted">
+            <summary className="cursor-pointer">来源与位置</summary>
+            {source && <div>{describe(source.kind)} · {describe(source.coverage)} · {new Date(source.capturedAt).toLocaleString("zh-CN")} 保存的快照</div>}
+            <div>{describe(assessment.location)} · {describe(assessment.by)} · {new Date(claim.checkedAt).toLocaleString("zh-CN")} 核对</div>
+            <div className="mt-1 font-mono">{anchorLabel(a)} · 来源 {a.sourceId}</div>
+          </details>
+        </blockquote>;
+      })}
       {assessment.originalRecord && <p className="text-xs text-muted">原始记录 · {anchorLabel(assessment.originalRecord)}</p>}
     </section>;
   };

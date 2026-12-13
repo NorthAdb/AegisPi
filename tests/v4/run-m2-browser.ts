@@ -99,6 +99,10 @@ try {
   for (const part of [statement, "Quartz 1.0 支持 Linux。", "适用范围不同"]) assert.ok(evidence.includes(part), part);
   await cdp.waitFor("!document.body.innerText.includes('已请求重新编译')");
   await snap("bilateral");
+  await select("[data-wiki-evidence] blockquote summary");
+  const location = await cdp.evalJs<string>("document.querySelector('[data-wiki-evidence] details').innerText");
+  for (const part of ["UTF-8", "宿主规则", "已定位", "完整"]) assert.ok(location.includes(part), part);
+  await select("[data-wiki-evidence] blockquote summary");
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await cdp.evalJs("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
   await snap("dark");

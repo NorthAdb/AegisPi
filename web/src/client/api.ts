@@ -900,6 +900,7 @@ export interface WikiReviewView extends WikiProposalView {
   gaps: string[];
   claims: Array<{
     claimId: string;
+    checkedAt: number;
     text: string;
     subject: string;
     origin: string;
@@ -909,6 +910,7 @@ export interface WikiReviewView extends WikiProposalView {
       relation: string | null;
       applicability: string;
       location: string;
+      by: string;
       support: string;
       originalRecord?: WikiAnchorView;
     };
