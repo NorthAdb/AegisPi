@@ -1,5 +1,7 @@
 # AegisPi v4 开发入口
 
+**M1 审计复验**　首轮报告 `218a94e` 的 A01～A03 已整改。请从[整改记录、双端证据与回退范围](M1-AUDIT-RETEST.md)开始复核。无变化对账每页读取一次，搜索对命中候选另行重读核验。等待架构负责人签收。
+
 **[M0 已签收](#m0-results)，M1（含 C1、C2、K01～K06 与 G05 全站前端重构）已完成开发自验与双端 CI，进入架构负责人独立签收。** 治理库版本 21。查看[最终交付与签收报告](M1-FINAL-REPORT.md)、[分段实测记录](M1-RESULTS.md)与[交接契约](M1-HANDOFF.md)。M2 未启动。
 
 **G05 全站界面重构已在 M1 收尾完成。** 四个视图统一采用石墨深色与冷白浅色主题，重点重排“等你处理”主从布局与“工作台”C2 正文搜索/定位。查看[深色方向稿](assets/workbench-direction.png)、[浅色方向稿](assets/workbench-light.png)与[改版前后真实构建截图索引](M1-FINAL-REPORT.md#g05-evidence)，实施遵循[界面重构要求](DEVELOPMENT.md#ui)。[交互样机](prototype/index.html)只演示业务规则，M2～M4 能力未提前接入。

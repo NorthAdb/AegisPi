@@ -7,8 +7,8 @@
 ## 1. 仓库状态、提交序列与回退点
 
 - **分支**：`codex/v4`（基线起点：`v3.1.1` / `ac333f0`；本批交接起点：`0c9d95b`）
-- **核心实现提交**：`83471ad`（已推送至 `origin/codex/v4`，对应 Linux CI [49071557273](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273) 全绿通过）
-- **最终文档与报告提交**：本报告随最终文档提交一并推送至 `origin/codex/v4`，推送后将再次核验 GitHub Actions 对应运行记录
+- **首轮候选** `83471ad` 和报告 `218a94e` 保留追溯。首轮测试未覆盖 A01、A02 的竞态，A03 部分证据不足。以下第 1～6 节原始数字按标注提交解读，整改后的实测见[审计复验](M1-AUDIT-RETEST.md)。
+- **审计后候选** `61a38c3` 恢复命中重读，`0107595` 隔离搜索批次，`b7f3f15` 修复回执提示并补充 G05，`38f3e59` 增补 Linux 门禁。
 - **工作区与历史纪律**：
   - 未修改 `package.json`、`package-lock.json`、`web/package.json`、`web/package-lock.json`、`src/governance/approvals.ts`、`src/governance/effects.ts`、`evals/v4-m0/b02-v3-baseline.json`、`docs/v4/M1-K06.json`
   - 未触碰本地 `stash@{0}` 或无关未追踪文件
@@ -29,7 +29,7 @@
 
 ### 安全回退点
 
-- **仅回退 G05 前端重构（保留 C1、C2、v21、撤权记录、Axis B 修复与 K04 读盘优化）**：回退至 `408cf64`（或 `git revert 83471ad 05da5e5 64f8d8b 20b50ac`），再执行 `npm run build --prefix web` 即可恢复未改旧版前端，不影响治理库 v21、C1 权威披露记录与 C2 同源接口。
+- **仅回退 G05** 在当前修订上只还原 `408cf64` 的 `web/` 界面文件并重新构建，另行配对处理新版 UI 专项测试。禁止整体退回 `408cf64`，该版本缺少 A01 修复。保留 C1、C2、治理库 v21、撤权记录和返回前重读。
 - **保留 C1 与 v21 原则**：禁止通过降库回退至 v3 直接打开 v21 治理库发起模型发送；任何数据库回退须使用已有停机配对备份/恢复入口。
 
 ---
@@ -55,7 +55,7 @@
 - **处理（`8ed24bd`）**：
   - 在 `src/capabilities/workspace/reader.ts` 新增 `listWorkspaceFilePaths()`（仅枚举并做路径越狱校验，不读正文；原 `listWorkspaceFiles()` 保持不动）。
   - `wiki-index.ts` 的 `reconcile()` 改为先枚举路径再逐文件执行单次 `inspect()`（保留每次返回前的权限、13 类扫描、大小上限与 `fstat` TOCTOU 核验，**未采用不安全的 `mtime` 跳过策略**）。
-  - `search()` 在当次同步调用的 `visible` Map 中缓存 `{ doc, page }`，命中文档不再二次读盘。
+  - 首轮的 `search()` 复用已读正文，审计复现删除后仍返回旧文。自 `61a38c3` 起只保留准入文档标识及版本信息，每个匹配候选重新读盘。下列延迟为首轮历史记录。
 - **前后实测证据**：
   - 同机 `run-k06.ts --full`（[k06-final-windows.jsonl](evidence/M1/k06-final-windows.jsonl)）：
     - 21 页无变化对账：`k04` (`d75775a`) `42 次 / 66,754 B / 171.2 ms` → `current` (`83471ad`) `21 次 / 33,377 B / 101.0 ms`（读盘减半、耗时 -41%、SQLite 写入 `0`）
@@ -112,7 +112,7 @@
 | **G02** | `83471ad` | Win + Linux | `node tests/stage3/run-shadow-replay.ts` | 0 | 影子回放 5 题录制匹配，生产 9 表增量 `0`，外部替身 `0` | `tests/stage3/run-shadow-replay.ts`、CI `49071557273` | **PASS** |
 | **G03** | `83471ad` | Win + Linux | 全部替身/隔离合成套件 + `eval:cognitive-bench:ci` | 0 | 0 次真实付费模型调用，0 真实外网写入，隔离目录自动清理 | CI `49071557273` | **PASS** |
 | **G04** | `83471ad` | Win + Linux | `typecheck`（两端）、`build --prefix web`、`test:sdk-compat`、`run-all.ts --check-foundation`、`run-g04-cli-boundary.ts`、`run-docker-lifecycle.ts`、`run-ux-crash-e2e.ts` | 0 | 分层 14/14 夹具通过；冻结路径与锁文件哈希 0 漂移；SDK 金丝雀全过；三断点强杀恢复 `smtp=0` | CI `49071557273` | **PASS** |
-| **G05** | `83471ad` | Win + Linux | `tests/v4/run-g05-browser-e2e.ts`、`capture-g05-evidence.ts --strict`、`run-pwa-https.ts`、`run-r14a/b/c.ts`、`run-inbox-e2e.ts`（含 `--app-events`）、`run-browser-e2e.ts`、`run-ux-browser-e2e.ts`、`run-r09b-console.ts` | 0 | 前后 34+34 张真实构建截图全部 `overflow: 0`、0 报错；键盘闭环 0 误点/0 卡点；PWA v2 升级通过；C2 409/404 0 路径回退 | `docs/v4/evidence/M1/before/`、`after/`、`tests/v4/run-g05-browser-e2e.ts`、CI `49071557273` | **PASS** |
+| **G05** | `83471ad` | Windows 和 Linux 各按实跑范围 | `tests/v4/run-g05-browser-e2e.ts`、收件箱与浏览器兼容套件 | 0 | 初版 34+34 张截图，键盘路径含鼠标步骤，未测真人误点 | [审计补测](M1-AUDIT-RETEST.md) | 首轮证据不足 |
 | **G06** | *(终交)* | Win + Linux | 文档审校 + 最终提交 CI 验证 | 0 | `README.md`、`M1-RESULTS.md`、`tests/README.md`、`M1-FINAL-REPORT.md`、`k06-final-windows.jsonl`、`scale-benchmark.json` 齐全 | `docs/v4/` | **PASS** |
 
 ---
@@ -157,8 +157,8 @@
 ### 4.3 键盘全闭环、移动端触控、PWA v2 与授权拒绝实测
 
 - **纯键盘闭环（`tests/v4/run-g05-browser-e2e.ts`）**：
-  - 路径：`未选会话` → `Tab` 聚焦 `[data-action="empty-open-capture"]` → `Enter` 自动打开并聚焦 `#batch-paste` → 输入文本 → `Tab` 聚焦 `[data-action="submit-capture"]` → `Enter` 投递并验证消化完成 → 刷新页面验证 **0 重复投递** → 切换视图关闭阅读验证 **0 额外模型/研究请求** → `Tab` + `Enter` 进入工作台 → `Tab` 聚焦 `[data-wiki-search-input]` 输入 `"微信检索 22.23.5"` + `Enter` → `Tab` + `Enter` 定位原文（UTF-8 字节匹配验证通过）→ `Tab` + `Enter` 返回列表并验证**焦点恢复至触发定位按钮**。
-  - 结果：**0 误点、0 卡点**（未做真人主观可用性访谈，不宣称主观满意度提升）。
+  - `b7f3f15` 从未选会话开始，依次按 Tab 17、1、15、10、4、1 次到达投递入口、提交、工作台、搜索框、定位、返回。用 Enter 激活，返回后焦点在原定位按钮。
+  - Windows 和 Linux 均记录 6 次预期控件激活、0 次指针按下。刷新另测。旧版固定填写的误点、卡点数字作废，真人观察为 NOT_RUN。
 - **C2 隔离与拒绝路径实测**：
   - 搜索词与 `ref` 在 `location.href`、`localStorage`、`sessionStorage` 与 fetch URL 中出现 **0 次**。
   - 含 `x-aegispi-local-only: true` 与金丝雀标记 `SYNTHETIC_LOCAL_ONLY_CANARY_G05` 的页面可在本地检索并定位，同期实际替身模型请求中该标记命中 **0 次**。
@@ -220,7 +220,7 @@
   1. `historical-m0`：[Job 150946085469](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273/job/150946085469) — `success`（隔离检出 `c8c2668` 复跑 M0 五套与历史 Vault 反例）
   2. `typecheck-build-sdk`：[Job 150946085749](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273/job/150946085749) — `success`
   3. `linux-core-and-v3-gates`：[Job 150946309769](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273/job/150946309769) — `success`（含 `run-k06.ts --full`、`eval:cognitive-bench:ci`、C1/C2/K01–K05、v3、Week 1 & Week 2 全套）
-  4. `linux-docker-and-browser-e2e`：[Job 150946309790](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273/job/150946309790) — `success`（含真实 Docker 沙箱、Stage 2/UX-Next/Stage 3 PWA/R14A/R14B/R14C、v3 Inbox E2E 以及新增 `tests/v4/run-g05-browser-e2e.ts`）
+  4. `linux-docker-and-browser-e2e` [Job 150946309790](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273/job/150946309790) 成功。原工作流列出沙箱、R14A/C、Stage 2 浏览器、v3 收件箱和 G05。PWA、R14B、UX 浏览器在 `38f3e59` 才显式加入。
 
 ---
 
@@ -231,10 +231,10 @@
 | 模块 | 建议结论 | 依据摘要 |
 |---|---|---|
 | **安全治理（C1 / K05 / G01）** | **建议签收（PASS）** | 冻结路径/锁文件零漂移；双库分权与四层依赖完整；仅本地/私密隔离、撤权、凭据零接触、B04 扫描与 Week 1/2/Stage 3 全绿。 |
-| **检索与同源接口（K01–K06 / C2）** | **建议签收（PASS）** | B02 冻结对照 dev/holdout/all 全部达标且零退化；重复读盘消除后每页精确 1 次核验读取；C2 同源 114 次 HTTP 契约与 404/409 无回退闭环通过。 |
-| **G05 全站前端重构** | **建议签收（PASS）** | 改版前后 34+34 张同数据真实构建截图 `overflow: 0`、零报错并通过独立视觉 QA；键盘全闭环 0 误点/0 卡点；C2 真实接入与 PWA v2 升级双端 CI 通过；M2–M4 未提前介入。 |
-| **工程质量（G02–G04 / G06）** | **建议签收（PASS）** | 提交粒度独立清晰、G05 可回退至 `408cf64` 且不伤及 C1/C2/v21；Windows 与 Linux Actions 4/4 作业全部真实跑通。 |
-| **M1 整体结论** | **建议独立签收 M1，随后启动 M2** | C1、C2、K01–K06、G01–G06 全部 PASS，无阻塞性遗留缺陷。 |
+| **检索与同源接口（K01–K06 / C2）** | 待复核 | 单次读取仅适用于无变化对账。普通查询对命中候选重读核验。双预算成绩与开销见审计复验。 |
+| **G05 全站前端重构** | 待复核 | 保留改版前后截图。补测乱序响应、撤权、连续键盘、丢回执、触控、焦点和缩放。 |
+| **工程质量（G02–G04 / G06）** | 待复核 | 依赖、锁文件、冻结基线维持原值。各次运行按实际命令及提交区分。 |
+| **M1 整体结论** | 提交独立复审 | 以[整改后复验](M1-AUDIT-RETEST.md)为准，维持 M1，未启动 M2。 |
 
 ### 明确未覆盖范围（诚实标注 `NOT_RUN`）
 

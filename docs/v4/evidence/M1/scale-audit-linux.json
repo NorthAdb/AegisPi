@@ -1,0 +1,181 @@
+{
+  "status": "PASS",
+  "environment": {
+    "platform": "linux",
+    "arch": "x64",
+    "node": "v22.23.5",
+    "sqlite": "3.54.1",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cores": 4
+  },
+  "results": [
+    {
+      "pages": 21,
+      "corpusBytes": 6218,
+      "dbBytes": 958464,
+      "indexBytes": 69632,
+      "initial": {
+        "ms": 69.54,
+        "read": 21,
+        "bytes": 6218,
+        "sqliteChanges": 414
+      },
+      "unchanged": {
+        "ms": 9.88,
+        "read": 21,
+        "bytes": 6218,
+        "sqliteChanges": 0
+      },
+      "query": {
+        "count": 15,
+        "p50Ms": 17.17,
+        "p95Ms": 31.79,
+        "ftsWrites": 0
+      },
+      "add": {
+        "ms": 8.9,
+        "read": 22,
+        "bytes": 6261,
+        "sqliteChanges": 14
+      },
+      "edit": {
+        "ms": 9.34,
+        "read": 22,
+        "bytes": 6262,
+        "sqliteChanges": 27
+      },
+      "remove": {
+        "ms": 8.52,
+        "read": 21,
+        "bytes": 6218,
+        "sqliteChanges": 13
+      }
+    },
+    {
+      "pages": 50,
+      "corpusBytes": 14860,
+      "dbBytes": 1032192,
+      "indexBytes": 135168,
+      "initial": {
+        "ms": 98.66,
+        "read": 50,
+        "bytes": 14860,
+        "sqliteChanges": 1008
+      },
+      "unchanged": {
+        "ms": 18.89,
+        "read": 50,
+        "bytes": 14860,
+        "sqliteChanges": 0
+      },
+      "query": {
+        "count": 15,
+        "p50Ms": 36.28,
+        "p95Ms": 42.03,
+        "ftsWrites": 0
+      },
+      "add": {
+        "ms": 17.23,
+        "read": 51,
+        "bytes": 14903,
+        "sqliteChanges": 14
+      },
+      "edit": {
+        "ms": 18.11,
+        "read": 51,
+        "bytes": 14904,
+        "sqliteChanges": 27
+      },
+      "remove": {
+        "ms": 16.42,
+        "read": 50,
+        "bytes": 14860,
+        "sqliteChanges": 13
+      }
+    },
+    {
+      "pages": 100,
+      "corpusBytes": 29760,
+      "dbBytes": 1167360,
+      "indexBytes": 212992,
+      "initial": {
+        "ms": 199.24,
+        "read": 100,
+        "bytes": 29760,
+        "sqliteChanges": 2040
+      },
+      "unchanged": {
+        "ms": 34.41,
+        "read": 100,
+        "bytes": 29760,
+        "sqliteChanges": 0
+      },
+      "query": {
+        "count": 15,
+        "p50Ms": 67.74,
+        "p95Ms": 76.91,
+        "ftsWrites": 0
+      },
+      "add": {
+        "ms": 32.42,
+        "read": 101,
+        "bytes": 29803,
+        "sqliteChanges": 14
+      },
+      "edit": {
+        "ms": 32.44,
+        "read": 101,
+        "bytes": 29804,
+        "sqliteChanges": 27
+      },
+      "remove": {
+        "ms": 30.93,
+        "read": 100,
+        "bytes": 29760,
+        "sqliteChanges": 13
+      }
+    },
+    {
+      "pages": 200,
+      "corpusBytes": 59960,
+      "dbBytes": 1409024,
+      "indexBytes": 380928,
+      "initial": {
+        "ms": 372.98,
+        "read": 200,
+        "bytes": 59960,
+        "sqliteChanges": 4104
+      },
+      "unchanged": {
+        "ms": 65.34,
+        "read": 200,
+        "bytes": 59960,
+        "sqliteChanges": 0
+      },
+      "query": {
+        "count": 15,
+        "p50Ms": 131.8,
+        "p95Ms": 141.15,
+        "ftsWrites": 0
+      },
+      "add": {
+        "ms": 71.4,
+        "read": 201,
+        "bytes": 60003,
+        "sqliteChanges": 14
+      },
+      "edit": {
+        "ms": 65.84,
+        "read": 201,
+        "bytes": 60004,
+        "sqliteChanges": 27
+      },
+      "remove": {
+        "ms": 64,
+        "read": 200,
+        "bytes": 59960,
+        "sqliteChanges": 13
+      }
+    }
+  ]
+}
