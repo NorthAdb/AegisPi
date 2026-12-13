@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,8 +12,9 @@ import { observeVaultSource, rotateVaultBinding, vaultPolicyRevision } from "../
 import { classifyVaultPrivacy } from "../../src/governance/vault-privacy.ts";
 import { createWikiRevisions, wikiQuote, type WikiEvidence, type WikiSnapshot } from "../../src/governance/wiki-revisions.ts";
 import { rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { historicalV19 } from "./historical-v19.ts";
 
-const root = mkdtempSync(path.join(tmpdir(), "aegis-wiki-revisions-"));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-wiki-revisions-")));
 const file = path.join(root, "fixture.sqlite");
 const owner = { principalId: "owner", scopeId: "scope:default", vaultBinding: "alpha" };
 const schema = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.user_version;
@@ -38,6 +39,39 @@ function privacy() {
   assert.notEqual(classify(citation + "\n    local-only: true"), "normal");
 }
 
+function seed(db: DatabaseSync) {
+  const store = createCognitiveStore(db);
+  const item = store.enqueue(owner, { kind: "text", title: "说明", text: body, url: null, hash: sha256Hex(body) }).item;
+  db.prepare("UPDATE cognitive_items SET raw_rel_path=?, status='READY', fetched_at=1 WHERE item_id=?").run(raw, item.item_id);
+  const input = { origin_kind: "ingest" as const, origin_id: item.item_id, target_rel_path: target,
+    base_content_sha256: sha256Hex(old), proposed_content: old + quote, unified_diff: "+" + quote,
+    wikilinks_json: "[]", index_summary: quote };
+  return { store, item, input };
+}
+
+async function upgradeV19() {
+  const legacyFile = path.join(root, "v19.sqlite");
+  const prior = (await historicalV19(root)).openGovernanceDb(legacyFile).db;
+  assert.equal(schema(prior), 19);
+  prior.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope:default',1,1)");
+  const { store, item, input } = seed(prior);
+  const pending = store.putProposal(owner, input)!;
+  prior.close();
+  for (let i = 0; i < 2; i++) {
+    const upgraded = openGovernanceDb(legacyFile).db;
+    try {
+      const current = createCognitiveStore(upgraded);
+      assert.equal(schema(upgraded), 22);
+      assert.equal(current.getProposal(owner, pending.proposal_id)?.status, "SUPERSEDED");
+      assert.equal(current.getItem(owner, item.item_id)?.raw_rel_path, raw);
+      assert.equal(current.putProposal(owner, input), null);
+      assert.equal(current.decideProposal(owner, pending.proposal_id, "APPLIED"), false);
+      assert.equal(createWikiRevisions(upgraded).verify(owner, pending.proposal_id), false);
+      assert.deepEqual(upgraded.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally { upgraded.close(); }
+  }
+}
+
 async function migrate() {
   // Execute the actual M1 initializer; changing user_version on a new DB is not an upgrade test.
   const baseline = "869eca88576a1150dee2c82d435f211e55cefe0c";
@@ -52,12 +86,7 @@ async function migrate() {
   db.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope:default',1,1)");
   rotateVaultBinding(db, owner.principalId, owner.scopeId, owner.vaultBinding);
   const policy = vaultPolicyRevision(db, owner);
-  const store = createCognitiveStore(db);
-  const item = store.enqueue(owner, { kind: "text", title: "说明", text: body, url: null, hash: sha256Hex(body) }).item;
-  db.prepare("UPDATE cognitive_items SET raw_rel_path=?, status='READY', fetched_at=1 WHERE item_id=?").run(raw, item.item_id);
-  const input = { origin_kind: "ingest" as const, origin_id: item.item_id, target_rel_path: target,
-    base_content_sha256: sha256Hex(old), proposed_content: old + quote, unified_diff: "+" + quote,
-    wikilinks_json: "[]", index_summary: quote };
+  const { store, item, input } = seed(db);
   const legacy = store.putProposal(owner, input)!;
   const lint = store.putProposal(owner, { ...input, origin_kind: "lint", origin_id: "lint-old" })!;
   const history = ["APPLIED", "REJECTED", "CONFLICT_SAVED"] as const;
@@ -107,27 +136,89 @@ function snapshot(db: DatabaseSync, basis: WikiSnapshot["basis"]): WikiSnapshot 
     coverage: "complete", kind: archived ? "text" : "wiki", restriction, parents };
 }
 
+function examples(db: DatabaseSync) {
+  const source = snapshot(db, "archived_body"), page = snapshot(db, "wiki_file");
+  const startByte = Buffer.byteLength("# 说明\r\n");
+  const anchor = { sourceId: source.sourceId, versionId: source.versionId, basis: source.basis,
+    contentSha256: source.contentSha256, startByte, endByte: startByte + Buffer.byteLength(quote) };
+  const evidence: WikiEvidence = { snapshots: [source, page], claims: [
+    { claimId: sha256Hex(quote), text: quote, subject: "系统", appliesTo: { version: null, project: null },
+      origin: "external_claim", anchors: [anchor], assessment: { support: "supported" }, gaps: [], checkedAt: 1 },
+  ] };
+  return { source, page, anchor, startByte, evidence };
+}
+
+// This mode intentionally uses the real host, lock and Pi backup adapter.
+// It is a separate gate, not an optional success branch of the database test.
+async function paired() {
+  const { openCognitiveFixture } = await import("../v3/cognitive-fixture.ts");
+  const { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } =
+    await import("../../src/governance/recovery.ts");
+  const { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } = await import("../../src/runtime/pi-sdk/index.ts");
+  const data = path.join(root, "live"), vault = path.join(root, "vault"), backup = path.join(root, "backup");
+  mkdirSync(vault);
+  const fixture = await openCognitiveFixture(data, vault, "http://127.0.0.1:9");
+  await fixture.close();
+  const gov = path.join(data, "aegis-gov.sqlite");
+  function pending() {
+    const db = openGovernanceDb(gov).db;
+    try {
+      rotateVaultBinding(db, owner.principalId, owner.scopeId, owner.vaultBinding);
+      const { input } = seed(db);
+      const { evidence } = examples(db);
+      const revisions = createWikiRevisions(db);
+      const row = revisions.put(owner, input, evidence, vaultPolicyRevision(db, owner));
+      assert.ok(revisions.verify(owner, row.proposal_id));
+      return { row, evidence };
+    } finally { db.close(); }
+  }
+  const { row, evidence } = pending();
+  const manifest = await createPairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity, checkpointPairedBackupTrace);
+  const current = openGovernanceDb(gov).db;
+  try {
+    assert.ok(createCognitiveStore(current).decideProposal(owner, row.proposal_id, "REJECTED"));
+    rotateVaultBinding(current, owner.principalId, owner.scopeId, "beta");
+  } finally { current.close(); }
+  await restorePairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity);
+  assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
+  const restored = openGovernanceDb(gov).db;
+  try {
+    const after = createWikiRevisions(restored);
+    assert.equal(schema(restored), 22);
+    assert.deepEqual(after.evidence(owner, row.proposal_id), evidence);
+    assert.equal(after.get(owner, row.proposal_id)?.fingerprint, row.fingerprint);
+    assert.notEqual(vaultPolicyRevision(restored, owner), row.policy_revision);
+    assert.equal(after.verify(owner, row.proposal_id), false);
+    assert.equal(after.beginWrite(owner, row.proposal_id, row.fingerprint), false);
+    assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.equal(restored.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
+    console.log(JSON.stringify({ status: "PASS", paired: "restored", oldApprovalReusable: false, schema: 22,
+      node: process.version, sqlite: process.versions.sqlite }));
+  } finally { restored.close(); }
+}
+
 async function run() {
   privacy();
+  const blank = openGovernanceDb(":memory:").db;
+  assert.equal(schema(blank), 22);
+  blank.close();
+  await upgradeV19();
   const { input, policy } = await migrate();
   let db = openGovernanceDb(file).db;
   try {
     const store = createCognitiveStore(db);
     let revisions = createWikiRevisions(db);
-    const source = snapshot(db, "archived_body"), page = snapshot(db, "wiki_file");
-    const startByte = Buffer.byteLength("# 说明\r\n");
-    const anchor = { sourceId: source.sourceId, versionId: source.versionId, basis: source.basis,
-      contentSha256: source.contentSha256, startByte, endByte: startByte + Buffer.byteLength(quote) };
-    const evidence: WikiEvidence = { snapshots: [source, page], claims: [
-      { claimId: sha256Hex(quote), text: quote, subject: "系统", appliesTo: { version: null, project: null },
-        origin: "external_claim", anchors: [anchor], assessment: { support: "supported" }, gaps: [], checkedAt: 1 },
-    ] };
+    const { source, page, anchor, startByte, evidence } = examples(db);
     assert.equal(wikiQuote(source, anchor), quote);
     for (const patch of [{ startByte: startByte + 1 }, { endByte: anchor.endByte - 1 }, { endByte: startByte },
       { endByte: Buffer.byteLength(body) + 1 }, { startByte: -1 }, { basis: page.basis }, { versionId: page.versionId }]) {
       assert.throws(() => wikiQuote(source, { ...anchor, ...patch }), /wiki_revision_invalid/u);
     }
+    for (const patch of [{ base_content_sha256: null }, { target_rel_path: "wiki/topics/Other.md" }]) {
+      assert.throws(() => revisions.put(owner, { ...input, ...patch }, evidence, policy), /wiki_revision_invalid/u);
+    }
     for (const invalid of [{ snapshots: [source] }, { snapshots: [page] }, { claims: [] },
+      { snapshots: [{ ...source, kind: "url" }, page] }, { snapshots: [{ ...source, coverage: "truncated" as const }, page] },
       { snapshots: [{ ...source, content: "wrong" }, page] }, { snapshots: [source, { ...page, parents: ["bad"] }] }]) {
       assert.throws(() => revisions.put(owner, input, { ...evidence, ...invalid }, policy), /wiki_revision_invalid/u);
     }
@@ -202,11 +293,26 @@ async function run() {
     assert.ok(revisions.beginWrite(owner, last.proposal_id, last.fingerprint));
     assert.ok(revisions.finish(owner, last.proposal_id, "UNKNOWN"));
     assert.throws(() => revisions.put(owner, input, evidence, fresh), /wiki_revision_unresolved/u);
+    const freshPage = { ...input, target_rel_path: "wiki/topics/BrandNew.md", base_content_sha256: null };
+    const single = { ...evidence, snapshots: [source] };
+    const proposal = revisions.put(owner, freshPage, single, fresh);
+    const adverse = revisions.put(owner, freshPage, single, fresh, "NEEDS_REVIEW");
+    assert.equal(revisions.get(owner, proposal.proposal_id)?.status, "SUPERSEDED");
+    assert.equal(revisions.beginWrite(owner, proposal.proposal_id, proposal.fingerprint), false);
+    assert.equal(revisions.put(owner, freshPage, single, fresh).status, "NEEDS_REVIEW");
+    assert.equal(revisions.verify(owner, adverse.proposal_id), true);
+    observeVaultSource(db, owner, { path: raw + "/source.md", digest: sha256Hex(body + "new"), restriction: "normal" });
+    assert.equal(revisions.verify(owner, adverse.proposal_id), false);
+    assert.deepEqual(revisions.evidence(owner, adverse.proposal_id), single);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
     console.log(JSON.stringify({ status: "PASS", schema: [21, 22, 22], interruptedSchema: 21, legacyRows: 5,
-      revisions: last.revision, frozenSources: 2, node: process.version, sqlite: process.versions.sqlite }));
+      fromV19: [19, 22, 22], revisions: [last.revision, adverse.revision], frozenSources: 2,
+      node: process.version, sqlite: process.versions.sqlite }));
   } finally { db.close(); }
 }
 
-try { await run(); } finally { await rmDirWithRetry(root); }
+try {
+  if (process.argv[2] === "--paired") await paired();
+  else await run();
+} finally { await rmDirWithRetry(root); }

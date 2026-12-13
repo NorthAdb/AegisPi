@@ -36,3 +36,8 @@
 - POST `/:id/apply` 请求 `{"reviewRef":"<复核引用>"}` → 200 `{ok:true,proposal}`，仅 APPLIED 或 CONFLICT_SAVED（另见 conflictPath），原引用可重试；旧 ingest 空批准 409，受控新 lint 空正文仍可用。POST `/:id/reject` 空正文或 `{}` → 200 REJECTED，不写文件。POST `/:id/rebuild` 请求 `{}` → 202 `{ok:true,item}`，按 item.id 重读原条目与修订，不保证生成可批准版本。
 - 参数 400、未登录 401、Origin/作用域不符 403、未知或失效引用 404、未审/状态失效/未知 409、超长 413、停机 503。先刷新状态；无引用不可写，UNKNOWN 不自动重试。旧 UI 只读，需本地接入新审阅与引用。
 - `node tests/v4/run-m2-http.ts --transport-only` → 0，真实 TCP Hono、治理库和 SQLite 会话，控制台桩；126 响应（200:21, 202:1, 400:59, 401:5, 403:21, 404:11, 409:4, 413:4）。修复首轮跨 scope 误删票据。去掉该选项、`node tests/v4/run-wiki-http.ts` 均 1，宿主锁 EPERM，完整联调 NOT_RUN。
+
+## 06 / 当代版本断言与历史用例
+
+- 7710c11 为 HTTP 实现。已根据使用者单独批准，以 **4d178f4** 独立提交且仅修订非冻结“现行库”的 21→22 共 15 行：tests/stage3/ 下 run-all.ts（传当前目标版本）、run-post-stage3-migration.ts（默认目标）、run-r14a.ts、run-r14c.ts、run-stage3-foundation.ts；tests/v3/run-trust-profile-and-vault-writer.ts；tests/v4/run-vault-ledger.ts、run-wiki-migration.ts。当代输出同步精确数值。来源 14/15/17/19/20 不动，历史快照、成绩、阈值、旧 v21 数据均不改，不接收版本区间。
+- `node tests/v4/run-wiki-revisions.ts` → 0，新增真实 19→22→22，21（先中断验证回滚）→22→22，双序列、身份、旧决定、完整性、幂等、过期原典、撤权、UNKNOWN 与通知持久化。加 `--paired` → 1（宿主锁 EPERM，完整备份还原 NOT_RUN）。`node tests/stage3/run-all.ts --check-foundation` → 0，layerBoundary、lockIntegrity、frozenPaths 同时通过。
