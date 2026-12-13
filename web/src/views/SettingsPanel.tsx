@@ -530,7 +530,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 </details>}
                 <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
                   <label>显示币种
-                    <select className={field} value={money.currency} onChange={(event) => {
+                    <select aria-label="显示币种" data-setting="display-currency" className={field} value={money.currency} onChange={(event) => {
                       const currency = event.target.value === "USD" ? "USD" : "CNY";
                       money.save({ currency, rate: money.rate });
                       const factor = currency === "CNY" ? money.rate : 1;

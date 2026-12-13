@@ -68,6 +68,7 @@ interface ChatViewProps {
   onBranchCreated: (from: string, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
+  onOpenCapture?: () => void;
   onOpenWorkspaceSettings?: () => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
@@ -88,6 +89,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onBranchCreated,
   onToast,
   onOpenMemory,
+  onOpenCapture,
   onOpenWorkspaceSettings,
   onOpenConnectors,
   onOpenModelSettings,
@@ -805,15 +807,45 @@ export const ChatView: React.FC<ChatViewProps> = ({
           className="chat-transcript flex-1 overflow-y-auto custom-scroll"
         >
           {!selectedConversationId && (
-            <div className="bg-canvas border border-line rounded-xl p-6 text-center space-y-3">
-              <div className="text-sm font-semibold text-ink">开始新对话</div>
-              <button
-                type="button"
-                onClick={() => void onCreateConversation()}
-                className="px-4 py-2 rounded-lg bg-solid text-on-solid text-xs font-medium"
-              >
-                + 新建会话
-              </button>
+            <div className="chat-welcome max-w-lg mx-auto rounded-2xl border border-line bg-surface p-8 text-center space-y-4">
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
+                <p className="text-xs text-muted leading-relaxed">
+                  可以直接发起新对话，或前往知识收件箱投递微信收藏、网页摘录与早报。
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <Button
+                  type="button"
+                  hierarchy="primary"
+                  data-action="empty-new-conversation"
+                  onClick={() => void onCreateConversation()}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold"
+                >
+                  + 新建会话
+                </Button>
+                {onOpenCapture && (
+                  <Button
+                    type="button"
+                    hierarchy="tertiary"
+                    data-action="empty-open-capture"
+                    onClick={onOpenCapture}
+                    className="btn-framed px-4 py-2 rounded-lg text-xs font-medium"
+                  >
+                    前往投递资料
+                  </Button>
+                )}
+                {onOpenWorkspaceSettings && (
+                  <Button
+                    type="button"
+                    hierarchy="tertiary"
+                    onClick={onOpenWorkspaceSettings}
+                    className="px-3 py-2 rounded-lg text-xs text-muted hover:text-ink"
+                  >
+                    工作区与 Vault 设置
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 

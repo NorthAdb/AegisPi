@@ -15,7 +15,7 @@ interface InlineDecisionCardProps {
 const DELIVERY_LABELS: Record<BusinessDecisionView["deliveryStatus"], { text: string; tone: string }> = {
   WAITING: { text: "等待你决定", tone: "bg-accent-surface text-accent border-line" },
   RECORDED: { text: "已记录答复 · 待投递", tone: "bg-caution-surface text-caution border-line" },
-  DELIVERED: { text: "任务已收到", tone: "bg-sky-50 text-sky-800 border-sky-200" },
+  DELIVERED: { text: "任务已收到", tone: "bg-accent-surface text-accent border-line" },
   RESUMED: { text: "任务已续跑", tone: "bg-positive-surface text-positive border-line" },
   NEEDS_REVIEW: { text: "待核对", tone: "bg-critical-surface text-critical border-line" },
   EXPIRED: { text: "已过期", tone: "bg-filled text-muted border-line" },

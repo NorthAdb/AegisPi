@@ -36,7 +36,7 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
   }
   if (!proposals && !cost) return null;
   return <div className="space-y-4">
-    {proposals && <Card className="border border-line p-4 space-y-3" data-wiki-lint-review>
+    {proposals && <Card className="rounded-xl border border-line bg-canvas p-4 space-y-3" data-wiki-lint-review>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">夜间 Wiki Lint 提案</h2>
         {status?.canRun && <Button hierarchy="tertiary" type="button" className="btn-framed" disabled={running} onClick={async () => {
@@ -68,7 +68,7 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
         <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={proposals.length < 20} onClick={() => setPage(page + 1)}>下一页</Button>
       </div>}
     </Card>}
-    {cost && <Card className="border border-line p-4 space-y-2" data-cognitive-cost>
+    {cost && <Card className="rounded-xl border border-line bg-canvas p-4 space-y-2" data-cognitive-cost>
       <h2 className="font-semibold">认知流水线成本</h2>
       <dl className="grid gap-2 text-sm md:grid-cols-3">
         <div><dt className="text-muted">Prompt Cache 命中率</dt><dd>{cost.cache.cachedPercent === null ? "暂无数据" :

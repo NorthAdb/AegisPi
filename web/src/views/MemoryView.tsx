@@ -117,7 +117,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
   }
 
   const day = budget?.dayAccount;
-  const usedMu = day ? day.chargedMu + day.heldMu : 0;
+  const settledMu = budget?.totals.settledMu ?? 0;
+  const heldMu = budget?.totals.heldMu ?? (day?.heldMu ?? 0);
+  const boundMu = budget?.totals.chargedBoundMu ?? 0;
+  const usedMu = Math.max(day ? day.chargedMu + day.heldMu : 0, settledMu + heldMu + boundMu);
   const pct = day && day.limitMu > 0 ? Math.min(100, Math.round((usedMu / day.limitMu) * 100)) : 0;
 
   return (
@@ -157,7 +160,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
               href="/api/memory/export?download=1"
               download="MEMORY.md"
               data-action="download-memory-md"
-              className="px-3 py-1.5 rounded-lg bg-solid text-on-solid font-medium"
+              className="btn-framed px-3 py-1.5 rounded-lg font-medium"
             >
               导出 MEMORY.md
             </ButtonLink>
@@ -462,12 +465,15 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                 缓存命中低于 50% 的请求占花费 {budget.lowCacheCost.percent === null ? "—" : `${budget.lowCacheCost.percent.toFixed(1)}%`}
                 {" · "}<Money mu={budget.lowCacheCost.lowHitMu} /> / <Money mu={budget.lowCacheCost.chargedMu} />
               </p>}
-              <div className="font-bold text-ink">
-                当日预算 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"}){money.currency === "CNY" ? " · 参考折算" : ""}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-ink">
+                  当日预算 ({budget?.chargeDay ?? "-"} · {budget?.zone ?? "Asia/Hong_Kong"}){money.currency === "CNY" ? " · 参考折算" : ""}
+                </div>
+                <span className="font-mono text-[11px] font-semibold text-accent">占用 {pct}%</span>
               </div>
               <div>
                 <div className="flex justify-between mb-1">
-                  <span className="text-muted">已占用 / 日限额</span>
+                  <span className="text-muted">已占用（已结算 + 预留 + 保守） / 日限额</span>
                   <span className="font-mono font-semibold text-ink">
                     <Money mu={usedMu} /> / <Money mu={day?.limitMu ?? 5_000_000} />
                   </span>
@@ -481,19 +487,19 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
                   <div className="font-sans text-[11px] text-muted">已结算</div>
                   <div data-budget-settled className="font-bold text-ink mt-0.5">
-                    <Money mu={budget?.totals.settledMu ?? 0} />
+                    <Money mu={settledMu} />
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
                   <div className="font-sans text-[11px] text-muted">临时预留</div>
                   <div className="font-bold text-caution mt-0.5">
-                    <Money mu={budget?.totals.heldMu ?? 0} />
+                    <Money mu={heldMu} />
                   </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-surface border border-line">
+                <div className={`p-2.5 rounded-lg border border-line ${boundMu > 0 ? "bg-caution-surface" : "bg-surface"}`} data-budget-bound>
                   <div className="font-sans text-[11px] text-muted">保守计费</div>
-                  <div className={`font-bold mt-0.5 ${budget?.totals.chargedBoundMu ? "text-critical" : "text-ink"}`}>
-                    <Money mu={budget?.totals.chargedBoundMu ?? 0} /> ({budget?.totals.chargedBoundCount ?? 0})
+                  <div className={`font-bold mt-0.5 ${boundMu > 0 ? "text-caution" : "text-ink"}`}>
+                    <Money mu={boundMu} /> ({budget?.totals.chargedBoundCount ?? 0})
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
