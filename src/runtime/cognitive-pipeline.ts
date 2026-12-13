@@ -21,7 +21,7 @@ import { createWikiCompiler } from "./wiki-compiler.ts";
 import { createWikiReview, projectProposal } from "./wiki-publication.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 
-export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert" | "research_updated";
+export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert" | "research_updated" | "watch_updated";
 const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
   "cognitive_model_json_invalid", "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
   "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_revision_stale", "wiki_revision_unresolved", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
@@ -362,6 +362,7 @@ export function createCognitivePipeline(options: {
     refreshTimer ??= setInterval(() => refreshWiki(true), 15_000).unref();
     refreshWiki();
     research.kick();
+    radar.recoverWatches();
     rerun = true;
     if (pump) return;
     pump = (async () => {

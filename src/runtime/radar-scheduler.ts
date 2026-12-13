@@ -20,6 +20,7 @@ import { readWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace
 import type { AegisHostRuntime } from "./harness.ts";
 import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
 import type { createCognitiveJobAdapter } from "./pi-sdk/cognitive-job.ts";
+import { createWatchRuntime } from "./watch-runtime.ts";
 import { fetchRoutineImapDelta, fetchRoutineWebDelta } from "./routine-precheck.ts";
 
 type Knowledge = ReturnType<typeof createWikiStore>;
@@ -32,7 +33,7 @@ export function createRadarScheduler(options: {
   writer: (owner: CognitiveOwner) => ReturnType<typeof createVaultWriter>;
   guard: (value: string) => void; enqueue: (owner: CognitiveOwner, entry: CaptureEntry) => string;
   analyze: ReturnType<typeof createCognitiveJobAdapter>["analyze"];
-  emit: (owner: CognitiveOwner, event: "radar_briefing_updated" | "sentinel_alert" | "wiki_proposal_created", id: string) => void;
+  emit: (owner: CognitiveOwner, event: "radar_briefing_updated" | "sentinel_alert" | "wiki_proposal_created" | "watch_updated", id: string) => void;
 }) {
   const { host, guard } = options;
   const now = () => host().config.now?.() ?? Date.now();
@@ -53,6 +54,9 @@ export function createRadarScheduler(options: {
     if (!host().isAcceptingCommands) throw new Error("host_unavailable");
     return options.assertActive(owner);
   };
+  const watches = createWatchRuntime({ host, guard, ensure, shutdown: shutdown.signal,
+    analyze: options.analyze, permission: options.permission, emit: owner => options.emit(owner, "watch_updated", "") });
+
   async function analyze(owner: CognitiveOwner, signal: AbortSignal, prompt: string, data: unknown,
     assertRequest: () => void = () => { ensure(owner); }, disclosure = options.permission(owner)) {
     assertRequest();
@@ -261,7 +265,9 @@ export function createRadarScheduler(options: {
     start: "01:00", end: "05:00" };
   const lintOwnerKey = (owner: CognitiveOwner) => sha256Hex(canonicalJson([owner.principalId, owner.scopeId, owner.vaultBinding]));
 
-  async function turn() {
+  // Use the same poll and manual inspection entry points as the established
+  // radar. Neither an inaccessible watch nor its cancellation blocks RSS.
+  async function legacyTurn() {
     let owner: CognitiveOwner;
     try { owner = options.owner(); ensure(owner); } catch { return; }
     for (const source of store().listRadarSources(owner)) {
@@ -328,7 +334,7 @@ export function createRadarScheduler(options: {
       try {
         while (pollRequested && !shutdown.signal.aborted) {
           pollRequested = false;
-          await turn().catch(() => { /* Retry on the next requested poll. */ });
+          await Promise.allSettled([legacyTurn(), watches.poll()]);
         }
       } finally {
         tick = undefined;
@@ -339,17 +345,22 @@ export function createRadarScheduler(options: {
   return {
     start() { if (!interval) { interval = setInterval(kick, 15_000); interval.unref(); kick(); } },
     poll: kick,
+    recoverWatches: watches.recover,
     async stop() {
       shutdown.abort();
       clearInterval(interval);
-      await Promise.allSettled([tick, briefingRun, lintRun, ...inFlight.values()]);
+      await Promise.allSettled([tick, briefingRun, lintRun, watches.drain(), ...inFlight.values()]);
     },
     console(owner: CognitiveOwner) {
       const repo = store();
       const source = (id: string) => repo.getRadarSource(owner, id);
       return {
         refreshBriefing: () => refreshBriefing(owner),
-        lint: () => runLint(owner, true),
+        watch: watches.service(owner),
+        async lint() {
+          await runLint(owner, true);
+          await watches.poll(owner);
+        },
         lintStatus() {
           const row = host().govDb.prepare(`SELECT occurred_at FROM audit_events
             WHERE entity_type = 'wiki_lint' AND entity_id = ? AND event_type = 'wiki_lint_completed' ORDER BY seq DESC LIMIT 1`)
