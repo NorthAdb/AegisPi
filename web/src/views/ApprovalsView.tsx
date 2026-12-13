@@ -1,3 +1,5 @@
+import { WikiEvidence } from "./WikiEvidence";
+import { useWikiReview } from "./useWikiReview";
 import { RememberedRules } from "../components/RememberedRules";
 import { RadarInbox } from "./RadarInbox";
 import {
@@ -482,6 +484,10 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     </div>
   );
 
+  const activeProposal = proposals.find((p) => p.id === selectedProposalId) ?? proposals[0] ?? null;
+  const review = useWikiReview(cogVisible && activeTab === "proposals" && !settingsOpen && canCapture ? activeProposal : null,
+    JSON.stringify([principalId, cogRefresh, mobileDetail]), reloadCognitive, onToast);
+
   // Governance-only layout when Cognitive Inbox is unavailable (Stage 2 / Strict / Unbound Vault)
   if (!cogVisible) {
     return (
@@ -510,7 +516,6 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const displayItems = pinnedItem && !items.some((i) => i.id === pinnedItem.id) ? [pinnedItem, ...items] : items;
   const activeItem = displayItems.find((i) => i.id === selectedItemId) ?? displayItems[0] ?? null;
   const activeItemIndex = activeItem ? displayItems.findIndex((i) => i.id === activeItem.id) : -1;
-  const activeProposal = proposals.find((p) => p.id === selectedProposalId) ?? proposals[0] ?? null;
   const activeProposalIndex = activeProposal ? proposals.findIndex((p) => p.id === activeProposal.id) : -1;
   const linkedProposals = activeItem ? proposals.filter((p) => p.originId === activeItem.id) : [];
 
@@ -1047,24 +1052,53 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     </span>
                     <span className="text-muted">来源：{activeProposal.originKind === "ingest" ? "资料编译" : "夜间 Wiki 巡检"}</span>
                   </div>
-                  <h2 className="inbox-detail-title break-all">{activeProposal.path}</h2>
+                  <h2 className="inbox-detail-title break-all">{activeProposal.path.split("/").pop()?.replace(/\.md$/i, "")}</h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <code className="break-all">{activeProposal.path}</code>
+                    {(activeProposal.status === "APPLIED" || review.detail?.sources.some(s => s.basis === "wiki_file")) && (
+                      <button type="button" className="text-accent hover:underline" data-action="open-reviewed-page"
+                        onClick={() => onOpenVaultFile(activeProposal.path)}>在工作台查看当前页 ↗</button>
+                    )}
+                  </div>
                   <p className="text-sm text-muted">{activeProposal.summary || "拟写入该概念页的局部变更。"}</p>
                 </header>
 
-                <div className="rounded-xl border border-line bg-surface p-3.5 text-xs space-y-1">
-                  <div className="font-semibold text-ink">目标与变更后果</div>
-                  <p className="text-muted">
-                    目标路径：<code className="font-mono text-ink">{activeProposal.path}</code>。
-                    批准将按宿主基线 SHA-256 原子写入该文件；如原页已被手改，宿主将保留原页并将提案另存至 <code className="font-mono">_conflicts/</code>。拒绝不会修改磁盘。
+                {activeProposal.originKind === "ingest" && !["WRITING", "UNKNOWN", "SUPERSEDED"].includes(activeProposal.status) && (
+                  review.detail ? <WikiEvidence review={review.detail} /> :
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+                      <p className="text-sm text-muted">{activeProposal.status === "NEEDS_REVIEW"
+                        ? "依据不足，仅可核查。补充材料后可重新编译。" : "核对原句和适用范围，批准不会把外部声明标为实测。"}</p>
+                      <Button type="button" hierarchy="secondary" className="btn-framed px-3 py-2 text-sm"
+                        data-action="review-wiki-proposal" disabled={!canCapture || review.busy}
+                        onClick={() => void review.open()}>核对依据</Button>
+                    </div>
+                )}
+                {activeProposal.status === "PENDING" && (
+                  <p className="text-sm leading-relaxed text-muted">
+                    批准后写入上方目标页。若原页已被手改，将保留原页并另存冲突副本。拒绝不会改动文件。
                   </p>
-                </div>
+                )}
+                {activeProposal.status === "UNKNOWN" && <p role="alert" className="text-critical">
+                  无法确认是否写入，请人工核对原页和日志，勿重复提交。
+                </p>}
+                {activeProposal.status === "WRITING" && <p role="status">正在写入，请等待结果。</p>}
+                {activeProposal.status === "SUPERSEDED" && <p>此修订已失效，请在提案列表中核对最新版本。</p>}
+                {activeProposal.originKind === "ingest" && ["PENDING", "NEEDS_REVIEW"].includes(activeProposal.status) && (
+                  <details data-rebuild className="text-sm text-muted">
+                    <summary className="cursor-pointer">重新编译此提案</summary>
+                    <p className="my-2">重新编译会请求模型并计入预算。生成新修订后，旧批准将失效。</p>
+                    <Button type="button" hierarchy="tertiary" className="btn-framed px-3 py-2"
+                      data-action="rebuild-wiki-proposal" disabled={!canCapture || review.busy}
+                      onClick={() => void review.decide("rebuild")}>重新编译</Button>
+                  </details>
+                )}
 
                 {activeProposal.conflictPath && (
                   <div role="alert" className="rounded-xl border border-line bg-critical-surface p-3.5 text-xs space-y-2">
                     <p className="font-semibold text-critical">⚠ 检测到并发手改，原页已保留。提案副本已保存至 {activeProposal.conflictPath}</p>
                     <Button hierarchy="tertiary" type="button" className="btn-framed px-3 py-1 rounded-md text-xs"
-                      onClick={() => onOpenVaultFile(activeProposal.conflictPath!)}>
-                      查看冲突副本
+                      data-action="open-wiki-conflict" onClick={() => onOpenVaultFile(activeProposal.conflictPath!)}>
+                      在工作台查看冲突副本
                     </Button>
                   </div>
                 )}
@@ -1175,12 +1209,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     hierarchy="primary"
                     type="button"
                     data-action="apply-wiki-proposal"
-                    disabled={busyIds.has(activeProposal.id) || !canCapture}
-                    onClick={() => void performCognitive(activeProposal.id, async () => {
-                      const { data } = await cognitiveApi.decide(activeProposal.id, "apply");
-                      if (!data.ok) throw new Error("proposal_failed");
-                      onToast(data.proposal.status === "CONFLICT_SAVED" ? "检测到并发手改，已保留原页并另存冲突副本。" : "提案已原子落盘。");
-                    })}
+                    disabled={review.busy || !canCapture || !review.canApply}
+                    onClick={() => void review.decide("apply")}
                     className="px-4 py-2 rounded-lg text-xs font-semibold"
                   >
                     确认落盘
@@ -1189,11 +1219,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     hierarchy="tertiary"
                     type="button"
                     data-action="reject-wiki-proposal"
-                    disabled={busyIds.has(activeProposal.id)}
-                    onClick={() => void performCognitive(activeProposal.id, async () => {
-                      if (!(await cognitiveApi.decide(activeProposal.id, "reject")).data.ok) throw new Error("proposal_failed");
-                      onToast("已拒绝提案，原页未改动。");
-                    })}
+                    disabled={review.busy || !canCapture}
+                    onClick={() => void review.decide("reject")}
                     className="btn-danger-soft px-3.5 py-2 rounded-lg text-xs font-medium"
                   >
                     拒绝

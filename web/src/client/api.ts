@@ -880,9 +880,44 @@ export interface WikiProposalView {
   summary: string;
   originId: string;
   path: string;
-  status: "PENDING" | "APPLIED" | "CONFLICT_SAVED" | "REJECTED" | "SUPERSEDED";
+  status: "PENDING" | "APPLIED" | "CONFLICT_SAVED" | "REJECTED" | "SUPERSEDED" | "NEEDS_REVIEW" | "WRITING" | "UNKNOWN";
   diff: string;
   conflictPath: string | null;
+}
+
+export interface WikiAnchorView {
+  sourceId: string;
+  versionId: string;
+  basis: "archived_body" | "wiki_file";
+  startByte: number;
+  endByte: number;
+}
+
+export interface WikiReviewView extends WikiProposalView {
+  revision: number;
+  canApply: boolean;
+  relation: string | null;
+  gaps: string[];
+  claims: Array<{
+    claimId: string;
+    text: string;
+    subject: string;
+    origin: string;
+    appliesTo: Record<string, string | null>;
+    anchors: WikiAnchorView[];
+    assessment: {
+      relation: string | null;
+      applicability: string;
+      location: string;
+      support: string;
+      originalRecord?: WikiAnchorView;
+    };
+    gaps: string[];
+  }>;
+  quotes: Array<{ claimId: string; quotes: string[] }>;
+  sources: Array<Pick<WikiAnchorView, "sourceId" | "versionId" | "basis"> & {
+    coverage: string; kind: string; capturedAt: number;
+  }>;
 }
 
 export const cognitiveApi = {
@@ -901,8 +936,14 @@ export const cognitiveApi = {
     "/api/v3/cognitive/items/" + encodeURIComponent(id) + "/compile-wiki", { method: "POST" }),
   proposals: (offset = 0, origin?: "lint" | "ingest") => reqJson<{ ok: boolean; proposals: WikiProposalView[] }>(
     "/api/v3/wiki/proposals?limit=20&offset=" + offset + (origin ? "&origin_kind=" + origin + "&status=PENDING" : "")),
-  decide: (id: string, action: "apply" | "reject") => reqJson<{ ok: boolean; proposal: WikiProposalView }>(
-    "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/" + action, { method: "POST" }),
+  review: (id: string) => reqJson<{ ok: boolean; proposal: WikiReviewView; reviewRef: string | null }>(
+    "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/review", { method: "POST", body: "{}" }),
+  rebuild: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView }>(
+    "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/rebuild", { method: "POST", body: "{}" }),
+  decide: (id: string, action: "apply" | "reject", reviewRef?: string) =>
+    reqJson<{ ok: boolean; proposal: WikiProposalView; error?: string }>(
+      "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/" + action,
+      { method: "POST", body: reviewRef ? JSON.stringify({ reviewRef }) : undefined }),
   tree: (directory?: string, titles = false) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number; title?: string }> }>(
     "/api/v3/wiki/tree?" + new URLSearchParams({
       ...(directory ? { directory } : {}), ...(titles ? { titles: "1" } : {}),

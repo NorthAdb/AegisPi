@@ -49,7 +49,10 @@ export const PROPOSAL_STATE_LABELS = {
   APPLIED: "已落盘",
   CONFLICT_SAVED: "冲突已存副本",
   REJECTED: "已拒绝",
-  SUPERSEDED: "已替代",
+  SUPERSEDED: "已失效",
+  NEEDS_REVIEW: "待核查",
+  WRITING: "正在写入",
+  UNKNOWN: "结果待核对",
 } as const;
 
 export const COGNITIVE_VIEW_LABELS: Record<CognitiveView, string> = {
