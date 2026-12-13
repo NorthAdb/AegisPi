@@ -1,4 +1,4 @@
-# M3 技术审计 · 仍未放行
+# M3 技术审计 · 受审版本 1c6623cb 已复核
 
 ## 首次完整候选，2026-12-13 UTC
 
@@ -378,3 +378,111 @@ Windows Server 2022 的单次标准程序集就绪检查 PASS / 0，总耗时 24
 **复核。** 独审者核对 121 个变化路径、原四项历史作业 107/107、双检出 Watchdog 配差和真实 Windows 就绪、前后探针及 R08C。结论 7/8，只有 Ubuntu 26.04 的 Watchdog 作业未通过，不能技术放行。签收与候选使用同一个夹具，观察到系统准备后 Windows 正常，不把它称作修复了所有 Windows 环境。 双端候选各 24 个研究组合和 6+6 项账单对照实测通过。312 张图核对尺寸及 SHA。两端两个检出的原 G05 字体探针共四组，各 8 槽全空，原信号按无效保留。另以已布局的可见页面取得桌面与手机两宽的完整样本，Linux Noto 与 Windows YaHei 的 4/5/7/14×2、4 个不同汉字轮廓均通过。Linux 156 张目视检查无新增 UI 阻断；Windows 候选 Edge/Chrome 点按到关闭键获焦 21/23ms、两套明确普通动效触摸正控、候选默认及减动均通过。签收减动时两引擎原 G05、触摸和附加跟踪各自失败，不计为候选通过。
 
 **下一项可验证的环境准备。** 将**新增**独立 Linux Watchdog 作业从自动跟随的 `ubuntu-latest` 固定为 [GitHub 支持的标准 x64](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) `ubuntu-24.04`；两者在公共仓库的标称规格均为 4 核、16GB。只是固定系统代际，不保证每周镜像、机器性能或时延相同。仍由相同的 Node/npm 工具链在新机器上顺序运行候选和签收版，两步均须通过。原四作业及双端应用验证继续在原有标签上运行，新增 Windows 检查保持不变。下一步以新候选验证，不能把 24.04 的数值外推到 26.04。
+
+#### 受审产品及最后一轮云端复验
+
+- 受审产品：`1c6623cbf703653dd3463a0ac1ad6aed0aef475f`；PR 临时检出 `a063b04676eb15ca20aaec5152146a6e100a47ff`；签收 `fe8f8232d09785f55d68a9df51518ed5129d9c50`。
+- 独立结果：[本次所有命令与状态](evidence/M3/retest-49138849374.json)。Linux、Windows 都仅在临时隔离数据上运行。浏览器连真实宿主；模型、网页为替身，时钟专项另列。没有采用自然用户数据。
+
+|[Actions 49138849374](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374)|真实结论|
+|---|---|
+|[historical-m0](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151158817097)|success|
+|[typecheck-build-sdk](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151158817331)|success|
+|[Watchdog / windows-2022](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151158817356)|success|
+|[M3 research / ubuntu-latest](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151158817361)|success|
+|[M3 research / windows-2022](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151158817460)|success|
+|[Watchdog / ubuntu-24.04](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151158817514)|success|
+|[linux-core-and-v3-gates](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151159154633)|success|
+|[linux-docker-and-browser-e2e](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/job/151159154850)|success|
+
+|Watchdog|配对数|p95 增量 ms|状态|额外请求|
+|---|---:|---:|---|---:|
+|linux / 候选|30|13.072298|PASS|0|
+|linux / 签收|30|10.893383|PASS|0|
+|win32 / 候选|30|11.186500|PASS|0|
+
+|平台与图证浏览器|主命令 0 退出|签收 / 候选原始 G05 探针（空槽从 0 计）|图片|原始包|
+|---|---:|---|---:|---|
+|linux · Chrome/158.0.8127.0|20/20|INVALID_EMPTY_CDP 0,1,2,3,4,5,6,7 / INVALID_EMPTY_CDP 0,1,2,3,4,5|156|[16686259034](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/artifacts/16686259034)|
+|win32 · Edg/158.0.4370.61|51/51|VALID / INVALID_EMPTY_CDP 0,1|156|[16687890060](https://github.com/NorthAdb/AegisPi/actions/runs/49138849374/artifacts/16687890060)|
+
+单列的签收对照不混入当前候选成绩。原生触摸的诊断失败仍记 FAIL，仅对满足既定症状和同机正控的历史检出另行归因。
+
+|环境|签收检出诊断|实际结果 / 退出|耗时 ms|诊断|
+|---|---|---|---:|---|
+|宿主|`node tests/stage3/run-r08c-web.ts`|PASS / 0|94888|无|
+|edge|`node tests/v4/run-g05-browser-e2e.ts`|FAIL / 1|55367|signed_close_focus|
+|edge|`node <candidate>/tests/v4/run-m3-touch.ts`|FAIL / 1|22708|signed_close_focus|
+|edge|`node <candidate>/tests/v4/run-m3-touch.ts --trace`|FAIL / 1|22667|signed_close_focus|
+|chrome|`node tests/v4/run-g05-browser-e2e.ts`|FAIL / 1|55077|signed_close_focus|
+|chrome|`node <candidate>/tests/v4/run-m3-touch.ts`|FAIL / 1|22557|signed_close_focus|
+|chrome|`node <candidate>/tests/v4/run-m3-touch.ts --trace`|FAIL / 1|22675|signed_close_focus|
+
+触控采样单位 ms，t 零点是缩放复位前启动观测，**不是**按下时间。依次列首次 pointerdown、关闭键获得焦点、按 Escape 后焦点回入口的时间戳；未到的事件不补值。专门的 `--guards`、`--reduced` 还核验了暂不可用与 Tab 后不抢焦的约束，按瞬时相对值解读，不把一个触摸正控当作重跑完整浏览器脚本。
+
+|平台 / 版本|触摸|偏好|原始时刻|按下→关闭键|结果|
+|---|---|---|---|---:|---|
+|linux · default / signed-m2|原触控|常规|46 / 64 / 80|18|PASS|
+|linux · default / candidate|原触控|常规|15 / 39 / 49|24|PASS|
+|linux · default / candidate|guards|常规|15 / 39 / 49|24|PASS|
+|linux · default / candidate|reduced|减动|18 / 44 / 55|26|PASS|
+|win32 · edge / candidate|原触控|减动|11 / 32 / 38|21|PASS|
+|win32 · edge / candidate|guards|减动|10 / 33 / 40|23|PASS|
+|win32 · edge / candidate|reduced|减动|11 / 32 / 39|21|PASS|
+|win32 · edge / signed-m2|motion|常规|15 / 46 / 130|31|PASS|
+|win32 · edge / candidate|motion|常规|16 / 37 / 44|21|PASS|
+|win32 · chrome / signed-m2|motion|常规|16 / 47 / 131|31|PASS|
+|win32 · chrome / candidate|原触控|减动|11 / 32 / 38|21|PASS|
+|win32 · chrome / candidate|motion|常规|16 / 37 / 43|21|PASS|
+|win32 · chrome / candidate|guards|减动|10 / 33 / 39|23|PASS|
+|win32 · chrome / candidate|reduced|减动|10 / 32 / 38|22|PASS|
+|win32 · edge / signed-m2|原触控|减动|15 / 未到 / 未到|未到|FAIL|
+|win32 · chrome / signed-m2|原触控|减动|14 / 未到 / 未到|未到|FAIL|
+
+Windows Server 2022 的单次标准程序集就绪检查 PASS / 0，总耗时 25207ms；进脚本后的算术、程序集加载、程序集名确认标记分别为 12 / 25017 / 25035ms。独立系统检查仍为两个 25s 进程、在主命令前和原始 R08C 后各一组。下列耗时包含子进程启动，阶段 4 表示已回写受控内容。只描述实际进程，不推断哪一道准备改变了系统缓存，也不承诺冷启成功。
+
+|执行点|JS 显式传 SystemRoot（ms / 阶段 / 退出）|再指定临时目录（ms / 阶段 / 退出）|状态|
+|---|---|---|---|
+|主命令前|18421 / 4 / 0|18351 / 4 / 0|PASS；原子写与规范目录 正常|
+|候选 R08C 后|18609 / 4 / 0|19002 / 4 / 0|PASS；原子写与规范目录 正常|
+
+原生 R08C：本版 PASS / 0，96811ms，签收版随后 PASS / 0，94888ms。两个检出都实际运行，既有断言和业务上限保持原样。此处只描述托管镜像，不推定 Windows Server 2025 或实体用户电脑的相同行为。
+
+**时序和口径。** 本阶段原四项 CI 步骤、两套锁、产品和套件阈值均不因环境诊断变化。`run-m3-windows-preflight.ts` 文件注释所指的“后置”仅是主 runner 内的调用；外层 CI 从第七轮开始还独立调用相同脚本一次。 第九轮首跑 8/8。第七轮首跑及定向重跑、第八轮原始失败均保留。相较第八轮，仅将新增单独 Watchdog 的 Linux 镜像标签改为 `ubuntu-24.04`（实测 `20261129.29.1`），原四作业与研究主作业继续使用 `ubuntu-latest`（本轮 26.04 `20261129.15.1`）。不改脚本、阈值或抽样，不据此宣称 26.04 的 Watchdog 时延问题已解决。 Windows 指 GitHub 托管 Windows Server 2022 x64 `20261207.389.1`。原生框架单次准备 25,207ms（上限 90s），再实测独立 25s 探针前后各两次，不能宣称冷启动通过。Windows 2025 的间歇失败未认定修复。独立入口 R08C 候选 96,811ms、签收 94,888ms 都退出 0；Windows 完整 `tests/stage3/run-all.ts` **NOT_RUN**，该总控给 R08C 的 90s 外限另有超时风险，不能把直接脚本通过外推至整套。保留签收检出减动下的 6 处焦点失败；候选双浏览器原生触控、G05、补偿和不抢焦、常规动画正控均通过。 两个官方原包共 312 张，逐张核 SHA-256 与尺寸。独审各抽看 16 张、对照 116 对，Linux 21/58、Windows 20/58 成对像素完全相同，不是通过阈值。原始 G05 字体探针签收/候选空槽数 Linux 8/6、Windows 0/2，空槽不计通过；两检出、两宽度的独立实际可见探针分别核准 Noto Sans CJK SC、Microsoft YaHei UI。原入口与新增委托可达，窗口内滚动不作像素恒等判断。候选 Windows 的 Edge 与 Chrome 原生触控均在首次指针按下后 21ms 聚焦关闭按钮，Escape 后返回入口。界面实现者另逐张查看 Linux 156 张及 Windows 40 张研究与 20 对 G05 对照，未见新增遮挡。
+
+**独立复核结果。** 这次复审由未参与实现的云端审计 Agent 完成，不是人工签收。先按原契约和独立输入核对，再查分支、临时检出、受保护文件、预登记 32 组、双端 52 项对应观测及恢复后账本。未发现未解决的阻断项，结论是允许 M3 技术阶段通过。非实现者独立抽看了每端 16 张实际截图。第六轮的 21 个独立脚本和额外的 10 项计时器检查是前次诊断，不算本轮新增分母；复核其后 src、web 与 tests 源树无差异。 受审产品与测试口径仅在本次明确记录的平台上成立。已测应用门禁以实际候选为准，不把历史对照错误抹去，也不宣告正式签收。
+
+**归档复验。** 从仓库根执行以下只读检查，核对版本、312 项清单和收录的 44 张合成原图。其余图片保留在 GitHub Actions 原包中，受原包保存期限限制。没有发布浏览器会话、正式数据或用户记录。
+
+```sh
+node --input-type=module <<'CHECK_M3_IMAGES'
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+const dir = "docs/v4/evidence/M3/";
+const evidence = JSON.parse(readFileSync(dir+"retest-49138849374.json", "utf8"));
+const index = JSON.parse(readFileSync(dir+"visual-1c6623cbf7.json", "utf8"));
+assert.equal(evidence.head, "1c6623cbf703653dd3463a0ac1ad6aed0aef475f");
+assert.equal(index.version, evidence.head);
+assert.equal(index.checkout, evidence.checkout);
+assert.equal(index.run, 49138849374);
+assert.equal(index.artifacts.length, 2);
+let saved = 0;
+for (const bundle of index.artifacts) {
+  assert.equal(bundle.sha256, evidence.platforms.find(p => p.id === bundle.id)?.sha256);
+  assert.equal(new Set(bundle.images.map(row => row[0])).size, 156);
+  assert.equal(bundle.images.length, 156);
+  for (const [path,w,h,hash,selected] of bundle.images) {
+    if (!selected) continue;
+    assert.match(path, /^(before|after|research)\/[a-z0-9_-]+\.png$/);
+    const b = readFileSync(dir+"1c6623cbf7/"+path);
+    assert.equal(b.readUInt32BE(16), w);
+    assert.equal(b.readUInt32BE(20), h);
+    assert.equal(createHash("sha256").update(b).digest("hex"), hash);
+    saved++;
+  }
+}
+assert.equal(saved,44);
+console.log("M3: 312 entries, 44 archived images matched");
+CHECK_M3_IMAGES
+```
