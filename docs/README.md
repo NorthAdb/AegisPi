@@ -17,18 +17,19 @@
 3. [v3.0 收官验收表（TB-V3-4）](v3/audit/V3-FINAL-ACCEPTANCE.md)：`v3.0.0`（`73477cd`）双端全量门禁、WSL 复核、GitHub Actions 签收与分支切换清单。
 4. [TB-V3-0 Batch 1 验收记录](v3/audit/TB-V3-0-ACCEPTANCE.md)：依赖显式锁定、`pi-sdk` 防腐蚀层、跨平台凭据与 Linux CI 底座签收记录。
 
-## 三、架构决议（ADR 0001–0010）
+## 三、架构决议（ADR 0001–0011）
 
 1. [ADR-0001 · 模型链路决议](adr/0001-model-path-pi-host-execution.md)
 2. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)
 3. [ADR-0003 · 预算归属与双库配对恢复](adr/0003-week1-budget-attribution-and-paired-recovery.md)
 4. [ADR-0004 · 阶段三工作区与运行边界](adr/0004-stage3-workspace-and-boundaries.md)
-5. [ADR-0005 · Web 控制台采用 Elanor](adr/0005-web-elanor-native-ui.md)
+5. [ADR-0005 · Web 控制台采用 Elanor](adr/0005-web-elanor-native-ui.md) · [v4 主题与浏览器契约补遗](adr/0005-web-elanor-native-ui.md#v4-g05)
 6. [ADR-0006 · 只读 QuickJS Code Mode](adr/0006-read-only-code-mode.md)
 7. [ADR-0007 · 工具图片在持久化前校验](adr/0007-tool-image-persistence-boundary.md)
 8. [ADR-0008 · v3 运行时防腐蚀边界、宿主数据自持与跨平台治理](adr/0008-v3-runtime-boundary-and-cross-platform-governance.md)
 9. [ADR-0009 · Week 2 Docker 测试资源生命周期](adr/0009-week2-docker-test-lifecycle.md)
 10. [ADR-0010 · v3.1 标准档模型目录与工作台稳定性](adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md)
+11. [ADR-0011 · v4 Vault 本地读取、索引与模型披露分权](adr/0011-v4-vault-disclosure.md)
 
 ## 四、v3 历史规划与任务书（已全部实施签收）
 

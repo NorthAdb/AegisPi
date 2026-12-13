@@ -105,9 +105,11 @@ node docs/v4/examples/replay-v3.mjs
 
 ## M1　找到原文
 
-**准入。** B01～B04 与 G04 的 CLI 增量通过后，先按 [C1](#access) 裁定披露 ADR，核对[迁移边界](#storage)。M0 只测现状。新隐私键与旧授权的安全修正独立提交，未通过相关 K05 反例前不得启用新索引或向模型提供新结果。K01 单独测去污染，分词和排序另验。
+**准入。** M0 已签收，[ADR-0011](../adr/0011-v4-vault-disclosure.md) 已裁定。按 [M1 交接单](M1-HANDOFF.md)从 C1 安全修正与首批 K05 开始。核对[迁移边界](#storage)，新隐私键与旧授权的安全修正独立提交，未通过相关 K05 反例前不得启用新索引或向模型提供新结果。K01 单独测去污染，分词和排序另验。
 
 改动入口为 [`cognitive-pipeline.ts` 的自动关联调用](../../src/runtime/cognitive-pipeline.ts)和 [`createWikiStore.retrieveRelatedWikiPages`](../../src/capabilities/cognitive/wiki-store.ts)。
+
+<a id="c2"></a>
 
 ### C2　内部只读查询与定位
 
@@ -122,14 +124,38 @@ node docs/v4/examples/replay-v3.mjs
 
 **工作台接口。** 复用 [`withCognitive`](../../src/web/server.ts) 的认证、作用域与 Vault 校验和现有 Origin 防护。只收有大小上限的 JSON，查询词不进 URL、日志或持久缓存，响应 `Cache-Control: no-store`。用户身份、目标、模式及读取范围由宿主决定。
 
-- `POST /api/v3/wiki/search` 接收 `{query, limit?}`，只走 `manual`。返回 `{ok, indexVersion, coverage, hits[]}`，每项含获准标题、命中窗口和宿主生成的定位引用 `ref`。默认最多五页。
-- `POST /api/v3/wiki/locate` 接收 `{ref}`，宿主从引用解析原文身份、版本、指纹和区间，再按 C1 回读，返回 `{ok, text, basis, span, headingPath, coverage}`。引用不授予权限，拒绝任意路径和客户端自定区间。
-- 正常无匹配返回 200 和空列表。可见范围内的截断或索引延迟写入 `coverage`，仍获准但版本失效返回 409 要求刷新。非法输入 400，未登录 401，无作用域权限 403。已进入作用域但资源撤权、越界或不存在统一 404，无路径、指纹、计数或旧文本。
+- 两个 POST 只收 `application/json` 对象，请求体最多 8 KiB。拒绝额外字段。沿用现有会话与项目校验，客户端不能提交模式、目标、读权、路径或区间。查询和引用只放在请求体，禁止写入日志、URL、离线缓存和错误回显。
+- `POST /api/v3/wiki/search` 接收 `{query, limit?}`，只走 `manual`。原词为非空白字符串，最多 1,024 个 UTF-8 字节。`limit` 为 1～5 的整数，默认 5。每页只返回一个窗口，最多 3,600 个 UTF-8 字节。空结果仍返回 200 和 `hits: []`。
+- `POST /api/v3/wiki/locate` 只接收 `{ref}`。宿主签发不可猜测的临时引用，绑定会话、主体、项目、Vault、授权修订、来源版本、指纹、表示与区间。采用有界内存映射，引用最长有效 15 分钟，注销、重启、淘汰或授权变化即失效。映射只存回读所需标识和区间，不存查询或正文。定位重新检查 C1 并回读，同版本返回与命中窗口完全一致的字节。
+
+以下类型规定成功响应的 JSON 结构。前后端分别实现，保持分层。标题路径按从外到内排列，无标题时为空数组。版本标记只反映可见范围，不返回全库递增序号或内容指纹。
+
+~~~ts
+type Coverage = { truncated: boolean; indexLag: boolean; titleOnly: boolean };
+type WindowText = {
+  text: string;
+  basis: "wiki_file" | "archived_body";
+  span: { startByte: number; endByte: number };
+  headingPath: string[];
+  coverage: Coverage;
+};
+type SearchResult = {
+  ok: true;
+  indexVersion: string;
+  coverage: Coverage;
+  hits: (WindowText & { title: string; ref: string })[];
+};
+type LocateResult = WindowText & { ok: true };
+~~~
+
+- `truncated` 表示需要的上下文或检索范围因预算未覆盖，`indexLag` 表示已知的可见版本尚未同步，`titleOnly` 表示只有标题依据。搜索顶层逐项汇总命中中的限制及获准范围的已知缺口。只有标题时定位到真实标题字节。无法给出有效原文字节的候选不生成引用，报告相应限制。索引滞后不能返回旧正文。
+- 非法字段、越限参数或非 JSON 返回 400，整个请求体超限返回 413，未登录 401，Origin 或作用域拒绝 403。进入作用域后先查读权，再比较版本。未知、过期、跨会话、已撤权、越界或资源不存在统一 404。只有仍获准且可确认原资源版本改变才返回 409，提示重新搜索。失败响应不含路径、指纹、计数、旧文本或受限原因，成功与失败均 `no-store`。
+- 路由内失败使用 `{ok: false, error: string}`。404 统一为 `not_found`，409 为 `version_changed`。上层认证、Origin 和请求体限制中间件沿用既有错误格式，客户端按 HTTP 状态处理。404 清空旧命中，409 提示刷新，均不得自动改用路径读取旧片段。
 - **转入 UI 前**，用真实同源请求验证从搜索到定位、旧引用失效、非同源拒绝和撤权。禁止用 [Ctrl+K](../../web/src/components/CommandPalette.tsx) 的标题筛选代替正文检索。
 
 **查询约束**
 
-1. `manual` 保留原问题。`related` 使用标题和有依据的内容词，推测性核查点只作线索。禁止拼入原始 JSON，唯有正文确实出现的 `skim` 才可作为内容词。操作符按数据处理，限制查询大小、分词膨胀和返回预算。
+1. `manual` 保留原问题。`related` 仅取获准标题及能在获准正文中找到的要点词，推测性核查点不进查询。禁止拼入原始 JSON，唯有正文确实出现的 `skim` 才可作为内容词。操作符按数据处理，规范化后最多 64 个不同检索项，含短词、别名与展开项，溢出按稳定顺序截断并报告限制。内部查询沿用相同返回上限，模型预算更小时继续收紧。
 2. 索引仅覆盖 `wiki/topics/*.md`，原典按授权引用回读。按主体、项目和 Vault 隔离。`manual` 允许本地有权且扫描合格的仅本地页。`related` 为运行时专用，先按模型目的地和披露许可限定候选，再排序、截取和统计。两种模式可共用分块代码，禁止共用未区分用途的结果缓存。受限页不能挤掉获准结果或改变其可见排名。
 3. 索引按文档版本原子替换全部块。受管写入后刷新，启动及周期对账覆盖外部手改、改名、删除和漏事件，先不建独立监听服务。查询、初建与更新共用 CJK 规范化，连续短语仍查原字节。普通查询不写 FTS，不开启重建事务。索引可延迟，可见性不能延迟。
 4. 综合词法、标题、别名获得候选。保留不同观点，不按来源类型一票否决。稳定排序并按页去重。若只能搜到标题、窗口不足或索引滞后，明确显示限制。只有获准集合内的遗漏可以说明数量或原因。
@@ -152,7 +178,7 @@ node docs/v4/examples/replay-v3.mjs
 
 **K01～K06 和 C2 同源接口验收通过后，单独实施 G05，再进入 M2。** 全站统一设计，先改导航和共用组件，再重排“等你处理”和“工作台”。对话及记忆页完成视觉和交互改版，保留已有 SSE、时间线、记忆整理和预算状态机。各批可独立回退。沿用 Elanor 与本地字体，不加依赖、主视图或编辑器。
 
-**改版前。** 先记录 [ADR-0005](../adr/0005-web-elanor-native-ui.md) 视觉补遗。采用[石墨深色](assets/workbench-direction.png)与[冷白浅色](assets/workbench-light.png)，斜切标志配钴蓝选中态。详情页移除横幅，先展示来源、覆盖与限制。同步修改 [CSS](../../web/src/index.css)、[主题初始化](../../web/public/theme-init.js)、[入口](../../web/index.html)、[离线页](../../web/public/offline.html)和 PWA 主题色断言，核对首屏无闪烁。换肤不改变缓存权限，若升级静态缓存名，同测旧缓存清理和其他缓存保留。
+**改版前。** 执行 [ADR-0005 视觉补遗](../adr/0005-web-elanor-native-ui.md#v4-g05)。采用[石墨深色](assets/workbench-direction.png)与[冷白浅色](assets/workbench-light.png)，斜切标志配钴蓝选中态。详情页移除横幅，先展示来源、覆盖与限制。同步修改 [CSS](../../web/src/index.css)、[主题初始化](../../web/public/theme-init.js)、[入口](../../web/index.html)、[离线页](../../web/public/offline.html)和 PWA 主题色断言，核对首屏无闪烁。换肤不改变缓存权限，若升级静态缓存名，同测旧缓存清理和其他缓存保留。
 
 先用同一组合成资料记录旧界面，再做登录、首次进入和收件箱的高保真布局。确认中文长标题、真实密度和窄屏可读性后，再推广到其余页面。主要动作有明确层级，低频操作按需展开。加载、空白、失败、离线、权限不足都要能解释当前状况和下一步。
 
@@ -316,7 +342,7 @@ node docs/v4/examples/replay-v3.mjs
 **披露取最严限制。** 在 [`requiresVaultConsent` 和 Vault 工具](../../src/runtime/vault-workspace.ts)区分本地读取、须授权披露、禁止披露。新旧字段只可收紧宿主限制，删除页头或替换文件不能解除已记录的限制。无法判定、重复或冲突时不外发，保留本地权限与扫描检查。
 
 - v4 目标为 `local-only: true`、同名标签、`sensitivity: local-only` 及对应 `x-aegispi-` 键一律仅本地，限制传递到原典、文件名、标题、查询、摘录、索引、报告及缓存。旧授权不能放行。`sensitivity: private` 及 `x-aegispi-sensitivity: private` 需要明确授权，未授权时禁止发送。显式许可须限定来源版本、Vault 与目的地，且不覆盖任何更严限制。
-- [v3 既有授权回归](../../tests/v3/run-trust-profile-and-vault-writer.ts)允许指定版本的仅本地页经授权后发给模型。**M1 前先经安全 ADR**，明确旧授权失效、旧存档仅存 `sensitive` 布尔值时的保守处理、兼容与回退。保留 v3 基线及可授权敏感页正例，另测仅本地页即使有历史授权也不披露。同步核验列表、读取、自动关联、模型发送、恢复与撤权。更新 G01、G04 和完整性记录。未通过不启用新字段或相关发送路径。
+- [v3 既有授权回归](../../tests/v3/run-trust-profile-and-vault-writer.ts)允许指定版本的仅本地页经授权后发给模型。v4 依 [ADR-0011](../adr/0011-v4-vault-disclosure.md)处理旧授权失效、布尔值旧档、恢复与回退。按 [K05 分段证据](../adr/0011-v4-vault-disclosure.md#k05)保留 v3 基线及可授权私密页正例。更新 G01、G04 和完整性记录。未通过不启用新字段或相关发送路径。
 - 未来若试验侧车，先筛可披露输入，不直接挂载 Vault。qmd 只提供不可信候选引用，Ollama 仅对获准输入返回向量。宿主按 Path Jail 重读，复核绑定、授权、版本、扫描及目标披露许可后自行摘录。
 
 `SourceSnapshot` 至少包含 `sourceId, versionId, kind, capturedAt, contentSha256, coverage, format, parentVersionId?`。URL 只保存允许保留的规范形式，拒绝含敏感信息的输入。`coverage` 区分完整的获准输入、已提取正文、截断、不可读及未知。网页提取结果的哈希只证明保存的字节。摘要、`critique.json` 和模型输出均为派生材料。
