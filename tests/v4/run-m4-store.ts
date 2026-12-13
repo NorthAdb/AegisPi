@@ -220,6 +220,95 @@ function returnTrip() {
   } finally { db.close(); }
 }
 
+// Storage-only impact identities. Each row supplies an independently
+// specified observation; changing the subject/scope here does not grant the
+// runtime permission to detach a watch from its selected upstream premise.
+function factIdentity() {
+  const ram = { ...rule, metric: "RAM", unit: "GiB" };
+  const ram4 = "Cobalt 3.7 Linux RAM: 4 GiB。", ram5 = "Cobalt 3.7 Linux RAM: 5 GiB。";
+  const gpu = "Cobalt 3.7 Linux GPU: 4 核。", unit = "Cobalt 3.7 Linux CPU: 4 线程。";
+  const version = "Cobalt 3.8 Linux CPU: 4 核。", scope = "Cobalt 3.7 Windows CPU: 4 核。";
+  const formatted = "Cobalt 3.7 Linux CPU: 4.0 核。", higher = "Cobalt 3.7 Linux CPU: 5 核。";
+  const lower = { ...rule, threshold: 3 };
+  type Event = "rule" | "both" | "content" | "confirmed";
+  type Case = [name: string, initial: string, next: typeof rule, body: string, quote: string, value: number,
+    event: Event | null, notify: boolean, pending?: [string, Event], status?: "met" | "unmet"];
+  const cases: Case[] = [
+    ["equal RAM", b + ram4, ram, b + ram4, ram4, 4, "rule", true],
+    ["added RAM", b, ram, b + ram4, ram4, 4, "both", true],
+    ["larger RAM", b + ram5, ram, b + ram5, ram5, 5, "rule", true],
+    ["RAM confirmed", b + ram4, ram, b + ram4, ram4, 4, "confirmed", true, [b + ram4, "rule"]],
+    ["added then confirmed", b, ram, b + ram4, ram4, 4, "confirmed", true, [b + ram4, "both"]],
+    ["threshold only", b, lower, b, b, 4, "rule", false],
+    ["operator only", b, { ...rule, operator: "eq" }, b, b, 4, "rule", false],
+    ["same after unknown", b, lower, b, b, 4, null, false, [b, "rule"]],
+    ["metric only", b + gpu, { ...rule, metric: "GPU" }, b + gpu, gpu, 4, "rule", true],
+    ["unit only", b, { ...rule, unit: "线程" }, unit, unit, 4, "both", true],
+    ["subject only", b, { ...rule, subject: "Cobalt 3.8" }, version, version, 4, "both", true],
+    ["scope only", b, { ...rule, scope: "Windows" }, scope, scope, 4, "both", true],
+    ["different but unmet", b + ram4, { ...ram, threshold: 5 }, b + ram4, ram4, 4, "rule", false, undefined, "unmet"],
+    ["same reformatted", b, lower, formatted, formatted, 4, "both", false],
+    ["value only", b, rule, higher, higher, 5, "content", true],
+    ["new bytes after unknown", b + ram4, ram, ram4, ram4, 4, "content", true, [b + ram4, "rule"]],
+  ];
+  let events = 0, reminders = 0, delayed = 0, replayed = 0, duplicates = 0;
+  for (const [name, initial, next, body, quote, value, event, notify, pending, status = "met"] of cases) {
+    const { db, repo, w } = setup();
+    try {
+      const first = observe(db, w, "cpu", observation(initial, b, 4, "met", now));
+      assert.equal(first.check.outcome, "baseline");
+      assert.equal(first.notify, false);
+      const revised = repo.revise(w, { rule: next, intervalMinutes: 1, reviewAt: null, now: now + 1 });
+      if (pending) {
+        const trial = observe(db, revised, "unknown", { ...observation(pending[0], b, 4, "met", due), assessment: unknown });
+        assert.equal(trial.check.outcome, "unknown");
+        assert.equal(trial.notify, false);
+        assert.equal(repo.lastKnown(revised)?.checkId, "cpu");
+        assert.deepEqual(fireDueTodoReminders(db, due), []);
+        delayed++;
+      }
+      const at = pending ? due + minute : due;
+      const input = observation(body, quote, value, status, at);
+      const result = observe(db, revised, "fresh", input);
+      assert.equal(result.notify, notify, name);
+      assert.equal(result.check.outcome, event ? status : "unchanged", name);
+      assert.equal(Boolean(result.check.todoId), notify, name);
+      const rows = db.prepare(`SELECT event_id,kind,check_id,rule_version,previous_version_id,version_id
+        FROM watch_events WHERE watch_id=? ORDER BY created_at`).all(w.watchId);
+      assert.deepEqual(rows.map(r => r.kind), [...(pending ? [pending[1]] : []), ...(event ? [event] : [])], name);
+      assert.equal(new Set(rows.map(r => r.event_id)).size, rows.length);
+      if (event) {
+        const last = rows.at(-1)!;
+        assert.deepEqual([last.event_id, last.check_id, last.rule_version, last.version_id],
+          [result.check.eventId, "fresh", revised.ruleVersion, result.check.versionId]);
+        assert.equal(last.previous_version_id, event === "confirmed" ? first.check.versionId : result.check.previousVersionId);
+      } else assert.equal(result.check.eventId, null);
+      const links = db.prepare("SELECT event_id,todo_id,rule_version FROM watch_reminders WHERE watch_id=?").all(w.watchId);
+      assert.deepEqual(links.map(r => [r.event_id, r.todo_id, r.rule_version]),
+        notify ? [[result.check.eventId, result.check.todoId, revised.ruleVersion]] : []);
+      assert.deepEqual(fireDueTodoReminders(db, at), notify ? [owner.principalId] : []);
+      assert.equal(notifications(db), Number(notify));
+      events += rows.length;
+      reminders += notifications(db);
+      assert.deepEqual(repo.begin(revised, start("fresh", at + 1)), { check: result.check, replay: true });
+      assert.deepEqual(repo.finish(revised, "fresh", { ...input, now: at + 1 }), { check: result.check, notify: false });
+      replayed++;
+      const repeat = observe(db, revised, "again", { ...input, now: at + minute });
+      assert.equal(repeat.notify, false);
+      assert.equal(repeat.check.eventId, null);
+      assert.deepEqual(fireDueTodoReminders(db, at + minute), []);
+      assert.equal(count(db, "watch_events"), rows.length);
+      assert.equal(count(db, "personal_todos"), Number(notify));
+      assert.equal(count(db, "watch_reminders"), Number(notify));
+      duplicates += notifications(db) - Number(notify);
+      clean(db);
+    } finally { db.close(); }
+  }
+  const measured = { cases: cases.length, events, reminders, delayed, replayed, duplicates };
+  assert.deepEqual(measured, { cases: 16, events: 19, reminders: 11, delayed: 4, replayed: 16, duplicates: 0 });
+  return measured;
+}
+
 function revisions() {
   const { db, repo, w } = setup();
   try {
@@ -670,6 +759,7 @@ else {
     explicit();
     returnTrip();
     revisions();
+    const impact = factIdentity();
     authority();
     newGeneration();
     recheck();
@@ -681,6 +771,6 @@ else {
     for (const cut of cuts) await interruption(root, cut);
     console.log(JSON.stringify({ status: "PASS", schema: 24, delayedConfirmation: 3, observations: 5,
       versions: 3, returnTrip: [3, 2, 1], retrigger: 2, races: 3, killPoints: cuts.length,
-      reopensPerPoint: 2, ...platform }));
+      reopensPerPoint: 2, factIdentity: impact, ...platform }));
   } finally { await rmDirWithRetry(root); }
 }
