@@ -268,10 +268,10 @@ const stage3Suites: SuiteSpec[] = [
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
   // Sample watchdog latency before the Docker and browser integration suites.
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
-  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["20", "14"], timeoutMs: 5 * 60_000 },
-  { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["20", "15"], timeoutMs: 5 * 60_000 },
+  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["21", "14"], timeoutMs: 5 * 60_000 },
+  { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["21", "15"], timeoutMs: 5 * 60_000 },
   { key: "r08eMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["17", "16", "dd1188d"], timeoutMs: 5 * 60_000 },
-  { key: "r08fMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["20", "17"], timeoutMs: 5 * 60_000 },
+  { key: "r08fMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["21", "17"], timeoutMs: 5 * 60_000 },
   { key: "v3DbV19Migration", script: "tests/v3/run-db-v19-migration.ts", timeoutMs: 5 * 60_000 },
   { key: "vaultLedger", script: "tests/v4/run-vault-ledger.ts", timeoutMs: 5 * 60_000 },
   { key: "vaultPrivacy", script: "tests/v4/run-vault-privacy.ts", timeoutMs: 60_000 },

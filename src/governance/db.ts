@@ -1,3 +1,4 @@
+import { migrateWikiIndex } from "./wiki-index-schema.ts";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -473,6 +474,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateRoutinePrechecks(db);
     migrateCognitiveSchema(db);
     migrateVaultAuthority(db);
+    migrateWikiIndex(db, withImmediateTx);
     withImmediateTx(db, () => {
       const dismissed = db.prepare("PRAGMA table_info(cognitive_items)").all().some((column) => column.name === "dismissed_at");
       if (!dismissed) db.exec("ALTER TABLE cognitive_items ADD COLUMN dismissed_at INTEGER DEFAULT NULL");
