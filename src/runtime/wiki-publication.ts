@@ -7,6 +7,7 @@ import { readWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace
 import { verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import type { CognitiveDisclosure } from "./cognitive-disclosure.ts";
+import { matchingTargets } from "./wiki-compiler.ts";
 
 export function projectProposal(proposal: WikiProposal) {
   return { id: proposal.proposal_id, originKind: proposal.origin_kind, summary: proposal.index_summary,
@@ -37,7 +38,9 @@ export function createWikiReview(options: {
       throw error;
     }
   }
-  function validate(row: WikiRevision, published: boolean) {
+  // A receipt proves an earlier effect; it is not permission to write it
+  // again. Reauthorize the immutable chain, not the mutable current page.
+  function authorize(row: WikiRevision) {
     const { proposal_id: id, target_rel_path: target } = row;
     disclosure.check();
     if (!revisions.verify(owner, id)) return stale();
@@ -47,6 +50,11 @@ export function createWikiReview(options: {
     const origin = store.getItem(owner, row.origin_id) ?? stale();
     if (data.destination !== disclosure.destination() || typeof data.raw !== "string" ||
         data.title !== origin.title || !disclosure.publicationSources(id, row.candidate_sha256, target, source.versionId)) return stale();
+    return { data, source, previous, origin };
+  }
+  function validate(row: WikiRevision, published: boolean) {
+    const { data, source, previous, origin } = authorize(row);
+    const target = row.target_rel_path;
     const current = disk(target);
     if (published) {
       if (current?.contentDigest !== row.candidate_sha256) return stale();
@@ -62,6 +70,7 @@ export function createWikiReview(options: {
       }
     }
     if (row.status === "PENDING" || row.status === "WRITING") {
+      if (!published && matchingTargets(knowledge, source.content, target).length) return stale();
       const draft = verifyWikiDraft({ title: origin.title, target, source, previous,
         quote: typeof data.quote === "string" ? data.quote : undefined }, data.raw);
       if (!draft.approved || draft.content !== row.proposed_content || facts(draft.claims) !== facts(data.claims) ||
@@ -69,11 +78,17 @@ export function createWikiReview(options: {
     }
     return data;
   }
+  function inspect(row: WikiRevision) {
+    if (row.status !== "APPLIED" && row.status !== "CONFLICT_SAVED") return validate(row, false);
+    const { data } = authorize(row);
+    if (!knowledge.locallyVisible(row)) return stale();
+    return data;
+  }
   function review(id: string) {
     const row = revisions.get(owner, id);
     if (!row || row.status === "WRITING" || row.status === "UNKNOWN") return null;
     try {
-      const data = validate(row, row.status === "APPLIED");
+      const data = inspect(row);
       const quotes = data.claims.map(claim => ({
         claimId: claim.claimId,
         quotes: claim.anchors.map(anchor => wikiQuote(data.snapshots.find(s => s.versionId === anchor.versionId) ?? stale(), anchor)),
@@ -114,7 +129,7 @@ export function createWikiReview(options: {
     if (row.status === "WRITING" || row.status === "UNKNOWN") throw new Error("wiki_revision_unknown");
     if (row.status !== "PENDING") {
       if (row.status !== "APPLIED" && row.status !== "CONFLICT_SAVED") return stale();
-      validate(row, row.status === "APPLIED");
+      inspect(row);
       return projectProposal(row);
     }
     try { validate(row, false); }

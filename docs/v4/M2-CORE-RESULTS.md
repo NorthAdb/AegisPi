@@ -185,3 +185,10 @@ M	tests/v4/run-vault-ledger.ts
 M	tests/v4/run-wiki-migration.ts
 A	tests/v4/run-wiki-revisions.ts
 ~~~
+
+## 10 · 6217757d 自审后的七项修复（仍为 Draft，不签收）
+
+- 基线 [6217757d](https://github.com/NorthAdb/AegisPi/commit/6217757d446d6428dabec324e9cd6579efdbc613) 的 [CI 49088737200](https://github.com/NorthAdb/AegisPi/actions/runs/49088737200) 为 4/4 jobs、103/103 steps；下述是新增覆盖，不将静态自审误记作此前 CI 失败。继续在同一独立分支和 [Draft PR #2](https://github.com/NorthAdb/AegisPi/pull/2) 交付。
+- C5 回执按原修订、指纹、当前绑定、来源、目的地、策略及本地可见性重新授权，不把当前页等于旧候选当作历史决定的前提；新写与恢复的基线、结果检查仍独立。A 获批，再批准 B 后，重试 A 返回原结果，无写盘或重复通知；撤权失效。
+- 目标唯一性遍历全部当前可披露主题标题，不用检索前五代替全集；额外命中仅否决，不增加模型输入。Worker 返回后、批准及写前检查新出现的同题候选。局部手改仍单独走冲突保护。
+- Linux x64 Node 22.23.5、SQLite 3.54.1，`node tests/v4/run-m2-decisions.ts` 退出 0（原 6 组 + 排名外多义、唯一正对照、历史回执共 9 组），`node evals/v4-m2/run-b03-core.ts` 和 `node tests/v4/run-m2-recovery.ts` 各退出 0。下一步：同事务完成编译、E04/E05、巡检迁移与可见分页。

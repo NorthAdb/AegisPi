@@ -73,12 +73,25 @@ export function createWikiIndex(options: {
     });
   }
 
+  const pathsInVault = () => listWorkspaceFilePaths(root, {
+    directory: "wiki/topics", mayWalk: () => false, mayRead: path => topic.test(path),
+  });
+
+  // Host-side uniqueness is not a search response. Visit all currently
+  // authorized titles, including those dropped by FTS or its top-k budget.
+  // Do not include them in the prompt, link list or public search metadata.
+  function relatedTitles(except?: string) {
+    return pathsInVault().flatMap(path => {
+      if (path === except) return [];
+      const page = inspect(path, "related");
+      return page ? [{ path, title: page.title }] : [];
+    });
+  }
+
   function reconcile(only?: string) {
     const stats = { read: 0, bytes: 0, replaced: 0, deleted: 0, blocks: 0 };
     const previous = new Map(documents().map(doc => [doc.rel_path, doc]));
-    const paths = only ? [only] : listWorkspaceFilePaths(root, {
-      directory: "wiki/topics", mayWalk: () => false, mayRead: path => topic.test(path),
-    });
+    const paths = only ? [only] : pathsInVault();
     for (const path of paths) {
       const changed = replace(path, stats, previous.get(path));
       previous.delete(path);
@@ -171,5 +184,5 @@ export function createWikiIndex(options: {
     const block = wikiBlocks(page.file.content).find(b => b.endByte > ref.anchorByte - page.bom);
     return { basis: ref.basis, span: ref.span, coverage: ref.coverage, text, headingPath: block?.headingPath ?? [] };
   }
-  return { reconcile, search, locate };
+  return { reconcile, search, locate, relatedTitles };
 }

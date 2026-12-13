@@ -11,7 +11,7 @@ import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { grantModelDisclosure, revokeModelDisclosureGrant, vaultGrantSourceId } from "../../src/governance/policy.ts";
 import { scanMemoryText } from "../../src/governance/scanner.ts";
-import { vaultPolicyRevision, vaultSourceAt } from "../../src/governance/vault-ledger.ts";
+import { revokeVaultPolicy, vaultPolicyRevision, vaultSourceAt } from "../../src/governance/vault-ledger.ts";
 import type { WikiRevision } from "../../src/governance/wiki-revisions.ts";
 import { createCognitiveDisclosure, triageDigest } from "../../src/runtime/cognitive-disclosure.ts";
 import { createWikiCompiler } from "../../src/runtime/wiki-compiler.ts";
@@ -213,6 +213,88 @@ function ambiguous(f: Fixture) {
   assert.deepEqual(f.conflicts(), []);
 }
 
+// Keep the user-facing top five identical in both cases. A low-ranked,
+// disclosable second title must still count, whereas a mere mention must not.
+function rankedTitles(f: Fixture, secondTitle: boolean) {
+  const body = "Jade appears near Pearl.";
+  const jade = "# Jade\nJade observations mention Pearl.\n";
+  const target = "wiki/topics/Jade.md";
+  f.edit(target, jade);
+  for (const title of ["Grove", "Basin", "Lagoon", "Garden"]) {
+    f.edit("wiki/topics/" + title + ".md", "# " + title + "\n" + body + "\n");
+  }
+  const last = "wiki/topics/Notebook.md";
+  f.edit(last, secondTitle ? "# Pearl\nA historical note.\n" : "# Notebook\nPearl.\n");
+  // A local-only title is outside the eligible population in BOTH cases.
+  f.edit("wiki/topics/Local.md", "---\nlocal-only: true\n---\n# Pearl\nPrivate notebook.\n");
+  const { knowledge } = f.open();
+  knowledge.reconcile();
+  const top = knowledge.search(body, 5, "related");
+  assert.equal(top.coverage.truncated, true);
+  assert.equal(top.coverage.indexLag, false);
+  assert.deepEqual(top.hits.map(hit => hit.title).sort(), ["Basin", "Garden", "Grove", "Jade", "Lagoon"]);
+  const sixth = knowledge.read(last);
+  assert.ok(knowledge.allowedForModel(sixth.content, sixth));
+  const row = f.capture(body).propose(jade + body);
+  assert.equal(row.target_rel_path, target);
+  const review = f.open().review(row.proposal_id);
+  assert.ok(review);
+  if (secondTitle) {
+    assert.equal(row.status, "NEEDS_REVIEW");
+    assert.equal(review.canApply, false);
+    assert.equal(review.reviewDigest, null);
+    assert.deepEqual(review.gaps, ["target_ambiguous"]);
+  } else {
+    assert.equal(row.status, "PENDING");
+    assert.equal(review.canApply, true);
+    assert.ok(review.reviewDigest);
+    assert.deepEqual(review.gaps, []);
+  }
+  assert.deepEqual(f.writes, []);
+  assert.equal(f.read(target), jade);
+}
+
+function ambiguousBeyondTopFive(f: Fixture) { rankedTitles(f, true); }
+function uniqueBeyondTopFive(f: Fixture) { rankedTitles(f, false); }
+
+function historicalReceipt(f: Fixture) {
+  const first = "Maple observations include seeds.";
+  const second = "Maple records include drawings.";
+  const a = f.capture(first).propose("# Maple\n" + first);
+  const target = a.target_rel_path;
+  const one = f.approve(a);
+  const original = f.open().apply(one.id, one.digest);
+  assert.equal(original?.status, "APPLIED");
+  const b = f.capture(second).propose(a.proposed_content + second);
+  assert.equal(b.target_rel_path, target);
+  assert.equal(b.base_content_sha256, a.candidate_sha256);
+  assert.notEqual(b.candidate_sha256, a.candidate_sha256);
+  const two = f.approve(b);
+  assert.equal(f.open().apply(two.id, two.digest)?.status, "APPLIED");
+  const index = f.read("wiki/index.md");
+  const log = f.read("wiki/log.md");
+  const view = f.open().review(one.id);
+  assert.ok(view && view.status === "APPLIED" && !view.canApply && view.reviewDigest === null);
+  assert.equal(view.diff, a.unified_diff);
+  assert.equal(view.claims.some(claim => claim.text === first), true);
+  assert.equal(view.claims.some(claim => claim.text === second), false);
+  assert.equal(f.resolve(one.id, one.ref), one.digest);
+  assert.deepEqual(f.open().apply(one.id, one.digest), original);
+  assert.equal(f.status(two.id), "APPLIED");
+  // A historical receipt is not an enduring permission to use the source.
+  revokeVaultPolicy(f.db, owner);
+  assert.equal(f.resolve(one.id, one.ref), null);
+  assert.equal(f.open().review(one.id), null);
+  assert.throws(() => f.open().apply(one.id, one.digest), stale);
+  assert.deepEqual(f.events, [one.id, two.id]);
+  const once = [target, "wiki/index.md", "wiki/log.md"];
+  assert.deepEqual(f.writes, [...once, ...once]);
+  assert.equal(f.read(target), b.proposed_content);
+  assert.equal(f.read("wiki/index.md"), index);
+  assert.equal(f.read("wiki/log.md"), log);
+  assert.deepEqual(f.conflicts(), []);
+}
+
 function legacy(f: Fixture) {
   const old = f.store.putProposal(owner, { origin_kind: "ingest", origin_id: "old-ingest",
     target_rel_path: "wiki/topics/Prior.md", base_content_sha256: null, proposed_content: "# Prior\nPrevious text.\n",
@@ -245,7 +327,8 @@ async function lint(f: Fixture) {
   assert.equal(f.conflicts().length, 1);
 }
 
-for (const check of [rebuild, revoke, conflict, ambiguous, legacy, lint]) {
+for (const check of [rebuild, revoke, conflict, ambiguous, legacy, lint,
+  ambiguousBeyondTopFive, uniqueBeyondTopFive, historicalReceipt]) {
   const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m2-decisions-"));
   try {
     const f = fixture(dir);

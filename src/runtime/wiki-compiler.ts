@@ -11,6 +11,20 @@ import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.t
 type Wiki = ReturnType<typeof createWikiStore>;
 const stale = (): never => { throw new Error("wiki_revision_stale"); };
 
+export function matchingTargets(knowledge: Wiki, body: string, except?: string) {
+  const normal = (s: string) => s.normalize("NFC").trim().toLowerCase();
+  const words = (s: string) => normal(s).match(/[\p{L}\p{N}]+/gu) ?? [];
+  const document = normal(body);
+  const stream = " " + words(body).join(" ") + " ";
+  return knowledge.relatedTitles(except).flatMap(hit => {
+    const title = normal(hit.title);
+    if (title.length < 2 || !/\p{L}/u.test(title)) return [];
+    const position = /\p{Script=Han}/u.test(title) ? document.indexOf(title) :
+      stream.indexOf(" " + words(title).join(" ") + " ");
+    return position < 0 ? [] : [{ path: hit.path, position }];
+  });
+}
+
 // Discovery is separate from proof. Neither the generated page name nor the
 // model's preferred relation/path grants permission to create or replace a topic.
 function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string, linked: boolean) {
@@ -18,27 +32,19 @@ function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string, linked
   const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
   const { hits, coverage } = knowledge.search(query, 5, "related");
   if (coverage.indexLag) return stale();
-  const normal = (s: string) => s.normalize("NFC").trim().toLowerCase();
-  const words = (s: string) => normal(s).match(/[\p{L}\p{N}]+/gu) ?? [];
-  const document = normal(body);
-  const stream = " " + words(body).join(" ") + " ";
-  const matches = hits.flatMap(hit => {
-    const title = normal(hit.title);
-    if (title.length < 2 || !/\p{L}/u.test(title)) return [];
-    const position = /\p{Script=Han}/u.test(title) ? document.indexOf(title) :
-      stream.indexOf(" " + words(title).join(" ") + " ");
-    return position < 0 ? [] : [{ path: hit.path, position }];
-  });
+  const matches = matchingTargets(knowledge, body);
   // A multi-topic source may still be useful to the operator. Keep one
   // deterministic comparison, but no writable proposal until disambiguated.
   matches.sort((a, b) => a.position - b.position || (a.path < b.path ? -1 : 1));
-  if (matches.length) return { target: matches[0]!.path, ambiguous: matches.length !== 1 };
+  // An omitted title may withhold authority but cannot add a model input.
+  const ranked = matches.find(match => hits.some(hit => hit.path === match.path));
+  if (ranked) return { target: ranked.path, ambiguous: matches.length !== 1 };
   if (linked) {
     if (!hits.length) return stale();
     return { target: hits[0]!.path, ambiguous: true };
   }
   const slug = item.title.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 55);
-  return { target: "wiki/topics/topic-" + (slug || item.item_id.slice(0, 12)) + ".md", ambiguous: false };
+  return { target: "wiki/topics/topic-" + (slug || item.item_id.slice(0, 12)) + ".md", ambiguous: matches.length > 0 };
 }
 
 export function createWikiCompiler(options: {
@@ -90,8 +96,10 @@ export function createWikiCompiler(options: {
       propose(raw: string) {
         check();
         const result = verifyWikiDraft(input, raw);
-        if (uncertain) result.gaps.push("target_ambiguous");
-        const summary = result.approved && !uncertain ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
+        // A competing page can arrive while the worker is running.
+        const ambiguousNow = uncertain || matchingTargets(knowledge, body, target).length > 0;
+        if (ambiguousNow) result.gaps.push("target_ambiguous");
+        const summary = result.approved && !ambiguousNow ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
           (claim.assessment as { support?: string }).support === "supported")?.text : null;
         const preview = summary?.replace(/\s+/gu, " ").trim().slice(0, 240) || "待核对";
         const evidence = {
@@ -100,7 +108,7 @@ export function createWikiCompiler(options: {
         };
         check();
         return knowledge.proposeRevision(item.item_id, target, base, result.content, preview, evidence,
-          policy, !uncertain && result.approved && Boolean(summary));
+          policy, !ambiguousNow && result.approved && Boolean(summary));
       },
     };
   }
