@@ -151,9 +151,13 @@ export const App: React.FC = () => {
       window.clearTimeout(timer);
       const ticket = ++epoch;
       const atHint = budgetSeq.current;
-      const delays = [1_500, 5_000, 15_000];
+      // Match the default HELD timeout in runtime/models.ts and governance/budget.ts.
+      // Read the account once more after that window; never infer a settlement.
+      const defaultHoldTimeoutMs = 300_000;
+      const delays = [1_500, 5_000, 15_000, defaultHoldTimeoutMs];
       const check = async (round: number) => {
         if (ticket !== epoch || document.hidden || !navigator.onLine) return;
+        if (round === delays.length && !heldBudget.current) return;
         if (round || atHint === budgetSeq.current) await refreshBudget().catch(() => {});
         if (ticket !== epoch || !heldBudget.current || round >= delays.length) return;
         timer = window.setTimeout(() => void check(round + 1), delays[round]);
