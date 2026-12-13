@@ -66,3 +66,122 @@
 - `node tests/v4/run-m2-decisions.ts`：初次测试材料误含并列连词，独立歧义断言未通过；改为只改变一个变量后 0，6 组：换修订或目标不可复用、拒绝零写/重复批准幂等、私密撤权/重授、冲突、歧义只读、旧入口阻断、独立 lint 受控修复。该命令已加入 CI。
 - 云 Linux 复测退出 0：`npx --prefix web tsc -p web/tsconfig.json --noEmit`、`npm run build --prefix web -- --outDir ../../m2-web-build`（产物置于项目外）、`node tests/v4/run-g04-cli-boundary.ts`（14 夹具）、`node tests/v4/run-wiki-index.ts`（普通查询 FTS 写入 0，受限 7）、`node tests/v3/run-capture-batch.ts`（解析 12、重复 2）、`node evals/v4-m1/run-dev.ts`、`node evals/v4-m1/run-k06.ts --full`。K06 工作树基于 31bba28，固定 v3/K01/K02/K03/K04 重放，comparable 全量 40 有答案 + 6 无答案，召回 39.5/40、MRR 1、falseQueries 0，保留集 17/17。
 - 云 Linux 退出 1、业务 NOT_RUN：`node tests/v4/run-wiki-refresh.ts`、`node tests/v3/run-db-v19-migration.ts`、`node evals/v4-m0/run-b04-scanner-baseline.ts`、`node tests/v3/run-trust-profile-and-vault-writer.ts`、`node tests/v3/run-wiki-lint.ts`、`node tests/stage3/run-post-stage3-migration.ts` 均在本地或基准锁 listen EPERM；`node tests/stage3/run-shadow-replay.ts` 为 spawn docker ENOENT。上述与前文宿主锁均未绕过；不把部分通过当整套结果。
+
+## 11 / 修复后托管实测
+
+[第二轮 Actions 49088060238](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238) 在 Linux 锁定工具链完成，**4/4 作业，103/103 步骤成功，无跳过**（含环境和清理步骤）。分支 [63b3a9fa584d3071bb06aabc8752bd640f4dda04](https://github.com/NorthAdb/AegisPi/commit/63b3a9fa584d3071bb06aabc8752bd640f4dda04) 与云端 190706399a1c40e1984a0d6696e5362812b2704c 对应相同 tree 7d293e87018769ac2275628578a24cb680344677；基准 0a59e1453117922e21d66463c4195ebd53fd9a7e，实际测试的是 GitHub 临时合并 803e7d7e4263b3d4f5050600a01f738e782d2a9c。仅验证，无实际合并。
+
+- [旧 B03](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:11:1) 在 137764e 独立检出，[当前 B03](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:13:1) 经真实宿主、同源 HTTP、SQLite、Vault 和脚本模型替身完成，61 次替身请求，不是外部模型流量。错稿入待审 **2/2 → 0/2**，错误批准 **0/2 → 0/2**，错误覆盖旧页 **0/2 → 0/2**，合法增补采纳 **2/2 → 2/2**。当前例子分母仅 2，不能外推真实错误率。
+- [E01～E07 核心门禁](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:14:1)、[配对备份恢复](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:16:1)、历史 B04、披露、K06、影子、Week 1/2、Stage 2、Stage 3 所列子集、Linux Docker/Chromium、双 inbox 和视觉门禁均通过。完整命令及作业链接见下表。本次为限定合成条件下后端证据，并非全产品签收。
+- [从开工到受测代码的固定比较](https://github.com/NorthAdb/AegisPi/compare/137764e9387b47b40bba2c0505a24d3aff4abc30...63b3a9fa584d3071bb06aabc8752bd640f4dda04)。收尾只新增本记录的验证信息和脱敏 JSON；`git diff --name-status 63b3a9f HEAD` 应只见这两个路径。收尾提交自身 SHA 与整轮复验以 PR 最新检查为准，不用先前绿灯冒充后续 SHA。
+
+### 可复核的分母
+
+- 两个候选入口都保留全拒绝不得分的反例。共 21 个场景（原 9 主 + 2 匹配对照 + 10 邻例）；可批准中错稿 0/6，全部合法增补拒绝 0/4，UNKNOWN 0。7 次有标注的关系比较按材料去重为 4 对，TP 1、FP 0、FN 0，非冲突误报 0/3。
+- 服务层直接注入替身值（0 请求）：NEEDS_REVIEW 15、APPLIED 4、CONFLICT_SAVED 1、SUPERSEDED 1。同源实测：NEEDS_REVIEW 14、APPLIED 4、CONFLICT_SAVED 1、NO_REVISION 1、PENDING 1。差异符合路径：无效引文在 HTTP 关联阶段即被拦截，未生成修订；撤销 scope 后请求返回 403，数据库保留旧待审，失权者不能查看或写入。服务层另验证策略轮换使旧批准 SUPERSEDED。**不能把 403 解读为删除旧记录**。
+- E01 出版者请求 3、失败 2、五档重复命中 5/5；后三档自动编译 0，skim 显式编译 1，前两档自动各 1。v19/v21 真实迁移，v21 中断回滚、5 条旧记录、2 份冻结来源、配对还原 v22 后旧批准不可复用。HTTP 端到端替身请求 2、重复写 0；E06 6 组；E07 8 APPLIED + 2 UNKNOWN。
+
+## 交付、集成及回退
+
+**云端后端交付，待本地集成。** 不代表 M2 正式签收。以独立分支 [codex/v4-m2-core](https://github.com/NorthAdb/AegisPi/tree/codex/v4-m2-core) 和 [Draft PR #2](https://github.com/NorthAdb/AegisPi/pull/2) 为准；本地负责人审计后再决定是否合入。没有发布标签、自动合并或新增 M3/M4 功能。
+
+### 复测口径
+
+[云端核心复跑原始结构化证据](evidence/M2/cloud-services.json) 记录远端 63b3a9f 等价树，12 条独立 Linux 命令逐条退出 0；包含 21 行候选结果和 10 个 SIGKILL 边界。服务级模型值直接注入，不是宿主网络、真实模型或浏览器实测。以 Actions 的临时合并 SHA 为同源及 Docker 的独立证据，不把本机受阻的一次执行追记为通过。
+
+| 用例 | 云 Linux 核心证据 | 集成检查 |
+|---|---|---|
+| E01 | 已归档、追踪参数去重、标题空文和 503 失败、原典不可改 | `node evals/v4-m2/run-e01-intake.ts` 对微信手动入口、五档、主动请求和替身实际调用计数 |
+| E02 | 原始错稿两例均只读、批准 0、错误覆盖 0，改关系名不能另建同义页；正例 2/2 实际写入 | `node evals/v4-m2/run-b03-candidate.ts` 独立标注 9 主 + 2 对照 + 10 邻例，保留拒绝全部反例 |
+| E03 | 两处相反原句按同版同平台配对；不同范围、旧依据缺失、重复句与条件不全分列。冲突对样本很小，不外推总体质量 | 同上，检查双边引文和字段，而非只核对模型关系 |
+| E04 | 旧页与原典分 basis 回读，首尾限定和引用窗口，超预算/不支持增删只读；逐项重建 UTF-8 锚点 | 同上，替身命中正文标记、尾部否定和无效关联零 Worker |
+| E05 | `node tests/v4/run-m2-evidence.ts` 结论分类、本地记录缺口、外部声明不升级；正文脚注与旧页自定义字段 | 新页最小 type/sources；旧页原字节前缀及无关字段保留。无 L2 记忆写入 |
+| E06 | `node tests/v4/run-m2-decisions.ts`、`node tests/v4/run-wiki-revisions.ts`：替换修订、重授、旧 ID、拒绝、重试、冲突和权限。受限冲突不可另存 | `node tests/v4/run-m2-http.ts`、`node tests/v4/run-wiki-revisions.ts --paired`、原披露/手改/浏览器门禁 |
+| E07 | `node tests/v4/run-m2-recovery.ts` 强杀 10/10：核对目标、索引、日志、通知、FTS 和重启后完整性 | WRITING 只由宿主恢复。UNKNOWN 不重复写入，需人工核原文、索引、日志和冲突目录 |
+
+### 本地接入要点
+
+1. 先以临时副本验证成对备份与恢复，记录 M1.1 提交、治理库/运行时库标识、Vault 绑定和当前限制。另备份 Markdown Vault（含原典、Wiki、索引日志及冲突目录）；数据库配对备份不含这些文件。禁止把真实材料带入测试。用 Node 22.23.5 / SQLite 3.54.1 / npm 10.9.9 及 `npm ci`、`npm ci --prefix web` 重现工具链。
+2. 按第 05 节接入：先获取列表，显式展开 `POST /api/v3/wiki/proposals/{id}/review`，在同一页面显示新旧原句、版本、范围与局部 Diff，用户决定后原样带回 reviewRef。客户端不持久化该引用，不能在后台代阅。会话更换、重建、重授、重启、超时后丢弃引用。重发时沿用同一 id 和引用，失败先重读；不可把历史状态当新批准。
+3. 来源的 sourceId/versionId 是宿主不透明标识。sources 中 archived_body 指去掉宿主头的归档正文，wiki_file 是完整旧页；coverage 标 complete、extracted、truncated 或 unknown。按 claimId 对齐 quotes 与 claims，展示 appliesTo、origin、assessment、gaps、checkedAt；每个 anchor 的 [startByte,endByte) 按该表示的 UTF-8 字节解释，不当作 JavaScript 字符下标。assessment 中定位、关系、支持、适用性、判定者分栏，不将“相关”或“已批准”画成“已实测”。旧 ID 仍见于本地授权列表；不能把缺少证据的旧记录当作新审批。旧 UI 新 ingest 直接空批准的拒绝为有意变化，须本地适配。
+4. 优先在可丢弃的 Vault 上，按本记录的命令重跑迁移、原典、双端浏览器和恢复案例。未复验项：Windows 原生与真实 Windows 浏览器、M1.1 接入新确认后的交互验收、真实账户/真实模型、完整人工自用与全量 Stage 3 线下验收均 **NOT_RUN**。完整 Stage 3 的本地复验入口为 `node tests/stage3/run-all.ts`，应先具备仓库规定的 Docker/Edge 及隔离夹具；Linux CI 子集不替代整套。
+5. 若异常，先停新编译/批准，停止宿主并保全当前数据库对、Vault 和撤权状态。只回退 UI 或停用新写入，不降库，不把 v22 交给不识别限制的旧进程。确需从升级前备份恢复时先在副本核对数据库配对、身份、更新的限制和撤权，按最严合并；不能确认则禁披露、禁写。已发布页面的撤销也要另审 Diff，不自动逆向覆盖。CAS 末次检查与重命名仍非同一原子操作，无法保证对任意外部编辑器零竞争；事件登记与 SSE 非原子，以持久状态及重连刷新为准。
+
+### 托管 Linux 门禁逐项核对
+
+单命令步骤按 Actions 结果记录：成功（0）表示该命令完成且未报非零退出；失败保留任务原始返回。安装、镜像准备等组合步骤见各作业链接，不为内部子命令虚构退出码。历史 M0 单独固定 c8c2668；另一次旧 B03 单独固定 137764e。
+
+| 作业 | 结论 | 已核对的测试命令 |
+|---|---|---|
+| [typecheck-build-sdk](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335) | success | [`npm run typecheck`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:6:1) 0<br>[`npx --prefix web tsc -p web/tsconfig.json --noEmit`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:7:1) 0<br>[`npm run build --prefix web`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:8:1) 0<br>[`node tests/stage3/run-all.ts --check-foundation`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:9:1) 0<br>[`node tests/v4/run-g04-cli-boundary.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:10:1) 0<br>[`npm run test:sdk-compat`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:11:1) 0<br>[`node tests/v3/run-cross-platform-credentials.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045335#step:12:1) 0 |
+| [historical-m0](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045500) | success | [`node evals/v4-m0/run-all.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045500#step:6:1) 0<br>[`node tests/v3/run-trust-profile-and-vault-writer.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998045500#step:7:1) 0 |
+| [linux-docker-and-browser-e2e](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991) | success | [`npm run build --prefix web`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:6:1) 0<br>[`node tests/stage3/run-sandbox-pipeline.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:9:1) 0<br>[`node tests/stage3/run-r14a.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:10:1) 0<br>[`node tests/stage3/run-r14b.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:11:1) 0<br>[`node tests/stage3/run-r14c.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:12:1) 0<br>[`node tests/stage3/run-pwa-https.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:13:1) 0<br>[`node tests/ux-next/run-ux-browser-e2e.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:14:1) 0<br>[`node tests/stage2/run-browser-e2e.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:15:1) 0<br>[`node tests/v3/run-inbox-e2e.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:16:1) 0<br>[`node tests/v3/run-inbox-e2e.ts --app-events`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:17:1) 0<br>[`node tests/v4/run-g05-browser-e2e.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:18:1) 0<br>[`node tests/v4/capture-g05-evidence.ts --out "$RUNNER_TEMP/g05" --label after --strict`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271991#step:19:1) 0 |
+| [linux-core-and-v3-gates](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998) | success | [`npm run build --prefix web`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:6:1) 0<br>[`npm run eval:cognitive-bench:ci`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:7:1) 0<br>[`node evals/v4-m0/run-b01-axis-a-regression.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:8:1) 0<br>[`node evals/v4-m0/run-b03-proposal-baseline.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:11:1) 0<br>[`node evals/v4-m2/run-b03-core.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:12:1) 0<br>[`node evals/v4-m2/run-b03-candidate.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:13:1) 0<br>[`node evals/v4-m2/run-e01-intake.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:14:1) 0<br>[`node tests/v4/run-wiki-revisions.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:15:1) 0<br>[`node tests/v4/run-wiki-revisions.ts --paired`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:16:1) 0<br>[`node tests/v4/run-m2-evidence.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:17:1) 0<br>[`node tests/v4/run-m2-http.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:18:1) 0<br>[`node tests/v4/run-m2-decisions.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:19:1) 0<br>[`node tests/v4/run-m2-recovery.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:20:1) 0<br>[`node evals/v4-m0/run-b04-scanner-baseline.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:21:1) 0<br>[`node tests/v4/run-vault-privacy.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:22:1) 0<br>[`node tests/v4/run-vault-ledger.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:23:1) 0<br>[`node tests/v4/run-cognitive-disclosure.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:24:1) 0<br>[`node evals/v4-m1/run-k01.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:25:1) 0<br>[`node tests/v4/run-wiki-terms.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:26:1) 0<br>[`node tests/v4/run-wiki-window.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:27:1) 0<br>[`node tests/v4/run-archive-window.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:28:1) 0<br>[`node tests/v4/run-wiki-migration.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:29:1) 0<br>[`node tests/v4/run-wiki-index.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:30:1) 0<br>[`node tests/v4/run-wiki-refresh.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:31:1) 0<br>[`node tests/v4/run-wiki-references.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:32:1) 0<br>[`node tests/v4/run-wiki-http.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:33:1) 0<br>[`node evals/v4-m1/run-dev.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:34:1) 0<br>[`node evals/v4-m1/run-k06.ts --full`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:35:1) 0<br>[`node evals/v4-m1/bench-scale.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:36:1) 0<br>[`node tests/stage3/run-shadow-replay.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:37:1) 0<br>[`node tests/stage3/run-post-stage3-migration.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:38:1) 0<br>[`node tests/v3/run-posix-management.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:40:1) 0<br>[`node tests/v3/run-trust-profile-and-vault-writer.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:41:1) 0<br>[`node tests/v3/run-db-v19-migration.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:42:1) 0<br>[`node tests/v3/run-capture-batch.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:43:1) 0<br>[`node tests/v3/run-v31-model-reload.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:44:1) 0<br>[`node tests/v3/run-cognitive-pipeline.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:45:1) 0<br>[`node tests/v3/run-rss-and-briefing.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:46:1) 0<br>[`node tests/v3/run-radar-grok-sentinel.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:47:1) 0<br>[`node tests/v3/run-wiki-lint.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:48:1) 0<br>[`node tests/week1/run-all.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:49:1) 0<br>[`node tests/week2/run-docker-lifecycle.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:50:1) 0<br>[`node tests/week2/run-all.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:51:1) 0<br>[`node tests/stage2/run-p0-core.ts`](https://github.com/NorthAdb/AegisPi/actions/runs/49088060238/job/150998271998#step:52:1) 0 |
+
+## 提交和文件核对
+
+以下按顺序列出本地快照 → 远端提交；文档收尾提交由 PR HEAD 定位，避免自引用。以 `git log --reverse --oneline 137764e..HEAD`、`git diff --name-status 137764e HEAD` 为准。
+
+- 71ae73f89 → [693f3236f](https://github.com/NorthAdb/AegisPi/commit/693f3236ffa041ac11a8e34c8e52b3b03e616abc) · docs(M2): record isolated start, B03 host restriction and v22 transaction plan
+- 3a820d1b5 → [2d028f5d0](https://github.com/NorthAdb/AegisPi/commit/2d028f5d0d049e6021aaba1b0c2e1f8476073f49) · feat(governance): add v22 Wiki revision store and migration test only
+- 892c3e45b → [aa42549be](https://github.com/NorthAdb/AegisPi/commit/aa42549beb8fdec152ffc8ea0655d470ddfbf4eb) · feat(cognitive): verify bilateral claims and cite frozen UTF-8 sources
+- dd4353954 → [04b942ce8](https://github.com/NorthAdb/AegisPi/commit/04b942ce89587b4fe00f27e2fdf95086d8cb243b) · feat(runtime): gate publication by reviewed revision and recover interrupted writes
+- 7710c1158 → [b47edf058](https://github.com/NorthAdb/AegisPi/commit/b47edf058dbe68396cd0c7686c3a4b8206786fde) · feat(http): bind same-origin Wiki review receipts to session and revision
+- 4d178f4cc → [12ce26266](https://github.com/NorthAdb/AegisPi/commit/12ce262660286ef46a177e5e058776cb89772312) · test(migrations): expect current schema 22 only; preserve historical source versions
+- b9a19332b → [94c8fdc64](https://github.com/NorthAdb/AegisPi/commit/94c8fdc64b811b3a0821a5dc88b2d8f3d31024aa) · test(governance): check paired recovery, stale snapshots and original v19 to v22
+- 9150fdd92 → [a9b51eeb0](https://github.com/NorthAdb/AegisPi/commit/a9b51eeb09b7b9e802b091923d3f2ab2449cbdd8) · fix(cognitive): preserve bilateral evidence and incomplete scope without promotion
+- 490f1f4c9 → [6a94535c4](https://github.com/NorthAdb/AegisPi/commit/6a94535c4e8b7a1c711b472685a0eb1b1e530302) · test(cognitive): require grounded additions and reviewed approval in active fixtures
+- 6c35088e7 → [86a56fc76](https://github.com/NorthAdb/AegisPi/commit/86a56fc76ca50f49e8978f1d06747ee42d55527a) · test(M2): score grounded and rejected revisions against independent B03 and E01 cases
+- 31bba28d4 → [7fa21afee](https://github.com/NorthAdb/AegisPi/commit/7fa21afeeb516abbefea11c9a096754110a67c7d) · ci(M2): preserve fixed historical B03 and require current same-origin and service gates
+- 8fdd8657c → [bba2b1507](https://github.com/NorthAdb/AegisPi/commit/bba2b1507d30859ea511ed77e2a9366f7dab7c19) · fix(runtime): retain ambiguous comparisons as read-only and atomically bind provenance
+- 190706399 → [63b3a9fa5](https://github.com/NorthAdb/AegisPi/commit/63b3a9fa584d3071bb06aabc8752bd640f4dda04) · test(M2): gate revision decisions, regrant, ambiguous scope and lint isolation
+
+相对开工基准共 45 个文件（A 新增，M 修改）。
+
+~~~text
+M	.github/workflows/ci.yml
+A	docs/v4/evidence/M2/cloud-services.json
+A	docs/v4/M2-CORE-RESULTS.md
+A	evals/v4-m2/proposal-cases.ts
+A	evals/v4-m2/proposal-effects.ts
+A	evals/v4-m2/proposal-score.ts
+A	evals/v4-m2/run-b03-candidate.ts
+A	evals/v4-m2/run-b03-core.ts
+A	evals/v4-m2/run-e01-archive.ts
+A	evals/v4-m2/run-e01-intake.ts
+M	src/capabilities/cognitive/capture.ts
+M	src/capabilities/cognitive/vault-evidence.ts
+M	src/capabilities/cognitive/vault-writer.ts
+A	src/capabilities/cognitive/wiki-anchors.ts
+A	src/capabilities/cognitive/wiki-claims.ts
+A	src/capabilities/cognitive/wiki-facts.ts
+M	src/capabilities/cognitive/wiki-lint.ts
+M	src/capabilities/cognitive/wiki-store.ts
+M	src/governance/cognitive-store.ts
+M	src/governance/db.ts
+M	src/governance/vault-privacy.ts
+A	src/governance/wiki-revision-schema.ts
+A	src/governance/wiki-revisions.ts
+M	src/runtime/cognitive-disclosure.ts
+M	src/runtime/cognitive-pipeline.ts
+A	src/runtime/wiki-compiler.ts
+A	src/runtime/wiki-publication.ts
+M	src/web/server.ts
+A	src/web/wiki-review.ts
+M	tests/stage3/run-all.ts
+M	tests/stage3/run-post-stage3-migration.ts
+M	tests/stage3/run-r14a.ts
+M	tests/stage3/run-r14c.ts
+M	tests/stage3/run-stage3-foundation.ts
+M	tests/v3/run-cognitive-pipeline.ts
+M	tests/v3/run-inbox-e2e.ts
+M	tests/v3/run-trust-profile-and-vault-writer.ts
+M	tests/v4/run-cognitive-disclosure.ts
+A	tests/v4/run-m2-decisions.ts
+A	tests/v4/run-m2-evidence.ts
+A	tests/v4/run-m2-http.ts
+A	tests/v4/run-m2-recovery.ts
+M	tests/v4/run-vault-ledger.ts
+M	tests/v4/run-wiki-migration.ts
+A	tests/v4/run-wiki-revisions.ts
+~~~
