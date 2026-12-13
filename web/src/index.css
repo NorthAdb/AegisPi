@@ -817,6 +817,12 @@ select[aria-label="颜色主题"] {
   .activity-label, .activity-icon, .activity-side-panel, .console-sheet { animation: none; transition: none; }
 }
 
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) {
+  /* Even 0.01ms can make inherited visibility arrive a frame later per
+     descendant. The mobile drawer must be focusable when it opens. */
+  .console-body > .console-rail, .console-body > .console-rail * { transition-duration: 0s !important; }
+}
+
 .workspace-warning {
   display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 16px;
   padding: 8px 16px; background: var(--caution-surface); color: var(--ink);
