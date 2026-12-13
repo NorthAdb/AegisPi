@@ -58,6 +58,34 @@ function caveatsOf(snapshot: ResearchSnapshot, facts: Fact[]) {
   return caveats;
 }
 
+// C3 establishes the identity, hash, exit status and source of a local
+// record. Those fields alone cannot say whether a test actually ran.
+// Accept an explicit scoped observation and, if present, only affirmative
+// test-status lines. Keep other transcripts available for local review.
+const passed = /^(?:(?:(?:tests?|suite|verification|validation|checks?)(?: result)?[:：]?\s+)?(?:ok|pass(?:ed)?|success(?:ful)?|succeeded)|(?:测试|验证|实测|复测|检查)(?:结果)?[:：]?\s*(?:已)?(?:通过|成功))[.。!！]*$/iu;
+
+function completedObservation(fact: Fact) {
+  const r = fact.record!;
+  const assertion = r.claim!.trim();
+  if (!assertion.startsWith(fact.subject) || !fact.version || !fact.platform) return false;
+  const versioned = assertion.slice(fact.subject.length).trimStart().replace(/^v/iu, "");
+  if (!versioned.startsWith(fact.version)) return false;
+  const body = versioned.slice(fact.version.length).trim().replace(/[.。!！]+$/u, "");
+  const sides = body.split(fact.platform);
+  if (sides.length !== 2) return false;
+  const left = sides[0]!.trim(), right = sides[1]!.trim();
+  // An observed lack of platform support is different from no observation.
+  const support = fact.polarity && (
+    !right && /^(?:(?:(?:does not|doesn't|no longer|never) )?supports?|(?:版)?(?:不|未|不再)?支持)$/iu.test(left) ||
+    /^(?:no)?$/iu.test(left) && /^support$/iu.test(right));
+  const explicitTest = /^(?:在|于|on)?$/iu.test(left) && passed.test(right.replace(/^[上下]\s*/u, "")) ||
+    !right && /\s+on$/iu.test(left) && passed.test(left.replace(/\s+on$/iu, ""));
+  if (!support && !explicitTest) return false;
+  const lines = r.result!.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
+  return lines.filter(line => line === assertion).length === 1 &&
+    lines.every(line => line === assertion || passed.test(line));
+}
+
 function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: number): Row {
   const { record, unit } = fact;
   const units = [unit, ...(fact.context ? [fact.context] : [])];
@@ -73,11 +101,8 @@ function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: num
     if (amendment.test(unit.text) || units.length > (fact.context ? 2 : 1)) gaps.push("qualifier_needs_review");
     if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
   }
-  if (record && fact.origin === "project_verified") {
-    const rest = record.result!.split(/\r?\n/u).filter(line => line !== record.claim).join("\n");
-    if (qualifies(rest) || amendment.test(record.claim!) || /\b(?:fail(?:ed)?|error)\b|失败/iu.test(rest)) {
-      gaps.push("qualifier_needs_review");
-    }
+  if (record && fact.origin === "project_verified" && !completedObservation(fact)) {
+    gaps.push("result_not_confirmed", "qualifier_needs_review");
   }
   const anchors = units.map(u => anchorOf(snapshot, u.start, u.end));
   const quotes = anchors.map((anchor, i) => {
@@ -143,6 +168,35 @@ function requestedVersions(question: string) {
   return targets;
 }
 
+type Environment = { platform?: string; arch?: string };
+
+// Keep adjacent platform/architecture labels together. An isolated
+// architecture is a requirement too, not a license to change platforms.
+function requestedEnvironments(question: string): Environment[] {
+  const platforms = wikiTerms(question).flatMap(({ offset, length }) => {
+    const text = question.slice(offset, offset + length);
+    const platform = parseFact({ text, start: offset, end: offset + length }).platform;
+    return platform ? [{ platform, start: offset, end: offset + length, arches: new Set<string>() }] : [];
+  });
+  const unmatched: Environment[] = [];
+  for (const m of question.matchAll(new RegExp(architecture, "giu"))) {
+    const arch = m[0].toLowerCase();
+    const distance = (p: typeof platforms[number]) => Math.max(m.index - p.end, p.start - m.index - m[0].length);
+    const closest = platforms.reduce<typeof platforms[number] | undefined>((best, p) =>
+      !best || distance(p) < distance(best) ? p : best, undefined);
+    if (closest) closest.arches.add(arch);
+    else unmatched.push({ arch });
+  }
+  if (!platforms.length) return unmatched.length ? unmatched : [{}];
+  return platforms.flatMap<Environment>(({ platform, arches }) => arches.size ?
+    [...arches].map(arch => ({ platform, arch })) : [{ platform }]);
+}
+
+function coversEnvironment(fact: Fact, { platform, arch }: Environment) {
+  return (!platform || fact.platform?.toLowerCase() === platform.toLowerCase()) &&
+    (!arch || architecture.exec(fact.record!.environment!)?.[0].toLowerCase() === arch);
+}
+
 // No model-generated summary, search snippet or prior report enters this
 // function. A conclusion must be reproducible solely from frozen evidence.
 export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshots: ResearchSnapshot[],
@@ -177,7 +231,8 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
       if (row.claim.gaps.some(gap => gap === "incomplete_record" || gap === "record_origin_unverified")) {
         gaps.add("本地记录字段不全或原始出处不可核验。");
       }
-      if (row.claim.gaps.includes("qualifier_needs_review")) gaps.add("含更正或限制条件，请连同完整引文核对。");
+      if (row.claim.gaps.includes("result_not_confirmed")) gaps.add("记录未能证明测试已执行并取得所述结果，请核对完整输出。");
+      else if (row.claim.gaps.includes("qualifier_needs_review")) gaps.add("含更正或限制条件，请连同完整引文核对。");
       if (row.claim.gaps.includes("review_due")) gaps.add("个人决定已到复查时间。");
       rows.push(row);
     }
@@ -197,19 +252,23 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
     }
   }
   const measured = rows.filter(r => r.fact.origin === "project_verified" && r.claim.assessment.support === "supported");
-  const requestedArch = architecture.exec(question)?.[0].toLowerCase();
-  const requested = parseFact({ text: question, start: 0, end: question.length });
   const targets = requestedVersions(question);
-  const uncovered = !targets.length || targets.some(({ subject, version }) =>
-    !subject || !measured.some(({ fact }) => fact.subject === subject && fact.version === version &&
-      (!requested.platform || requested.platform.toLowerCase() === fact.platform?.toLowerCase()) &&
-      (!requestedArch || requestedArch === architecture.exec(fact.record!.environment!)?.[0].toLowerCase())));
+  const environments = requestedEnvironments(question);
+  let uncovered = !targets.length;
+  for (const { subject, version } of targets) {
+    for (const env of environments) {
+      if (subject && measured.some(({ fact }) => fact.subject === subject && fact.version === version &&
+          coversEnvironment(fact, env))) continue;
+      uncovered = true;
+      nextChecks.add("待复验：" + [subject, version, env.platform, env.arch].filter(Boolean).join(" "));
+    }
+  }
   const announcements = rows.filter(({ fact }) => fact.origin === "external_claim" && fact.subject && fact.version &&
     (!targets.length || targets.some(t => t.subject === fact.subject && t.version === fact.version)));
   const pending = announcements.filter(({ fact }) => !measured.some(({ fact: m }) => {
-    const arch = architecture.exec(fact.unit.text)?.[0].toLowerCase() ?? requestedArch;
+    const arch = architecture.exec(fact.unit.text)?.[0].toLowerCase();
     return fact.subject === m.subject && fact.version === m.version && fact.platform === m.platform &&
-      fact.polarity && fact.polarity === m.polarity && (!arch || arch === architecture.exec(m.record!.environment!)?.[0].toLowerCase());
+      fact.polarity && fact.polarity === m.polarity && coversEnvironment(m, { arch });
   }));
   if (uncovered || pending.length) {
     gaps.add(missing);
