@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fireDueTodoReminders, listPersonalTodos } from "../../src/governance/todos.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { createWatchStore, type WatchJudgment } from "../../src/governance/watch.ts";
 import {
@@ -47,5 +48,21 @@ function delayedConfirmation() {
   }
 }
 
+function noResolver() {
+  const { db, repo, w } = setup();
+  try {
+    observe(db, w, "A", low(now));
+    assert.equal(observe(db, w, "B", high(now + minute)).notify, true);
+    assert.equal(repo.canRead(w), true);
+    assert.equal(db.prepare("SELECT count(*) n FROM watch_reminders").get()?.n, 1);
+    // Scope and stored binding alone cannot establish current read access
+    // to all local originals. A disconnected host must fail closed.
+    assert.deepEqual(fireDueTodoReminders(db, now + minute), []);
+    assert.deepEqual(listPersonalTodos(db, owner), []);
+    clean(db);
+  } finally { db.close(); }
+}
+
 delayedConfirmation();
+noResolver();
 console.log(JSON.stringify({ status: "PASS", schema: 24, delayedConfirmation: 3, ...platform }));
