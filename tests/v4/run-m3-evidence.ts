@@ -677,6 +677,19 @@ try {
     writtenDay: separated, exactMoment: separated,
   });
 
+  // A grammatical particle cannot swallow a trailing part of a project
+  // name, even when the leading portion happens to match a real record.
+  const auditA16Suffix = {
+    spaced: unresolved(selectedQuestion("项目：北岸 上游"), [targetScope]),
+    quoted: unresolved(selectedQuestion("项目：「北岸」上游"), [targetScope]),
+    otherParticle: unresolved(selectedQuestion("项目：「北岸」中部"), [targetScope]),
+    fullName: pair("项目：「北岸 上游」", targetScope, named("北岸 上游")),
+    simpleName: pair("项目：「北岸」", otherProject),
+  };
+  assert.deepEqual(auditA16Suffix, {
+    spaced: true, quoted: true, otherParticle: true, fullName: separated, simpleName: separated,
+  });
+
   // The fixture clock is fixed above. Calendar validity must be checked
   // before normalizing offsets; the instant must not lie in the future.
   function dated(time: string) {
@@ -849,6 +862,7 @@ try {
     auditA13: Object.keys(auditA13).length, auditA16: Object.keys(auditA16).length,
     auditA16Adjacent: Object.keys(auditA16Adjacent).length, auditA16Fields: Object.keys(auditA16Fields).length,
     auditA16Ambiguous: Object.keys(auditA16Ambiguous).length, auditA16Names: Object.keys(auditA16Names).length,
+    auditA16Suffix: Object.keys(auditA16Suffix).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {

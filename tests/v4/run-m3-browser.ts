@@ -467,6 +467,12 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
   assert.match(report, /外部声明/u);
   assert.match(report, /个人判断/u);
   assert.match(report, /项目实测记录/u);
+  const headings = await cdp.evalJs<string[]>(`Array.from(document.querySelectorAll(
+    "[data-research-claim] > .research-actions"), el => el.innerText)`);
+  assert.equal(headings.filter(text => text.includes("项目实测记录")).length, group === "gap" ? 1 : 2);
+  for (const text of headings) {
+    assert.equal(text.includes("项目 " + row.project), text.includes("项目实测记录"), "Show project scope on verified headings only");
+  }
   assert.ok(task.report.claims.some(c => c.origin === "personal_judgment"));
   assert.equal(await cdp.evalJs("document.querySelectorAll('[data-research-panel] [data-action*=wiki]').length"), 0);
   const measured = task.report.claims.filter(claim => claim.origin === "project_verified");

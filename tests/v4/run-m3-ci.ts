@@ -129,7 +129,7 @@ const publicFields = new Set((
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
   "subjectIndex existing subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
-  "samples sidebarChecks drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names " +
+  "samples sidebarChecks drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names auditA16Suffix " +
   "calendar mode cancelOrders unresolved " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
   "reloadedAnchors approvedFixtureRequests unapprovedRequests disclosureRevocation scopeRevocation modelCalls " +
