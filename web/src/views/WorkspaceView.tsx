@@ -17,6 +17,7 @@ import {
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { SortableTable } from "../components/SortableTable";
 import { VaultBrowser } from "./VaultBrowser";
+import { WikiSearchPanel } from "./WikiSearchPanel";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
 
@@ -129,14 +130,34 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
       className="governance-page custom-scroll"
     >
       <div className="governance-content">
-        <PageHeader.Root className="governance-heading"><PageHeader.Row><PageHeader.Title level={1}>工作台</PageHeader.Title></PageHeader.Row></PageHeader.Root>
-        {onOpenWorkspaceSettings && <><VaultBrowser selectedPath={vaultPath} /><RadarSources onToast={onToast} /></>}
+        <PageHeader.Root className="governance-heading">
+          <PageHeader.Row>
+            <PageHeader.Title level={1}>工作台</PageHeader.Title>
+          </PageHeader.Row>
+        </PageHeader.Root>
+
+        {onOpenWorkspaceSettings && (
+          <>
+            <WikiSearchPanel settingsOpen={settingsOpen} />
+            <VaultBrowser selectedPath={vaultPath} />
+          </>
+        )}
 
         {onOpenWorkspaceSettings && (
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
         )}
-        <details ref={advancedRef} className="rounded-xl border border-line p-4" data-advanced-workspace open={onOpenWorkspaceSettings ? undefined : true}>
-          <summary className="cursor-pointer font-semibold">高级运行时治理（v2 兼容）</summary>
+
+        {onOpenWorkspaceSettings && (
+          <details className="rounded-xl border border-line bg-canvas p-4" data-radar-section>
+            <summary className="cursor-pointer text-sm font-semibold text-ink">雷达源与网页哨兵配置</summary>
+            <div className="mt-3">
+              <RadarSources onToast={onToast} />
+            </div>
+          </details>
+        )}
+
+        <details ref={advancedRef} className="rounded-xl border border-line bg-canvas p-4" data-advanced-workspace open={onOpenWorkspaceSettings ? undefined : true}>
+          <summary className="cursor-pointer text-sm font-semibold text-ink">连接器、MCP 指纹与技能治理</summary>
           <div className="mt-3 space-y-4">
 
         {/* 1. Read-Only Connectors & Connectivity Test */}

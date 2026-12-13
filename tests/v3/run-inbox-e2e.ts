@@ -130,12 +130,18 @@ try {
   await cdp.send("Page.navigate", { url: api.origin });
   await cdp.waitFor('Boolean(document.querySelector(\'[data-nav-view="approvals"]\'))');
   await clickConsole(cdp, '[data-nav-view="approvals"]');
+  await cdp.waitFor("Boolean(document.querySelector('[data-action=\"open-capture\"]'))");
+  if (!await cdp.evalJs("Boolean(document.querySelector('#batch-paste'))")) {
+    await clickConsole(cdp, '[data-action="open-capture"]');
+  }
   await cdp.waitFor("document.querySelector('#batch-paste')?.disabled === false");
   await clickConsole(cdp, "#batch-paste");
   await cdp.send("Input.insertText", { text: "Browser capture fixture prose" });
   await cdp.waitFor("document.querySelector('#batch-paste').closest('form').textContent.includes('识别 1 条')");
-  await clickConsole(cdp, '#batch-paste ~ div button[type="submit"]');
+  await clickConsole(cdp, '[data-action="submit-capture"]');
   await cdp.waitFor("[...document.querySelectorAll('[data-cognitive-item]')].some(el => el.textContent.includes('Browser capture fixture prose') && el.textContent.includes('已消化'))");
+  await clickConsole(cdp, '[data-inbox-tab="proposals"]');
+  await cdp.waitFor("document.querySelectorAll('[data-wiki-proposal]').length >= 2");
   assert.ok(await cdp.evalJs("document.querySelectorAll('[data-wiki-proposal]').length >= 2"));
   assert.deepEqual(await cdp.evalJs("aegisFixtureStreams.filter(s => s.readyState !== 2).map(s => new URL(s.url).pathname)"), ["/api/events"]);
   await clickConsole(cdp, '[data-nav-view="workspace"]');

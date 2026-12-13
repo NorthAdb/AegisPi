@@ -98,7 +98,7 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
   }
   return <Card className="rounded-xl border border-line bg-canvas p-4">
     <Button type="button" hierarchy="tertiary" data-vault-toggle aria-expanded={open}
-      className="btn-framed !justify-start text-left font-semibold" onClick={() => setOpen((value) => !value)}>
+      className="w-full !justify-start text-left font-semibold rounded-lg" onClick={() => setOpen((value) => !value)}>
       <span aria-hidden="true">{open ? "▼" : "▶"}</span> Vault 浏览器</Button>
     {open && <div className="mt-3 space-y-3" data-vault-browser>
       <div role="tablist" aria-label="Vault 目录" className="flex flex-wrap gap-2">
