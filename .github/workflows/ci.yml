@@ -85,7 +85,13 @@ jobs:
       - run: node tests/v4/run-wiki-terms.ts
       - run: node tests/v4/run-wiki-window.ts
       - run: node tests/v4/run-archive-window.ts
+      - run: node tests/v4/run-wiki-migration.ts
+      - run: node tests/v4/run-wiki-index.ts
+      - run: node tests/v4/run-wiki-refresh.ts
+      - run: node tests/v4/run-wiki-references.ts
+      - run: node tests/v4/run-wiki-http.ts
       - run: node evals/v4-m1/run-dev.ts
+      - run: node evals/v4-m1/run-k06.ts --full
       - run: node tests/stage3/run-post-stage3-migration.ts
       -
         name: Prepare Chromium and the legacy V03 sandbox image
