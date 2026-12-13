@@ -92,6 +92,8 @@ jobs:
       - run: node tests/v4/run-wiki-http.ts
       - run: node evals/v4-m1/run-dev.ts
       - run: node evals/v4-m1/run-k06.ts --full
+      - run: node evals/v4-m1/bench-scale.ts
+      - run: node tests/stage3/run-shadow-replay.ts
       - run: node tests/stage3/run-post-stage3-migration.ts
       -
         name: Prepare Chromium and the legacy V03 sandbox image
@@ -138,7 +140,10 @@ jobs:
           docker build --tag aegispi-stage3-execution:local docker/execution
       - run: node tests/stage3/run-sandbox-pipeline.ts
       - run: node tests/stage3/run-r14a.ts
+      - run: node tests/stage3/run-r14b.ts
       - run: node tests/stage3/run-r14c.ts
+      - run: node tests/stage3/run-pwa-https.ts
+      - run: node tests/ux-next/run-ux-browser-e2e.ts
       - run: node tests/stage2/run-browser-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts --app-events
