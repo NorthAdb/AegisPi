@@ -33,7 +33,7 @@ function CoverageBadges({ coverage }: { coverage: WikiCoverage }) {
   return (
     <div className="flex flex-wrap gap-1.5" data-wiki-coverage>
       {badges.map((badge) => (
-        <span key={badge.key} className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${badge.tone}`}>
+        <span key={badge.key} className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${badge.tone}`}>
           {badge.label}
         </span>
       ))}
@@ -236,16 +236,16 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
     <section className="wiki-search-card" data-wiki-search-panel aria-label="知识库正文全文检索">
       <div className="px-4 pt-4 pb-2 flex flex-wrap items-baseline justify-between gap-2 bg-rail">
         <div>
-          <h2 className="text-sm font-semibold text-ink">知识库正文检索与原文定位</h2>
-          <p className="text-xs text-muted mt-0.5">
-            基于同源 C2 接口检索已授权 Wiki 正文与 UTF-8 字节窗口，独立于 Ctrl+K 命令导航。查询词不写入 URL 或本地缓存。
+          <h2 className="text-sm font-semibold text-ink">检索知识库正文</h2>
+          <p className="text-sm text-muted mt-2 leading-relaxed">
+            在有权阅读的 Wiki 中搜索词语或版本号，点「定位原文」查看上下文。Ctrl+K 用于导航。
           </p>
         </div>
-        {indexVersion && (
-          <span className="font-mono text-[11px] text-muted rounded-md border border-line bg-canvas px-2 py-0.5" data-wiki-index-version>
-            可见索引版本 {indexVersion.slice(0, 12)}
-          </span>
-        )}
+        <details className="text-xs text-muted leading-relaxed">
+          <summary className="cursor-pointer">检索详情</summary>
+          <p>同源 C2 检索，每页返回一个片段，最多 3,600 UTF-8 字节。查询词不写入 URL 或本地缓存。</p>
+          {indexVersion && <p data-wiki-index-version>可见索引版本 {indexVersion.slice(0, 12)}</p>}
+        </details>
       </div>
 
       <form
@@ -261,7 +261,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
           aria-label="检索知识库正文"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="输入中文短词、英文关键词或版本号（如 微信检索、22.23.5）…"
+          placeholder="例如 Linux、微信检索或 22.23.5"
           className="wiki-search-input"
         />
         <label className="inline-flex items-center gap-1.5 text-xs text-muted shrink-0">
@@ -335,7 +335,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
 
       {hasSearched && coverage && (
         <div className="px-4 py-2 border-b border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-xs" data-wiki-search-meta>
-          <span className="text-muted">返回 <strong className="text-ink">{hits.length}</strong> 条命中（每页一窗，上限 3,600 UTF-8 字节）</span>
+          <span className="text-muted">返回 <strong className="text-ink">{hits.length}</strong> 条命中</span>
           <CoverageBadges coverage={coverage} />
         </div>
       )}
@@ -361,20 +361,20 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 space-y-0.5">
                         <h3 className="text-sm font-semibold text-ink break-words">{hit.title}</h3>
-                        <p className="text-[11px] text-muted break-words">
+                        <p className="text-xs text-muted break-words">
                           {hit.headingPath.length > 0 ? hit.headingPath.join(" › ") : "正文顶层"}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                        {basisLabels[hit.basis]} · [{hit.span.startByte}, {hit.span.endByte})
+                      <span className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-xs text-muted">
+                        {basisLabels[hit.basis]}
                       </span>
                     </div>
                     <CoverageBadges coverage={hit.coverage} />
-                    <p className="text-xs text-muted line-clamp-3 whitespace-pre-wrap break-words font-mono bg-surface rounded-md p-2 border border-line">
+                    <p className="text-sm leading-relaxed text-ink line-clamp-3 whitespace-pre-wrap break-words bg-surface rounded-md p-2 border border-line">
                       {hit.text}
                     </p>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-muted">相关命中 · 仅反映检索窗口</span>
+                      <span className="text-xs text-muted">相关命中 · 仅反映检索窗口</span>
                       <Button
                         ref={(el) => {
                           if (el) hitButtonRefs.current.set(hit.ref, el);
@@ -400,9 +400,9 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
             {!located ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-6 text-xs text-muted space-y-2">
                 <p className="font-medium text-ink">
-                  {locatingRef ? "正在按临时引用回读原文窗口…" : "选择左侧命中项并点击「定位原文」"}
+                  {locatingRef ? "正在按临时引用回读原文窗口…" : "选择搜索结果，点击「定位原文」"}
                 </p>
-                <p>宿主将按当前会话与授权修订重新校验权限，并回读该 UTF-8 字节区间的原文字节。</p>
+                <p>打开前会重新核对阅读权限和文档版本。</p>
               </div>
             ) : (
               <div className="space-y-3" data-wiki-located>
@@ -411,7 +411,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                     <div className="text-xs font-semibold text-ink break-words">
                       {selectedHit?.title ?? "原文定位窗口"}
                     </div>
-                    <div className="text-[11px] text-muted break-words">
+                    <div className="text-xs text-muted break-words">
                       {located.headingPath.length > 0 ? located.headingPath.join(" › ") : "正文顶层"}
                     </div>
                   </div>
@@ -431,13 +431,14 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                   </Button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="rounded border border-line bg-canvas px-2 py-0.5 font-mono text-muted">
                     {basisLabels[located.basis]}
                   </span>
-                  <span className="rounded border border-line bg-canvas px-2 py-0.5 font-mono text-muted" data-wiki-located-span>
-                    UTF-8 字节 [{located.span.startByte}, {located.span.endByte})
-                  </span>
+                  <details className="text-muted">
+                    <summary className="cursor-pointer">定位详情</summary>
+                    <span data-wiki-located-span>UTF-8 字节 [{located.span.startByte}, {located.span.endByte})</span>
+                  </details>
                   {byteMatched && (
                     <span className="rounded border border-line bg-positive-surface px-2 py-0.5 font-medium text-positive" data-wiki-byte-matched>
                       ✓ 与原命中字节一致

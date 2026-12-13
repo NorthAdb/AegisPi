@@ -25,7 +25,7 @@ type Probe = { ok?: boolean; tlsVerified?: boolean };
 
 function Credential({ configured, synthetic }: { configured?: boolean; synthetic?: boolean }) {
   return (
-    <span className={`rounded-full px-2 py-1 text-[11px] font-medium ${configured || synthetic ? "bg-positive-surface text-positive" : "bg-filled text-muted"}`}>
+    <span className={`rounded-full px-2 py-1 text-xs font-medium ${configured || synthetic ? "bg-positive-surface text-positive" : "bg-filled text-muted"}`}>
       {synthetic ? "本地替身" : configured ? "凭据已配置" : "凭据未配置"}
     </span>
   );
@@ -399,12 +399,12 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 <div className={card + " space-y-3"}>
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-ink">个人智能体人设 (SOUL.md)</h3>
-                    <span className="font-mono text-[11px] text-muted">当前版本 v{personaVersion}</span>
+                    <span className="font-mono text-xs text-muted">当前版本 v{personaVersion}</span>
                   </div>
                   <p className="text-muted">
                     由所有者维护称呼、语气与协作偏好。修改后将在下一次用户请求生效；既有运行保留其绑定版本。人设文字按业务数据出站治理。
                   </p>
-                  <div className={detail + " text-[11px] text-ink"}>
+                  <div className={detail + " text-xs text-ink"}>
                     当前模型目的端：<span className="font-mono">{personaDestLabel || "未配置"}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">

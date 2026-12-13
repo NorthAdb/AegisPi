@@ -551,14 +551,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const renderWorkerQueue = () => (
       <div className="p-3 border-t border-line bg-surface">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] font-semibold text-muted">后台 Worker 队列</span>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-accent-surface text-accent">
+          <span className="text-xs font-semibold text-muted">后台 Worker 队列</span>
+          <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-accent-surface text-accent">
             {(snapshot?.workerTasks.length ?? 0) + background.length} 项
           </span>
         </div>
         <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scroll">
           {background.map((worker) => (
-            <div key={worker.taskId} data-worker-id={worker.taskId} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas p-2 text-[11px]">
+            <div key={worker.taskId} data-worker-id={worker.taskId} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-canvas p-2 text-xs">
               <div className="min-w-0">
                 <span className="font-semibold">Worker #{worker.taskId}</span>
                 <span className="ml-2 text-muted">{WORKER_STATUS[worker.status] ?? worker.status}</span>
@@ -578,13 +578,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           ))}
           {(snapshot?.workerTasks ?? []).length + background.length === 0 ? (
-            <div className="text-[11px] text-muted">当前无后台 Worker</div>
+            <div className="text-xs text-muted">当前无后台 Worker</div>
           ) : (
             (snapshot?.workerTasks ?? []).map((w) => (
-              <div key={w.workerConversationId} className="p-2 rounded-lg bg-canvas border border-line text-[11px]">
+              <div key={w.workerConversationId} className="p-2 rounded-lg bg-canvas border border-line text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-semibold text-ink">Worker #{w.workerConversationId}</span>
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] border ${statusBadgeTone(w.status)}`}>
+                  <span className={`px-1.5 py-0.5 rounded text-xs border ${statusBadgeTone(w.status)}`}>
                     {w.status}
                   </span>
                 </div>
@@ -645,7 +645,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
           <div className="flex justify-between">
             <span className="text-muted">连接位置</span>
-            <span className="font-mono text-[11px] text-ink truncate max-w-[150px]">{streamCursor || "-"}</span>
+            <span className="font-mono text-xs text-ink truncate max-w-[150px]">{streamCursor || "-"}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-muted">连接状态</span>
@@ -682,7 +682,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <summary className="cursor-pointer font-medium text-ink">
                     [{sourceLabels[s.sourceType] ?? s.sourceType}] {s.title}
                   </summary>
-                  <div className="mt-1.5 font-mono text-[10px] text-muted space-y-0.5 break-all">
+                  <div className="mt-1.5 font-mono text-xs text-muted space-y-0.5 break-all">
                     <div>sourceType: {s.sourceType}</div>
                     <div>id: {s.sourceId}</div>
                     <div>ref: {s.versionRef}</div>
@@ -704,11 +704,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <div key={f.importId} className="p-2 rounded-lg bg-surface border border-line space-y-0.5">
                   <div className="flex justify-between gap-2">
                     <span className="font-mono font-semibold text-ink truncate">{f.targetRelPath}</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] border ${statusBadgeTone(f.state)}`}>
+                    <span className={`px-1.5 py-0.5 rounded text-xs border ${statusBadgeTone(f.state)}`}>
                       {f.state}
                     </span>
                   </div>
-                  <div className="font-mono text-[10px] text-muted">sha: {f.artifactSha256.slice(0, 16)}</div>
+                  <div className="font-mono text-xs text-muted">sha: {f.artifactSha256.slice(0, 16)}</div>
                 </div>
               ))
             )}
@@ -722,7 +722,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <div className="text-muted">暂无预留记录</div>
             ) : (
               snapshot!.budgetReservations.map((r) => (
-                <div key={r.request_id} className="p-2 rounded-lg bg-surface border border-line font-mono text-[11px]">
+                <div key={r.request_id} className="p-2 rounded-lg bg-surface border border-line font-mono text-xs">
                   <div className="flex justify-between">
                     <span className="font-semibold text-ink">{r.purpose}</span>
                     <span className="text-muted">{r.state}</span>
@@ -749,7 +749,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {modelTest ? "模型连接测试" : selectedConversationId ? selected?.title || `会话 #${selectedConversationId}` : "未选择会话"}
             </h1>
             {snapshot?.proposals.some((p) => p.approvalState === "PENDING" && !p.expired) && (
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 bg-caution-surface text-caution border border-line">
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 bg-caution-surface text-caution border border-line">
                 等待审批挂起 (Park)
               </span>
             )}
@@ -807,11 +807,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
           className="chat-transcript flex-1 overflow-y-auto custom-scroll"
         >
           {!selectedConversationId && (
-            <div className="chat-welcome max-w-lg mx-auto rounded-2xl border border-line bg-surface p-8 text-center space-y-4">
+            <div className="chat-welcome max-w-lg mx-auto space-y-5">
               <div className="space-y-1.5">
                 <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
-                <p className="text-xs text-muted leading-relaxed">
-                  可以直接发起新对话，或前往知识收件箱投递微信收藏、网页摘录与早报。
+                <p className="text-sm text-muted leading-relaxed">
+                  新建对话开始提问，或把链接和摘录投递到知识收件箱。
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -1021,14 +1021,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     工作回执 · {RUN_STATUS_LABELS[latestRun.status] ?? latestRun.status}
                     {latestRun.durationMs !== null ? ` · ${(latestRun.durationMs / 1000).toFixed(1)}s` : ""}
                   </span>
-                  <span className="font-mono text-[11px] text-muted"
+                  <span className="font-mono text-xs text-muted"
                     title={[exactMoney(latestRun.cost.settledMu), exactMoney(latestRun.cost.heldMu), exactMoney(latestRun.cost.conservativeMu)].join(" / ")}>
                     {latestRun.cost.attributed ? `已结算 ${money.format(latestRun.cost.settledMu)}` : "费用待核对"}
                     {latestRun.cost.heldMu > 0 ? ` · 临时预留 ${money.format(latestRun.cost.heldMu)}` : ""}
                     {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${money.format(latestRun.cost.conservativeMu)}` : ""}
                   </span>
                 </summary>
-                <div className="mt-2 pt-2 border-t border-line space-y-1 text-[11px]">
+                <div className="mt-2 pt-2 border-t border-line space-y-1 text-xs">
                   {renderRunDetails(latestRun)}
                   {onOpenAuditLog && (
                     <button

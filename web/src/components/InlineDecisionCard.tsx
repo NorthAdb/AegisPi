@@ -91,16 +91,16 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold text-accent">需要你决定</span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${badge.tone}`}>
+          <span className={`px-2 py-0.5 rounded-full text-xs font-medium border ${badge.tone}`}>
             {badge.text}
           </span>
           {decision.sourceLabel && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-filled text-muted">
+            <span className="px-2 py-0.5 rounded-full text-xs bg-filled text-muted">
               {decision.sourceLabel}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-muted">
+        <div className="flex items-center gap-2 text-xs text-muted">
           <span>截止：{new Date(decision.expiresAt).toLocaleString()}</span>
           {showJumpButton && onJumpToConversation && (
             <Button
@@ -140,7 +140,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
                   />
                   <div>
                     <div className="font-medium">{opt.label}</div>
-                    {opt.description && <div className="text-[11px] text-muted mt-0.5">{opt.description}</div>}
+                    {opt.description && <div className="text-xs text-muted mt-0.5">{opt.description}</div>}
                   </div>
                 </label>
               ))}
@@ -203,7 +203,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
                   setBusy(false);
                 }
               }}
-              className="mt-1 px-2.5 py-1 rounded border border-line bg-caution-surface text-caution text-[11px] font-medium"
+              className="mt-1 px-2.5 py-1 rounded border border-line bg-caution-surface text-caution text-xs font-medium"
             >
               重新投递唤醒
             </Button>

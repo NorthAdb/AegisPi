@@ -347,7 +347,7 @@ select[aria-label="颜色主题"] {
   background: var(--canvas); border: 1px solid var(--line); border-radius: 14px;
 }
 .login-card header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.login-card h1 { flex: 1; font: 700 22px/1 var(--sans); letter-spacing: -0.025em; color: var(--ink); }
+.login-card h1 { flex: 1; font: 600 24px/1.3 var(--sans); letter-spacing: -0.025em; color: var(--ink); }
 .login-subtitle { margin: 0 0 22px; font-size: 13px; color: var(--muted); line-height: 1.55; }
 .login-card form { display: grid; gap: 12px; }
 .login-card label { font-size: 13px; font-weight: 500; color: var(--ink); }
@@ -621,7 +621,7 @@ select[aria-label="颜色主题"] {
   white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.6 var(--sans);
 }
 .chat-answer { color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
-.chat-prose { font: 16px/1.8 var(--sans); max-inline-size: 70ch; overflow-wrap: anywhere; }
+.chat-prose { font: 16px/1.8 var(--sans); max-inline-size: 44rem; overflow-wrap: anywhere; }
 .chat-prose p { margin-block: .75em; }
 .readable-preview, [data-workspace-preview-dialog] pre {
   max-inline-size: 72ch; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -748,7 +748,7 @@ select[aria-label="颜色主题"] {
 .timeline-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-trigger small { color: var(--muted); white-space: nowrap; }
 .timeline-trigger[aria-expanded="true"] svg { rotate: 90deg; }
-.timeline-body { padding: 0 0 12px 25px; font-size: 13px; overflow-wrap: anywhere; }
+.timeline-body { padding: 0 0 12px 25px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .timeline-body h4 { margin: 8px 0 4px; font-weight: 550; color: var(--muted); }
 .thought-text { white-space: pre-wrap; line-height: 1.6; color: var(--muted); }
 
@@ -777,7 +777,7 @@ select[aria-label="颜色主题"] {
 .composer-frame .composer-prompt {
   field-sizing: content; flex: 1; min-width: 0; min-height: 44px; max-height: 26dvh; resize: none;
   overflow-y: auto; padding: 9px 8px; border: 0; outline: none; background: transparent; color: var(--ink);
-  font: 15px/1.5 var(--sans); box-shadow: none;
+  font: 16px/1.6 var(--sans); box-shadow: none;
 }
 .composer-prompt::placeholder { color: var(--muted); }
 .composer-send { flex: none; min-height: 44px; white-space: nowrap; border-radius: 8px; }
@@ -858,7 +858,14 @@ select[aria-label="颜色主题"] {
 .governance-content > *, .governance-page form, .governance-page fieldset { min-width: 0; }
 .governance-page :is(h2, h3, h4, p, li, dd, dt) { overflow-wrap: anywhere; }
 .governance-heading { padding: 0 0 12px; border-bottom: 1px solid var(--line); }
-.governance-heading h1 { color: var(--ink); font: 700 clamp(22px, 2.6vw, 28px)/1.25 var(--sans); text-wrap: balance; }
+.governance-heading h1 { color: var(--ink); font: 600 clamp(25px, 2.4vw, 30px)/1.4 var(--sans); text-wrap: balance; }
+.governance-content h2, .settings-content h2, .audit-content h2 { font: 600 18px/1.5 var(--sans); }
+.settings-content h3, .wiki-hit-card h3 { font: 550 16px/1.5 var(--sans); }
+.settings-content label, .audit-content p { font-size: 14px; line-height: 1.65; }
+.budget-pools dd { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 14px; }
+[data-budget-ledger] { font-size: 14px; font-variant-numeric: tabular-nums; }
+.governance-page pre[data-wiki-located-text], .governance-page pre.readable-preview { font: 16px/1.8 var(--sans); }
+.chat-prose blockquote { border-inline-start: 3px solid var(--solid); padding-inline: 16px; color: var(--muted); }
 .memory-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .governance-section { padding: 0; }
 .governance-page :is(button, input:not([type="checkbox"], [type="radio"]), select, summary, a[data-action]),
@@ -917,7 +924,14 @@ select[aria-label="颜色主题"] {
   .settings-sections { flex: none; border: 0; border-bottom: 1px solid var(--line); }
   .settings-content { overflow: visible; padding-inline: 14px; }
   .command-panel { width: calc(100dvw - 16px); max-width: none; }
-  .memory-actions { flex-basis: 100%; }
+  .governance-content h2, .settings-content h2, .audit-content h2 { font: 600 18px/1.5 var(--sans); }
+.settings-content h3, .wiki-hit-card h3 { font: 550 16px/1.5 var(--sans); }
+.settings-content label, .audit-content p { font-size: 14px; line-height: 1.65; }
+.budget-pools dd { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; font-size: 14px; }
+[data-budget-ledger] { font-size: 14px; font-variant-numeric: tabular-nums; }
+.governance-page pre[data-wiki-located-text], .governance-page pre.readable-preview { font: 16px/1.8 var(--sans); }
+.chat-prose blockquote { border-inline-start: 3px solid var(--solid); padding-inline: 16px; color: var(--muted); }
+.memory-actions { flex-basis: 100%; }
   .sortable-table th button, .budget-toggle button { min-height: 44px; }
 }
 
@@ -940,7 +954,7 @@ select[aria-label="颜色主题"] {
 .workspace-plain-text {
   flex: 1; min-height: 0; max-width: 100%; margin: 0; overflow: auto; overflow-wrap: anywhere;
   white-space: pre-wrap; padding: .75rem; border-radius: .5rem; background: var(--surface);
-  font: .75rem/1.55 var(--mono);
+  font: 15px/1.75 var(--sans);
 }
 .workspace-download {
   display: inline-flex; align-items: center; justify-content: center; padding: 0 12px;
@@ -956,7 +970,7 @@ select[aria-label="颜色主题"] {
 }
 
 .chat-welcome { text-align: center; margin-block: auto; padding: 28px 16px; color: var(--muted); }
-.chat-welcome h2 { color: var(--ink); margin-bottom: 8px; font: 700 22px/1.3 var(--sans); text-wrap: balance; }
+.chat-welcome h2 { color: var(--ink); margin-bottom: 8px; font: 600 clamp(24px, 2.4vw, 30px)/1.45 var(--sans); text-wrap: balance; }
 .chat-code { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
 .chat-code-toolbar { display: flex; justify-content: space-between; align-items: center; padding-inline: 10px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .chat-prose .chat-code pre { margin: 0; border: 0; overflow: auto; padding: 12px; }
