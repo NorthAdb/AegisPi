@@ -10,7 +10,7 @@
 
 ## M0　基线与反例
 
-**先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。下面两份脚本只作观察和复算，重复运行不等于完成 B01～B04。
+**先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。查看 [M0 复验记录](README.md#m0-results)和[下一步任务](README.md#next)。
 
 从 B01 开始。复用[现有夹具](../../evals/cognitive-bench/axis-a-fixtures.ts)和历史 JSON，自动检查样本 ID、分支和计分单位。B02 供 K01～K06 前后对照，B03 供 E02～E04 重放，B04 供 G01、R04 复用。同步补 [G04](#gates) 的现有 CLI 分层检查。无需私人文章或真实模型。
 
@@ -23,19 +23,30 @@
 | B03 | 用 [Quartz 样例](examples/replay-v3.mjs) 只改 `supports / contradicts`，并增加一个真实可采纳的正例 | 固定新旧原文和脚本，记录关系、实际请求中出现的标记、提案目标、状态和磁盘。捕获既有错误无需批准 |
 | B04 | 建立 13 类扫描及正常技术文本对照。逐项走读取、粘贴、清洗、模型前检查、提案和 [Wiki 写入](../../src/capabilities/cognitive/vault-writer.ts)。覆盖 BOM、正文零宽字符、混合风险、超限、`.env`、单词 `curl`、带 URL 的命令示例和 `system prompt:` | 分路径记录检测结果、误隔离、漏报、实际外发与落盘。上游拒绝的路径标未到达，另用临时 Vault 独立测写入。分开记录正常引用和真实指令，不凭误伤直接放宽规则 |
 
-### 如何运行
+<a id="m0-run"></a>
 
-在已安装锁定依赖的仓库根目录执行下列命令。Windows 用 PowerShell。Linux 使用同版 Node，把调用前缀换成 `node`。
+### 如何复跑 M0
+
+在仓库根目录按[开发入口](README.md)配置锁定工具链及两套依赖。Windows 用 PowerShell，Linux 将 `npm.cmd` 换为 `npm`。
 
 ~~~powershell
-$node = 'D:/AegisPi/tools/node-v22.23.5/node.exe'
-& $node docs/v4/examples/verify-axis-a.mjs
-& $node docs/v4/examples/replay-v3.mjs
+node tests/stage3/run-all.ts --check-foundation
+node evals/v4-m0/run-all.ts
+npm.cmd run typecheck
+npm.cmd run typecheck --prefix web
+npm.cmd run build --prefix web
+npm.cmd run test:sdk-compat
+node docs/v4/examples/verify-axis-a.mjs
+node docs/v4/examples/replay-v3.mjs
 ~~~
 
-复算器读取历史 JSON 和标签。观察脚本调用当前工作区源码，使用临时目录、回环宿主和替身模型，正常退出清理临时数据。无需真实账号或个人 Vault。复现原始观察时用 v3 代码基线与这两份脚本。
+[统一入口](../../evals/v4-m0/run-all.ts)依次运行 B01、G04、B02、B03、B04。检查退出码和末行 JSON 中各套件的 `status`。需要逐项结果时，按[测试目录](../../tests/README.md#v4-m0)单独运行对应脚本。B02 默认与冻结快照做深比较，`--write-baseline` 会覆盖快照，仅用于显式重建，日常验证和后续 K06 对比均保留原快照。
 
-在仓库根目录，使用已安装依赖和锁定版本。Windows 优先使用本仓库指定的 Node，Linux 使用同版 `node`。规划定稿时在 Windows、`ac333f0`、Node 22.23.5、SQLite 3.54.1、npm 10.9.9 运行。结果如下。
+最后两条命令只作历史复算和现象观察。复算器读取历史 JSON 和标签。观察脚本调用当前工作区源码，使用临时目录、回环宿主和替身模型，正常退出清理临时数据。无需真实账号或个人 Vault。
+
+### 规划定稿时的 v3 观察
+
+以下记录来自 `ac333f0` 的 Windows 环境，使用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。
 
 | 命令 | 退出码 | 本次观察 |
 |---|---:|---|

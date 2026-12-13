@@ -1,4 +1,22 @@
-# AegisPi v3 测试与评测目录说明（`tests/` & `evals/`）
+# AegisPi 测试与评测目录说明（`tests/` & `evals/`）
+
+<a id="v4-m0"></a>
+
+## v4 M0 基线与反例
+
+在仓库根目录运行 `node evals/v4-m0/run-all.ts` 查看五套结果。按[开发手册](../docs/v4/DEVELOPMENT.md#m0-run)复跑配套门禁。单项脚本输出更完整的 JSON，使用历史存档或合成夹具，无需个人 Vault 和真实模型。
+
+| 单项命令 | 重点证据 |
+|---|---|
+| `node evals/v4-m0/run-b01-axis-a-regression.ts` | 历史计分单位、乱序不变性及错误输入 |
+| `node tests/v4/run-g04-cli-boundary.ts` | 真实仓库基础门禁、CLI 分层、入口互导及源码根反例 |
+| `node evals/v4-m0/run-b02-retrieval-baseline.ts` | 冻结快照一致性、计分反例、查询污染对照及冷热测量 |
+| `node evals/v4-m0/run-b03-proposal-baseline.ts` | 单因素对照、模型请求标记、提案 Diff、数据库状态与磁盘结果 |
+| `node evals/v4-m0/run-b04-scanner-baseline.ts` | `samples` 逐条记录、`byEntryPath` 入口统计、`byScannerClass` 分类对照及 `rejectionBreakdown` 全入口按原因去重的样本 ID |
+
+B04 中，`NOT_REACHED` 表示上游拒绝，`NOT_APPLICABLE` 表示路径或该类正常对照不适用。输入风险和模型生成的风险草稿分开计数。正常对照由夹具预先标注，普通技术文本作为整组对照，未计入任一分类分母。
+
+## v3 与历史回归
 
 本目录覆盖 AegisPi v3（含 v3.1 演进）以及历史 v2 全部三个阶段（阶段一、阶段二、UX-Next、阶段三）的自动化验收、Pi SDK 金丝雀探针、三合一量化评测、浏览器端到端（Edge / Chromium CDP）、真实 Docker 沙箱流水线、崩溃强杀恢复与同机性能对照。
 
@@ -10,6 +28,7 @@
 
 ```text
 tests/
+├── v4/             # v4 CLI 分层与源码根隔离夹具
 ├── v3/             # v3 专项套件：SDK 金丝雀、跨平台凭据、POSIX 管理、Trust Profile/Vault、v19 迁移、批投递/早报/哨兵/Lint、模型热加载、收件箱 E2E、流式投影基准
 ├── fakes/          # 本机环回测试替身（假模型、假 SMTP、假 IMAP、假 GitHub MCP、CONNECT 代理、自签 TLS、跨平台测试辅助）
 ├── stage3/         # 阶段三核心套件（46 项）、十分钟端到端演示、同机性能对照与全局统一验收入口（run-all.ts）
@@ -19,6 +38,7 @@ tests/
 └── week2/          # 历史安全基线：只读连接器、V01–V06、S6 凭据零泄漏、Docker 生命周期回收与 CLI 工具封装
 
 evals/
+├── v4-m0/          # M0 统一入口、基线、冻结快照及合成对照
 └── cognitive-bench/ # v3 三合一量化评测（轴 A 质量/成本与 conv.fork A/B、轴 B 10/10 注入攻防、轴 C 5/5 崩溃恢复与幂等）
 ```
 
