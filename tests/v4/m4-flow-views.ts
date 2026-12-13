@@ -127,6 +127,17 @@ export async function openFlowViews(origin: string) {
     assert.equal(await count("[data-research-claim]"), 1);
     assert.ok((await text("[data-research-report]")).includes("只读报告"));
     assert.equal((await text("[data-research-claim] > p")).trim(), claim);
+    // Keep the unqualified question separate from the platform in the
+    // announcement. An interrogative auxiliary is never a platform.
+    const pending = await cdp.evalJs<Array<[string, string | null]>>(`[...document.querySelectorAll(
+      "[data-research-report] li:has(> [data-watch-gap])")].map(row =>
+      [row.querySelector(":scope > span").textContent, row.querySelector("[data-watch-gap]").getAttribute("data-watch-gap")])
+    `);
+    assert.deepEqual(pending, [
+      ["待复验：Cobalt 3.7", "0"],
+      ["待复验：Cobalt 3.7 Linux", "1"],
+      ["请在目标项目和环境中复验，补齐版本、平台、提交、输入指纹、命令、时间、退出码和结果。本次研究未执行项目命令。", "2"],
+    ]);
     await click("[data-action=research-locate]");
     await see("[data-research-quote]");
     assert.equal((await text("[data-research-quote] > p")).trim(), claim);

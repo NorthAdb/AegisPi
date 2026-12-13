@@ -153,6 +153,13 @@ try {
   assert.deepEqual([completed.report.claims.length, claim.text, claim.origin], [1, statement, "external_claim"]);
   assert.equal((await claimAt(api, key, claim.claimId)).quote, statement);
   await openViews(api.origin);
+  // An interrogative is not an explicit platform assignment. The actual
+  // scoped follow-up must resolve to the very same frozen declaration.
+  assert.deepEqual(completed.report.nextChecks.filter((s: string) => s.startsWith("待复验：")),
+    ["待复验：Cobalt 3.7", "待复验：Cobalt 3.7 Linux"]);
+  const focus = { kind: "research", ...key, gapIndex: completed.report.nextChecks.indexOf("待复验：Cobalt 3.7 Linux") };
+  const offered = (await api.json("/watch/preview", { origin: focus })).decision;
+  assert.deepEqual([offered.scope, offered.reason, offered.quotes], ["Linux", question, [statement]]);
   await show("report");
   assert.equal((await api.call("/cognitive/items/" + key.taskId + "/compile-wiki", {})).status, 404);
   assert.equal((await api.json(pending)).proposals.length, 0);

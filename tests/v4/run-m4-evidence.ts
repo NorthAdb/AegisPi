@@ -7,11 +7,13 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { archiveCapture, archivePath, parseCaptureBatch } from "../../src/capabilities/cognitive/capture.ts";
+import { requestedScope } from "../../src/capabilities/cognitive/research-scope.ts";
 import { readResearchPage } from "../../src/capabilities/cognitive/research-web.ts";
 import * as condition from "../../src/capabilities/cognitive/watch-condition.ts";
 import { readSentinelMatch } from "../../src/capabilities/cognitive/sentinel.ts";
 import { ensureVaultStructure } from "../../src/capabilities/cognitive/vault-writer.ts";
 import { judgeWatch, parseWatchRule } from "../../src/capabilities/cognitive/watch-condition.ts";
+import { parseFact } from "../../src/capabilities/cognitive/wiki-facts.ts";
 import { createWikiStore } from "../../src/capabilities/cognitive/wiki-store.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
@@ -414,7 +416,79 @@ async function htmlContext() {
 }
 await htmlContext();
 
-const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0, additive: 0, scopes: 0 };
+// The RC1 browser audit found a report that offered an English auxiliary
+// verb as the subject's OS. Field names in questions are not assignments.
+const inquiries = [
+  "Which platform does the Cobalt 3.7 announcement name?",
+  "What OS did the Cobalt 3.7 notes list?",
+  "Which platform is Cobalt 3.7 tested on?",
+  "Which command was run for Cobalt 3.7?",
+  "Which environment would Cobalt 3.7 require?",
+  "What date can Cobalt 3.7 be used?",
+  "Which project used Cobalt 3.7?",
+  "Which platform name appears in the Cobalt 3.7 announcement?",
+  "What is the platform for Cobalt 3.7?",
+  "Does Cobalt 3.7 have platform support?",
+  "Is the OS mentioned in Cobalt 3.7?",
+  "List the platform in the Cobalt 3.7 announcement.",
+  "Will the CPU be named in the Cobalt 3.7 notes?",
+  "Is the architecture of Cobalt 3.7 specified?",
+  "Was a commit recorded for Cobalt 3.7?",
+  "Did Cobalt 3.7 change the command syntax?",
+  "Which OS does Cobalt 3.7 support on Linux x64?",
+  "Did the environment change for Cobalt 3.7?",
+  "What platform Cobalt 3.7 supports is unclear.",
+  "Can Cobalt 3.7 run on this platform?",
+];
+function auditQuestionFields() {
+  const selectors: [string, string[], boolean?][] = [
+    ["Is Cobalt 3.7 tested on platform Linux?", ["平台 Linux"]],
+    ["Is Cobalt 3.7 tested on OS=FreeBSD?", ["平台 FreeBSD"]],
+    ["Is Cobalt 3.7 tested for project alpha on Windows arm64?", ["项目 alpha"]],
+    ["Was Cobalt 3.7 tested under constraint \"memory bound\"?", ["条件 memory bound"]],
+    ["Was Cobalt 3.7 tested in environment Alpine-x86_64?", ["环境 Alpine-x86_64"]],
+    ["Cobalt 3.7 (arch=x64; OS=Linux)?", ["架构 x64", "平台 Linux"]],
+    ["Which platform does Cobalt 3.7 support under constraint \"Low memory\"?", ["条件 Low memory"]],
+    ["Cobalt 3.7 (platform=does)?", ["平台 does"]],
+    ["Cobalt 3.7 (platform=\"support\")?", ["平台 support"]],
+    ["What OS does Cobalt 3.7 support? (commit 123abcd)", ["提交 123abcd"]],
+    ["Cobalt 3.7 (project=\"FirstName quoted missing)?", [], true],
+    ["Cobalt 3.7 (platform=)?", [], true],
+    ["Cobalt 3.7 (platform=Linux Enterprise)?", ["平台 Linux"], true],
+    ["Which platform: Linux or Windows?", ["平台 Linux"], true],
+    ["Which platform: Linux for Cobalt 3.7?", ["平台 Linux"]],
+    ["Which platform does Cobalt 3.7 mention, Linux or Windows?", []],
+    ["What platform did Cobalt 3.7 not support?", [], true],
+    ["Which platform doesn’t Cobalt 3.7 support?", [], true],
+    ["Was Cobalt 3.7 tested in environment test?", ["环境 test"]],
+    ["Did project alpha use Cobalt 3.7 on Linux?", ["项目 alpha"]],
+  ];
+  const errors: string[] = [];
+  for (const [i, prompt] of inquiries.entries()) {
+    const parsed = requestedScope(prompt);
+    if (parsed.labels.length || parsed.ambiguous || parsed.targets.length !== 1 ||
+        parsed.targets[0]?.subject !== "Cobalt" || parsed.targets[0].version !== "3.7") errors.push("question " + (i + 1));
+  }
+  for (const [i, [prompt, labels, ambiguous = false]] of selectors.entries()) {
+    const parsed = requestedScope(prompt);
+    if (JSON.stringify(parsed.labels) !== JSON.stringify(labels) || parsed.ambiguous !== ambiguous) errors.push("selector " + (i + 1));
+  }
+  const host = requestedScope("Which OS does Cobalt 3.7 support on Linux x64?");
+  assert.deepEqual(host.environments, [{ platform: "Linux", arch: "x64" }]);
+  const alternatives = requestedScope("Which platform does Cobalt 3.7 mention, Linux or Windows?");
+  assert.deepEqual(alternatives.environments, [{ platform: "Linux" }, { platform: "Windows" }]);
+  const list = requestedScope("Which platform: Linux or Windows?");
+  assert.ok(list.ambiguous && list.labels.includes("平台 Linux") && list.environments.some(env => env.platform === "Windows"));
+  const linux = parseFact({ text: published, start: 0, end: published.length });
+  for (const prompt of ["Was Cobalt 3.7 tested on platform Linux?", "Cobalt 3.7 (OS=Linux)?"]) {
+    const scope = requestedScope(prompt);
+    assert.ok(scope.matches(linux));
+    assert.ok(!scope.matches({ ...linux, platform: "Windows" }));
+  }
+  return { errors, cases: inquiries.length + selectors.length };
+}
+
+const h03 = { controls: { cases: 0 }, wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0, additive: 0, scopes: 0 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m4-evidence-"));
 const dataDir = join(dir, "data"), root = join(dir, "vault"), file = join(dataDir, "evidence.sqlite");
@@ -498,8 +572,8 @@ function makeReport(id: string, prompt: string, pages: string[] = []) {
   const active = startResearchTask(db, task, now);
   const report = evidence.report(active);
   const status = selected.snapshots.length ? "completed" : "partial";
-  finishResearchTask(db, active, { status, reason: "fixture", report: { ...report, question: prompt }, now });
-  return { taskId: task.taskId, revision: task.revision, report };
+  const finished = finishResearchTask(db, active, { status, reason: "fixture", report: { ...report, question: prompt }, now });
+  return { taskId: task.taskId, revision: task.revision, status: finished.status, report };
 }
 
 try {
@@ -543,6 +617,37 @@ try {
   assert.equal(judgeWatch(rule, B).status, "met");
   assert.deepEqual(open().resolve(earlier.origin, earlier.decision), earlier.decision);
   h03.unrelated++;
+
+  const review = auditQuestionFields();
+  const english = makeReport(id, inquiries[0]!);
+  assert.deepEqual([english.status, english.report.checked.length, english.report.unchecked.length], ["completed", 1, 0]);
+  const next = english.report.nextChecks;
+  const pending = next.filter(text => text.startsWith("待复验："));
+  const selected = (text: string): WatchOrigin => ({ kind: "research", taskId: english.taskId,
+    revision: english.revision, gapIndex: next.indexOf(text) });
+  const falseStep = "待复验：Cobalt 3.7 平台 does";
+  if (next.includes(falseStep)) {
+    try { open().resolve(selected(falseStep)); review.errors.push("invented subscription"); }
+    catch (error) { assert.match(String(error), blocked); }
+  }
+  assert.deepEqual({ pending, errors: review.errors }, {
+    pending: ["待复验：Cobalt 3.7", "待复验：Cobalt 3.7 Linux"], errors: [],
+  });
+  const confirmed = open().resolve(selected("待复验：Cobalt 3.7 Linux"));
+  assert.equal(confirmed.scope, "Linux");
+  assert.equal(confirmed.reason, inquiries[0]);
+  assert.deepEqual(confirmed.quotes, [published]);
+  assert.ok(open().accepts(confirmed, rule));
+  assert.ok(!open().accepts(confirmed, { ...rule, scope: "平台 does" }));
+  const unnamed = open().resolve(selected("待复验：Cobalt 3.7"));
+  assert.equal(unnamed.scope, "");
+  assert.deepEqual(unnamed.quotes, []);
+  const negative = makeReport(id, "What platform did Cobalt 3.7 not support?");
+  assert.ok(negative.report.gaps.some(s => s.includes("限定条件不明确")));
+  for (const [gapIndex] of negative.report.nextChecks.entries()) {
+    assert.throws(() => open().resolve({ kind: "research", taskId: negative.taskId, revision: negative.revision, gapIndex }), blocked);
+  }
+  h03.controls.cases = review.cases;
 
   const study = makeReport(id, question);
   const gapIndex = study.report.nextChecks.indexOf("待复验：Cobalt 3.7 Linux");
