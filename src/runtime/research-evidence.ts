@@ -170,6 +170,21 @@ export function createResearchEvidence(host: AegisHostRuntime, owner: CognitiveO
     if (!scanMemoryText(serialized, { capacityChars: 16 * 1024 }).clean) return blocked();
     return { result, snapshot };
   }
+  // Time-dependent conclusions belong to the revision that produced them.
+  // Use only the host's stored row returned by resolve(), never a caller's
+  // projection or a timestamp in the source. Legacy reports without a
+  // check time use their terminal write time, not the current wall clock.
+  function assessmentTime(current: ResearchTask) {
+    if (current.status !== "completed" && current.status !== "partial") return now();
+    const saved = current.report as { claims?: { checkedAt?: unknown }[] } | null;
+    if (!Array.isArray(saved?.claims)) return blocked();
+    const stamp = saved.claims[0]?.checkedAt;
+    if (saved.claims.some(c => !c || c.checkedAt !== stamp)) return blocked();
+    const at = stamp === undefined ? current.updatedAt : stamp;
+    if (typeof at !== "number" || !Number.isSafeInteger(at) ||
+        at < current.createdAt || at > current.updatedAt) return blocked();
+    return at;
+  }
   function report(task: ResearchTask) {
     const { current, local, web, visible } = resolve(task);
     const checked = local.filter((_, index) => visible.has(index));
@@ -179,7 +194,7 @@ export function createResearchEvidence(host: AegisHostRuntime, owner: CognitiveO
       if (saved) checked.push(saved);
       else unchecked.push(url);
     }
-    return researchClaims(db, owner, checked, current.request.question, unchecked, now());
+    return researchClaims(db, owner, checked, current.request.question, unchecked, assessmentTime(current));
   }
   function locate(task: ResearchTask, claimId: string, index: number) {
     const { current, local, web } = resolve(task);
