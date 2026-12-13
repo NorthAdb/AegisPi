@@ -7,6 +7,14 @@ const MAX_FILE_BYTES = 256 * 1024;
 const MAX_DEPTH = 8;
 const MAX_ENTRIES = 256;
 const MAX_LIST_BYTES = 4 * 1024 * 1024;
+const workspaceIdentities = new WeakMap<object, string>();
+
+// Keep handle identity out of tool results, HTTP responses and audit payloads.
+export function workspaceFileIdentity(file: object) {
+  const id = workspaceIdentities.get(file);
+  if (!id) throw new WorkspaceReadError("workspace_file_changed");
+  return id;
+}
 
 export class WorkspaceReadError extends Error {
   readonly code: string;
@@ -70,10 +78,12 @@ function readRegularFile(root: string, relPath: string, maxBytes: number, prefix
     }
     checkOpenFile(root, resolved.normalizedRelPath, after);
     const bytes = buffer.subarray(0, expected);
-    return {
+    const result = {
       relPath: resolved.normalizedRelPath, bytes, sizeBytes: Number(actual.size),
       contentDigest: createHash("sha256").update(bytes).digest("hex"),
     };
+    workspaceIdentities.set(result, [actual.dev, actual.ino, actual.birthtimeNs].join(":"));
+    return result;
   } finally {
     closeSync(fd);
   }
@@ -104,16 +114,19 @@ export function isWorkspaceReadablePath(root: string, relativePath: string, prot
   return relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
 }
 
-export function readWorkspaceFile(root: string, relPath: string) {
+export function readWorkspaceFile(root: string, relPath: string, options: { preserveBom?: boolean } = {}) {
   try {
-    const { bytes, ...metadata } = readRegularFile(validateWorkspaceReadRoot(root), relPath, MAX_FILE_BYTES);
+    const result = readRegularFile(validateWorkspaceReadRoot(root), relPath, MAX_FILE_BYTES);
+    const { bytes, ...metadata } = result;
     let content: string;
     try {
-      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: options.preserveBom }).decode(bytes);
     } catch {
       throw new WorkspaceReadError("workspace_file_invalid_utf8");
     }
-    return { ...metadata, content };
+    const file = { ...metadata, content };
+    workspaceIdentities.set(file, workspaceFileIdentity(result));
+    return file;
   } catch (error) {
     if (error instanceof WorkspaceReadError) throw error;
     throw new WorkspaceReadError("workspace_read_failed");

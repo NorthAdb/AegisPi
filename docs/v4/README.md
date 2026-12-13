@@ -1,6 +1,6 @@
 # AegisPi v4 开发入口
 
-**[M0 已签收](#m0-results)，[M1 可交接开发](M1-HANDOFF.md)。** [ADR-0011](../adr/0011-v4-vault-disclosure.md) 已裁定。先独立交付 C1 安全修正和首批 K05。M1 实现与验收尚未启动，生产行为保持 v3.1.1。
+**[M0 已签收](#m0-results)，[M1 开发中](M1-HANDOFF.md)。** [ADR-0011](../adr/0011-v4-vault-disclosure.md) 已进入实现。[分段实测记录](M1-RESULTS.md)区分当前验证与隔离检出的历史结果。
 
 **界面重构安排在 M1 检索与同源接口验收后、M2 开始前。** 四个视图统一改版，重点重排“等你处理”和“工作台”。查看[深色方向稿](assets/workbench-direction.png)与[浅色方向稿](assets/workbench-light.png)，实施时以[界面重构要求](DEVELOPMENT.md#ui)为准。[交互样机](prototype/index.html)只演示业务规则。
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { acquireDataDirLock } from "./lock.ts";
 import { mintId } from "./canonical.ts";
-import { withImmediateTx, writeAuditEvent } from "./db.ts";
+import { openGovernanceDb, withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export interface RuntimeEpochRow {
   runtime_epoch: string;
@@ -479,6 +479,70 @@ export async function createPairedBackupSnapshot(
   }
 }
 
+// Merge only in the staged governance copy, before either live file is moved.
+// Older paired drills with no Vault authority on either side stay byte-identical.
+function retainVaultAuthority(livePath: string, stagedPath: string, traceIdentity: string) {
+  const schema = (db: DatabaseSync) => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  const pending = new DatabaseSync(stagedPath, { readOnly: true });
+  let incoming: number;
+  try { incoming = schema(pending); } finally { pending.close(); }
+  const live = existsSync(livePath) ? new DatabaseSync(livePath, { readOnly: true }) : null;
+  try {
+    if (live && live.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") {
+      throw new Error("Cannot verify current Vault authority.");
+    }
+    const latest = live && schema(live) >= 20 ? live : null;
+    const blocked = !latest || getPairedManifest(latest)?.trace_identity !== traceIdentity ||
+      latest.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked !== 0;
+    if (live && incoming < 20 && (!latest || (!blocked &&
+        !latest.prepare("SELECT 1 FROM vault_policy LIMIT 1").get() &&
+        !latest.prepare("SELECT 1 FROM vault_versions LIMIT 1").get() &&
+        !latest.prepare("SELECT 1 FROM vault_revocations LIMIT 1").get()))) return;
+    const { db } = openGovernanceDb(stagedPath);
+    try {
+      withImmediateTx(db, () => {
+        if (latest) {
+          // Preserve historical restrictions from both sets. Only the latest
+          // installation can identify active versions and their parent chains.
+          db.exec("UPDATE vault_versions SET current=0");
+          const columns = `version_id,source_id,principal_id,scope_id,vault_binding,kind,path,path_key,file_id,
+            digest,restriction,parents_json,observed_at,current`;
+          const insert = db.prepare(`INSERT INTO vault_versions(${columns}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(version_id) DO UPDATE SET current=excluded.current`);
+          for (const row of latest.prepare(`SELECT ${columns} FROM vault_versions`).iterate()) {
+            insert.run(...Object.values(row));
+          }
+          const revoke = db.prepare("INSERT OR IGNORE INTO vault_revocations VALUES(?,?,?,?)");
+          for (const row of latest.prepare("SELECT grant_id,principal_id,scope_id,revoked_at FROM vault_revocations").iterate()) {
+            revoke.run(...Object.values(row));
+          }
+          const add = db.prepare("INSERT OR IGNORE INTO vault_policy(principal_id,scope_id) VALUES(?,?)");
+          for (const row of latest.prepare("SELECT principal_id,scope_id FROM vault_policy").iterate()) {
+            add.run(row.principal_id!, row.scope_id!);
+          }
+          const scope = latest.prepare("SELECT allowed_principals_json,cancelled FROM scopes WHERE scope_id=?");
+          for (const { scope_id } of db.prepare("SELECT DISTINCT scope_id FROM vault_policy").all()) {
+            const current = scope.get(scope_id!);
+            db.prepare(`UPDATE scopes SET cancelled=max(cancelled,?),
+              allowed_principals_json=(SELECT json_group_array(value) FROM json_each(allowed_principals_json)
+                WHERE value IN (SELECT value FROM json_each(?))) WHERE scope_id=?`)
+              .run(current?.cancelled ?? 1, current?.allowed_principals_json ?? "[]", scope_id!);
+          }
+        }
+        if (blocked) db.exec("UPDATE vault_recovery SET blocked=1");
+        db.exec("UPDATE vault_policy SET binding=NULL,revision=hex(randomblob(16))");
+        const revoked = db.prepare("UPDATE model_disclosure_grants SET revoked_at=? WHERE source_type='vault_read' AND revoked_at IS NULL")
+          .run(Date.now());
+        writeAuditEvent(db, { entityType: "vault", entityId: "restore", eventKey: mintId("restore"),
+          eventType: "vault_authority_merged", occurredAt: Date.now(), details: { blocked, revoked: Number(revoked.changes) } });
+      });
+      if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) {
+        throw new Error("Could not checkpoint staged Vault authority.");
+      }
+    } finally { db.close(); }
+  } finally { live?.close(); }
+}
+
 export async function restorePairedBackupSnapshot(
   dataDir: string,
   directory: string,
@@ -506,9 +570,19 @@ export async function restorePairedBackupSnapshot(
           await hashBackupFile(staged[1]!) !== manifest.trace_sha256) {
         throw new Error("Paired backup changed during staging.");
       }
+      const destinations = files.flatMap((name) => [name, `${name}-wal`, `${name}-shm`]);
+      for (const file of destinations) {
+        const entry = lstatSync(path.join(lock.dataDir, file), { throwIfNoEntry: false });
+        if (entry && !entry.isFile()) throw new Error("Restore destination contains a non-regular database file.");
+      }
+      const sidecars = [`${staged[0]}-shm`, `${staged[0]}-wal`];
+      staged.push(...sidecars);
+      retainVaultAuthority(path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE), staged[0]!, manifest.trace_identity);
+      if (hasPendingWal(staged[0]!)) throw new Error("Staged governance database has pending writes.");
+      for (const file of sidecars) if (existsSync(file)) unlinkSync(file);
       writeFileSync(pending, path.basename(rollbackDirectory), { flag: "wx", flush: true });
       marked = true;
-      for (const file of files.flatMap((name) => [name, `${name}-wal`, `${name}-shm`])) {
+      for (const file of destinations) {
         const source = path.join(lock.dataDir, file);
         const entry = lstatSync(source, { throwIfNoEntry: false });
         if (!entry) continue;

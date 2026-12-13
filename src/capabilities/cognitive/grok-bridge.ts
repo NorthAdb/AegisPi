@@ -1,4 +1,5 @@
 import { sha256Hex } from "../../governance/canonical.ts";
+import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
 import { captureTitle, type CaptureEntry } from "./capture.ts";
 
@@ -20,6 +21,7 @@ export function isGrokBriefing(text: string) {
 
 export function parseGrokBriefing(input: string, normalizeUrl: (value: string) => string): CaptureEntry[] {
   if (Buffer.byteLength(input) > 256 * 1024) throw new Error("capture_size_invalid");
+  if (classifyVaultPrivacy(input) !== "normal") throw new Error("grok_mail_quarantined");
   const text = input.replace(/\r\n?/g, "\n").trim();
   const entries: CaptureEntry[] = [];
   let current: { title: string; lines: string[] } | undefined;

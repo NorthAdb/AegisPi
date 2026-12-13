@@ -1,10 +1,22 @@
 # AegisPi 测试与评测目录说明（`tests/` & `evals/`）
 
+## v4 M1 披露与迁移
+
+使用锁定工具链与完整 Git 历史。在当前提交执行以下合成回归，保留 B01、G04、B03、B04 单项。
+
+| 命令 | 独立检查 |
+|---|---|
+| `node tests/v4/run-vault-privacy.ts` | 各类页头、歧义与正文举例 |
+| `node tests/v4/run-vault-ledger.ts` | 旧授权、迁移中断、恢复及限制合并 |
+| `node tests/v3/run-trust-profile-and-vault-writer.ts` | 仅本地禁止、精确私密许可、列表与历史、严格档 |
+| `node tests/v4/run-cognitive-disclosure.ts` | 原典、摘要、派生页、撤销、重试及两槽位实际请求 |
+| `node tests/stage3/run-shadow-replay.ts` | 工具输入、录制输出、答案与相邻退化分列 |
+
 <a id="v4-m0"></a>
 
 ## v4 M0 基线与反例
 
-在仓库根目录运行 `node evals/v4-m0/run-all.ts` 查看五套结果。按[开发手册](../docs/v4/DEVELOPMENT.md#m0-run)复跑配套门禁。单项脚本输出更完整的 JSON，使用历史存档或合成夹具，无需个人 Vault 和真实模型。
+在隔离检出的 `c8c26684e178a10e90abd453521ff57b58657f19` 仓库根目录运行 `node evals/v4-m0/run-all.ts` 查看五套结果，并运行当时的 Vault 回归。按[开发手册](../docs/v4/DEVELOPMENT.md#m0-run)复跑配套门禁。单项脚本输出更完整的 JSON，使用历史存档或合成夹具，无需个人 Vault 和真实模型。
 
 | 单项命令 | 重点证据 |
 |---|---|

@@ -34,7 +34,7 @@ import {
 } from "../governance/budget.ts";
 import { hasConversationAccess } from "../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
-import { COGNITIVE_TASK_KIND, RADAR_TASK_KIND } from "./pi-sdk/cognitive-job.ts";
+import { COGNITIVE_TASK_KIND, RADAR_TASK_KIND, verifyCognitiveSend } from "./pi-sdk/cognitive-job.ts";
 import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
   assertModelUrlForStage,
@@ -55,6 +55,7 @@ import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
+import { prepareVaultHistory } from "./pi-sdk/vault-history.ts";
 import { installStreamPipeline } from "./pi-sdk/stream-pipeline.ts";
 import type { SlotMarkerSpec } from "../governance/leak-scanner.ts";
 
@@ -963,8 +964,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const poolBinding = getBudgetPoolBinding(config.govDb, config.getRuntimeEpoch(), owner.ownerTaskId);
     const pool = poolBinding?.pool ?? "prod";
     const convAuth = config.resolveConversationAuth?.(owner.conversationId);
-    if (egressPolicy.stage === 3 || isShadowConversation(config.govDb, owner.conversationId)) {
-      const runtimeEpoch = config.getRuntimeEpoch();
+    const runtimeEpoch = config.getRuntimeEpoch();
+    const conversationAllowed = () => {
+      if (egressPolicy.stage !== 3 && !isShadowConversation(config.govDb, owner.conversationId)) return true;
       const worker = config.govDb.prepare(`
         SELECT w.parent_conversation_id, w.status, w.cancelled_at,
           json_extract(w.receipt_json, '$.scopeEpoch') = s.scope_epoch AS current_scope
@@ -975,20 +977,20 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       const correctConversation = config.resolveTaskConversation?.(attr.taskId) === owner.conversationId;
       const offlineSummary = pool === "summary" && owner.purpose === "summary" &&
         config.allowOfflineSummary?.(attr.taskId, owner) === true;
-      const allowed = correctConversation && convAuth && (pool === "shadow"
+      return correctConversation && convAuth && (pool === "shadow"
         ? config.allowShadowModel?.(owner.conversationId, attr.taskName) && !worker
         : offlineSummary || hasProductionConversation(config.govDb, { ...identity, principalId: convAuth.principalId })) &&
         (!worker || (worker["status"] === "RUNNING" && worker["cancelled_at"] === null && worker["current_scope"] === 1 &&
           hasConversationAccess(config.govDb, {
             ...identity, principalId: convAuth.principalId, conversationId: String(worker["parent_conversation_id"]),
           })));
-      if (!allowed) {
+    };
+    if (!conversationAllowed()) {
         const msg = "Stage-three conversation access or Worker authority has expired.";
         recordEgressDenial(requestId, "source_read_revoked", msg, {
           conversationId: owner.conversationId, ownerTaskId: owner.ownerTaskId, purpose: owner.purpose,
         });
         return createImmediateErrorStream(model, msg, now);
-      }
     }
     const isolated = pool !== "prod" || owner.purpose === "summary" || owner.purpose === "classify";
     const identityMatches = !isolated || (poolBinding && convAuth &&
@@ -1020,6 +1022,17 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     if (config.resolveConversationAuth) {
       if (convAuth) {
         const disclosureSlot = owner.purpose === "compaction" ? "compaction" : slot.slotName;
+        if (egressPolicy.stage === 3 && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
+          const prepared = prepareVaultHistory(config.govDb, { ...convAuth, runtimeEpoch: config.getRuntimeEpoch(),
+            conversationId: owner.conversationId, provider: model.provider, modelId: model.id,
+            baseUrl: model.baseUrl ?? slot.baseUrl, slotName: disclosureSlot, now }, ctx);
+          if (!prepared) {
+            const msg = "Vault history is unavailable.";
+            recordEgressDenial(requestId, "disclosure_denied", msg, { conversationId: owner.conversationId });
+            return createImmediateErrorStream(model, msg, now);
+          }
+          ctx = prepared;
+        }
         const discCheck = checkConversationModelDisclosure(config.govDb, {
           runtimeEpoch: config.getRuntimeEpoch(),
           conversationId: owner.conversationId,
@@ -1211,10 +1224,34 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
     let fetchBoundaryOutcome: ModelFetchBoundaryOutcome | null = null;
     const slotApiKey = config.vault.resolveSecretInMemory(slot.credentialSlotId);
+    const cognitive = attr.taskName === COGNITIVE_TASK_KIND || attr.taskName === RADAR_TASK_KIND;
+    const actual = { provider: model.provider, modelId: model.id, baseUrl: effectiveBaseUrl, slotName: slot.slotName };
+    // Provider SDKs may defer dispatch. Recheck after that delay and, for
+    // pinned endpoints, again after resolving DNS and buffering the request.
+    const authorized = () => {
+      try {
+        if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || findSlot(model, owner.purpose, pool) !== slot) return false;
+        if (cognitive && !verifyCognitiveSend(options?.signal, actual)) return false;
+        if (!convAuth) return true;
+        const live = config.resolveConversationAuth?.(owner.conversationId);
+        if (live?.principalId !== convAuth.principalId || live.scopeId !== convAuth.scopeId) return false;
+        const identity = { ...convAuth, runtimeEpoch, conversationId: owner.conversationId };
+        if (!conversationAllowed()) return false;
+        return checkConversationModelDisclosure(config.govDb, { ...identity, ...actual,
+          slotName: owner.purpose === "compaction" ? "compaction" : slot.slotName, now: nowFn() }).ok;
+      } catch { return false; }
+    };
+    const hasVaultSources = egressPolicy.stage === 3 && config.govDb.prepare(
+      "SELECT 1 FROM conversation_sources WHERE runtime_epoch=? AND conversation_id=? AND source_type='vault_read'"
+    ).get(runtimeEpoch, owner.conversationId);
+    const beforeSend = () => {
+      if (!authorized()) throw new Error("disclosure_denied");
+    };
+    const transport = config.fetchImpl ?? (slot.standardCatalog
+      ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
+        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, beforeSend) : globalThis.fetch);
     const guardedFetch = createGuardedModelFetch(
-      config.fetchImpl ?? (slot.standardCatalog
-        ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
-          slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL) : globalThis.fetch),
+      (input, init) => { beforeSend(); return transport(input, init); },
       config.onHttpFetchAttempt,
       egressPolicy,
       {
@@ -1256,6 +1293,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     installStreamPipeline(underlyingStream, [
       ...config.vault.registeredSlotMarkersForAudit(), ...(config.additionalSecretMarkers?.() ?? []),
     ], {
+      mayPublish: hasVaultSources ? authorized : undefined,
       onEvent(event) {
         if (event.type === "error" && event.error) {
           event.error.errorMessage = reduceAuthoritativeModelErrorCode(
@@ -1280,6 +1318,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           const nowPerf = performance.now();
           if (owner.purpose !== "compaction" && config.onStreamTextDelta && (isFirst || nowPerf - lastEmitAt >= 40)) {
             lastEmitAt = nowPerf;
+            if (!hasVaultSources && !authorized()) return;
             config.onStreamTextDelta({
               conversationId: owner.conversationId,
               ownerTaskId: owner.ownerTaskId,

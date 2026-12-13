@@ -6,14 +6,27 @@ import type { Context } from "@earendil-works/chord/context";
 import type { AegisHostRuntime } from "../harness.ts";
 import type { CognitiveItem, CognitiveOwner } from "../../governance/cognitive-store.ts";
 import { hasProductionConversation } from "../../governance/conversation-authority.ts";
+import type { VaultDestination } from "../../governance/policy.ts";
 
 type Input = CognitiveOwner & { itemId: string; runtimeEpoch: string };
 const phases = ["capture", "triage", "link", "compile"] as const;
 type Phase = typeof phases[number];
 type Execution = { signal: AbortSignal;
-  complete: (role: "router" | "worker", prompt: string, payload: string, signal?: AbortSignal) => Promise<unknown> };
+  complete: (role: "router" | "worker", prompt: string, payload: string, check: DisclosureCheck, signal?: AbortSignal) => Promise<unknown> };
 type RadarRequest = { prompt: string; payload: string; signal: AbortSignal; authorized: () => boolean;
+  check: DisclosureCheck;
   output?: { value: unknown; costMu: number } };
+
+type DisclosureCheck = (actual: VaultDestination) => void;
+const pending = new WeakMap<AbortSignal, DisclosureCheck>();
+
+// The physical transport resolves the actual slot after the SDK lookup.
+// A permit lives only for that invocation and cannot survive recovery.
+export function verifyCognitiveSend(signal: AbortSignal | undefined, actual: VaultDestination) {
+  const check = signal && pending.get(signal);
+  if (!check || signal?.aborted) return false;
+  try { check(actual); return true; } catch { return false; }
+}
 
 export function parseCognitiveJson(text: string): unknown {
   const trimmed = text.trim();
@@ -56,16 +69,20 @@ export function createCognitiveJobAdapter(options: {
       const host = options.host();
       const execution: Execution = {
         signal,
-        async complete(role, prompt, payload, deadline) {
+        async complete(role, prompt, payload, check, deadline) {
           const slot = host.config.modelSlots.find((entry) => entry.slotName === role && (entry.pool ?? "prod") === "prod");
           const models = host.modelsController.models;
           const model = slot && models.getModel(slot.provider, slot.modelId);
           if (!slot?.outboundAuthorized || !model) throw new Error("cognitive_model_unavailable");
           host.bindPiTaskBudgetOwner(Number(record.id), Number(record.conversationId), "cognitive:" + record.input.itemId, role);
+          const attempt = AbortSignal.any([signal, deadline ?? AbortSignal.timeout(45_000)]);
+          check(slot);
+          pending.set(attempt, check);
           const result = await models.completeSimple(model, {
             systemPrompt: prompt, messages: [{ role: "user", content: payload, timestamp: Date.now() }],
-          }, { telemetry: context.telemetry, maxTokens: 4096,
-            signal: AbortSignal.any([signal, deadline ?? AbortSignal.timeout(45_000)]) });
+          }, { telemetry: context.telemetry, maxTokens: 4096, signal: attempt }).finally(() => pending.delete(attempt));
+          attempt.throwIfAborted();
+          check(slot);
           if (result.stopReason !== "stop") throw new Error("cognitive_model_incomplete");
           return parseCognitiveJson(result.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""));
         },
@@ -105,11 +122,19 @@ export function createCognitiveJobAdapter(options: {
             request.authorized() && hasActiveScopeAccess(host.govDb, record.input.scopeId, record.input.principalId)) {
           const budgetId = "cognitive:radar:" + record.input.requestId;
           host.bindPiTaskBudgetOwner(Number(record.id), Number(record.conversationId), budgetId, "router");
-          const signal = context.abortSignal ? AbortSignal.any([request.signal, context.abortSignal]) : request.signal;
+          const signal = AbortSignal.any(context.abortSignal ? [request.signal, context.abortSignal] : [request.signal]);
+          const check: DisclosureCheck = actual => {
+            if (!request.authorized()) throw new Error("radar_source_changed");
+            request.check(actual);
+          };
+          check(slot);
+          pending.set(signal, check);
           const response = await models.completeSimple(model, {
             systemPrompt: request.prompt,
             messages: [{ role: "user", content: request.payload, timestamp: Date.now() }],
-          }, { telemetry: context.telemetry, signal, maxTokens: Math.min(slot.maxTokens, 2048) });
+          }, { telemetry: context.telemetry, signal, maxTokens: Math.min(slot.maxTokens, 2048) }).finally(() => pending.delete(signal));
+          signal.throwIfAborted();
+          check(slot);
           if (response.stopReason === "stop" && request.authorized()) {
             try {
               const value: unknown = JSON.parse(response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""));

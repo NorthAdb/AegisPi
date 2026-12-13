@@ -41,6 +41,22 @@ jobs:
       - run: npm run test:sdk-compat
       - run: node tests/v3/run-cross-platform-credentials.ts
 
+  historical-m0:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: c8c26684e178a10e90abd453521ff57b58657f19
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+      - *verify-toolchain
+      - *install-dependencies
+      - run: node evals/v4-m0/run-all.ts
+      - run: node tests/v3/run-trust-profile-and-vault-writer.ts
+
   linux-core-and-v3-gates:
     needs: typecheck-build-sdk
     runs-on: ubuntu-latest
@@ -59,7 +75,13 @@ jobs:
       - *install-dependencies
       - run: npm run build --prefix web
       - run: npm run eval:cognitive-bench:ci
-      - run: node evals/v4-m0/run-all.ts
+      - run: node evals/v4-m0/run-b01-axis-a-regression.ts
+      - run: node evals/v4-m0/run-b03-proposal-baseline.ts
+      - run: node evals/v4-m0/run-b04-scanner-baseline.ts
+      - run: node tests/v4/run-vault-privacy.ts
+      - run: node tests/v4/run-vault-ledger.ts
+      - run: node tests/v4/run-cognitive-disclosure.ts
+      - run: node tests/stage3/run-post-stage3-migration.ts
       -
         name: Prepare Chromium and the legacy V03 sandbox image
         run: |
@@ -104,6 +126,8 @@ jobs:
           docker build --tag aegispi-stage3-acquisition:local docker/acquisition
           docker build --tag aegispi-stage3-execution:local docker/execution
       - run: node tests/stage3/run-sandbox-pipeline.ts
+      - run: node tests/stage3/run-r14a.ts
+      - run: node tests/stage3/run-r14c.ts
       - run: node tests/stage2/run-browser-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts
       - run: node tests/v3/run-inbox-e2e.ts --app-events

@@ -94,7 +94,7 @@ export async function validateWebAddress(url: URL, allowLoopback = false, fixtur
 }
 
 // Connect to the address verified by DNS policy while preserving the original TLS hostname.
-export function createPinnedModelFetch(origin: string, allowLoopback: boolean, omitAuthorization = false): typeof fetch {
+export function createPinnedModelFetch(origin: string, allowLoopback: boolean, omitAuthorization = false, beforeSend?: () => void): typeof fetch {
   return async (input, init) => {
     const req = new Request(input, init);
     const url = parseWebUrl(req.url);
@@ -107,7 +107,9 @@ export function createPinnedModelFetch(origin: string, allowLoopback: boolean, o
     delete headers["content-length"];
     if (omitAuthorization) delete headers.authorization;
     headers["accept-encoding"] = "identity";
-    const response = await requestPinned(url, pinned, req.signal, { headers, body: await req.text() });
+    const payload = await req.text();
+    beforeSend?.();
+    const response = await requestPinned(url, pinned, req.signal, { headers, body: payload });
     const responseHeaders = new Headers();
     for (const [name, value] of Object.entries(response.headers)) {
       if (value !== undefined) responseHeaders.set(name, Array.isArray(value) ? value.join(", ") : value);

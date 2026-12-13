@@ -1,5 +1,6 @@
 import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
+import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { isGrokBriefing, parseGrokBriefing } from "./grok-bridge.ts";
 import type { CognitiveItem, CognitiveSource } from "../../governance/cognitive-store.ts";
 import { fetchWebPage, scanWebText } from "../web/reader.ts";
@@ -49,6 +50,13 @@ export function captureLinks(text: string) {
 
 export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): CaptureEntry[] {
   if (typeof input !== "string" || Buffer.byteLength(input) > CAPTURE_LIMIT * CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
+  // A malformed or restricted document must not be split into independent
+  // captures (including URLs) before evaluating its properties.
+  if (classifyVaultPrivacy(input) !== "normal") {
+    const text = input.replace(/\r\n?/g, "\n").normalize("NFC").trim();
+    if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
+    return [{ text, title: captureTitle(text), url: null, hash: sha256Hex(text) }];
+  }
   if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
   const entries: CaptureEntry[] = [];
   let pending: string[] = [];
@@ -68,11 +76,16 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
   const lines = input.replace(/\r\n?/g, "\n").split("\n");
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
-    if (!pending.length && /^---[ \t]*(?:#.*)?$/u.test(line)) {
-      const following = lines.slice(index + 1, index + 81);
-      const end = following.findIndex((candidate) => /^(?:---|\.\.\.)[ \t]*(?:#.*)?$/u.test(candidate));
+    if (/^\s*---[ \t]*(?:#.*)?$/u.test(line)) {
       // Keep document properties attached to the complete text, including paragraphs separated by blank lines.
-      if (end > 0 && following.slice(0, end).some((candidate) => /^[^\n:]{1,80}:/u.test(candidate))) {
+      let hasProperties = false;
+      for (let i = index + 1; i < lines.length; i++) {
+        if (/^\s*(?:---|\.\.\.)[ \t]*(?:#.*)?$/u.test(lines[i]!)) break;
+        if (/^[^\n:]{1,80}:(?:\s|$)/u.test(lines[i]!)) { hasProperties = true; break; }
+      }
+      if (hasProperties) {
+        flush();
+        group = [];
         pending = lines.slice(index);
         flush();
         break;
@@ -146,14 +159,19 @@ export function createArchiveFile(root: string, writer: ReturnType<typeof create
   if (writer.write({ relPath, content, createOnly: true }).outcome !== "WRITTEN") throw new Error("raw_archive_conflict");
 }
 
-export function archiveCapture(root: string, writer: ReturnType<typeof createVaultWriter>, item: CognitiveItem, sensitive = false, zone?: string) {
+export function archiveMetadata(item: CognitiveItem, sensitive: boolean, zone?: string) {
   const metadata = {
     sourceKind: item.source_kind, canonicalUrl: item.canonical_url, fetchedAt: formatLocalIsoTimestamp(new Date(item.fetched_at!), zone),
     contentSha256: item.content_sha256, injectionWarnings: JSON.parse(item.injection_warnings_json) as string[],
     trust: UNTRUSTED_CAPTURE, sensitive,
   };
-  const relative = item.raw_rel_path!;
   const head = Object.entries(metadata).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\n");
-  createArchiveFile(root, writer, relative + "/meta.json", JSON.stringify(metadata, null, 2) + "\n");
-  createArchiveFile(root, writer, relative + "/source.md", "---\n" + head + "\n---\n\n" + item.capture_text + "\n");
+  return { header: "---\n" + head + "\n---\n\n", meta: JSON.stringify(metadata, null, 2) + "\n" };
+}
+
+export function archiveCapture(root: string, writer: ReturnType<typeof createVaultWriter>, item: CognitiveItem, sensitive = false, zone?: string) {
+  const relative = item.raw_rel_path!;
+  const { header, meta } = archiveMetadata(item, sensitive || classifyVaultPrivacy(item.capture_text ?? "") !== "normal", zone);
+  createArchiveFile(root, writer, relative + "/meta.json", meta);
+  createArchiveFile(root, writer, relative + "/source.md", header + item.capture_text + "\n");
 }

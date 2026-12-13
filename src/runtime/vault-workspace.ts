@@ -10,44 +10,18 @@ import { sha256Hex } from "../governance/canonical.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import { scanBufferInMemory, type SlotMarkerSpec } from "../governance/leak-scanner.ts";
 import type { OperatorPreferences } from "../governance/operator-settings.ts";
-import { grantSourceRead, listDestinationDisclosureGrants, matchesVaultDisclosureGrant, recordConversationSource,
+import { observeVaultFile, verifyVaultParents } from "../capabilities/cognitive/vault-evidence.ts";
+import { classifyVaultPrivacy } from "../governance/vault-privacy.ts";
+import { rotateVaultBinding, vaultPolicyRevision } from "../governance/vault-ledger.ts";
+import { grantSourceRead, vaultGrantId, type VaultDestination, recordConversationSource,
   registerWorkspaceAuthority, revokeSourceReadGrant } from "../governance/policy.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 
 // A colon keeps this namespace distinct from every valid legacy relative path.
 export const VAULT_TOOL_PREFIX = "vault:";
 
-// Obsidian properties use a YAML mapping. Treat unfamiliar syntax as requiring
-// consent, including indirect properties via YAML tags, merges or aliases.
 export function requiresVaultConsent(content: string): boolean {
-  const lines = content.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
-  const start = lines.findIndex((line) => line.trim() !== "");
-  if (start === -1 || !/^---(?:\s|$)/.test(lines[start]!.trimStart())) return false;
-  if (!/^---\s*(?:#.*)?$/.test(lines[start]!)) return true;
-  let propertySeen = false;
-  let propertyKey = "";
-  for (const line of lines.slice(start + 1)) {
-    if (/^(?:---|\.\.\.)\s*(?:#.*)?$/.test(line)) return false;
-    if (/^\s*(?:#.*)?$/.test(line)) continue;
-    if (propertySeen && /^ +\S/.test(line)) {
-      if (propertyKey === "tags" && /\b(?:local-only|sensitive)\b/iu.test(line)) return true;
-      continue;
-    }
-    const property = /^([\w-]+|"[\w-]+"|'[\w-]+')\s*:(?:\s+(.*)|\s*)$/.exec(line);
-    if (!property) return true;
-    propertySeen = true;
-    const key = property[1]!.replace(/["']/g, "").toLowerCase();
-    propertyKey = key;
-    const scalar = (property[2] ?? "").trim();
-    if ((key === "tags" && /\b(?:local-only|sensitive)\b/iu.test(scalar)) ||
-        (key === "local-only" && !/^false(?:\s+#.*)?$/iu.test(scalar))) return true;
-    if (key === "sensitive" || key === "sensitivity") {
-      const safe = key === "sensitive" ? ["false"] : ["public", "normal"];
-      const value = /^(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))(?:\s+#.*)?$/.exec(scalar);
-      if (!value || !safe.includes((value[1] ?? value[2] ?? value[3]!).toLowerCase())) return true;
-    }
-  }
-  return true;
+  return classifyVaultPrivacy(content) !== "normal";
 }
 
 type Owner = { principalId: string; scopeId: string };
@@ -58,6 +32,7 @@ export function createVaultWorkspace(input: {
   dataDir: string;
   owner: Owner;
   legacyRoot: () => string | undefined;
+  markers?: () => SlotMarkerSpec[];
 }) {
   function excludesLegacy(target: string): boolean {
     const root = input.preferences().vaultRoot;
@@ -71,7 +46,9 @@ export function createVaultWorkspace(input: {
     try {
       const root = validateVaultRoot(vaultRoot, input.dataDir);
       const { dev, ino, birthtimeNs } = lstatSync(root, { bigint: true });
-      return { root, id: sha256Hex(JSON.stringify([root, String(dev), String(ino), String(birthtimeNs)])), trustProfile };
+      const id = sha256Hex(JSON.stringify([root, String(dev), String(ino), String(birthtimeNs)]));
+      rotateVaultBinding(db, owner.principalId, owner.scopeId, id);
+      return { root, id, trustProfile };
     } catch { throw new WorkspaceReadError("workspace_read_denied"); }
   }
 
@@ -81,10 +58,48 @@ export function createVaultWorkspace(input: {
     return result.normalizedRelPath;
   }
 
-  function read(root: string, relative: string) {
-    const file = readWorkspaceFile(root, safePath(root, relative));
-    if (!scanMemoryText(file.content, { capacityChars: 256 * 1024 }).clean) throw new WorkspaceReadError("vault_content_scan_blocked");
-    return { ...file, sensitive: requiresVaultConsent(file.content) };
+  function read(db: DatabaseSync, owner: Owner, active: ReturnType<typeof binding>, relative: string,
+    markers: SlotMarkerSpec[] = []) {
+    const file = readWorkspaceFile(active.root, safePath(active.root, relative));
+    const allMarkers = markers.concat(input.markers?.() ?? []);
+    if (!scanMemoryText(file.content, { capacityChars: 256 * 1024 }).clean ||
+        !scanMemoryText(file.relPath).clean || scanBufferInMemory(JSON.stringify(file), allMarkers).totalForbiddenHits) {
+      throw new WorkspaceReadError("vault_content_scan_blocked");
+    }
+    const identity = { principalId: owner.principalId, scopeId: owner.scopeId, vaultBinding: active.id };
+    const version = observeVaultFile(db, identity, active.root, file);
+    function check(destination?: VaultDestination) {
+      const grants: string[] = [];
+      const allowed = (document: typeof file, source: typeof version) => {
+        if (scanBufferInMemory(JSON.stringify(document), allMarkers).totalForbiddenHits) return false;
+        if (!destination) return true;
+        if (source.restriction === "normal" && active.trustProfile === "standard") return true;
+        if (source.restriction !== "normal" && source.restriction !== "private") return false;
+        const grant = vaultGrantId(db, { ...identity, ...destination, purpose: "conversation",
+          relPath: document.relPath, versionId: source.versionId, digest: document.contentDigest });
+        if (!grant) return false;
+        grants.push(grant);
+        return true;
+      };
+      return allowed(file, version) && verifyVaultParents(db, identity, active.root, version, allowed) ? grants : null;
+    }
+    return { file, version, identity, check };
+  }
+
+  function discloseFile(db: DatabaseSync, auth: Owner & { conversationId: string; runtimeEpoch: string },
+    active: ReturnType<typeof binding>, path: string, destination: VaultDestination, now: number, markers?: SlotMarkerSpec[]) {
+    const { file, version, check } = read(db, auth, active, path, markers);
+    const grantIds = check(destination);
+    if (!grantIds) return null;
+    const relPath = VAULT_TOOL_PREFIX + file.relPath;
+    recordConversationSource(db, { ...auth, sourceType: "vault_read", sourceId: relPath, title: relPath,
+      versionRef: version.versionId, contentDigest: file.contentDigest, now, metadata: { vaultBinding: active.id, grantIds } });
+    return { ...file, relPath };
+  }
+
+  function synchronizeBinding(db: DatabaseSync) {
+    try { binding(db, input.owner); }
+    catch { rotateVaultBinding(db, input.owner.principalId, input.owner.scopeId, null); }
   }
 
   function list(root: string, directory?: string) {
@@ -98,7 +113,7 @@ export function createVaultWorkspace(input: {
 
   return {
     configured: () => Boolean(input.preferences().vaultRoot),
-    binding,
+    binding, synchronizeBinding,
     excludesLegacy,
     writer(db: DatabaseSync, owner: Owner, zone?: string) {
       return createVaultWriter({ dataDir: input.dataDir, zone, activeRoot: () => {
@@ -108,6 +123,7 @@ export function createVaultWorkspace(input: {
       }, auditDenial: (code, reasons) => auditVaultDenial(db, owner, code, reasons) });
     },
     attach(db: DatabaseSync) {
+      synchronizeBinding(db);
       registerWorkspaceAuthority(db, {
         canReadLegacy(source) {
           if (!input.preferences().vaultRoot) return true;
@@ -122,24 +138,35 @@ export function createVaultWorkspace(input: {
             return candidate.ok && !excludesLegacy(candidate.absolutePath);
           } catch { return false; }
         },
-        vaultDisclosure(source, owner) {
+        recordVaultReference(auth, path) {
+          try { return Boolean(discloseFile(db, auth, binding(db, auth), path, auth, auth.now)); }
+          catch { return false; }
+        },
+        vaultReadable(source, owner, destination) {
           try {
             const active = binding(db, owner);
-            const metadata = JSON.parse(source.metadata_json) as { vaultBinding?: string; sensitive?: boolean };
-            if (metadata.vaultBinding !== active.id || !source.source_id.startsWith(VAULT_TOOL_PREFIX)) return "denied";
-            const file = read(active.root, source.source_id.slice(VAULT_TOOL_PREFIX.length));
-            if (active.trustProfile === "standard" && !metadata.sensitive && !file.sensitive) return "unversioned";
-            return file.contentDigest === source.content_digest ? "versioned" : "denied";
-          } catch { return "denied"; }
+            const meta = JSON.parse(source.metadata_json) as { vaultBinding?: string; grantIds?: string[] };
+            if (source.principal_id !== owner.principalId || meta.vaultBinding !== active.id ||
+                !Array.isArray(meta.grantIds) || !source.source_id.startsWith(VAULT_TOOL_PREFIX)) return false;
+            const current = read(db, owner, active, source.source_id.slice(VAULT_TOOL_PREFIX.length));
+            if (current.version.versionId !== source.version_ref || current.file.contentDigest !== source.content_digest) return false;
+            if (destination && meta.grantIds.some((id) => !db.prepare(
+              "SELECT 1 FROM model_disclosure_grants WHERE grant_id=? AND revoked_at IS NULL").get(id))) return false;
+            return current.check(destination) !== null;
+          } catch { return false; }
         },
       });
     },
-    disclosureFile(db: DatabaseSync, owner: Owner, toolPath: string) {
+    disclosureFile(db: DatabaseSync, owner: Owner, toolPath: string, markers: SlotMarkerSpec[] = []) {
       if (!toolPath.startsWith(VAULT_TOOL_PREFIX)) return null;
       try {
         const active = binding(db, owner);
-        const file = read(active.root, toolPath.slice(VAULT_TOOL_PREFIX.length));
-        return { binding: active.id, contentDigest: file.contentDigest, automatic: active.trustProfile === "standard" && !file.sensitive };
+        const { file, version, identity, check } = read(db, owner, active, toolPath.slice(VAULT_TOOL_PREFIX.length), markers);
+        if (!check()) return null;
+        return { binding: active.id, contentDigest: file.contentDigest, versionId: version.versionId,
+          policyRevision: vaultPolicyRevision(db, identity), trustProfile: active.trustProfile,
+          forbidden: version.restriction === "unknown" || version.restriction === "local-only",
+          automatic: active.trustProfile === "standard" && version.restriction === "normal" };
       } catch { return null; }
     },
     disclosurePaths(db: DatabaseSync, owner: Owner) {
@@ -153,31 +180,22 @@ export function createVaultWorkspace(input: {
       if (!args.toolPath.startsWith(VAULT_TOOL_PREFIX)) throw new WorkspaceReadError("workspace_path_forbidden");
       const relative = args.toolPath.slice(VAULT_TOOL_PREFIX.length) || undefined;
       const destination = args.destination;
-      const grants = destination?.outboundAuthorized ? listDestinationDisclosureGrants(db, { ...auth, ...destination }) : [];
-      const canDisclose = (file: ReturnType<typeof read>) => Boolean(destination?.outboundAuthorized && (
-        (active.trustProfile === "standard" && !file.sensitive) || grants.some((grant) =>
-          matchesVaultDisclosureGrant(grant, VAULT_TOOL_PREFIX + file.relPath, file.contentDigest, active.id, destination))));
-      if (args.listing) {
-        const output = JSON.stringify(list(active.root, relative).flatMap((entry) => {
+      const unavailable = { denied: true, text: JSON.stringify({ code: "workspace_disclosure_required" }) };
+      if (!destination?.outboundAuthorized) return unavailable;
+      // Directory metadata is itself a disclosure. Track each visible entry
+      // so later sends, descendants and retries have to pass the same checks.
+      const disclose = (path: string) => discloseFile(db, auth, active, path, destination, args.now, args.markers);
+      try {
+        const output = args.listing ? list(active.root, relative).flatMap((entry) => {
           try {
-            const file = read(active.root, entry.relPath);
-            return [{ relPath: VAULT_TOOL_PREFIX + file.relPath, sizeBytes: file.sizeBytes, canSendToModel: canDisclose(file) }];
+            const file = disclose(entry.relPath);
+            return file ? [{ relPath: file.relPath, sizeBytes: file.sizeBytes, canSendToModel: true }] : [];
           } catch { return []; }
-        }));
-        if (scanBufferInMemory(output, args.markers).totalForbiddenHits) throw new WorkspaceReadError("workspace_credential_content_blocked");
-        return { text: output };
-      }
-      if (!relative) throw new WorkspaceReadError("workspace_read_denied");
-      const file = read(active.root, relative);
-      const { sensitive, ...document } = file;
-      const relPath = VAULT_TOOL_PREFIX + document.relPath;
-      const text = JSON.stringify({ ...document, relPath });
-      if (scanBufferInMemory(text, args.markers).totalForbiddenHits) throw new WorkspaceReadError("workspace_credential_content_blocked");
-      if (!canDisclose(file)) return { denied: true, text: JSON.stringify({ code: "workspace_disclosure_required", path: relPath }) };
-      recordConversationSource(db, { ...auth, sourceType: "vault_read", sourceId: relPath, title: relPath,
-        versionRef: file.contentDigest, contentDigest: file.contentDigest, now: args.now,
-        metadata: { vaultBinding: active.id, sensitive } });
-      return { text };
+        }) : relative && disclose(relative);
+        if (!output) return unavailable;
+        const text = JSON.stringify(output);
+        return scanBufferInMemory(text, args.markers).totalForbiddenHits ? unavailable : { text, denied: undefined };
+      } catch { return unavailable; }
     },
   };
 }

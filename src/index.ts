@@ -904,7 +904,7 @@ const workspaceReadRoot = () => {
 };
 const workspaceOwner = { principalId: defaultPrincipalId, scopeId: "scope:default" };
 const vaultWorkspace = stage === 3 && operatorSettings ? createVaultWorkspace({
-  preferences: () => operatorSettings.get().active, legacyRoot: workspaceReadRoot, owner: workspaceOwner, dataDir,
+  preferences: () => operatorSettings.get().active, legacyRoot: workspaceReadRoot, owner: workspaceOwner, dataDir, markers: collectInMemorySlotMarkers,
 }) : undefined;
 const cognitive = vaultWorkspace && createCognitivePipeline({ host: () => hostRef!, vault: vaultWorkspace, ...workspaceOwner });
 const host = await AegisHostRuntime.start({

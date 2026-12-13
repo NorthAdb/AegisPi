@@ -394,10 +394,14 @@ export interface OperatorWorkspace {
   writePaths: string[];
 }
 
+export type DisclosureSlot = "router" | "worker";
+export type DisclosurePurpose = "conversation" | "cognitive";
 export interface WorkspaceDisclosure {
+  slotName: DisclosureSlot;
+  purpose: DisclosurePurpose;
   root?: string;
   target: { provider: string; modelId: string; baseUrl: string } | null;
-  files: Array<{ relPath: string; contentDigest: string | null; confirmation: string; granted: boolean; managedGrant: boolean; automatic?: boolean }>;
+  files: Array<{ relPath: string; contentDigest: string | null; confirmation: string; granted: boolean; managedGrant: boolean; automatic?: boolean; forbidden?: boolean }>;
 }
 
 export type WorkspaceFilesResponse = {
@@ -1072,7 +1076,8 @@ export const api = {
       },
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
-  getWorkspaceDisclosure: () => reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure"),
+  getWorkspaceDisclosure: (slotName: DisclosureSlot = "router", purpose: DisclosurePurpose = "conversation") =>
+    reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure?" + new URLSearchParams({ slotName, purpose })),
   getWorkspaceFiles: () => reqJson<WorkspaceFilesResponse>("/api/workspace/files"),
   previewWorkspaceFile: (relPath: string) => reqJson<WorkspaceFilePreview>("/api/workspace/files/preview?path=" + encodeURIComponent(relPath)),
   uploadWorkspaceFile: (relPath: string, file: File, confirmation?: string) =>
@@ -1082,9 +1087,10 @@ export const api = {
     }),
   browseWorkspaceDirectories: (directory?: string) => reqJson<WorkspaceDirectories>("/api/operator-settings/browse-dirs" +
     (directory ? "?path=" + encodeURIComponent(directory) : "")),
-  updateWorkspaceDisclosure: (relPath: string, authorized: boolean, confirmation: string) =>
+  updateWorkspaceDisclosure: (relPath: string, authorized: boolean, confirmation: string,
+    slotName: DisclosureSlot = "router", purpose: DisclosurePurpose = "conversation") =>
     reqJson<{ ok: boolean }>("/api/operator-settings/workspace-disclosure", {
-      method: "PUT", body: JSON.stringify({ relPath, authorized, confirmation }),
+      method: "PUT", body: JSON.stringify({ relPath, authorized, confirmation, slotName, purpose }),
     }),
   getOperatorSettings: () => reqJson<OperatorSettingsResponse>("/api/operator-settings"),
   updateWebSearch: (fields: Record<string, unknown>) =>

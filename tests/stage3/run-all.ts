@@ -44,15 +44,23 @@ type ItemResult = {
   notRunReason?: string;
 };
 
+// ADR-0011 leaves both dependency pins and the two frozen paths intact.
+function integrityRecordsMatch() {
+  const root = JSON.parse(readFileSync("docs/v2/dependency-integrity.json", "utf8"));
+  const web = JSON.parse(readFileSync("docs/v2/web-dependency-integrity.json", "utf8"));
+  return root.packageManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 &&
+    root.packageLockSha256 === EXPECTED_ROOT_LOCK_SHA256 &&
+    web.packageManifestSha256 === EXPECTED_WEB_MANIFEST_SHA256 &&
+    web.packageLockSha256 === EXPECTED_WEB_LOCK_SHA256;
+}
+
 if (process.argv.slice(2).includes("--check-foundation")) {
   const boundary = checkLayerBoundary();
   const rootLock = readFileSync("package-lock.json");
   const digest = (value: Buffer) => createHash("sha256").update(value).digest("hex");
-  const integrity = JSON.parse(readFileSync("docs/v2/dependency-integrity.json", "utf8"));
   const locks = digest(rootLock) === EXPECTED_ROOT_LOCK_SHA256 &&
     digest(readFileSync("package.json")) === EXPECTED_ROOT_MANIFEST_SHA256 &&
-    integrity.packageManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 &&
-    integrity.packageLockSha256 === EXPECTED_ROOT_LOCK_SHA256 &&
+    integrityRecordsMatch() &&
     digest(readFileSync("web/package-lock.json")) === EXPECTED_WEB_LOCK_SHA256 &&
     digest(readFileSync("web/package.json")) === EXPECTED_WEB_MANIFEST_SHA256;
   const frozen = spawnSync("git", ["diff", "--quiet", PERF_BASELINE_SHA, "--", ...FROZEN_PATHS]);
@@ -178,7 +186,7 @@ const rootLockSha256 = createHash("sha256").update(readFileSync("package-lock.js
 const rootManifestSha256 = createHash("sha256").update(readFileSync("package.json")).digest("hex");
 const webLockSha256 = createHash("sha256").update(readFileSync("web/package-lock.json")).digest("hex");
 setStatic("rootLockIntegrity", {
-  status: rootLockSha256 === EXPECTED_ROOT_LOCK_SHA256 && rootManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 ? "PASS" : "FAIL",
+  status: integrityRecordsMatch() && rootLockSha256 === EXPECTED_ROOT_LOCK_SHA256 && rootManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 ? "PASS" : "FAIL",
   actualSha256: rootLockSha256,
   expectedSha256: EXPECTED_ROOT_LOCK_SHA256,
   rootManifestSha256,
@@ -260,11 +268,14 @@ const stage3Suites: SuiteSpec[] = [
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
   // Sample watchdog latency before the Docker and browser integration suites.
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
-  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["19", "14"], timeoutMs: 5 * 60_000 },
-  { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["19", "15"], timeoutMs: 5 * 60_000 },
+  { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["20", "14"], timeoutMs: 5 * 60_000 },
+  { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["20", "15"], timeoutMs: 5 * 60_000 },
   { key: "r08eMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["17", "16", "dd1188d"], timeoutMs: 5 * 60_000 },
-  { key: "r08fMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["19", "17"], timeoutMs: 5 * 60_000 },
+  { key: "r08fMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["20", "17"], timeoutMs: 5 * 60_000 },
   { key: "v3DbV19Migration", script: "tests/v3/run-db-v19-migration.ts", timeoutMs: 5 * 60_000 },
+  { key: "vaultLedger", script: "tests/v4/run-vault-ledger.ts", timeoutMs: 5 * 60_000 },
+  { key: "vaultPrivacy", script: "tests/v4/run-vault-privacy.ts", timeoutMs: 60_000 },
+  { key: "cognitiveDisclosure", script: "tests/v4/run-cognitive-disclosure.ts", timeoutMs: 5 * 60_000 },
   { key: "v3CaptureBatch", script: "tests/v3/run-capture-batch.ts", timeoutMs: 120_000 },
   { key: "v3CognitivePipeline", script: "tests/v3/run-cognitive-pipeline.ts", timeoutMs: 5 * 60_000 },
   { key: "v3RssAndBriefing", script: "tests/v3/run-rss-and-briefing.ts", timeoutMs: 5 * 60_000 },

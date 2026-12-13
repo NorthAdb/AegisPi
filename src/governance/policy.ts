@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { VaultOwner } from "./vault-ledger.ts";
 import { mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
@@ -62,9 +63,14 @@ export interface ConversationSourceRow {
   created_at: number;
 }
 
+type VaultReference = VaultDestination & {
+  principalId: string; scopeId: string; conversationId: string; runtimeEpoch: string; now: number;
+};
+
 interface WorkspaceAuthority {
+  recordVaultReference(auth: VaultReference, path: string): boolean;
   canReadLegacy(source: ConversationSourceRow): boolean;
-  vaultDisclosure(source: ConversationSourceRow, owner: { principalId: string; scopeId: string }): "unversioned" | "versioned" | "denied";
+  vaultReadable(source: ConversationSourceRow, owner: { principalId: string; scopeId: string }, destination?: VaultDestination): boolean;
 }
 
 const workspaceAuthorities = new WeakMap<DatabaseSync, WorkspaceAuthority>();
@@ -73,15 +79,33 @@ export function registerWorkspaceAuthority(db: DatabaseSync, authority: Workspac
   workspaceAuthorities.set(db, authority);
 }
 
+export function recordVaultReference(db: DatabaseSync, auth: VaultReference, path: string): boolean {
+  return workspaceAuthorities.get(db)?.recordVaultReference(auth, path) === true;
+}
+
 export function vaultModelSourceId(sourceId: string, digest: string, binding: string): string {
   return workspaceModelSourceId(sourceId, digest, binding);
 }
 
-export function matchesVaultDisclosureGrant(grant: ModelDisclosureGrantRow, sourceId: string, digest: string, binding: string,
-  destination: { provider: string; modelId: string; baseUrl: string }): boolean {
-  return grant.source_type === "vault_read" && grant.source_id === vaultModelSourceId(sourceId, digest, binding) &&
-    grant.provider === destination.provider && grant.model_id === destination.modelId &&
-    grant.base_url === destination.baseUrl.replace(/\/+$/, "");
+export type VaultDestination = { provider: string; modelId: string; baseUrl: string; slotName: string };
+type VaultGrant = VaultOwner & VaultDestination & {
+  relPath: string; versionId: string; digest: string; purpose: "conversation" | "cognitive";
+};
+
+// Keep old grant and confirmation namespaces disjoint. Audit keys never embed private paths.
+export function vaultGrantPrefix(p: Omit<VaultGrant, "versionId" | "digest">): string {
+  return "vault:v4:" + sha256Hex(JSON.stringify([p.principalId, p.scopeId, p.vaultBinding, p.relPath,
+    p.purpose, p.provider, p.modelId, p.baseUrl.replace(/\/+$/, ""), p.slotName])) + "@";
+}
+export function vaultGrantSourceId(p: VaultGrant): string {
+  return vaultGrantPrefix(p) + sha256Hex(JSON.stringify([p.versionId, p.digest]));
+}
+export function vaultGrantId(db: DatabaseSync, p: VaultGrant): string | undefined {
+  if ([p.provider, p.modelId, p.baseUrl, p.slotName].some((field) => !field || field === "*")) return;
+  const id = vaultGrantSourceId(p);
+  return listDestinationDisclosureGrants(db, p).find((grant) => grant.source_type === "vault_read" && grant.source_id === id &&
+    grant.provider === p.provider && grant.model_id === p.modelId && grant.slot_name === p.slotName &&
+    grant.base_url === p.baseUrl.replace(/\/+$/, ""))?.grant_id;
 }
 
 export function grantSourceRead(
@@ -651,9 +675,9 @@ export function checkRecordedSourceReadStillAuthorized(
       reason: "Worker output authority is unavailable.",
     };
   } else if (src.source_type === "vault_read") {
-    if (!workspaceAuthorities.has(db) || workspaceAuthorities.get(db)!.vaultDisclosure(src, params) === "denied") {
+    if (!workspaceAuthorities.get(db)?.vaultReadable(src, params)) {
       return { ok: false, code: "source_read_revoked", blockedSource: {
-        sourceType: src.source_type, sourceId: src.source_id, title: src.title,
+        sourceType: src.source_type, sourceId: "", title: "",
       }, reason: "Vault authority is unavailable for this source." };
     }
   } else if (src.source_type === "workspace_file" || src.source_type === "workspace_read") {
@@ -1008,16 +1032,16 @@ export function checkConversationModelDisclosure(
     if (src.source_type === "worker_output") continue;
 
     // Web-connected accounts require a separate grant for the exact connection and model destination.
-    const { operatorConnectionId: connectionId, operatorWorkspaceRoot, vaultBinding } = JSON.parse(src.metadata_json) as {
+    if (src.source_type === "vault_read") {
+      if (workspaceAuthorities.get(db)?.vaultReadable(src, params, params)) continue;
+      return { ok: false, code: "disclosure_denied", blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
+        reason: "Vault disclosure unavailable." };
+    }
+    const { operatorConnectionId: connectionId, operatorWorkspaceRoot } = JSON.parse(src.metadata_json) as {
       operatorConnectionId?: string;
       operatorWorkspaceRoot?: string;
-      vaultBinding?: string;
     };
-    const vaultMode = src.source_type === "vault_read" ? workspaceAuthorities.get(db)?.vaultDisclosure(src, params) : undefined;
-    const allowed = vaultMode === "unversioned" || grants.some((g) => {
-      if (src.source_type === "vault_read") {
-        return vaultMode === "versioned" && Boolean(vaultBinding && matchesVaultDisclosureGrant(g, src.source_id, src.content_digest, vaultBinding, params));
-      }
+    const allowed = grants.some((g) => {
       if (connectionId) {
         return g.source_type === src.source_type && g.source_id === `operator-connection:${connectionId}` &&
           g.provider === params.provider && g.model_id === params.modelId && g.base_url === normalizedUrl;

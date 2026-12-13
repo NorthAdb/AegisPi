@@ -62,12 +62,12 @@ export function createCognitiveStore(db: DatabaseSync) {
       return db.prepare("SELECT * FROM radar_sources WHERE principal_id = ? AND scope_id = ? AND source_id = ?")
         .get(owner.principalId, owner.scopeId, id) as RadarSource | undefined;
     },
-    recentRadarItems(owner: CognitiveOwner, since: number, until: number) {
+    recentRadarItems(owner: CognitiveOwner, since: number, until: number, offset = 0) {
       return db.prepare(`SELECT * FROM cognitive_items WHERE ${ownerWhere}
         AND source_kind IN ('radar','grok_briefing') AND status = 'READY'
         AND created_at > ? AND created_at <= ?
-        ORDER BY created_at DESC, item_id LIMIT 100`)
-        .all(...ownerArgs(owner), since, until) as CognitiveItem[];
+        ORDER BY created_at DESC, item_id LIMIT 100 OFFSET ?`)
+        .all(...ownerArgs(owner), since, until, offset) as CognitiveItem[];
     },
     enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; warnings?: readonly string[]; now?: number }) {
       return withImmediateTx(db, () => {

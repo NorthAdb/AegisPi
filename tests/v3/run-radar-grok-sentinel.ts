@@ -43,7 +43,8 @@ try {
     "https://other.example.org")).status, 403);
   const focus = (await runtime.json("/radar/grok-focus-prompt")).prompt as string;
   assert.equal(focus.split("\n").length, 5);
-  assert.ok(focus.includes("Router Research") && focus.includes("Quartz Analysis"));
+  // An old index or log entry alone has no verifiable source chain.
+  assert.ok(!focus.includes("Router Research") && !focus.includes("Quartz Analysis"));
   const { source: sentinel } = await runtime.json("/radar/sources", {
     kind: "web_sentinel", name: "招聘动态", target: origin, watchRule: "关注 Agent 实习岗位",
   });
@@ -110,6 +111,12 @@ try {
   assert.deepEqual(stats.bodyTextFetchedUids, [1, 2]);
   assert.deepEqual(stats.messages.map(({ flags }) => flags), [[], [], [], ["\\Seen"]]);
   assert.equal((await fake.stats()).totalPhysicalRequests, used + 2);
+  writeFileSync(path.join(vault, "wiki/topics/Quartz Analysis.md"), "# Quartz Analysis\n");
+  writeFileSync(path.join(vault, "wiki/topics/Router Research.md"), "# Router Research\n");
+  writeFileSync(path.join(vault, "wiki/topics/PrivateTopic.md"), "---\nx-aegispi-local-only: true\n---\n");
+  const generated = (await runtime.json("/radar/grok-focus-prompt")).prompt as string;
+  assert.ok(generated.includes("Router Research") && generated.includes("Quartz Analysis"));
+  assert.ok(!generated.includes("PrivateTopic"));
 
   await fake.queue({ scripts: [script({ highlights: clean.map(({ id }) => ({ itemId: id, summary: "Verified release summary", topics: ["Quartz"] })) })] });
   await runtime.tick(now + 60 * 60_000);

@@ -7,6 +7,9 @@ import { scanMemoryText } from "../../governance/scanner.ts";
 import { validateAndResolveWorkspacePath } from "../workspace/path-jail.ts";
 import { listWorkspaceFiles, readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
 import type { createVaultWriter } from "./vault-writer.ts";
+import { observeVaultFile } from "./vault-evidence.ts";
+
+type File = ReturnType<typeof readWorkspaceFile>;
 
 const directories = ["raw", "wiki", "briefings", "_conflicts"] as const;
 const topic = /^wiki\/topics\/[^/\\]{1,100}\.md$/u;
@@ -51,7 +54,12 @@ export function unifiedDiff(path: string, before: string | null, after: string):
 
 export function createWikiStore(options: {
   db: DatabaseSync; owner: CognitiveOwner; root: string; writer: ReturnType<typeof createVaultWriter>;
-  zone?: string; guard: (text: string) => void; mayDisclose: (content: string) => boolean;
+  zone?: string; guard: (text: string) => void; mayDisclose: (content: string, file?: File) => boolean;
+  disclosure?: {
+    include: (path: string) => void;
+    record: (kind: "proposal", path: string, digest: string) => void;
+    attach: (proposalId: string, file: File) => void;
+  };
 }) {
   const { db, owner, root, writer, guard, mayDisclose } = options;
   const store = createCognitiveStore(db);
@@ -60,6 +68,7 @@ export function createWikiStore(options: {
     guard(path);
     const file = readWorkspaceFile(root, visiblePath(root, path, "file"));
     guard(file.content);
+    if (options.disclosure && file.relPath.endsWith(".md")) observeVaultFile(db, owner, root, file);
     return file;
   };
   const optional = (path: string) => {
@@ -77,20 +86,20 @@ export function createWikiStore(options: {
         catch { return false; }
       },
     }));
-  const allowedForModel = (content: string) =>
-    mayDisclose(content) && scanMemoryText(content, { capacityChars: 256 * 1024 }).clean;
-  const indexText = () => {
-    const index = optional("wiki/index.md")?.content ?? "";
-    return allowedForModel(index) ? index.slice(0, 4_000) : "";
-  };
+  const allowedForModel = (content: string, file?: File) =>
+    mayDisclose(content, file) && scanMemoryText(content, { capacityChars: 256 * 1024 }).clean;
+  // No versioned per-line attribution exists for the editable index.
+  const indexText = () => "";
   const topicSnapshot = (path: string) => {
     if (!topic.test(path)) throw new Error("wiki_target_invalid");
     const file = optional(path);
-    if (file && (!allowedForModel(file.content) || file.content.length > 16_000)) throw new Error("wiki_target_unavailable");
+    if (file && (!allowedForModel(file.content, file) || file.content.length > 16_000)) throw new Error("wiki_target_unavailable");
+    if (file) options.disclosure?.include(file.relPath);
     return file;
   };
-  const indexPage = (path: string, content: string) => {
-    if (!allowedForModel(content)) return;
+  const indexPage = (path: string, file: File) => {
+    const { content } = file;
+    if (!allowedForModel(content, file)) return;
     const title = content.match(/^#\s+([^\n]+)/mu)?.[1]?.slice(0, 200) ?? path.slice(12, -3);
     db.prepare("INSERT INTO wiki_pages_fts (principal_id,scope_id,vault_binding,rel_path,title,summary) VALUES (?,?,?,?,?,?)")
       .run(...ftsOwner, path, title, content.slice(0, 4000));
@@ -102,6 +111,7 @@ export function createWikiStore(options: {
   };
   return {
     read, optional, tree, indexText, topicSnapshot, allowedForModel,
+    include: (path: string) => options.disclosure?.include(path),
     titledTree(selected?: typeof directories[number]) {
       return tree(selected).map((file) => {
         if (!file.relPath.endsWith(".md")) return file;
@@ -125,13 +135,14 @@ export function createWikiStore(options: {
         db.prepare("DELETE FROM wiki_pages_fts WHERE " + scopes).run(...ftsOwner);
         for (const file of tree("wiki")) {
           if (!topic.test(file.relPath)) continue;
-          try { indexPage(file.relPath, read(file.relPath).content); }
+          try { indexPage(file.relPath, read(file.relPath)); }
           catch (error) { if (!(error instanceof WorkspaceReadError)) throw error; }
         }
       });
       const related = db.prepare("SELECT rel_path,title,summary FROM wiki_pages_fts WHERE " + scopes +
         " AND wiki_pages_fts MATCH ? ORDER BY bm25(wiki_pages_fts,0,0,0,0,4,1),rel_path LIMIT ?")
         .all(...ftsOwner, queryText, Math.min(Math.max(topK, 1), 8)) as { rel_path: string; title: string; summary: string }[];
+      for (const page of related) options.disclosure?.include(page.rel_path);
       return related.map((page) => ({ path: page.rel_path, title: page.title, excerpt: page.summary.slice(0, 1_200) }));
     },
     propose(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
@@ -152,9 +163,11 @@ export function createWikiStore(options: {
         if (!topic.test(relative) || !optional(relative)) throw new Error("wiki_proposal_wikilink_invalid");
       }
       const diff = unifiedDiff(path, base?.content ?? null, content);
-      return diff ? store.putProposal(owner, { origin_kind: originKind, origin_id: origin, target_rel_path: path,
+      const proposal = diff ? store.putProposal(owner, { origin_kind: originKind, origin_id: origin, target_rel_path: path,
         base_content_sha256: base?.contentDigest ?? null, proposed_content: content, unified_diff: diff,
         wikilinks_json: JSON.stringify(links), index_summary: summary }) : null;
+      if (proposal) options.disclosure?.record("proposal", proposal.proposal_id, sha256Hex(content));
+      return proposal;
     },
     applyWikiProposal(id: string) {
       const proposal = store.getProposal(owner, id);
@@ -175,6 +188,9 @@ export function createWikiStore(options: {
         store.decideProposal(owner, id, "APPLIED");
         return store.getProposal(owner, id);
       }
+      const published = readWorkspaceFile(root, path);
+      if (published.contentDigest !== sha256Hex(content)) throw new Error("wiki_metadata_conflict");
+      options.disclosure?.attach(id, published);
       const name = path.slice(12, -3);
       const index = optional("wiki/index.md");
       const linePrefix = "- [[" + name + "]] ";
@@ -191,7 +207,7 @@ export function createWikiStore(options: {
       }
       withImmediateTx(db, () => {
         db.prepare("DELETE FROM wiki_pages_fts WHERE " + scopes + " AND rel_path=?").run(...ftsOwner, path);
-        indexPage(path, content);
+        indexPage(path, published);
         store.decideProposal(owner, id, "APPLIED");
       });
       return store.getProposal(owner, id);

@@ -52,10 +52,18 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
   const [vaultRoot, setVaultRoot] = useState("");
   const [browsingVault, setBrowsingVault] = useState(false);
-  const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure().then(({ data }) => setWorkspaceDisclosure(data));
+  const [slotName, setSlotName] = useState<WorkspaceDisclosure["slotName"]>("router");
+  const [purpose, setPurpose] = useState<WorkspaceDisclosure["purpose"]>("conversation");
+  const usage = purpose === "conversation" ? "对话与只读工具" : "资料分析、关联、编译与雷达";
+  const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure(slotName, purpose).then(({ data }) => setWorkspaceDisclosure(data));
   useEffect(() => {
-    if (section === "workspace") void refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
-  }, [section]);
+    let active = true;
+    setWorkspaceDisclosure(null);
+    if (section === "workspace") void api.getWorkspaceDisclosure(slotName, purpose).then(({ data }) => {
+      if (active) setWorkspaceDisclosure(data);
+    }).catch(() => { if (active) setWorkspaceDisclosure(null); });
+    return () => { active = false; };
+  }, [section, slotName, purpose]);
   const [thinking, setThinking] = useState<Partial<Record<"router" | "worker", ModelThinkingLevel>>>({});
   const [models, setModels] = useState({ router: "", worker: "" });
   const [mailbox, setMailbox] = useState("");
@@ -485,20 +493,35 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
                 </form>
-                {workspaceDisclosure?.target && workspaceDisclosure.files.length > 0 && <details className="space-y-2 border-t border-line pt-3">
+                <div className="flex flex-wrap gap-3">
+                  <label>送模用途<select className={field} value={purpose} disabled={busy}
+                    onChange={(e) => setPurpose(e.target.value === "conversation" ? "conversation" : "cognitive")}>
+                    <option value="conversation">对话与只读工具</option>
+                    <option value="cognitive">资料分析、关联、编译与雷达</option>
+                  </select></label>
+                  <label>模型槽位<select className={field} value={slotName} disabled={busy}
+                    onChange={(e) => setSlotName(e.target.value === "router" ? "router" : "worker")}>
+                    <option value="router">Router</option>
+                    <option value="worker">Worker</option>
+                  </select></label>
+                </div>
+                {workspaceDisclosure && !workspaceDisclosure.target && <p>此槽位没有可用的送模目标。</p>}
+                {workspaceDisclosure?.target && workspaceDisclosure.files.length === 0 && <p>此用途下暂无可用文件。</p>}
+                {workspaceDisclosure?.target && workspaceDisclosure.slotName === slotName && workspaceDisclosure.purpose === purpose && workspaceDisclosure.files.length > 0 && <details className="space-y-2 border-t border-line pt-3">
                   <summary className="cursor-pointer font-semibold">授权将文件发送给模型 · 已授权 {workspaceDisclosure.files.filter((file) => file.granted).length} / 共 {workspaceDisclosure.files.length} 个文件</summary>
                   <input aria-label="筛选授权文件" placeholder="筛选文件" type="search" className={field} value={disclosureQuery}
                     onChange={(event) => setDisclosureQuery(event.target.value)} />
                   {workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
-                  <p className="break-all">送模目的端 {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
+                  <p className="break-all">送模目的端 {workspaceDisclosure.target.provider} / {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
                   {workspaceDisclosure.files.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="break-all">{file.relPath} {file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
-                    {file.automatic ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
+                    <span className="break-all">{file.relPath} {!file.forbidden && file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
+                    {file.forbidden && <span className="text-muted">禁止发送，仅限本地</span>}
+                    {file.forbidden && !file.managedGrant ? null : file.automatic && !file.managedGrant ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
                       const authorize = !file.managedGrant;
-                      if (authorize && !window.confirm(`授权将「${file.relPath}」的当前版本发送给 ${workspaceDisclosure.target!.modelId}（${workspaceDisclosure.target!.baseUrl}）？`)) return;
+                      if (authorize && !window.confirm(`授权将「${file.relPath}」的当前版本用于 ${usage}，发送给 ${slotName} · ${workspaceDisclosure.target!.provider} / ${workspaceDisclosure.target!.modelId}（${workspaceDisclosure.target!.baseUrl}）？`)) return;
                       setBusy(true);
                       try {
-                        const { data } = await api.updateWorkspaceDisclosure(file.relPath, authorize, file.confirmation);
+                        const { data } = await api.updateWorkspaceDisclosure(file.relPath, authorize, file.confirmation, slotName, purpose);
                         await refreshWorkspaceDisclosure();
                         setNotice(data.ok ? (authorize ? "已授权发送此版本。" : "已撤销送模授权。") : "文件或模型已变化，请重新核对。");
                       } catch { setIssue("无法更新工作区送模授权。"); } finally { setBusy(false); }

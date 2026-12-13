@@ -40,7 +40,11 @@ export function createWikiLint(options: {
       if (proposal) { count++; options.emit(proposal.proposal_id); }
     };
     const inbound = new Set<string>();
-    const eligible = (file: Snapshot) => wiki.allowedForModel(file.content) && file.content.length <= 16_000;
+    // The editable index participates only in deterministic, local repairs.
+    const eligible = (file: Snapshot) => file.content.length <= 16_000 &&
+      wiki.allowedForModel(file.content, file.relPath === indexPath ? undefined : file);
+    const topics = content.filter(eligible);
+    for (const file of topics) wiki.include(file.relPath);
     for (const file of index ? [index, ...content] : content) {
       const incoming = extractWikilinks(file.content);
       for (const link of incoming) {
@@ -54,7 +58,6 @@ export function createWikiLint(options: {
         propose("Broken Wikilink", file, file.relPath, fixed, "解除不存在的目标链接", missing);
       }
     }
-    const topics = content.filter(eligible);
     const orphans = topics.filter((page) => !inbound.has(page.relPath));
     if (orphans.length && (!index || eligible(index))) {
       const links = orphans.filter((page) => !/[\[\]|#]/u.test(name(page.relPath)));

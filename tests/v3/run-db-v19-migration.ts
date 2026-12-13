@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { openGovernanceDb } from "../../src/governance/db.ts";
+import { historicalV19 } from "../v4/historical-v19.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { rmDirWithRetry } from "../week2/cli-helpers.ts";
@@ -31,6 +31,7 @@ const hashes = () => [gov, pi].map((file) => createHash("sha256").update(readFil
 
 const fake = await startFakeModelServer(path.join(root, "fake"));
 try {
+  const { openGovernanceDb } = await historicalV19(root);
   mkdirSync(baseline);
   const archive = path.join(root, "baseline.tar");
   run("git archive 7b3ffb6", "git", ["archive", "--format=tar", "-o", archive, "7b3ffb6", "src", "package.json"]);

@@ -265,6 +265,32 @@ if (process.argv[2] === "--crash-child") {
         runtimeEpoch: active.runtimeEpoch, conversationId: result.conversationId,
       } }), /production_authority_required/);
     }
+    // G02: transport success must not count as a correct answer. Hold the
+    // recorded input and output constant across a fix and its neighbour.
+    const outcomes: string[] = [];
+    for (const [question, answer, reference] of [
+      ["main", "absent", "available"], ["adjacent", "available", "available"],
+      ["main", "available", "available"], ["adjacent", "absent", "available"],
+      ["unlabelled", "available", null],
+    ] as const) {
+      await model.queue({ clear: true, scripts: [replayScripts[0], { kind: "text", modelId, text: answer }] });
+      const result: Awaited<ReturnType<AegisHostRuntime["replayShadow"]>> =
+        await host.replayShadow({ ...target(String(parent.id), entry), instructions: "Check " + question });
+      assert.equal(result.passed, true);
+      const run: Conversation | undefined = await host.harness.conversation(Number(result.conversationId) as ConversationId, context);
+      assert.ok(run);
+      const messages: NonNullable<Awaited<ReturnType<Conversation["entries"]>>["items"][number]["model"]>[number][] = (await run.entries({ order: "ascending" }, 100, undefined, context)).items
+        .flatMap(row => row.model ?? []);
+      const parts = messages.flatMap(m => m.role === "assistant" ? m.content : []);
+      assert.deepEqual(parts.flatMap(p => p.type === "toolCall" ? [[p.name, p.arguments]] : []),
+        [["workspace_read_file", { path: "synthetic.txt" }]]);
+      assert.deepEqual(messages.flatMap(m => m.role === "toolResult" ?
+        m.content.flatMap(p => p.type === "text" ? [p.text] : []) : []), ["synthetic_fixture_available"]);
+      const observed = parts.flatMap(p => p.type === "text" ? [p.text] : []).at(-1);
+      assert.equal(observed, answer);
+      outcomes.push(reference === null ? "UNEVALUATED" : observed === reference ? "PASS" : "FAIL");
+    }
+    assert.deepEqual(outcomes, ["FAIL", "PASS", "PASS", "FAIL", "UNEVALUATED"]);
     const deniedTools = ["tool_search", "worker_run_sandbox_job", "run_worker", "send_email", "github_write_file",
       "memory_save", "memory_recall", "routine_create", "todo_create", "ask_user_decision", "workspace_write_managed"];
     await model.queue({ clear: true, scripts: deniedTools.map((name, i) => ({
@@ -388,7 +414,7 @@ if (process.argv[2] === "--crash-child") {
     console.log(JSON.stringify({
       status: "PASS", node: process.version, sqlite: process.versions.sqlite, kills, nestedDiagnostics,
       productionDelta: { ...Object.fromEntries(tables.map((name) => [name, 0])), parent: 0, smtp: smtpDelta, github: githubDelta, docker: dockerDelta, workspace: 0, budget: 0 },
-      modelPhysicalRequests: (await model.stats()).totalPhysicalRequests, bareForkMs, orchestratedMs,
+      modelPhysicalRequests: (await model.stats()).totalPhysicalRequests, bareForkMs, orchestratedMs, outcomes,
     }));
   } finally {
     await github?.close();

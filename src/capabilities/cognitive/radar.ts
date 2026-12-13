@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalJson, sha256Hex } from "../../governance/canonical.ts";
-import { createCognitiveStore, type CognitiveBriefing, type CognitiveOwner, type RadarSource } from "../../governance/cognitive-store.ts";
+import { createCognitiveStore, type CognitiveBriefing, type CognitiveItem, type CognitiveOwner, type RadarSource } from "../../governance/cognitive-store.ts";
+import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
 import { validateWebAddress, WebReadError, type WebHttpFixture } from "../web/http.ts";
@@ -23,6 +24,7 @@ export function requireRadarText(value: string, guard: (value: string) => void) 
 export function radarCapture(input: { title: string; url: string; description: string }, guard: (value: string) => void): CaptureEntry {
   requireRadarText([input.title, input.url, input.description].join("\n"), guard);
   const url = input.url ? canonicalCaptureUrl(input.url) : null;
+  if (classifyVaultPrivacy(input.description) !== "normal") throw new Error("radar_content_blocked");
   const title = clipWebText(cleanWebText(input.title).text || (url ? new URL(url).hostname : "Radar"), 512);
   const text = clipWebText([title, cleanWebText(input.description).text].filter(Boolean).join("\n\n"), 32 * 1024);
   requireRadarText([title, url, text].join("\n"), guard);
@@ -106,6 +108,8 @@ export function briefingMarkdown(date: string, items: Highlight[]) {
 export function createRadarBriefing(options: {
   db: DatabaseSync; owner: CognitiveOwner; wiki: Knowledge; writer: ReturnType<typeof createVaultWriter>;
   profile: () => string; sentinelIds: (now: number) => string[]; guard: (value: string) => void; assertActive: () => void;
+  include: (item: CognitiveItem) => boolean;
+  record: (briefing: CognitiveBriefing) => void;
   analyze: (prompt: string, data: unknown) => Promise<{ value: unknown; costMu: number }>;
 }) {
   const { db, owner, wiki, writer } = options;
@@ -138,14 +142,21 @@ export function createRadarBriefing(options: {
       if (previous) publish(previous);
       const highlights = previous ? JSON.parse(previous.highlights_json) as Highlight[] : [];
       const seen = new Set(highlights.map((entry) => entry.url ?? entry.itemId));
-      const candidates = store.recentRadarItems(owner, now - radarDayMs, now).flatMap((item) => {
-        const key = item.canonical_url ?? item.item_id;
-        if (seen.has(key)) return [];
-        seen.add(key);
-        const triage = JSON.parse(item.triage_json ?? "{}") as { takeaways?: string[] };
-        return [{ itemId: item.item_id, title: item.title, url: item.canonical_url,
-          summary: clipWebText(triage.takeaways?.join(" ") ?? item.title, 500) }];
-      }).slice(0, Math.max(0, 20 - highlights.length));
+      const candidates: Omit<Highlight, "topics">[] = [];
+      const limit = Math.max(0, 20 - highlights.length);
+      for (let offset = 0; candidates.length < limit; offset += 100) {
+        const items = store.recentRadarItems(owner, now - radarDayMs, now, offset);
+        for (const item of items) {
+          const key = item.canonical_url ?? item.item_id;
+          if (seen.has(key) || !options.include(item)) continue;
+          seen.add(key);
+          const triage = JSON.parse(item.triage_json ?? "{}") as { takeaways?: string[] };
+          candidates.push({ itemId: item.item_id, title: item.title, url: item.canonical_url,
+            summary: clipWebText(triage.takeaways?.join(" ") ?? item.title, 500) });
+          if (candidates.length === limit) break;
+        }
+        if (items.length < 100) break;
+      }
       const hitIds = JSON.stringify(options.sentinelIds(now));
       if (!candidates.length) {
         if (previous && previous.sentinel_hits_json !== hitIds) {
@@ -185,6 +196,7 @@ export function createRadarBriefing(options: {
       const base = previous ? sha256Hex(briefingMarkdown(date, highlights)) : null;
       withImmediateTx(db, () => {
         if (get(date)?.highlights_json !== previous?.highlights_json) throw new Error("radar_briefing_changed");
+        options.record(briefing);
         if (previous) db.prepare(`UPDATE cognitive_briefings SET highlights_json = ?, matched_topics_json = ?, sentinel_hits_json = ?, cost_mu = ?
           WHERE principal_id = ? AND scope_id = ? AND briefing_id = ?`)
           .run(briefing.highlights_json, briefing.matched_topics_json, hitIds, briefing.cost_mu, owner.principalId, owner.scopeId, briefing.briefing_id);

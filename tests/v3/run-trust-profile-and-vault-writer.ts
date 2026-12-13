@@ -11,8 +11,9 @@ import { validateVaultRoot } from "../../src/capabilities/workspace/path-jail.ts
 import { ensureScope, registerConversationScope } from "../../src/governance/approvals.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { openOperatorSettings } from "../../src/governance/operator-settings.ts";
-import { checkConversationModelDisclosure, grantModelDisclosure, vaultModelSourceId } from "../../src/governance/policy.ts";
+import { checkConversationModelDisclosure, grantModelDisclosure, vaultModelSourceId, vaultGrantSourceId, inheritConversationSources, revokeModelDisclosureGrant, recordConversationSource } from "../../src/governance/policy.ts";
 import { createVaultWorkspace, requiresVaultConsent } from "../../src/runtime/vault-workspace.ts";
+import { prepareVaultHistory } from "../../src/runtime/pi-sdk/vault-history.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { rmDirWithRetry } from "../week2/cli-helpers.ts";
 
@@ -95,10 +96,15 @@ async function checkLiveSettings() {
     const modelId = destination.modelId;
     const publicMarker = "SYNTHETIC_PUBLIC_VAULT_NOTE";
     const privateMarker = "Synthetic local content.";
-    writeFileSync(path.join(vault, "wiki", "index.md"), publicMarker);
-    await fake.queue({ watchMarkers: [publicMarker, privateMarker, "workspace_disclosure_required"], scripts: [
+    writeFileSync(path.join(vault, "wiki", "public.md"), publicMarker);
+    const protectedMarker = "APPROVED_PRIVATE_MARKER";
+    const hiddenPath = "vault:wiki/do-not-list.md";
+    writeFileSync(path.join(vault, "wiki", "do-not-list.md"), "---\nx-aegispi-local-only: true\n---\n" + privateMarker);
+    writeFileSync(path.join(vault, "wiki", "consent.md"), "---\nx-aegispi-sensitivity: private\n---\n" + protectedMarker);
+    await fake.queue({ watchMarkers: [publicMarker, privateMarker, protectedMarker, hiddenPath, "vault:wiki/local.md", "workspace_disclosure_required"], scripts: [
       { modelId, kind: "tool_call", toolCall: { id: "vault-local", name: "workspace_read_file", arguments: { path: "vault:wiki/local.md" } } },
-      { modelId, kind: "tool_call", toolCall: { id: "vault-public", name: "workspace_read_file", arguments: { path: "vault:wiki/index.md" } } },
+      { modelId, kind: "tool_call", toolCall: { id: "vault-list", name: "workspace_list_files", arguments: { path: "vault:wiki" } } },
+      { modelId, kind: "tool_call", toolCall: { id: "vault-public", name: "workspace_read_file", arguments: { path: "vault:wiki/public.md" } } },
       { modelId, kind: "text", text: "Synthetic vault fixture checked." },
     ] });
     const conversation = await call("/api/conversations", "POST", {}, ownerCookie);
@@ -109,28 +115,58 @@ async function checkLiveSettings() {
     }, ownerCookie);
     assert.equal(submitted.status, 200);
     let requests = await fake.stats();
-    for (let attempt = 0; attempt < 150 && requests.totalPhysicalRequests < 3; attempt++) {
+    for (let attempt = 0; attempt < 150 && requests.totalPhysicalRequests < 4; attempt++) {
       await delay(100);
       requests = await fake.stats();
     }
-    assert.equal(requests.totalPhysicalRequests, 3);
+    assert.equal(requests.totalPhysicalRequests, 4);
     assert.ok(requests.records.some((request) => request.markerHits?.[publicMarker]));
     assert.ok(requests.records.some((request) => request.markerHits?.workspace_disclosure_required));
-    assert.ok(requests.records.every((request) => !request.markerHits?.[privateMarker]));
+    assert.ok(requests.records.every((request) => ![privateMarker, protectedMarker, hiddenPath, "vault:wiki/local.md"].some(key => request.markerHits?.[key])));
     const disclosurePath = "/api/operator-settings/workspace-disclosure";
     const disclosures = async () => (await (await call(disclosurePath, "GET", undefined, ownerCookie)).json()).files as
-      Array<{ relPath: string; granted: boolean; automatic: boolean; confirmation: string }>;
-    assert.equal((await disclosures()).find((file) => file.relPath === "vault:wiki/index.md")?.automatic, true);
+      Array<{ relPath: string; granted: boolean; automatic: boolean; forbidden: boolean; confirmation: string }>;
+    assert.equal((await disclosures()).find((file) => file.relPath === "vault:wiki/public.md")?.automatic, true);
     assert.equal((await disclosures()).find((file) => file.relPath === "vault/legacy.md")?.automatic, false);
     const sensitive = (await disclosures()).find((file) => file.relPath === "vault:wiki/local.md")!;
     assert.equal(sensitive.granted, false);
-    assert.equal((await call(disclosurePath, "PUT", { ...sensitive, authorized: true }, ownerCookie)).status, 200);
-    assert.equal((await disclosures()).find((file) => file.relPath === sensitive.relPath)?.granted, true);
+    assert.equal(sensitive.forbidden, true);
+    assert.equal((await call(disclosurePath, "PUT", { ...sensitive, authorized: true }, ownerCookie)).status, 409);
+    assert.equal((await call(disclosurePath, "GET", undefined, observerCookie)).status, 403);
+    const current = async () => (await disclosures()).find((file) => file.relPath === "vault:wiki/consent.md")!;
+    const grantable = await current();
+    assert.equal(grantable.forbidden, false);
+    assert.equal((await call(disclosurePath, "PUT", { ...grantable, authorized: true, purpose: "cognitive" }, ownerCookie)).status, 409);
+    assert.equal((await call(disclosurePath, "PUT", { ...grantable, authorized: true }, ownerCookie)).status, 200);
+    assert.equal((await current()).granted, true);
+    const before = requests.totalPhysicalRequests;
+    await fake.queue({ watchMarkers: [protectedMarker, privateMarker, hiddenPath], scripts: [
+      { modelId, kind: "tool_call", toolCall: { id: "vault-authorized", name: "workspace_read_file", arguments: { path: grantable.relPath } } },
+      { modelId, kind: "text", delayMs: 1400, text: "LATE_RESULT_BLOCKED" },
+    ] });
+    const privateChat = await (await call("/api/conversations", "POST", {}, ownerCookie)).json();
+    assert.equal((await call('/api/conversations/' + privateChat.conversationId + '/chat', "POST", {
+      runtimeEpoch, chatKey: "authorized-vault-fixture", content: "Read the approved synthetic file.",
+    }, ownerCookie)).status, 200);
+    for (let attempt = 0; attempt < 150 && requests.totalPhysicalRequests < before + 2; attempt++) {
+      await delay(100);
+      requests = await fake.stats();
+    }
+    assert.equal(requests.totalPhysicalRequests, before + 2);
+    assert.ok(requests.records.at(-1)?.markerHits?.[protectedMarker]);
+    assert.ok(requests.records.every(request => !request.markerHits?.[privateMarker] && !request.markerHits?.[hiddenPath]));
+    assert.equal((await call(disclosurePath, "PUT", { ...await current(), authorized: false }, ownerCookie)).status, 200);
+    assert.equal((await current()).granted, false);
+    assert.equal((await call(disclosurePath, "PUT", { ...grantable, authorized: true }, ownerCookie)).status, 409);
+    await delay(1600);
+    const snapshot = await call('/api/conversations/' + privateChat.conversationId + '/snapshot', "GET", undefined, ownerCookie);
+    assert.equal(snapshot.status, 200, stderr.replaceAll(root, "<fixture>"));
+    assert.equal((await snapshot.text()).includes("LATE_RESULT_BLOCKED"), false);
     const strict = (await (await patch({ trustProfile: "strict" })).json()).settings;
     assert.equal(strict.active.trustProfile, "strict");
     assert.equal(strict.active.vaultRoot, vault);
     assert.equal(strict.pendingRestart, false);
-    assert.equal((await disclosures()).find((file) => file.relPath === "vault:wiki/index.md")?.granted, false);
+    assert.equal((await disclosures()).find((file) => file.relPath === "vault:wiki/public.md")?.granted, false);
     const changed = (await (await patch({ vaultRoot: secondVault, trustProfile: "standard", workspace: null })).json()).settings;
     assert.equal(changed.active.vaultRoot, secondVault);
     assert.equal(changed.active.workspace, null);
@@ -229,7 +265,7 @@ try {
     assert.equal(checkConversationModelDisclosure(db, { ...auth, ...destination }).ok, true);
     writeFileSync(path.join(vault, note), edited + "!");
     assert.equal(execute(relPath).denied, undefined);
-    assert.equal(checkConversationModelDisclosure(db, { ...auth, ...destination }).ok, true);
+    assert.equal(checkConversationModelDisclosure(db, { ...auth, ...destination }).ok, false);
     assert.throws(() => execute(relPath, { ...auth, principalId: "observer" }), /workspace_read_denied/);
     const privateContent = "---\nsensitivity: 'local-only' # Obsidian property\n---\nSynthetic local content.\n";
     const local = "vault:wiki/local.md";
@@ -244,22 +280,84 @@ try {
     const info = runtime.disclosureFile(db, owner, local)!;
     grantModelDisclosure(db, { ...owner, ...destination, sourceType: "vault_read",
       sourceId: vaultModelSourceId(local, info.contentDigest, info.binding), now: Date.now() });
-    assert.equal(execute(local, privateAuth).denied, undefined);
+    assert.equal(execute(local, privateAuth).denied, true);
+    assert.equal(execute(local, privateAuth).text, execute("vault:wiki/absent.md", privateAuth).text);
+    const protectedPath = "wiki/protected.md";
+    const protectedFile = "vault:" + protectedPath;
+    const consent = "---\nsensitivity: private\n---\nProtected.";
+    assert.equal(write(protectedPath, consent).outcome, "WRITTEN");
+    const receipt = runtime.disclosureFile(db, owner, protectedFile)!;
+    const grantKey = { ...owner, ...destination, relPath: protectedPath, vaultBinding: receipt.binding,
+      digest: receipt.contentDigest, versionId: receipt.versionId, purpose: "conversation" as const };
+    const approve = () => grantModelDisclosure(db, { ...owner, ...destination, sourceType: "vault_read",
+      sourceId: vaultGrantSourceId(grantKey), now: Date.now() });
+    assert.equal(execute(protectedFile, privateAuth).denied, true);
+    const firstGrant = approve();
+    assert.equal(execute(protectedFile, privateAuth).denied, undefined);
     assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination }).ok, true);
-    assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination, modelId: "unapproved" }).ok, false);
+    for (const change of [{ modelId: "unapproved" }, { provider: "other" }, { principalId: "observer" },
+      { scopeId: "other" }, { slotName: "worker" }, { baseUrl: "http://127.0.0.1:8" }]) {
+      assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination, ...change }).ok, false);
+    }
+    const child = { ...auth, conversationId: "worker-fixture" };
+    registerConversationScope(db, { ...child, now: Date.now() });
+    inheritConversationSources(db, { ...owner, runtimeEpoch: auth.runtimeEpoch, fromConversationId: privateAuth.conversationId,
+      toConversationId: child.conversationId, now: Date.now() });
+    assert.equal(checkConversationModelDisclosure(db, { ...child, ...destination, slotName: "worker" }).ok, false);
+    revokeModelDisclosureGrant(db, { grantId: firstGrant.grant_id, now: Date.now(), reason: "fixture" });
+    assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination }).ok, false);
+    approve();
+    assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination }).ok, false);
+    const old = { ...auth, conversationId: "legacy-fixture" };
+    registerConversationScope(db, { ...old, now: Date.now() });
+    assert.equal(prepareVaultHistory(db, { ...old, ...destination, now: Date.now() }, {
+      messages: [{ role: "toolResult", toolName: "workspace_list_files", toolCallId: "v19",
+        content: [{ type: "text", text: JSON.stringify([{ relPath: local, sizeBytes: 123, canSendToModel: false }]) }],
+        timestamp: Date.now(), isError: false }],
+    }), null);
+    recordConversationSource(db, { ...old, sourceType: "vault_read", sourceId: protectedFile,
+      contentDigest: receipt.contentDigest, title: protectedFile, versionRef: receipt.contentDigest,
+      metadata: { sensitive: true, vaultBinding: receipt.binding }, now: Date.now() });
+    assert.equal(checkConversationModelDisclosure(db, { ...old, ...destination }).ok, false);
+    writeFileSync(path.join(vault, protectedPath), "Protected.");
+    assert.equal(execute(protectedFile, privateAuth).denied, true);
+    writeFileSync(path.join(vault, protectedPath), consent);
+    assert.equal(execute(protectedFile, privateAuth).denied, true);
     writeFileSync(path.join(vault, note), privateContent);
     assert.equal(checkConversationModelDisclosure(db, { ...auth, ...destination }).ok, false);
+    const plain = "wiki/ordinary.md";
+    assert.equal(write(plain, "Normal synthetic note.").outcome, "WRITTEN");
+    const plainAuth = { ...auth, conversationId: "ordinary-fixture" };
+    registerConversationScope(db, { ...plainAuth, now: Date.now() });
+    assert.equal(execute("vault:" + plain, plainAuth).denied, undefined);
+    assert.equal(checkConversationModelDisclosure(db, { ...plainAuth, ...destination }).ok, true);
     settings.update({ trustProfile: "strict" });
-    assert.equal(execute("vault:wiki/index.md").denied, true);
+    assert.equal(execute("vault:" + plain, plainAuth).denied, true);
+    assert.equal(checkConversationModelDisclosure(db, { ...plainAuth, ...destination }).ok, false);
+    assert.equal(execute(relPath).denied, true);
     assert.throws(() => write("wiki/new.md", base), /vault_standard_required/);
+    settings.update({ trustProfile: "standard" });
+    const current = runtime.disclosureFile(db, owner, protectedFile)!;
+    grantModelDisclosure(db, { ...owner, ...destination, sourceType: "vault_read",
+      sourceId: vaultGrantSourceId({ ...grantKey, versionId: current.versionId }), now: Date.now() });
+    const switched = { ...auth, conversationId: "binding-fixture" };
+    registerConversationScope(db, { ...switched, now: Date.now() });
+    assert.equal(execute(protectedFile, switched).denied, undefined);
+    assert.equal(checkConversationModelDisclosure(db, { ...switched, ...destination }).ok, true);
+    ensureVaultStructure(secondVault, dataDir);
+    writeFileSync(path.join(secondVault, protectedPath), consent);
     settings.update({ vaultRoot: secondVault, trustProfile: "standard" });
-    assert.equal(checkConversationModelDisclosure(db, { ...privateAuth, ...destination }).ok, false);
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 19);
+    assert.equal(execute(protectedFile, switched).denied, true);
+    assert.equal(checkConversationModelDisclosure(db, { ...switched, ...destination }).ok, false);
+    settings.update({ vaultRoot: vault });
+    assert.equal(execute(protectedFile, switched).denied, true);
+    assert.equal(checkConversationModelDisclosure(db, { ...switched, ...destination }).ok, false);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 20);
   } finally { db.close(); }
   await checkLiveSettings();
   console.log(JSON.stringify({ status: "PASS", platform: process.platform, node: process.version, sqlite: process.versions.sqlite,
     directoryLinkKind, escapeCasesRejected: 9, immutableRawOperationsRejected: 3, preservedConflicts: 2,
-    liveSettings: true, standardDisclosure: true, sensitiveConsent: true, strictDisclosure: true }));
+    liveSettings: true, standardDisclosure: true, sensitiveConsent: true, strictDisclosure: true, actualRequests: 6, forbiddenMarkerHits: 0 }));
 } finally {
   await rmDirWithRetry(root);
 }

@@ -472,6 +472,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateBudgetTokenUsage(db);
     migrateRoutinePrechecks(db);
     migrateCognitiveSchema(db);
+    migrateVaultAuthority(db);
     withImmediateTx(db, () => {
       const dismissed = db.prepare("PRAGMA table_info(cognitive_items)").all().some((column) => column.name === "dismissed_at");
       if (!dismissed) db.exec("ALTER TABLE cognitive_items ADD COLUMN dismissed_at INTEGER DEFAULT NULL");
@@ -1519,6 +1520,67 @@ function migrateCognitiveSchema(db: DatabaseSync): void {
       );
       PRAGMA user_version = 19;
     `);
+  });
+}
+
+function migrateVaultAuthority(db: DatabaseSync): void {
+  const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version() >= 20) return;
+  withImmediateTx(db, () => {
+    if (version() >= 20) return;
+    if (version() !== 19) throw new Error("Vault migration requires schema 19");
+    db.exec(`
+      CREATE TABLE vault_policy (
+        principal_id TEXT NOT NULL, scope_id TEXT NOT NULL, binding TEXT,
+        revision TEXT NOT NULL DEFAULT (hex(randomblob(16))),
+        PRIMARY KEY(principal_id,scope_id)
+      );
+      CREATE TABLE vault_recovery (
+        id INTEGER PRIMARY KEY CHECK(id=1), blocked INTEGER NOT NULL CHECK(blocked IN (0,1))
+      );
+      INSERT INTO vault_recovery VALUES (1,0);
+      CREATE TABLE vault_versions (
+        version_id TEXT PRIMARY KEY NOT NULL, source_id TEXT NOT NULL,
+        principal_id TEXT NOT NULL, scope_id TEXT NOT NULL, vault_binding TEXT NOT NULL,
+        kind TEXT NOT NULL, path TEXT NOT NULL, path_key TEXT NOT NULL, file_id TEXT, digest TEXT NOT NULL,
+        restriction TEXT NOT NULL CHECK(restriction IN ('normal','private','unknown','local-only')),
+        parents_json TEXT NOT NULL CHECK(json_valid(parents_json)), observed_at INTEGER NOT NULL,
+        current INTEGER NOT NULL CHECK(current IN (0,1))
+      );
+      CREATE UNIQUE INDEX vault_active_path ON vault_versions(principal_id,scope_id,vault_binding,kind,path_key) WHERE current=1;
+      CREATE INDEX vault_history_path ON vault_versions(principal_id,scope_id,vault_binding,kind,path_key);
+      CREATE INDEX vault_history_file ON vault_versions(principal_id,scope_id,vault_binding,kind,file_id);
+      CREATE TABLE vault_revocations (
+        grant_id TEXT PRIMARY KEY NOT NULL, principal_id TEXT NOT NULL, scope_id TEXT NOT NULL, revoked_at INTEGER NOT NULL
+      );
+      INSERT INTO vault_revocations SELECT grant_id,principal_id,scope_id,revoked_at FROM model_disclosure_grants
+        WHERE source_type='vault_read' AND revoked_at IS NOT NULL;
+      CREATE TRIGGER vault_grant_created AFTER INSERT ON model_disclosure_grants WHEN new.source_type='vault_read'
+      BEGIN
+        INSERT INTO vault_policy(principal_id,scope_id) VALUES(new.principal_id,new.scope_id)
+          ON CONFLICT DO UPDATE SET revision=hex(randomblob(16));
+      END;
+      CREATE TRIGGER vault_grant_revoked AFTER UPDATE OF revoked_at ON model_disclosure_grants
+        WHEN new.source_type='vault_read' AND new.revoked_at IS NOT NULL
+      BEGIN
+        INSERT OR IGNORE INTO vault_revocations VALUES(new.grant_id,new.principal_id,new.scope_id,new.revoked_at);
+        INSERT INTO vault_policy(principal_id,scope_id) VALUES(new.principal_id,new.scope_id)
+          ON CONFLICT DO UPDATE SET revision=hex(randomblob(16));
+      END;
+      CREATE TRIGGER vault_scope_changed AFTER UPDATE ON scopes WHEN
+        old.scope_epoch <> new.scope_epoch OR old.cancelled <> new.cancelled OR
+        old.allowed_principals_json <> new.allowed_principals_json OR old.policy_version <> new.policy_version
+      BEGIN
+        UPDATE vault_policy SET revision=hex(randomblob(16)) WHERE scope_id=new.scope_id;
+        UPDATE model_disclosure_grants SET revoked_at=unixepoch('subsec')*1000
+          WHERE scope_id=new.scope_id AND source_type='vault_read' AND revoked_at IS NULL;
+      END;
+    `);
+    const revoked = db.prepare("UPDATE model_disclosure_grants SET revoked_at=? WHERE source_type='vault_read' AND revoked_at IS NULL")
+      .run(Date.now());
+    writeAuditEvent(db, { entityType: "schema", entityId: "20", eventKey: "migrate:vault-authority:20",
+      eventType: "schema_migrated", occurredAt: Date.now(), details: { adr: "0011", revoked: Number(revoked.changes) } });
+    db.exec("PRAGMA user_version = 20");
   });
 }
 

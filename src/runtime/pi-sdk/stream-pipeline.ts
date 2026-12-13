@@ -99,17 +99,30 @@ function createSecretProjection(markers: readonly SlotMarkerSpec[]) {
 export function installStreamPipeline(
   stream: AssistantMessageEventStream,
   markers: readonly SlotMarkerSpec[],
-  observers: { onEvent(event: StreamEvent): void; onResult(result: AssistantMessage): void },
+  observers: { mayPublish?(): boolean; onEvent(event: StreamEvent): void; onResult(result: AssistantMessage): void },
 ): AssistantMessageEventStream {
   const projection = markers.length ? createSecretProjection(markers) : undefined;
   const push = stream.push.bind(stream);
   const end = stream.end.bind(stream);
+  // Once authority is lost, never resume a partial response. Preserve the
+  // reservation and usage metadata, suppress all content and tool calls.
+  let revoked = false;
+  const blocked = () => revoked ||= observers.mayPublish?.() === false;
+  const aborted = (message: AssistantMessage): AssistantMessage => ({
+    role: "assistant", api: message.api, provider: message.provider, model: message.model, usage: message.usage,
+    timestamp: message.timestamp, stopReason: "aborted", errorMessage: "disclosure_denied", content: [],
+  });
   stream.push = (event) => {
+    if (blocked()) {
+      if (event.type !== "done" && event.type !== "error") return;
+      event = { type: "error", reason: "aborted", error: aborted(event.type === "done" ? event.message : event.error) };
+    }
     const safeEvent = projection ? projection.projectEvent(event) : event;
     observers.onEvent(safeEvent);
     push(safeEvent);
   };
   stream.end = (result) => {
+    if (result && blocked()) result = aborted(result);
     const safeResult = result && projection ? projection.projectResult(result) : result;
     if (safeResult) observers.onResult(safeResult);
     end(safeResult);

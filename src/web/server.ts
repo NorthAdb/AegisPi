@@ -127,7 +127,7 @@ import {
   matchesMemoryDisclosureGrant,
   memoryModelSourceId,
   workspaceModelSourceId,
-  vaultModelSourceId,
+  vaultGrantSourceId, vaultGrantPrefix, vaultGrantId,
   revokeModelDisclosureGrant,
   revokeSourceReadGrant,
 } from "../governance/policy.ts";
@@ -1840,34 +1840,44 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       }
       return c.json({ ok: false, error: "settings_write_failed" }, 500);
     }
+    config.host.config.vaultWorkspace?.synchronizeBinding(config.host.govDb);
     config.cognitive?.kick();
     return c.json(operatorSettingsResponse());
   });
 
-  const activeRouterDestination = (principalId: string) => {
-    const slot = config.host.config.modelSlots.find((entry) => entry.slotName === "router" &&
+  const activeRouterDestination = (principalId: string, slotName = "router") => {
+    const slot = config.host.config.modelSlots.find((entry) => entry.slotName === slotName &&
       (entry.pool ?? "prod") === "prod" && entry.outboundAuthorized);
     if (!slot) return null;
     const { provider, modelId, baseUrl } = slot;
     return { principalId, scopeId: config.host.config.defaultScopeId ?? "scope:default", provider, modelId, baseUrl: baseUrl.replace(/\/+$/, "") };
   };
 
-  const workspaceDisclosure = (principalId: string, relPath: string) => {
-    const target = activeRouterDestination(principalId);
+  function disclosureSelection(slot: unknown, purpose: unknown) {
+    if (slot !== undefined && slot !== "router" && slot !== "worker") return null;
+    if (purpose !== undefined && purpose !== "conversation" && purpose !== "cognitive") return null;
+    return { slotName: slot ?? "router", purpose: purpose ?? "conversation" } as const;
+  }
+  const workspaceDisclosure = (principalId: string, relPath: string,
+    selection: NonNullable<ReturnType<typeof disclosureSelection>>) => {
+    const target = activeRouterDestination(principalId, selection.slotName);
     const vault = config.host.config.vaultWorkspace;
     if (target && vault?.configured() && relPath.startsWith(VAULT_TOOL_PREFIX)) {
-      const item = vault.disclosureFile(config.host.govDb, target, relPath);
+      const db = config.host.govDb;
+      const item = vault.disclosureFile(db, target, relPath, config.host.config.vault.registeredSlotMarkersForAudit());
       if (!item) return null;
-      const { contentDigest, binding, automatic } = item;
-      const sourceId = vaultModelSourceId(relPath, contentDigest, binding);
-      const grants = listDestinationDisclosureGrants(config.host.govDb, { ...target, slotName: "router" })
-        .filter((grant) => grant.source_type === "vault_read" && grant.provider === target.provider &&
-          grant.model_id === target.modelId && grant.base_url === target.baseUrl && grant.slot_name === "*" &&
-          grant.source_id.startsWith(relPath + "@") && /^[a-f0-9]{64}$/.test(grant.source_id.slice(relPath.length + 1)));
-      return { target, sourceType: "vault_read", sourceId, grants, contentDigest, automatic,
-        confirmation: sha256Hex(JSON.stringify({ ...target, sourceId, automatic })),
-        granted: automatic || grants.some((grant) => grant.source_id === sourceId) };
+      const { contentDigest, binding, automatic, forbidden } = item;
+      const key = { ...target, ...selection, vaultBinding: binding, versionId: item.versionId,
+        relPath: relPath.slice(VAULT_TOOL_PREFIX.length), digest: contentDigest };
+      const sourceId = vaultGrantSourceId(key);
+      const prefix = vaultGrantPrefix(key);
+      const grants = listDestinationDisclosureGrants(db, key)
+        .filter((grant) => grant.source_type === "vault_read" && grant.source_id.startsWith(prefix));
+      return { target, sourceType: "vault_read", sourceId, grants, contentDigest, automatic, forbidden,
+        confirmation: sha256Hex(JSON.stringify([sourceId, item.policyRevision, item.trustProfile, automatic, forbidden])),
+        granted: automatic || (!forbidden && Boolean(vaultGrantId(db, key))) };
     }
+    if (selection.purpose !== "conversation" || selection.slotName !== "router" || relPath.startsWith(VAULT_TOOL_PREFIX)) return null;
     const root = config.host.config.workspaceReadRoot;
     if (config.host.config.egressPolicy?.stage !== 3 || !root || !target ||
         !hasActiveScopeAccess(config.host.govDb, target.scopeId, principalId)) return null;
@@ -1887,7 +1897,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .filter((grant) => grant.source_type === "workspace_read" && grant.provider === target.provider &&
         grant.model_id === target.modelId && grant.base_url === target.baseUrl && grant.slot_name === "*" &&
         grant.source_id.startsWith(sourceKey + "@") && /^[a-f0-9]{64}$/.test(grant.source_id.slice(sourceKey.length + 1)));
-    return { target, sourceType: "workspace_read", sourceId, grants, contentDigest, automatic: false,
+    return { target, sourceType: "workspace_read", sourceId, grants, contentDigest, automatic: false, forbidden: false,
       confirmation: sha256Hex(JSON.stringify({ ...target, root, relPath, contentDigest })),
       granted: grants.some((grant) => grant.source_id === sourceId) };
   };
@@ -1907,22 +1917,27 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.get("/api/operator-settings/workspace-disclosure", (c) => {
     const principalId = c.get("authSession").principalId;
     const root = config.host.config.workspaceReadRoot;
-    const target = activeRouterDestination(principalId);
-    return c.json({ root, target, files: workspaceDisclosurePaths(principalId).flatMap((relPath) => {
-      const item = workspaceDisclosure(principalId, relPath);
+    const selection = disclosureSelection(c.req.query("slotName"), c.req.query("purpose"));
+    if (!selection) return c.json({ ok: false, error: "workspace_disclosure_unavailable" }, 400);
+    const target = activeRouterDestination(principalId, selection.slotName);
+    return c.json({ root, target, ...selection, files: workspaceDisclosurePaths(principalId).flatMap((relPath) => {
+      const item = workspaceDisclosure(principalId, relPath, selection);
       return item ? [{ relPath, confirmation: item.confirmation, contentDigest: item.contentDigest,
-        granted: item.granted, automatic: item.automatic, managedGrant: item.grants.length > 0 }] : [];
+        granted: item.granted, automatic: item.automatic, forbidden: item.forbidden, managedGrant: item.grants.length > 0 }] : [];
     }) });
   });
 
   app.put("/api/operator-settings/workspace-disclosure", bodyLimit({ maxSize: 2048 }), async (c) => {
-    const input = (await c.req.json().catch(() => null)) as { relPath?: unknown; confirmation?: unknown; authorized?: unknown } | null;
-    if (typeof input?.relPath !== "string" || typeof input.authorized !== "boolean" ||
+    const input = (await c.req.json().catch(() => null)) as {
+      relPath?: unknown; confirmation?: unknown; authorized?: unknown; slotName?: unknown; purpose?: unknown;
+    } | null;
+    const selection = disclosureSelection(input?.slotName, input?.purpose);
+    if (!selection || typeof input?.relPath !== "string" || typeof input.authorized !== "boolean" ||
         !workspaceDisclosurePaths(c.get("authSession").principalId).includes(input.relPath)) {
       return c.json({ ok: false, error: "workspace_disclosure_unavailable" }, 400);
     }
-    const item = workspaceDisclosure(c.get("authSession").principalId, input.relPath);
-    if (!item || input.confirmation !== item.confirmation || (input.authorized && (!item.sourceId || item.automatic))) {
+    const item = workspaceDisclosure(c.get("authSession").principalId, input.relPath, selection);
+    if (!item || input.confirmation !== item.confirmation || (input.authorized && (!item.sourceId || item.automatic || item.forbidden))) {
       return c.json({ ok: false, error: "workspace_confirmation_required" }, 409);
     }
     const now = nowFn();
@@ -1932,7 +1947,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       }
     }
     if (input.authorized && !item.granted && item.sourceId) {
-      grantModelDisclosure(config.host.govDb, { ...item.target, sourceType: item.sourceType, sourceId: item.sourceId, slotName: "*", now });
+      grantModelDisclosure(config.host.govDb, { ...item.target, sourceType: item.sourceType, sourceId: item.sourceId,
+        slotName: item.sourceType === "vault_read" ? selection.slotName : "*", now });
     }
     return c.json({ ok: true });
   });
