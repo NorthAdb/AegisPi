@@ -60,6 +60,34 @@ function durable() {
   } finally { db.close(); }
 }
 
+// E06 publishes a third, version-specific receipt. Derive its identity from the
+// actual target and the current Vault version, never from the event under test.
+function publication(id: string, path: string, status: "PENDING" | "APPLIED") {
+  const db = new DatabaseSync(join(data, "aegis-gov.sqlite"), { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT r.status, r.base_content_sha256 AS base, r.candidate_sha256 AS candidate, ' +
+      'r.fingerprint, r.proposed_content AS body, v.version_id AS version, v.digest, v.file_id AS file ' +
+      'FROM wiki_revisions r LEFT JOIN vault_versions v ON v.principal_id=r.principal_id ' +
+      "AND v.scope_id=r.scope_id AND v.vault_binding=r.vault_binding AND v.path=r.target_rel_path AND v.kind='file' " +
+      'AND v.current=1 WHERE r.proposal_id=? AND r.target_rel_path=?').all(id, path);
+    assert.equal(rows.length, 1);
+    const row = rows[0]!;
+    assert.equal(row.status, status);
+    assert.equal(row.base, null);
+    assert.match(String(row.fingerprint), /^[a-f0-9]{64}$/);
+    assert.equal(digest(String(row.body)), row.candidate);
+    if (status === "PENDING") {
+      assert.equal(row.version, null);
+    } else {
+      assert(typeof row.version === "string" && row.version && row.file);
+      const actual = digest(readFileSync(join(vault, path)));
+      assert.equal(row.digest, actual);
+      assert.equal(row.candidate, actual);
+    }
+    return { version: row.version, fingerprint: row.fingerprint, candidate: row.candidate };
+  } finally { db.close(); }
+}
+
 // Include metadata to detect an identical-content rewrite on duplicate approval.
 function files(directory = vault) {
   const result: Record<string, string> = {};
@@ -201,6 +229,7 @@ try {
   assert.equal(source.versionId, anchor.versionId);
   assert.equal(typeof review.reviewRef, "string");
   assert.deepEqual(files(), before);
+  const candidate = publication(row.id, row.path, "PENDING");
   const approval = { reviewRef: review.reviewRef };
   const applied = await request(next, route + "/apply", approval);
   assert.equal(applied.proposal.status, "APPLIED");
@@ -211,12 +240,17 @@ try {
   const changed = Object.keys(committed).filter(k => committed[k] !== before[k]).sort();
   assert.deepEqual(changed, ["wiki/index.md", "wiki/log.md", row.path].sort());
   assert(Object.keys(before).every(k => k in committed), "missing original file");
+  const published = publication(row.id, row.path, "APPLIED");
+  assert.equal(published.fingerprint, candidate.fingerprint);
+  assert.equal(published.candidate, candidate.candidate);
+  assert.notEqual(published.version, anchor.versionId);
   const final = { ...expected, revisions: [{ origin_kind: "ingest", origin_id: itemId, proposal_id: row.id, status: "APPLIED" }],
-    events: ["wiki_proposal_created", "wiki_proposal_updated"] };
+    events: ["wiki_proposal_created", "wiki_proposal_updated", "wiki_published:" + published.version] };
   assert.deepEqual(durable(), final);
   assert.deepEqual(await request(next, route + "/apply", approval), applied);
   assert.deepEqual(durable(), final);
   assert.deepEqual(files(), committed);
+  assert.deepEqual(publication(row.id, row.path, "APPLIED"), published);
   const revisited = (await request(next, "/research/detail", ref)).task;
   assert.equal(revisited.status, "completed");
   assert.deepEqual(revisited.report, done.report, "independent approval must not replace a research report");
@@ -228,7 +262,7 @@ try {
   assert.equal(stats.totalPhysicalRequests, 3);
   console.log(JSON.stringify({ id: "R06", status: "PASS", groups: { report: 1, boundary: 1, e06: 1 },
     restart: 1, refused, researchWikiWrites: 0, researchProposals: 0, memoryChanges: 0,
-    chargedResearchMu: 60, physicalRequests: stats.totalPhysicalRequests, approved: 1, duplicateWrites: 0 }));
+    chargedResearchMu: 60, physicalRequests: stats.totalPhysicalRequests, approved: 1, publicationEvents: final.events.length, duplicateWrites: 0 }));
 } finally {
   try { await host?.close(); } finally {
     try { await fake.stop(); } finally { await rmDirWithRetry(root); }
