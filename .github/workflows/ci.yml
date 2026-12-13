@@ -99,6 +99,7 @@ jobs:
       - run: node tests/v4/run-wiki-revisions.ts --paired
       - run: node tests/v4/run-m2-evidence.ts
       - run: node tests/v4/run-m2-http.ts
+      - run: node tests/v4/run-m2-decisions.ts
       - run: node tests/v4/run-m2-recovery.ts
       - run: node evals/v4-m0/run-b04-scanner-baseline.ts
       - run: node tests/v4/run-vault-privacy.ts
