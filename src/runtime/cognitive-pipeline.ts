@@ -7,6 +7,7 @@ import { scanMemoryText } from "../governance/scanner.ts";
 import { createRadarScheduler } from "./radar-scheduler.ts";
 import { archiveCapture, archivePath, createArchiveFile, fetchCaptureText, parseCaptureBatch, UNTRUSTED_CAPTURE, captureLinks, type CaptureMode, type CaptureEntry } from "../capabilities/cognitive/capture.ts";
 import { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
+import { archiveWindow } from "../capabilities/cognitive/archive-window.ts";
 import { clipWebText, rejectWebSecret } from "../capabilities/web/reader.ts";
 import { WebReadError } from "../capabilities/web/http.ts";
 import type { AegisHostRuntime } from "./harness.ts";
@@ -225,13 +226,14 @@ export function createCognitivePipeline(options: {
           const knowledge = wiki(owner, true, disclosure);
           const body = archiveBody(owner, item, disclosure);
           disclosure.triage(item);
-          const pages = knowledge.retrieveRelatedWikiPages(relatedQuery(item.title, body, JSON.parse(item.triage_json!)));
+          const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
+          const pages = knowledge.retrieveRelatedWikiPages(query);
           if (pages.length) {
-            const excerpt = clipWebText(body, 8_000);
+            const { text: excerpt, basis, span, coverage } = archiveWindow(body, pages, query);
             const answer = object(await ask(disclosure, execution, "router",
               'Return {"connections":[{"path":"exact supplied page path","relation":"contradicts","evidence":"verbatim excerpt from source"}]}. ' +
               "Choose one relation per entry from supports, repeats, contradicts. Evidence must be an exact contiguous substring of source. Use an empty array when no claim is supported.",
-              { source: excerpt, index: knowledge.indexText(), pages }, AbortSignal.timeout(25_000)));
+              { source: excerpt, sourceWindow: { basis, span, coverage }, index: knowledge.indexText(), pages }, AbortSignal.timeout(25_000)));
             if (!Array.isArray(answer.connections) || answer.connections.length > pages.length) throw new Error("cognitive_model_output_invalid");
             connections = answer.connections.map((value) => {
               const row = object(value);

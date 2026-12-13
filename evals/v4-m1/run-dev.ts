@@ -8,8 +8,7 @@ await withScratch(async directory => {
   try {
     const rows = B02_QUERIES.filter(q => q.split === "dev").map(q => {
       const hits = wiki.retrieveRelatedWikiPages(q.query).map(hit => ({
-        ...hit, text: hit.excerpt, span: "span" in hit ? hit.span as { startByte: number; endByte: number }
-          : { startByte: 0, endByte: Buffer.byteLength(hit.excerpt) },
+        ...hit, text: hit.excerpt, span: hit.span,
       }));
       return score(q, hits, true);
     });

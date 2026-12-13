@@ -1,4 +1,6 @@
 import { indexedTerms, wikiQuery } from "./wiki-terms.ts";
+import { bestOccurrence } from "./archive-window.ts";
+import { wikiWindow } from "./wiki-window.ts";
 import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { sha256Hex } from "../../governance/canonical.ts";
@@ -67,7 +69,7 @@ export function createWikiStore(options: {
   const ftsOwner = [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
   const read = (path: string) => {
     guard(path);
-    const file = readWorkspaceFile(root, visiblePath(root, path, "file"));
+    const file = readWorkspaceFile(root, visiblePath(root, path, "file"), { preserveBom: topic.test(path) });
     guard(file.content);
     if (options.disclosure && file.relPath.endsWith(".md")) observeVaultFile(db, owner, root, file);
     return file;
@@ -103,7 +105,7 @@ export function createWikiStore(options: {
     if (!allowedForModel(content, file)) return;
     const title = content.match(/^#\s+([^\n]+)/mu)?.[1]?.slice(0, 200) ?? path.slice(12, -3);
     db.prepare("INSERT INTO wiki_pages_fts (principal_id,scope_id,vault_binding,rel_path,title,summary) VALUES (?,?,?,?,?,?)")
-      .run(...ftsOwner, path, indexedTerms(title), indexedTerms(content.slice(0, 4000)));
+      .run(...ftsOwner, path, indexedTerms(title), indexedTerms(content));
     return { title, content };
   };
   const writeMetadata = (path: string, next: string, base: string | null) => {
@@ -125,7 +127,7 @@ export function createWikiStore(options: {
       });
     },
     retrieveRelatedWikiPages(query: string, topK = 5) {
-      const { match } = wikiQuery(query);
+      const { match, values, truncated } = wikiQuery(query);
       if (!match) return [];
       const documents = new Map<string, { title: string; content: string }>();
       withImmediateTx(db, () => {
@@ -142,10 +144,15 @@ export function createWikiStore(options: {
       const related = db.prepare("SELECT rel_path FROM wiki_pages_fts WHERE " + scopes +
         " AND wiki_pages_fts MATCH ? ORDER BY bm25(wiki_pages_fts,0,0,0,0,4,1),rel_path LIMIT ?")
         .all(...ftsOwner, match, Math.min(Math.max(topK, 1), 5)) as { rel_path: string }[];
-      for (const page of related) options.disclosure?.include(page.rel_path);
-      return related.map(({ rel_path: path }) => {
+      return related.flatMap(({ rel_path: path }) => {
         const { title, content } = documents.get(path)!;
-        return { path, title, excerpt: content.slice(0, 1_200) };
+        const hit = bestOccurrence(content, values);
+        if (!hit) return [];
+        const window = wikiWindow(content, hit.offset, hit.length, { units: 1200 });
+        window.coverage.truncated ||= truncated;
+        options.disclosure?.include(path);
+        const { text: excerpt, ...metadata } = window;
+        return [{ path, title, excerpt, ...metadata }];
       });
     },
     propose(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
