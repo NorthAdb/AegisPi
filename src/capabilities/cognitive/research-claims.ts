@@ -86,6 +86,16 @@ function completedObservation(fact: Fact) {
     lines.every(line => line === assertion || passed.test(line));
 }
 
+// Date.parse normalizes e.g. February 30 into March. Check the recorded
+// local calendar date independently of the UTC offset, then compare the
+// actual instant to the host clock. C3 has already checked the ISO shape.
+function elapsed(time: string, now: number) {
+  const date = time.slice(0, 10);
+  const midnight = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(midnight) && new Date(midnight).toISOString().slice(0, 10) === date &&
+    time.slice(11, 13) < "24" && Date.parse(time) <= now;
+}
+
 function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: number): Row {
   const { record, unit } = fact;
   const units = [unit, ...(fact.context ? [fact.context] : [])];
@@ -101,8 +111,10 @@ function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: num
     if (amendment.test(unit.text) || units.length > (fact.context ? 2 : 1)) gaps.push("qualifier_needs_review");
     if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
   }
-  if (record && fact.origin === "project_verified" && !completedObservation(fact)) {
-    gaps.push("result_not_confirmed", "qualifier_needs_review");
+  if (record && fact.origin === "project_verified") {
+    if (!elapsed(record.time!, now)) gaps.push("record_time_invalid");
+    if (!completedObservation(fact)) gaps.push("result_not_confirmed");
+    if (gaps.length) gaps.push("qualifier_needs_review");
   }
   const anchors = units.map(u => anchorOf(snapshot, u.start, u.end));
   const quotes = anchors.map((anchor, i) => {
@@ -150,6 +162,36 @@ function relation(a: Row, b: Row): Relation {
   const cx = x.record?.constraint, cy = y.record?.constraint;
   if (cx !== cy || cx !== undefined && (typeof cx !== "string" || !cx.trim())) return "unclear";
   return compareFacts(x, y);
+}
+
+// Recognize explicit record selectors, not arbitrary natural-language
+// similarity. Mask selectors before looking for components or platforms:
+// a numeric commit is not a version, nor is a project name a platform.
+const selectors = /(项目(?:名称|名)?|提交(?:号)?|条件|约束|\b(?:project(?: name)?|commit|condition|constraint)\b)\s*[:：=]?\s*(?:「([^」\r\n]+)」|“([^”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|\x60([^\x60\r\n]+)\x60|([@a-z0-9_][a-z0-9_+./-]*))/giu;
+const labels = { project: "项目", commit: "提交", constraint: "条件" };
+type Selector = { field: keyof typeof labels; value: string };
+
+function requestedScope(input: string) {
+  const scope: Selector[] = [];
+  let question = input;
+  for (const m of input.matchAll(selectors)) {
+    const field = /项目|project/iu.test(m[1]!) ? "project" : /提交|commit/iu.test(m[1]!) ? "commit" : "constraint";
+    const bare = m[7];
+    if (bare && field === "project" && (/^(?:on|in|at|with|under|has|have|is|was|for|and|or|test(?:s|ed|ing)?)$/iu.test(bare) ||
+        /(?:当前|本|此|\b(?:current|this|our)\s+)$/iu.test(input.slice(0, m.index)))) continue;
+    const name = m.slice(2).find(Boolean)!.trim();
+    if (!name) continue;
+    scope.push({ field, value: field === "commit" ? name.toLowerCase() : name });
+    question = question.slice(0, m.index) + " ".repeat(m[0].length) + question.slice(m.index + m[0].length);
+  }
+  // Unquoted "在…时" also explicitly qualifies execution. Free-form
+  // conditions have to match the record verbatim; no entailment by overlap.
+  question = question.replace(/在([^在，,。；;！？?\r\n]+?)时(?!间|期|限|长)/gu, (s, clause: string) => {
+    if (!clause.trim()) return s;
+    scope.push({ field: "constraint", value: clause.trim() });
+    return " ";
+  });
+  return { question, scope };
 }
 
 // Questions, unlike the statements handled by parseFact, can have a
@@ -231,7 +273,8 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
       if (row.claim.gaps.some(gap => gap === "incomplete_record" || gap === "record_origin_unverified")) {
         gaps.add("本地记录字段不全或原始出处不可核验。");
       }
-      if (row.claim.gaps.includes("result_not_confirmed")) gaps.add("记录未能证明测试已执行并取得所述结果，请核对完整输出。");
+      if (row.claim.gaps.includes("record_time_invalid")) gaps.add("实测日期无效或晚于本次核验时间，请核对原始运行记录。");
+      else if (row.claim.gaps.includes("result_not_confirmed")) gaps.add("记录未能证明测试已执行并取得所述结果，请核对完整输出。");
       else if (row.claim.gaps.includes("qualifier_needs_review")) gaps.add("含更正或限制条件，请连同完整引文核对。");
       if (row.claim.gaps.includes("review_due")) gaps.add("个人决定已到复查时间。");
       rows.push(row);
@@ -252,20 +295,26 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
     }
   }
   const measured = rows.filter(r => r.fact.origin === "project_verified" && r.claim.assessment.support === "supported");
-  const targets = requestedVersions(question);
-  const environments = requestedEnvironments(question);
+  const requested = requestedScope(question);
+  // Project, commit, build conditions, version and environment must be
+  // satisfied on the same row. Keep other rows visible as historical facts.
+  const scopedMeasurements = measured.filter(({ fact }) =>
+    requested.scope.every(({ field, value }) => fact.record![field] === value));
+  const selectorsText = requested.scope.map(({ field, value }) => labels[field] + " " + value);
+  const targets = requestedVersions(requested.question);
+  const environments = requestedEnvironments(requested.question);
   let uncovered = !targets.length;
   for (const { subject, version } of targets) {
     for (const env of environments) {
-      if (subject && measured.some(({ fact }) => fact.subject === subject && fact.version === version &&
+      if (subject && scopedMeasurements.some(({ fact }) => fact.subject === subject && fact.version === version &&
           coversEnvironment(fact, env))) continue;
       uncovered = true;
-      nextChecks.add("待复验：" + [subject, version, env.platform, env.arch].filter(Boolean).join(" "));
+      nextChecks.add("待复验：" + [subject, version, env.platform, env.arch, ...selectorsText].filter(Boolean).join(" "));
     }
   }
   const announcements = rows.filter(({ fact }) => fact.origin === "external_claim" && fact.subject && fact.version &&
     (!targets.length || targets.some(t => t.subject === fact.subject && t.version === fact.version)));
-  const pending = announcements.filter(({ fact }) => !measured.some(({ fact: m }) => {
+  const pending = announcements.filter(({ fact }) => !scopedMeasurements.some(({ fact: m }) => {
     const arch = architecture.exec(fact.unit.text)?.[0].toLowerCase();
     return fact.subject === m.subject && fact.version === m.version && fact.platform === m.platform &&
       fact.polarity && fact.polarity === m.polarity && coversEnvironment(m, { arch });

@@ -13,6 +13,8 @@ const relations = {
 const caveats: Record<string, string> = {
   qualifier_needs_review: "请连同更正或限制核对", provenance_missing: "出处待核实",
   incomplete_record: "实测或决定记录不完整", record_origin_unverified: "无法确认原始记录",
+  result_not_confirmed: "记录不足以证明已执行测试并取得所述结果",
+  record_time_invalid: "实测时间无效或晚于核查时间",
   review_due: "已到复查时间", non_statement: "无法独立核对", compound_claim: "需分条核对",
 };
 const sources = { item: "归档", wiki: "Wiki", web: "网页" };
