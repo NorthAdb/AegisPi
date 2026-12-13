@@ -17,6 +17,7 @@ import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { createResearchTask, finishResearchTask, startResearchTask } from "../../src/governance/research.ts";
 import { scanMemoryText } from "../../src/governance/scanner.ts";
+import { fireDueTodoReminders } from "../../src/governance/todos.ts";
 import { revokeVaultPolicy } from "../../src/governance/vault-ledger.ts";
 import { createWatchStore, type WatchOrigin, type WatchRule } from "../../src/governance/watch.ts";
 import { createCognitiveDisclosure, triageDigest } from "../../src/runtime/cognitive-disclosure.ts";
@@ -25,10 +26,12 @@ import { createVaultWorkspace } from "../../src/runtime/vault-workspace.ts";
 import { createWatchEvidence } from "../../src/runtime/watch-evidence.ts";
 import { createWikiCompiler } from "../../src/runtime/wiki-compiler.ts";
 import { createWikiReview } from "../../src/runtime/wiki-publication.ts";
+import * as watchFixture from "./m4-store-fixture.ts";
 
 // These expectations are fixed independently of the classifier. Exercise
 // real C3/C5/C6 services, using a temporary Vault and synthetic facts only.
-// The separate runtime suite observes HTTP, outbound calls and notification.
+// The separate runtime suite observes HTTP and outbound calls; the independent
+// in-memory L1 controls count reminders separately from the evidence-only Vault.
 const contract = JSON.parse(readFileSync(new URL("../../evals/v4-m4/acceptance-contract.json", import.meta.url), "utf8"));
 const { A, B, published, question, unrelated }: {
   A: string; B: string; published: string; question: string; unrelated: string;
@@ -38,7 +41,8 @@ assert.deepEqual(contract.fixtures.rule, rule);
 assert.equal(A, "Cobalt 3.7 Linux CPU: 2 核。");
 assert.equal(B, "Cobalt 3.7 Linux CPU: 4 核。");
 assert.deepEqual(parseWatchRule(rule), rule);
-const h02 = { cases: 0, met: 0, unmet: 0, unknown: 0, invalidRules: 0, anchors: 0 };
+const controls = { cases: 0, todos: 0, deliveryEvents: 0, replays: 0, falseAlerts: 0 };
+const h02 = { controls, cases: 0, met: 0, unmet: 0, unknown: 0, invalidRules: 0, anchors: 0 };
 const envelope = (evidenceQuote: string, matched = true) =>
   ({ matched, confidence: 1, reason: "at least four", evidenceQuote });
 const suggestion = (evidenceQuote: string) => JSON.stringify({ evidenceQuote });
@@ -191,6 +195,156 @@ for (const fragment of ["测试环境限定。", "上一条已被废弃。", "�
 const differing = contexts.filter(([, body, expected, , change]) => judgeWatch({ ...rule, ...change }, body).status !== expected);
 assert.deepEqual(differing.map(([name]) => name), [], "scope and context must be provable");
 for (const [label, text, result, value, change, quote] of contexts) check(label, text, result, value, change, undefined, quote);
+
+// Independent RC1 audit. Use the original 18 inputs and expected results,
+// then vary the order, scope, version spelling, metric and selected sentence.
+// A supplied quote cannot suppress contrary evidence elsewhere on the page.
+function auditScope() {
+  const ram: WatchRule = { subject: "Nimbus 6.1", scope: "Linux", metric: "RAM", unit: "GiB", threshold: 8, operator: "gte" };
+  const next: WatchRule = { ...ram, metric: "主版本", unit: "版", threshold: 6, operator: "gt" };
+  const x64 = { ...next, scope: "Linux x64" };
+  const low = "Nimbus 6.1 Linux RAM: 2 GiB。", high = "Nimbus 6.1 Linux RAM: 8 GiB。";
+  const other = "Nimbus v6.1 Linux RAM: 2 GiB。";
+  const yes = "Nimbus 7.0 supports Linux.", narrow = "Nimbus 7.0 supports Linux x64.";
+  const no = "Nimbus 7.0 doesn't support Linux x64.", denied = "Nimbus 7.0 未支持 Linux x64。";
+  const misses: string[] = [];
+  type Expected = readonly ["met" | "unmet", number] | readonly ["unknown", null];
+  const reached = ["met", 8] as const, below = ["unmet", 2] as const, later = ["met", 7] as const;
+  const uncertain = ["unknown", null] as const;
+  function expect(name: string, selection: WatchRule, body: string, [status, value]: Expected, quote = body, raw?: string) {
+    const result = judgeWatch(selection, body, raw);
+    if (result.status !== status) misses.push(name + ": " + result.status);
+    else check(name, body, status, value, selection, raw, quote);
+  }
+  expect("01", ram, high, reached);
+  expect("02", ram, low, below);
+  expect("03", ram, high + low, uncertain);
+  expect("04", ram, high + other, uncertain);
+  expect("05", ram, high + "Nimbus V6.1 Linux RAM: 2 GiB。", uncertain);
+  expect("06", ram, high + "Nimbus 6.2 Linux RAM: 2 GiB。", reached, high);
+  expect("07", ram, high + "Nimbus 6.1 FreeBSD RAM: 2 GiB。", reached, high);
+  expect("08", ram, high + other, uncertain, high, suggestion(high));
+  expect("09", ram, high + "Nimbus 6.1 Linux ram: 2 GiB。", uncertain);
+  expect("10", ram, high + "Nimbus 6.1 linux RAM: 2 GiB。", uncertain);
+  expect("11", ram, high + "Nimbus 6.1 Linux GPU: 2 GiB。", reached, high);
+  expect("12", ram, "Nimbus 6.1 Linux RAM: 8 MiB。", uncertain);
+  expect("13", next, "Nimbus v7.0 supports Linux.", later);
+  expect("14", next, yes + " Nimbus 7.0 does not support Linux.", uncertain);
+  expect("15", next, yes + " " + no, uncertain);
+  expect("16", next, yes + " " + denied, uncertain);
+  expect("17", next, narrow, uncertain);
+  expect("18", next, yes + " Nimbus 7.0 supports Windows.", later, yes);
+
+  const ten = "Nimbus v6.10 Linux RAM: 2 GiB。";
+  const vHigh = "Nimbus v6.1 Linux RAM: 8 GiB。";
+  const matrix: [string, WatchRule, string, string, Expected][] = [
+    ["two values", ram, high, other, uncertain],
+    ["reversed spelling", { ...ram, subject: "Nimbus v6.1" }, vHigh, low, uncertain],
+    ["alternate case", ram, high, "Nimbus V6.1 Linux RAM: 2 GiB。", uncertain],
+    ["duplicate", ram, high, vHigh, uncertain],
+    ["unit mismatch", ram, high, "Nimbus v6.1 Linux RAM: 8 MiB。", uncertain],
+    ["same platform, case variant", ram, high, "Nimbus v6.1 linux RAM: 2 GiB。", uncertain],
+    ["different release", ram, high, ten, reached],
+    ["select other release", { ...ram, subject: "Nimbus 6.10" }, ten, high, below],
+    ["change only other release", { ...ram, subject: "Nimbus 6.10" }, ten, low, below],
+    ["prefixed quote", ram, vHigh, "Nimbus v6.1 FreeBSD RAM: 2 GiB。", reached],
+    ["prefixed rule", { ...ram, subject: "Nimbus V6.1" }, high, "Nimbus 6.1 Linux GPU: 2 GiB。", reached],
+    ["denied platform", ram, high, "Nimbus v6.1 未支持 Linux x64。", uncertain],
+    ["wider", next, yes, no, uncertain],
+    ["wider translated", next, yes, denied, uncertain],
+    ["narrower", x64, narrow, "Nimbus v7.0 doesn't support Linux.", uncertain],
+    ["narrower translated", x64, narrow, "Nimbus V7.0 未支持 Linux。", uncertain],
+    ["same architecture", x64, narrow, "Nimbus 7.0 未支持 Linux x64。", uncertain],
+    ["qualified OS", next, yes, "Nimbus 7.0 doesn't support Linux_x86_64.", uncertain],
+    ["variant OS", next, yes, "Nimbus v7.0 doesn't support linux x64.", uncertain],
+    ["variant product", next, yes, "nimbus v7.0 未支持 Linux x64。", uncertain],
+    ["related CPU labels", x64, narrow, "Nimbus 7.0 doesn't support Linux amd64.", uncertain],
+    ["short CPU label", x64, narrow, "Nimbus 7.0 未支持 Linux_x86_64。", uncertain],
+    ["broad quantity", ram, high, "Nimbus 6.1 Linux_x64 RAM: 2 GiB。", uncertain],
+    ["narrow quantity", { ...ram, scope: "Linux x64" }, "Nimbus 6.1 Linux x64 RAM: 8 GiB。", low, uncertain],
+    ["related quantity", { ...ram, scope: "Linux x64" }, "Nimbus 6.1 Linux x64 RAM: 8 GiB。",
+      "Nimbus 6.1 Linux x86_64 RAM: 2 GiB。", uncertain],
+    ["separate quantity", { ...ram, scope: "Linux x64" }, "Nimbus 6.1 Linux x64 RAM: 8 GiB。",
+      "Nimbus v6.1 Linux ARM64 RAM: 2 GiB。", reached],
+    ["separate OS", next, yes, "Nimbus 7.0 does not support Windows x64.", later],
+    ["separate version", next, yes, "Nimbus v6.1 不支持 Linux x64。", later],
+    ["separate architecture", x64, narrow, "Nimbus 7.0 未支持 Linux ARM64。", later],
+    ["separate product", next, yes, "Stratus 7.0 doesn't support Linux x64.", later],
+    ["same support", next, yes, narrow, later],
+  ];
+  for (const [name, selection, quote, adjacent, expected] of matrix) {
+    for (const [index, body] of [quote + " " + adjacent, adjacent + " " + quote].entries()) {
+      for (const raw of [undefined, suggestion(quote)]) {
+        expect(name + "/" + index + (raw ? "/quote" : "/local"), selection, body, expected, quote, raw);
+      }
+    }
+  }
+  return misses;
+}
+
+// Each L1 exercise has a fresh synthetic research task and a separate
+// in-memory database. The JSON suggestion is fixture data, not a model call.
+// Count actual persisted TODOs and fired host reminders, not just a Boolean.
+function auditDelivery() {
+  const { identity, authorizeFixture, intent, report, observe, now, minute, clean } = watchFixture;
+  const yes = "Cobalt 4.0 supports Linux.", earlier = "Cobalt 3.8 supports Linux.";
+  const clash = B + "Cobalt v3.7 Linux CPU: 2 核。";
+  const release = { ...rule, ...major };
+  const exercises: [string, WatchRule, string, string, string | undefined, boolean][] = [
+    ["quantity conflict", rule, A, clash, undefined, false],
+    ["suggested first", rule, A, clash, suggestion(B), false],
+    ["exclusion", release, earlier, yes + " Cobalt 4.0 doesn't support Linux x64.", undefined, false],
+    ["translated exclusion", release, earlier, yes + " Cobalt 4.0 未支持 Linux x64。", undefined, false],
+    ["quantity control", rule, A, B + "Cobalt v3.8 Linux CPU: 2 核。", suggestion(B), true],
+    ["release control", release, earlier, yes + " Cobalt 4.0 未支持 Windows x64。", undefined, true],
+  ];
+  const failures: string[] = [];
+  for (const [name, selected, first, text, raw, valid] of exercises) {
+    const { db } = openGovernanceDb(":memory:");
+    try {
+      identity(db);
+      authorizeFixture(db);
+      const task = report(db);
+      const repo = createWatchStore(db);
+      const w = repo.create({ ...intent(task), rule: selected });
+      assert.equal(w.originSnapshot.reason, question);
+      const baseline = observe(db, w, "first", { text: first, coverage: "extracted", now,
+        assessment: judgeWatch(w.rule, first) });
+      assert.deepEqual([baseline.notify, baseline.check.outcome, baseline.check.assessment?.status], [false, "baseline", "unmet"]);
+      assert.deepEqual(fireDueTodoReminders(db, now), []);
+      const at = now + minute;
+      const input = { text, coverage: "extracted" as const, assessment: judgeWatch(w.rule, text, raw), now: at };
+      const { check, notify } = observe(db, w, "changed", input);
+      assert.equal(check.previousVersionId, baseline.check.versionId);
+      assert.ok(check.eventId);
+      assert.equal(repo.snapshot(w, check.versionId!)?.text, text);
+      const recipients = fireDueTodoReminders(db, at);
+      assert.deepEqual(repo.begin(w, { checkId: "changed", trigger: "manual", now: at }), { replay: true, check });
+      assert.equal(repo.finish(w, "changed", input).notify, false);
+      assert.deepEqual(fireDueTodoReminders(db, at), []);
+      const todos = Number(db.prepare("SELECT count(*) n FROM personal_todos").get()?.n);
+      const fired = Number(db.prepare("SELECT count(*) n FROM audit_events WHERE event_type='todo_reminder_fired'").get()?.n);
+      assert.deepEqual(recipients, notify ? [w.principalId] : []);
+      assert.deepEqual([Boolean(check.todoId), todos, fired], [notify, Number(notify), Number(notify)]);
+      assert.equal(db.prepare("SELECT count(*) n FROM watch_reminders").get()?.n, todos);
+      assert.equal(db.prepare("SELECT count(*) n FROM budget_reservations").get()?.n, 0);
+      const expected = valid ? "met" : "unknown";
+      if (check.outcome !== expected || notify !== valid || check.assessment?.status !== expected) {
+        failures.push(name + ": " + check.outcome + "/" + todos + "/" + fired);
+      } else assert.equal(repo.lastKnown(w)?.checkId, valid ? "changed" : "first");
+      controls.cases++;
+      controls.todos += todos;
+      controls.deliveryEvents += fired;
+      controls.replays++;
+      if (!valid) controls.falseAlerts += fired;
+      clean(db);
+    } finally { db.close(); }
+  }
+  return failures;
+}
+const scopeMisses = auditScope(), deliveryMisses = auditDelivery();
+assert.deepEqual({ scopeMisses, deliveryMisses }, { scopeMisses: [], deliveryMisses: [] }, "scope and actual delivery");
+assert.deepEqual(controls, { cases: 6, todos: 2, deliveryEvents: 2, replays: 6, falseAlerts: 0 });
 
 // A bare heading, quotation, code example or two unrelated blocks must
 // not become an observation just because the standard reader flattens
