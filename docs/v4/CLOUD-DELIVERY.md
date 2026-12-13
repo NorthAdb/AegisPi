@@ -1,6 +1,6 @@
 # 云端交付记录 · M3 → M4 → 总审
 
-**当前：M3 第三轮复审已退回，第四轮验证 Windows 与跨视图余额。A16 仍挡住放行。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
+**当前：M3 第四轮复验已退回。第五轮复核 A16 适用范围、双浏览器焦点、R08C 和 Watchdog。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
 
 ## 起点与复现
 
@@ -52,3 +52,14 @@
 固定 `87cb9bc4e1f59e6c14347ff31fc3a339263017d1`，与签收点相比 64 文件、40 个独立提交。重新获取远端历史，祖先、树、`git diff --exit-code` 与保护文件一致。实际 [运行 49121204884](https://github.com/NorthAdb/AegisPi/actions/runs/49121204884) 检出 `3450f51bccf898f400fbc223f18861e42b6c4c2f`，作业 7/8。历史四项成功、Watchdog 双端通过；Linux 16/16、Windows 35/40。[全部 56 项命令与状态](evidence/M3/retest-49121204884.json)、[定位与处置](M3-AUDIT.md#第三轮冻结核验时点与预算复验)。保留第三轮 Windows 签收/候选相同的移动焦点演示失败和配置保存异常。
 
 下一轮核对：`node tests/v4/run-m3-browser.ts` 的 24 格、6 次预算核对和草稿；`node tests/v4/run-g05-browser-e2e.ts`、`node tests/v4/run-m3-touch.ts` 在同一机器两个检出的实际键盘焦点；`node tests/stage3/run-r08c-web.ts` 原时限；`node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence` 全量及独立审查。新 Windows 系统探针可能预热解释器，不等于冷启动已验证。未放行 M3，没有提前改动 M4。
+
+### 第四轮退回与第五轮入口
+
+第四轮 `ac8be2894d53b6e597bb5bfb00f97b5522f11993`，签收起 47 个独立提交；重新只读获取远端提交，树 `073a42c16dee0facafcdaa005a837dfc2a5d3643` 和本地一致，基线仍是 `fe8f8232`。[49123015435](https://github.com/NorthAdb/AegisPi/actions/runs/49123015435) 6/8。A15 两端均过，但 Windows 35/40，且 Linux 30 对 Watchdog p95 25.029128 > 20 ms。[保留 56 个命令和逐对样本](evidence/M3/retest-49123015435.json)，[A16 独审和失败定位](M3-AUDIT.md#第四轮ui-对账windows-条件与独立性能复核)。
+
+- `7715a3a0` 先存 A16 失败，`622887f0` 和 `9b0fcbd5` 两轮修复。固定新增六组 72 个检查；独审另有 [100 组输入及初测](evidence/M3/A16-independent-scope.json) 和 `node tests/v4/run-m3-scope-audit.ts` 重放。真实前端首行核对项目范围。临时合成浏览器结果和持久宿主成绩分列。
+- 本地云端：`node tests/v4/run-m3-scope-audit.ts`、同目录 `run-m3-evidence.ts`、`run-m3-storage.ts`、`run-m3-adapter.ts`、`run-m2-evidence.ts`、`run-m2-provenance.ts`、`node tests/stage3/run-all.ts --check-foundation`、`npm run typecheck`、`npm run typecheck --prefix web`、`git diff --check` 均 0，原 G05、R08C、Watchdog 未改。宿主与操作系统依赖项一律复验，不能以本地组件替代。
+- `58402abb` 加签收 Watchdog 对照，两个检出都保留结果；`82dd0ee5` 加 Windows 独立系统及触控实测，浏览器原始时序与新增异常控制分开。候选 R08C/G05 均不能豁免。具体命令看 [测试入口](../../tests/README.md)。
+- 续跑：从本分支干净检出，按 [M3 结果](M3-RESULTS.md) 执行两套构建和 `node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out ../new-m3-evidence`。双端检查本轮的产品头、检出、独立原门禁与签收对照诊断，不把历史版本自己的失败记为成功。待同版独审、CI 和视觉通过，再写技术决定；M4 仍未启动。
+
+补充移动焦点：`f4018230` 记录浏览器版本和动画后焦点，`cbea2778` 在真实动画完成后仅对未成功且用户未换焦点的情形补一次。`aed34085` 全程减少动画控制仍在 20s 超时，`9e992b7a` 对窄屏下的继承 visibility 过渡作局部修复。原控制、`--guards` 和 `--reduced` 在 Chrome 151 合成传输预检均 0；不替代签收、候选、Edge、Chrome 操作系统实测。
