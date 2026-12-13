@@ -337,6 +337,104 @@ try {
   assert.throws(() => evidence.locate(verified, last.claimId, 0), blocked);
   assert.throws(() => evidence.locate(verified, current.claimId, 1), blocked);
 
+  // A1 (post-candidate, separate denominator). Except for the named
+  // coordinate, every record keeps its project, date, environment, commit,
+  // input and command. A valid Birch experiment is not an Alder result.
+  const a1Question = "项目 cedar 是否已在 Linux x64 上验证 Alder 3.6？";
+  const observation = (name: string, version: string, negative = false) =>
+    measurement(name, version, "Linux", "Linux x64", "cedar-smoke", "abba123",
+      "2026-10-09T00:00:00Z", "cedar", negative);
+  const alder = page(record(observation("Alder", "3.6")));
+  const birch = page(record(observation("Birch", "3.6")));
+  const oldAlder = page(record(observation("Alder", "3.5")));
+  const negativeBirch = page(record(observation("Birch", "3.6", true)));
+  const negativeAlder = page(record(observation("Alder", "3.6", true)));
+  const announcementId = capture("Alder 3.6 supports Linux.");
+  function a1(pages: string[], includeAnnouncement = false) {
+    const t = finish(task({ question: a1Question, pages, itemIds: includeAnnouncement ? [announcementId] : [] }));
+    const report = evidence.report(t);
+    const records = report.claims.filter(c => c.origin === "project_verified");
+    // A matching label without the actual source line is not sufficient.
+    for (const c of records) {
+      assert.equal(c.appliesTo.project, "cedar");
+      assert.equal(c.appliesTo.environment, "Linux x64");
+      assert.equal(c.appliesTo.time, "2026-10-09T00:00:00Z");
+      assert.equal(c.appliesTo.commit, "abba123");
+      assert.equal(c.appliesTo.inputSha256, hash("cedar-smoke"));
+      const originalLine = evidence.locate(t, c.claimId, 0).quote;
+      assert.ok(pages.some(path => bytes.get(path) === originalLine));
+      const original = JSON.parse(originalLine.slice("project-test: ".length));
+      assert.deepEqual([c.subject, c.appliesTo.version, c.text], [original.subject, original.version, original.claim]);
+    }
+    const matched = records.filter(c => c.subject === "Alder" && c.appliesTo.version === "3.6" &&
+      c.assessment.support === "supported" && c.appliesTo.polarity === "yes");
+    return [matched.length, report.gaps.length > 0, report.differences.some(d => d.relation === "contradicts")];
+  }
+  const auditA1 = {
+    wrongComponent: a1([birch]),
+    spliced: a1([oldAlder, birch]),
+    reversed: a1([birch, oldAlder]),
+    newAnnouncementOnly: a1([oldAlder], true),
+    wrongComponentWithAnnouncement: a1([birch], true),
+    oppositeOtherComponent: a1([alder, negativeBirch]),
+    restored: a1([alder]),
+    restoredWithAnnouncement: a1([alder], true),
+    sameScopeConflict: a1([alder, negativeAlder]),
+  };
+  // Reproduce the independent auditor's inputs and contrast narrower
+  // records. A missing component or precondition is not a wildcard.
+  const auditQuestion = "请核对 Flint 5.4 在 Linux x64 有项目实测吗？";
+  function auditedPage(name: string, negative = false, constraint?: string) {
+    return page(record({ ...measurement(name, "5.4", "Linux", "Linux x64", "abc", "125abcd",
+      "2026-07-01T00:00:00Z", "data", negative), command: "npm run suite", constraint }));
+  }
+  const flint = auditedPage("Flint"), moss = auditedPage("Moss");
+  const unresolved = (question: string, pages: string[]) =>
+    evidence.report(task({ question, pages })).gaps.some(g => g.includes("保留原提醒"));
+  const subjectCases = {
+    original: unresolved(auditQuestion, [moss]),
+    matched: unresolved(auditQuestion, [flint]),
+    bare: unresolved("Flint 5.4 在 Linux x64 有项目实测吗？", [moss]),
+    unnamed: unresolved("5.4 在 Linux x64 有项目实测吗？", [moss]),
+    bothRequested: unresolved("请比较 Flint 5.4 与 Moss 5.4 在 Linux x64 的实测。", [moss]),
+    bothSupplied: unresolved("请比较 Flint 5.4 与 Moss 5.4 在 Linux x64 的实测。", [moss, flint]),
+  };
+  const enabled = auditedPage("Flint", false, "编译开关打开");
+  const disabled = auditedPage("Flint", true, "编译开关关闭");
+  const sameConstraint = auditedPage("Flint", true, "编译开关打开");
+  const sameOutcome = auditedPage("Flint", false, "编译开关关闭");
+  function compareConditions(pages: string[]) {
+    const report = evidence.report(task({ question: auditQuestion, pages }));
+    assert.deepEqual(report.claims.map(c => c.appliesTo.condition), pages.map(path =>
+      JSON.parse(bytes.get(path)!.slice("project-test: ".length)).constraint ?? null));
+    assert.equal(report.differences.length, 1);
+    const relation = report.differences[0]!.relation;
+    return ["different_scope", "unclear"].includes(relation) ? "separate" : relation;
+  }
+  const auditA05 = {
+    original: compareConditions([enabled, disabled]),
+    reversed: compareConditions([disabled, enabled]),
+    missingConstraint: compareConditions([flint, disabled]),
+    distinctButSameOutcome: compareConditions([enabled, sameOutcome]),
+    sameConstraint: compareConditions([enabled, sameConstraint]),
+  };
+  const expectedSubject = {
+    original: true, matched: false, bare: true, unnamed: true, bothRequested: true, bothSupplied: false,
+  };
+  const expectedA05 = {
+    original: "separate", reversed: "separate", missingConstraint: "separate",
+    distinctButSameOutcome: "separate", sameConstraint: "contradicts",
+  };
+  // [supported target record count, unresolved gap, same-scope conflict]
+  const expectedA1 = {
+    wrongComponent: [0, true, false], spliced: [0, true, false], reversed: [0, true, false],
+    newAnnouncementOnly: [0, true, false], wrongComponentWithAnnouncement: [0, true, false],
+    oppositeOtherComponent: [1, false, false], restored: [1, false, false],
+    restoredWithAnnouncement: [1, false, false], sameScopeConflict: [0, true, true],
+  };
+  assert.deepEqual({ auditA1, subjectCases, auditA05 },
+    { auditA1: expectedA1, subjectCases: expectedSubject, auditA05: expectedA05 });
+
   const restricted = page("---\nsensitivity: private\n---\nPrivate 2.0 supports Linux.");
   const local = page("---\nsensitivity: local-only\n---\nLocal 1.0 supports Linux.");
   const privateTask = task({ pages: [restricted] });
@@ -393,6 +491,7 @@ try {
   console.log(JSON.stringify({ id: "M3_EVIDENCE", status: "PASS", scope: "isolated evidence layer, synthetic host slots",
     materialMatrix: { passed: matrix, total: 24 }, R05: { missing: "4/4", repeat: "2/2", correction: "2/2",
       conflict: "6/6", classification: "4/4", incomplete: missingFields.length + "/7", verified: "1/1" },
+    auditA01: Object.keys(auditA1).length + Object.keys(subjectCases).length, auditA05: Object.keys(auditA05).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {

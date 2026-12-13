@@ -43,6 +43,19 @@ const samples = [
   sample("N", "Maple", "Windows", "Windows arm64", "m",
     ["4.1", "98abcde", "case-C", "2026-09-01"], ["4.2", "4234abc", "case-D", "2026-11-02"]),
 ];
+const auditQuestion = "请核对 Alder 3.6 在 Linux x64 上验证过吗？";
+const auditAnnouncement = page("Alder 3.6 supports Linux.\n");
+function auditMeasurement(subject: string, version = "3.6", negative = false, constraint?: string) {
+  const result = subject + " " + version + (negative ? " does not support " : " supports ") + "Linux.";
+  return page("project-test: " + JSON.stringify({ subject, version, project: "cedar", platform: "Linux",
+    environment: "Linux x64", claim: result, result, command: "npm test", time: "2026-10-09T00:00:00Z",
+    inputSha256: digest("cedar-3"), commit: "d1c3a91", resultSha256: digest(result), exitCode: "0", constraint }) + "\n");
+}
+const audited = { different: auditMeasurement("Birch"), old: auditMeasurement("Alder", "3.5"),
+  matching: auditMeasurement("Alder"), otherNegative: auditMeasurement("Birch", "3.6", true),
+  enabled: auditMeasurement("Alder", "3.6", false, "编译开关打开"),
+  disabled: auditMeasurement("Alder", "3.6", true, "编译开关关闭"),
+  conflicting: auditMeasurement("Alder", "3.6", true, "编译开关打开") };
 const privatePage = page("---\nsensitivity: private\n---\nIris 5.1 supports Linux.\n");
 const localOnly = page("---\nx-aegispi-local-only: true\n---\nLOCAL_M3_TITLE\nLOCAL_M3_BODY\n");
 const restricted = ["LOCAL_M3_BODY", "LOCAL_M3_TITLE", "LOCAL_M3_QUERY", localOnly, "WEB_RESTRICTED_M3"];
@@ -227,6 +240,40 @@ try {
   assert.equal(modelCalls, 32);
   assert.equal((await post("list", {})).tasks.length, 24);
 
+  // A1. The independent reviewer varied only component or version, not
+  // the project, platform, artifact, command, time, question or input.
+  let subjectChecks = 0;
+  for (const [selected, matches] of [
+    [[audited.different], false],
+    [[audited.matching], true],
+    [[auditAnnouncement, audited.different], false],
+    [[audited.old, auditAnnouncement], false],
+    [[auditAnnouncement, audited.matching], true],
+    [[audited.otherNegative, auditAnnouncement, audited.matching], true],
+  ] as const) {
+    const { task } = await run({ question: auditQuestion, pages: [...selected] }, [finish], "scope_complete", 1, 0);
+    const report = task.report;
+    const verified = (report.claims as Claim[]).filter(c => c.origin === "project_verified" &&
+      c.text === "Alder 3.6 supports Linux." && c.appliesTo.version === "3.6");
+    assert.equal(verified.length, matches ? 1 : 0);
+    assert.equal(report.differences.some((d: { relation: string }) => d.relation === "contradicts"), false);
+    if (!matches) assert.match(report.gaps.join(" "), /保留原提醒/u);
+    if (matches) {
+      assert.equal(verified[0]?.appliesTo.environment, "Linux x64");
+      assert.equal(verified[0]?.appliesTo.commit, "d1c3a91");
+    }
+    if (selected.length === 2 && matches) assert.equal(report.gaps.length, 0);
+    subjectChecks++;
+  }
+
+  for (const [other, conflict] of [[audited.disabled, false], [audited.conflicting, true]] as const) {
+    const { task } = await run({ question: auditQuestion, pages: [audited.enabled, other] },
+      [finish], "scope_complete", 1, 0);
+    assert.equal(task.report.claims.length, 2);
+    assert.equal(task.report.differences.some((d: { relation: string }) => d.relation === "contradicts"), conflict);
+    subjectChecks++;
+  }
+
   // Adjacent changes to scope and cost must fork a revision, not mutate the original.
   const gap = await run({}, [{ tool: "finish", gap: true }], "missing_source", 1, 0);
   const revision = await run({ parent: gap.key, pages: [samples[0]!.announcement, samples[0]!.measured],
@@ -361,7 +408,7 @@ try {
   assert.equal(history.totalPhysicalRequests, modelCalls);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM wiki_all_proposals").get()?.n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations WHERE owner_task_id LIKE 'research:%'").get()?.n, modelCalls);
-  console.log(JSON.stringify({ status: "PASS", matrix, modelCalls, controlCases, approvedFixtureRequests: requests.length,
+  console.log(JSON.stringify({ status: "PASS", matrix, modelCalls, controlCases, subjectChecks, approvedFixtureRequests: requests.length,
     unapprovedRequests: 0, wrongDestination: 0, disclosureRevocation: true, scopeRevocation: true,
     physical: history.totalPhysicalRequests, receipts, overdrafts: 0, compute: 0, events: notifications, reloadedAnchors }));
 } finally {
