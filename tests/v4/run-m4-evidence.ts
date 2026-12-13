@@ -132,6 +132,34 @@ for (const bad of [{ threshold: "4" }, { threshold: 1e-7 }, { threshold: NaN }, 
   h02.invalidRules++;
 }
 
+// Adjacent self-audit panel: repeat the same quote with abbreviated
+// counterevidence, qualifications, historical labels and indirect speech.
+// Keep full, independently scoped observations as positive controls.
+const adjacent = [
+  ["metric elision", B + "\nCPU: 2 核。"],
+  ["unit elision", B + "\n实为 2 核。"],
+  ["qualifier next", B + "\n适用条件：实验环境。"],
+  ["qualifier before", "Required for test builds:\n" + B],
+  ["negative factual qualifier", B + "\n上述数值未经复核。"],
+  ["missing scope", B + "\nCobalt 3.7 CPU: 2 核。"],
+  ["historical quote", "历史记录：\n" + B],
+  ["source withdrawal", B + "\nThe preceding statement has been retracted."],
+  ["approval pending", B + "\nDepends on another approval."],
+  ["no proof", B + "\n此说法尚无证据。"],
+  ["quoted release", "Cobalt 4.0 文档声称支持 Linux。", major],
+  ["qualified release", "Cobalt 4.0 claims support Linux.", major],
+  ["attributed release", "Cobalt 4.0 supports Linux (external claim).", major],
+] as const;
+const independent = [
+  ["different metric", B + "\nCobalt 3.7 Linux GPU: 2 核。"],
+  ["different platform", B + "\nCobalt 3.7 Windows CPU: 2 核。"],
+  ["different topic", B + "\nCarbon 3.7 Linux CPU: 2 核。"],
+] as const;
+const wrong = adjacent.filter(([, text, change]) => judgeWatch({ ...rule, ...change }, text).status !== "unknown");
+assert.deepEqual(wrong.map(([label]) => label), [], "ambiguous observations must stay unknown");
+for (const [label, text, change] of adjacent) check(label, text, "unknown", null, change);
+for (const [label, text] of independent) check(label, text, "met", 4, {}, undefined, B);
+
 const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m4-evidence-"));
