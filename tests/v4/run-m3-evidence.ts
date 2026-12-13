@@ -432,6 +432,81 @@ try {
     oppositeOtherComponent: [1, false, false], restored: [1, false, false],
     restoredWithAnnouncement: [1, false, false], sameScopeConflict: [0, true, true],
   };
+  // A06: verify each requested platform and architecture as one unit.
+  // The advice must say which combination is missing, not just "unknown".
+  const bothSystems = "Flint 5.4 在 Linux x64 和 Windows arm64 是否都经过项目实测？";
+  const bothArchitectures = "请查 Flint 5.4 在 Linux x64、Linux arm64 的测试记录。";
+  const systemPage = (name: string, platform: string, arch: string) => page(record({
+    ...measurement(name, "5.4", platform, platform + " " + arch, "abc", "125abcd", "2026-07-01T00:00:00Z", "data"),
+    command: "npm run suite",
+  }));
+  const winArm = systemPage("Flint", "Windows", "arm64");
+  const winX64 = systemPage("Flint", "Windows", "x64");
+  const linuxArm = systemPage("Flint", "Linux", "arm64");
+  const foreignArm = systemPage("Moss", "Windows", "arm64");
+  function coverage(pages: string[], question = bothSystems) {
+    const { gaps, nextChecks } = evidence.report(task({ question, pages }));
+    if (!gaps.length) return "complete";
+    const guidance = [...gaps, ...nextChecks].join(" ");
+    return ["Linux x64", "Linux arm64", "Windows arm64"].filter(s => guidance.includes(s)).join(",") || "unspecified";
+  }
+  const auditA06 = {
+    original: coverage([flint]), other: coverage([winArm]),
+    correct: coverage([flint, winArm]), correctReversed: coverage([winArm, flint]),
+    crossed: coverage([linuxArm, winX64]), wrongArch: coverage([flint, winX64]),
+    wrongSubject: coverage([flint, foreignArm]), oneArch: coverage([flint], bothArchitectures),
+    bothArch: coverage([linuxArm, flint], bothArchitectures),
+    english: coverage([flint], "Was Flint 5.4 tested on Linux x64 and Windows arm64?"),
+  };
+  const expectedA06 = {
+    original: "Windows arm64", other: "Linux x64", correct: "complete", correctReversed: "complete",
+    crossed: "Linux x64,Windows arm64", wrongArch: "Windows arm64", wrongSubject: "Windows arm64",
+    oneArch: "Linux arm64", bothArch: "complete", english: "Windows arm64",
+  };
+
+  // A07: the process exit and result hash are intentionally valid even
+  // for no-run records. Neither is proof that an observation was made.
+  const observed = "Flint 5.4 supports Linux.";
+  function outcome(claim: string, suffix = "") {
+    const result = claim + suffix;
+    const candidate = record({ ...measurement("Flint", "5.4", "Linux", "Linux x64", "abc",
+      "125abcd", "2026-07-01T00:00:00Z", "data"), command: "npm run suite", claim, result, resultSha256: hash(result) });
+    const pairedPage = page(candidate + "\n" + bytes.get(moss));
+    const trial = finish(task({ question: auditQuestion, pages: [pairedPage] }));
+    const report = evidence.report(trial);
+    assert.equal(report.claims.length, 2);
+    const actual = report.claims.find(c => c.subject === "Flint")!;
+    const retained = report.claims.find(c => c.subject === "Moss")!;
+    assert.equal(retained.origin, "project_verified");
+    assert.equal(retained.assessment.support, "supported");
+    assert.equal(evidence.locate(trial, actual.claimId, 0).quote, candidate);
+    if (actual.origin === "project_verified" && actual.assessment.support === "supported" &&
+        !report.gaps.length) return "measured";
+    if (actual.origin !== "project_verified" && actual.assessment.support !== "supported" &&
+        report.gaps.length) return "unconfirmed";
+    return "inconsistent";
+  }
+  const auditA07 = {
+    original: outcome("Flint 5.4 在 Linux 下尚未验证。"),
+    skippedEnglish: outcome(observed, "\nSKIPPED: precondition missing"),
+    skippedChinese: outcome(observed, "\n测试跳过，尚未验证。"),
+    pending: outcome("Flint 5.4 Linux verification pending."),
+    noTests: outcome(observed, "\n0 tests run"),
+    deferred: outcome(observed, "\nDEFERRED: test setup unavailable"),
+    unrecognized: outcome(observed, "\nUninterpreted runner message."),
+    negativeObservation: outcome("Flint 5.4 does not support Linux."),
+    clean: outcome(observed), passed: outcome(observed, "\nPASS"),
+    passedChinese: outcome(observed, "\n测试通过。"),
+    affirmed: outcome("Flint 5.4 在 Linux 下测试通过。"),
+  };
+  const expectedA07 = {
+    original: "unconfirmed", skippedEnglish: "unconfirmed", skippedChinese: "unconfirmed",
+    pending: "unconfirmed", noTests: "unconfirmed", deferred: "unconfirmed", unrecognized: "unconfirmed",
+    negativeObservation: "measured", clean: "measured", passed: "measured", passedChinese: "measured",
+    affirmed: "measured",
+  };
+  assert.deepEqual({ auditA06, auditA07 }, { auditA06: expectedA06, auditA07: expectedA07 });
+
   assert.deepEqual({ auditA1, subjectCases, auditA05 },
     { auditA1: expectedA1, subjectCases: expectedSubject, auditA05: expectedA05 });
 
@@ -492,6 +567,7 @@ try {
     materialMatrix: { passed: matrix, total: 24 }, R05: { missing: "4/4", repeat: "2/2", correction: "2/2",
       conflict: "6/6", classification: "4/4", incomplete: missingFields.length + "/7", verified: "1/1" },
     auditA01: Object.keys(auditA1).length + Object.keys(subjectCases).length, auditA05: Object.keys(auditA05).length,
+    auditA06: Object.keys(auditA06).length, auditA07: Object.keys(auditA07).length,
     adjacentScopeAndQualifierCases: 4, reloadedAnchors: located, approvedFixtureRequests: hits.length, unapprovedRequests: 0,
     disclosureRevocation: true, scopeRevocation: true, modelCalls: 0 }));
 } finally {
