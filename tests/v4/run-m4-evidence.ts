@@ -160,7 +160,7 @@ assert.deepEqual(wrong.map(([label]) => label), [], "ambiguous observations must
 for (const [label, text, change] of adjacent) check(label, text, "unknown", null, change);
 for (const [label, text] of independent) check(label, text, "met", 4, {}, undefined, B);
 
-const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0, additive: 0 };
+const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0, additive: 0, scopes: 0 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m4-evidence-"));
 const dataDir = join(dir, "data"), root = join(dir, "vault"), file = join(dataDir, "evidence.sqlite");
@@ -203,7 +203,7 @@ const wiki = () => {
   const review = createWikiReview({ db, owner, root, disclosure, knowledge, emit() {} });
   return { disclosure, writer, knowledge, review };
 };
-function authorize(statement = published) {
+function authorize(statement = published, heading?: string) {
   const store = createCognitiveStore(db);
   const { item } = store.enqueue(owner, { ...parseCaptureBatch(statement)[0]!, kind: "batch_paste" });
   const id = item.item_id;
@@ -220,15 +220,16 @@ function authorize(statement = published) {
   disclosure.record("triage", id, triageDigest(get()));
   assert.ok(store.updateItem(owner, id, "LINKING", "READY", { connections_json: "[]" }));
   const input = createWikiCompiler({ db, owner, knowledge, disclosure }).prepare(get(), statement);
-  assert.equal(input.material.target, path);
-  const row = input.propose(fileText() + statement + "\n");
+  if (heading) assert.equal(input.material.previous, null);
+  else assert.equal(input.material.target, path);
+  const row = input.propose((heading ? "# " + heading + "\n" : fileText()) + statement + "\n");
   const proposalId = row.proposal_id;
   assert.equal(row.status, "PENDING");
   assert.throws(() => open().choices(proposalId), blocked);
   const view = wiki().review.review(proposalId)!;
   assert.ok(view.reviewDigest);
   assert.equal(wiki().review.apply(proposalId, view.reviewDigest)?.status, "APPLIED");
-  assert.equal(fileText(), row.proposed_content);
+  assert.equal(readFileSync(join(root, input.material.target), "utf8"), row.proposed_content);
   return { proposalId, id, raw, bytes: readFileSync(join(root, raw)), reviewed: view.reviewDigest };
 }
 function makeReport(id: string, prompt: string, pages: string[] = []) {
@@ -431,6 +432,32 @@ try {
   assert.equal(count("wiki_proposals"), 0);
   assert.equal(count("memory_notes"), 0);
   assert.deepEqual(readFileSync(join(root, raw)), bytes);
+  // These are valid M2 publications. An approval is not authorization
+  // to erase an explicit architecture or an unresolved precondition.
+  const ranges: [string, string, string | null][] = [
+    ["Holly 7.2", "supports Linux x64.", "Linux x64"],
+    ["Aster 1.3", "支持 Windows ARM64。", "Windows ARM64"],
+    ["Larch 9.1", "Linux ARM CPU: 2 核。", "Linux ARM"],
+    ["Sorrel 9.0", "supports Linux ARM Windows.", null],
+    ["Laurel 3.1", "supports Linux x64 ARM64.", null],
+    ["Elm 4.4", "supports Linux if feature X.", null],
+    ["Beech 2.0", "supports Linux under license.", null],
+    ["Rowan 4.8", "supports Linux 要求管理员权限。", null],
+  ];
+  const broadened: string[] = [];
+  for (const [subject, text, scope] of ranges) {
+    const extra = authorize(subject + " " + text, subject.split(" ")[0]!);
+    const options = open().choices(extra.proposalId);
+    const basis = options[0]?.decision;
+    if (scope === null) {
+      if (options.length) broadened.push(subject);
+    } else if (!basis || options.length !== 1 || !open().accepts(basis, { ...rule, subject, scope }) ||
+        open().accepts(basis, { ...rule, subject, scope: scope.split(" ")[0]! })) broadened.push(subject);
+    h03.scopes++;
+  }
+  assert.deepEqual(broadened, [], "a watch must not generalize the scope of its original decision");
+  assert.equal(count("wiki_revisions"), 2 + ranges.length);
+  assert.equal(count("watches"), 2);
   for (const other of [{ principalId: "other" }, { scopeId: "different" }, { vaultBinding: "new" }]) {
     const api = createWatchEvidence(host, { ...owner, ...other }, guard);
     assert.throws(() => api.resolve(gap), blocked);
