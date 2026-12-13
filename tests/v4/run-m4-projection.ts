@@ -29,8 +29,9 @@ const actor = { principalId: "owner", scopeId: "scope:default" };
 db.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES(" +
   "'scope:default',1,1,'[\"owner\"]'); INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) " +
   "VALUES('watch-fixture','trace','ACTIVE')");
+let trustProfile: "standard" | "strict" = "standard";
 const vault = createVaultWorkspace({ dataDir, owner: actor, legacyRoot: () => undefined,
-  preferences: () => ({ trustProfile: "standard", vaultRoot: root }) });
+  preferences: () => ({ trustProfile, vaultRoot: root }) });
 const owner = { ...actor, vaultBinding: vault.binding(db, actor).id };
 let reads = 0, modelAttempts = 0, assertions = 0;
 let now = Date.UTC(2026, 11, 12, 6), page = a, status = 200;
@@ -109,6 +110,15 @@ try {
   const info = (await post("detail", { watchId })).watch;
   eq([info.first.versionId, info.latest.previousVersionId], [first.versionId, first.versionId]);
   eq([info.latest.trigger, info.latest.outcome, info.latest.notified, info.latest.delivered], ["scheduled", "met", true, false]);
+  // The real Vault and source resolver must recheck the current profile
+  // before a due fetch or any reminder, not only at creation.
+  trustProfile = "strict";
+  now += minute;
+  await service.poll();
+  eq([reads, modelAttempts], [2, 0]);
+  eq(fireDueTodoReminders(db, now), []);
+  await assert.rejects(post("detail", { watchId }), /watch_not_found/);
+  trustProfile = "standard";
   eq(fireDueTodoReminders(db, now), [actor.principalId]);
   eq(fireDueTodoReminders(db, now), []);
   eq((await post("detail", { watchId })).watch.latest.delivered, true);
