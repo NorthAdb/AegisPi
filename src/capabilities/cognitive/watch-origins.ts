@@ -5,7 +5,7 @@ import type { WikiClaim, WikiEvidence } from "../../governance/wiki-revisions.ts
 import type { researchClaims } from "./research-claims.ts";
 import { architecture, requestedScope, validInstant } from "./research-scope.ts";
 import { readWikiAnchor } from "./wiki-anchors.ts";
-import { factsOf } from "./wiki-facts.ts";
+import { factsOf, parseFact } from "./wiki-facts.ts";
 import { wikiRecordOrigins } from "./wiki-provenance.ts";
 
 type Premise = Omit<WatchBasis, "state" | "fingerprint" | "versionId">;
@@ -19,6 +19,24 @@ const string = (value: unknown) => typeof value === "string" && value.trim() ? v
 export function matchesPremise(basis: WatchBasis, rule: WatchRule) {
   return basis.state !== "missing" && basis.state !== "edited" && basis.subject === rule.subject &&
     (!basis.scope || basis.scope === rule.scope);
+}
+
+// A C3 quotation may be valid yet too broad for automatic checks. Preserve
+// an explicit architecture. Decline a composite environment, an unresolved
+// precondition or unparsed trailing restrictions instead of widening it.
+function externalScope(claim: WikiClaim, quote: string, platform: string | null) {
+  const offset = quote.startsWith(claim.subject + " ") ? claim.subject.length : 0;
+  const statement = quote.slice(offset);
+  if (claim.appliesTo.preconditions || requestedScope(statement).environments.length !== 1) return;
+  const arch = architecture.exec(statement)?.[0] ?? null;
+  const text = (quote.slice(0, offset) + statement.replace(architecture, "")).replace(/ +([。.])$/u, "$1").trim();
+  const fact = parseFact({ text, start: 0, end: text.length });
+  if (fact.platform !== platform || fact.condition) return;
+  if (platform || arch) {
+    const measured = fact.quantity && text.replace(/[。.]$/u, "").endsWith(fact.quantity);
+    if (!fact.polarity && !measured) return;
+  }
+  return { arch };
 }
 
 // Caller has checked the publication and local read authority. A C3 assertion
@@ -43,7 +61,11 @@ export function approvedPremises(db: DatabaseSync, owner: CognitiveOwner, target
     const version = string(claim.appliesTo.version);
     const platform = string(claim.appliesTo.platform);
     let reason: string | null = null, reviewAt: number | null = null, arch: string | null = null;
-    if (claim.origin === "personal_judgment" || claim.origin === "project_verified") {
+    if (claim.origin === "external_claim") {
+      const scope = externalScope(claim, quotes[0]!, platform);
+      if (!scope) return;
+      arch = scope.arch;
+    } else if (claim.origin === "personal_judgment" || claim.origin === "project_verified") {
       // Re-open the original structured fact, including local provenance.
       // An approved page or line in an externally supplied document is not
       // enough to turn a quotation into a decision or a project test.
