@@ -104,7 +104,7 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
       if (/^raw(?:[/\\]|$)/i.test(relative)) return deny("RAW_IMMUTABLE_VIOLATION");
       return deny("VAULT_DELETE_UNSUPPORTED");
     },
-    write(input: { relPath: string; content: string; createOnly?: boolean; expectedBaseSha256?: string | null }): WriteResult {
+    write(input: { relPath: string; content: string; createOnly?: boolean; expectedBaseSha256?: string | null; beforePublish?: () => void }): WriteResult {
       const root = currentRoot();
       const raw = /^raw(?:[/\\]|$)/i.test(input.relPath);
       if (raw && (input.createOnly !== true || input.expectedBaseSha256 !== undefined)) return deny("RAW_IMMUTABLE_VIOLATION");
@@ -133,6 +133,7 @@ export function createVaultWriter(options: { activeRoot: () => string | null | u
       if (diskSha256 !== null && input.expectedBaseSha256 === undefined) return deny("VAULT_BASE_REQUIRED");
 
       const checkActive = () => {
+        input.beforePublish?.();
         if (currentRoot() !== root) throw new Error("vault_binding_changed");
       };
       if (diskSha256 === (input.expectedBaseSha256 ?? null)) {

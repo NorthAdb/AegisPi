@@ -64,6 +64,24 @@ export function createCognitiveDisclosure(host: AegisHostRuntime, owner: Cogniti
   }
   return {
     mayDisclose, include, check, record, reuse,
+    // Store a one-way binding, not a provider URL or account value, in revision evidence.
+    destination: () => sha256Hex(JSON.stringify([role, expected?.provider, expected?.modelId, expected?.baseUrl.replace(/\/+$/u, "")])),
+    publicationSources(id: string, digest: string, target: string, expectedSource?: string) {
+      const proposal = vaultSourceAt(db, owner, id, "proposal");
+      if (!proposal || proposal.digest !== digest || !proposal.parents.length ||
+          !["normal", "private"].includes(proposal.restriction) ||
+          (expectedSource && !proposal.parents.includes(expectedSource))) return false;
+      // A manually edited target is a file conflict, not permission to reuse a
+      // stale source. Validate all remaining dependencies of the old page too.
+      const parents: string[] = [];
+      for (const ref of proposal.parents) {
+        const parent = vaultVersion(db, owner, ref);
+        if (!parent) return false;
+        if (parent.path === target) parents.push(...parent.parents);
+        else parents.push(ref);
+      }
+      return verify(parents);
+    },
     automatic(file: File) {
       const ordinary = (input: File, source: Version) => source.restriction === "normal" && authorized(input, source);
       const source = observeVaultFile(db, owner, root, file);

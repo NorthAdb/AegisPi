@@ -1,0 +1,99 @@
+import type { DatabaseSync } from "node:sqlite";
+import { sha256Hex } from "../governance/canonical.ts";
+import { createCognitiveStore, type CognitiveItem, type CognitiveOwner } from "../governance/cognitive-store.ts";
+import { vaultPolicyRevision, vaultSourceAt } from "../governance/vault-ledger.ts";
+import type { WikiSnapshot } from "../governance/wiki-revisions.ts";
+import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
+import { compileMaterial, verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
+import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
+import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
+
+type Wiki = ReturnType<typeof createWikiStore>;
+const stale = (): never => { throw new Error("wiki_revision_stale"); };
+
+// Discovery is separate from proof. Neither the generated page name nor the
+// model's preferred relation/path grants permission to create or replace a topic.
+function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string) {
+  knowledge.reconcile();
+  const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
+  const { hits, coverage } = knowledge.search(query, 5, "related");
+  if (coverage.indexLag) return stale();
+  const normal = (s: string) => s.normalize("NFC").trim().toLowerCase();
+  const words = (s: string) => normal(s).match(/[\p{L}\p{N}]+/gu) ?? [];
+  const tokens = new Set(words(body));
+  const matches = hits.filter(hit => {
+    const title = normal(hit.title);
+    if (!title) return false;
+    return /\p{Script=Han}/u.test(title) ? normal(body).includes(title)
+      : words(title).some(token => token.length > 1 && /\p{L}/u.test(token) && tokens.has(token));
+  });
+  if (matches.length > 1) throw new Error("wiki_target_unavailable");
+  if (matches.length) return matches[0]!.path;
+  const slug = item.title.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 55);
+  return "wiki/topics/topic-" + (slug || item.item_id.slice(0, 12)) + ".md";
+}
+
+export function createWikiCompiler(options: {
+  db: DatabaseSync; owner: CognitiveOwner; knowledge: Wiki; disclosure: CognitiveDisclosure;
+}) {
+  const { db, owner, knowledge, disclosure } = options;
+  function snapshot(path: string, basis: WikiSnapshot["basis"], content: string, contentSha256: string,
+    coverage: WikiSnapshot["coverage"], kind: string): WikiSnapshot {
+    const version = vaultSourceAt(db, owner, path) ?? stale();
+    if (sha256Hex(content) !== contentSha256 || (basis === "wiki_file" && version.digest !== contentSha256)) return stale();
+    const { sourceId, versionId, restriction, parents } = version;
+    return { sourceId, versionId, restriction, parents, content, contentSha256, basis, coverage, kind, capturedAt: Date.now() };
+  }
+  function prepare(item: CognitiveItem, body: string) {
+    if (!item.content_sha256 || !item.raw_rel_path || !item.triage_json) return stale();
+    disclosure.triage(item);
+    const policy = vaultPolicyRevision(db, owner);
+    const source = snapshot(item.raw_rel_path + "/source.md", "archived_body", body, item.content_sha256,
+      JSON.parse(item.injection_warnings_json).includes("capacity_overflow") ? "truncated" :
+        item.canonical_url ? "extracted" : "complete", item.source_kind);
+    const target = selectTarget(knowledge, item, body);
+    const links = JSON.parse(item.connections_json ?? "[]") as { path: string; evidence: string }[];
+    const repository = createCognitiveStore(db);
+    const prior = repository.proposalsForItem(owner, item.item_id);
+    if (prior.some(row => row.status === "UNKNOWN" || row.status === "WRITING") ||
+        prior.length && !prior.some(row => row.target_rel_path === target)) return stale();
+    const validLinks = links.length && disclosure.reuse("links", item.item_id, sha256Hex(item.connections_json!));
+    if (links.length && !validLinks && !prior.length) throw new Error("cognitive_disclosure_required");
+    const selected = validLinks ? links.filter(row => row.path === target) : [];
+    // Never create a synonym for an unresolved link; in a rebuild the old
+    // page may have changed, so discard stale link text and re-read both sides.
+    if (validLinks && selected.length !== 1) throw new Error("wiki_target_unavailable");
+    const quote = selected[0]?.evidence;
+    const base = knowledge.topicSnapshot(target);
+    if (selected.length && !base) return stale();
+    const previous = base && snapshot(target, "wiki_file",
+      base.sizeBytes === Buffer.byteLength(base.content) ? base.content : "\ufeff" + base.content,
+      base.contentDigest, "complete", "wiki");
+    const input = { title: item.title, target, source, previous, quote };
+    const check = () => {
+      disclosure.check();
+      const now = repository.getItem(owner, item.item_id);
+      if (!now || triageDigest(item) !== triageDigest(now) || item.connections_json !== now.connections_json ||
+          now.content_sha256 !== source.contentSha256 || policy !== vaultPolicyRevision(db, owner)) stale();
+    };
+    check();
+    return {
+      material: compileMaterial(input),
+      propose(raw: string) {
+        check();
+        const result = verifyWikiDraft(input, raw);
+        const summary = result.approved ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
+          (claim.assessment as { support?: string }).support === "supported")?.text : null;
+        const preview = summary?.replace(/\s+/gu, " ").trim().slice(0, 240) || "待核对";
+        const evidence = {
+          snapshots: previous ? [source, previous] : [source], claims: result.claims, gaps: result.gaps,
+          relation: result.relation, raw, quote: quote ?? null, title: item.title, destination: disclosure.destination(),
+        };
+        check();
+        return knowledge.proposeRevision(item.item_id, target, base, result.content, preview, evidence,
+          policy, result.approved && Boolean(summary));
+      },
+    };
+  }
+  return { prepare };
+}

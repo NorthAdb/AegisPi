@@ -42,7 +42,7 @@ export function observeVaultFile(db: DatabaseSync, owner: CognitiveOwner, root: 
     // A composite text cannot be released safely without every input version.
     restriction = "unknown";
   } else if (!parents && !vaultSourceAt(db, owner, relPath)?.parents.length &&
-      db.prepare("SELECT 1 FROM wiki_proposals WHERE principal_id=? AND scope_id=? AND vault_binding=? AND target_rel_path=? AND (status='APPLIED' OR proposed_content=?) LIMIT 1")
+      db.prepare("SELECT 1 FROM wiki_all_proposals WHERE principal_id=? AND scope_id=? AND vault_binding=? AND target_rel_path=? AND (status='APPLIED' OR proposed_content=?) LIMIT 1")
         .get(owner.principalId, owner.scopeId, owner.vaultBinding, relPath, file.content)) {
     // v19 proposal, or interrupted publication before recording its lineage.
     restriction = "unknown";
