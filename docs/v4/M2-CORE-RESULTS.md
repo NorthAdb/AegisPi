@@ -200,3 +200,48 @@ A	tests/v4/run-wiki-revisions.ts
 - E05：在 APPLIED 事务写入实际版本关联；从同一绑定的宿主链回溯逐字不变的本地记录、原始锚点及旧页前缀。仅限历史分类，不能沿用旧授权；展示、披露、批准仍复查当前版本及政策。无版本关联（包括此前 v22 已生成页）、链长超过 64、来源或记录不一致，均不猜实测/决定，要求人工核原件。保留当前页中原始记录的声明，不代表重新执行该项目的测试。无 v23、依赖或 ADR 变化。
 - v21 迁移前的待审巡检保留旧 ID 和 SUPERSEDED 状态；新策略下重扫用确定性后继键，新增记录和权限依据同事务，拒绝及已应用的不重开。分页按原排序游标分批筛选，以可见项计算 offset 和 limit；读取现代巡检回执也检查本地可见性。
 - 排查过程：回执拆分后的 TS2345 通过显式保留已检查的字符串解决；并行重构期间旧符号引用造成一次测试导入失败，完成同步后复跑。新 E05 联调用例曾退出 1：授权后要重建当前披露上下文；仅验证不可变的历史记录不能取代当前授权；另一版本的独立否定曾被误作本条前提，现仍检查未覆盖的限制，仅对有独立范围或可核验的记录分开判断。已复跑三次增补、重开及撤权场景通过。下一步：纳入强制 CI 和实际检查记录。
+
+### 12 · 自审修复实测、复验与增量清单
+
+以下为自审后的**增量**；上文 45 文件清单及结构化证据对应自审前的候选，不以本轮覆盖旧成绩。首项 `0d66d44` → [485e284f](https://github.com/NorthAdb/AegisPi/commit/485e284f34ee7785c33de8ca4c2034d79a988de3)；实现 `2d24db4` → [a632a27a](https://github.com/NorthAdb/AegisPi/commit/a632a27a2ae3723e12ac42cba6b2ab0df96c778d)；测试与本段所在提交以 [PR #2 提交记录](https://github.com/NorthAdb/AegisPi/pull/2/commits) 定位。对比自审前请用 `git diff --name-status 6217757d HEAD`；对比开工点用 `git diff --name-status 137764e HEAD`。各本地提交的树与远端映射逐个核对。
+
+在 Linux x64、Node 22.23.5、SQLite 3.54.1 云端使用合成夹具，未使用真实账号、付费模型或用户数据：
+
+| 命令 | 退出 | 观察 |
+|---|---:|---|
+| `npm run typecheck` | 0 | 当前工作树 |
+| `node tests/v4/run-m2-evidence.ts` | 0 | 28 语义拒绝、10 丢前提用例、2 长文、8 种实测字段缺失，另有条件完整正对照 |
+| `node tests/v4/run-m2-provenance.ts` | 0 | 3 轮真实增补、重开，保留项目实测和个人决定的原始锚点；同字节回放、旧批准和上游撤权均拒绝 |
+| `node tests/v4/run-m2-decisions.ts` | 0 | 11 组，另覆写入前出现新目标、生成中出现新目标；历史回执不重写 |
+| `node tests/v4/run-m2-lint-pagination.ts` | 0 | M1 v21 两条旧待审失效后原样重扫生成 2，新授权仅再发 1，重复零新增。40 条原始待审中 37 条不可见，可见 3 条按 2+1 返回，测试偏移与相同时间戳 |
+| `node tests/v4/run-m2-compile-recovery.ts` | 0 | 自动、手动、同修订复用 × 完成前/提交后共 6 次强杀。提交前回滚各恢复一次，提交后恢复队列均为空；另测旧任务 CAS 失败不留新修订 |
+| `node tests/v4/run-m2-recovery.ts` | 0 | 原发布强杀 10/10，8 APPLIED、2 UNKNOWN |
+| `node tests/v4/run-wiki-revisions.ts` | 0 | 19/21 → 22 → 22、21 中断回滚和存量完整性 |
+| `node tests/v4/run-m2-http.ts --transport-only` | 0 | 真实回环 HTTP + 服务桩 126 响应，不能替代完整宿主 |
+| `node evals/v4-m2/run-b03-core.ts` | 0 | 21 个服务层场景，错稿 0/2 进入待审，合法对照 2/2 落盘 |
+| `node tests/stage3/run-all.ts --check-foundation` | 0 | 基础静态约束，不代表完整 Stage 3 |
+
+`node tests/v3/run-wiki-lint.ts`、`node tests/v3/run-cognitive-pipeline.ts`、`node tests/v4/run-cognitive-disclosure.ts`、`node tests/v3/run-inbox-e2e.ts`（含另一条追加 `--app-events`）在本云工作区均因 Linux 抽象 socket `listen EPERM` 退出 1，宿主断言 **NOT_RUN**。未调整锁。CI 在保留旧门禁基础上另加 provenance、compile-recovery、lint-pagination 三个必跑步骤，最新 HEAD、临时合并 SHA 和每项实际结果看 [原 Draft PR 的检查](https://github.com/NorthAdb/AegisPi/pull/2/checks)，不将文档提交前的绿灯冒充最新运行。前端 API 不变，已认证历史原件可另见 `assessment.originalRecord`；同权限下按可见列表分页。Windows、真实模型与最终 UI 签收仍按上文留待本地。若需要退回上版候选，沿用前述停写、成对备份和撤权保全方法；不要依靠旧版本重新授权。
+
+~~~text
+M	.github/workflows/ci.yml
+M	docs/v4/M2-CORE-RESULTS.md
+M	src/capabilities/cognitive/wiki-anchors.ts
+M	src/capabilities/cognitive/wiki-claims.ts
+M	src/capabilities/cognitive/wiki-facts.ts
+M	src/capabilities/cognitive/wiki-index.ts
+A	src/capabilities/cognitive/wiki-provenance.ts
+M	src/capabilities/cognitive/wiki-store.ts
+M	src/governance/cognitive-store.ts
+A	src/governance/wiki-lint-proposals.ts
+M	src/governance/wiki-revisions.ts
+M	src/runtime/cognitive-pipeline.ts
+M	src/runtime/radar-scheduler.ts
+M	src/runtime/wiki-compiler.ts
+M	src/runtime/wiki-publication.ts
+A	tests/v4/run-m2-compile-recovery.ts
+M	tests/v4/run-m2-decisions.ts
+M	tests/v4/run-m2-evidence.ts
+A	tests/v4/run-m2-lint-pagination.ts
+A	tests/v4/run-m2-provenance.ts
+~~~

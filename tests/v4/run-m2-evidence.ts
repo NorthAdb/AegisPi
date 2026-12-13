@@ -118,6 +118,39 @@ for (const [label, input, draft] of denied) {
   assert.ok(checked.gaps.length, label);
 }
 
+// These are complete original lines, not a sentence prefix. Neither
+// the line break nor an unfamiliar scope marker can remove a condition.
+const scoped = [
+  "Under a developer preview agreement,\n" + newer,
+  newer + "\r\nuntil the preview expires.",
+  newer + "\nEnvironment: supervised deployments.",
+  "Firmware revision D\n" + newer,
+  newer + "\nBuild channel ≡ experimental.",
+  "适用对象：企业版\n" + newer,
+  newer + "\n（限测试环境）",
+  newer + " With a special boot mode.",
+  newer + " Before September.",
+  newer + " After activating a license.",
+];
+for (const source of scoped) {
+  const checked = verifyWikiDraft(pair(source, old, newer), old + newer);
+  assert.equal(checked.approved, false, source);
+  assert.ok(checked.gaps.includes("qualifier_omitted"));
+  assert.ok(checked.claims[0]!.gaps.includes("qualifier_omitted"));
+  assert.equal((checked.claims[0]!.assessment as { support: string }).support, "needs_review");
+  assert.equal(verifyWikiDraft(pair(source, null), "# Nova\n" + newer).approved, false);
+}
+const limited = "# Nova\nUnder a legacy agreement,\nNova 5.1 supports FreeBSD.\n";
+const scopedOpposite = verifyWikiDraft(pair(negative, limited), limited + negative);
+assert.equal(scopedOpposite.relation, "unclear");
+assert.equal(scopedOpposite.approved, false);
+const limitedLine = "Nova 5.2 supports FreeBSD under a preview agreement.";
+assert.equal(verifyWikiDraft(pair(limitedLine, old), old + limitedLine).approved, true);
+const complete = "Nimbus introduction.\nSee [[Glossary]].";
+assert.ok(verifyWikiDraft(pair(complete, null), "# Nimbus\n" + complete).approved);
+const first = "Laurel trees have green leaves.";
+assert.ok(verifyWikiDraft(pair(first + "\nLaurel trees grow slowly.", null), "# Laurel\n" + first).approved);
+
 const unitOld = "# Helios\nHelios 3.1 allows 16 MiB on Linux.\n";
 const amount = "On Linux, Helios 3.2 allows 64 MiB.";
 const numeric = verifyWikiDraft(pair(amount, unitOld), unitOld + amount);
@@ -180,4 +213,4 @@ const foreign = verifyWikiDraft(pair(forged, null), "# Nova\n" + forged);
 assert.equal(foreign.approved, false);
 assert.ok(!foreign.claims.some(c => c.origin === "project_verified"));
 console.log(JSON.stringify({ id: "M2_EVIDENCE", status: "PASS", semanticDenials: denied.length,
-  longCases: 2, missingTestFields: 8, localRecordOnly: true, measuredModelRuns: 0 }));
+  omittedConditions: scoped.length, longCases: 2, missingTestFields: 8, localRecordOnly: true, measuredModelRuns: 0 }));

@@ -77,12 +77,12 @@ function fixture(dir: string) {
       triage_json: JSON.stringify({ verdict: "worth_reading", takeaways: [body] }), critique_json: "{}" }));
     origin.record("triage", id, triageDigest(get()));
     assert.ok(store.updateItem(owner, id, "LINKING", "READY", { connections_json: "[]" }));
-    function propose(text: string) {
+    function prepare() {
       const { knowledge, disclosure } = open();
       disclosure.capture(get(), contentDigest);
-      return createWikiCompiler({ db, owner, knowledge, disclosure }).prepare(get(), body).propose(text);
+      return createWikiCompiler({ db, owner, knowledge, disclosure }).prepare(get(), body);
     }
-    return { id, path, grantId, propose };
+    return { id, path, grantId, prepare, propose: (text: string) => prepare().propose(text) };
   }
   const status = (id: string) => store.getProposal(owner, id)!.status;
   const refs = createWikiReviewRefs(Date.now);
@@ -257,6 +257,39 @@ function rankedTitles(f: Fixture, secondTitle: boolean) {
 function ambiguousBeyondTopFive(f: Fixture) { rankedTitles(f, true); }
 function uniqueBeyondTopFive(f: Fixture) { rankedTitles(f, false); }
 
+// The new page has not yet been indexed. Neither a Worker response nor
+// a previously issued review should silently commit an ambiguous target.
+function lateTitle(f: Fixture, when: "worker" | "approval") {
+  const base = "# Birch\nBirch field observations.\n";
+  const target = "wiki/topics/Birch.md";
+  const other = "wiki/topics/Hazel.md";
+  const extra = "# Hazel\nTree observations.\n";
+  const body = "Birch grows near Hazel.";
+  f.edit(target, base);
+  const prepared = f.capture(body).prepare();
+  if (when === "worker") f.edit(other, extra);
+  const row = prepared.propose(base + body);
+  assert.equal(row.target_rel_path, target);
+  if (when === "worker") {
+    assert.equal(row.status, "NEEDS_REVIEW");
+    const view = f.open().review(row.proposal_id);
+    assert.ok(view && !view.canApply && !view.reviewDigest);
+    assert.deepEqual(view.gaps, ["target_ambiguous"]);
+  } else {
+    const ticket = f.approve(row);
+    f.edit(other, extra);
+    assert.throws(() => f.open().apply(ticket.id, ticket.digest), stale);
+    assert.equal(f.status(ticket.id), "SUPERSEDED");
+  }
+  assert.equal(f.read(target), base);
+  assert.equal(f.read(other), extra);
+  assert.deepEqual(f.writes, []);
+  assert.deepEqual(f.conflicts(), []);
+}
+
+function competingTitleDuringWorker(f: Fixture) { lateTitle(f, "worker"); }
+function competingTitleBeforeApply(f: Fixture) { lateTitle(f, "approval"); }
+
 function historicalReceipt(f: Fixture) {
   const first = "Maple observations include seeds.";
   const second = "Maple records include drawings.";
@@ -328,7 +361,7 @@ async function lint(f: Fixture) {
 }
 
 for (const check of [rebuild, revoke, conflict, ambiguous, legacy, lint,
-  ambiguousBeyondTopFive, uniqueBeyondTopFive, historicalReceipt]) {
+  ambiguousBeyondTopFive, uniqueBeyondTopFive, competingTitleDuringWorker, competingTitleBeforeApply, historicalReceipt]) {
   const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m2-decisions-"));
   try {
     const f = fixture(dir);
