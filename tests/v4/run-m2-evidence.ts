@@ -121,6 +121,11 @@ for (const [label, input, draft] of denied) {
 // These are complete original lines, not a sentence prefix. Neither
 // the line break nor an unfamiliar scope marker can remove a condition.
 const scoped = [
+  newer + " 该说法有误。",
+  newer + " 32 位版本除外。",
+  newer + " Support is confined to ARM64.",
+  newer + " 4 GiB RAM minimum.",
+  "测试版专属。" + newer,
   "Under a developer preview agreement,\n" + newer,
   newer + "\r\nuntil the preview expires.",
   newer + "\nEnvironment: supervised deployments.",
@@ -140,6 +145,8 @@ for (const source of scoped) {
   assert.equal((checked.claims[0]!.assessment as { support: string }).support, "needs_review");
   assert.equal(verifyWikiDraft(pair(source, null), "# Nova\n" + newer).approved, false);
 }
+const correction = "星云 2.0 支持 Linux。";
+assert.equal(verifyWikiDraft(pair(correction + "该说法有误。", null), "# 星云\n" + correction).approved, false);
 const limited = "# Nova\nUnder a legacy agreement,\nNova 5.1 supports FreeBSD.\n";
 const scopedOpposite = verifyWikiDraft(pair(negative, limited), limited + negative);
 assert.equal(scopedOpposite.relation, "unclear");

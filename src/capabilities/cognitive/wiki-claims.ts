@@ -75,10 +75,28 @@ function omittedQualifier(text: string, selected: Fact[], source = true) {
   const header = /^\uFEFF?---\r?\n(?:(?:x-aegispi-)?(?:sensitivity|local-only):[ \t]*(?:normal|private|true|false)\r?\n)+---\r?\n/u.exec(text);
   const start = header?.[0].length ?? 0;
   const plain = selected.every(row => !row.subject && !row.quantity && !row.platform && !row.condition);
+  // A selected sentence does not cover the rest of its physical line.
+  // Treat standalone identifier labels and repeated padding as non-prose.
+  // Any other unquoted text on that line may narrow or correct the claim.
+  const substantive = (fragment: string) => fragment.split(/\s+/u).some(token => {
+    const word = token.replace(/[.。]$/u, "");
+    return /[\p{L}\p{N}]/u.test(word) && !/^[A-Z]+(?:_[A-Z]+)+$/u.test(word) &&
+      !/^(\p{L})\1{15,}$/u.test(word);
+  });
   for (const line of text.matchAll(/[^\r\n\u2028\u2029]+/gu)) {
     const value = line[0].trim();
     if (!value || line.index < start) continue;
-    if (spans.some(s => s.start < line.index + line[0].length && s.end > line.index)) continue;
+    const end = line.index + line[0].length;
+    let cursor = line.index;
+    for (const span of spans) {
+      if (span.end <= cursor || span.start >= end) continue;
+      if (substantive(text.slice(cursor, span.start))) return true;
+      cursor = span.end;
+    }
+    if (cursor > line.index) {
+      if (substantive(text.slice(cursor, end))) return true;
+      continue;
+    }
     const heading = /^#{1,6}[ \t]+(.+)$/u.exec(value);
     if (heading && matchesHeading(heading[1]!, selected)) continue;
     // Separate complete, unscoped observations with a repeated explicit
