@@ -16,6 +16,7 @@ import { revokeVaultPolicy } from "../../src/governance/vault-ledger.ts";
 import { createCognitiveDisclosure } from "../../src/runtime/cognitive-disclosure.ts";
 import { createResearchEvidence } from "../../src/runtime/research-evidence.ts";
 import { createVaultWorkspace } from "../../src/runtime/vault-workspace.ts";
+import { createRadarScheduler } from "../../src/runtime/radar-scheduler.ts";
 import { createWatchRuntime, type WatchServices } from "../../src/runtime/watch-runtime.ts";
 import { a, b, epoch, gap, minute, model, rule } from "./m4-store-fixture.ts";
 
@@ -37,7 +38,35 @@ let reads = 0, modelAttempts = 0, assertions = 0;
 let now = Date.UTC(2026, 11, 12, 6), page = a, status = 200;
 let release: (() => void) | undefined;
 let pause: Promise<void> | undefined;
+// Two controlled barriers separate the web origins of the two flows. A
+// pending request in either lane must not postpone the *next* poll of the
+// other; all triggers still go through the one existing radar entry point.
+const latch = () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  return { pending, release };
+};
+const slowWatch = latch(), slowFeed = latch();
+let watchTurns = 0, feedTurns = 0;
+const observed = async (predicate: () => boolean) => {
+  const end = Date.now() + 8_000;
+  while (!predicate() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+  return predicate();
+};
 const server = createServer(async (req, res) => {
+  if (req.url === "/slow") {
+    if (++watchTurns === 1) await slowWatch.pending;
+    res.writeHead(200, { "Content-Type": "text/plain;charset=utf-8" }).end(a);
+    return;
+  }
+  if (req.url === "/feed" || req.url === "/slow-feed") {
+    ++feedTurns;
+    if (req.url === "/slow-feed") await slowFeed.pending;
+    res.writeHead(200, { "Content-Type": "application/rss+xml" }).end(
+      '<?xml version="1.0"?><rss version="2.0"><channel><item><title>News</title>' +
+      '<link>https://example.org/a</link><guid>fixture:1</guid></item></channel></rss>');
+    return;
+  }
   assert.equal(req.url, "/reference");
   reads++;
   await pause;
@@ -143,6 +172,48 @@ try {
   await service.poll(owner);
   eq([reads, modelAttempts], [4, 0]);
 
+  let enqueues = 0;
+  // Use 06:00 UTC for this isolated scheduler: outside the Wiki maintenance
+  // window and before the morning briefing. No external services involved.
+  const radarHost = { ...host, config: { ...host.config, zone: "Etc/UTC" } } as typeof host;
+  const radar = createRadarScheduler({ host: () => radarHost, owner: () => owner, assertActive: () => ({ root }), guard,
+    wiki: () => assert.fail("unexpected wiki"), writer: () => assert.fail("unexpected write"),
+    permission: () => assert.fail("unexpected model"), analyze: async () => assert.fail("unexpected model"),
+    enqueue() { enqueues++; return "test"; }, emit() {} });
+  const original = radar.console(owner);
+  const { watch: slow } = await post("create", { ...intent, receipt: randomUUID(), url: web + "/slow" });
+  const independence: boolean[] = [];
+  try {
+    now += minute;
+    const first = radar.poll();
+    assert(await observed(() => watchTurns === 1));
+    const feed = { kind: "rss", name: "news", intervalMinutes: 60, target: web + "/feed" };
+    const source = await original.save(feed);
+    assert(source);
+    const wakeA = [radar.poll(), radar.poll(), radar.poll()];
+    independence.push(await observed(() => enqueues === 1));
+    slowWatch.release();
+    await Promise.all([first, ...wakeA]);
+    eq([watchTurns, feedTurns, enqueues], [1, 1, 1]);
+    assert(original.delete(source.source_id));
+    await original.save({ ...feed, target: web + "/slow-feed" });
+    assert(await observed(() => feedTurns === 2));
+    now += minute;
+    const wakeB = [radar.poll(), radar.poll(), radar.poll()];
+    independence.push(await observed(() => watchTurns === 2));
+    slowFeed.release();
+    await Promise.all(wakeB);
+    eq([watchTurns, feedTurns, enqueues], [2, 2, 2]);
+  } finally {
+    slowWatch.release(); slowFeed.release();
+    await radar.stop();
+  }
+  now += minute;
+  await radar.poll();
+  eq([watchTurns, feedTurns, enqueues], [2, 2, 2]);
+  await post("cancel", { watchId: slow.watchId, ruleVersion: 1 });
+  eq(independence, [true, true]);
+
   const { target } = await post("options", {});
   eq(target?.reserveMu, 100);
   const opt = { ...intent, receipt: randomUUID(), quoteTarget: target };
@@ -170,7 +241,7 @@ try {
   db.exec("UPDATE scopes SET allowed_principals_json='[]'; UPDATE scopes SET allowed_principals_json='[\"owner\"]'");
   await assert.rejects(post("detail", { watchId }), /watch_not_found/);
   eq((await post("list", {})).watches, []);
-  console.log(JSON.stringify({ status: "PASS", assertions, reads, modelAttempts, delivered }));
+  console.log(JSON.stringify({ status: "PASS", assertions, reads, modelAttempts, delivered, independence, watchTurns, feedTurns, enqueues }));
 } finally {
   release?.();
   shutdown.abort(); await service.drain();
