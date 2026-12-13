@@ -35,3 +35,22 @@
 | 终态保存前后 | 可由已提交步骤重建唯一终态，已保存的终态直接复用。取消后允许在途费用结清，不再启动下一步或发布晚到结果。 |
 
 报告只读，不新增任何写回或订阅。计算关闭，不调用通用 Code Mode。未授权联网关闭。没有结果不能解释为反证。
+
+## M3 存储首轮 · Linux 云端
+
+用 `openGovernanceDb(":memory:")` 实测签收基线为 22，未占用 research 表。迁移前先把以下非冻结测试的**当前**断言或对应输出从精确 22 改为精确 23（共 10 文件、24 行），不动任何旧夹具阶段值、旧停点、历史成绩或容许范围。独立提交 `37000e3`。首次 `node tests/v4/run-wiki-revisions.ts` 退出 1：第 203 行空库仍为 22，未满足目标 23。增量迁移及原子预算关联提交 `7e2ff12`。
+
+- `tests/v4/run-{vault-ledger,wiki-migration,wiki-revisions,m2-lint-pagination}.ts`：当前打开、迁移完成、重开与恢复后的版本和匹配摘要；原 19/20/21 的中断、旧授权及来源断言保留。
+- `tests/v3/run-trust-profile-and-vault-writer.ts` 与 `tests/stage3/run-{stage3-foundation,r14a,r14c}.ts`：当前连接与 R14a 当前输出。
+- `tests/stage3/run-post-stage3-migration.ts` 默认完成值与 `tests/stage3/run-all.ts` 的 R08c/d/f 当前目标；保留指定旧停点和其他门禁。
+
+| 实际命令 | 退出码 | 当轮观测 |
+|---|---:|---|
+| `node tests/v4/run-m3-storage.ts` | 0 | v22→23→23；注入迁移中断停 22，12 张旧表逐行一致；上界 100、额度 200/199 允许 2/1 次；校正 80、取消在途后结算 50。两独立数据库连接的同一步竞争与同日竞争各仅 1 笔。 |
+| `node tests/v4/run-wiki-revisions.ts` | 0 | v19/v21→23→23，保留 5 个旧提案。 |
+| `node tests/v4/run-wiki-migration.ts` | 0 | v20→23→23。 |
+| `node tests/v4/run-m2-lint-pagination.ts` | 0 | v21→23，历史 2；原待审 40、可见 3。 |
+| `npm run typecheck` | 0 | 存储和专项加入后的阶段性检查，非产品候选整体验证。 |
+| `node tests/v4/run-vault-ledger.ts`、`node tests/v4/run-m3-storage.ts --paired`、`node tests/v4/run-wiki-revisions.ts --paired` | 各 1 | 宿主启动于 lock.ts:67 抽象地址监听 EPERM，后续配对与相关断言 NOT_RUN；须在支持环境另跑。 |
+
+以上为开发中分批实测，不代表物理出口、配对恢复、进程强杀、浏览器或首个候选的完整复验。
