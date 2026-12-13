@@ -1,0 +1,48 @@
+{
+  "status": "PASS",
+  "keyboardOnlyFlow": {
+    "passed": true,
+    "steps": [
+      "Tab x17 -> [data-action=\"empty-open-capture\"]",
+      "Enter -> open capture composer in approvals",
+      "Insert text -> Tab x1 -> Enter [data-action=\"submit-capture\"]",
+      "Tab x16 -> Enter [data-nav-view=\"workspace\"]",
+      "Tab x11 -> focus [data-wiki-search-input]",
+      "Enter -> submit C2 search",
+      "Tab x4 -> Enter [data-action=\"wiki-locate\"]",
+      "Tab x1 -> Enter [data-action=\"wiki-locate-back\"]",
+      "Focus restored to triggering locate button"
+    ],
+    "pointerActivations": 0,
+    "activations": [
+      "empty-open-capture",
+      "submit-capture",
+      "workspace",
+      "wiki-search-submit",
+      "wiki-locate",
+      "wiki-locate-back"
+    ]
+  },
+  "c2SearchLocate": {
+    "byteMatched": true,
+    "localOnlyVisibleLocally": true,
+    "localOnlyModelLeaks": 0,
+    "handled409": true,
+    "handled404": true,
+    "pathFallbacks": 0
+  },
+  "noDuplicateOnRefresh": true,
+  "droppedAcknowledgement": true,
+  "revokedScopePurged": true,
+  "delayedLocationDiscarded": true,
+  "mobile": {
+    "scrollTop": 979,
+    "focusRestored": true,
+    "zoom": 2,
+    "touch": true
+  },
+  "noResearchOnReaderClose": true,
+  "sidebarBadgeVerified": true,
+  "boundMuDisplayed": true,
+  "mobileAndReducedMotionZeroOverflow": true
+}
