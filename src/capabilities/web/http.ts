@@ -137,6 +137,8 @@ export interface WebHttpOptions {
   body?: string;
   jsonOnly?: boolean;
   checkUrl?: (url: URL) => void;
+  /** Synchronous authority recheck after DNS pinning, before each socket is opened. */
+  beforeRequest?: () => void;
 }
 
 function requestPinned(url: URL, pinned: Address, signal: AbortSignal, opts: WebHttpOptions): Promise<IncomingMessage> {
@@ -166,6 +168,8 @@ export async function readWebResponse(initialUrl: URL, opts: WebHttpOptions = {}
       signal.throwIfAborted();
       opts.checkUrl?.(url);
       const address = await pinnedAddress(url, signal, Boolean(opts.allowPrivate), opts.fixture);
+      signal.throwIfAborted();
+      opts.beforeRequest?.();
       const response = await requestPinned(url, address, signal, opts);
       const status = response.statusCode ?? 0;
       try {
