@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { archiveCapture, archivePath, parseCaptureBatch } from "../../src/capabilities/cognitive/capture.ts";
+import { readResearchPage } from "../../src/capabilities/cognitive/research-web.ts";
+import * as condition from "../../src/capabilities/cognitive/watch-condition.ts";
 import { readSentinelMatch } from "../../src/capabilities/cognitive/sentinel.ts";
 import { ensureVaultStructure } from "../../src/capabilities/cognitive/vault-writer.ts";
 import { judgeWatch, parseWatchRule } from "../../src/capabilities/cognitive/watch-condition.ts";
@@ -43,8 +48,8 @@ const cost: Partial<WatchRule> = { subject: "云杉 5.1", metric: "月费", scop
   operator: "lte", threshold: 10.25 };
 
 function check(label: string, content: string, status: "met" | "unmet" | "unknown", value: number | null,
-  changes: Partial<WatchRule> = {}, candidate?: unknown, quote = content) {
-  const result = judgeWatch({ ...rule, ...changes }, content, candidate);
+  changes: Partial<WatchRule> = {}, candidate?: unknown, quote = content, witness?: (s: string) => boolean) {
+  const result = judgeWatch({ ...rule, ...changes }, content, candidate, witness);
   assert.equal(result.status, status, label);
   assert.equal(result.value, value, label);
   assert.match(result.reason, /^[a-z0-9_]{1,100}$/u, label);
@@ -159,6 +164,74 @@ const wrong = adjacent.filter(([, text, change]) => judgeWatch({ ...rule, ...cha
 assert.deepEqual(wrong.map(([label]) => label), [], "ambiguous observations must stay unknown");
 for (const [label, text, change] of adjacent) check(label, text, "unknown", null, change);
 for (const [label, text] of independent) check(label, text, "met", 4, {}, undefined, B);
+
+// A bare heading, quotation, code example or two unrelated blocks must
+// not become an observation just because the standard reader flattens
+// markup. Check the same actual extraction with and without an adviser.
+async function htmlContext() {
+  const release = "Cobalt 4.0 supports Linux.";
+  const cases: [string, string, string, string, boolean][] = [
+    ["subtitle", "<h2>" + release + "</h2>", release, release, false],
+    ["indirect", "<blockquote><p>" + release + "</p></blockquote>", release, release, false],
+    ["nested quote", "<blockquote><q></q>" + B + "</blockquote>", B, B, false],
+    ["example", "<pre>" + B + "</pre>", B, B, false],
+    ["inline code", "<p>Cobalt 3.7 Linux CPU: <code>4</code> 核。</p>", B, B, false],
+    ["table header", "<table><tr><th>" + B + "</th></tr></table>", B, B, false],
+    ["caption", "<figcaption>" + B + "</figcaption>", B, B, false],
+    ["navigation", "<nav>" + B + "</nav>", B, B, false],
+    ["two paragraphs", "<p>Cobalt 3.7 Linux</p><p>CPU: 4 核。</p>", B, B, false],
+    ["malformed", "<blockquote><p>" + B + "</p>", B, B, false],
+    ["qualified by title", "<h2>Correction.</h2><p>" + B + "</p>", "Correction. " + B, B, false],
+    ["paragraph", "<p>" + B + "</p>", B, B, true],
+    ["inline text", "<p>Cobalt 3.7 Linux CPU: <strong>4</strong> 核。</p>", B, B, true],
+    ["entities", "<main><p>Cobalt 3.7 Linux CPU: 4&nbsp;核。</p></main>", B, B, true],
+    ["body release", "<h2>Report.</h2><p>" + release + "</p>", "Report. " + release, release, true],
+  ];
+  let body = "", hits = 0;
+  const server = createServer((req, res) => {
+    assert.equal(req.method, "GET");
+    assert.equal(req.url, "/article");
+    hits++;
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(body);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+  const mismatches: string[] = [];
+  try {
+    for (const [name, html, expected, quote, direct] of cases) {
+      body = html;
+      const options = { signal: AbortSignal.timeout(10_000), now: Date.now, check() {},
+        fixture: { loopbackOrigins: [origin] }, guard: (s: string) => assert.ok(scanMemoryText(s).clean) };
+      const prior = await readResearchPage(origin + "/article", options);
+      assert.equal(prior?.content, expected, name);
+      let witness: ((s: string) => boolean) | undefined;
+      const capture = { ...options, observeHtml(markup: string) {
+        assert.equal(markup, html);
+        witness = condition.watchHtmlWitness(markup);
+      } };
+      const page = await readResearchPage(origin + "/article", capture);
+      assert.ok(page);
+      assert.equal(page.content, expected);
+      assert.equal(page.contentSha256, prior.contentSha256);
+      assert.equal(page.coverage, "extracted");
+      const change = quote === release ? major : {};
+      for (const candidate of [undefined, suggestion(quote)]) {
+        const actual = judgeWatch({ ...rule, ...change }, page.content, candidate, witness);
+        const status = direct ? "met" : "unknown";
+        if (actual.status !== status) mismatches.push(name + (candidate ? " (suggestion)" : " (local)"));
+        else check(name, expected, status, direct ? 4 : null, change, candidate, quote, witness);
+      }
+    }
+    assert.equal(hits, cases.length * 2);
+    assert.deepEqual(mismatches, [], "HTML role must be checked before accepting an observation");
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
+}
+await htmlContext();
 
 const h03 = { wikiClaims: 0, history: 0, edited: 0, expired: 0, missing: 0, revoked: 0, research: 0, unrelated: 0, additive: 0, scopes: 0 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
