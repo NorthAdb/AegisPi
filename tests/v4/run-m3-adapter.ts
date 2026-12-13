@@ -124,6 +124,11 @@ async function scenario(changes: object, sequence: unknown[], reason: string, se
   const result = await terminal(submit(input(changes)));
   assert.equal(result.reason, reason, JSON.stringify({ expected: reason, got: result.reason, status: result.status,
     steps: researchSteps(db, result).map(s => [s.action, s.status, Boolean(s.requestId)]) }));
+  // Classify independently of the product status, including failure with no
+  // trusted attribution. A failed decision must not look like a partial report.
+  const expected = reason === "scope_complete" ? "completed" : reason === "model_unavailable" ? "failed" : "partial";
+  assert.equal(result.status, expected);
+  assert.equal(result.report !== null, expected !== "failed");
   assert.equal((await fake.stats()).totalPhysicalRequests - before, sends);
   assert.equal(JSON.parse(getPairedManifest(db)!.known_pi_task_ids_json).includes(result.piTaskId), true);
   return result;
@@ -173,7 +178,12 @@ try {
   assert.throws(() => call("create", denied), /research_invalid/);
   assert.throws(() => call("create", input({ deadlineAt: time })), /research_invalid/);
   attributed = false;
-  await scenario({}, [finish], "model_unavailable", 0);
+  const failed = await scenario({}, [finish], "model_unavailable", 0);
+  assert.deepEqual(researchSteps(db, failed).map(s => [s.status, s.requestId]), [["failed", null]]);
+  assert.throws(() => call("resume", key(failed)), /research_stale/);
+  runtime.kick();
+  runtime.kick();
+  assert.equal(getResearchTask(db, failed)?.status, "failed");
   attributed = true;
   const known = slot.priceSchedule;
   slot.priceSchedule = null;
