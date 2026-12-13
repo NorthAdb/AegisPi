@@ -104,7 +104,7 @@ export function appendObservation(db: DatabaseSync, w: Watch, c: WatchCheck, inp
   const bytes = verify(w, input);
   const { now, assessment: a } = input;
   const versionId = bytes ? freeze(db, w, c, bytes, input.coverage!, now) : null;
-  const prior = db.prepare(`SELECT v.content_sha256,v.coverage,r.rule_json FROM watch_checks c
+  const prior = db.prepare(`SELECT v.content_sha256,v.coverage,r.rule_json,c.outcome FROM watch_checks c
     JOIN watch_versions v ON v.version_id=c.version_id
     JOIN watch_rules r ON r.watch_id=c.watch_id AND r.rule_version=c.rule_version
     WHERE c.watch_id=? AND c.status='finished' AND c.version_id=? ORDER BY c.seq DESC LIMIT 1`)
@@ -112,10 +112,15 @@ export function appendObservation(db: DatabaseSync, w: Watch, c: WatchCheck, inp
   if (c.previousVersionId && !prior) stale();
   const changed = Boolean(prior && bytes && (prior.content_sha256 !== sha256BytesHex(bytes) || prior.coverage !== input.coverage));
   const ruleChanged = Boolean(prior && bytes && prior.rule_json !== canonicalJson(w.rule));
-  const known = db.prepare(`SELECT assessment_json FROM watch_checks
+  const known = db.prepare(`SELECT assessment_json,version_id FROM watch_checks
     WHERE watch_id=? AND status='finished' AND outcome<>'unknown' ORDER BY seq DESC LIMIT 1`).get(w.watchId);
   const previous: WatchJudgment | null = known ? JSON.parse(String(known.assessment_json)) : null;
-  const eventId = changed || ruleChanged ? randomUUID() : null;
+  // The preceding body may already be B, but a prior failed suggestion
+  // did not establish its value. Bind a later confirmation to the last
+  // provable A, not the intervening unknown and not a sibling's check.
+  const confirmed = !changed && !ruleChanged && prior?.outcome === "unknown" &&
+    previous && a.status !== "unknown" && (previous.status !== a.status || previous.value !== a.value);
+  const eventId = changed || ruleChanged || confirmed ? randomUUID() : null;
   const outcome: WatchCheck["outcome"] = a.status === "unknown" ? "unknown"
     : !previous ? "baseline" : !eventId ? "unchanged" : a.status;
   const notify = Boolean(eventId && a.status === "met" && previous &&
@@ -129,7 +134,8 @@ export function appendObservation(db: DatabaseSync, w: Watch, c: WatchCheck, inp
   if (eventId) {
     db.prepare(`INSERT INTO watch_events(event_id,watch_id,check_id,rule_version,kind,previous_version_id,version_id,created_at)
       VALUES(?,?,?,?,?,?,?,?)`).run(eventId, w.watchId, c.checkId, w.ruleVersion,
-      changed && ruleChanged ? "both" : changed ? "content" : "rule", c.previousVersionId, versionId, now);
+      confirmed ? "confirmed" : changed && ruleChanged ? "both" : changed ? "content" : "rule",
+      confirmed ? String(known!.version_id) : c.previousVersionId, versionId, now);
     if (notify) reminder(db, w, eventId, now);
   }
   return notify;

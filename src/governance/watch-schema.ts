@@ -91,7 +91,7 @@ export function migrateWatches(db: DatabaseSync, transaction: typeof withImmedia
 
       CREATE TABLE watch_events (
         event_id TEXT PRIMARY KEY NOT NULL, watch_id TEXT NOT NULL, check_id TEXT NOT NULL,
-        rule_version INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('content','rule','both')),
+        rule_version INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('content','rule','both','confirmed')),
         previous_version_id TEXT NOT NULL REFERENCES watch_versions(version_id),
         version_id TEXT NOT NULL REFERENCES watch_versions(version_id), created_at INTEGER NOT NULL,
         UNIQUE(watch_id,check_id), UNIQUE(watch_id,rule_version,event_id),
