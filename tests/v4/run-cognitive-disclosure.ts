@@ -108,7 +108,7 @@ try {
   assert.equal((await fake.stats()).totalPhysicalRequests, 5);
   assert.equal((await file(privatePage)).granted, false);
   host.govDb.exec("DROP TRIGGER retract_link");
-  const raw = await done(capture("---\nsensitivity: private\n---\nPRIVATE_CAPTURE"));
+  const raw = await done(capture("---\nsensitivity: private\n---\nDerived PRIVATE_CAPTURE"));
   const source = raw.rawPath + "/source.md";
   assert.equal(raw.errorCode, "cognitive_disclosure_required");
   assert.equal((await file(source)).forbidden, false);
@@ -131,11 +131,13 @@ try {
   assert.equal((await fake.stats()).totalPhysicalRequests, 7);
   assert.equal(api().proposals(null, 20, 0).length, 0);
   await grant(source, true, "worker");
-  await fake.queue({ scripts: [script({ content: "# Derived\nInherited material.\n", summary: "Derived summary" }, worker)] });
+  await fake.queue({ scripts: [script({ content: "# Derived\nDerived PRIVATE_CAPTURE\n", summary: "Derived summary" }, worker)] });
   api().compile(raw.id);
   assert.equal((await done(raw.id)).status, "READY");
   const proposal = api().proposals(null, 20, 0)[0]!;
-  assert.equal(api().apply(proposal.id)?.status, "APPLIED");
+  const reviewed = api().review(proposal.id);
+  assert.ok(reviewed?.reviewDigest);
+  assert.equal(api().apply(proposal.id, reviewed.reviewDigest)?.status, "APPLIED");
   assert.ok(indexed(proposal.path), "managed publication was not indexed");
   assert.equal((await file(proposal.path)).automatic, false);
   assert.equal((await file(proposal.path)).forbidden, false);
@@ -145,11 +147,15 @@ try {
   assert.equal((await done(capture("Derived article."))).status, "READY");
   const stats = await fake.stats();
   assert.equal(stats.totalPhysicalRequests, 9);
-  assert.equal(stats.records.filter(row => row.markerHits?.PRIVATE_CAPTURE).length, 2);
+  // M2 rereads the original for the separately authorized Worker, never on the
+  // earlier denied attempt or the final post-revocation related-page lookup.
+  assert.deepEqual(stats.records.filter(row => row.markerHits?.PRIVATE_CAPTURE)
+    .map(row => [row.seq, row.model]), [[6, router], [7, router], [8, worker]]);
   assert.ok(stats.records.every(row => hidden.every(marker => !row.markerHits?.[marker])));
   console.log(JSON.stringify({ status: "PASS", physicalRequests: stats.totalPhysicalRequests, forbiddenMarkers: hidden.length,
     restrictedIndexed: restricted.length, scanRefusals: 1, capacityRefusals: 1, managedRefresh: true,
-    leaked: 0, latePublications: 0, staleRetrySends: 0, privateRouterReceipts: 2, workerIsolated: true, inherited: true }));
+    leaked: 0, latePublications: 0, staleRetrySends: 0, privateRouterReceipts: 2, privateWorkerReceipts: 1,
+    workerIsolated: true, inherited: true }));
 } finally {
   await fixture?.close();
   await fake.stop();

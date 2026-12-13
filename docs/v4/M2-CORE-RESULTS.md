@@ -41,3 +41,9 @@
 
 - 7710c11 为 HTTP 实现。已根据使用者单独批准，以 **4d178f4** 独立提交且仅修订非冻结“现行库”的 21→22 共 15 行：tests/stage3/ 下 run-all.ts（传当前目标版本）、run-post-stage3-migration.ts（默认目标）、run-r14a.ts、run-r14c.ts、run-stage3-foundation.ts；tests/v3/run-trust-profile-and-vault-writer.ts；tests/v4/run-vault-ledger.ts、run-wiki-migration.ts。当代输出同步精确数值。来源 14/15/17/19/20 不动，历史快照、成绩、阈值、旧 v21 数据均不改，不接收版本区间。
 - `node tests/v4/run-wiki-revisions.ts` → 0，新增真实 19→22→22，21（先中断验证回滚）→22→22，双序列、身份、旧决定、完整性、幂等、过期原典、撤权、UNKNOWN 与通知持久化。加 `--paired` → 1（宿主锁 EPERM，完整备份还原 NOT_RUN）。`node tests/stage3/run-all.ts --check-foundation` → 0，layerBoundary、lockIntegrity、frozenPaths 同时通过。
+
+## 07 / 正确增补与旧客户端用例
+
+- b9a1933 加强持久化与配对恢复；9150fdd 加强双边证据、标题绑定、限定词及实测边界。`node tests/v4/run-m2-evidence.ts` → 0，含 28 个语义拒绝、长文 2、实测撤字段 8。旧页只能从无派生的原始页和完整本地 project-test:/personal-decision: 单行结构记录分类；说明的是记录本身，不代替重新实测。
+- 当前版（非历史快照）原假模型整页替换/虚构正文现必须拒绝，因此 tests/v3/run-cognitive-pipeline.ts、tests/v3/run-inbox-e2e.ts 用真实材料逐句增补并先 review，强化空批准拒绝、原字节、脚注、索引和冲突验证，保留双重启与两套浏览器断言；tests/v4/run-cognitive-disclosure.ts 同步真实原典、独立 worker 授权，原 9 次物理请求和 13 禁发标记不变，改为精确验证第 6/7 次 router、第 8 次 worker、第 9 次无披露。
+- 以上三脚本直接 `node <路径>` 及 inbox 加 `--app-events` 均 1，宿主锁 EPERM，相应完整断言 NOT_RUN。独立生产模块工作树 smoke 通过受控批准/冲突各两例及私有授权分离与继承，非宿主或浏览器成绩。
