@@ -186,11 +186,20 @@ export function createWatchStore(db: DatabaseSync) {
       verifyOrigin(db, input);
       const spec = canonicalJson({ origin, originSnapshot, url, quoteTarget, quoteReserveMu: input.quoteReserveMu });
       const watchId = randomUUID();
-      const sourceId = sha256Hex(canonicalJson([...ownerArgs(input), "web", url]));
+      // A URL is stable only inside the current read generation. An old
+      // capture time, parent or reference must never reappear after a new
+      // grant, even when the freshly fetched body happens to be identical.
+      const policy = vaultPolicyRevision(db, input);
+      const peer = db.prepare(`SELECT source_id,spec_json,spec_hash FROM watches WHERE ${ownerWhere}
+        AND runtime_epoch=? AND scope_epoch=? AND policy_revision=? AND read_revoked=0
+        AND json_extract(spec_json,'$.url')=? LIMIT 1`)
+        .get(...ownerArgs(input), runtimeEpoch, actor.scopeEpoch, policy, url);
+      if (peer && sha256Hex(String(peer.spec_json)) !== peer.spec_hash) stale();
+      const sourceId = peer ? String(peer.source_id) : randomUUID();
       db.prepare(`INSERT INTO watches(watch_id,principal_id,scope_id,vault_binding,runtime_epoch,scope_epoch,
         policy_revision,receipt,intent_hash,source_id,spec_json,spec_hash,rule_version,next_due_at,created_at,updated_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`)
-        .run(watchId, ...ownerArgs(input), runtimeEpoch, actor.scopeEpoch, vaultPolicyRevision(db, input),
+        .run(watchId, ...ownerArgs(input), runtimeEpoch, actor.scopeEpoch, policy,
           key, input.intentHash, sourceId, spec, sha256Hex(spec), now + input.intervalMinutes * 60_000, now, now);
       putRule(db, watchId, 1, input);
       return get(input, watchId) ?? stale();
