@@ -1,3 +1,5 @@
+import { wikiRequest } from "./wiki-request.ts";
+import { createWikiHttp } from "../runtime/wiki-http.ts";
 import { excludeBackgroundConversations } from "../governance/conversation-metadata.ts";
 import { isShadowConversation } from "../governance/conversation-authority.ts";
 import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleTokenFingerprints } from "../governance/credentials.ts";
@@ -727,6 +729,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   const activeRequests = new Set<Promise<Response>>();
 
   // Host & Origin guard middleware
+  const wikiHttp = createWikiHttp(config.host.govDb, () => Date.now());
+  app.use("/api/v3/wiki/*", async (c, next) => {
+    c.header("cache-control", "no-store");
+    await next();
+    c.res.headers.set("cache-control", "no-store");
+  });
   app.use("*", async (c, next) => {
     if (closingWeb) return c.json({ error: "host_restarting" }, 503);
     const hostHeader = c.req.header("host");
@@ -878,6 +886,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   app.post("/api/auth/logout", (c) => {
     const session = c.get("authSession");
+    wikiHttp.logout(session.tokenDigest);
     revokeWebSession(config.host.govDb, session.tokenDigest, nowFn());
     projectionHub.closeStreamsForSession(session.tokenDigest);
     for (const [abort, digest] of todoStreams) {
@@ -3091,6 +3100,26 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       const proposal = service[action](c.req.param("id") ?? "");
       return proposal ? c.json({ ok: true, proposal }) : c.json({ ok: false, error: "not_found" }, 404);
     }));
+  }
+  for (const operation of ["search", "locate"] as const) {
+    app.post("/api/v3/wiki/" + operation, bodyLimit({ maxSize: 8192,
+      onError: c => c.json({ ok: false, error: "too_large" }, 413) }), async c => {
+      const origin = c.req.header("origin");
+      if (!origin || new URL(origin).host !== c.req.header("host")) return c.json({ ok: false, error: "invalid_origin" }, 403);
+      const input = await wikiRequest(operation, c.req.raw);
+      const session = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], nowFn());
+      if (!session) return c.json({ error: "unauthorized" }, 401);
+      return withCognitive((ctx, service) => {
+        if (!service.canCapture) return ctx.json({ ok: false, error: "cognitive_forbidden" }, 403);
+        if (!input || Object.keys(ctx.req.query()).some(key => key !== "scopeId")) {
+          return ctx.json({ ok: false, error: "invalid_request" }, 400);
+        }
+        if (input.operation === "search") return ctx.json(wikiHttp.search(service, session.tokenDigest, input.query, input.limit));
+        const result = wikiHttp.locate(service, session.tokenDigest, input.ref);
+        if (typeof result === "string") return ctx.json({ ok: false, error: result }, result === "not_found" ? 404 : 409);
+        return ctx.json(result);
+      })(c);
+    });
   }
   app.get("/api/v3/wiki/tree", withCognitive((c, service) => {
     const directory = c.req.query("directory");

@@ -472,6 +472,8 @@ export function createCognitivePipeline(options: {
           const proposal = repository.getProposal(owner, id);
           return proposal && projectProposal(proposal);
         },
+        search: (query: string, limit: number) => wiki(owner).search(query, limit),
+        locate: (ref: Parameters<typeof knowledge.locate>[0]) => wiki(owner).locate(ref),
         tree: knowledge.tree, titledTree: knowledge.titledTree, file: knowledge.read,
       };
     },
