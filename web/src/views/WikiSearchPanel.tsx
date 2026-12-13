@@ -55,6 +55,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
   const [error, setError] = useState<{ kind: "error" | "stale" | "forbidden"; message: string; canRetrySearch?: boolean } | null>(null);
 
   const searchSeqRef = useRef(0);
+  const activeHits = useRef<WikiSearchHit[]>([]);
   const locateSeqRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
   const locateAbortRef = useRef<AbortController | null>(null);
@@ -67,6 +68,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
     locateSeqRef.current += 1;
     searchAbortRef.current?.abort();
     locateAbortRef.current?.abort();
+    activeHits.current = [];
     setHits([]);
     setLocated(null);
     setSelectedRef(null);
@@ -118,17 +120,13 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
       return;
     }
 
-    const seq = ++searchSeqRef.current;
-    locateSeqRef.current += 1;
-    searchAbortRef.current?.abort();
-    locateAbortRef.current?.abort();
+    // Invalidate the entire previous result set before awaiting the host.
+    clearSensitiveResults(true);
+    const seq = searchSeqRef.current;
     const controller = new AbortController();
     searchAbortRef.current = controller;
 
     setSearching(true);
-    setLocatingRef(null);
-    setLocated(null);
-    setSelectedRef(null);
     setError(null);
     lastQueryRef.current = { query: inputQuery, limit: inputLimit };
 
@@ -140,6 +138,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
         setHasSearched(true);
         setIndexVersion(data.indexVersion);
         setCoverage(data.coverage);
+        activeHits.current = data.hits;
         setHits(data.hits);
         setError(null);
         return;
@@ -170,7 +169,10 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
   };
 
   const runLocate = async (hit: WikiSearchHit) => {
+    if (!activeHits.current.includes(hit)) return;
+    const batch = searchSeqRef.current;
     const seq = ++locateSeqRef.current;
+    const current = () => batch === searchSeqRef.current && seq === locateSeqRef.current && activeHits.current.includes(hit);
     locateAbortRef.current?.abort();
     const controller = new AbortController();
     locateAbortRef.current = controller;
@@ -182,7 +184,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
 
     try {
       const { status, data } = await locateWiki(hit.ref, controller.signal);
-      if (seq !== locateSeqRef.current) return;
+      if (!current()) return;
 
       if (status === 200 && data.ok) {
         setLocated(data);
@@ -202,8 +204,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
         setError({ kind: "stale", message: "该定位引用已失效或不可用，旧结果已清除。请重新搜索。", canRetrySearch: Boolean(lastQueryRef.current) });
       } else if (status === 409) {
         // File version changed; prompt re-search without falling back to path reads
-        setLocated(null);
-        setSelectedRef(null);
+        clearSensitiveResults(true);
         setError({ kind: "stale", message: "原文档版本已变化，请重新搜索以获取最新原文窗口。", canRetrySearch: Boolean(lastQueryRef.current) });
       } else if (status === 400 || status === 413) {
         setLocated(null);
@@ -214,11 +215,11 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
         setError({ kind: "error", message: `定位原文失败（状态 ${status}），请稍后重试。` });
       }
     } catch (err) {
-      if (seq !== locateSeqRef.current || (err instanceof DOMException && err.name === "AbortError")) return;
+      if (!current() || (err instanceof DOMException && err.name === "AbortError")) return;
       setLocated(null);
       setError({ kind: "error", message: "定位请求中断或超时，请检查本机服务后重试。" });
     } finally {
-      if (seq === locateSeqRef.current) setLocatingRef(null);
+      if (current()) setLocatingRef(null);
     }
   };
 

@@ -199,6 +199,24 @@ try {
   assert.ok(c2Urls.every((r) => !r.url.includes("?query=") && !r.url.includes("?ref=") && !r.url.includes("22.23.5")),
     "C2 search/locate must pass query/ref only in JSON body");
 
+  // Hold real host responses after receipt. Even a transport that ignores abort
+  // must not publish an old location into a newer result set.
+  await cdp.evalJs(`(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const kind = String(input).split('/').pop();
+      if (!['search', 'locate'].includes(kind)) return send(input, init);
+      const reply = await send(input, init);
+      const buffered = new Response(await reply.arrayBuffer(), {status: reply.status, headers: reply.headers});
+      await new Promise(resolve => window['release_' + kind] = resolve);
+      window['released_' + kind] = true;
+      return buffered;
+    };
+    window.restoreTransport = () => { window.fetch = send; };
+  })()`);
+  await clickConsole(cdp, '[data-action="wiki-locate"]');
+  await cdp.waitFor("!!window.release_locate");
+
   // 3. Local-only page IS searchable & locatable locally, with 0 leaks in model requests
   await cdp.evalJs(`(() => {
     const input = document.querySelector('[data-wiki-search-input]');
@@ -206,7 +224,15 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await clickConsole(cdp, '[data-action="wiki-search-submit"]');
+  await cdp.waitFor("!!window.release_search");
+  assert.equal(await cdp.evalJs("document.querySelectorAll('[data-wiki-hit],[data-wiki-located],[data-wiki-search-meta]').length"), 0,
+    "pending search must remove the previous cards, controls and counts");
+  await cdp.evalJs("window.release_search(); true");
   await cdp.waitFor("document.querySelector('[data-wiki-hit]')?.textContent.includes('仅本地私密参考')");
+  await cdp.evalJs("window.restoreTransport(); window.release_locate(); true");
+  await cdp.waitFor("window.released_locate");
+  await cdp.evalJs("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-wiki-located]')"), false, "stale location was published");
   await clickConsole(cdp, '[data-action="wiki-locate"]');
   await cdp.waitFor(`document.querySelector('[data-wiki-located-text]')?.textContent.includes(${JSON.stringify(localOnlyCanary)})`);
   const modelStats = await fake.stats();
