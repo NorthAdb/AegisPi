@@ -3,7 +3,7 @@
 // on the very same host. Browser inspection is never the authority for a fee,
 // permission, delivered notification, historical version or disk write.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eventually } from "../v3/cognitive-fixture.ts";
@@ -15,6 +15,9 @@ const lab = await startLab();
 type Api = Awaited<ReturnType<typeof lab.start>>;
 type Views = Awaited<ReturnType<typeof import("./m4-flow-views.ts").openFlowViews>>;
 const { fake, vault, url, state, inspect } = lab;
+// M2 timestamps its archive on the wall clock. This later controlled UTC
+// morning keeps the simulated checks after that archive and before 07:00.
+state.now = new Date(Date.now() + 86_400_000).setUTCHours(6, 0, 0, 0);
 let app: Api | undefined, views: Views | undefined, browser = "", flowFrames = 0;
 const file = (path: string) => readFileSync(join(vault, path), "utf8");
 const oldPage = "wiki/topics/Cobalt.md", otherPage = "wiki/topics/Bracken.md";
@@ -22,6 +25,17 @@ const prior = "# Cobalt\nCobalt 3.6 supports Linux.\nUnrelated notes: 原始项�
 const secondary = "Bracken 1.2 supports Windows.";
 const previous = "# Bracken\nBracken 1.1 supports Windows.\n";
 const question = "Which platform does the Cobalt 3.7 announcement name?";
+// Signed M2's independent wire/storage contract: after validation, an
+// accepted addition carries the source reference, not just the draft line.
+// Compute the witness from the original input, not the generated markdown.
+const hash = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
+const reference = (anchor: { sourceId: string; versionId: string; basis: string }, sentence: string) => {
+  assert(anchor.sourceId && anchor.versionId);
+  assert.equal(anchor.basis, "archived_body");
+  const proof = hash(JSON.stringify([anchor.sourceId, anchor.versionId, "archived_body", hash(sentence)]));
+  const ref = "[^src-" + proof.slice(0, 24) + "]";
+  return { proof, appendix: sentence + ref + "\n\n" + ref + ": 外部声明，未作项目验证。urn:aegispi:source:" + proof + "\n" };
+};
 const pending = "/wiki/proposals?status=PENDING&origin_kind=ingest";
 const physical = async () => (await fake.stats()).totalPhysicalRequests;
 const counters = () => inspect(db => {
@@ -36,8 +50,8 @@ async function openViews(origin: string) {
   if (browser) assert.equal(views.browser, browser);
   browser = views.browser;
 }
-async function show(stage: Parameters<Views["show"]>[0]) {
-  if (views) { await views.show(stage); flowFrames++; }
+async function show(stage: Parameters<Views["show"]>[0], proof?: string) {
+  if (views) { await views.show(stage, proof); flowFrames++; }
 }
 async function closeViews() {
   await views?.close(); views = undefined;
@@ -167,7 +181,8 @@ try {
   assert.deepEqual([good.length, good[0].originId, good[0].path], [1, primary, oldPage]);
   assert.notEqual(good[0].id, bad[0].id);
   const route = "/wiki/proposals/" + good[0].id;
-  await show("pending");
+  const publication = reference(claim.anchors[0], statement);
+  await show("pending", publication.proof);
   const review = await api.json(route + "/review", {});
   assert(review.reviewRef && review.proposal.canApply);
   const decision = review.proposal.claims.find((row: { text: string }) => row.text === statement);
@@ -176,10 +191,12 @@ try {
   assert.equal(decision.anchors[0].sourceId, claim.anchors[0].sourceId);
   assert.deepEqual([decision.anchors[0].startByte, decision.anchors[0].endByte], [0, Buffer.byteLength(statement)]);
   assert.equal(decision.anchors[1].basis, "wiki_file");
+  assert.equal(reference(decision.anchors[0], statement).proof, publication.proof);
   const approve = { reviewRef: review.reviewRef };
   assert.equal((await api.json(route + "/apply", approve)).proposal.status, "APPLIED");
   const written = file(oldPage);
   assert.ok(written.startsWith(prior));
+  assert.equal(written, prior + publication.appendix);
   assert.equal(written.split(statement).length - 1, 1);
   assert.equal((await api.json(route + "/apply", approve)).proposal.status, "APPLIED");
   assert.equal(file(oldPage), written);
@@ -193,13 +210,27 @@ try {
   const otherRoute = "/wiki/proposals/" + conflict[0].id;
   const forReview = await api.json(otherRoute + "/review", {});
   assert(forReview.reviewRef && forReview.proposal.canApply);
+  const bracken = forReview.proposal.claims.find((row: { text: string }) => row.text === secondary);
+  assert(bracken && bracken.anchors.length === 2);
+  assert.deepEqual([bracken.anchors[0].startByte, bracken.anchors[0].endByte, bracken.anchors[1].basis],
+    [0, Buffer.byteLength(secondary), "wiki_file"]);
+  const extra = reference(bracken.anchors[0], secondary);
   const manual = previous + "Handwritten note: preserve during approval.\n";
   writeFileSync(join(vault, otherPage), manual);
   const clash = (await api.json(otherRoute + "/apply", { reviewRef: forReview.reviewRef })).proposal;
   assert.equal(clash.status, "CONFLICT_SAVED");
   assert.equal(file(otherPage), manual);
   assert.ok(existsSync(join(vault, clash.conflictPath)) && file(clash.conflictPath).includes(secondary));
-  await show("conflict");
+  const copy = file(clash.conflictPath);
+  const cut = copy.indexOf("\n---\n\n");
+  assert(cut > 0);
+  const header = copy.slice(0, cut).split("\n");
+  assert.equal(header.length, 5);
+  assert.deepEqual(header.slice(0, 4), ["---", "targetRelPath: " + JSON.stringify(otherPage),
+    "expectedBaseSha256: " + JSON.stringify(hash(previous)), "diskSha256: " + JSON.stringify(hash(manual))]);
+  assert(header[4]!.startsWith("savedAt: ") && Number.isFinite(Date.parse(JSON.parse(header[4]!.slice(9)))));
+  assert.equal(copy.slice(cut + 6), previous + extra.appendix);
+  await show("conflict", extra.proof);
   assert.equal(counters().watches, 0);
 
   const chosen = { kind: "wiki", proposalId: good[0].id, claimId: decision.claimId };

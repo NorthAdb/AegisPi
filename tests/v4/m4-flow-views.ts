@@ -13,6 +13,29 @@ const question = "Which platform does the Cobalt 3.7 announcement name?";
 const A = "Cobalt 3.7 Linux CPU: 2 核。";
 const B = "Cobalt 3.7 Linux CPU: 4 核。";
 
+// This is an independent expectation, not the host's proposed diff.
+function expectedDiff(stage: "blocked" | "pending" | "conflict", proof?: string) {
+  const other = stage === "conflict";
+  const topic = other ? "Bracken" : "Cobalt";
+  const previous = other ? ["# Bracken", "Bracken 1.1 supports Windows."]
+    : ["# Cobalt", "Cobalt 3.6 supports Linux.", "Unrelated notes: 原始项目记录。"];
+  const file = "wiki/topics/" + topic + ".md";
+  const additions: string[] = [];
+  if (stage === "blocked") {
+    assert.equal(proof, undefined);
+    additions.push("+Cobalt 3.7 supports Windows.");
+  } else {
+    // Only a supported addition gets the M2 host's footnote. Bind both the
+    // ID and the entire URN to the caller's independently recomputed digest.
+    assert.ok(proof && /^[0-9a-f]{64}$/u.test(proof));
+    const footnote = "[^src-" + proof.slice(0, 24) + "]";
+    additions.push("+" + (other ? "Bracken 1.2 supports Windows." : claim) + footnote, "+",
+      "+" + footnote + ": 外部声明，未作项目验证。urn:aegispi:source:" + proof);
+  }
+  return ["--- a/" + file, "+++ b/" + file, "@@ -1," + previous.length + " +1," +
+    (previous.length + additions.length) + " @@", ...previous.map(line => " " + line), ...additions, ""].join("\n");
+}
+
 // Observe only a counter. Never log or copy request bodies or session data.
 const observe = `(() => {
   window.flowWrites = 0;
@@ -52,7 +75,7 @@ export async function openFlowViews(origin: string) {
     await see('[' + detail + '="' + id + '"]');
   }
 
-  async function inbox(stage: "reading" | "blocked" | "pending" | "conflict") {
+  async function inbox(stage: "reading" | "blocked" | "pending" | "conflict", proof?: string) {
     // Remount for a fresh projection after the parent changed a proposal.
     await click("[data-nav-view=workspace]");
     await see("[data-action=open-watch]");
@@ -70,8 +93,8 @@ export async function openFlowViews(origin: string) {
     await selectByLabel("data-wiki-proposal", "span", label, "data-proposal-detail");
     assert.ok((await text("[data-proposal-detail] header")).includes(label));
     const diff = "[data-proposal-detail] pre";
-    const line = { blocked: "Cobalt 3.7 supports Windows.", pending: claim, conflict: "Bracken 1.2 supports Windows." }[stage];
-    assert.ok((await text(diff)).split("\n").some(value => value === "+" + line), "missing addition: " + stage);
+    // The existing UI appends one newline to every split line, including the final empty one.
+    assert.equal(await text(diff), expectedDiff(stage, proof) + "\n", "unexpected rendered diff: " + stage);
     // No request for an approval, rebuild, or even a fresh review reference.
     assert.equal(await count("[data-action=apply-wiki-proposal]:enabled"), 0);
     if (stage === "pending") {
@@ -133,12 +156,12 @@ export async function openFlowViews(origin: string) {
     return "[data-watch-comparison]";
   }
 
-  async function show(stage: Stage) {
+  async function show(stage: Stage, proof?: string) {
     assert.equal(seen.has(stage), false);
     console.log("V4 cross-stage browser: " + stage);
     const selector = stage === "paused" || stage === "report" ? await research(stage === "report")
       : stage === "change" || stage === "cancelled" ? await watch(stage === "cancelled")
-      : await inbox(stage);
+      : await inbox(stage, proof);
     const node = "document.querySelector(" + JSON.stringify(selector) + ")";
     await cdp.evalJs(node + ".scrollIntoView({block:'center',behavior:'instant'})");
     const state = await captureConsole(cdp, process.env.V4_FLOW_SCREENSHOTS, stage + "-1280x800-light");
