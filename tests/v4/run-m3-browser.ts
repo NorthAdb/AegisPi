@@ -442,9 +442,20 @@ async function cancel() {
 async function revoke(task: Task) {
   await act("research-locate");
   await see("[data-research-quote]");
+  // The revision editor lives in its own portal. Losing the supporting
+  // report must retire its prefilled question and titles without a click.
+  const count = recordCount();
+  await act("revise-research");
+  await see("[data-research-question]");
+  assert.equal(await cdp.evalJs("document.querySelector('[data-research-question]').value"), task.question);
   const access = fixture!.host.govDb.prepare("UPDATE scopes SET cancelled=? WHERE scope_id=?");
   try {
     access.run(1, owner.scopeId);
+    await see("[data-research-panel] [role=alert]");
+    await painted();
+    assert.equal(await cdp.evalJs("document.querySelectorAll('[data-research-composer],[data-research-question]').length"),
+      0, "A revision may not retain content after its source report is unavailable");
+    assert.equal(recordCount(), count);
     await act("research-refresh");
     await see("[data-research-panel] [role=alert]");
     const body = await content("[data-research-panel]");
@@ -456,7 +467,8 @@ async function revoke(task: Task) {
   await act("research-refresh");
   await cdp.waitFor("window.observed.details > " + replies);
   await see("[data-research-panel] [role=alert]");
-  assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-research-report]'))"), false);
+  assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-research-report],[data-research-composer]'))"), false);
+  assert.equal(recordCount(), count);
   await cleanBrowser(task);
 }
 
