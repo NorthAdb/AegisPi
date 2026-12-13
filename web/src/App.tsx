@@ -1,4 +1,4 @@
-import { forwardAppEvents } from "./client/events";
+import { forwardAppEvents, subscribeAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
 import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
@@ -127,6 +127,7 @@ export const App: React.FC = () => {
   // Budget-only invalidations must not reload the conversation list, change
   // selection, or let an older day summary win a race with a checkpoint.
   const budgetSeq = useRef(0);
+  const heldBudget = useRef(0);
   const refreshBudget = useCallback(async () => {
     const seq = ++budgetSeq.current;
     const { status, data } = await api.getBudgetSummary();
@@ -134,9 +135,44 @@ export const App: React.FC = () => {
     const prod = data.poolTotals?.find((pool) => pool.pool === "prod");
     setTodayChargedMu(prod?.settledMu ?? data.totals.settledMu);
     setTodayBoundMu(prod?.chargedBoundMu ?? data.totals.chargedBoundMu);
-    setTodayHeldMu(data.dayAccount.heldMu);
+    heldBudget.current = data.dayAccount.heldMu;
+    setTodayHeldMu(heldBudget.current);
     setTodayLimitMu(data.dayAccount.limitMu);
   }, []);
+
+  // Research continues when its panel is unmounted. Coalesce shared event
+  // hints, and let an intervening authoritative panel refresh do the work.
+  // A final charge can follow cancellation; only recheck while funds are held.
+  useEffect(() => {
+    if (!principalId || !canResearch) return;
+    let timer = 0;
+    let epoch = 0;
+    const invalidate = () => {
+      window.clearTimeout(timer);
+      const ticket = ++epoch;
+      const atHint = budgetSeq.current;
+      const delays = [1_500, 5_000, 15_000];
+      const check = async (round: number) => {
+        if (ticket !== epoch || document.hidden || !navigator.onLine) return;
+        if (round || atHint === budgetSeq.current) await refreshBudget().catch(() => {});
+        if (ticket !== epoch || !heldBudget.current || round >= delays.length) return;
+        timer = window.setTimeout(() => void check(round + 1), delays[round]);
+      };
+      timer = window.setTimeout(() => void check(0), 150);
+    };
+    const stop = subscribeAppEvents(["research_updated", "open"], invalidate);
+    window.addEventListener("online", invalidate);
+    window.addEventListener("pageshow", invalidate);
+    document.addEventListener("visibilitychange", invalidate);
+    return () => {
+      epoch++;
+      window.clearTimeout(timer);
+      stop();
+      window.removeEventListener("online", invalidate);
+      window.removeEventListener("pageshow", invalidate);
+      document.removeEventListener("visibilitychange", invalidate);
+    };
+  }, [principalId, canResearch, refreshBudget]);
 
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
     const myRefreshSeq = ++refreshSeqRef.current;
@@ -322,6 +358,7 @@ export const App: React.FC = () => {
     budgetSeq.current += 1;
     setTodayChargedMu(0);
     setTodayBoundMu(0);
+    heldBudget.current = 0;
     setTodayHeldMu(0);
     setTodayLimitMu(5_000_000);
     selectionSeqRef.current = 0;

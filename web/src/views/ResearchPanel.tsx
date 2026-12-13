@@ -330,6 +330,7 @@ function TaskView({ task, pending, onControl, onRevise, onDenied }: {
       {terminal && <div className="research-actions">
         <Button hierarchy="tertiary" className="btn-framed" data-action="revise-research"
           onClick={() => onRevise(taskRef(task))}>新建修订</Button>
+        <p className="research-note">只能从最新终态新建修订。查看旧报告时，请先回列表核对。</p>
         <p className="research-note">补充材料或调整额度需重新确认。研究报告不会生成待审提案。</p>
       </div>}
     </article>
