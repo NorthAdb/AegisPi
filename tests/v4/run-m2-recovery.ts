@@ -22,7 +22,7 @@ const owner = { principalId: "recovery-owner", scopeId: "recovery-scope", vaultB
 const original = "# Solstice\nSolstice records are handwritten.\n";
 const body = "Solstice observations include heliographs.";
 const manual = "# Solstice\nUnrelated manual edit.\n";
-const cuts = ["before-write", "after-write", "before-commit", "after-commit"] as const;
+const cuts = ["before-write", "after-write", "before-commit", "after-commit", "before-enqueue", "after-enqueue"] as const;
 type Cut = typeof cuts[number];
 
 function open(dir: string, stopAt?: Cut) {
@@ -70,7 +70,13 @@ function open(dir: string, stopAt?: Cut) {
   ] } } as unknown as Parameters<typeof createCognitiveDisclosure>[0];
   const disclosure = createCognitiveDisclosure(host, owner, "worker", activeRoot, guard);
   const knowledge = createWikiStore({ db, owner, root, writer, guard, zone: "UTC", disclosure, mayDisclose: disclosure.mayDisclose });
-  const review = createWikiReview({ db, owner, root, knowledge, disclosure, emit: id => record("notify " + id) });
+  const review = createWikiReview({ db, owner, root, knowledge, disclosure, emit: id => {
+    barrier("before-enqueue");
+    // The SSE queue is process-local until this synchronous turn returns.
+    const notice = "notify " + id;
+    barrier("after-enqueue");
+    record(notice);
+  } });
   return { db, root, dataDir, writer, knowledge, disclosure, review };
 }
 
@@ -138,7 +144,7 @@ async function scenario(existing: boolean, cut: Cut, edited = false) {
         const notifications = () => db.prepare("SELECT count(*) AS n FROM wiki_revision_events " +
           "WHERE proposal_id=? AND event='wiki_proposal_updated'").get(id)!.n;
         if (!attempt) {
-          assert.equal(status(), cut === "after-commit" ? "APPLIED" : "WRITING");
+          assert.equal(status(), cut === "after-commit" || cut.endsWith("-enqueue") ? "APPLIED" : "WRITING");
           assert.equal(notifications(), 0);
         }
         review.recover();

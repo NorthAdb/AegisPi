@@ -28,7 +28,7 @@ export function createWikiReview(options: {
   const revisions = createWikiRevisions(db);
   const store = createCognitiveStore(db);
   const notify = (id: string) => {
-    if (revisions.markNotified(owner, id, "wiki_proposal_updated")) options.emit(id);
+    revisions.markNotified(owner, id, "wiki_proposal_updated", () => options.emit(id));
   };
   // Do not observe an interrupted write as an unrelated anonymous document.
   // Only attach parents after identifying the candidate and verifying its bounds.

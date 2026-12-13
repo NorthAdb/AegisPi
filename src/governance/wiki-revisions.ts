@@ -283,11 +283,24 @@ export function createWikiRevisions(db: DatabaseSync) {
         AND NOT EXISTS (SELECT 1 FROM wiki_revision_events e WHERE e.proposal_id=r.proposal_id AND event='wiki_proposal_updated')`)
         .all(...scope(owner)) as WikiRevision[];
     },
-    markNotified(owner: CognitiveOwner, id: string, event: string) {
+    pendingCreationNotices(owner: CognitiveOwner) {
+      return db.prepare(`SELECT proposal_id FROM wiki_revisions r WHERE ${partition}
+        AND status IN ('PENDING','NEEDS_REVIEW')
+        AND NOT EXISTS (SELECT 1 FROM wiki_revision_events e WHERE e.proposal_id=r.proposal_id AND event='wiki_proposal_created')`)
+        .all(...scope(owner)) as { proposal_id: string }[];
+    },
+    // Only enqueue synchronously into the host's (event,id) Map. No I/O or
+    // awaits here. SSE drains it on a later turn and reconnects via snapshot.
+    // A crash before enqueue completes rolls back the receipt.
+    markNotified(owner: CognitiveOwner, id: string, event: string, enqueue?: () => void) {
       if (event !== "wiki_proposal_created" && event !== "wiki_proposal_updated") return false;
-      return db.prepare(`INSERT OR IGNORE INTO wiki_revision_events(proposal_id,event,created_at)
-        SELECT proposal_id,?,? FROM wiki_revisions WHERE ${partition} AND proposal_id=?`)
-        .run(event, Date.now(), ...scope(owner), id).changes === 1;
+      return withImmediateTx(db, () => {
+        const inserted = db.prepare(`INSERT OR IGNORE INTO wiki_revision_events(proposal_id,event,created_at)
+          SELECT proposal_id,?,? FROM wiki_revisions WHERE ${partition} AND proposal_id=?`)
+          .run(event, Date.now(), ...scope(owner), id).changes === 1;
+        if (inserted) enqueue?.();
+        return inserted;
+      });
     },
   };
 }

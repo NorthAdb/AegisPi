@@ -289,9 +289,7 @@ export function createCognitivePipeline(options: {
           // Revision, disclosure lineage and queue completion share a commit.
           // A lagging SDK checkpoint cannot schedule this item again.
           const proposal = draft.complete(textField(answer.content, 24_000));
-          if (createWikiRevisions(host().govDb).markNotified(owner, proposal.proposal_id, "wiki_proposal_created")) {
-            emit(owner, "wiki_proposal_created", proposal.proposal_id);
-          }
+          notifyCreation(owner, proposal.proposal_id);
           emit(owner, "cognitive_item_updated", item.item_id);
           return;
         }
@@ -332,12 +330,20 @@ export function createCognitivePipeline(options: {
   };
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let indexedBinding: string | undefined;
+  function notifyCreation(owner: CognitiveOwner, id: string) {
+    createWikiRevisions(host().govDb).markNotified(owner, id, "wiki_proposal_created",
+      () => emit(owner, "wiki_proposal_created", id));
+  }
+
   function refreshWiki(periodic = false) {
     if (stopping) return;
     try {
       const owner = firstOwner();
       if (!periodic && indexedBinding === owner.vaultBinding) return;
       reviews(owner).recover();
+      for (const row of createWikiRevisions(host().govDb).pendingCreationNotices(owner)) {
+        notifyCreation(owner, row.proposal_id);
+      }
       wiki(owner).reconcile();
       indexedBinding = owner.vaultBinding;
     } catch {
