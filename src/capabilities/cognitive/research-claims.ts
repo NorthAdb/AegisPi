@@ -120,7 +120,27 @@ function relation(a: Row, b: Row): Relation {
     return "different_scope";
   }
   if (a.claim.gaps.length || b.claim.gaps.length) return "unclear";
+  // The record's own scope is additional to conditions in its quoted
+  // assertion. Unequal free text does not prove disjointness or overlap.
+  const cx = x.record?.constraint, cy = y.record?.constraint;
+  if (cx !== cy || cx !== undefined && (typeof cx !== "string" || !cx.trim())) return "unclear";
   return compareFacts(x, y);
+}
+
+// Questions, unlike the statements handled by parseFact, can have a
+// preamble and multiple targets. Keep each explicit component/version pair
+// together. Never use a name from one row and a version from another.
+function requestedVersions(question: string) {
+  const targets: { subject?: string; version: string }[] = [];
+  for (const { value, offset, length } of wikiTerms(question)) {
+    if (!/^v?\d+(?:\.\d+)*$/u.test(value)) continue;
+    const prefix = question.slice(0, offset);
+    const subject = /(?:^|[^\p{L}\p{N}_+.-])([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+$/u.exec(prefix)?.[1];
+    if (!subject && !value.includes(".") && !value.startsWith("v")) continue;
+    const suffix = /^-[a-z0-9-]+(?:\.[a-z0-9-]+)*/iu.exec(question.slice(offset + length))?.[0] ?? "";
+    targets.push({ subject, version: value.replace(/^v/u, "") + suffix });
+  }
+  return targets;
 }
 
 // No model-generated summary, search snippet or prior report enters this
@@ -178,18 +198,14 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
   }
   const measured = rows.filter(r => r.fact.origin === "project_verified" && r.claim.assessment.support === "supported");
   const requestedArch = architecture.exec(question)?.[0].toLowerCase();
-  // A lone historical test must not close a question about a different
-  // version or architecture just because no announcement is available.
   const requested = parseFact({ text: question, start: 0, end: question.length });
-  const versions = new Set(wikiTerms(question).map(term => term.value.replace(/^v/u, ""))
-    .filter(value => /^\d+(?:\.\d+)+$/u.test(value)));
-  const addressed = measured.filter(({ fact: f }) =>
-    (!requested.subject || f.subject === requested.subject) &&
-    (!requested.platform || requested.platform.toLowerCase() === f.platform?.toLowerCase()) &&
-    (!requestedArch || requestedArch === architecture.exec(f.record!.environment!)?.[0].toLowerCase()));
-  const uncovered = !addressed.length || [...versions].some(v => !addressed.some(({ fact }) => fact.version === v));
-  const announcements = rows.filter(r => r.fact.origin === "external_claim" && r.fact.subject && r.fact.version &&
-    (!versions.size || versions.has(r.fact.version)));
+  const targets = requestedVersions(question);
+  const uncovered = !targets.length || targets.some(({ subject, version }) =>
+    !subject || !measured.some(({ fact }) => fact.subject === subject && fact.version === version &&
+      (!requested.platform || requested.platform.toLowerCase() === fact.platform?.toLowerCase()) &&
+      (!requestedArch || requestedArch === architecture.exec(fact.record!.environment!)?.[0].toLowerCase())));
+  const announcements = rows.filter(({ fact }) => fact.origin === "external_claim" && fact.subject && fact.version &&
+    (!targets.length || targets.some(t => t.subject === fact.subject && t.version === fact.version)));
   const pending = announcements.filter(({ fact }) => !measured.some(({ fact: m }) => {
     const arch = architecture.exec(fact.unit.text)?.[0].toLowerCase() ?? requestedArch;
     return fact.subject === m.subject && fact.version === m.version && fact.platform === m.platform &&
