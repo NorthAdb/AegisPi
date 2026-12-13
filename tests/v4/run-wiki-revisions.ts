@@ -61,7 +61,7 @@ async function upgradeV19() {
     const upgraded = openGovernanceDb(legacyFile).db;
     try {
       const current = createCognitiveStore(upgraded);
-      assert.equal(schema(upgraded), 23);
+      assert.equal(schema(upgraded), 24);
       assert.equal(current.getProposal(owner, pending.proposal_id)?.status, "SUPERSEDED");
       assert.equal(current.getItem(owner, item.item_id)?.raw_rel_path, raw);
       assert.equal(current.putProposal(owner, input), null);
@@ -109,7 +109,7 @@ async function migrate() {
   for (let pass = 0; pass < 2; pass++) {
     const current = openGovernanceDb(file).db;
     try {
-      assert.equal(schema(current), 23);
+      assert.equal(schema(current), 24);
       assert.equal(vaultPolicyRevision(current, owner), policy);
       const visible = createCognitiveStore(current);
       for (const pending of [legacy, lint]) {
@@ -184,7 +184,7 @@ async function paired() {
   const restored = openGovernanceDb(gov).db;
   try {
     const after = createWikiRevisions(restored);
-    assert.equal(schema(restored), 23);
+    assert.equal(schema(restored), 24);
     assert.deepEqual(after.evidence(owner, row.proposal_id), evidence);
     assert.equal(after.get(owner, row.proposal_id)?.fingerprint, row.fingerprint);
     assert.notEqual(vaultPolicyRevision(restored, owner), row.policy_revision);
@@ -192,7 +192,7 @@ async function paired() {
     assert.equal(after.beginWrite(owner, row.proposal_id, row.fingerprint), false);
     assert.deepEqual(restored.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(restored.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
-    console.log(JSON.stringify({ status: "PASS", paired: "restored", oldApprovalReusable: false, schema: 23,
+    console.log(JSON.stringify({ status: "PASS", paired: "restored", oldApprovalReusable: false, schema: 24,
       node: process.version, sqlite: process.versions.sqlite }));
   } finally { restored.close(); }
 }
@@ -200,7 +200,7 @@ async function paired() {
 async function run() {
   privacy();
   const blank = openGovernanceDb(":memory:").db;
-  assert.equal(schema(blank), 23);
+  assert.equal(schema(blank), 24);
   blank.close();
   await upgradeV19();
   const { input, policy } = await migrate();
@@ -306,8 +306,8 @@ async function run() {
     assert.deepEqual(revisions.evidence(owner, adverse.proposal_id), single);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
-    console.log(JSON.stringify({ status: "PASS", schema: [21, 23, 23], interruptedSchema: 21, legacyRows: 5,
-      fromV19: [19, 23, 23], revisions: [last.revision, adverse.revision], frozenSources: 2,
+    console.log(JSON.stringify({ status: "PASS", schema: [21, 24, 24], interruptedSchema: 21, legacyRows: 5,
+      fromV19: [19, 24, 24], revisions: [last.revision, adverse.revision], frozenSources: 2,
       node: process.version, sqlite: process.versions.sqlite }));
   } finally { db.close(); }
 }
