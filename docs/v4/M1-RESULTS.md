@@ -39,3 +39,9 @@ C1 `10a0589` 后仅更换关联查询生成。Windows `node evals/v4-m1/run-k01.
 ## K03
 
 在 K02 `61854d0` 上读取完整合规文档，按命中位置返回 UTF-8 字节。Windows `node tests/v4/run-wiki-window.ts`、`node tests/v4/run-archive-window.ts`、`node evals/v4-m1/run-dev.ts`、B03、认知披露与 v3 认知流水线退出 0。新文命中起点 10,556 字节，2 次物理请求。dev 的 Recall 22.5/23、MRR 23/23、相关 23、标题 15、窗口和首条各 22、困难负例侵入 8 问、无答案误报 0/3。q37 首个标题与正文同分，首窗尚未覆盖要求的限定语。此时仍沿用查询重建，仅作为增量索引前对照。
+
+## 暂停点与复跑
+
+截至 `2331040`，查询仍会重建 FTS，尚无 C2 同源接口，不满足 M1 签收条件。[C1 首次 CI](https://github.com/NorthAdb/AegisPi/actions/runs/49059269430) 的 Week 2 V02 在预期首次 503 前观测到 0 次请求。观察回调先于最后的同步发送检查，提前触发了撤权。修复 `1e39c0d` 将回调放在同步发起请求后，保留原门禁。Windows `node tests/week2/run-v02.ts` 退出 0，首次请求 1 次，撤权后重试 0 次。
+
+[本分支 CI](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Acodex%2Fv4) 包含上述回归和 K01～K03 入口。继续开发时从 v20 接 K04，先在隔离数据检查 K05 第三行，再启用增量索引。K04 生产接入、C2、完整 K05、K06 保留集和 G05 验收均为 NOT_RUN。禁止将开发集成绩当作 K06 全量成绩。

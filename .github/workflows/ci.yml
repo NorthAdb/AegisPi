@@ -81,6 +81,11 @@ jobs:
       - run: node tests/v4/run-vault-privacy.ts
       - run: node tests/v4/run-vault-ledger.ts
       - run: node tests/v4/run-cognitive-disclosure.ts
+      - run: node evals/v4-m1/run-k01.ts
+      - run: node tests/v4/run-wiki-terms.ts
+      - run: node tests/v4/run-wiki-window.ts
+      - run: node tests/v4/run-archive-window.ts
+      - run: node evals/v4-m1/run-dev.ts
       - run: node tests/stage3/run-post-stage3-migration.ts
       -
         name: Prepare Chromium and the legacy V03 sandbox image
