@@ -42,8 +42,11 @@ type Run = {
   checkout: "candidate" | "signed-m2"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
   exitCode: number | null; signal: string | null; durationMs: number; notRunReason?: string;
   receipt?: ReturnType<typeof receipts>;
+  browser?: "edge" | "chrome" | "default";
+  comparisonIssue?: "signed_close_focus" | "signed_settings_write" | "unexpected";
 };
 const commands: Run[] = [];
+const signedDiagnostics: Run[] = [];
 const images: { name: string; sha256: string }[] = [];
 type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
 
@@ -114,7 +117,7 @@ const results = {
   signedM2: signed, branchHead: head, testedCommit: sha, contractBlob: git(candidate, "rev-parse", "HEAD:" + contract),
   platform: process.platform, arch: process.arch, node: process.version, npm: process.env.M3_NPM_VERSION,
   sqlite: process.versions.sqlite,
-  dockerServer: daemon, startedAt: new Date().toISOString(), commands, visual, images,
+  dockerServer: daemon, startedAt: new Date().toISOString(), commands, signedDiagnostics, visual, images,
   scope: "Hosted synthetic fixtures. Exit status is not stage acceptance; no paid models or human review.",
 };
 function save() {
@@ -130,6 +133,7 @@ const publicFields = new Set((
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
   "subjectIndex existing subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
   "samples sidebarChecks drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names auditA16Suffix " +
+  "focusStates focusGuards systemProbes profileNo phaseReached durationMs childExit timedOut echoed temporaryMatch atomicWrite canonicalRoot " +
   "calendar mode cancelOrders unresolved precise uncertain incorrect " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
   "reloadedAnchors approvedFixtureRequests unapprovedRequests disclosureRevocation scopeRevocation modelCalls " +
@@ -180,7 +184,37 @@ function receipts(output: string) {
 
 // Continue independent checks after a failure, but never convert failure or omission to success.
 let browserUnavailable = false;
-function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false, scriptRoot?: string) {
+let browser: Run["browser"];
+function selectBrowser(engine: NonNullable<Run["browser"]>) {
+  browser = engine;
+  browserUnavailable = false;
+  try {
+    if (engine !== "default") {
+      assert.equal(process.platform, "win32");
+      const suffix = engine === "edge" ? "Microsoft/Edge/Application/msedge.exe" : "Google/Chrome/Application/chrome.exe";
+      const path = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
+        .filter((dir): dir is string => Boolean(dir)).map(dir => join(dir, suffix)).find(file => existsSync(file));
+      assert(path);
+      process.env.AEGISPI_BROWSER_EXE = path;
+    }
+    process.env.AEGISPI_BROWSER_EXE = findHeadlessBrowser();
+  } catch {
+    console.error("Hosted browser absent: " + engine + ". Required checks NOT_RUN; gate cannot pass.");
+    browserUnavailable = true;
+  }
+}
+
+function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false, scriptRoot?: string,
+  compareSigned = false) {
+  // A comparison never exempts a candidate. The signed host/configuration
+  // and its unmodified close-focus behavior are independently reproducible
+  // observations; preserve failures as failures, not as successful commands.
+  if (compareSigned) {
+    assert(process.platform === "win32" && cwd === baseline);
+    assert(command === "tests/stage3/run-r08c-web.ts" ||
+      (browser === "edge" && ["tests/v4/run-g05-browser-e2e.ts", "tests/v4/run-m3-touch.ts",
+        "tests/v4/run-m3-touch.ts --trace"].includes(command)));
+  }
   const [entry, ...args] = command.split(" ");
   assert(entry);
   const started = Date.now();
@@ -190,7 +224,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
     !existsSync(resolve(cwd, program)) ? "Required entry is missing" : undefined;
   const child = notRunReason ? undefined : spawnSync(process.execPath, [program, ...args, ...extra], {
     cwd, windowsHide: true, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
-    stdio: ["ignore", requireReport ? "pipe" : "inherit", "inherit"],
+    stdio: ["ignore", requireReport ? "pipe" : "inherit", compareSigned ? "pipe" : "inherit"],
   });
   const receipt = requireReport && child ? receipts(child.stdout ?? "") : undefined;
   if (child?.stdout) process.stdout.write(child.stdout);
@@ -199,12 +233,30 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
     command: "node " + (scriptRoot && scriptRoot !== cwd ? "<candidate>/" : "") +
       [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",
-    receipt,
+    receipt, browser,
     exitCode: child?.status ?? null, signal: child?.signal ?? null, durationMs: Date.now() - started, notRunReason,
   };
+  if (compareSigned && row.status !== "PASS") {
+    // Preserve only the failure classification. Other failures, setup
+    // omissions and signals must still fail the hosted job.
+    const diagnostic = child?.stderr ?? "";
+    const expectedFocus = diagnostic.includes("Browser waitFor timed out (20000ms): " +
+      "document.activeElement.matches('[data-close-drawer=threads]')");
+    if (row.exitCode === 1 && browser === "edge" && expectedFocus && (
+      command === "tests/v4/run-g05-browser-e2e.ts" && diagnostic.includes("run-g05-browser-e2e.ts:362:") ||
+      command.startsWith("tests/v4/run-m3-touch.ts") && diagnostic.includes("run-m3-touch.ts:")
+    )) row.comparisonIssue = "signed_close_focus";
+    else if (row.exitCode === 1 && command === "tests/stage3/run-r08c-web.ts" &&
+      diagnostic.includes("run-r08c-web.ts:137:") && diagnostic.includes("search_settings_write_failed")) {
+      row.comparisonIssue = "signed_settings_write";
+    } else row.comparisonIssue = "unexpected";
+  }
   console.log("::endgroup::");
   console.log(JSON.stringify(row));
-  commands.push(row);
+  if (compareSigned) {
+    signedDiagnostics.push(row);
+    if (row.status !== "PASS") console.log("::warning::Signed M2 diagnostic " + row.status + ": " + row.command);
+  } else commands.push(row);
   save();
   return row.status === "PASS" ? child?.stdout ?? "" : "";
 }
@@ -282,6 +334,10 @@ try {
   m3("tests/v4/run-m3-isolation.ts --existing");
   run("tests/stage3/run-r08c-web.ts");
   if (process.platform === "win32") {
+    // Keep the candidate before any extra setup probe. Check an inert
+    // system subprocess, then compare the unmodified signed implementation.
+    m3("tests/v4/run-m3-windows-preflight.ts");
+    run("tests/stage3/run-r08c-web.ts", baseline, [], false, undefined, true);
     // The original Linux gates remain separate and unchanged.
     for (const entry of [
       "tests/stage3/run-all.ts --check-foundation", "tests/v4/run-g04-cli-boundary.ts", "tests/v3/run-sdk-compat.ts",
@@ -293,14 +349,11 @@ try {
       "tests/v4/run-m2-provenance.ts", "tests/v4/run-m2-lint-pagination.ts",
     ]) run(entry);
   }
-  try { process.env.AEGISPI_BROWSER_EXE = findHeadlessBrowser(); }
-  catch {
-    console.error("No hosted Chromium/Edge. Browser checks NOT_RUN; mandatory gate cannot pass.");
-    browserUnavailable = true;
-  }
+  selectBrowser(process.platform === "win32" ? "edge" : "default");
   if (process.platform === "win32") {
-    // Compare the original gate on the untouched signed checkout as well.
-    run("tests/v4/run-g05-browser-e2e.ts", baseline);
+    // On Edge, record the pre-existing signed focus result separately.
+    // Both browser engines must pass the untouched candidate G05.
+    run("tests/v4/run-g05-browser-e2e.ts", baseline, [], false, undefined, true);
     run("tests/v4/run-g05-browser-e2e.ts");
     run("tests/v4/run-m2-browser.ts");
   }
@@ -313,12 +366,28 @@ try {
     const cwd = label === "before" ? baseline : candidate;
     run("tests/v4/capture-g05-evidence.ts", cwd,
       ["--out", join(scratch, label), "--label", label, "--strict"]);
-    run("tests/v4/run-m3-touch.ts", cwd, [], true, candidate);
+    run("tests/v4/run-m3-touch.ts", cwd, [], true, candidate, cwd === baseline && browser === "edge");
     const fonts = run("tests/v4/run-m3-fonts.ts", cwd, [], true, candidate);
     verifyScreens(label, fonts);
   }
+  run("tests/v4/run-m3-touch.ts --guards", candidate, [], true);
+  if (process.platform === "win32") {
+    run("tests/v4/run-m3-touch.ts --trace", baseline, [], true, candidate, true);
+    selectBrowser("chrome");
+    for (const dir of [baseline, candidate]) {
+      run("tests/v4/run-g05-browser-e2e.ts", dir);
+      run("tests/v4/run-m3-touch.ts", dir, [], true, candidate);
+    }
+    run("tests/v4/run-m3-touch.ts --guards", candidate, [], true);
+    assert.equal(signedDiagnostics.length, 4);
+    assert(signedDiagnostics.every(c => c.checkout === "signed-m2" && c.exitCode !== null &&
+      (c.status === "PASS" || c.comparisonIssue === "signed_close_focus" || c.comparisonIssue === "signed_settings_write")),
+      "Signed comparisons must run and must not have unrelated failures");
+  }
   const failed = commands.filter(c => c.status !== "PASS").length;
-  console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed, visual }));
+  console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed,
+    signedDiagnostics: signedDiagnostics.map(({ command, browser, status, exitCode }) =>
+      ({ command, browser, status, exitCode })), visual }));
   if (failed || visual.some(v => !v.verified)) process.exitCode = 1;
 } finally {
   save();

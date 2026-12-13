@@ -49,6 +49,34 @@ await withLayoutFixture(async ({ cdp }) => {
       {attributes:true, attributeFilter:["data-mobile-drawer"]});
     return true;
   })()`);
+  const mode = process.argv[2];
+  assert.ok(mode === undefined || mode === "--trace" || mode === "--guards");
+  // A separate trace run observes access to the existing native method;
+  // it never replaces that method or calls focus. Keep the control untouched.
+  if (mode) await cdp.evalJs(`(() => {
+    const closer = document.querySelector('[data-close-drawer=threads]');
+    const opener = document.querySelector('[data-open-drawer=threads]');
+    const focus = closer.focus;
+    if (!(closer instanceof HTMLButtonElement) || focus !== HTMLElement.prototype.focus)
+      throw new Error("The closer must be a native button");
+    const t = performance.now();
+    const states = window.focusStates = [];
+    window.focusStage = 0;
+    Object.defineProperty(closer, "focus", {
+      configurable: true,
+      get() {
+        const box = closer.getBoundingClientRect();
+        // Stage 0: natural, 1: unavailable at commit, 2: preserve chosen focus.
+        if (states.length < 16) states.push([window.focusStage, Math.round(performance.now() - t),
+          closer.isConnected, closer.disabled, getComputedStyle(closer).visibility === "visible",
+          box.width > 0 && box.height > 0,
+          closer.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+          document.hasFocus(), document.activeElement === opener, document.activeElement === closer]);
+        return focus;
+      },
+    });
+    return true;
+  })()`);
   await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
   await cdp.waitFor("visualViewport.scale === 1");
   const point = await cdp.waitFor<{ x: number; y: number }>(`(() => {
@@ -60,6 +88,7 @@ await withLayoutFixture(async ({ cdp }) => {
   })()`);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  let focusGuards = 0;
   let passed = false;
   try {
     await cdp.waitFor("document.activeElement.matches('[data-close-drawer=threads]')", 20_000);
@@ -68,6 +97,50 @@ await withLayoutFixture(async ({ cdp }) => {
       type, key: "Escape", code: "Escape", modifiers: 0, windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
     });
     await cdp.waitFor("document.activeElement.matches('[data-open-drawer=threads]') && !document.querySelector('[data-mobile-drawer]')", 20_000);
+    if (mode) assert.equal(await cdp.evalJs("window.focusStates.length > 0"), true, "No native closer focus lookup");
+    if (mode === "--guards") {
+      // Only these added cases simulate an unavailable target. No delayed
+      // input, scripted focus or substituted DOM click can satisfy the gate.
+      const press = async (key: string, keyCode: number) => {
+        for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", {
+          type, key, code: key, modifiers: 0, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode,
+        });
+      };
+      for (const stage of [1, 2]) {
+        if (stage === 2) {
+          await press("Tab", 9);
+          await cdp.waitFor("document.activeElement.matches('.mobile-search')", 20_000);
+        }
+        await cdp.evalJs(`(() => {
+          const opener = document.querySelector('[data-open-drawer=threads]');
+          const closer = document.querySelector('[data-close-drawer=threads]');
+          window.focusStage = ${stage};
+          // Model a touch that leaves a user's keyboard choice focused.
+          if (window.focusStage === 2) opener.addEventListener("mousedown", e => e.preventDefault(), {once:true});
+          opener.addEventListener("click", () => {
+            closer.disabled = true;
+            requestAnimationFrame(() => { closer.disabled = false; });
+          }, {capture:true, once:true});
+          return true;
+        })()`);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await cdp.waitFor("document.querySelector('[data-mobile-drawer=threads]') && !document.querySelector('[data-close-drawer=threads]').disabled", 20_000);
+        assert.equal(await cdp.evalJs(`window.focusStates.some(row => row[0] === ${stage} && row[3])`), true,
+          "Expected a temporarily unavailable closer at commit");
+        if (stage === 1) {
+          await cdp.waitFor("document.activeElement.matches('[data-close-drawer=threads]')", 20_000);
+          await press("Escape", 27);
+          await cdp.waitFor("document.activeElement.matches('[data-open-drawer=threads]') && !document.querySelector('[data-mobile-drawer]')", 20_000);
+        } else {
+          await cdp.evalJs("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))");
+          assert.equal(await cdp.evalJs("document.activeElement.matches('.mobile-search')"), true,
+            "Do not take focus back from another control");
+        }
+        focusGuards++;
+      }
+      assert.equal(focusGuards, 2);
+    }
     assert.deepEqual(await cdp.evalJs("window.aegisUiIssues"), { consoleErrors: [], resizeObserver: [], csp: [], external: [] });
     passed = true;
   } finally {
@@ -82,6 +155,7 @@ await withLayoutFixture(async ({ cdp }) => {
         document.activeElement === el, !!document.querySelector('[data-mobile-drawer=threads]')];
     })()`);
     console.log(JSON.stringify({ status: passed ? "PASS" : "FAIL", checkoutSha,
-      tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState }));
+      tapXY: [point.x, point.y], drawerEvents, drawerFrames, drawerState,
+      ...(mode ? { focusStates: await cdp.evalJs("window.focusStates"), focusGuards } : {}) }));
   }
 });
