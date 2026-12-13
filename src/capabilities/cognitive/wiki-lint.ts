@@ -36,7 +36,10 @@ export function createWikiLint(options: {
       options.assertActive();
       options.guard(replacement);
       const origin = sha256Hex(canonicalJson([options.owner.vaultBinding, kind, path, file?.contentDigest ?? null, identity]));
-      const proposal = wiki.propose(origin, path, file, replacement, kind + " · " + context, "lint");
+      // An orphan-index repair copies only names of the selected pages.
+      // Unrelated edits must not invalidate this deterministic operation.
+      const inputs = kind === "Orphan" && Array.isArray(identity) ? identity as string[] : undefined;
+      const proposal = wiki.propose(origin, path, file, replacement, kind + " · " + context, "lint", inputs);
       if (proposal) { count++; options.emit(proposal.proposal_id); }
     };
     const inbound = new Set<string>();

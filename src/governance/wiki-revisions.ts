@@ -168,7 +168,7 @@ export function createWikiRevisions(db: DatabaseSync) {
   return {
     get, evidence, verify,
     put(owner: CognitiveOwner, input: ProposalInput, evidenceInput: WikiEvidence, policyRevision: string,
-      status: "PENDING" | "NEEDS_REVIEW" = "PENDING"): WikiRevision {
+      status: "PENDING" | "NEEDS_REVIEW" = "PENDING", recordSources?: (row: WikiRevision) => void): WikiRevision {
       return withImmediateTx(db, () => {
         if ((status !== "PENDING" && status !== "NEEDS_REVIEW") || policyRevision !== vaultPolicyRevision(db, owner)) invalid();
         const data: WikiEvidence = JSON.parse(JSON.stringify(evidenceInput));
@@ -205,6 +205,9 @@ export function createWikiRevisions(db: DatabaseSync) {
           .run(row.proposal_id, ...key, row.target_rel_path, row.revision, row.base_content_sha256, row.proposed_content,
             row.candidate_sha256, row.unified_diff, row.wikilinks_json, row.index_summary, json, row.evidence_sha256,
             policyRevision, row.fingerprint, status, row.created_at);
+        // Keep disclosure lineage in the same transaction as the frozen facts.
+        // A crash here must leave the preceding pending revision intact.
+        recordSources?.(row);
         return get(owner, row.proposal_id)!;
       });
     },

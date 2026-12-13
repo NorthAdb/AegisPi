@@ -228,7 +228,8 @@ export function createCognitivePipeline(options: {
         createArchiveFile(active.root, writer, path, item.critique_json! + "\n");
         update(owner, item, "LINKING");
       }
-      if (phase === "link" && item.status === "LINKING" && !item.connections_json) {
+      if (phase === "link" && ((item.status === "LINKING" && !item.connections_json) ||
+          (item.status === "READY" && item.compile_requested && item.error_code === "cognitive_link_unavailable"))) {
         let error: string | null = null;
         let connections: { path: string; relation: string; evidence: string }[] = [];
         try {
@@ -267,7 +268,7 @@ export function createCognitivePipeline(options: {
             eventKey: "cognitive_link_unavailable", eventType: error, occurredAt: Date.now(), details: { reason } });
         }
         execution.signal.throwIfAborted();
-        update(owner, item, "LINKING", { connections_json: JSON.stringify(connections), error_code: error });
+        update(owner, item, item.status, { connections_json: JSON.stringify(connections), error_code: error });
       }
       if (phase === "compile" && (item.status === "LINKING" || item.status === "READY")) {
         const automatic = item.verdict === "must_read" || item.verdict === "worth_reading";
@@ -478,7 +479,7 @@ export function createCognitivePipeline(options: {
         },
         proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) => {
           if (binding(owner, false).id !== owner.vaultBinding) return [];
-          return repository.listProposals(owner, status, limit, offset, origin).map(projectProposal);
+          return repository.listProposals(owner, status, limit, offset, origin).filter(knowledge.locallyVisible).map(projectProposal);
         },
         reviewEpoch: () => vaultPolicyRevision(host().govDb, owner),
         review: (id: string) => reviews(owner).review(id),
@@ -493,6 +494,8 @@ export function createCognitivePipeline(options: {
         },
         reject(id: string) {
           if (binding(owner, false).id !== owner.vaultBinding) return null;
+          const current = repository.getProposal(owner, id);
+          if (!current || !knowledge.locallyVisible(current)) return null;
           if (repository.decideProposal(owner, id, "REJECTED")) emit(owner, "wiki_proposal_updated", id);
           const proposal = repository.getProposal(owner, id);
           return proposal && projectProposal(proposal);

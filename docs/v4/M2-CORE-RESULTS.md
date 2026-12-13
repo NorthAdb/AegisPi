@@ -53,3 +53,9 @@
 - 490f1f4 为当前客户端与夹具。独立标签、全拒绝反例、真实宿主同源路径和可单跑的核心路径分列，不能用后者冒充前者。核心直接注入脚本模型值，0 次模型请求；使用真实 SQLite、原典、披露、编译、审阅及写入。逐锚点复原 UTF-8 字节，同时核对已落盘正文、索引、日志、冲突元数据。
 - `node evals/v4-m2/run-b03-core.ts` 首跑 1（合成库 scope 外键缺行），补初始化后复跑 0。9 主 + 2 对照 + 10 邻例：错稿入可批准队列 **0/2**、错稿获批 **0/2**、错误覆盖 **0/2**，合法实际采纳 **2/2**；扩展正例 4/4；待核 15/21，未知 0/21。7 次明确关系判断按材料去重 4 对，TP 1、FP 0、FN 0，非冲突误报 0/3。拒绝全部的伪优候选不达标。S7 此处专测失效关联不能通过二次核验，HTTP 尚须检验 Worker 调用为零。
 - `node evals/v4-m2/run-e01-archive.ts` 首跑 1（夹具错误保留末句号），修正标题预期后 0。真实回环 3 请求：503/仅标题拒绝、归档 1、追踪参数去重 1、原典不可改。`node evals/v4-m2/run-e01-intake.ts`（含前述归档）、`node evals/v4-m2/run-b03-candidate.ts` 均 1，阻断在宿主锁 EPERM。待托管 CI 补测同源链路、低档手动和前两档自动尝试。
+
+## 09 / 首轮托管验证与修复
+
+- 本地 31bba28（工作流）对应远端 7fa21afeeb516abbefea11c9a096754110a67c7d，tree 8fba295cde8af730e26d1e96ffbb39a4f84cf589 相同。普通非交互 Git 推送 128（无命令行登录），随后通过已授权 GitHub 连接器按顺序创建对象，每次与本地 tree 哈希核对，远端附 Cloud-Snapshot 标出原提交。独立 [Draft PR #2](https://github.com/NorthAdb/AegisPi/pull/2) → codex/v4，未合并。开工后基准移到 0a59e1453117922e21d66463c4195ebd53fd9a7e，新增 7 个 M1.1 提交、138 文件；同路径只有 CI，视觉检查和 M2 分流是不同位置。未重放、未改本地 UI。
+- [首轮 CI 49087563080](https://github.com/NorthAdb/AegisPi/actions/runs/49087563080) 测试临时合并 938f0043b7ec1d9e813fa2913aa7c040d8c12676。类型构建及固定历史 M0 成功；[核心作业](https://github.com/NorthAdb/AegisPi/actions/runs/49087563080/job/150996717899) 在 `npm run eval:cognitive-bench:ci` 退出 1：Axis A dry-run 分类 30/30、提案仅 17/30；后续步骤跳过。原实现遇多标题直接报错，丢失应保留的只读对照。改为按正文中完整标题出现位置确定对照，不采信模型关系，不确定时记录 target_ambiguous 且强制 NEEDS_REVIEW；不开放批准、不写页。历史用例和成绩未改。
+- 另外把新提案来源登记纳入写库事务；列表与拒绝前按本地读权重核，不把出站许可当作本地权限；失败的自动关联在明确手动重试时重新关联。孤页索引修复只引用实际使用的主题，避免无关页手改使修复无效。云端 `npm run typecheck`、`node evals/v4-m0/run-b01-axis-a-regression.ts`、M2 核心 B03、证据和恢复均 0，须再跑托管链路。

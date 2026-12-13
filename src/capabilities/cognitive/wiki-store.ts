@@ -57,9 +57,9 @@ export function createWikiStore(options: {
   zone?: string; guard: (text: string) => void; mayDisclose: (content: string, file?: File) => boolean;
   disclosure?: {
     include: (path: string) => void;
-    record: (kind: "proposal", path: string, digest: string) => void;
+    record: (kind: "proposal", path: string, digest: string, only?: readonly string[]) => void;
     attach: (proposalId: string, file: File) => void;
-    publicationSources?: (id: string, digest: string, target: string, expectedSource?: string) => boolean;
+    publicationSources?: (id: string, digest: string, target: string, expectedSource?: string, local?: boolean) => boolean;
   };
 }) {
   const { db, owner, root, writer, guard, mayDisclose } = options;
@@ -168,15 +168,15 @@ export function createWikiStore(options: {
       });
     },
     propose(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
-      originKind: WikiProposal["origin_kind"] = "ingest") {
+      originKind: WikiProposal["origin_kind"] = "ingest", sources?: readonly string[]) {
       // No ID-only ingest proposal can enter the writable path.
       if (originKind !== "lint") throw new Error("wiki_review_required");
       const input = prepare(origin, path, base, content, summary, originKind);
       const proposal = input.unified_diff ? store.putProposal(owner, input) : null;
       if (proposal) {
-        options.disclosure?.record("proposal", proposal.proposal_id, sha256Hex(content));
+        options.disclosure?.record("proposal", proposal.proposal_id, sha256Hex(content), sources);
         options.disclosure?.record("proposal", "authority:" + proposal.proposal_id,
-          sha256Hex(JSON.stringify([origin, path, input.base_content_sha256, sha256Hex(content), vaultPolicyRevision(db, owner)])));
+          sha256Hex(JSON.stringify([origin, path, input.base_content_sha256, sha256Hex(content), vaultPolicyRevision(db, owner)])), sources);
       }
       return proposal;
     },
@@ -187,11 +187,28 @@ export function createWikiStore(options: {
       const fresh = optional(path);
       if ((fresh?.contentDigest ?? null) !== input.base_content_sha256) throw new Error("wiki_revision_stale");
       const revisions = createWikiRevisions(db);
-      const result = revisions.put(owner, input, evidence, policy, approvable && input.unified_diff ? "PENDING" : "NEEDS_REVIEW");
-      if (!vaultSourceAt(db, owner, result.proposal_id, "proposal")) {
-        options.disclosure?.record("proposal", result.proposal_id, result.candidate_sha256);
-      }
-      return result;
+      const disclosure = options.disclosure;
+      if (!disclosure) throw new Error("wiki_revision_stale");
+      return revisions.put(owner, input, evidence, policy, approvable && input.unified_diff ? "PENDING" : "NEEDS_REVIEW",
+        row => disclosure.record("proposal", row.proposal_id, row.candidate_sha256));
+    },
+    locallyVisible(proposal: WikiProposal) {
+      try {
+        guard(proposal.target_rel_path + "\n" + proposal.index_summary + "\n" + proposal.unified_diff);
+        if (!scanMemoryText(proposal.proposed_content, { capacityChars: 256 * 1024 }).clean) return false;
+        const revision = createWikiRevisions(db).get(owner, proposal.proposal_id);
+        if (!revision) return true; // v21 operator history, never an ingest write authority
+        const source = createWikiRevisions(db).evidence(owner, proposal.proposal_id)?.snapshots
+          .find(s => s.basis === "archived_body");
+        if (!source || !options.disclosure?.publicationSources?.(proposal.proposal_id,
+            sha256Hex(proposal.proposed_content), proposal.target_rel_path, source.versionId, true)) return false;
+        // Do not observe an interrupted publication before recovery attaches its parents.
+        if (revision.status !== "WRITING") {
+          const target = optional(proposal.target_rel_path);
+          if (target && !scanMemoryText(target.content, { capacityChars: 256 * 1024 }).clean) return false;
+        }
+        return true;
+      } catch { return false; }
     },
     publishRevision(proposal: WikiRevision, alreadyWritten: boolean, beforePublish: (published: boolean) => void) {
       const r = createWikiRevisions(db);
@@ -217,7 +234,9 @@ export function createWikiStore(options: {
       const { target_rel_path: path, proposed_content: content, base_content_sha256: base } = proposal;
       const indexOnly = proposal.origin_kind === "lint" && path === "wiki/index.md";
       if (!topic.test(path) && !indexOnly) throw new Error("wiki_target_invalid");
-      const beforePublish = () => {
+      const beforePublish = (published = false) => {
+        const actual = published ? null : optional(path);
+        if (actual && !allowedForModel(actual.content, indexOnly ? undefined : actual)) throw new Error("wiki_revision_stale");
         const digest = sha256Hex(JSON.stringify([proposal.origin_id, path, base, sha256Hex(content), vaultPolicyRevision(db, owner)]));
         if (vaultSourceAt(db, owner, "authority:" + id, "proposal")?.digest !== digest ||
             !options.disclosure?.publicationSources?.(id, sha256Hex(content), path)) throw new Error("wiki_revision_stale");
@@ -236,7 +255,7 @@ export function createWikiStore(options: {
         store.decideProposal(owner, id, "APPLIED");
         return store.getProposal(owner, id);
       }
-      finishMetadata(proposal, beforePublish);
+      finishMetadata(proposal, () => beforePublish(true));
       store.decideProposal(owner, id, "APPLIED");
       return store.getProposal(owner, id);
     },
