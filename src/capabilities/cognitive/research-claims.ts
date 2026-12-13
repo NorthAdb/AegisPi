@@ -5,7 +5,7 @@ import type { ResearchSnapshot } from "../../governance/research.ts";
 import type { WikiClaim } from "../../governance/wiki-revisions.ts";
 import { anchorOf, readWikiAnchor } from "./wiki-anchors.ts";
 import { compareFacts, factsOf, parseFact, qualifies, type Fact, type Relation } from "./wiki-facts.ts";
-import { wikiTerms } from "./wiki-terms.ts";
+import { architecture, coversEnvironment, requestedScope, validInstant } from "./research-scope.ts";
 import { wikiRecordOrigins } from "./wiki-provenance.ts";
 
 type Support = "supported" | "unknown" | "needs_review" | "refuted";
@@ -16,7 +16,6 @@ type ResearchClaim = WikiClaim & {
 type Row = { claim: ResearchClaim; fact: Fact };
 type Difference = { left: string; right: string; relation: Relation };
 
-const architecture = /\b(?:aarch64|arm64|amd64|x86_64|x64|x86|armv7|riscv64)\b/iu;
 const amendment = /更正|纠正|勘误|修正|并非|例外|仅限|\b(?:correction|erratum|instead|except|however|only)\b/iu;
 const recordFields = ["project", "environment", "commit", "command", "inputSha256", "time"];
 const missing = "缺少覆盖待查范围的可核对项目实测。保留原提醒，不把公告、旧版本或个人判断当成本次验证。";
@@ -86,16 +85,6 @@ function completedObservation(fact: Fact) {
     lines.every(line => line === assertion || passed.test(line));
 }
 
-// Date.parse normalizes e.g. February 30 into March. Check the recorded
-// local calendar date independently of the UTC offset, then compare the
-// actual instant to the host clock. C3 has already checked the ISO shape.
-function elapsed(time: string, now: number) {
-  const date = time.slice(0, 10);
-  const midnight = Date.parse(date + "T00:00:00Z");
-  return Number.isFinite(midnight) && new Date(midnight).toISOString().slice(0, 10) === date &&
-    time.slice(11, 13) < "24" && Date.parse(time) <= now;
-}
-
 function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: number): Row {
   const { record, unit } = fact;
   const units = [unit, ...(fact.context ? [fact.context] : [])];
@@ -112,7 +101,7 @@ function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: num
     if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
   }
   if (record && fact.origin === "project_verified") {
-    if (!elapsed(record.time!, now)) gaps.push("record_time_invalid");
+    if (!validInstant(record.time!) || Date.parse(record.time!) > now) gaps.push("record_time_invalid");
     if (!completedObservation(fact)) gaps.push("result_not_confirmed");
     if (gaps.length) gaps.push("qualifier_needs_review");
   }
@@ -162,81 +151,6 @@ function relation(a: Row, b: Row): Relation {
   const cx = x.record?.constraint, cy = y.record?.constraint;
   if (cx !== cy || cx !== undefined && (typeof cx !== "string" || !cx.trim())) return "unclear";
   return compareFacts(x, y);
-}
-
-// Recognize explicit record selectors, not arbitrary natural-language
-// similarity. Mask selectors before looking for components or platforms:
-// a numeric commit is not a version, nor is a project name a platform.
-const selectors = /(项目(?:名称|名)?|提交(?:号)?|条件|约束|\b(?:project(?: name)?|commit|condition|constraint)\b)\s*[:：=]?\s*(?:「([^」\r\n]+)」|“([^”\r\n]+)”|"([^"\r\n]+)"|'([^'\r\n]+)'|\x60([^\x60\r\n]+)\x60|([@a-z0-9_][a-z0-9_+./-]*))/giu;
-const labels = { project: "项目", commit: "提交", constraint: "条件" };
-type Selector = { field: keyof typeof labels; value: string };
-
-function requestedScope(input: string) {
-  const scope: Selector[] = [];
-  let question = input;
-  for (const m of input.matchAll(selectors)) {
-    const field = /项目|project/iu.test(m[1]!) ? "project" : /提交|commit/iu.test(m[1]!) ? "commit" : "constraint";
-    const bare = m[7];
-    if (bare && field === "project" && (/^(?:on|in|at|with|under|has|have|is|was|for|and|or|test(?:s|ed|ing)?)$/iu.test(bare) ||
-        /(?:当前|本|此|\b(?:current|this|our)\s+)$/iu.test(input.slice(0, m.index)))) continue;
-    const name = m.slice(2).find(Boolean)!.trim();
-    if (!name) continue;
-    scope.push({ field, value: field === "commit" ? name.toLowerCase() : name });
-    question = question.slice(0, m.index) + " ".repeat(m[0].length) + question.slice(m.index + m[0].length);
-  }
-  // Unquoted "在…时" also explicitly qualifies execution. Free-form
-  // conditions have to match the record verbatim; no entailment by overlap.
-  question = question.replace(/在([^在，,。；;！？?\r\n]+?)时(?!间|期|限|长)/gu, (s, clause: string) => {
-    if (!clause.trim()) return s;
-    scope.push({ field: "constraint", value: clause.trim() });
-    return " ";
-  });
-  return { question, scope };
-}
-
-// Questions, unlike the statements handled by parseFact, can have a
-// preamble and multiple targets. Keep each explicit component/version pair
-// together. Never use a name from one row and a version from another.
-function requestedVersions(question: string) {
-  const targets: { subject?: string; version: string }[] = [];
-  for (const { value, offset, length } of wikiTerms(question)) {
-    if (!/^v?\d+(?:\.\d+)*$/u.test(value)) continue;
-    const prefix = question.slice(0, offset);
-    const subject = /(?:^|[^\p{L}\p{N}_+.-])([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+$/u.exec(prefix)?.[1];
-    if (!subject && !value.includes(".") && !value.startsWith("v")) continue;
-    const suffix = /^-[a-z0-9-]+(?:\.[a-z0-9-]+)*/iu.exec(question.slice(offset + length))?.[0] ?? "";
-    targets.push({ subject, version: value.replace(/^v/u, "") + suffix });
-  }
-  return targets;
-}
-
-type Environment = { platform?: string; arch?: string };
-
-// Keep adjacent platform/architecture labels together. An isolated
-// architecture is a requirement too, not a license to change platforms.
-function requestedEnvironments(question: string): Environment[] {
-  const platforms = wikiTerms(question).flatMap(({ offset, length }) => {
-    const text = question.slice(offset, offset + length);
-    const platform = parseFact({ text, start: offset, end: offset + length }).platform;
-    return platform ? [{ platform, start: offset, end: offset + length, arches: new Set<string>() }] : [];
-  });
-  const unmatched: Environment[] = [];
-  for (const m of question.matchAll(new RegExp(architecture, "giu"))) {
-    const arch = m[0].toLowerCase();
-    const distance = (p: typeof platforms[number]) => Math.max(m.index - p.end, p.start - m.index - m[0].length);
-    const closest = platforms.reduce<typeof platforms[number] | undefined>((best, p) =>
-      !best || distance(p) < distance(best) ? p : best, undefined);
-    if (closest) closest.arches.add(arch);
-    else unmatched.push({ arch });
-  }
-  if (!platforms.length) return unmatched.length ? unmatched : [{}];
-  return platforms.flatMap<Environment>(({ platform, arches }) => arches.size ?
-    [...arches].map(arch => ({ platform, arch })) : [{ platform }]);
-}
-
-function coversEnvironment(fact: Fact, { platform, arch }: Environment) {
-  return (!platform || fact.platform?.toLowerCase() === platform.toLowerCase()) &&
-    (!arch || architecture.exec(fact.record!.environment!)?.[0].toLowerCase() === arch);
 }
 
 // No model-generated summary, search snippet or prior report enters this
@@ -298,18 +212,19 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
   const requested = requestedScope(question);
   // Project, commit, build conditions, version and environment must be
   // satisfied on the same row. Keep other rows visible as historical facts.
-  const scopedMeasurements = measured.filter(({ fact }) =>
-    requested.scope.every(({ field, value }) => fact.record![field] === value));
-  const selectorsText = requested.scope.map(({ field, value }) => labels[field] + " " + value);
-  const targets = requestedVersions(requested.question);
-  const environments = requestedEnvironments(requested.question);
-  let uncovered = !targets.length;
+  const scopedMeasurements = measured.filter(({ fact }) => requested.matches(fact));
+  const { targets, environments, labels } = requested;
+  if (requested.ambiguous) {
+    gaps.add("部分限定条件不明确，不能确认实测覆盖了提问范围。");
+    nextChecks.add("请写明项目、提交或条件；含空格的值用引号，时刻请注明时区。");
+  }
+  let uncovered = !targets.length || requested.ambiguous;
   for (const { subject, version } of targets) {
     for (const env of environments) {
       if (subject && scopedMeasurements.some(({ fact }) => fact.subject === subject && fact.version === version &&
           coversEnvironment(fact, env))) continue;
       uncovered = true;
-      nextChecks.add("待复验：" + [subject, version, env.platform, env.arch, ...selectorsText].filter(Boolean).join(" "));
+      nextChecks.add("待复验：" + [subject, version, env.platform, env.arch, ...labels].filter(Boolean).join(" "));
     }
   }
   const announcements = rows.filter(({ fact }) => fact.origin === "external_claim" && fact.subject && fact.version &&
