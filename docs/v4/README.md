@@ -1,6 +1,6 @@
 # AegisPi v4 开发入口
 
-**M0、M1、M1.1、M2 已签收。** 当前产品基线 `1527c37`，治理库 v22。M3、M4 保持规划状态。
+**已签收：M0、M1、M1.1、M2。** 签收提交 `fe8f823`，对应产品 `1527c37` 和治理库 v22。`codex/v4-m3-m4` 在 `codex/v4` 基础上开发 M3（治理库 v23），仍在审计。M4 尚未开工。[交付进度与续跑](CLOUD-DELIVERY.md)
 
 <a id="next"></a>
 
@@ -8,7 +8,8 @@
 
 1. 阅读 [M2 最终报告](M2-FINAL-REPORT.md)和[修订契约](DEVELOPMENT.md#m2)，按[测试说明](../../tests/README.md)复验。
 2. 在「等你处理 → 提案」点击「核对依据」，查看双边原句和 Diff。手改冲突副本可在工作台查看。核对授权和修订后才可批准。
-3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。未启动下一阶段。
+3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
+4. [M3 委托与回看](M3-USER-GUIDE.md) · [固定预期](../../evals/v4-m3/acceptance-contract.json) · [结果和复验](M3-RESULTS.md) · [独立审计](M3-AUDIT.md)。云端技术判断不替代正式签收。
 
 <a id="m0-results"></a>
 
@@ -23,7 +24,7 @@
 
 ## 开工前确认
 
-在 `codex/v4` 开发，`v3.1.1`（`ac333f0`）固定可回查的实现基线。`1.0` 是规划版本，v4 尚未发布。根目录和 Web 的私有包版本由完整性检查锁定，产品版本以 Git 标签为准。
+以 `codex/v4` 为目标分支，在独立开发分支工作。`v3.1.1`（`ac333f0`）固定可回查的实现基线。`1.0` 是规划版本，v4 尚未发布。根目录和 Web 的私有包版本由完整性检查锁定，产品版本以 Git 标签为准。
 
 使用 Node `22.23.5`、npm `10.9.9`、SQLite `3.54.1`。本机 Windows 在新 PowerShell 终端先运行下方命令，作用域仅限当前终端。Linux 使用相同版本。首次检出按[安装说明](../../README.md#双端快速启动)准备两套依赖。
 

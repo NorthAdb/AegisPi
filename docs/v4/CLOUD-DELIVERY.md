@@ -38,3 +38,7 @@
 
 - 固定分支头 `6d6598a6662b9e2081a08b8adc995380f743de1b`，首轮 [49117368650](https://github.com/NorthAdb/AegisPi/actions/runs/49117368650)，检出 `19eb663b088337793cf13009ec40b2db41a86b3e`。历史 4/4；新 Linux 10/12，Windows 16/35；中文视觉未通过。未参与实现的独审与开发者分开复核。
 - [审计发现、红测、修复提交、原始退出码与下一轮范围](M3-AUDIT.md)。到 `e70228e8` 为第二轮测试与代码变更，先保留独立审计结论再统一验证。等待托管环境结果时仍补核原文定位时间、旧页独立 E06。实际 Actions 的检出 SHA 须另行记录。
+
+## 第二轮固定候选
+
+`da225ad2cd98a1daea9eb597924d416955478f47`，tree `f33cc576595ae5bdb50292680ac4e172b013e908`，相对签收点 58 文件 +8371/-41。干净工作区，`git diff --check fe8f823...HEAD` 和受保护文件精确核对 0。与首候选相比 22 文件 +1747/-79。[Actions 49119550848](https://github.com/NorthAdb/AegisPi/actions/runs/49119550848) 检出 `820f5f99f7e0d50568d2644e54c35ca56a044395`，独立原脚本 Watchdog 双端各 30 对样本，Linux 增量 p95 14.24238 ms，Windows 14.1084 ms，额外模型请求均为 0，门槛未改。另有 13 个独审组件命令通过，不能替代待核全链路。续跑：查两端 M3 成绩和 PNG，复核 `tests/v4/run-m3-evidence.ts` 的时间边界及 `tests/v4/run-m3-isolation.ts` 的独立旧页覆盖。
