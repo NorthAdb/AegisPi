@@ -66,6 +66,98 @@ function delayedConfirmation() {
   }
 }
 
+// Identical copy, time, owner, URL and check ID are intentional. The link
+// from the authorized event, not text matching or the last check, identifies
+// the two user-facing hints; an ordinary radar todo has no such link.
+function watchHints() {
+  const { db, task, repo, w } = setup();
+  try {
+    const other = repo.create(intent(task, "second"));
+    for (const item of [w, other]) observe(db, item, "baseline", low(now));
+    observe(db, w, "additional", low(due));
+    const at = due + minute;
+    const first = observe(db, w, "shared", high(at)).check;
+    const second = observe(db, other, "shared", high(at)).check;
+    assert.ok(first.todoId && second.todoId);
+    const expected = new Map([
+      [first.todoId, { suffix: w.watchId.slice(-8), seq: 3 }],
+      [second.todoId, { suffix: other.watchId.slice(-8), seq: 2 }],
+    ]);
+    const params = { principalId: owner.principalId, todoId: first.todoId };
+    const plain = getAuthorizedPersonalTodo(db, params);
+    assert.ok(plain);
+    assert.equal(Object.hasOwn(plain, "watchHint"), false);
+    const radar = createPersonalTodo(db, { ...owner, dedupeKey: "ordinary-radar", title: plain.title,
+      notes: plain.notes, sourceLabel: "关注复查", now: at, remindAt: at });
+    assert.ok(radar.ok);
+    const list = () => listPersonalTodos(db, owner);
+    const active = () => listActiveTodoReminders(db, owner.principalId);
+    const hints = (rows: ReturnType<typeof list>) => {
+      const projected = new Map<string, unknown>();
+      for (const row of rows) {
+        if (row.todoId === radar.todo.todoId) assert.equal(Object.hasOwn(row, "watchHint"), false);
+        else projected.set(row.todoId, Reflect.get(row, "watchHint"));
+      }
+      return projected;
+    };
+    const before = list();
+    assert.equal(before.length, 3);
+    const sameInstant = before.filter(r => r.createdAt === at && expected.has(r.todoId)).length;
+    assert.ok(before.every(r => r.title === plain.title && r.notes === plain.notes));
+    assert.deepEqual(hints(before), expected);
+    const projected = hints(before).size;
+    assert.deepEqual(active(), []);
+    assert.deepEqual(fireDueTodoReminders(db, at), [owner.principalId]);
+    assert.deepEqual(fireDueTodoReminders(db, at), []);
+    assert.deepEqual(hints(active()), expected);
+    const delivered = hints(active()).size;
+    assert.equal(notifications(db), 3);
+    assert.deepEqual(listPersonalTodos(db, { principalId: "other" }), []);
+    assert.deepEqual(listActiveTodoReminders(db, "other"), []);
+    // Later checks, edits and completion do not reinterpret the issued event.
+    observe(db, other, "later", high(at + minute));
+    const edit = updatePersonalTodo(db, { ...params, now: at + minute + 1, title: "复验" });
+    assert.ok(edit.ok);
+    assert.equal(Object.hasOwn(edit.todo, "watchHint"), false);
+    assert.deepEqual(hints(list()), expected);
+    const done = setPersonalTodoStatus(db, { ...params, now: at + minute + 2, status: "DONE" });
+    assert.ok(done.ok);
+    assert.equal(Object.hasOwn(done.todo, "watchHint"), false);
+    assert.deepEqual(hints(listPersonalTodos(db, { ...owner, status: "DONE" })).get(first.todoId), expected.get(first.todoId));
+    assert.deepEqual(hints(active()), new Map([[second.todoId, expected.get(second.todoId)]]));
+    const rows = db.prepare("SELECT * FROM personal_todos").all();
+    const audit = db.prepare("SELECT details_json FROM audit_events WHERE entity_type='personal_todo'").all();
+    const stored = [...rows, ...audit].filter(r => /watchHint|watch_hint|watch_id|watchId/u.test(JSON.stringify(r))).length;
+    const copy = JSON.stringify(rows.map(r => [r.title, r.notes, r.source_label]));
+    for (const id of [w.watchId, other.watchId]) assert.ok(!copy.includes(id.slice(-8)));
+    const fields = new Set(["principalId", "scopeId", "runtimeEpoch", "conversationId", "remindAt", "version"]);
+    for (const row of audit) {
+      const data = JSON.parse(String(row.details_json));
+      assert.ok(Object.keys(data).every(key => fields.has(key)));
+      assert.equal(data.principalId, owner.principalId);
+      assert.equal(data.scopeId, owner.scopeId);
+    }
+    // A source read failure hides the complete affected projection. Merely
+    // revoking model disclosure must not hide authorized local history.
+    registerWatchTodoAuthority(db, (actor, id) => id === w.watchId && Boolean(repo.get(actor, id)));
+    assert.deepEqual(hints(list()), new Map([[first.todoId, expected.get(first.todoId)]]));
+    assert.deepEqual(active().map(r => r.todoId), [radar.todo.todoId]);
+    authorizeFixture(db);
+    revokeVaultPolicy(db, owner);
+    assert.deepEqual(hints(list()), expected);
+    for (const binding of ["beta", "alpha"]) {
+      rotateVaultBinding(db, owner.principalId, owner.scopeId, binding);
+      assert.deepEqual(list().map(r => r.todoId), [radar.todo.todoId]);
+      assert.deepEqual(active().map(r => r.todoId), [radar.todo.todoId]);
+    }
+    const measured = { sameInstant, projected, delivered, afterRegrant: hints(list()).size,
+      ordinary: active().length, stored };
+    assert.deepEqual(measured, { sameInstant: 2, projected: 2, delivered: 2, afterRegrant: 0, ordinary: 1, stored: 0 });
+    clean(db);
+    return measured;
+  } finally { db.close(); }
+}
+
 function noResolver() {
   const { db, repo, w } = setup(":memory:", false);
   try {
@@ -756,6 +848,7 @@ else {
   try {
     delayedConfirmation();
     noResolver();
+    const hints = watchHints();
     explicit();
     returnTrip();
     revisions();
@@ -771,6 +864,6 @@ else {
     for (const cut of cuts) await interruption(root, cut);
     console.log(JSON.stringify({ status: "PASS", schema: 24, delayedConfirmation: 3, observations: 5,
       versions: 3, returnTrip: [3, 2, 1], retrigger: 2, races: 3, killPoints: cuts.length,
-      reopensPerPoint: 2, factIdentity: impact, ...platform }));
+      reopensPerPoint: 2, watchHints: hints, factIdentity: impact, ...platform }));
   } finally { await rmDirWithRetry(root); }
 }
