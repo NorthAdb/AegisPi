@@ -51,8 +51,12 @@ export function createCognitiveDisclosure(host: AegisHostRuntime, owner: Cogniti
     if (activeRoot() !== root || !slot()?.outboundAuthorized || !matches(slot()) || !matches(actual) ||
         vaultPolicyRevision(db, owner) !== revision || !verify([...inputs])) deny();
   }
-  function record(kind: Output, path: string, digest: string) {
-    const parents = [...inputs];
+  function record(kind: Output, path: string, digest: string, only?: readonly string[]) {
+    const parents = only ? [...new Set(only.map(relative => {
+      const version = inspected.get(relative) ?? deny();
+      if (!inputs.has(version.versionId)) return deny();
+      return version.versionId;
+    }))] : [...inputs];
     return observeVaultSource(db, owner, { kind, path, digest, parents, restriction: parents.length ? "normal" : "unknown" });
   }
   function reuse(kind: Output, path: string, digest: string) {
@@ -64,6 +68,31 @@ export function createCognitiveDisclosure(host: AegisHostRuntime, owner: Cogniti
   }
   return {
     mayDisclose, include, check, record, reuse,
+    // Store a one-way binding, not a provider URL or account value, in revision evidence.
+    destination: () => sha256Hex(JSON.stringify([role, expected?.provider, expected?.modelId, expected?.baseUrl.replace(/\/+$/u, "")])),
+    publicationSources(id: string, digest: string, target: string, expectedSource?: string, local = false) {
+      if (activeRoot() !== root) return false;
+      const proposal = vaultSourceAt(db, owner, id, "proposal");
+      if (!proposal || proposal.digest !== digest || !proposal.parents.length ||
+          (!local && !["normal", "private"].includes(proposal.restriction)) ||
+          (expectedSource && !proposal.parents.includes(expectedSource))) return false;
+      // A manually edited target is a file conflict, not permission to reuse a
+      // stale source. Validate all remaining dependencies of the old page too.
+      const parents: string[] = [];
+      for (const ref of proposal.parents) {
+        const parent = vaultVersion(db, owner, ref);
+        if (!parent) return false;
+        if (parent.path === target) parents.push(...parent.parents);
+        else parents.push(ref);
+      }
+      // Revoking model disclosure is not revoking local read permission.
+      // Still re-open the exact parent version and enforce the local scanner.
+      if (local) return verifyVaultParents(db, owner, root, { parents }, file => {
+        guard(file.relPath + "\n" + file.content);
+        return true;
+      });
+      return verify(parents);
+    },
     automatic(file: File) {
       const ordinary = (input: File, source: Version) => source.restriction === "normal" && authorized(input, source);
       const source = observeVaultFile(db, owner, root, file);

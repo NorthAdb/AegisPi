@@ -76,7 +76,34 @@ jobs:
       - run: npm run build --prefix web
       - run: npm run eval:cognitive-bench:ci
       - run: node evals/v4-m0/run-b01-axis-a-regression.ts
+      # Keep B03's original failure reproducer at the pre-M2 contract in addition to historical-m0.
+      - name: Check out the M1 sign-off and M2 handoff for historical B03
+        uses: actions/checkout@v6
+        with:
+          ref: 137764e9387b47b40bba2c0505a24d3aff4abc30
+          fetch-depth: 0
+          persist-credentials: false
+          path: .ci-b03-baseline
+      - name: Prepare the locked historical B03 dependencies
+        working-directory: .ci-b03-baseline
+        run: |
+          npm ci
+          npm ci --prefix web
       - run: node evals/v4-m0/run-b03-proposal-baseline.ts
+        working-directory: .ci-b03-baseline
+      - run: node evals/v4-m2/run-b03-core.ts
+      - name: M2 B03 candidate (same-origin review and disk checks)
+        run: node evals/v4-m2/run-b03-candidate.ts
+      - run: node evals/v4-m2/run-e01-intake.ts
+      - run: node tests/v4/run-wiki-revisions.ts
+      - run: node tests/v4/run-wiki-revisions.ts --paired
+      - run: node tests/v4/run-m2-evidence.ts
+      - run: node tests/v4/run-m2-http.ts
+      - run: node tests/v4/run-m2-decisions.ts
+      - run: node tests/v4/run-m2-recovery.ts
+      - run: node tests/v4/run-m2-compile-recovery.ts
+      - run: node tests/v4/run-m2-provenance.ts
+      - run: node tests/v4/run-m2-lint-pagination.ts
       - run: node evals/v4-m0/run-b04-scanner-baseline.ts
       - run: node tests/v4/run-vault-privacy.ts
       - run: node tests/v4/run-vault-ledger.ts

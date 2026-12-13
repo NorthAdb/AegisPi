@@ -77,10 +77,12 @@ try {
       await observe("memory_updated");
       assert.doesNotMatch(events, /Synthetic (?:app stream note|note content)/u);
     }
-    await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Quasar\nSee [[Manual]].\n", summary: "Quasar introduction" })] });
-    const input = await api.json("/cognitive/capture-batch", { text: "Quasar introduction prose" });
+    // Preserve the browser's real Wiki-link navigation with an original, attributable link.
+    const quasar = "Quasar introduction.\nSee [[Manual]].";
+    await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Quasar\n" + quasar + "\n", summary: "Quasar introduction" })] });
+    const input = await api.json("/cognitive/capture-batch", { text: quasar });
     assert.equal(input.items[0].duplicate, false);
-    assert.equal((await api.json("/cognitive/capture-batch", { text: "Quasar introduction prose" })).items[0].duplicate, true);
+    assert.equal((await api.json("/cognitive/capture-batch", { text: quasar })).items[0].duplicate, true);
     await observe("cognitive_item_updated");
     await observe("wiki_proposal_created");
     const listConversations = async (query = "") => {
@@ -94,16 +96,21 @@ try {
 
     const { proposals: [first] } = await api.json("/wiki/proposals?status=PENDING");
     assert.equal(first.originId, input.items[0].id);
-    assert.equal((await api.json("/wiki/proposals/" + first.id + "/apply", {})).proposal.status, "APPLIED");
+    const firstReview = await api.json("/wiki/proposals/" + first.id + "/review", {});
+    assert.equal(firstReview.proposal.canApply, true);
+    assert.ok(firstReview.reviewRef);
+    assert.equal((await api.json("/wiki/proposals/" + first.id + "/apply", { reviewRef: firstReview.reviewRef })).proposal.status, "APPLIED");
     await observe("wiki_proposal_updated");
     assert.equal((await api.json("/cognitive/items?status=READY&source_kind=batch_paste")).items.length, 1);
 
-    await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Pulsar\nA timing fixture.\n", summary: "Pulsar timing" })] });
+    await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Pulsar\nPulsar timing overview\n", summary: "Pulsar timing" })] });
     const other = (await api.json("/cognitive/capture-batch", { text: "Pulsar timing overview" })).items[0].id;
     const conflict = await eventually(async () => (await api.json("/wiki/proposals?status=PENDING")).proposals.find(
       (proposal: { originId: string }) => proposal.originId === other));
+    const conflictReview = await api.json("/wiki/proposals/" + conflict.id + "/review", {});
+    assert.ok(conflictReview.reviewRef);
     writeFileSync(path.join(vault, conflict.path), "# Independent manual edit\n");
-    const outcome = (await api.json("/wiki/proposals/" + conflict.id + "/apply", {})).proposal;
+    const outcome = (await api.json("/wiki/proposals/" + conflict.id + "/apply", { reviewRef: conflictReview.reviewRef })).proposal;
     assert.equal(outcome.status, "CONFLICT_SAVED");
     assert.equal(readFileSync(path.join(vault, conflict.path), "utf8"), "# Independent manual edit\n");
     assert.ok((await api.json("/wiki/tree?directory=_conflicts")).files.some(

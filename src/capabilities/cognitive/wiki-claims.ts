@@ -1,0 +1,306 @@
+import { sha256Hex } from "../../governance/canonical.ts";
+import type { WikiAnchor, WikiClaim, WikiSnapshot } from "../../governance/wiki-revisions.ts";
+import { anchorOf, compileMaterial, locateWikiQuote, type WikiDraftInput } from "./wiki-anchors.ts";
+import { compareFacts, factsOf, parseFact, qualifies, sameStatement, sentences,
+  type Fact, type Relation } from "./wiki-facts.ts";
+
+export { compileMaterial, locateWikiQuote, readWikiAnchor, type WikiDraftInput } from "./wiki-anchors.ts";
+
+type Location = "located" | "missing" | "stale" | "ambiguous";
+type Support = "supported" | "unknown" | "needs_review" | "refuted";
+type Assessment = { location: Location; relation: Relation | null; support: Support;
+  applicability: "current" | "historical" | "needs_recheck"; by: "deterministic";
+  originalRecord?: Omit<WikiAnchor, "contentSha256"> };
+
+function anchors(snapshot: WikiSnapshot, fact: Fact) {
+  const units = fact.context ? [fact.unit, fact.context] : [fact.unit];
+  return units.map(unit => anchorOf(snapshot, unit.start, unit.end));
+}
+
+function claim(text: string, fact: Fact, cites: WikiAnchor[], assessment: Assessment, gaps: string[], order: number): WikiClaim {
+  return {
+    claimId: sha256Hex(JSON.stringify([order, text, cites])), text, subject: fact.subject,
+    appliesTo: { version: fact.version, platform: fact.platform, project: fact.record?.project ?? null,
+      time: fact.record?.time ?? null, preconditions: fact.record?.constraint ?? fact.condition, quantity: fact.quantity },
+    origin: fact.origin, anchors: cites, assessment, gaps, checkedAt: Date.now(),
+  };
+}
+
+function historical(snapshot: WikiSnapshot, fact: Fact, order: number) {
+  const expired = fact.record?.reviewAt && Date.parse(fact.record.reviewAt) <= Date.now();
+  const gaps = [...fact.gaps];
+  if (expired) gaps.push("review_due");
+  if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
+  const cites = anchors(snapshot, fact);
+  const original = fact.original ?? cites[0]!;
+  return claim(fact.record?.claim ?? fact.unit.text, fact, cites, {
+    ...(fact.record ? { originalRecord: { sourceId: original.sourceId, versionId: original.versionId,
+      basis: original.basis, startByte: original.startByte, endByte: original.endByte } } : {}),
+    location: "located", relation: null, support: fact.origin === "unclassified" ? "unknown" : "supported",
+    applicability: expired ? "needs_recheck" : "historical", by: "deterministic",
+  }, gaps, order);
+}
+
+function normalize(value: string) {
+  return value.toLowerCase().split(/[^\p{L}\p{N}_+-]+/u).filter(Boolean);
+}
+
+function headingOf(markdown: string) {
+  return /^\uFEFF?#[ \t]+([^\r\n]+)/mu.exec(markdown)?.[1]?.trim() ?? "";
+}
+
+function matchesHeading(heading: string, selected: Fact[]) {
+  const named = selected.filter(fact => fact.subject);
+  if (!named.length) return selected.some(({ unit }) => unit.text === heading ||
+    unit.text.startsWith(heading + " ") || unit.text.startsWith(heading + "。"));
+  return named.every(({ subject, version }) => heading === subject ||
+    version && (heading === subject + " " + version || heading === subject + " v" + version));
+}
+
+// Heading, blockquote and fence text cannot prove a fact, but may qualify
+// one. Inspect the gaps *between* selected source spans, including the tail.
+function omittedQualifier(text: string, selected: Fact[], source = true) {
+  const spans = selected.flatMap(fact => fact.context ? [fact.context, fact.unit] : [fact.unit]);
+  let at = 0;
+  for (const span of spans.sort((a, b) => a.start - b.start)) {
+    if (span.start > at && qualifies(text.slice(at, span.start))) return true;
+    at = Math.max(at, span.end);
+  }
+  if (qualifies(text.slice(at))) return true;
+  if (!source) return false;
+  // A physical line is not proof of a sentence boundary. Require coverage
+  // of every other substantive line around a scoped fact, even when a
+  // continuation uses no words in our condition vocabulary. A privacy-only
+  // header and a matching subject heading are not additional assertions.
+  const header = /^\uFEFF?---\r?\n(?:(?:x-aegispi-)?(?:sensitivity|local-only):[ \t]*(?:normal|private|true|false)\r?\n)+---\r?\n/u.exec(text);
+  const start = header?.[0].length ?? 0;
+  const plain = selected.every(row => !row.subject && !row.quantity && !row.platform && !row.condition);
+  // A selected sentence does not cover the rest of its physical line.
+  // Treat standalone identifier labels and repeated padding as non-prose.
+  // Any other unquoted text on that line may narrow or correct the claim.
+  const substantive = (fragment: string) => fragment.split(/\s+/u).some(token => {
+    const word = token.replace(/[.。]$/u, "");
+    return /[\p{L}\p{N}]/u.test(word) && !/^[A-Z]+(?:_[A-Z]+)+$/u.test(word) &&
+      !/^(\p{L})\1{15,}$/u.test(word);
+  });
+  for (const line of text.matchAll(/[^\r\n\u2028\u2029]+/gu)) {
+    const value = line[0].trim();
+    if (!value || line.index < start) continue;
+    const end = line.index + line[0].length;
+    let cursor = line.index;
+    for (const span of spans) {
+      if (span.end <= cursor || span.start >= end) continue;
+      if (substantive(text.slice(cursor, span.start))) return true;
+      cursor = span.end;
+    }
+    if (cursor > line.index) {
+      if (substantive(text.slice(cursor, end))) return true;
+      continue;
+    }
+    const heading = /^#{1,6}[ \t]+(.+)$/u.exec(value);
+    if (heading && matchesHeading(heading[1]!, selected)) continue;
+    // Separate complete, unscoped observations with a repeated explicit
+    // subject can still be selected individually. Never infer a qualifier
+    // for a versioned assertion from a neighboring, unquoted line.
+    const name = /^(\p{Lu}[\p{L}_-]+) [^:;!?。]+[.]$/u.exec(value)?.[1];
+    if (plain && name && selected.every(row => row.unit.text.startsWith(name + " ") &&
+        row.unit.text.endsWith("."))) continue;
+    return true;
+  }
+  return false;
+}
+
+function omittedOldCondition(page: WikiSnapshot, fact: Fact, old: Fact[]) {
+  // A structured local record binds its own environment and conditions.
+  // An independent, explicitly scoped statement elsewhere in the retained
+  // page is not an exception to this statement (e.g. another version).
+  if (fact.record) return false;
+  const independent = old.filter(row => row === fact || row.record ||
+    row.subject && row.version && row.platform && row.polarity &&
+    (row.subject !== fact.subject || row.version !== fact.version || row.platform !== fact.platform));
+  return omittedQualifier(page.content, independent, false);
+}
+
+function counterpart(fact: Fact, old: Fact[], heading: string) {
+  // Never select the target via a model relationship. Here we only pair
+  // facts *inside* the already authorized, host-selected snapshot.
+  if (!fact.subject) {
+    const tokens = normalize(fact.unit.text);
+    const linked = normalize(heading).some(term => term.length >= 2 && tokens.includes(term));
+    return linked && old.length === 1 && !old[0]!.subject ? old : [];
+  }
+  const matches = old.filter(row => row.subject === fact.subject);
+  if (!matches.length && old.length === 1 && old[0]!.subject) return old;
+  const same = matches.filter(row => row.version === fact.version && row.platform === fact.platform);
+  if (same.length) return same;
+  const nearby = matches.filter(row => row.platform && row.platform === fact.platform);
+  return nearby.length ? nearby : matches;
+}
+
+function render(input: WikiDraftInput, heading: string, lines: string[]) {
+  const { source, previous } = input;
+  const digest = sha256Hex(JSON.stringify([source.sourceId, source.versionId, source.basis, source.contentSha256]));
+  const id = "src-" + digest.slice(0, 24);
+  const ref = "[^" + id + "]";
+  if (previous?.content.includes(ref)) return null;
+  const resource = "urn:aegispi:source:" + digest;
+  const beginning = previous ? previous.content + (previous.content.endsWith("\n") ? "" : "\n") :
+    "---\ntype: concept\nsources:\n  - id: " + id + "\n    resource: " + resource + "\n---\n# " + heading + "\n";
+  return beginning + lines.map(text => text + ref).join("\n") + "\n\n" + ref +
+    ": 外部声明，未作项目验证。" + resource + "\n";
+}
+
+// The only generative freedom is selecting complete statements and a
+// closed, versioned platform-support grammar. A missing premise is never
+// inferred from a title, a summary, retrieval score or the model relation.
+export function verifyWikiDraft(input: WikiDraftInput, content: string) {
+  const { source, previous, quote } = input;
+  const gaps = new Set<string>();
+  const claims: WikiClaim[] = [];
+  let relation: Relation | null = previous ? "unclear" : null;
+  const result = (rendered = content) => ({ approved: !gaps.size, content: rendered, claims,
+    gaps: [...gaps], relation: relation as Relation | null });
+  try {
+    const material = compileMaterial(input);
+    for (const item of [material.source, material.previous]) {
+      if (item && (item.truncated || item.coverage === "unknown" || item.coverage === "truncated")) gaps.add("coverage_incomplete");
+    }
+  } catch {
+    gaps.add("source_stale");
+    return result();
+  }
+  if (!content.trim() || content.length > 24_000 || Buffer.from(content).toString() !== content) {
+    gaps.add("draft_unavailable");
+    return result();
+  }
+  const current = factsOf(source);
+  const old = previous ? factsOf(previous, input.recordOrigins) : [];
+  if (old.some(row => row.gaps.includes("record_origin_unverified"))) gaps.add("record_origin_unverified");
+  const heading = previous ? headingOf(previous.content) : headingOf(content);
+  const raw = previous && content.startsWith(previous.content) ? content.slice(previous.content.length) : content;
+  if (previous && (!content.startsWith(previous.content) ||
+    (!previous.content.endsWith("\n") && !/^\r?\n/u.test(raw)))) gaps.add("unrelated_change");
+  if (!previous && (!heading || !/^# [^\r\n]{1,150}\r?\n/u.test(raw) ||
+      !/^[\p{L}\p{M}\p{N} _+.-]+$/u.test(heading) || !source.content.includes(heading))) gaps.add("heading_unbound");
+  const quoteMatch = quote === undefined ? null : locateWikiQuote(source, quote);
+  if (quoteMatch && quoteMatch.status !== "located") gaps.add("quote_" + quoteMatch.status);
+  const additions = sentences(previous ? raw : raw.replace(/^# [^\r\n]+\r?\n/u, ""));
+  if (!additions.length || additions.length > 32 || old.length > 128 || current.length > 2048) {
+    gaps.add("claim_count_out_of_range");
+    return result();
+  }
+  const factsSeen = new Set<Fact>();
+  const relations = new Set<Relation>();
+  function pair(fact: Fact) {
+    const choices = counterpart(fact, old, heading);
+    const other = choices.length === 1 ? choices[0] : undefined;
+    let rel: Relation = other ? compareFacts(fact, other) : "unclear";
+    if (previous && other && (rel === "supports" || rel === "contradicts") &&
+        (omittedOldCondition(previous, other, old) || omittedQualifier(source.content, [fact]))) rel = "unclear";
+    return { other, rel, choices };
+  }
+
+  // A malformed rewrite may still be useful as read-only evidence. Compute
+  // the relation from the two original statements, not from that rewrite.
+  const linked = quote ? current.filter(row => row.unit.text.includes(quote)) : [];
+  if (previous && linked.length === 1 && quoteMatch?.status === "located") {
+    const original = linked[0]!;
+    const match = pair(original);
+    if (match.other) {
+      relation = match.rel;
+    }
+  }
+  for (const unit of additions) {
+    const problems: string[] = [];
+    const draft = parseFact(unit);
+    if (/^(?:#|---|>|~{3}|\x60{3}|\[\^|project-test:|personal-decision:)/u.test(unit.text) ||
+        /[\u0000-\u001f]|\[\^|!\[|<[^>]*>/u.test(unit.text)) problems.push("non_statement");
+    if (/(?:[;；]|\b(?:but also|and|or)\b|而且|并且|同时|或者)/iu.test(unit.text)) problems.push("compound_claim");
+    if (/(?:\b(?:we (?:verified|tested)|project[_ ]verified|verified (?:locally|in our project)|our tests? passed)\b|本项目(?:验证通过|实测)|已验证|实测通过)/iu.test(unit.text)) {
+      problems.push("unverified_promotion");
+    }
+    const found = current.filter(row => row.unit.text === unit.text || sameStatement(draft, row));
+    const hit = found.length === 1 ? found[0] : undefined;
+    const location: Location = found.length > 1 ? "ambiguous" : hit ? "located" : "missing";
+    const cites: WikiAnchor[] = [];
+    let rel: Relation | null = previous ? "unclear" : null;
+    let support: Support = "supported";
+    if (!hit) {
+      problems.push("claim_" + location);
+      support = "unknown";
+      const contrary = current.filter(row => compareFacts(row, draft) === "contradicts");
+      if (contrary.length === 1) {
+        cites.push(...anchors(source, contrary[0]!));
+        support = "refuted";
+      }
+    } else {
+      if (factsSeen.has(hit)) problems.push("repeated_addition");
+      factsSeen.add(hit);
+      cites.push(...anchors(source, hit));
+      problems.push(...hit.gaps);
+      if (hit.context && !draft.subject) problems.push("dropped_scope");
+      if (!hit.version && (hit.polarity || hit.quantity || /\bsupport(?:s|ed)?\b|支持/iu.test(unit.text))) {
+        problems.push("missing_version");
+      }
+      if (/\b(?:only|always|all platforms|every|exclusively|all versions)\b|唯一|只支持|所有平台|任意版本/iu.test(unit.text)) {
+        problems.push("additional_evidence_required");
+      }
+      if (previous) {
+        const { other, rel: compared, choices } = pair(hit);
+        rel = compared;
+        if (!other) problems.push(choices.length ? "old_ambiguous" : "old_missing");
+        else {
+          cites.push(...anchors(previous, other));
+          if (compared === "unclear") problems.push("unclear_scope");
+          if (compared === "unrelated") problems.push("unrelated_subject");
+          if (compared === "repeats") problems.push("already_recorded");
+        }
+        if (rel !== "unclear") relations.add(rel);
+      }
+    }
+    if (problems.length && support === "supported") support = "needs_review";
+    claims.push(claim(unit.text, hit ?? { ...draft, origin: "unclassified" }, cites, {
+      location, relation: rel, support, applicability: problems.length ? "needs_recheck" : "current", by: "deterministic",
+    }, problems, claims.length));
+    for (const problem of problems) gaps.add(problem);
+  }
+  if (relations.size === 1) relation = [...relations][0]!;
+  if (relations.size > 1) relation = "unclear";
+  if (quote && ![...factsSeen].some(fact => fact.unit.text.includes(quote) || fact.context?.text.includes(quote))) {
+    gaps.add("quote_not_used");
+  }
+  if (!previous && !matchesHeading(heading, [...factsSeen])) gaps.add("heading_mismatch");
+  // Check the *entire* archived input, including the tail. A qualifier
+  // outside the cited sentence must not disappear in a short paraphrase.
+  if (omittedQualifier(source.content, [...factsSeen])) {
+    gaps.add("qualifier_omitted");
+    for (const row of claims) {
+      const check = row.assessment as Assessment;
+      if (check.support !== "supported") continue;
+      check.support = "needs_review";
+      check.applicability = "needs_recheck";
+      row.gaps.push("qualifier_omitted");
+    }
+  }
+  if (previous) {
+    for (const row of old) {
+      claims.push(historical(previous, row, claims.length));
+    }
+    if (quoteMatch?.status === "located" && linked.length === 1 && !factsSeen.has(linked[0]!)) {
+      const value = linked[0]!;
+      const cites = anchors(source, value);
+      const { other, rel } = pair(value);
+      if (other) cites.push(...anchors(previous, other));
+      claims.push(claim(value.unit.text, value, cites, {
+        location: "located", relation: rel, support: "needs_review", applicability: "needs_recheck", by: "deterministic",
+      }, ["quote_not_used"], claims.length));
+    }
+  }
+  if (gaps.size) return result();
+  const rendered = render(input, heading, additions.map(unit => unit.text));
+  if (!rendered || rendered.length > 24_000) {
+    gaps.add(rendered ? "rendered_too_large" : "source_already_cited");
+    return result();
+  }
+  return result(rendered);
+}

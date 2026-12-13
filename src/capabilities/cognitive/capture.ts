@@ -136,7 +136,7 @@ export async function fetchCaptureText(item: CognitiveItem, options: {
     if (response.status < 200 || response.status > 299 || !response.text) throw new Error("capture_web_unavailable");
     body = response.text.normalize("NFC");
     title = response.title ? captureTitle(response.title) : title;
-    warnings = [...new Set([...warnings, ...(response.injectionWarning ?? [])])];
+    warnings = [...new Set([...warnings, ...(response.injectionWarning ?? []), ...(response.truncated ? ["capacity_overflow" as const] : [])])];
   }
   options.guard(title + "\n" + body);
   return { title, body, warnings, hash: sha256Hex(body) };

@@ -14,12 +14,16 @@ import type { AegisHostRuntime } from "./harness.ts";
 import { createCognitiveJobAdapter, type CognitiveExecution, type CognitiveJobInput, type CognitivePhase } from "./pi-sdk/cognitive-job.ts";
 import type { createVaultWorkspace } from "./vault-workspace.ts";
 import { createCognitiveDisclosure, triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
+import { createWikiRevisions } from "../governance/wiki-revisions.ts";
+import { vaultPolicyRevision } from "../governance/vault-ledger.ts";
+import { createWikiCompiler } from "./wiki-compiler.ts";
+import { createWikiReview, projectProposal } from "./wiki-publication.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 
 export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert";
 const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
   "cognitive_model_json_invalid", "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
-  "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
+  "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_revision_stale", "wiki_revision_unresolved", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
 
 const normalizeEvidence = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim();
 
@@ -103,6 +107,12 @@ export function createCognitivePipeline(options: {
     const writer = options.vault.writer(host().govDb, owner, host().config.zone);
     return createWikiStore({ db: host().govDb, owner, root: active.root, writer, guard, zone: host().config.zone,
       disclosure, mayDisclose: disclosure.mayDisclose });
+  }
+  function reviews(owner: CognitiveOwner) {
+    const disclosure = permission(owner, "worker");
+    return createWikiReview({ db: host().govDb, owner, root: binding(owner).root,
+      knowledge: wiki(owner, true, disclosure), disclosure,
+      emit: id => emit(owner, "wiki_proposal_updated", id) });
   }
   function update(owner: CognitiveOwner, item: CognitiveItem, to: CognitiveItem["status"],
     changes: Parameters<ReturnType<typeof createCognitiveStore>["updateItem"]>[4] = {}) {
@@ -218,7 +228,8 @@ export function createCognitivePipeline(options: {
         createArchiveFile(active.root, writer, path, item.critique_json! + "\n");
         update(owner, item, "LINKING");
       }
-      if (phase === "link" && item.status === "LINKING" && !item.connections_json) {
+      if (phase === "link" && ((item.status === "LINKING" && !item.connections_json) ||
+          (item.status === "READY" && item.compile_requested && item.error_code === "cognitive_link_unavailable"))) {
         let error: string | null = null;
         let connections: { path: string; relation: string; evidence: string }[] = [];
         try {
@@ -257,38 +268,42 @@ export function createCognitivePipeline(options: {
             eventKey: "cognitive_link_unavailable", eventType: error, occurredAt: Date.now(), details: { reason } });
         }
         execution.signal.throwIfAborted();
-        update(owner, item, "LINKING", { connections_json: JSON.stringify(connections), error_code: error });
+        update(owner, item, item.status, { connections_json: JSON.stringify(connections), error_code: error });
       }
       if (phase === "compile" && (item.status === "LINKING" || item.status === "READY")) {
         const automatic = item.verdict === "must_read" || item.verdict === "worth_reading";
-        if ((automatic || item.compile_requested) && !store().proposalsForItem(owner, item.item_id).length) {
+        const linked = item.error_code !== "cognitive_link_unavailable";
+        if ((automatic || item.compile_requested) && linked) {
           const disclosure = permission(owner, "worker");
           const knowledge = wiki(owner, true, disclosure);
-          archiveBody(owner, item, disclosure);
-          disclosure.triage(item);
-          const connections = JSON.parse(item.connections_json ?? "[]") as { path: string; relation: string }[];
-          if (connections.length && !disclosure.reuse("links", item.item_id, sha256Hex(item.connections_json!))) {
-            throw new Error("cognitive_disclosure_required");
-          }
-          const slug = item.title.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 55);
-          const target = connections.find((row) => row.relation === "repeats" || row.relation === "supports")?.path ??
-            "wiki/topics/topic-" + (slug || item.item_id.slice(0, 12)) + ".md";
-          const base = knowledge.topicSnapshot(target);
+          const body = archiveBody(owner, item, disclosure);
+          const compiler = createWikiCompiler({ db: host().govDb, owner, knowledge, disclosure });
+          const draft = compiler.prepare(item, body);
           const answer = object(await ask(disclosure, execution, "worker",
-            'Compile a source-cited concept note. Return {"content":"Markdown","summary":"one line index summary"}. Use only established wikilinks in the supplied index.',
-            { target, current: base?.content, index: knowledge.indexText(), sourcePath: item.raw_rel_path + "/source.md",
-              triage: JSON.parse(item.triage_json!), critique: JSON.parse(item.critique_json!) }));
+            'Return {"content":"Markdown","summary":"one line index summary"}. Select complete statements verbatim from the source. ' +
+            "Keep versions, qualifiers, units, conditions and exceptions. For a new page start with one # heading found in the body. " +
+            "For an existing page preserve every previous byte and only append. Do not add frontmatter or citations; the host adds them.",
+            draft.material));
           execution.signal.throwIfAborted();
-          disclosure.check();
-          const proposal = knowledge.propose(item.item_id, target, base, textField(answer.content, 24_000), textField(answer.summary, 240));
-          if (proposal) emit(owner, "wiki_proposal_created", proposal.proposal_id);
+          textField(answer.summary, 240);
+          // Revision, disclosure lineage and queue completion share a commit.
+          // A lagging SDK checkpoint cannot schedule this item again.
+          const proposal = draft.complete(textField(answer.content, 24_000));
+          notifyCreation(owner, proposal.proposal_id);
+          emit(owner, "cognitive_item_updated", item.item_id);
+          return;
         }
-        update(owner, item, "READY", { compile_requested: 0 });
+        update(owner, item, "READY", { compile_requested: 0, error_code: linked ? null : item.error_code });
       }
     } catch (error) {
       execution.signal.throwIfAborted();
-      item = latest();
-      if (!item || item.status === "FAILED") return;
+      const current = latest();
+      if (!current || current.status === "FAILED") return;
+      // A stale completion or a failed post-commit listener does not own a
+      // newer rebuild, and cannot undo an already committed success.
+      if (phase === "compile" && (item.status !== current.status || item.compile_requested !== current.compile_requested ||
+          item.pi_task_id !== current.pi_task_id)) return;
+      item = current;
       const code = error instanceof WebReadError ? error.message : error instanceof Error && knownFailures.has(error.message)
         ? error.message : "cognitive_" + phase + "_failed";
       if (phase === "compile") update(owner, item, "READY", { error_code: code, compile_requested: 0 });
@@ -296,10 +311,14 @@ export function createCognitivePipeline(options: {
     }
   }
 
+  // The SDK may be behind an already durable business result. A terminal
+  // callback from that task must not relabel a completed compilation.
+  const activeJob = (item: CognitiveItem | undefined): item is CognitiveItem =>
+    !!item && item.status !== "FAILED" && (item.status !== "READY" || item.compile_requested === 1);
   const adapter = createCognitiveJobAdapter({ host, advance, aborted(input) {
     if (input.runtimeEpoch !== host().runtimeEpoch) return;
     const item = store().getItem(input, input.itemId);
-    if (item && item.status !== "FAILED") update(input, item, item.status === "READY" ? "READY" : "FAILED",
+    if (activeJob(item)) update(input, item, item.status === "READY" ? "READY" : "FAILED",
       { compile_requested: 0, error_code: "cognitive_cancelled" });
   } });
   let stopping = false;
@@ -311,11 +330,20 @@ export function createCognitivePipeline(options: {
   };
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let indexedBinding: string | undefined;
+  function notifyCreation(owner: CognitiveOwner, id: string) {
+    createWikiRevisions(host().govDb).markNotified(owner, id, "wiki_proposal_created",
+      () => emit(owner, "wiki_proposal_created", id));
+  }
+
   function refreshWiki(periodic = false) {
     if (stopping) return;
     try {
       const owner = firstOwner();
       if (!periodic && indexedBinding === owner.vaultBinding) return;
+      reviews(owner).recover();
+      for (const row of createWikiRevisions(host().govDb).pendingCreationNotices(owner)) {
+        notifyCreation(owner, row.proposal_id);
+      }
       wiki(owner).reconcile();
       indexedBinding = owner.vaultBinding;
     } catch {
@@ -347,7 +375,7 @@ export function createCognitivePipeline(options: {
           } catch {
             if (stopping) return;
             const item = store().getItem(owner, queued.item_id);
-            if (item && item.status !== "FAILED") update(owner, item, item.status === "READY" ? "READY" : "FAILED",
+            if (activeJob(item)) update(owner, item, item.status === "READY" ? "READY" : "FAILED",
               { error_code: "cognitive_scheduling_failed", compile_requested: 0 });
           }
         }
@@ -396,6 +424,18 @@ export function createCognitivePipeline(options: {
       const repository = store();
       const knowledge = wiki(owner, false);
       const get = (id: string) => repository.getItem(owner, id);
+      const requestCompile = (id: string) => {
+        if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
+        const item = get(id);
+        if (!item) return null;
+        if (item.status !== "READY") throw new Error("cognitive_item_not_ready");
+        if (repository.proposalsForItem(owner, id).some(row => row.status === "WRITING" || row.status === "UNKNOWN")) {
+          throw new Error("wiki_revision_unknown");
+        }
+        if (!item.compile_requested) update(owner, item, "READY", { compile_requested: 1 });
+        kick();
+        return projectItem(get(id)!);
+      };
       return {
         owner,
         radar: radar.console(owner),
@@ -450,24 +490,32 @@ export function createCognitivePipeline(options: {
           kick();
           return projectItem(get(id)!);
         },
-        compile(id: string) {
-          binding(owner);
-          const item = get(id);
-          if (!item) return null;
-          if (item.status !== "READY") throw new Error("cognitive_item_not_ready");
-          if (!repository.proposalsForItem(owner, id).length) update(owner, item, "READY", { compile_requested: 1 });
-          kick();
-          return projectItem(repository.getItem(owner, id)!);
+        compile: requestCompile,
+        rebuild(id: string) {
+          const record = repository.getProposal(owner, id);
+          if (!record || record.origin_kind !== "ingest") return null;
+          return requestCompile(record.origin_id);
         },
-        proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) =>
-          repository.listProposals(owner, status, limit, offset, origin).map(projectProposal),
-        apply(id: string) {
+        proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) => {
+          if (binding(owner, false).id !== owner.vaultBinding) return [];
+          return repository.listProposals(owner, status, limit, offset, origin, knowledge.locallyVisible).map(projectProposal);
+        },
+        reviewEpoch: () => vaultPolicyRevision(host().govDb, owner),
+        review: (id: string) => reviews(owner).review(id),
+        apply(id: string, reviewDigest?: string) {
+          const record = repository.getProposal(owner, id);
+          if (record?.origin_kind !== "lint") return reviews(owner).apply(id, reviewDigest);
           binding(owner);
-          const proposal = knowledge.applyWikiProposal(id);
-          if (proposal) emit(owner, "wiki_proposal_updated", id);
+          if (!knowledge.locallyVisible(record)) return null;
+          if (reviewDigest !== undefined) throw new Error("wiki_revision_stale");
+          const proposal = wiki(owner).applyWikiProposal(id);
+          if (proposal && proposal.status !== record.status) emit(owner, "wiki_proposal_updated", id);
           return proposal && projectProposal(proposal);
         },
         reject(id: string) {
+          if (binding(owner, false).id !== owner.vaultBinding) return null;
+          const current = repository.getProposal(owner, id);
+          if (!current || !knowledge.locallyVisible(current)) return null;
           if (repository.decideProposal(owner, id, "REJECTED")) emit(owner, "wiki_proposal_updated", id);
           const proposal = repository.getProposal(owner, id);
           return proposal && projectProposal(proposal);
@@ -486,10 +534,4 @@ function projectItem(item: CognitiveItem) {
     triage: JSON.parse(item.triage_json ?? "null"), critique: JSON.parse(item.critique_json ?? "null"),
     connections: JSON.parse(item.connections_json ?? "[]"), injectionWarnings: JSON.parse(item.injection_warnings_json),
     errorCode: item.error_code, dismissedAt: item.dismissed_at, compileRequested: Boolean(item.compile_requested), createdAt: item.created_at, updatedAt: item.updated_at };
-}
-
-function projectProposal(proposal: WikiProposal) {
-  return { id: proposal.proposal_id, originKind: proposal.origin_kind, summary: proposal.index_summary, originId: proposal.origin_id, path: proposal.target_rel_path, status: proposal.status,
-    diff: proposal.unified_diff, wikilinks: JSON.parse(proposal.wikilinks_json),
-    conflictPath: proposal.conflict_rel_path, createdAt: proposal.created_at, decidedAt: proposal.decided_at };
 }

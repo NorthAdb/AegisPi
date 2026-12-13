@@ -65,6 +65,13 @@ export function classifyVaultPrivacy(text: string): VaultPrivacy {
     const key = (pair[1] ?? pair[2] ?? pair[3]!).toLowerCase();
     if (keys.has(key)) invalid = true;
     keys.add(key);
+    // C3 emits a single stable, opaque citation. Recognize the complete
+    // production only; never skip other nested properties or a privacy key.
+    if (line === "sources:" && /^  - id: src-[a-f0-9]{24}$/u.test(lines[i + 1] ?? "") &&
+        /^    resource: urn:aegispi:source:[a-f0-9]{64}$/u.test(lines[i + 2] ?? "")) {
+      i += 2;
+      continue;
+    }
     const raw = uncomment((pair[4] ?? "").trim());
     if (!raw) {
       list = key;

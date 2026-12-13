@@ -24,7 +24,7 @@ export type WikiProposal = {
   origin_kind: "ingest" | "lint"; origin_id: string; target_rel_path: string;
   base_content_sha256: string | null; proposed_content: string; unified_diff: string;
   wikilinks_json: string; index_summary: string;
-  status: "PENDING" | "APPLIED" | "CONFLICT_SAVED" | "REJECTED" | "SUPERSEDED";
+  status: "PENDING" | "APPLIED" | "CONFLICT_SAVED" | "REJECTED" | "SUPERSEDED" | "NEEDS_REVIEW" | "WRITING" | "UNKNOWN";
   created_at: number; decided_at: number | null; conflict_rel_path: string | null;
 };
 export type RadarSource = {
@@ -53,8 +53,12 @@ export function createCognitiveStore(db: DatabaseSync) {
   const getItem = (owner: CognitiveOwner, id: string) => db.prepare(
     "SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND item_id = ?",
   ).get(...ownerArgs(owner), id) as CognitiveItem | undefined;
+  // Historical fixtures open the v19 schema directly. Never require the v22
+  // view to read them; M2 uses a separate writer, not v19's unique origin key.
+  const revised = Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 22;
+  const proposalTable = revised ? "wiki_all_proposals" : "wiki_proposals";
   const getProposal = (owner: CognitiveOwner, id: string) => db.prepare(
-    "SELECT * FROM wiki_proposals WHERE " + ownerWhere + " AND proposal_id = ?",
+    "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere + " AND proposal_id = ?",
   ).get(...ownerArgs(owner), id) as WikiProposal | undefined;
   return {
     getItem, getProposal,
@@ -143,18 +147,54 @@ export function createCognitiveStore(db: DatabaseSync) {
       return result.changes ? getProposal(owner, proposalId)! : null;
     },
     proposalsForItem(owner: CognitiveOwner, id: string) {
-      return db.prepare("SELECT * FROM wiki_proposals WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
+      return db.prepare("SELECT * FROM " + proposalTable + " WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
         .all(...ownerArgs(owner), id) as WikiProposal[];
     },
-    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) {
-      return db.prepare("SELECT * FROM wiki_proposals WHERE " + ownerWhere +
-        " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?) ORDER BY created_at DESC, proposal_id LIMIT ? OFFSET ?")
-        .all(...ownerArgs(owner), status, status, origin ?? null, origin ?? null, limit, offset) as WikiProposal[];
+    listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number,
+      origin?: WikiProposal["origin_kind"], visible?: (row: WikiProposal) => boolean) {
+      const query = "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere +
+        " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?)";
+      const order = " ORDER BY created_at DESC, proposal_id LIMIT ?";
+      const args = [...ownerArgs(owner), status, status, origin ?? null, origin ?? null];
+      if (!visible) return db.prepare(query + order + " OFFSET ?").all(...args, limit, offset) as WikiProposal[];
+      // A visibility check can re-read local files and update their ledger.
+      // Close each bounded SELECT before checking. Advance by the raw sort key,
+      // but count only visible results toward either the offset or page size.
+      const next = db.prepare(query + " AND (created_at < ? OR (created_at = ? AND proposal_id > ?))" + order);
+      const rows: WikiProposal[] = [];
+      const batch = Math.max(16, Math.min(64, limit));
+      let cursor: WikiProposal | undefined;
+      let skip = offset;
+      while (rows.length < limit) {
+        const raw: WikiProposal[] = (cursor
+          ? next.all(...args, cursor.created_at, cursor.created_at, cursor.proposal_id, batch)
+          : db.prepare(query + order).all(...args, batch)) as WikiProposal[];
+        for (const row of raw) {
+          if (!visible(row)) continue;
+          if (skip > 0) { skip--; continue; }
+          rows.push(row);
+          if (rows.length === limit) break;
+        }
+        if (raw.length < batch) break;
+        cursor = raw[raw.length - 1]!;
+      }
+      return rows;
     },
     decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
+      // A revision is applied only through the fingerprint-bound WRITING transition.
+      if (revised && (status === "REJECTED" || status === "SUPERSEDED")) {
+        const changed = db.prepare("UPDATE wiki_revisions SET status=?, decided_at=? WHERE " +
+          ownerWhere + " AND proposal_id=? AND (status='PENDING' OR (status='NEEDS_REVIEW' AND ?='SUPERSEDED'))")
+          .run(status, Date.now(), ...ownerArgs(owner), id, status).changes;
+        if (changed === 1) return true;
+      }
+      if (!["APPLIED", "REJECTED", "CONFLICT_SAVED", "SUPERSEDED"].includes(status)) return false;
+      // Legacy rows are still readable and retain the old insertion contract.
+      // A legacy ID alone cannot authorize an ingest publication on v22.
+      const lintOnly = revised && (status === "APPLIED" || status === "CONFLICT_SAVED");
       return db.prepare("UPDATE wiki_proposals SET status = ?, conflict_rel_path = ?, decided_at = ? WHERE " +
-        ownerWhere + " AND proposal_id = ? AND status = 'PENDING'")
-        .run(status, conflictPath, Date.now(), ...ownerArgs(owner), id).changes === 1;
+        ownerWhere + " AND proposal_id = ? AND status = 'PENDING' AND (?=0 OR origin_kind='lint')")
+        .run(status, conflictPath, Date.now(), ...ownerArgs(owner), id, Number(lintOnly)).changes === 1;
     },
     putRadarSource(owner: CognitiveOwner, source: RadarSource) {
       db.prepare(`
