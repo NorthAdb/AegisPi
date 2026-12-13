@@ -5,7 +5,7 @@ import { createWatchStore, type Watch, type WatchCheck, type WatchJudgment } fro
 import { UNTRUSTED_CAPTURE } from "../capabilities/cognitive/capture.ts";
 import { requireRadarText } from "../capabilities/cognitive/radar.ts";
 import { readResearchPage } from "../capabilities/cognitive/research-web.ts";
-import { judgeWatch } from "../capabilities/cognitive/watch-condition.ts";
+import { judgeWatch, watchHtmlWitness } from "../capabilities/cognitive/watch-condition.ts";
 import type { CognitiveDisclosure } from "./cognitive-disclosure.ts";
 import type { AegisHostRuntime } from "./harness.ts";
 import type { createCognitiveJobAdapter } from "./pi-sdk/cognitive-job.ts";
@@ -75,8 +75,9 @@ export function createWatchRuntime(options: WatchServices) {
       const basis = evidence.resolve(watch.origin, watch.originSnapshot);
       if (!evidence.accepts(basis, watch.rule)) return watchError("blocked");
     };
+    let witness: ReturnType<typeof watchHtmlWitness> | undefined;
     async function assess(text: string): Promise<WatchJudgment> {
-      if (!requestId) return judgeWatch(watch.rule, text);
+      if (!requestId) return judgeWatch(watch.rule, text, undefined, witness);
       const disclosure = options.permission(owner);
       const allowed = () => { current(); disclosure.check(); };
       allowed();
@@ -103,12 +104,13 @@ export function createWatchRuntime(options: WatchServices) {
         current();
         return unknown("suggestion_unavailable");
       }
-      return judgeWatch(watch.rule, text, raw);
+      return judgeWatch(watch.rule, text, raw, witness);
     }
     try {
       current();
       const page = await readResearchPage(watch.url, {
         fixture: h.config.webFetchFixture, signal, guard, now, check: current,
+        observeHtml(html) { witness = watchHtmlWitness(html); },
       });
       current();
       const coverage = page?.coverage === "truncated" ? "truncated" : "extracted";

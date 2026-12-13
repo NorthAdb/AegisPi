@@ -1,4 +1,5 @@
 import type { WatchJudgment, WatchRule } from "../../governance/watch.ts";
+import { cleanWebText } from "../web/reader.ts";
 import { readSentinelMatch } from "./sentinel.ts";
 import { parseFact, sentences, type Unit } from "./wiki-facts.ts";
 
@@ -132,7 +133,50 @@ function majorVersion(rule: WatchRule, row: Unit): Observation | null | undefine
   return Number.isSafeInteger(value) && String(value) === major ? { row, value } : null;
 }
 
-export function judgeWatch(input: WatchRule, content: string, candidate?: unknown): WatchJudgment {
+// The shared reader intentionally flattens HTML for display. Its text
+// remains the authoritative snapshot; additionally require that the same
+// complete sentence occurs in one ordinary body run. A quote, heading,
+// example or two different blocks cannot collectively prove the claim.
+// The witness is transient: it never rewrites the quote or retains markup.
+const inline = new Set(["b", "strong", "i", "em", "span", "small", "u", "mark", "sub", "sup", "abbr"]);
+const containers = new Set(["html", "body", "article", "main", "section", "p", "div", "ol", "ul", "li",
+  "dl", "dd", "table", "tbody", "tr", "td"]);
+const empty = new Set(["", "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+  "param", "source", "track", "wbr"]);
+const nonBody = /\s(?:hidden\b|aria-hidden\s*=\s*["']?true\b|role\s*=\s*["']?(?:heading|navigation|banner|note|code)\b)|(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu;
+
+export function watchHtmlWitness(html: string): (quote: string) => boolean {
+  const phrases: string[] = [];
+  let start = 0, excluded = "", depth = 0;
+  function block(end: number) {
+    if (end <= start) return;
+    const { text } = cleanWebText(html.slice(start, end));
+    for (const row of sentences(text)) phrases.push(row.text);
+  }
+  for (const tag of html.matchAll(/<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)\b[^<>]*>|<![^<>]*>/giu)) {
+    const name = tag[1]?.toLowerCase() ?? "";
+    const closing = tag[0].startsWith("</");
+    if (excluded) {
+      if (name === excluded) depth += closing ? -1 : 1;
+      if (!depth) excluded = "";
+    } else {
+      const omit = nonBody.test(tag[0]);
+      if (inline.has(name) && !omit) continue;
+      block(tag.index);
+      if (!closing && !empty.has(name) && (omit || !containers.has(name))) {
+        excluded = name;
+        depth = 1;
+      }
+    }
+    start = tag.index + tag[0].length;
+  }
+  if (excluded) return () => false;
+  block(html.length);
+  return quote => phrases.includes(quote) && phrases.indexOf(quote) === phrases.lastIndexOf(quote);
+}
+
+export function judgeWatch(input: WatchRule, content: string, candidate?: unknown,
+  witness?: (quote: string) => boolean): WatchJudgment {
   const rule = parseWatchRule(input);
   if (typeof content !== "string" || !content.trim() || content.length > 64 * 1024 ||
       /[\u0000\uFFFD\uD800-\uDFFF\u202A-\u202E\u2066-\u2069]|\x60{3}|~{3}/u.test(content)) return unknown("invalid_source");
@@ -148,6 +192,7 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
   if (!found) return unknown("no_scoped_observation");
   const { row, value } = found;
   const quote = row.text;
+  if (witness && !witness(quote)) return unknown("qualified_source");
   if (proposed !== undefined && proposed !== quote && proposed !== quote.replace(/[。.]$/u, "")) {
     return unknown("quote_mismatch");
   }
