@@ -20,7 +20,7 @@ import {
   attachResearchConversation, beginResearchStep, bindResearchTask, createResearchTask,
   finishResearchStep, finishResearchTask, getResearchReceipt, getResearchTask, listResearchTasks,
   pauseResearchTask, pendingResearchTasks, requestResearchPause, researchBilling, researchCanRead, researchCanRun,
-  researchSnapshot, researchSnapshots, researchSteps, researchUsage, saveResearchSnapshot, startResearchTask,
+  researchSnapshot, researchSnapshots, researchSteps, researchUsage, startResearchTask,
   type ResearchRequest, type ResearchSnapshot, type ResearchTask,
 } from "../../src/governance/research.ts";
 import { observeVaultSource, rotateVaultBinding, vaultPolicyRevision } from "../../src/governance/vault-ledger.ts";
@@ -454,8 +454,13 @@ function authority() {
     assert.throws(() => createResearchTask(db, { ...initial, intentHash: sha256Hex("different") }), /research_receipt_conflict/u);
     assert.equal(listResearchTasks(db, owner).length, 1);
     assert.deepEqual(researchSnapshot(db, a, "v1"), snapshot);
-    assert.deepEqual(saveResearchSnapshot(db, a, snapshot), snapshot);
-    assert.throws(() => saveResearchSnapshot(db, a, { ...snapshot, capturedAt: now + 1 }), /research_stale/u);
+    startResearchTask(db, a, now);
+    const lookup = start(1, "locate", "tool");
+    beginResearchStep(db, a, lookup);
+    assert.throws(() => finishResearchStep(db, a, { ...lookup, ...done, snapshot: { ...snapshot, capturedAt: now + 1 } }), /research_stale/u);
+    assert.equal(researchSteps(db, a)[0]?.status, "started");
+    assert.equal(finishResearchStep(db, a, { ...lookup, ...done, snapshot }).status, "succeeded");
+    assert.deepEqual(researchSnapshots(db, a), [snapshot]);
     assert.throws(() => createResearchTask(db, { ...intent("revision"), parent: a }), /research_stale/u);
     finishResearchTask(db, a, { status: "partial", reason: "needs_more", report: { gaps: [1] }, now });
     const b = createResearchTask(db, { ...intent("revision"), parent: a });

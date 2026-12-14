@@ -1,6 +1,6 @@
 import { availableMu, dayAccountIdFor, DEFAULT_DAY_LIMIT_MU, DEFAULT_TASK_LIMIT_MU, formatChargeDay,
   getBudgetAccount, getBudgetPoolBinding, taskAccountIdFor } from "../governance/budget.ts";
-import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
+import { canonicalJson } from "../governance/canonical.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
 import type { VaultDestination } from "../governance/policy.ts";
 import {
@@ -57,7 +57,7 @@ function activeChoice(steps: ResearchStep[]) {
   return previous?.kind === "model" && previous.status === "succeeded" ? observed(previous)?.choice : undefined;
 }
 
-export function presentResearchStep(step: ResearchStep) {
+function presentResearchStep(step: ResearchStep) {
   const { action, status, kind, createdAt, updatedAt } = step;
   const purpose = kind === "model" ? "判断证据缺口与下一步" : kind === "local" ? "核对动作和已查范围" :
     action === "search" ? "检索已选知识" : action === "web" ? "读取已授权网页" : "定位获准原文";
