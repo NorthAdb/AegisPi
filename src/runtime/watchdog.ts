@@ -359,3 +359,20 @@ function errorFingerprint(data: unknown): string {
   const diagnostics = (data as { diagnostics?: Array<{ code?: string }> } | undefined)?.diagnostics ?? [];
   return diagnostics.find(({ code }) => code && ERROR_CODES.has(code))?.code ?? "tool_error";
 }
+
+// Research decisions do not create GenerationTask tool rounds. Replay the
+// same durable-progress and three-consecutive-errors rule over host steps.
+// No shadow classifier, extra model sends or additional budget are needed.
+export function researchWatchdog(rounds: readonly { action: string; result: unknown; useful: boolean }[]) {
+  let state: ReturnType<typeof observe> | undefined;
+  let progress = 0;
+  const seen = new Set<string>();
+  for (const round of rounds) {
+    const exact = sha256Hex(canonicalJson([round.action, stableWatchdogOutput(round.result)]));
+    const gained = round.useful && !seen.has(exact);
+    if (gained) { seen.add(exact); progress++; }
+    state = observe(state, { reset: false, fingerprint: exact, progress,
+      signature: { exact, struct: round.action, isAllError: !gained } });
+  }
+  return { stalled: (state?.consecutive ?? 0) >= 3, progress };
+}

@@ -3,6 +3,7 @@
 @import "@earendil-works/elanor-fonts/mallos-serif.css" layer(elanor);
 @import "@earendil-works/elanor-fonts/commit-mono.css" layer(elanor);
 @import "@earendil-works/elanor-react/elanor.min.css" layer(elanor);
+@import "./views/research.css";
 
 @layer elanor {
   @font-face {
@@ -814,6 +815,12 @@ select[aria-label="颜色主题"] {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .activity-label, .activity-icon, .activity-side-panel, .console-sheet { animation: none; transition: none; }
+}
+
+@media (max-width: 1023px) and (prefers-reduced-motion: reduce) {
+  /* Even 0.01ms can make inherited visibility arrive a frame later per
+     descendant. The mobile drawer must be focusable when it opens. */
+  .console-body > .console-rail, .console-body > .console-rail * { transition-duration: 0s !important; }
 }
 
 .workspace-warning {

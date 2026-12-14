@@ -837,7 +837,7 @@ export interface SkillCandidateView {
   }>;
 }
 
-async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
+export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
   const res = await fetch(url, {
     credentials: "same-origin",
     ...init,

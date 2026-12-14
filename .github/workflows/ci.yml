@@ -183,3 +183,234 @@ jobs:
           fc-list :lang=zh family | sort -u
           node tests/v4/capture-g05-evidence.ts --out "$RUNNER_TEMP/g05" --label after --strict
           cat "$RUNNER_TEMP/g05/fonts.json"
+
+  # Additional hosted gates, not a replacement for any historical Linux job.
+  m3-research:
+    name: M3 research / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: signed-m2
+          ref: fe8f8232d09785f55d68a9df51518ed5129d9c50
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - run: npm run typecheck
+      - run: node web/node_modules/typescript/bin/tsc -p web/tsconfig.json --noEmit
+      - run: npm run build --prefix web
+      - name: Build the signed M2 comparison UI in its own checkout
+        working-directory: signed-m2
+        run: |
+          test "$(git rev-parse HEAD)" = fe8f8232d09785f55d68a9df51518ed5129d9c50
+          npm ci
+          npm ci --prefix web
+          npm run build --prefix web
+      - &native-fixtures
+        name: Prepare canonical Windows fixture root and native archive tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $namePart = "m3-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
+          $dir = Join-Path $env:RUNNER_TEMP $namePart
+          New-Item -Path $dir -ItemType Directory -ErrorAction Stop | Out-Null
+          $absolute = node -e "process.stdout.write(require('node:fs').realpathSync.native(process.argv[1]))" $dir
+          if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($absolute)) { throw 'Invalid test root' }
+          if ([IO.Path]::GetFileName($absolute) -cne $namePart -or $namePart -cnotmatch '^m3-[0-9a-f]{12}$') { throw 'Unexpected test directory' }
+          foreach ($name in 'TMP', 'TEMP', 'TMPDIR') { "$name=$absolute" >> $env:GITHUB_ENV }
+          $tools = Join-Path $env:SystemRoot 'System32'
+          if (!(Test-Path (Join-Path $tools 'tar.exe'))) { throw 'Native tar not available' }
+          $tools >> $env:GITHUB_PATH
+          # This may warm the system interpreter. It is not a cold-start application test.
+          $shell = Join-Path $tools 'WindowsPowerShell\v1.0\powershell.exe'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          $probe = @(& $shell -NoProfile -NonInteractive -Command '[Math]::Sqrt(81); [Math].Assembly.GetName().Version.ToString()')
+          $timer.Stop()
+          Write-Host "Windows PowerShell first arithmetic probe: elapsedMs=$($timer.ElapsedMilliseconds)"
+          if ($LASTEXITCODE -ne 0 -or $probe.Count -ne 2 -or $probe[0] -ne '9' -or $probe[1] -notmatch '^\d+(\.\d+){1,3}$') {
+            throw 'Windows PowerShell arithmetic probe failed'
+          }
+          Write-Host "Math assembly version: $($probe[1])"
+      - name: Supply the signed CJK fallback family for both Linux checkouts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-list :lang=zh family | sort -u
+          fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
+      - &check-fixtures
+        name: Check native temporary paths and tool selection
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ((Get-Command tar.exe).Source -ne (Join-Path $env:SystemRoot 'System32\tar.exe')) { throw 'Unexpected tar' }
+          tar.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Archive tool unavailable' }
+          @'
+          const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+          const root = os.tmpdir();
+          if (path.relative(root, fs.realpathSync.native(root))) throw Error("Temporary root is not canonical");
+          if (!/^m3-[0-9a-f]{12}$/.test(path.basename(root))) throw Error("Unexpected inherited temporary root");
+          const probe = fs.mkdtempSync(path.join(root, "probe-"));
+          const before = path.join(probe, "before.json"), after = path.join(probe, "after.json");
+          fs.writeFileSync(before, "{}", { flag: "wx" });
+          fs.renameSync(before, after);
+          fs.unlinkSync(after);
+          fs.rmdirSync(probe);
+          console.log("Canonical temporary path and rename verified");
+          '@ | node
+      # Separate, finite host preparation. No application input,
+      # model call, protection operation or settings change in this step.
+      # A later process does not inherit this assembly. Cache warmth is unknown.
+      - name: Check native Windows PowerShell and framework availability once
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @'
+          const { spawnSync } = require("node:child_process");
+          const { join } = require("node:path");
+          const assert = require("node:assert/strict");
+          const root = process.env.SystemRoot;
+          assert.equal(process.platform, "win32");
+          assert(root);
+          const script = [
+            "$ErrorActionPreference = 'Stop'",
+            "$clock = [Diagnostics.Stopwatch]::StartNew()",
+            "if ([Math]::Sqrt(81) -ne 9) { exit 41 }",
+            "[Console]::Out.WriteLine('started=' + $clock.ElapsedMilliseconds)",
+            "Add-Type -AssemblyName System.Security",
+            "[Console]::Out.WriteLine('loaded=' + $clock.ElapsedMilliseconds)",
+            "$ok = $false",
+            "foreach ($a in [AppDomain]::CurrentDomain.GetAssemblies()) { if ($a.GetName().Name -eq 'System.Security') { $ok = $true; break } }",
+            "if (!$ok) { exit 42 }",
+            "[Console]::Out.WriteLine('available=' + $clock.ElapsedMilliseconds)"
+          ].join("\n");
+          const start = performance.now();
+          const child = spawnSync(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+            ["-NoProfile", "-NonInteractive", "-Command", script], {
+              env: { SystemRoot: root }, windowsHide: true, timeout: 90_000, maxBuffer: 32_768,
+              encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
+            });
+          const durationMs = Math.round(performance.now() - start);
+          const lines = (child.stdout ?? "").trim().split(/\r?\n/);
+          const values = ["started", "loaded", "available"].map((name, i) => {
+            const match = lines[i]?.match(/^([a-z]+)=(\d+)$/);
+            return match?.[1] === name ? Number(match[2]) : null;
+          });
+          const ok = durationMs <= 90_000 && !child.error && child.status === 0 && lines.length === 3 &&
+            values.every((v, i) => Number.isSafeInteger(v) && v >= 0 && (!i || values[i-1] <= v));
+          console.log("Framework readiness " + JSON.stringify({ status: ok ? "PASS" : "FAIL", durationMs,
+            processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
+          if (!ok) process.exitCode = 1;
+          '@ | node --input-type=commonjs
+      - name: Measure the inert Windows helper before the hosted gates
+        id: system_probe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: node tests/v4/run-m3-windows-preflight.ts
+      # Keep either failure red, but still collect the unmodified candidate
+      # and signed results if this isolated system probe alone failed.
+      - name: Verify M3, paired recovery, browser flow and visual controls
+        if: ${{ !cancelled() && (success() || (failure() && steps.system_probe.outcome == 'failure')) }}
+        shell: pwsh
+        id: research
+        env:
+          M3_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $env:M3_NPM_VERSION = (npm --version).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
+          node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'm3-proof')
+      - name: Preserve synthetic evidence, including failed attempts
+        if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m3-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/m3-proof/results.json
+            ${{ runner.temp }}/m3-proof/before/*.png
+            ${{ runner.temp }}/m3-proof/after/*.png
+            ${{ runner.temp }}/m3-proof/research/*.png
+
+  # Keep the historical 30 paired samples and the 20 ms gate unchanged.
+  # Run the same command in its own clean job rather than behind the
+  # recovery processes, production servers and browser preparation.
+  research-watchdog:
+    name: Watchdog / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - *native-fixtures
+      - *check-fixtures
+      - name: Verify unchanged Watchdog fixture at the tested commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
+          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
+          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
+          node tests/stage3/run-watchdog.ts
+      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed=fe8f8232d09785f55d68a9df51518ed5129d9c50
+          fixture=tests/stage3/run-watchdog.ts
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          gate=$(git rev-parse "HEAD:$fixture")
+          test "$gate" = "$(git rev-parse "$signed:$fixture")"
+          control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
+          git worktree add --detach "$control" "$signed"
+          cd "$control"
+          test "$(git rev-parse HEAD)" = "$signed"
+          npm ci
+          npm ci --prefix web
+          git diff --quiet HEAD
+          test "$(git hash-object "$fixture")" = "$gate"
+          # This later control can be warmer. It never replaces the candidate's result.
+          printf 'Signed M2 control: sha=%s fixture=%s order=second\n' "$signed" "$gate"
+          code=0
+          node tests/stage3/run-watchdog.ts || code=$?
+          printf 'Signed M2 control: node tests/stage3/run-watchdog.ts exit=%d\n' "$code"
+          exit "$code"

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { createResearchJobAdapter } from "./research-job.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { defineExtension, defineTask, type ConversationId, type Harness, type PhaseHandler, type TaskId } from "@earendil-works/pi-durable";
@@ -59,6 +60,7 @@ export const RADAR_TASK_KIND = "aegis.radar-analysis";
 
 export function createCognitiveJobAdapter(options: {
   host: () => AegisHostRuntime;
+  research?: ReturnType<typeof createResearchJobAdapter>["task"];
   advance: (input: Input, phase: Phase, execution: Execution) => Promise<void>;
   aborted: (input: Input) => void;
 }) {
@@ -166,7 +168,7 @@ export function createCognitiveJobAdapter(options: {
     return id;
   }
   return {
-    extension: defineExtension({ name: kind, tasks: [task, radarTask] }),
+    extension: defineExtension({ name: kind, tasks: [task, radarTask, ...(options.research ? [options.research] : [])] }),
     async analyze(owner: CognitiveOwner, input: Omit<RadarRequest, "output">) {
       const host = options.host();
       const requestId = randomUUID();

@@ -343,7 +343,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   ).get());
   const conversationManagement = hasConversationMetadata && config.host.config.egressPolicy?.stage === 3;
   const conversationMetadataJoin = hasConversationMetadata ? "LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)" : "";
-  const visibleConversation = hasConversationMetadata ? "AND m.deleted_at IS NULL" : "";
+  // A research conversation is an execution identity, never a chat thread
+  // or a second route to task metadata, live deltas or activity snapshots.
+  const visibleConversation = (hasConversationMetadata ? "AND m.deleted_at IS NULL" : "") +
+    (config.cognitive ? " AND NOT EXISTS (SELECT 1 FROM budget_task_bindings b WHERE b.runtime_epoch=c.runtime_epoch " +
+      "AND b.binding_kind='CONVERSATION' AND b.binding_key=c.conversation_id AND b.owner_task_id LIKE 'research:%')" : "");
   if (!config.host.config.consoleCredentials) {
     synchronizeConsoleTokenFingerprints(config.host.govDb, new Map(
       principalCredentials.map(({ principalId, token }) => [principalId, token]),
@@ -731,6 +735,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   // Host & Origin guard middleware
   const wikiHttp = createWikiHttp(config.host.govDb, () => Date.now());
   const reviewRefs = createWikiReviewRefs(() => Date.now());
+  app.use("/api/v3/research/*", async (c, next) => {
+    c.header("cache-control", "no-store");
+    await next();
+    c.res.headers.set("cache-control", "no-store");
+  });
   app.use("/api/v3/wiki/*", async (c, next) => {
     c.header("cache-control", "no-store");
     await next();
@@ -3038,6 +3047,34 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         return c.json({ ok: false, error: "cognitive_request_denied" }, 403);
       }
     };
+  for (const operation of ["options", "list", "create", "receipt", "detail", "cancel", "pause", "resume", "locate"]) {
+    app.post("/api/v3/research/" + operation, bodyLimit({ maxSize: 64 * 1024,
+      onError: c => c.json({ ok: false, error: "too_large" }, 413) }), async c => {
+      const origin = c.req.header("origin");
+      if (!origin || new URL(origin).host !== c.req.header("host")) return c.json({ ok: false, error: "invalid_origin" }, 403);
+      if (Object.keys(c.req.query()).some(key => key !== "scopeId") ||
+          c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+        return c.json({ ok: false, error: "research_invalid" }, 400);
+      }
+      let body: unknown;
+      try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await c.req.raw.arrayBuffer())); }
+      catch { return c.json({ ok: false, error: "research_invalid" }, 400); }
+      const session = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], nowFn());
+      if (!session || session.tokenDigest !== c.get("authSession").tokenDigest) return c.json({ error: "unauthorized" }, 401);
+      return withCognitive((ctx, service) => {
+        if (!service.canCapture) return ctx.json({ ok: false, error: "research_unavailable" }, 403);
+        try { return ctx.json(service.research(operation, body)); }
+        catch (error) {
+          const code = error instanceof Error ? error.message : "";
+          if (code === "research_invalid") return ctx.json({ ok: false, error: code }, 400);
+          if (code === "research_not_found") return ctx.json({ ok: false, error: code }, 404);
+          if (code === "research_receipt_conflict" || code === "research_stale") return ctx.json({ ok: false, error: code }, 409);
+          if (code === "research_unavailable") return ctx.json({ ok: false, error: code }, 503);
+          return ctx.json({ ok: false, error: "research_blocked" }, 403);
+        }
+      })(c);
+    });
+  }
   const cognitivePagination = (c: V3Context) => {
     const limit = Number(c.req.query("limit") ?? 25);
     const offset = Number(c.req.query("offset") ?? 0);
@@ -3235,7 +3272,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           } catch { break; }
           const events = [...pending.values()];
           pending.clear();
-          for (const { event, id } of events) await stream.writeSSE({ event, data: JSON.stringify({ id }) });
+          for (const { event, id } of events) await stream.writeSSE({ event, data: event === "research_updated" ? "{}" : JSON.stringify({ id }) });
           if (!events.length) await stream.writeSSE({ event: "heartbeat", data: "{}" });
           if (!pending.size && !stream.aborted) await new Promise<void>((resolve) => {
             const timeout = setTimeout(() => wake?.(), 8_000);
@@ -3315,7 +3352,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           pending.clear();
           for (const { event, id } of events) {
             if (stream.aborted || vaultBinding() !== binding) break;
-            await stream.writeSSE({ event, data: JSON.stringify({ id, scopeId }) });
+            await stream.writeSSE({ event, data: event === "research_updated" ? "{}" : JSON.stringify({ id, scopeId }) });
           }
           if (stageThreeMemory && !closingMemoryStreams && Date.now() >= memoryCheckAt) {
             memoryCheckAt = Date.now() + 1_000;

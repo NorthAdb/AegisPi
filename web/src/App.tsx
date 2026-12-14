@@ -1,5 +1,5 @@
-import { forwardAppEvents } from "./client/events";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { forwardAppEvents, subscribeAppEvents } from "./client/events";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
 import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
   clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
@@ -15,6 +15,8 @@ import { ChatView } from "./views/ChatView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsPanel } from "./views/SettingsPanel";
 import { WorkspaceView } from "./views/WorkspaceView";
+import { ResearchComposer } from "./views/ResearchComposer";
+import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
 
 function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
   try {
@@ -40,6 +42,14 @@ export const App: React.FC = () => {
   const [vaultPath, setVaultPath] = useState<string>();
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
+  // Only transient host identities cross views. Reports and drafts never enter navigation storage.
+  const [canResearch, setCanResearch] = useState(false);
+  const [researchDraft, setResearchDraft] = useState<ResearchOrigin>();
+  const [researchTarget, setResearchTarget] = useState<TaskRef | "list">();
+  const retireResearchRevision = useCallback((key: TaskRef) => {
+    setResearchDraft((draft) => draft?.parent?.taskId === key.taskId && draft.parent.revision === key.revision
+      ? undefined : draft);
+  }, []);
   const [chatThinking, setChatThinking] = useState<{ conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null>(null);
   const [modelChoices, setModelChoices] = useState<string[]>([]);
   const switchingModel = useRef(false);
@@ -60,6 +70,21 @@ export const App: React.FC = () => {
   const [todayChargedMu, setTodayChargedMu] = useState(0);
   const [todayLimitMu, setTodayLimitMu] = useState(5_000_000);
   const [toast, setToast] = useState<string | null>(null);
+
+  // A form is transient and belongs to exactly one host, view and selection.
+  // Successful refreshes of the same target leave edits untouched.
+  useLayoutEffect(() => {
+    setResearchDraft(undefined);
+  }, [principalId, activeRuntimeEpoch, activeView, researchTarget, canResearch, settingsSection]);
+
+  useEffect(() => {
+    if (!principalId || settingsSection) return;
+    const controller = new AbortController();
+    void researchApi.options(controller.signal).then(({ data }) => {
+      if (!controller.signal.aborted) setCanResearch(Boolean(data.ok));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [principalId, activeRuntimeEpoch, settingsSection]);
 
   const refreshSeqRef = useRef(0);
   const selectionSeqRef = useRef(0);
@@ -99,14 +124,68 @@ export const App: React.FC = () => {
     }, 3500);
   };
 
+  // Budget-only invalidations must not reload the conversation list, change
+  // selection, or let an older day summary win a race with a checkpoint.
+  const budgetSeq = useRef(0);
+  const heldBudget = useRef(0);
+  const refreshBudget = useCallback(async () => {
+    const seq = ++budgetSeq.current;
+    const { status, data } = await api.getBudgetSummary();
+    if (seq !== budgetSeq.current || status !== 200 || !data.ok) return;
+    const prod = data.poolTotals?.find((pool) => pool.pool === "prod");
+    setTodayChargedMu(prod?.settledMu ?? data.totals.settledMu);
+    setTodayBoundMu(prod?.chargedBoundMu ?? data.totals.chargedBoundMu);
+    heldBudget.current = data.dayAccount.heldMu;
+    setTodayHeldMu(heldBudget.current);
+    setTodayLimitMu(data.dayAccount.limitMu);
+  }, []);
+
+  // Research continues when its panel is unmounted. Coalesce shared event
+  // hints, and let an intervening authoritative panel refresh do the work.
+  // A final charge can follow cancellation; only recheck while funds are held.
+  useEffect(() => {
+    if (!principalId || !canResearch) return;
+    let timer = 0;
+    let epoch = 0;
+    const invalidate = () => {
+      window.clearTimeout(timer);
+      const ticket = ++epoch;
+      const atHint = budgetSeq.current;
+      // Match the default HELD timeout in runtime/models.ts and governance/budget.ts.
+      // Read the account once more after that window; never infer a settlement.
+      const defaultHoldTimeoutMs = 300_000;
+      const delays = [1_500, 5_000, 15_000, defaultHoldTimeoutMs];
+      const check = async (round: number) => {
+        if (ticket !== epoch || document.hidden || !navigator.onLine) return;
+        if (round === delays.length && !heldBudget.current) return;
+        if (round || atHint === budgetSeq.current) await refreshBudget().catch(() => {});
+        if (ticket !== epoch || !heldBudget.current || round >= delays.length) return;
+        timer = window.setTimeout(() => void check(round + 1), delays[round]);
+      };
+      timer = window.setTimeout(() => void check(0), 150);
+    };
+    const stop = subscribeAppEvents(["research_updated", "open"], invalidate);
+    window.addEventListener("online", invalidate);
+    window.addEventListener("pageshow", invalidate);
+    document.addEventListener("visibilitychange", invalidate);
+    return () => {
+      epoch++;
+      window.clearTimeout(timer);
+      stop();
+      window.removeEventListener("online", invalidate);
+      window.removeEventListener("pageshow", invalidate);
+      document.removeEventListener("visibilitychange", invalidate);
+    };
+  }, [principalId, canResearch, refreshBudget]);
+
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
     const myRefreshSeq = ++refreshSeqRef.current;
     const selSeqAtStart = selectionSeqRef.current;
-    const [cRes, aRes, dRes, bRes] = await Promise.all([
+    const [cRes, aRes, dRes] = await Promise.all([
       api.listConversations(),
       api.listApprovals(),
       api.listDecisions({ onlyPending: true }),
-      api.getBudgetSummary(),
+      refreshBudget(),
     ]);
     if (myRefreshSeq !== refreshSeqRef.current) return;
     if (cRes.status === 200 && cRes.data.conversations) {
@@ -141,14 +220,7 @@ export const App: React.FC = () => {
         : 0;
     const pendingDec = dRes.status === 200 && dRes.data.ok ? dRes.data.decisions.length : 0;
     setPendingApprovalCount(pendingApr + pendingDec);
-    if (bRes.status === 200 && bRes.data.ok) {
-      const prod = bRes.data.poolTotals?.find((pool) => pool.pool === "prod");
-      setTodayChargedMu(prod?.settledMu ?? bRes.data.totals.settledMu);
-      setTodayBoundMu(prod?.chargedBoundMu ?? bRes.data.totals.chargedBoundMu);
-      setTodayHeldMu(bRes.data.dayAccount.heldMu);
-      setTodayLimitMu(bRes.data.dayAccount.limitMu);
-    }
-  }, []);
+  }, [refreshBudget]);
 
   const restoreNavigation = (owner: string) => {
     const { view } = readNavigation(owner);
@@ -163,6 +235,7 @@ export const App: React.FC = () => {
   };
 
   const changeView = (view: ViewId) => {
+    setResearchTarget(undefined);
     setActiveView(view);
     rememberNavigation(view, selectedConversationId);
     void refreshGlobalData().catch(() => showToast("连接未恢复，稍后可重试。"));
@@ -286,13 +359,22 @@ export const App: React.FC = () => {
   const endSession = useCallback(() => {
     clearAllDrafts();
     refreshSeqRef.current += 1;
+    budgetSeq.current += 1;
+    setTodayChargedMu(0);
+    setTodayBoundMu(0);
+    heldBudget.current = 0;
+    setTodayHeldMu(0);
+    setTodayLimitMu(5_000_000);
     selectionSeqRef.current = 0;
     selectedIdRef.current = null;
     setPrincipalId(null);
     setCanManageSettings(false);
     setCanManageWorkspace(false);
+    setCanResearch(false);
     setConversationManagement(false);
     setConversationDialog(undefined);
+    setResearchDraft(undefined);
+    setResearchTarget(undefined);
     setSettingsSection(null);
     setAuditLogOpen(false);
     setCommandsOpen(false);
@@ -486,6 +568,7 @@ export const App: React.FC = () => {
             onToast={showToast}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
+            onResearch={canResearch ? () => setResearchDraft({}) : undefined}
             onOpenCapture={() => { setCaptureRequest((v) => v + 1); changeView("approvals"); }}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
@@ -499,6 +582,13 @@ export const App: React.FC = () => {
           <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
             onToast={showToast}
             onJumpToConversation={openConversation}
+            research={canResearch ? {
+              target: researchTarget,
+              onTarget: setResearchTarget,
+              onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
+              onUnavailable: retireResearchRevision,
+              refreshBudget,
+            } : undefined}
             onOpenAuditLog={openAuditLog}
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             settingsOpen={Boolean(settingsSection)}
@@ -508,6 +598,7 @@ export const App: React.FC = () => {
           <ApprovalsView
             principalId={principalId}
             onOpenVaultFile={openVaultFile}
+            onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
             cognitiveItemId={cognitiveItemId}
             captureRequest={captureRequest}
             settingsOpen={Boolean(settingsSection)}
@@ -521,7 +612,15 @@ export const App: React.FC = () => {
         )}
         {activeView === "memory" && <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />}
       </ConsoleShell>
-      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={setCommandsOpen}
+      {researchDraft && <ResearchComposer origin={researchDraft}
+        key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
+        onClose={() => setResearchDraft(undefined)}
+        onOpened={(key) => {
+          setResearchDraft(undefined);
+          changeView("workspace");
+          setResearchTarget(key ? taskRef(key) : "list");
+        }} />}
+      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft ? () => {} : setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation}
         onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
       {conversationDialog && <ConversationDialog {...conversationDialog} onClose={() => setConversationDialog(undefined)}

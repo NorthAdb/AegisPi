@@ -38,7 +38,7 @@ try {
   for (const first of [true, false]) {
     const { db } = openIndex();
     try {
-      assert.equal(schema(db), 22);
+      assert.equal(schema(db), 23);
       assert.deepEqual(authority(db), before);
       assert.equal(db.prepare("SELECT count(*) n FROM wiki_pages_fts").get()?.n, 0);
       if (first) {
@@ -79,6 +79,6 @@ try {
       }
     } finally { db.close(); }
   }
-  console.log(JSON.stringify({ status: "PASS", schema: [20, 22, 22], interruptedSchema: 20, preservedAuthority: true,
+  console.log(JSON.stringify({ status: "PASS", schema: [20, 23, 23], interruptedSchema: 20, preservedAuthority: true,
     staleTerms: 0, node: process.version, sqlite: process.versions.sqlite }));
 } finally { await rmDirWithRetry(root); }
