@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { findHeadlessBrowser } from "../fakes/platform-helpers.ts";
+import { verifyM4Lineage } from "./m4-provenance.ts";
 
 const reviewed = "1c6623cbf703653dd3463a0ac1ad6aed0aef475f";
 const preregistered = "306cb090655067f0a2d001e51372bafe8516beca";
@@ -24,7 +25,11 @@ assert.match(head, /^[a-f0-9]{40}$/);
 assert.equal(sha, process.env.GITHUB_SHA ?? sha);
 assert.equal(git(baseline, "rev-parse", "HEAD"), reviewed);
 assert.equal(git(candidate, "rev-parse", "HEAD:" + contract), preregistered);
-git(candidate, "merge-base", "--is-ancestor", reviewed, head);
+const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
+if (pullRequest) assert(process.env.M4_HEAD_SHA && process.env.GITHUB_SHA && process.env.GITHUB_REF);
+const lineage = verifyM4Lineage(candidate, head, sha, pullRequest ? process.env.GITHUB_REF! : undefined);
+assert.equal(lineage.reviewed, reviewed);
+console.log("M4 lineage " + JSON.stringify(lineage));
 git(candidate, "merge-base", "--is-ancestor", head, sha);
 for (const cwd of [candidate, baseline]) {
   assert.equal(git(cwd, "rev-parse", "--is-shallow-repository"), "false");
@@ -70,7 +75,7 @@ type Visual = {
 const commands: Command[] = [], visual: Visual[] = [];
 const images: { name: string; sha256: string }[] = [];
 const results = {
-  reviewedM3: reviewed, branchHead: head, testedCommit: sha, testedTree: git(candidate, "rev-parse", "HEAD^{tree}"),
+  lineage, reviewedM3: reviewed, branchHead: head, testedCommit: sha, testedTree: git(candidate, "rev-parse", "HEAD^{tree}"),
   contractBlob: preregistered, node: process.version, npm: process.env.M4_NPM_VERSION, sqlite: process.versions.sqlite,
   arch: process.arch, platform: process.platform, startedAt: new Date().toISOString(), commands, visual, images,
   scope: "Synthetic fixtures only. No natural repeat samples or human acceptance. Original M3 and historical jobs are separate.",
