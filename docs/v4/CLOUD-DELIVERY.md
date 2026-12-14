@@ -1,6 +1,6 @@
 # 云端交付记录 · M3 → M4 → 总审
 
-**当前：M3 与 M4 云端技术通过，进入独立集成总审。** 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
+**当前：M3、M4 和[独立集成总审](INTEGRATION-AUDIT.md)均已通过限定云端技术复核。** 受审产品 `98eb50db4d` 的[完整 CI](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543) 10/10；最后说明与证据版的 HEAD、合测检出及新 CI 分列在 [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3)，不沿用产品版绿灯。 这是开发分支的续跑入口，不是签收、合并或发布记录。工作分支 `codex/v4-m3-m4`；只向 `codex/v4` 发一个草稿 PR。禁止向默认分支 `v3` 或基础分支提交。保留全部候选及失败记录；只追加普通修复提交。
 
 ## 起点与复现
 
@@ -10,7 +10,9 @@
 - 基线截图初试：`AEGIS_VISUAL_REVIEW=1 AEGISPI_BROWSER_EXE=/usr/bin/chromium node tests/v4/capture-g05-evidence.ts --out /tmp/aegis-m3-fe8f823/before --label before --strict` 退出 1，Linux 云容器拒绝抽象地址监听，宿主锁初始化报 EPERM，截图 NOT_RUN。不降级锁语义；在托管 CI 同版基线及候选复验。
 - 续跑先 `git status -sb`、`git rev-parse HEAD`、`git log --reverse --oneline fe8f823..HEAD`、`git diff --stat fe8f823..HEAD`，对照已有草稿和以下阶段记录。重复执行不得覆盖人工改动、旧证据或再建分支。
 
-## 阶段与下一步
+## 开工时的计划和状态（2026-12-13，非当前结论）
+
+以下保存按当时进度写下的原始记录，后续结果以文末同版证据和总审为准。
 
 1. [M3 结果与对账](M3-RESULTS.md)：[合成输入与固定预期](../../evals/v4-m3/acceptance-contract.json)先行。运行时、C1/C3、迁移、同源工作流、双入口与测试已接入。下一步：托管双端、浏览器及独立复核。能力有限时明确 NOT_RUN，不把替身、旧成绩或预期算成实测。
 2. 在完整首个 M3 候选 SHA 上固定首测和 CI，独立按原契约复核 R01–R06 及 G01–G06。逐项记录复现、影响、修复与复测。所有关键行为有实证后才记录技术放行。
@@ -19,7 +21,7 @@
 
 **回退原则。** 保留权威治理记录、限制、撤权、原典及配对库，先关闭新入口。不得将升级库交给不识别新限制的旧进程或直接降版本。历史复现实验使用隔离合成副本。
 
-## 远端续跑点 · [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3)
+## 首次远端续跑点 · [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3)
 
 - `e59df086fc55bb8245534d21f7b88b6c27e06ed7`：生产实现前登记 R01–R06 的 32 组必测输入和对账约定。基线已核实，GitHub 与云端树相同。
 - `37000e3157a253807488f22093f6a96c979ff12e`：只更新非冻结当前目标版本及匹配输出。首轮 v22 实际值与预期 v23 不符，见阶段记录。
@@ -128,3 +130,9 @@ M3 放行 `e04c1c9c5c68ad38ec50216257be35290ea87500`；文档推送另触发 [49
 [阶段决定与未覆盖项](M4-RESULTS.md#m4-release) · [独立复审](M4-AUDIT.md#m4-audit-result)。当前受审产品 `98eb50db4dedbf38484e143cb363d8633c1bf106`，PR 实测 `65061e804017318c7abe5456c53602b2f90f8de7`，树 `bb251fbe118f0de0c542914451681b6c4a9c39cc`，[Actions 49200490543](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543) 10/10。原有四项 107/107 步，双端 M3/M4 业务与回归入口 109/109，独立三次 Watchdog 均达标，四包 816/816 图。前两版的失败、六个旧焦点诊断及旧字体读数缺失保留，不与本阶段判断混用。
 
 下一步：在上述产品的干净检出分别安装根和 web 锁定依赖，交叉复核三段差异及新旧门禁。用 [总演练](../../tests/v4/run-v4-integration.ts) 的 `--views` 对照实际宿主原始收据、库与磁盘、同源前端证据。总审另立决定，未合并，未签收。
+
+## 集成技术复审完成 · 2026-12-14 UTC
+
+[总审、同批八步演示、审计比较、迁移和安全停用](INTEGRATION-AUDIT.md)。M3 放行文档的独立 [49141502664](https://github.com/NorthAdb/AegisPi/actions/runs/49141502664) 八项通过。M4 [放行记录](https://github.com/NorthAdb/AegisPi/commit/804d711d2fd133d44013c53d885b50d3a727aeff) 单独保存后，在受审产品 `98eb50db4dedbf38484e143cb363d8633c1bf106` 对应的完整历史干净树上做总审。独立复核 148 份提交树、三段差异、同批合成演示、补充 Lumen 对照和四个官方包。实际合测 `65061e804017318c7abe5456c53602b2f90f8de7`，109 个强制命令全过，816/816 图已核。签收版六个历史焦点失败、此前退回、受限云壳的锁失败、真实使用缺口均保留。
+
+下一步仅复核 [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3) 的最终提交及另一次 Actions，不将确认结果再写回触发循环。完整历史下执行 `git status -sb`、`git log --reverse --oneline 98eb50db4d..HEAD`、`git diff --check fe8f8232...HEAD`、`git diff --stat fe8f8232...HEAD`、`git diff --exit-code 98eb50db4d HEAD -- . ':!docs/v4' ':!tests/README.md'`。核对目标仍为 `codex/v4`，受审产品后仅文档、合成图与证据。新 HEAD 任何硬失败均须报告并暂停合并建议，先核实原始日志，不拼接旧成绩或反复抽跑。未合并、未签收、未发布。

@@ -1,6 +1,6 @@
 # AegisPi v4 开发入口
 
-**已签收：M0、M1、M1.1、M2。** 签收提交 `fe8f823`，对应产品 `1527c37` 和治理库 v22。独立开发分支 `codex/v4-m3-m4` 上 M3（治理库 v23，`1c6623cb`）、[M4](M4-RESULTS.md#m4-release)（v24，`98eb50db`）均经云端技术复审，进入集成总审；尚未合并或正式签收。[交付进度与续跑](CLOUD-DELIVERY.md)
+**已签收：M0、M1、M1.1、M2。** 签收提交 `fe8f823`，对应产品 `1527c37` 和治理库 v22。独立开发分支 `codex/v4-m3-m4` 上 M3（治理库 v23，`1c6623cb`）、[M4](M4-RESULTS.md#m4-release)（v24，`98eb50db`）均经云端技术复审，[集成总审](INTEGRATION-AUDIT.md)通过；尚未合并或正式签收。[交付进度与续跑](CLOUD-DELIVERY.md)
 
 <a id="next"></a>
 
@@ -10,8 +10,9 @@
 2. 在「等你处理 → 提案」点击「核对依据」，查看双边原句和 Diff。手改冲突副本可在工作台查看。核对授权和修订后才可批准。
 3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
 4. [M3 委托与回看](M3-USER-GUIDE.md) · [固定预期](../../evals/v4-m3/acceptance-contract.json) · [结果和复验](M3-RESULTS.md) · [独立审计](M3-AUDIT.md)。云端技术判断不替代正式签收。
-
 5. [M4 关注与复查](M4-USER-GUIDE.md) · [固定预期](../../evals/v4-m4/acceptance-contract.json) · [实测和复验](M4-RESULTS.md) · [过程审计](M4-AUDIT.md)。治理库 v24，显式订阅；真实个人收益须另记，不能以[合成计分演练](../../evals/v4-m4/README.md)代替。
+
+6. [M0–M4 同批资料演示与总审](INTEGRATION-AUDIT.md)：按八帧核对原文、研究、审批、复查及费用；检查适用环境、未测项、停用和合并条件。最后说明版的实际 HEAD 和独立 CI 见 [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3)。
 
 <a id="m0-results"></a>
 
