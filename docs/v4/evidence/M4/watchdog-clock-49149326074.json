@@ -1,0 +1,385 @@
+{
+  "scope": "Isolated clock interaction, not the historical job database or historical cause. Does not replace or rerun the Watchdog gate.",
+  "referenceRun": 49149326074,
+  "head": "dd7eb316d466f8fd6b3fb4e40e1208184c941cae",
+  "tree": "771440f38874954e3d511c40520660fa12a74f59",
+  "localHead": "5f06cc8f936e462e225522843abf6a7aaebfea46",
+  "workingDirectory": "repository root, Linux bash, exact Node on PATH. ES module imports use the caller working directory via stdin.",
+  "zone": "Asia/Hong_Kong",
+  "slotsUTC": [
+    "2026-12-13T18:51:24Z",
+    "2026-12-14T02:26:32Z",
+    "2026-12-13T16:59:59Z",
+    "2026-12-13T17:00:00Z",
+    "2026-12-13T20:59:59Z",
+    "2026-12-13T21:00:00Z"
+  ],
+  "matrix": [
+    "slot index",
+    "synthetic note present",
+    "initial summary reservations",
+    "summary reservations after tick or timer",
+    "summary reservations after second tick or timer stop",
+    "timer only: duration in ms"
+  ],
+  "purpose": "summary",
+  "expectedOwnerPrefix": "dreaming:",
+  "settledMu": 0,
+  "entries": [
+    {
+      "name": "m4rc2-dreaming-slots.mjs",
+      "sha256": "9eb1d81358cc29c7ea5f3febebec4c0f6a3f5e253284560f8d78dddbb2a7b74d",
+      "command": "node --input-type=module < ../m4-gate-receipts/m4rc2-dreaming-slots.mjs",
+      "exit": 0,
+      "result": {
+        "node": "v22.23.5",
+        "sqlite": "3.54.1",
+        "status": "PASS",
+        "tested": [
+          [
+            0,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            true,
+            0,
+            1,
+            1
+          ],
+          [
+            1,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            true,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            true,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            true,
+            0,
+            1,
+            1
+          ],
+          [
+            4,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            true,
+            0,
+            1,
+            1
+          ],
+          [
+            5,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            5,
+            true,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "sourceLines": [
+        "// Synthetic v24, Node 22.23.5. From the RC2 project root:",
+        "// node --input-type=module < ../m4-gate-receipts/m4rc2-dreaming-slots.mjs",
+        "// RAM-only SQLite. Isolates a possible clock interaction, NOT the historical job database.",
+        "// No model, task, host, network or credential store. No changes to the frozen gate.",
+        "import assert from \"node:assert/strict\";",
+        "import { openGovernanceDb } from \"./src/governance/db.ts\";",
+        "import { grantSourceRead } from \"./src/governance/policy.ts\";",
+        "import { upsertMemoryNote } from \"./src/capabilities/memory/store.ts\";",
+        "import { DreamingPoller } from \"./src/capabilities/memory/dreaming.ts\";",
+        "const slots=[\"2026-12-13T18:51:24Z\",\"2026-12-14T02:26:32Z\",\"2026-12-13T16:59:59Z\",\"2026-12-13T17:00:00Z\",\"2026-12-13T20:59:59Z\",\"2026-12-13T21:00:00Z\"];",
+        "const tested=[];",
+        "for (const [idx,iso] of slots.entries())for(const withNote of [false,true]){",
+        " const {db}=openGovernanceDb(\":memory:\");",
+        " try {",
+        "  db.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES('scope:default',1,1,'[\"owner\"]');",
+        "  INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('watch-fixture','trace','ACTIVE')`);",
+        "  const now=Date.parse(iso),actor={principalId:\"owner\",scopeId:\"scope:default\",now};",
+        "  if(withNote){",
+        "   grantSourceRead(db,{...actor,sourceType:\"memory\",resourceId:\"memory:*\",operations:[\"read\"]});",
+        "   upsertMemoryNote(db,{...actor,noteId:\"fixture\",domain:\"default\",tier:\"L2\",title:\"fixture\",body:\"Synthetic memory.\",operator:true});",
+        "  }",
+        "  const q=db.prepare(\"SELECT owner_task_id LIKE 'dreaming:%' AS is_dreaming, state, actual_mu FROM budget_reservations WHERE purpose='summary'\");",
+        "  const n0=q.all().length;",
+        "  const d=new DreamingPoller({db,epoch:()=>\"watch-fixture\",now:()=>now,hours:{zone:\"Asia/Hong_Kong\",start:\"01:00\",end:\"05:00\"}});",
+        "  d.tick();const n1=q.all().length;d.tick();const rows=q.all();",
+        "  const expected=withNote && [0,3,4].includes(idx)?1:0;",
+        "  assert.deepEqual([n0,n1,rows.length],[0,expected,expected]);",
+        "  assert(rows.every(r=>r.is_dreaming===1&&r.state===\"SETTLED\"&&r.actual_mu===0));",
+        "  tested.push([idx,withNote,n0,n1,rows.length]);",
+        " } finally {db.close()}",
+        "}",
+        "console.log(JSON.stringify({node:process.version,sqlite:process.versions.sqlite,status:\"PASS\",tested}));",
+        ""
+      ],
+      "replay": {
+        "node": "v22.23.5",
+        "sqlite": "3.54.1",
+        "status": "PASS",
+        "tested": [
+          [
+            0,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            true,
+            0,
+            1,
+            1
+          ],
+          [
+            1,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            true,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            true,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            true,
+            0,
+            1,
+            1
+          ],
+          [
+            4,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            true,
+            0,
+            1,
+            1
+          ],
+          [
+            5,
+            false,
+            0,
+            0,
+            0
+          ],
+          [
+            5,
+            true,
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "replayExit": 0
+    },
+    {
+      "name": "m4rc2-dreaming-timer.mjs",
+      "sha256": "e1a64c44ef0d02cbc0bb43f50033257604b7520428e397e3f2190f2d9154ca98",
+      "command": "node --input-type=module < ../m4-gate-receipts/m4rc2-dreaming-timer.mjs",
+      "exit": 0,
+      "result": {
+        "node": "v22.23.5",
+        "sqlite": "3.54.1",
+        "status": "PASS",
+        "tested": [
+          [
+            0,
+            false,
+            0,
+            0,
+            0,
+            1212
+          ],
+          [
+            0,
+            true,
+            0,
+            1,
+            1,
+            1211
+          ],
+          [
+            1,
+            false,
+            0,
+            0,
+            0,
+            1211
+          ],
+          [
+            1,
+            true,
+            0,
+            0,
+            0,
+            1211
+          ]
+        ]
+      },
+      "sourceLines": [
+        "// Synthetic v24, Node 22.23.5. From the RC2 project root:",
+        "// node --input-type=module < ../m4-gate-receipts/m4rc2-dreaming-timer.mjs",
+        "// RAM-only SQLite. Isolates a possible clock interaction, NOT the historical job database.",
+        "// No model, task, host, network or credential store. No changes to the frozen gate.",
+        "import assert from \"node:assert/strict\";",
+        "import { openGovernanceDb } from \"./src/governance/db.ts\";",
+        "import { grantSourceRead } from \"./src/governance/policy.ts\";",
+        "import { upsertMemoryNote } from \"./src/capabilities/memory/store.ts\";",
+        "import { DreamingPoller } from \"./src/capabilities/memory/dreaming.ts\";",
+        "const slots=[\"2026-12-13T18:51:24Z\",\"2026-12-14T02:26:32Z\",\"2026-12-13T16:59:59Z\",\"2026-12-13T17:00:00Z\",\"2026-12-13T20:59:59Z\",\"2026-12-13T21:00:00Z\"];",
+        "const tested=[];",
+        "for (const [idx,iso] of slots.slice(0,2).entries())for(const withNote of [false,true]){",
+        " const {db}=openGovernanceDb(\":memory:\");",
+        " try {",
+        "  db.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES('scope:default',1,1,'[\"owner\"]');",
+        "  INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('watch-fixture','trace','ACTIVE')`);",
+        "  const now=Date.parse(iso),actor={principalId:\"owner\",scopeId:\"scope:default\",now};",
+        "  if(withNote){",
+        "   grantSourceRead(db,{...actor,sourceType:\"memory\",resourceId:\"memory:*\",operations:[\"read\"]});",
+        "   upsertMemoryNote(db,{...actor,noteId:\"fixture\",domain:\"default\",tier:\"L2\",title:\"fixture\",body:\"Synthetic memory.\",operator:true});",
+        "  }",
+        "  const q=db.prepare(\"SELECT owner_task_id LIKE 'dreaming:%' AS is_dreaming, state, actual_mu FROM budget_reservations WHERE purpose='summary'\");",
+        "  const n0=q.all().length;",
+        "  const d=new DreamingPoller({db,epoch:()=>\"watch-fixture\",now:()=>now,hours:{zone:\"Asia/Hong_Kong\",start:\"01:00\",end:\"05:00\"}});",
+        "  d.start();",
+        "  const t=performance.now();",
+        "  await new Promise(r=>setTimeout(r,250));assert.equal(q.all().length,0);",
+        "  await new Promise(r=>setTimeout(r,960));const n1=q.all().length;",
+        "  const elapsed=Math.round(performance.now()-t);",
+        "  await d.stop();const rows=q.all();",
+        "  const expected=withNote && [0,3,4].includes(idx)?1:0;",
+        "  assert.deepEqual([n0,n1,rows.length],[0,expected,expected]);",
+        "  assert(rows.every(r=>r.is_dreaming===1&&r.state===\"SETTLED\"&&r.actual_mu===0));",
+        "  tested.push([idx,withNote,n0,n1,rows.length,elapsed]);",
+        " } finally {db.close()}",
+        "}",
+        "console.log(JSON.stringify({node:process.version,sqlite:process.versions.sqlite,status:\"PASS\",tested}));",
+        ""
+      ],
+      "replay": {
+        "node": "v22.23.5",
+        "sqlite": "3.54.1",
+        "status": "PASS",
+        "tested": [
+          [
+            0,
+            false,
+            0,
+            0,
+            0,
+            1211
+          ],
+          [
+            0,
+            true,
+            0,
+            1,
+            1,
+            1212
+          ],
+          [
+            1,
+            false,
+            0,
+            0,
+            0,
+            1217
+          ],
+          [
+            1,
+            true,
+            0,
+            0,
+            0,
+            1212
+          ]
+        ]
+      },
+      "replayExit": 0
+    }
+  ],
+  "replayMethod": "These supplemental observations are synthetic and not part of a Watchdog attempt. Join each reviewed sourceLines array using LF (including its final empty string), check the recorded UTF-8 SHA-256, and supply the program to node --input-type=module on stdin at the repository root; original filenames are only relative scratch examples. Never substitute this for node tests/stage3/run-watchdog.ts.",
+  "unchangedFromSignedM2": {
+    "src/runtime/harness.ts": "806d8f493af7a1cf6b2b9bc0952bf44c9f17d935",
+    "src/capabilities/memory/dreaming.ts": "04f62ee5e550331af1071307509784a773b95c73",
+    "tests/stage3/run-watchdog.ts": "0e560810ec09269e18d5e03cb01113d2fb6673fc"
+  }
+}

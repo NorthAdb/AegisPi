@@ -91,3 +91,17 @@ M4_PRE
 ## 首轮退回项复现
 
 固定反例、复现命令、修正提交及组件复验见 [M4 过程审计](M4-AUDIT.md#首轮退回后的复现与修复)。原预登记与首轮分母不变，新增检查另列。第二候选须在同一代码树完成双端 CI、图证核对和独立复审后方可判定。
+
+## 第二个可审候选 · 2026-12-13 至 14 UTC
+
+[分支提交 dd7eb316d466](https://github.com/NorthAdb/AegisPi/commit/dd7eb316d466f8fd6b3fb4e40e1208184c941cae)，实际 PR 合测 `5bf9a32e377e8a1bfe0ef32aa0d56eee72ed3cf2`，树 `771440f38874954e3d511c40520660fa12a74f59`。下文两次均用同一 SHA、命令、平台与门槛。固定工具链 Node 22.23.5 / npm 10.9.9 / SQLite 3.54.1，主作业 Ubuntu 26.04、Windows Server 2022，独立 Linux Watchdog 为 Ubuntu 24.04，均为托管 x64，不是个人设备。
+
+### [初测 8/10，退回](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/attempts/1)
+
+[命令、信号、版本、退出码和计分](evidence/M4/retest-49149326074-attempt-1.json) · [四个包、796/816 张实图索引](evidence/M4/visual-dd7eb316d4-attempt-1.json) · [本次 72 张 Linux 原图](evidence/M4/dd7eb316d4/)。M3 与 M4 四个封装作业共 108/109 个硬命令通过，另 7 项历史诊断 1 过 6 失败。独立 Watchdog 不在 109 个内。四个原作业 107/107 步（含准备与清理，65 个具名检查），不是 107 个独立命令。
+
+- M4 [Linux 18/18](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336474) 与 [Windows 20/20](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336533)，分别 236/236、268/268 图。两端 `node tests/v4/run-v4-integration.ts --views` 实际 8/8 帧；4 件采集、重复识别 1、定位 4、中断 1、重开 2、批准写入 1、保留冲突 1、变更事件 2、提醒 1、额度耗尽 1、记忆写入 0。这里只是同批集成链复验，不替代后续独立总审。
+- 每端 H02 298 条（76 满足 / 22 未达 / 200 未知），另 14 个非法规则，98 处 UTF-8 锚点。6 个跨层控制共 2 个待办、2 个提醒、6 次重放、误报 0。H03 增补 40/40；16 个事实身份控制 19 个事件、11 个提醒、4 个延迟确认、16 次重放、重复 0。投影 35 断言，两个方向各验证一次调度独立。H04 恢复 6/6、故意漏 1 件为 5/6，在途 1 不自动续。H05 合成净 +3 / −1 分钟，非个人成效。
+- 三个浏览器实例（Linux Chrome、Windows Edge 和 Chrome）各 32/32 帧与 8 次复查、1 个待办、1 个提醒、2 次取消。夜间提示 5/5、缩放窄窗焦点 6/6、识别提示 2/2 与撤回 3/3 均过。
+- M3 [Linux 20/20](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336584) 与 [Windows 50/51](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336570)。Windows 仅 M2 签收检出的 G05 严格截图失败：Edge 等 `[data-wiki-hit]` 20 s，`capture-g05-evidence.ts:496`，总耗时 27,935 ms 退出 1。仅 38/58；候选自身 58/58（11,242 ms，退出 0），研究 40/40，合计 136/156，配对未完成。属于**硬失败**，不同于历史减动焦点六红。两端各独立可见字形实测不补缺图。Windows R08C 候选 / 同机签收为 93,544 / 93,654 ms，均退出 0。
+- [Linux Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336469) 候选 30 对 p95 增量 **89.095048 ms > 20**，退出 1；签收 M2 同机后测在第 348 行先因 summary 预留 1≠0 退出 1，**未进入计时**，两者不是同一种失败。[Windows Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336529) 30 对 13.7822 ms，新增模型请求 0。
