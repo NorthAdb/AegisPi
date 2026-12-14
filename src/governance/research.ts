@@ -32,7 +32,7 @@ export type ResearchStep = {
   status: "started" | "succeeded" | "failed" | "unknown"; result: unknown | null;
   requestId: string | null; createdAt: number; updatedAt: number;
 };
-export type ResearchUsage = {
+type ResearchUsage = {
   tools: number; models: number; settledMu: number; heldMu: number; conservativeMu: number;
   remainingMu: number; unresolved: string[];
 };
@@ -391,7 +391,7 @@ function decodeSnapshot(row: Row): ResearchSnapshot {
   return { ...meta, content };
 }
 
-function freezeSnapshot(db: DatabaseSync, task: ResearchTask, snapshot: ResearchSnapshot) {
+function freezeSnapshot(db: DatabaseSync, task: ResearchTask, snapshot: ResearchSnapshot): void {
   const { content, ...metadata } = snapshot;
   const { versionId, sourceId, source, contentSha256, basis } = snapshot;
   const bytes = Buffer.from(content, "utf8");
@@ -408,20 +408,13 @@ function freezeSnapshot(db: DatabaseSync, task: ResearchTask, snapshot: Research
     .get(...keyArgs(task), versionId);
   if (prior) {
     if (raw !== prior.metadata_json) stale();
-    return decodeSnapshot(prior);
+    decodeSnapshot(prior);
+    return;
   }
   db.prepare(`INSERT INTO research_snapshots(task_id,revision,version_id,source_id,content_sha256,content,format,metadata_json)
     VALUES(?,?,?,?,?,?,'utf-8',?)`).run(...keyArgs(task), versionId, sourceId, contentSha256, bytes, raw);
-  return snapshot;
 }
 
-export function saveResearchSnapshot(db: DatabaseSync, key: ResearchKey, snapshot: ResearchSnapshot) {
-  return withImmediateTx(db, () => {
-    const task = requireTask(db, key);
-    if (!active(task.status) || !permitted(db, task)) blocked();
-    return freezeSnapshot(db, task, snapshot);
-  });
-}
 export function researchSnapshots(db: DatabaseSync, key: ResearchKey) {
   if (!researchCanRead(db, key)) return [];
   return db.prepare(`SELECT * FROM research_snapshots WHERE ${taskKey} ORDER BY version_id`)
