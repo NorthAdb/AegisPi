@@ -44,7 +44,7 @@ function identity(db: DatabaseSync) {
 }
 function storage(file = ":memory:") {
   const db = openGovernanceDb(file).db;
-  assert.equal(schema(db), 23);
+  assert.equal(schema(db), 24);
   identity(db);
   return db;
 }
@@ -133,7 +133,7 @@ async function migration(root: string) {
   for (let i = 0; i < 2; i++) {
     const { db: current, pragmas } = openGovernanceDb(file);
     try {
-      assert.equal(schema(current), 23);
+      assert.equal(schema(current), 24);
       assert.equal(pragmas.synchronous, 2);
       assert.equal(pragmas.journalMode, "wal");
       assert.equal(pragmas.foreignKeys, 1);
@@ -723,7 +723,7 @@ async function storageCrashes(root: string, legacy: typeof import("../../src/gov
     }
     if (schemaCut) {
       const retried = openGovernanceDb(file).db;
-      try { assert.equal(schema(retried), 23); clean(retried); } finally { retried.close(); }
+      try { assert.equal(schema(retried), 24); clean(retried); } finally { retried.close(); }
     }
     outcomes.push(observed);
   }
@@ -767,7 +767,7 @@ async function paired(root: string) {
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
   const db = openGovernanceDb(gov).db;
   try {
-    assert.equal(schema(db), 23);
+    assert.equal(schema(db), 24);
     rotateVaultBinding(db, owner.principalId, owner.scopeId, completed.vaultBinding);
     assert.equal(getResearchTask(db, completed)?.status, "completed");
     assert.deepEqual(getResearchTask(db, completed)?.report, completed.report);
@@ -789,7 +789,7 @@ else {
   try {
     if (process.argv.includes("--paired")) {
       await paired(root);
-      console.log(JSON.stringify({ status: "PASS", schema: 23, paired: "restored", oldRefsReadable: false,
+      console.log(JSON.stringify({ status: "PASS", schema: 24, paired: "restored", oldRefsReadable: false,
         staleQueuedResumable: false, laterRevocation: "retained", ...platform }));
     } else {
       const legacy = await migration(root);
@@ -802,7 +802,7 @@ else {
       snapshotBytes();
       await race(root, true);
       await race(root, false);
-      console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 23], interrupted: 22, unchangedTables: 12,
+      console.log(JSON.stringify({ status: "PASS", schema: [22, 24, 24], interrupted: 22, unchangedTables: 12,
         reservations: { worstMu: 100, cap200: 2, cap199: 1, chargedAfterCorrection: 80, chargedAfterCancel: 50 },
         limits: { tools: 2, models: 2, deadline: "exclusive" }, races: { oneStep: 1, oneDay: 1 },
         storageInterruptions, calendar, cancelOrders, restarts: 2, staleReadReferences: 0, ...platform }));

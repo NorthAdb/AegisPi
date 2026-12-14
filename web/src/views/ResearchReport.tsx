@@ -69,7 +69,9 @@ function OriginalQuote({ task, claimId, index, onDenied }: {
   </div>;
 }
 
-export function ResearchReport({ report, task, onDenied }: { report: Report; task: TaskRef; onDenied: () => void }) {
+export function ResearchReport({ report, task, onDenied, onWatch }: {
+  report: Report; task: TaskRef; onDenied: () => void; onWatch?: (gapIndex: number) => void;
+}) {
   const { checked, unchecked, claims, differences, gaps, nextChecks } = report;
   const order = new Map(claims.map((claim, index) => [claim.claimId, index + 1]));
   return <section data-research-report className="research-report">
@@ -112,7 +114,12 @@ export function ResearchReport({ report, task, onDenied }: { report: Report; tas
     </section>}
     {nextChecks.length > 0 && <section>
       <h3>建议复验 · 尚未执行</h3>
-      <ul>{nextChecks.map((value) => <li key={value}>{value}</li>)}</ul>
+      <ul>{nextChecks.map((value, index) => <li key={value}>
+        <span>{value}</span>
+        {gaps.length > 0 && onWatch && <Button hierarchy="tertiary" type="button" className="btn-framed"
+          data-watch-gap={index} aria-label={"关注第 " + (index + 1) + " 项待复验建议"}
+          onClick={() => onWatch(index)}>关注此项</Button>}
+      </li>)}</ul>
     </section>}
     <details data-research-coverage>
       <summary>来源范围 · 已查 {checked.length}，未查或未查全 {unchecked.length}</summary>

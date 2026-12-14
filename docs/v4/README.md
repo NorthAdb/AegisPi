@@ -11,6 +11,8 @@
 3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
 4. [M3 委托与回看](M3-USER-GUIDE.md) · [固定预期](../../evals/v4-m3/acceptance-contract.json) · [结果和复验](M3-RESULTS.md) · [独立审计](M3-AUDIT.md)。云端技术判断不替代正式签收。
 
+5. [M4 关注与复查](M4-USER-GUIDE.md) · [固定预期](../../evals/v4-m4/acceptance-contract.json) · [实测和复验](M4-RESULTS.md) · [过程审计](M4-AUDIT.md)。治理库 v24，显式订阅；真实个人收益须另记，不能以[合成计分演练](../../evals/v4-m4/README.md)代替。
+
 <a id="m0-results"></a>
 
 ## 已签收基线

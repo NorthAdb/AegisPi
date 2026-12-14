@@ -29,6 +29,8 @@ export function researchUrl(raw: string, guard: (value: string) => void) {
 export async function readResearchPage(approved: string, options: {
   signal: AbortSignal; fixture?: WebHttpFixture; guard: (value: string) => void;
   check: () => void; now: () => number;
+  // Optional local structural check. Never transmit or persist the markup.
+  observeHtml?: (html: string) => void;
 }): Promise<ResearchSnapshot | null> {
   const { guard, signal, fixture, check } = options;
   if (researchUrl(approved, guard) !== approved) return blocked();
@@ -63,6 +65,7 @@ export async function readResearchPage(approved: string, options: {
         classifyVaultPrivacy(value) !== "normal") return blocked();
   }
   if (!content.trim()) return null;
+  if (html && !response.truncated) options.observeHtml?.(response.body);
   const sourceId = randomUUID(), versionId = randomUUID(), contentSha256 = sha256Hex(content);
   // Hash only the frozen extracted bytes. A fresh remote read is never
   // evidence for a prior answer, and a cut response proves no conclusion.
