@@ -1,9 +1,10 @@
+import { localTime } from "./workbenchFormat";
 import { Button } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { subscribeAppEvents } from "../client/events";
+import { useHostSnapshot } from "./useHostSnapshot";
 import { watchApi, watchError, type WatchDetail, type WatchDraft, type WatchList, type WatchPage,
   type WatchSummary } from "../client/watch";
-import { condition, localTime, outcomeOf, scopeOf } from "./WatchLabels";
+import { condition, outcomeOf, scopeOf } from "./WatchLabels";
 import { WatchHistory } from "./WatchHistory";
 
 export type WatchTarget = "list" | { watchId: string };
@@ -15,86 +16,14 @@ export type WatchNavigation = {
   refreshBudget: () => Promise<void>;
 };
 
-function useWatchPage(target: WatchTarget, suspended: boolean, after?: string, before?: number) {
-  const [snapshot, setSnapshot] = useState<WatchPage | WatchList>();
-  const [issue, setIssue] = useState("");
-  const [disconnected, setDisconnected] = useState(false);
-  const reload = useRef<() => void>(() => {});
-  const refresh = useCallback(() => reload.current(), []);
-  const deny = useCallback(() => {
-    setSnapshot(undefined);
-    setIssue("无法重新定位原文，正在核对当前访问范围。");
-    reload.current();
-  }, []);
-  useLayoutEffect(() => {
-    setIssue("");
-    setSnapshot(undefined);
-    if (suspended) return;
-    let retired = false;
-    let request: AbortController | undefined;
-    let timer: number | undefined;
-    const stop = () => {
-      window.clearTimeout(timer);
-      request?.abort();
-    };
-    const read = async () => {
-      stop();
-      if (retired || document.hidden || !navigator.onLine) return;
-      request = new AbortController();
-      const { signal } = request;
-      let delay = 5000;
-      try {
-        const { data } = target === "list" ? await watchApi.list(after, signal)
-          : await watchApi.detail(target.watchId, before, signal);
-        if (signal.aborted) return;
-        if (!data.ok) {
-          setSnapshot(undefined);
-          setIssue(watchError(data.error));
-          return;
-        }
-        setIssue("");
-        setSnapshot(data);
-        if ("watch" in data && data.watch.latest?.status === "running") delay = 1500;
-      } catch {
-        if (signal.aborted) return;
-        setSnapshot(undefined);
-        setIssue("未收到本机服务的回应。暂时无法判断进度，正在重新连接。");
-      }
-      // Only re-read authorized host state. Never start a check from a
-      // render, a timer, an SSE callback or a reconnection.
-      timer = window.setTimeout(read, delay);
-    };
-    const clear = () => { stop(); setSnapshot(undefined); };
-    const reconnect = () => {
-      clear();
-      if (!navigator.onLine) setIssue("浏览器离线，已收起旧记录。恢复连接后将重新核对。");
-      else void read();
-    };
-    reload.current = () => void read();
-    const hints = subscribeAppEvents(["watch_updated", "wiki_proposal_updated", "cognitive_snapshot",
-      "research_updated"], reload.current);
-    const opened = subscribeAppEvents(["open"], () => { setDisconnected(false); reconnect(); });
-    const lost = subscribeAppEvents(["error"], () => { setDisconnected(true); reconnect(); });
-    document.addEventListener("visibilitychange", reconnect);
-    window.addEventListener("pageshow", reconnect);
-    window.addEventListener("pagehide", clear);
-    window.addEventListener("online", reconnect);
-    window.addEventListener("offline", reconnect);
-    reconnect();
-    return () => {
-      retired = true;
-      stop();
-      reload.current = () => {};
-      hints(); opened(); lost();
-      document.removeEventListener("visibilitychange", reconnect);
-      window.removeEventListener("pageshow", reconnect);
-      window.removeEventListener("pagehide", clear);
-      window.removeEventListener("online", reconnect);
-      window.removeEventListener("offline", reconnect);
-    };
-  }, [target, after, before, suspended]);
-  return { snapshot: suspended ? undefined : snapshot, issue, disconnected, deny, refresh };
-}
+const watchSource = {
+  events: ["watch_updated", "wiki_proposal_updated", "cognitive_snapshot", "research_updated"],
+  active: (data: WatchPage | WatchList) => "watch" in data && data.watch.latest?.status === "running",
+  error: watchError,
+  offline: "浏览器离线，已收起旧记录。恢复连接后将重新核对。",
+  unavailable: "未收到本机服务的回应。暂时无法判断进度，正在重新连接。",
+  onDenied: { recheck: "无法重新定位原文，正在核对当前访问范围。" },
+} as const;
 
 function State({ watch }: { watch: WatchSummary }) {
   const last = watch.latest;
@@ -194,7 +123,10 @@ export function WatchPanel({ navigation, settingsOpen }: { navigation: WatchNavi
   const selected = target === "list" ? undefined : target.watchId;
   const after = selected ? undefined : listCursors.at(-1);
   const before = selected ? historyCursors.at(-1) : undefined;
-  const { issue, snapshot, disconnected, deny, refresh } = useWatchPage(target, settingsOpen, after, before);
+  const read = useCallback((signal: AbortSignal) => selected === undefined
+    ? watchApi.list(after, signal) : watchApi.detail(selected, before, signal), [selected, after, before]);
+  const { error: issue, snapshot, disconnected, deny, refresh } =
+    useHostSnapshot<WatchPage | WatchList>(watchSource, settingsOpen ? null : read);
   const detail = snapshot && "watch" in snapshot && snapshot.watch.watchId === selected ? snapshot : undefined;
   const list = snapshot && "watches" in snapshot && !selected ? snapshot : undefined;
   const heading = useRef<HTMLHeadingElement>(null);

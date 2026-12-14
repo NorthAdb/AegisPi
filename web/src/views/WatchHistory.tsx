@@ -1,7 +1,8 @@
+import { localTime, mu } from "./workbenchFormat";
 import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
 import { watchApi, type Location, type WatchCheck, type WatchDetail } from "../client/watch";
-import { adviser, Basis, condition, localTime, mu, outcomeOf, scheduleNote, scopeOf } from "./WatchLabels";
+import { adviser, Basis, condition, outcomeOf, scheduleNote, scopeOf } from "./WatchLabels";
 
 const reasons: Record<string, string> = {
   invalid_source: "原文不完整或不可用", ambiguous_candidate: "引文建议有歧义，不能据此判定",

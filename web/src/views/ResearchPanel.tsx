@@ -1,6 +1,7 @@
+import { localTime, mu, toolNames } from "./workbenchFormat";
 import { Button } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { subscribeAppEvents } from "../client/events";
+import { useHostSnapshot } from "./useHostSnapshot";
 import { researchApi, researchError, taskRef, type ResearchAction, type ResearchDetail, type ResearchSummary,
   type TaskRef } from "../client/research";
 import { ResearchReport } from "./ResearchReport";
@@ -30,94 +31,17 @@ const reasons: Record<string, string> = {
 };
 const stepStates = { started: "进行中", succeeded: "已完成", failed: "失败", unknown: "结果未核清" };
 const stepKinds = { model: "模型", tool: "工具", local: "本机" };
-const toolNames = { search: "限域检索", locate: "原文定位", web: "指定网页" };
-const time = (ts: number) => new Date(ts).toLocaleString("zh-CN", { hour12: false });
-const money = (mu: number) => mu.toLocaleString("zh-CN");
 const id = (row: TaskRef) => row.taskId + ":" + row.revision;
 const active = (row: ResearchSummary) => row.status === "running" || row.status === "queued";
 
-// The shared SSE connection only invalidates. Every screen is a scoped host
-// snapshot, including after BFCache, reconnects, service restarts and controls.
-function useSnapshot(target: ResearchNavigation["target"], suspended: boolean, after?: TaskRef) {
-  const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [error, setError] = useState("");
-  const [streamLost, setStreamLost] = useState(false);
-  const [reload, setReload] = useState(0);
-  const invalidate = useRef<() => void>(() => {});
-  const refresh = useCallback(() => setReload((value) => value + 1), []);
-  const deny = useCallback(() => {
-    invalidate.current();
-    setError(researchError());
-  }, []);
-  useLayoutEffect(() => {
-    setSnapshot(undefined);
-    setError("");
-    if (!target || suspended) return;
-    let stopped = false;
-    let timer: number | undefined;
-    let controller: AbortController | undefined;
-    const clear = () => {
-      window.clearTimeout(timer);
-      controller?.abort();
-      setSnapshot(undefined);
-    };
-    invalidate.current = () => { stopped = true; clear(); };
-    const read = async () => {
-      window.clearTimeout(timer);
-      controller?.abort();
-      if (stopped || document.hidden || !navigator.onLine) return;
-      controller = new AbortController();
-      const { signal } = controller;
-      let delay = 5000;
-      try {
-        const { data } = target === "list" ? await researchApi.list(after, signal) : await researchApi.detail(target, signal);
-        if (signal.aborted) return;
-        if (!data.ok) {
-          stopped = true;
-          setSnapshot(undefined);
-          setError(researchError(data.error));
-          return;
-        }
-        setError("");
-        setSnapshot(data);
-        if ("task" in data && active(data.task)) delay = 1500;
-      } catch {
-        if (signal.aborted) return;
-        setSnapshot(undefined);
-        setError("未收到本机服务的回应。暂时无法判断任务是否在继续，正在重新连接。");
-      }
-      timer = window.setTimeout(read, delay);
-    };
-    const reconnect = () => {
-      if (stopped) return;
-      clear();
-      if (!navigator.onLine) {
-        setError("浏览器已离线。任务不会因断线而取消，恢复连接后将重新核对进度。");
-      } else if (!document.hidden) void read();
-    };
-    const stopChanges = subscribeAppEvents(["research_updated", "cognitive_snapshot"], () => { void read(); });
-    const stopOpen = subscribeAppEvents(["open"], () => { setStreamLost(false); reconnect(); });
-    const stopLost = subscribeAppEvents(["error"], () => { setStreamLost(true); reconnect(); });
-    document.addEventListener("visibilitychange", reconnect);
-    window.addEventListener("pageshow", reconnect);
-    window.addEventListener("pagehide", clear);
-    window.addEventListener("online", reconnect);
-    window.addEventListener("offline", reconnect);
-    reconnect();
-    return () => {
-      stopped = true;
-      controller?.abort();
-      window.clearTimeout(timer);
-      stopChanges(); stopOpen(); stopLost();
-      document.removeEventListener("visibilitychange", reconnect);
-      window.removeEventListener("pageshow", reconnect);
-      window.removeEventListener("pagehide", clear);
-      window.removeEventListener("online", reconnect);
-      window.removeEventListener("offline", reconnect);
-    };
-  }, [target, suspended, reload, after]);
-  return { snapshot: suspended ? undefined : snapshot, error, streamLost, refresh, deny };
-}
+const researchSource = {
+  events: ["research_updated", "cognitive_snapshot"],
+  active: (data: Snapshot) => !!data.task && active(data.task),
+  error: researchError,
+  offline: "浏览器已离线。任务不会因断线而取消，恢复连接后将重新核对进度。",
+  unavailable: "未收到本机服务的回应。暂时无法判断任务是否在继续，正在重新连接。",
+  onDenied: "stop",
+} as const;
 
 export function ResearchPanel({ navigation, settingsOpen }: {
   navigation: ResearchNavigation; settingsOpen: boolean;
@@ -127,7 +51,10 @@ export function ResearchPanel({ navigation, settingsOpen }: {
   // Going back must consult the host again, even if the list just loaded.
   const [cursors, setCursors] = useState<TaskRef[]>([]);
   const after = target === "list" ? cursors.at(-1) : undefined;
-  const { snapshot, error, streamLost, refresh, deny } = useSnapshot(target, settingsOpen, after);
+  const read = useCallback((signal: AbortSignal) => target && target !== "list"
+    ? researchApi.detail(target, signal) : researchApi.list(after, signal), [target, after]);
+  const { snapshot, error, disconnected: streamLost, refresh, deny } =
+    useHostSnapshot<Snapshot>(researchSource, target && !settingsOpen ? read : null);
   // These are only invalidation hints. Never add task costs to the sidebar:
   // its production-day pool includes work outside the visible task or page.
   const billing = snapshot && (snapshot.task ? [snapshot.task] : snapshot.tasks).map(({ usage }) =>
@@ -215,10 +142,10 @@ export function ResearchPanel({ navigation, settingsOpen }: {
                 data-research-row={row.status} onClick={() => { last.current = id(row); onTarget(taskRef(row)); }}>
                 <span className="research-row">
                   <span className="research-tag" data-state={row.status}>{states[row.status]}</span>
-                  <span className="research-note">修订 {row.revision} · {time(row.updatedAt)}</span>
+                  <span className="research-note">修订 {row.revision} · {localTime(row.updatedAt)}</span>
                 </span>
                 <strong>{row.question}</strong>
-                <span className="research-note">已结算 {money(row.usage.settledMu)} · 剩余 {money(row.usage.remainingMu)} 微美元</span>
+                <span className="research-note">已结算 {mu(row.usage.settledMu)} · 剩余 {mu(row.usage.remainingMu)} 微美元</span>
               </button>
             </li>)}
           </ul>
@@ -247,11 +174,11 @@ export function ResearchPanel({ navigation, settingsOpen }: {
 
 function chargeLabel({ state, actualMu, upperMu, corrected }: NonNullable<ResearchDetail["steps"][number]["billing"]>) {
   if (state === "RELEASED") return "已释放，计费 0";
-  if (state === "SETTLED" && actualMu !== null) return "已结算 " + money(actualMu);
+  if (state === "SETTLED" && actualMu !== null) return "已结算 " + mu(actualMu);
   if (state === "CHARGED_BOUND") {
-    return corrected && actualMu !== null ? "已校正 " + money(actualMu) : "保守计费 " + money(upperMu);
+    return corrected && actualMu !== null ? "已校正 " + mu(actualMu) : "保守计费 " + mu(upperMu);
   }
-  return (state === "HELD" ? "预留 " : "计费上界 ") + money(upperMu);
+  return (state === "HELD" ? "预留 " : "计费上界 ") + mu(upperMu);
 }
 
 function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
@@ -284,10 +211,10 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
           : "关闭浏览器不取消任务。本机服务运行时可继续，停机期间不执行。"}</p>}
       </div>
       <div className="research-meter" data-research-usage>
-        <span>已结算 <strong>{money(usage.settledMu)}</strong></span>
-        <span>预留 {money(usage.heldMu)}</span>
-        <span>保守计费 {money(usage.conservativeMu)}</span>
-        <span>剩余 <strong>{money(usage.remainingMu)}</strong> 微美元</span>
+        <span>已结算 <strong>{mu(usage.settledMu)}</strong></span>
+        <span>预留 {mu(usage.heldMu)}</span>
+        <span>保守计费 {mu(usage.conservativeMu)}</span>
+        <span>剩余 <strong>{mu(usage.remainingMu)}</strong> 微美元</span>
         {usage.unresolved > 0 && <span className="research-warning">未核清 {usage.unresolved} 项</span>}
       </div>
       {!terminal && (
@@ -314,21 +241,21 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
         {steps.length === 0 ? <p className="research-note">尚无已记录的步骤。</p> :
           <ol>{steps.map((step) => <li key={step.step}>
             <div className="research-actions"><strong>{step.step}. {stepKinds[step.kind]} · {step.purpose}</strong>
-              <span className="research-note">{stepStates[step.status]} · {time(step.updatedAt)}</span>
+              <span className="research-note">{stepStates[step.status]} · {localTime(step.updatedAt)}</span>
             </div>
             <p>{step.observation}</p>
             {step.billing && <p className="research-note">{chargeLabel(step.billing)} 微美元</p>}
           </li>)}</ol>}
       </details>
       <details data-research-scope>
-        <summary>范围与费用 · 上限 {money(task.maxCostMu)} 微美元</summary>
+        <summary>范围与费用 · 上限 {mu(task.maxCostMu)} 微美元</summary>
         <dl className="research-summary">
           <div><dt>模型</dt><dd>{task.slotName} · {task.provider} / {task.modelId}</dd></div>
           <div><dt>工具</dt><dd>{task.tools.map((tool) => toolNames[tool]).join("、") || "关闭"}</dd></div>
           <div><dt>直接读取</dt><dd>{[...task.itemIds, ...task.pages].join("、") || "无"}</dd></div>
           <div><dt>按需补查</dt><dd>{task.extraPages.join("、") || "无"}</dd></div>
           <div><dt>联网</dt><dd>{task.urls.join("\n") || "关闭"}</dd></div>
-          <div><dt>截止</dt><dd>{time(task.deadlineAt)}（本地时间）</dd></div>
+          <div><dt>截止</dt><dd>{localTime(task.deadlineAt)}（本地时间）</dd></div>
           <div><dt>未核清</dt><dd>{usage.unresolved} 项 · 未核清的调用不会自动重发</dd></div>
         </dl>
       </details>

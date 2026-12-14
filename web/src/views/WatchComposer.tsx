@@ -1,9 +1,10 @@
+import { localInput, localTime } from "./workbenchFormat";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { subscribeAppEvents } from "../client/events";
 import { watchApi, watchError, type Choice, type Intent, type Options, type Rule, type WatchDetail,
   type WatchDraft, type WatchOrigin } from "../client/watch";
-import { adviser, Basis, condition, localTime, operators, scheduleNote, scopeOf } from "./WatchLabels";
+import { adviser, Basis, condition, operators, scheduleNote, scopeOf } from "./WatchLabels";
 
 type Props = { draft: WatchDraft; onClose: () => void; onOpened: (id?: string) => void };
 class ScopeError extends Error {}
@@ -175,11 +176,6 @@ export function WatchComposer({ draft, onClose, onOpened }: Props) {
   );
 }
 
-function localInput(time: number | null) {
-  if (!time) return "";
-  return new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-
 // Do not approve a threshold whose displayed decimal would be silently
 // rounded to another quantity by the JSON number representation.
 function decimal(value: string) {
@@ -212,7 +208,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
   const [threshold, setThreshold] = useState(previous?.rule.threshold.toString() ?? "");
   const [unit, setUnit] = useState(previous?.rule.unit ?? "");
   const [interval, setInterval] = useState(String(previous?.intervalMinutes ?? 1440));
-  const [review, setReview] = useState(localInput(previous?.reviewAt ?? null));
+  const [review, setReview] = useState(localInput(previous?.reviewAt || null));
   const [advice, setAdvice] = useState(false);
   const [intent, setIntent] = useState<Intent>();
   const [message, setMessage] = useState("");

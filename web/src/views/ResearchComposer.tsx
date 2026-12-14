@@ -1,3 +1,4 @@
+import { localInput, localTime, toolNames } from "./workbenchFormat";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
 import { cognitiveApi } from "../client/api";
@@ -88,12 +89,6 @@ export function ResearchComposer({ origin, onClose, onOpened }: Props) {
       </Modal.Portal>
     </Modal.Root>
   );
-}
-
-const toolNames = { search: "限域检索", locate: "原文定位", web: "指定网页" };
-const formatTime = (value: number) => new Date(value).toLocaleString("zh-CN", { hour12: false });
-function localInput(value: number) {
-  return new Date(value - new Date(value).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied }: Props & {
@@ -221,7 +216,7 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
             <div><dt>工具</dt><dd>{review.tools.map((tool) => toolNames[tool]).join("、") || "关闭"} · 最多 {review.maxTools} 次</dd></div>
             <div><dt>费用上限</dt><dd>{review.maxCostMu.toLocaleString("zh-CN")} 微美元</dd></div>
             {reserve !== undefined && <div><dt>单次预留</dt><dd>{reserve.toLocaleString("zh-CN")} 微美元，按实际用量结算</dd></div>}
-            <div><dt>截止</dt><dd>{formatTime(review.deadlineAt)}（本地时间）</dd></div>
+            <div><dt>截止</dt><dd>{localTime(review.deadlineAt)}（本地时间）</dd></div>
           </dl>
           {reserve !== undefined && review.maxCostMu < reserve && <p className="research-caution">费用上限不足以预留一次模型调用。宿主将停止，不会放宽上限。</p>}
           {!materials.length && !review.urls.length && <p className="research-caution">未选来源。仅提交问题，不检索整库、不联网；报告可能只有缺口。</p>}

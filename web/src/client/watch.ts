@@ -1,4 +1,4 @@
-import { reqJson } from "./api";
+import { hostPost } from "./api";
 
 export type WatchOrigin = { kind: "wiki"; proposalId: string; claimId: string } |
   { kind: "research"; taskId: string; revision: number; gapIndex: number };
@@ -39,17 +39,12 @@ export type WatchDetail = WatchSummary & Intent & Choice & { first: WatchCheck |
 export type WatchPage = { watch: WatchDetail; history: WatchCheck[]; next: number | null; check?: WatchCheck };
 export type WatchList = { watches: WatchSummary[]; next: string | null };
 export type Location = { versionId: string; quote: string; startByte: number; endByte: number; capturedAt: number; coverage: "extracted" | "truncated" };
-type Result<T> = ({ ok: true } & T) | { ok: false; error?: string };
 type Operation = "options" | "choices" | "preview" | "create" | "receipt" | "list" | "detail" | "check" | "revise" | "cancel" | "locate";
 
 // The browser only contacts the same-origin host. Never follow, prefetch,
 // persist or put source URLs and identifiers into a navigation query.
 function post<T>(operation: Operation, body: object, signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(operation === "check" ? 60_000 : 20_000);
-  return reqJson<Result<T>>("/api/v3/watch/" + operation, {
-    method: "POST", cache: "no-store", body: JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
+  return hostPost<T>(`/api/v3/watch/${operation}`, body, signal, operation === "check" ? 60_000 : undefined);
 }
 
 const ref = ({ watchId, ruleVersion }: WatchRef) => ({ watchId, ruleVersion });

@@ -3,7 +3,7 @@ const appEventTypes = [
   "radar_briefing_updated", "sentinel_alert", "memory_updated", "research_updated", "watch_updated", "open", "error",
 ] as const;
 
-type AppEvent = typeof appEventTypes[number];
+export type AppEvent = typeof appEventTypes[number];
 type AppEventData = { id?: string; scopeId?: string };
 
 const listeners = new EventTarget();

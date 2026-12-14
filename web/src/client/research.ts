@@ -1,8 +1,8 @@
-import { reqJson } from "./api";
+import { hostPost } from "./api";
 
 export type TaskRef = { taskId: string; revision: number };
 export type ResearchOrigin = { itemId?: string; parent?: TaskRef };
-export type ModelTarget = { slotName: "router" | "worker"; provider: string; modelId: string };
+type ModelTarget = { slotName: "router" | "worker"; provider: string; modelId: string };
 export type Tool = "search" | "locate" | "web";
 export type Limits = { maxTools: number; maxModels: number; maxCostMu: number };
 export type ResearchOptions = {
@@ -86,7 +86,6 @@ export type ResearchDetail = ResearchSummary & Materials & ModelTarget & {
   }[];
   report: Report | null;
 };
-type Result<T> = ({ ok: true } & T) | { ok: false; error?: string };
 type TaskResult = { task: ResearchDetail };
 export type ResearchAction = "pause" | "resume" | "cancel";
 type Operation = "options" | "list" | "create" | "receipt" | "detail" | ResearchAction | "locate";
@@ -94,10 +93,7 @@ type Operation = "options" | "list" | "create" | "receipt" | "detail" | Research
 // Even read requests carry their references in a body, never a navigation URL.
 // The caller may retry reads, but no mutation is retried by this transport.
 function post<T>(operation: Operation, body: unknown, signal?: AbortSignal) {
-  return reqJson<Result<T>>("/api/v3/research/" + operation, {
-    method: "POST", cache: "no-store", body: JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
-  });
+  return hostPost<T>(`/api/v3/research/${operation}`, body, signal);
 }
 export const taskRef = ({ taskId, revision }: TaskRef): TaskRef => ({ taskId, revision });
 export const researchApi = {
