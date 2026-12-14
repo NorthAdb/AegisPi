@@ -1,6 +1,8 @@
 # AegisPi v4 开发入口
 
-**M0、M1、M1.1、M2 已签收。** 当前产品基线 `1527c37`，治理库 v22。M3、M4 保持规划状态。
+先看 [Draft PR 审阅顺序与实际 CI](CLOUD-DELIVERY.md)。原有阶段决定针对下面所列的受审对象，最新 PR 另验。
+
+**已签收：M0、M1、M1.1、M2。** 签收提交 `fe8f823`，对应产品 `1527c37` 和治理库 v22。独立开发分支 `codex/v4-m3-m4` 上 M3（治理库 v23，`1c6623cb`）、[M4](M4-RESULTS.md#m4-release)（v24，`98eb50db`）均经云端技术复审，[集成总审](INTEGRATION-AUDIT.md)通过；尚未合并或正式签收。[交付进度与续跑](CLOUD-DELIVERY.md)
 
 <a id="next"></a>
 
@@ -8,7 +10,11 @@
 
 1. 阅读 [M2 最终报告](M2-FINAL-REPORT.md)和[修订契约](DEVELOPMENT.md#m2)，按[测试说明](../../tests/README.md)复验。
 2. 在「等你处理 → 提案」点击「核对依据」，查看双边原句和 Diff。手改冲突副本可在工作台查看。核对授权和修订后才可批准。
-3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。未启动下一阶段。
+3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
+4. [M3 委托与回看](M3-USER-GUIDE.md) · [固定预期](../../evals/v4-m3/acceptance-contract.json) · [结果和复验](M3-RESULTS.md) · [独立审计](M3-AUDIT.md)。云端技术判断不替代正式签收。
+5. [M4 关注与复查](M4-USER-GUIDE.md) · [固定预期](../../evals/v4-m4/acceptance-contract.json) · [实测和复验](M4-RESULTS.md) · [过程审计](M4-AUDIT.md)。治理库 v24，显式订阅；真实个人收益须另记，不能以[合成计分演练](../../evals/v4-m4/README.md)代替。
+
+6. [M0–M4 同批资料演示与总审](INTEGRATION-AUDIT.md)：按八帧核对原文、研究、审批、复查及费用；检查适用环境、未测项、停用和合并条件。本次 PR 的实际 HEAD 和独立 CI 见 [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3)。
 
 <a id="m0-results"></a>
 
@@ -23,7 +29,7 @@
 
 ## 开工前确认
 
-在 `codex/v4` 开发，`v3.1.1`（`ac333f0`）固定可回查的实现基线。`1.0` 是规划版本，v4 尚未发布。根目录和 Web 的私有包版本由完整性检查锁定，产品版本以 Git 标签为准。
+以 `codex/v4` 为目标分支，在独立开发分支工作。`v3.1.1`（`ac333f0`）固定可回查的实现基线。`1.0` 是规划版本，v4 尚未发布。根目录和 Web 的私有包版本由完整性检查锁定，产品版本以 Git 标签为准。
 
 使用 Node `22.23.5`、npm `10.9.9`、SQLite `3.54.1`。本机 Windows 在新 PowerShell 终端先运行下方命令，作用域仅限当前终端。Linux 使用相同版本。首次检出按[安装说明](../../README.md#双端快速启动)准备两套依赖。
 

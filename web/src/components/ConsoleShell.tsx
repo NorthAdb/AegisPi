@@ -1,5 +1,5 @@
 import { Money, useMoney } from "../client/money";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Layout, Menu, Sidebar, SideNavigation } from "@earendil-works/elanor-react";
 import { AddIcon, BookIcon, ChatBubbleIcon, FolderIcon, HistoryIcon, InboxIcon, LeftPanelCloseIcon,
   LeftPanelOpenIcon, LogoutIcon, MenuIcon, SettingsIcon } from "@earendil-works/elanor-icons-react";
@@ -70,6 +70,38 @@ export function ConsoleShell(props: Props) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
+  // Move focus only after the committed drawer is visible. A backgrounded
+  // or rescaled tab may not deliver the next animation frame promptly.
+  const previousDrawer = useRef(drawer);
+  useLayoutEffect(() => {
+    if (previousDrawer.current === drawer) return;
+    previousDrawer.current = drawer;
+    const target = drawer ? closer.current : opener.current;
+    target?.focus({ preventScroll: true });
+    // A transitioning drawer can ignore a focus request at commit. Retry
+    // once when the rail rests, never after the user chooses another control.
+    const onTrigger = () => document.activeElement === opener.current || document.activeElement === document.body;
+    if (!drawer || !target || !document.hasFocus() || !onTrigger()) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const frame = requestAnimationFrame(async () => {
+      const slide = target.closest(".console-rail")?.getAnimations().find(animation =>
+        "transitionProperty" in animation && animation.transitionProperty === "transform");
+      if (slide) await slide.finished.catch(() => undefined);
+      if (signal.aborted) return;
+      controller.abort();
+      if (target.isConnected && !target.disabled && document.hasFocus() && onTrigger()) {
+        target.focus({ preventScroll: true });
+      }
+    });
+    function stop() {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    }
+    document.addEventListener("focusin", stop, { capture: true, signal });
+    window.addEventListener("blur", stop, { signal });
+    return stop;
+  }, [drawer]);
   const visible = props.conversations.filter((item) => Boolean(item.archived) === showArchived &&
     (item.conversationId === props.selectedId || !item.scopeId.startsWith("scope:model-test:")));
   const usedMu = props.chargedMu + props.heldMu + props.boundMu;
@@ -77,7 +109,6 @@ export function ConsoleShell(props: Props) {
 
   function dismiss() {
     setActiveMenu(undefined);
-    if (drawer) requestAnimationFrame(() => opener.current?.focus());
     setDrawer(false);
   }
   function resize(next: number) {
@@ -243,7 +274,7 @@ export function ConsoleShell(props: Props) {
         <Layout.Main className="console-main">
           <Layout.Header className="mobile-header">
             <Button hierarchy="tertiary" ref={opener} data-open-drawer="threads" aria-label="打开导航" aria-controls="console-navigation"
-              aria-expanded={drawer} onClick={() => { setDrawer(true); requestAnimationFrame(() => closer.current?.focus()); }}>
+              aria-expanded={drawer} onClick={() => setDrawer(true)}>
               <MenuIcon />
             </Button>
             <span>{views.find((view) => view.id === props.activeView)?.label}</span>

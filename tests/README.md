@@ -1,5 +1,57 @@
 # AegisPi 测试与评测目录说明（`tests/` & `evals/`）
 
+## v4 M4 关注与复查，以及跨阶段总审
+
+PR #3 终审回归沿用原入口。运行 `node tests/v4/run-m3-evidence.ts` 核对未识别平台的缺口、相邻撤回及无关产品对照。运行 `node tests/v4/run-m4-store.ts` 核对 40 条阻塞关注与第 41 条正常关注的调度次序。运行 `node tests/v4/run-m4-runtime.ts` 核对同文定时复查，增加一轮后共 7 次定时检查，模型请求仍为 3 次。检查完整版本、判断、费用和实际请求数，保留歧义后重试。
+
+来源正反例单独运行 `node tests/v4/run-m4-provenance.ts`，需要完整历史及 `origin/codex/archive-v4-m3-m4-44d4c93f`。CI 在类型与构建作业中执行，不计入 H01～H05 分母。
+
+[总审与复验步骤](../docs/v4/INTEGRATION-AUDIT.md)给出同批八步、两端原包、关停与恢复，以及可选的独立 Lumen 对照（纯文本，须先检查，仅 Linux 临时合成环境验证）。受审产品与最终说明版的新运行分开核实。
+
+使用完整 Git 历史和锁定工具链，按 [M4 契约](../evals/v4-m4/acceptance-contract.json) 和 [实测表](../docs/v4/M4-RESULTS.md) 在仓库根运行，先为根和 web 分别 `npm ci`，完成类型检查及前端生产构建。使用临时双库、独立 Vault、合成资料、环回网页及替身模型。不要指向个人数据目录或真实服务。以下检查与既有 M0～M3、G01～G06 各自独立，不能互相代替。
+
+| 命令 | 必查项 |
+|---|---|
+| `node tests/v4/run-m4-migration.ts` 及 `node tests/v4/run-m4-migration.ts --paired` | v22 分步或直升 v24、在途与终态研究、失败回滚、双库配对恢复；另行保护 Vault |
+| `node tests/v4/run-m4-store.ts` | 同源复用与去重、观测和规则、事务中断、提醒去重与撤权 |
+| `node tests/v4/run-m4-evidence.ts` | 数值和原话、范围反证、引文定位；获准依据手改、缺失、过期与撤权 |
+| `node tests/v4/run-m4-projection.ts` | 生产模块和回环网页，含雷达调度与历史读取；不是宿主进程复验 |
+| `node tests/v4/run-m4-runtime.ts`、`node tests/v4/run-m4-recovery.ts` | 实际同源宿主、受控请求、预算、真实待办触发和强杀重开 |
+| `node tests/v4/run-m4-assets.ts` | 六类资产、执行库不可用、换模型、重建索引、配对恢复及故意缺原文 |
+| `node evals/v4-m4/run-value.ts` | 合成三臂计分，不代表实测节省。另见[人工记录和隔离说明](../evals/v4-m4/README.md) |
+| `node tests/v4/run-m4-materials.ts`、`node tests/v4/run-m4-browser.ts` | 同题异文选材、显式确认、待办、取消、撤权、双主题和宽窄屏。后者用 `M4_SCREENSHOTS` 指向独立空目录 |
+| `node tests/v4/run-v4-integration.ts --views` | 同资料、双库、Vault 跨阶段演示。先设 `V4_FLOW_SCREENSHOTS` 为独立空目录；不带 `--views` 只复跑核心链路，不能代替浏览器版 |
+
+[只读 CI 作业](../.github/workflows/ci.yml) 同时检出受审 M3 产品 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`。两树独立安装及构建后，按工作流设置版本、浏览器、字体和目录，再运行 `node tests/v4/run-m4-ci.ts --baseline <M3绝对路径> --out <独立空目录>`，不要在已有证据上覆写。原始 G05 采集与可见文字补测、M3 旧版与当前版、M4 业务和总审分开核对。
+
+
+### 两份 Watchdog 检出怎样测
+
+对照 [当前工作流](../.github/workflows/ci.yml) 的 `research-watchdog`。在同一临时 Ubuntu 24.04 x64 主机先备候选和签收 `fe8f8232d09785f55d68a9df51518ed5129d9c50`，各自用锁文件安装根与 web 依赖。先后核实两树、HEAD 和 `tests/stage3/run-watchdog.ts` 磁盘 blob `0e560810ec09269e18d5e03cb01113d2fb6673fc`。依次在候选、签收目录各固定静置 10 s，分别执行原命令 `node tests/stage3/run-watchdog.ts`，各 30 对交替、成对增量 p95 ≤20 ms、额外调用 0。任一失败均保留；不按时段、负载或结果筛选样本。若候选失败且未取消，已准备好的签收仍跑。测量前后的 CPU 和负载读数只作观察。Windows 仍执行原候选命令，不套用 Linux 设置。见 [M4 历次结果](../docs/v4/M4-RESULTS.md#m4-release)。
+
+## v4 M3 异步研究
+
+按 [M3 实测与环境](../docs/v4/M3-RESULTS.md) 从完整历史安装两套锁定依赖。先运行根与 web 的类型检查和生产构建，使用独立临时目录、合成资料和环回替身。不连接个人资料、真实账户或付费模型。以下各入口均在仓库根执行，不能只跑组件测试：
+
+| 命令 | 核验内容 |
+|---|---|
+| `node tests/v4/run-m3-storage.ts`，另跑 `node tests/v4/run-m3-storage.ts --paired` | 旧库升级、配对、进程中断、并发和跨日结算 |
+| `node tests/v4/run-m3-evidence.ts` | 两主题和相反顺序的证据输入、项目实测范围、引用及披露 |
+| `node tests/v4/run-m3-scope-audit.ts` | 重放[独审范围输入](../docs/v4/evidence/M3/A16-independent-scope.json)。100 组，不按模糊字符串判答案；逐条区分精确、待核、错关 |
+| `node tests/v4/run-m3-adapter.ts` | 真实 SDK 内存实例、模拟物理服务、预算边界和失效暂停。不能代替持久宿主 |
+| `node tests/v4/run-m3-runtime.ts` | 同源 HTTP、宿主、实际步骤和出站计数。主题编号 0/1 依次是预登记 Q/N |
+| `node tests/v4/run-m3-recovery.ts` | 五个真实进程强杀点、双重启、顺序和跨日控制。只中断脚本自己启动的合成子进程 |
+| `node tests/v4/run-m3-isolation.ts`，另跑 `node tests/v4/run-m3-isolation.ts --existing` | 两个独立临时库分别验证新页与保留无关段落的旧页，核对研究零写入、报告重开、原始资料另走 M2 审阅及幂等 |
+| `node tests/v4/run-m3-browser.ts` | 生产前端与真实宿主，登录、两个入口、后台完成、窄屏、键盘、撤权和中文轮廓。可把 `M3_SCREENSHOTS` 指向新临时目录 |
+| `node tests/v4/run-m3-sidebar.ts` | 独立合成日账和单页时钟，真实构建与回环 HTTP/SSE，超时/仍挂/提前释放/隐藏/离线/换视图；不代替账本或真实宿主 |
+| `node tests/v4/run-m3-fonts.ts`、`node tests/v4/run-m3-touch.ts` | 在各自已构建的工作目录，用相同候选脚本绝对路径分别验证签收版和候选。真实可见详情 8 组字形，200% 缩放恢复后原生触摸与 Escape 焦点。不是旧 G05 的替代 |
+| `node tests/v4/run-m3-touch.ts --guards`，另跑 `--reduced` | 追加检查聚焦首次不可用、用户已换控件及全程减少动画；Windows 候选在 Edge 和 Chrome 运行，均另跑原生无干预入口 |
+| `node tests/v4/run-m3-touch.ts --motion` | Windows 两引擎各在签收、候选真实检出按常规动画复核触摸；保留两侧操作系统原始设置结果，不改旧 G05 |
+| `node tests/v4/run-m3-windows-preflight.ts` | 仅 Windows，CI 在一次显式原生框架准备后运行此 25s 预检；原样运行 R08C 后由主 runner 再测一次。两次都保留原计时并检查普通文本回显和临时目录。不可替代业务门禁或解释为冷启动通过 |
+| `node tests/stage3/run-watchdog.ts` | 既有独立 30 对样本和动作门禁，不包含在第二轮以后的合并证据脚本中，仍须单跑 |
+
+双端汇总、签收前后截图、G05 和历史门禁看 [CI](../.github/workflows/ci.yml)。[首轮审计记录](../docs/v4/M3-AUDIT.md) 保留最初失败与独立对照。若当前系统不支持宿主锁、浏览器或字体，保留实际错误并单列未执行行为，不替换实现来运行测试。
+
 ## v4 M2 可信修订
 
 从完整 Git 历史安装锁定依赖，使用 Node 22.23.5、npm 10.9.9。先执行 `npm run typecheck` 与 `npm run build --prefix web`。在隔离的合成资料上按下列顺序复验。[签收记录与范围](../docs/v4/M2-FINAL-REPORT.md)列出双端环境、失败重测和计分。

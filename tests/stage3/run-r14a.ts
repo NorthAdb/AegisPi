@@ -117,7 +117,7 @@ try {
   revokeSourceReadGrant(host.govDb, { grantId: String(grant?.grant_id), now: Date.now(), reason: "fixture" });
   assert.equal(await matches("quartz"), false);
   assert.equal((await json("/api/memory/export")).noteCount, 0);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 22);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 24);
 
   for (let i = 0; i < 18; i++) await host.createManagedConversation();
   edge = await launchReliableHeadlessBrowser();
@@ -189,7 +189,7 @@ try {
     assert.equal(copy.stdout.trim(), "Console token copied to the clipboard.");
   }
 
-  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 22, auditCount,
+  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 24, auditCount,
     physicalRequests: stats.totalPhysicalRequests, runs: runs.map((run) => ({ status: run.status, tools: run.tool_calls_count })),
     screenshots: out, browserConfigurations: shots.length }));
 } finally {

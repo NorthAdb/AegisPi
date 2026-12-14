@@ -97,7 +97,7 @@ async function run() {
   const pending = () => store.listProposals(owner, "PENDING", 100, 0, "lint");
   const current = (row: WikiProposal) => store.getProposal(owner, row.proposal_id)!;
   try {
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 22);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 24);
     for (const old of rows) assert.equal(current(old).status, "SUPERSEDED");
     await scan();
     const fresh = pending();
@@ -179,7 +179,7 @@ async function run() {
     assert.deepEqual(service.proposals("PENDING", 2, 0, "ingest"), []);
     assert.deepEqual(service.proposals("PENDING", 2, 0).map(row => row.id), ids(0));
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    console.log(JSON.stringify({ status: "PASS", migration: [21, 22], historical: 2, issued: events.length,
+    console.log(JSON.stringify({ status: "PASS", migration: [21, 24], historical: 2, issued: events.length,
       scriptedAnalyses: calls, rawPending: 40, visiblePending: 3, pageSize: 2 }));
   } finally {
     await radar.stop();

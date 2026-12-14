@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { createResearchJobAdapter } from "./research-job.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { defineExtension, defineTask, type ConversationId, type Harness, type PhaseHandler, type TaskId } from "@earendil-works/pi-durable";
@@ -15,6 +16,9 @@ type Execution = { signal: AbortSignal;
   complete: (role: "router" | "worker", prompt: string, payload: string, check: DisclosureCheck, signal?: AbortSignal) => Promise<unknown> };
 type RadarRequest = { prompt: string; payload: string; signal: AbortSignal; authorized: () => boolean;
   check: DisclosureCheck;
+  // Host-generated identity of a persisted watch check. Unlike the legacy
+  // radar path, H02 needs the exact response before any JSON extraction.
+  watchRequestId?: string;
   output?: { value: unknown; costMu: number } };
 
 type DisclosureCheck = (actual: VaultDestination) => void;
@@ -59,6 +63,7 @@ export const RADAR_TASK_KIND = "aegis.radar-analysis";
 
 export function createCognitiveJobAdapter(options: {
   host: () => AegisHostRuntime;
+  research?: ReturnType<typeof createResearchJobAdapter>["task"];
   advance: (input: Input, phase: Phase, execution: Execution) => Promise<void>;
   aborted: (input: Input) => void;
 }) {
@@ -137,7 +142,8 @@ export function createCognitiveJobAdapter(options: {
           check(slot);
           if (response.stopReason === "stop" && request.authorized()) {
             try {
-              const value: unknown = JSON.parse(response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join(""));
+              const raw = response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+              const value: unknown = request.watchRequestId ? raw : JSON.parse(raw);
               const totals = host.govDb.prepare(`SELECT coalesce(sum(actual_mu), 0) AS cost FROM budget_reservations
                 WHERE runtime_epoch = ? AND owner_task_id = ? AND state = 'SETTLED'`).get(host.runtimeEpoch, budgetId);
               request.output = { value, costMu: Number(totals?.cost) };
@@ -166,10 +172,11 @@ export function createCognitiveJobAdapter(options: {
     return id;
   }
   return {
-    extension: defineExtension({ name: kind, tasks: [task, radarTask] }),
+    extension: defineExtension({ name: kind, tasks: [task, radarTask, ...(options.research ? [options.research] : [])] }),
     async analyze(owner: CognitiveOwner, input: Omit<RadarRequest, "output">) {
       const host = options.host();
-      const requestId = randomUUID();
+      const requestId = input.watchRequestId ?? randomUUID();
+      if (radarRequests.has(requestId)) throw new Error("radar_request_busy");
       const signal = AbortSignal.any([input.signal, AbortSignal.timeout(30_000)]);
       const request: RadarRequest = { ...input, signal };
       radarRequests.set(requestId, request);

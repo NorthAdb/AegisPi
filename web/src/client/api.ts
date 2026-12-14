@@ -127,6 +127,7 @@ export interface RoutineDraftView {
 
 export interface PersonalTodoView {
   todoId: string;
+  watchHint?: { suffix: string; seq: number };
   principalId: string;
   scopeId: string;
   title: string;
@@ -837,7 +838,7 @@ export interface SkillCandidateView {
   }>;
 }
 
-async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
+export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
   const res = await fetch(url, {
     credentials: "same-origin",
     ...init,
@@ -1344,8 +1345,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     }),
-  listTodos: (status: "OPEN" | "DONE" | "ALL" = "ALL") =>
-    reqJson<{ ok: boolean; todos: PersonalTodoView[] }>(`/api/todos?status=${status}`),
+  listTodos: (status: "OPEN" | "DONE" | "ALL" = "ALL", signal?: AbortSignal) =>
+    reqJson<{ ok: boolean; todos: PersonalTodoView[] }>(`/api/todos?status=${status}`, { signal, cache: "no-store" }),
   createTodo: (params: {
     title: string;
     notes?: string;

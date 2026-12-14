@@ -1,3 +1,4 @@
+import { linkResearchReservation } from "./research-budget.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { canonicalJson } from "./canonical.ts";
@@ -375,6 +376,13 @@ export function reserveBudget(db: DatabaseSync, params: ReserveBudgetParams): Re
         params.now,
         settleDueAt,
       );
+
+      const researchDenial = linkResearchReservation(db, params, poolBinding);
+      if (researchDenial) {
+        throw new BudgetDeniedError(researchDenial === "research_cost_limit" ? "task_budget_exceeded" : "invalid_binding",
+          researchDenial, { conversationId: params.conversationId, ownerTaskId: params.ownerTaskId,
+            purpose: params.purpose, upperMu: params.upperMu });
+      }
 
       writeAuditEvent(db, {
         entityType: "budget_reservation",

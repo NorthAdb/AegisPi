@@ -30,7 +30,7 @@ const fake = await startFakeModelServer(path.join(root, "fake"));
 
 try {
   const empty = openGovernanceDb(":memory:").db;
-  assert.equal(schema(empty), 22);
+  assert.equal(schema(empty), 24);
   observeVaultSource(empty, owner, { ...sample, restriction: "local-only" });
   const alternate = observeVaultSource(empty, owner, { ...sample, path: "wiki/topics/note.md", fileId: "1:6:10" });
   assert.equal(alternate.restriction, process.platform === "win32" ? "local-only" : "normal");
@@ -53,7 +53,7 @@ try {
   failed.close();
   for (let i = 0; i < 2; i++) {
     const { db } = openGovernanceDb(prior);
-    assert.equal(schema(db), 22);
+    assert.equal(schema(db), 24);
     assert.deepEqual(active(db), ["unrelated"]);
     assert.equal(db.prepare("SELECT count(*) n FROM vault_revocations").get()?.n, 2);
     assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE event_key='migrate:vault-authority:20'").get()?.n, 1);
@@ -112,7 +112,7 @@ try {
   await restorePairedBackupSnapshot(dataDir, backup, inspectPairedBackupTraceIdentity);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
   const restored = openGovernanceDb(gov).db;
-  assert.equal(schema(restored), 22);
+  assert.equal(schema(restored), 24);
   assert.equal(restored.prepare("SELECT cancelled FROM scopes WHERE scope_id='scope:default'").get()?.cancelled, 1);
   assert.equal(restored.prepare("SELECT count(*) n FROM vault_revocations WHERE grant_id IN ('at-backup','after-backup')").get()?.n, 2);
   assert.ok(!active(restored).includes("at-backup"));
@@ -131,7 +131,7 @@ try {
   uncertain.close();
   assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
-    schema: [19, 22, 22], interruptedSchema: 19, oldGrantsRevoked: 2, unrelatedPreserved: 1,
+    schema: [19, 24, 24], interruptedSchema: 19, oldGrantsRevoked: 2, unrelatedPreserved: 1,
     pairedRestore: "merged", missingCurrent: "blocked", modelRequests: 0 }));
 } finally {
   await fake.stop();

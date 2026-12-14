@@ -20,6 +20,8 @@ import { VaultBrowser } from "./VaultBrowser";
 import { WikiSearchPanel } from "./WikiSearchPanel";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 import { WorkspaceFiles } from "./WorkspaceFiles";
+import { ResearchPanel, type ResearchNavigation } from "./ResearchPanel";
+import { WatchPanel, type WatchNavigation } from "./WatchPanel";
 
 interface WorkspaceViewProps {
   principalId: string;
@@ -31,9 +33,11 @@ interface WorkspaceViewProps {
   settingsOpen: boolean;
   vaultPath?: string;
   pinRequest?: number;
+  research?: ResearchNavigation;
+  watch?: WatchNavigation;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
   const advancedRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (pinRequest && advancedRef.current) {
@@ -124,6 +128,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
     }
   };
 
+  if (watch?.target) {
+    return <WatchPanel navigation={watch} settingsOpen={settingsOpen} />;
+  }
+  if (research?.target) {
+    return <ResearchPanel navigation={research} settingsOpen={settingsOpen} />;
+  }
+
   return (
     <section
       data-view-panel="workspace"
@@ -133,6 +144,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
         <PageHeader.Root className="governance-heading">
           <PageHeader.Row>
             <PageHeader.Title level={1}>工作台</PageHeader.Title>
+            {research && <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
+              data-action="open-research" onClick={() => research.onTarget("list")}>研究任务</Button>}
+            {watch && <Button type="button" hierarchy="tertiary" className="btn-framed"
+              data-action="open-watch" onClick={() => watch.onTarget("list")}>关注与复查</Button>}
           </PageHeader.Row>
         </PageHeader.Root>
 
