@@ -1,20 +1,16 @@
 # AegisPi v4 开发入口
 
-先看 [Draft PR 审阅顺序与实际 CI](CLOUD-DELIVERY.md)。原有阶段决定针对下面所列的受审对象，最新 PR 另验。
-
-**已签收：M0、M1、M1.1、M2。** 签收提交 `fe8f823`，对应产品 `1527c37` 和治理库 v22。独立开发分支 `codex/v4-m3-m4` 上 M3（治理库 v23，`1c6623cb`）、[M4](M4-RESULTS.md#m4-release)（v24，`98eb50db`）均经云端技术复审，[集成总审](INTEGRATION-AUDIT.md)通过；尚未合并或正式签收。[交付进度与续跑](CLOUD-DELIVERY.md)
+**M0 至 M4 已完成技术签收。** [PR #3](https://github.com/NorthAdb/AegisPi/pull/3) 合并于 `c90fd9f`，治理库 v24。查看[签收范围、复验结果和回退步骤](M3-M4-FINAL-REPORT.md)。真实个人收益尚无证据，v4 尚未发布。
 
 <a id="next"></a>
 
-## 当前状态与复验
+## 使用与复验
 
-1. 阅读 [M2 最终报告](M2-FINAL-REPORT.md)和[修订契约](DEVELOPMENT.md#m2)，按[测试说明](../../tests/README.md)复验。
-2. 在「等你处理 → 提案」点击「核对依据」，查看双边原句和 Diff。手改冲突副本可在工作台查看。核对授权和修订后才可批准。
-3. 继续遵守 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
-4. [M3 委托与回看](M3-USER-GUIDE.md) · [固定预期](../../evals/v4-m3/acceptance-contract.json) · [结果和复验](M3-RESULTS.md) · [独立审计](M3-AUDIT.md)。云端技术判断不替代正式签收。
-5. [M4 关注与复查](M4-USER-GUIDE.md) · [固定预期](../../evals/v4-m4/acceptance-contract.json) · [实测和复验](M4-RESULTS.md) · [过程审计](M4-AUDIT.md)。治理库 v24，显式订阅；真实个人收益须另记，不能以[合成计分演练](../../evals/v4-m4/README.md)代替。
-
-6. [M0–M4 同批资料演示与总审](INTEGRATION-AUDIT.md)：按八帧核对原文、研究、审批、复查及费用；检查适用环境、未测项、停用和合并条件。本次 PR 的实际 HEAD 和独立 CI 见 [Draft PR #3](https://github.com/NorthAdb/AegisPi/pull/3)。
+1. 在「等你处理」核对归档资料。更新 Wiki 前先核对双方原句和 Diff，遇到手改冲突时保留原页。
+2. 从归档详情或「对话」[委托研究](M3-USER-GUIDE.md)，在「工作台」回看范围、原文、费用和缺口。
+3. 对已采纳结论或明确的待复验项[建立关注](M4-USER-GUIDE.md)。收到提醒后核对当时依据和本次变化。
+4. 按[测试说明](../../tests/README.md)复验。沿用 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
+5. 有自然重复任务时按 [H05](../../evals/v4-m4/README.md) 记录真实成本和决策变化。私人原始记录留在本地。
 
 <a id="m0-results"></a>
 
@@ -26,6 +22,10 @@
 | M1 | [正式签收及 UI 对照](M1-FINAL-REPORT.md) · [审计复验](M1-AUDIT-RETEST.md) · [原始契约](M1-HANDOFF.md) · [分段记录](history/m1/M1-RESULTS.md) · [交付归档](history/m1/DELIVERY.md) |
 | M1.1 | [全站视觉精修签收、实机对照与回退](M1.1-VISUAL.md) |
 | M2 | [签收与回退](M2-FINAL-REPORT.md) · [云端阶段记录](M2-CORE-RESULTS.md) · [开工基线](M2-HANDOFF.md) |
+| M3 | [固定预期](../../evals/v4-m3/acceptance-contract.json) · [阶段结果](M3-RESULTS.md) · [过程审计](M3-AUDIT.md) |
+| M4 | [固定预期](../../evals/v4-m4/acceptance-contract.json) · [阶段结果](M4-RESULTS.md) · [过程审计](M4-AUDIT.md) |
+
+[云端交付归档](history/m3-m4/CLOUD-DELIVERY.md) · [原跨阶段审计与八帧截图](INTEGRATION-AUDIT.md)
 
 ## 开工前确认
 

@@ -1,6 +1,6 @@
 # AegisPi
 
-**[v4 开发入口](docs/v4/README.md)**　`codex/v4` 从 `v3.1.1`（`ac333f0`）开始，面向微信收藏、Obsidian 知识修订和异步研究。[M1 已签收](docs/v4/M1-FINAL-REPORT.md)，[M1.1 视觉精修已签收](docs/v4/M1.1-VISUAL.md)，[M2 可信知识修订已签收](docs/v4/M2-FINAL-REPORT.md)。以下使用说明、CI 徽章和评测成绩对应 v3 基线。
+**[v4 开发入口](docs/v4/README.md)**　`codex/v4` 从 `v3.1.1`（`ac333f0`）开始，面向微信收藏、Obsidian 知识修订和异步研究。[M1 已签收](docs/v4/M1-FINAL-REPORT.md)，[M1.1 视觉精修已签收](docs/v4/M1.1-VISUAL.md)，[M2 可信知识修订已签收](docs/v4/M2-FINAL-REPORT.md) · [M3 研究与 M4 复查技术签收](docs/v4/M3-M4-FINAL-REPORT.md)。以下使用说明、CI 徽章和评测成绩对应 v3 基线。
 
 [![AegisPi Linux CI (v3)](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=v3)](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av3)
 

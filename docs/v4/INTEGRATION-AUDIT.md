@@ -1,6 +1,8 @@
 # M3 / M4 · 原有审计与八帧取证
 
-这是[既有技术审计](https://github.com/NorthAdb/AegisPi/blob/44d4c93fe5f2a47c9d2b322e6f4a5823852e62ed/docs/v4/INTEGRATION-AUDIT.md)的审阅入口，不是重新进行全局审计。原结论只针对 `98eb50db` 与其合成证据。本次 PR 与 [此前 90 提交 CI 对象](CLOUD-DELIVERY.md)各有独立身份，不能彼此代签。
+合并后结论见[正式签收报告](M3-M4-FINAL-REPORT.md)。以下保留原审计范围。
+
+这是[既有技术审计](https://github.com/NorthAdb/AegisPi/blob/44d4c93fe5f2a47c9d2b322e6f4a5823852e62ed/docs/v4/INTEGRATION-AUDIT.md)的审阅入口，不是重新进行全局审计。原结论只针对 `98eb50db` 与其合成证据。本次 PR 与 [此前 90 提交 CI 对象](history/m3-m4/CLOUD-DELIVERY.md)各有独立身份，不能彼此代签。
 
 ## 同批合成资料怎样走
 
