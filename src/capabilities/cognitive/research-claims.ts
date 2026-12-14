@@ -17,6 +17,7 @@ type Row = { claim: ResearchClaim; fact: Fact };
 type Difference = { left: string; right: string; relation: Relation };
 
 const amendment = /更正|纠正|勘误|修正|并非|例外|仅限|\b(?:correction|erratum|instead|except|however|only)\b/iu;
+const withdrawal = /撤回|撤销|作废|不成立|已失效|\b(?:withdrawn|retracted|revoked|rescinded|obsolete|withdrawal|retraction)\b/iu;
 const recordFields = ["project", "environment", "commit", "command", "inputSha256", "time"];
 const missing = "缺少覆盖待查范围的可核对项目实测。保留原提醒，不把公告、旧版本或个人判断当成本次验证。";
 const verify = "请在目标项目和环境中复验，补齐版本、平台、提交、输入指纹、命令、时间、退出码和结果。本次研究未执行项目命令。";
@@ -37,14 +38,26 @@ function scoped(f: Fact): Fact {
 // Markdown navigation, block quotes and fenced examples are never proof,
 // but they can narrow or withdraw a statement in the surrounding prose.
 function caveatsOf(snapshot: ResearchSnapshot, facts: Fact[]) {
-  const caveats = facts.filter(f => !f.record && (amendment.test(f.unit.text) || !f.polarity && qualifies(f.unit.text)));
+  const caveats: Fact[] = [];
+  let previous: Fact | undefined;
+  for (const f of facts) {
+    if (f.record) { previous = undefined; continue; }
+    if (withdrawal.test(f.unit.text)) {
+      // A singular back-reference limits the withdrawal to the preceding
+      // assertion. An unscoped notice must still flag all possible matches.
+      const refersBack = /^(?:this (?:claim|statement|announcement)|上述(?:公告|声明|说法)|前述声明)/iu.test(f.unit.text);
+      caveats.push(!f.subject && refersBack && previous?.polarity
+        ? { ...f, subject: previous.subject, version: previous.version } : f);
+    } else if (amendment.test(f.unit.text) || !f.polarity && qualifies(f.unit.text)) caveats.push(f);
+    previous = f;
+  }
   const cited = facts.flatMap(f => f.context ? [f.context, f.unit] : [f.unit]).sort((a, b) => a.start - b.start);
   let at = 0;
   function inspect(end: number) {
     if (end <= at) return;
     const gap = snapshot.content.slice(at, end);
     const text = gap.trim();
-    if (text && qualifies(text)) {
+    if (text && (qualifies(text) || withdrawal.test(text))) {
       const start = at + gap.length - gap.trimStart().length;
       caveats.push(parseFact({ text, start, end: start + text.length }));
     }
@@ -97,7 +110,8 @@ function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: num
       if (fact.subject && other.subject && (fact.subject !== other.subject || fact.version !== other.version)) continue;
       units.push(other.unit);
     }
-    if (amendment.test(unit.text) || units.length > (fact.context ? 2 : 1)) gaps.push("qualifier_needs_review");
+    if (amendment.test(unit.text) || withdrawal.test(unit.text) ||
+        units.length > (fact.context ? 2 : 1)) gaps.push("qualifier_needs_review");
     if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
   }
   if (record && fact.origin === "project_verified") {

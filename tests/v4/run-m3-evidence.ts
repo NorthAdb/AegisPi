@@ -269,6 +269,15 @@ try {
   assert.deepEqual(correctedClaim.quotes, [correction]);
   assert.equal(correctedClaim.appliesTo.quantity, null);
   assert.equal(correctedClaim.assessment.support, "needs_review");
+  for (const notice of ["This claim was withdrawn.", "上述公告已撤回。", "This statement was retracted."]) {
+    const assertion = "Juniper 2.1 supports FreeBSD.";
+    const body = "Sorrel 7.5 supports OpenBSD.\n" + assertion + "\n" + notice;
+    const [other, withdrawn] = evidence.report(task({ itemIds: [capture(body)] })).claims;
+    assert.equal(other!.assessment.support, "supported");
+    assert.equal(withdrawn!.assessment.support, "needs_review");
+    assert.equal(withdrawn!.appliesTo.polarity, null);
+    assert.deepEqual(withdrawn!.quotes, [assertion, notice]);
+  }
   const narrower = task({ itemIds: [capture("Juniper 2.1 supports FreeBSD.\n> Correction: only on x64.")] });
   const caveat = evidence.report(narrower).claims[0]!;
   assert.equal(caveat.assessment.support, "needs_review");
