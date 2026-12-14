@@ -18,7 +18,7 @@
 | `node tests/v4/run-m3-fonts.ts`、`node tests/v4/run-m3-touch.ts` | 在各自已构建的工作目录，用相同候选脚本绝对路径分别验证签收版和候选。真实可见详情 8 组字形，200% 缩放恢复后原生触摸与 Escape 焦点。不是旧 G05 的替代 |
 | `node tests/v4/run-m3-touch.ts --guards`，另跑 `--reduced` | 追加检查聚焦首次不可用、用户已换控件及全程减少动画；Windows 候选在 Edge 和 Chrome 运行，均另跑原生无干预入口 |
 | `node tests/v4/run-m3-touch.ts --motion` | Windows 两引擎各在签收、候选真实检出按常规动画复核触摸；保留两侧操作系统原始设置结果，不改旧 G05 |
-| `node tests/v4/run-m3-windows-preflight.ts` | 仅 Windows，原样运行 R08C 后，以固定普通文本核对系统程序集、进程和临时目录；不是业务通过凭证 |
+| `node tests/v4/run-m3-windows-preflight.ts` | 仅 Windows，CI 在一次显式原生框架准备后运行此 25s 预检；原样运行 R08C 后由主 runner 再测一次。两次都保留原计时并检查普通文本回显和临时目录。不可替代业务门禁或解释为冷启动通过 |
 | `node tests/stage3/run-watchdog.ts` | 既有独立 30 对样本和动作门禁，不包含在第二轮以后的合并证据脚本中，仍须单跑 |
 
 双端汇总、签收前后截图、G05 和历史门禁看 [CI](../.github/workflows/ci.yml)。[首轮审计记录](../docs/v4/M3-AUDIT.md) 保留最初失败与独立对照。若当前系统不支持宿主锁、浏览器或字体，保留实际错误并单列未执行行为，不替换实现来运行测试。
