@@ -37,6 +37,8 @@ jobs:
       - run: npx --prefix web tsc -p web/tsconfig.json --noEmit
       - run: npm run build --prefix web
       - run: node tests/stage3/run-all.ts --check-foundation
+      - name: Verify archived M3 and compact M4 history with negative controls
+        run: node tests/v4/run-m4-provenance.ts
       - run: node tests/v4/run-g04-cli-boundary.ts
       - run: npm run test:sdk-compat
       - run: node tests/v3/run-cross-platform-credentials.ts

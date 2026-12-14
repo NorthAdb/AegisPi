@@ -1,11 +1,10 @@
 // Hosted evidence index, not a grader. A zero command exit never substitutes for an R01–R06 audit.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { findHeadlessBrowser } from "../fakes/platform-helpers.ts";
+import { capturePng, cjk, fontRows, selectBrowserEngine, type Font } from "./visual-evidence.ts";
 
 const signed = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
 const candidate = process.cwd();
@@ -48,13 +47,11 @@ type Run = {
 const commands: Run[] = [];
 const signedDiagnostics: Run[] = [];
 const images: { name: string; sha256: string }[] = [];
-type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
 
 // G05 samples "发布说明" twice via CSS.getPlatformFontsForNode. A .notdef box
 // also counts as a glyph: the first Linux image rendered four DejaVu Sans
 // boxes. Require a known CJK face for each glyph, not just a matching count.
 function checkCjk(samples: Font[][], indices = [0, 4]) {
-  const cjk = /^(?:Noto (?:Sans|Serif) (?:CJK(?: (?:SC|TC|JP|HK|KR))?|SC|TC)|Source Han (?:Sans|Serif)(?: (?:SC|CN|TC))?|Microsoft YaHei(?: UI)?|SimSun(?:-ExtB)?|SimHei|DengXian|PingFang SC|微软雅黑(?: UI)?|宋体|黑体|等线|苹方-简|思源(?:黑|宋)体(?: CN)?)$/iu;
   for (const index of indices) {
     const probe = samples[index]!;
     assert(probe.length && probe.every(font => !font.isCustomFont && cjk.test(font.familyName) &&
@@ -65,18 +62,6 @@ function checkCjk(samples: Font[][], indices = [0, 4]) {
 
 type Glyphs = { expectedGlyphs: number; platformGlyphs: number; inkGlyphs: number; distinctGlyphs: number };
 type FontView = { viewportWidth: number; fontSamples: Font[][]; researchGlyphs: Glyphs[] };
-
-function fontRows(input: Font[][]): Font[][] {
-  assert(Array.isArray(input) && input.length === 8, "Expected eight font probes");
-  return input.map(group => {
-    assert(Array.isArray(group));
-    return group.map(({ familyName, glyphCount, isCustomFont }) => {
-      assert(typeof familyName === "string" && /^[\p{L}\p{N} ._-]{1,96}$/u.test(familyName));
-      assert(Number.isSafeInteger(glyphCount) && glyphCount > 0 && typeof isCustomFont === "boolean");
-      return { familyName, glyphCount, isCustomFont };
-    });
-  });
-}
 
 function verifyLiveFonts(output: string, checkoutSha: string) {
   const { verified, observations } = parseReports(output);
@@ -228,21 +213,8 @@ let browserUnavailable = false;
 let browser: Run["browser"];
 function selectBrowser(engine: NonNullable<Run["browser"]>) {
   browser = engine;
-  browserUnavailable = false;
-  try {
-    if (engine !== "default") {
-      assert.equal(process.platform, "win32");
-      const suffix = engine === "edge" ? "Microsoft/Edge/Application/msedge.exe" : "Google/Chrome/Application/chrome.exe";
-      const path = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles]
-        .filter((dir): dir is string => Boolean(dir)).map(dir => join(dir, suffix)).find(file => existsSync(file));
-      assert(path);
-      process.env.AEGISPI_BROWSER_EXE = path;
-    }
-    process.env.AEGISPI_BROWSER_EXE = findHeadlessBrowser();
-  } catch {
-    console.error("Hosted browser absent: " + engine + ". Required checks NOT_RUN; gate cannot pass.");
-    browserUnavailable = true;
-  }
+  browserUnavailable = !selectBrowserEngine(engine);
+  if (browserUnavailable) console.error("Hosted browser absent: " + engine + ". Required checks NOT_RUN; gate cannot pass.");
 }
 
 function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false, scriptRoot?: string,
@@ -313,12 +285,7 @@ function verifyScreens(label: Label, fontOutput = "") {
       if (!file.isFile() || !file.name.endsWith(".png")) continue;
       const match = /^[a-z0-9-]+-(\d+)x(\d+)-(dark|light)\.png$/.exec(file.name);
       assert(match, "Unexpected PNG name");
-      const data = readFileSync(join(source, file.name));
-      assert.equal(data.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-      assert.equal(data.readUInt32BE(16), Number(match[1]));
-      assert.equal(data.readUInt32BE(20), Number(match[2]));
-      writeFileSync(join(out, label, file.name), data, { flag: "wx" });
-      images.push({ name: label + "/" + file.name, sha256: createHash("sha256").update(data).digest("hex") });
+      images.push(capturePng(source, out, label, file.name, match[1] + "x" + match[2]));
       names.add(file.name);
       summary.count++;
     }

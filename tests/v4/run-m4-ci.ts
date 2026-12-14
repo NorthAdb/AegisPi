@@ -2,11 +2,10 @@
 // outcome, never replace a failed command with its comparison or an old score.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { findHeadlessBrowser } from "../fakes/platform-helpers.ts";
+import { capturePng, cjk, fontRows, selectBrowserEngine, type Font, type Engine } from "./visual-evidence.ts";
 import { verifyM4Lineage } from "./m4-provenance.ts";
 
 const reviewed = "1c6623cbf703653dd3463a0ac1ad6aed0aef475f";
@@ -61,13 +60,11 @@ assert.deepEqual(new Set([...core, ...views].map(c => "node " + c)), new Set([
 ]));
 
 type Report = Record<string, unknown>;
-type Engine = "edge" | "chrome" | "default";
 type Command = {
   checkout: "candidate" | "reviewed-m3"; command: string; browser?: Engine; product?: string;
   status: "PASS" | "FAIL" | "NOT_RUN"; exitCode: number | null; signal: string | null; durationMs: number;
   receipt?: unknown; issue?: string; location?: string; testLocation?: string; lastStage?: string;
 };
-type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
 type Visual = {
   label: string; checkoutSha: string; browser: Engine; verified: boolean; count: number; product?: string;
   captureProbe?: "INVALID_EMPTY_CDP" | "INVALID" | "VALID"; emptyFontSlots?: number[]; fontSamples?: Font[][];
@@ -242,21 +239,14 @@ const product = (value: unknown) => {
   assert(typeof value === "string" && /^[A-Za-z]+\/[0-9]+(?:\.[0-9]+){1,4}$/u.test(value));
   return value;
 };
-const cjk = /^(?:Noto (?:Sans|Serif) (?:CJK(?: (?:SC|TC|JP|HK|KR))?|SC|TC)|Source Han (?:Sans|Serif)(?: (?:SC|CN|TC))?|Microsoft YaHei(?: UI)?|SimSun(?:-ExtB)?|SimHei|DengXian|PingFang SC|微软雅黑(?: UI)?|宋体|黑体|等线|苹方-简|思源(?:黑|宋)体(?: CN)?)$/iu;
 function checkedFonts(groups: Font[][], live: boolean): Font[][] {
-  assert(Array.isArray(groups) && groups.length === 8);
-  return groups.map((set, i) => {
-    assert(Array.isArray(set));
+  return fontRows(groups).map((set, i) => {
     // Preserve an empty legacy sample as invalid; never allow missing live
     // evidence or a bad observed CJK result to be replaced by a good one.
     if (!live && !set.length) return [];
     assert.equal(set.reduce((n, f) => n + f.glyphCount, 0), [4, 5, 7, 14][i % 4]);
-    return set.map(({ familyName, glyphCount, isCustomFont }) => {
-      assert(typeof familyName === "string" && /^[\p{L}\p{N} ._-]{1,96}$/u.test(familyName));
-      assert(Number.isSafeInteger(glyphCount) && glyphCount > 0 && typeof isCustomFont === "boolean");
-      if (i % 4 === 0) assert(!isCustomFont && cjk.test(familyName));
-      return { familyName, glyphCount, isCustomFont };
-    });
+    if (i % 4 === 0) assert(set.every(f => !f.isCustomFont && cjk.test(f.familyName)));
+    return set;
   });
 }
 function liveFonts(row: Report, checkoutSha: string) {
@@ -272,20 +262,6 @@ function liveFonts(row: Report, checkoutSha: string) {
   }) };
 }
 
-function select(engine: Engine) {
-  try {
-    if (engine !== "default") {
-      assert.equal(process.platform, "win32");
-      const path = engine === "edge" ? "Microsoft/Edge/Application/msedge.exe" : "Google/Chrome/Application/chrome.exe";
-      const found = [process.env["ProgramFiles(x86)"], process.env.ProgramFiles].filter((d): d is string => Boolean(d))
-        .map(d => join(d, path)).find(file => existsSync(file));
-      assert(found);
-      process.env.AEGISPI_BROWSER_EXE = found;
-    }
-    process.env.AEGISPI_BROWSER_EXE = findHeadlessBrowser();
-    return true;
-  } catch { return false; }
-}
 function run(command: string, cwd = candidate, browser?: Engine, enabled = true, args: string[] = []) {
   const [entry, ...rest] = command.split(" ");
   assert(entry);
@@ -366,11 +342,7 @@ function screenshots(label: string, command: Command, controls?: Command) {
     for (const file of readdirSync(folder, { withFileTypes: true })) {
       if (!file.name.endsWith(".png")) continue;
       assert(file.isFile() && names.has(file.name));
-      const png = readFileSync(join(folder, file.name));
-      assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-      assert.equal(png.readUInt32BE(16) + "x" + png.readUInt32BE(20), names.get(file.name));
-      writeFileSync(join(out, label, file.name), png, { flag: "wx" });
-      images.push({ name: label + "/" + file.name, sha256: createHash("sha256").update(png).digest("hex") });
+      images.push(capturePng(folder, out, label, file.name, names.get(file.name)!));
       state.count++;
     }
     assert.equal(state.count, names.size);
@@ -409,13 +381,13 @@ try {
     // views on the very same account, host, materials and sequence.
     const browser = process.platform === "win32" ? "edge" : "default";
     process.env.V4_FLOW_SCREENSHOTS = join(scratch, "flow");
-    const result = run(command, candidate, browser, select(browser), ["--views"]);
+    const result = run(command, candidate, browser, selectBrowserEngine(browser), ["--views"]);
     delete process.env.V4_FLOW_SCREENSHOTS;
     screenshots("flow", result);
   }
   const engines: Engine[] = process.platform === "win32" ? ["edge", "chrome"] : ["default"];
   for (const engine of engines) {
-    const available = select(engine);
+    const available = selectBrowserEngine(engine);
     if (engine !== "chrome") {
       for (const [label, dir] of [["before", baseline], ["after", candidate]] as const) {
         const name = "research-" + label;
