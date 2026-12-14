@@ -1,5 +1,7 @@
 # M4 · 显式关注与复查
 
+本阶段的**云端技术结论：通过，进入独立跨阶段总审**。复核 [第三候选及判据](#m4-release) 与 [已知限制](M4-USER-GUIDE.md)。合成演练不代表实际个人收益。这不是正式签收。
+
 ## 实现前登记
 
 本阶段从 M3 云端技术放行提交 `e04c1c9c5c68ad38ec50216257be35290ea87500` 的干净全历史检出继续，已核对 M2 基线、M3 受审产品 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`、[审计记录](M3-AUDIT.md)与 [M3 技术结论](M3-RESULTS.md#m3-release)。不等同于正式签收。治理库 v23 起步。新检出 Node 22.23.5、内置 SQLite 3.54.1、npm 10.9.9；两套原锁 `npm ci --no-fund --no-audit`、`npm ci --prefix web --no-fund --no-audit` 退出 0。
@@ -114,3 +116,89 @@ M4_PRE
 2. [Linux Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151349547490) 候选 30 对、额外物理请求 0、p95 成对增量 **18.580432 ms，退出 0**。后置签收 M2 已通过原 348 行，进入计时并实跑 30 对；第 12、18 对分别增加 20.975178、22.833212 ms，第 29 小为 **20.975178 ms > 20**，第 371 行退出 1。初测的预留行异常与本次性能失败是两个独立观测。
 
 同 SHA 的一次定向复验到此结束。虽然四个命令集合合计 109/109，独立 Watchdog 作业仍失败。不能用不同尝试中较好的数据拼接通过。技术决定：**第二候选未放行**。
+
+
+<a id="m4-release"></a>
+## 技术放行 · 2026-12-14 UTC
+
+本次受审分支 [`98eb50db4dedbf38484e143cb363d8633c1bf106`](https://github.com/NorthAdb/AegisPi/commit/98eb50db4dedbf38484e143cb363d8633c1bf106)，[PR 实际合测 `65061e804017318c7abe5456c53602b2f90f8de7`](https://github.com/NorthAdb/AegisPi/commit/65061e804017318c7abe5456c53602b2f90f8de7)。两者无文件差异，受审树 `bb251fbe118f0de0c542914451681b6c4a9c39cc`。从已通过 M3 云端技术复审的产品 `1c6623cbf7` 到这里，[67 个提交、205 个路径](evidence/M4/m4-changes-98eb50db4d.json)，含阶段文档、120 个二进制证据文件；文本 +12,226/−123。与第二候选相比没有产品、判定、业务夹具或锁文件修改；除了证据和说明，只对新增的 Linux Watchdog 作业调整了双树准备顺序和主机观测。
+
+[本次 Actions](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543) · [各作业步骤及命令原始收据](evidence/M4/retest-49200490543.json) · [四包、逐图尺寸、SHA-256 和持久文件对应](evidence/M4/visual-98eb50db4d.json) · [独审与退回记录](M4-AUDIT.md#m4-audit-result)。运行时均为托管 x64 虚拟机，Node 22.23.5、npm 10.9.9、SQLite 3.54.1。用例使用独立临时数据、合成文件、受控网页及模型替身；真实进程不是外部真实模型。
+
+| 范围 | 本轮结果 | 如何复核 |
+|---|---|---|
+| 既有四项 | 107/107 步成功，其中 65 个具名检查 | `historicalSteps`、`scores`、`fts`、`shadowReplay`；固定历史 M0、B03 不是改成当前检出。历史场景负值保留。 |
+| [Linux Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/job/151356676284) | Ubuntu 24.04：候选 3.813762 ms，后测 M2 9.653493 ms | 两组原命令各跑一次，30 对的增量 p95 取第 29 小，硬限 20 ms，额外请求 0。先备依赖、再分别固定静置 10 s。 |
+| [Windows Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/job/151356676234) | Server 2022：18.799700 ms | 同一夹具、30 对、20 ms、额外请求 0；没有增设 Linux 对照步骤。 |
+| [Linux M3](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/job/151356676219) | Ubuntu 26.04，20/20，156/156 图 | 签收 M2 对照，候选 R01–R06；[产物](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/artifacts/16712297653)。 |
+| [Windows M3](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/job/151356676406) | Server 2022，51/51，156/156 图 | 另有签收版 7 诊断不计入硬命令，见下文；[产物](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/artifacts/16713152566)。 |
+| [Linux M4](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/job/151356676370) | Ubuntu 26.04，18/18，236/236 图 | M3 产品/当前、H01–H05、演示 8 帧；[产物](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/artifacts/16712314196)。 |
+| [Windows M4](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/job/151356676302) | Server 2022，20/20，268/268 图 | 独立 Edge、Chrome 关注与选材。演示使用 Edge；[产物](https://github.com/NorthAdb/AegisPi/actions/runs/49200490543/artifacts/16713240037)。 |
+
+10 个作业全部成功（206 步成功、17 步平台互斥跳过）；四套业务及回归命令 109/109 退出 0，未把环境准备、既有四作业或独立 Watchdog 重复计入。前 10 条 M4 业务收据跨系统逐项一致，M3 的 52 条比较观察同值。各步按 `jobSteps` 保留实际状态。四包实际图像合计 816/816，不能当作 816 个独立测试用例。
+
+[Linux 主机观测](evidence/M4/retest-49200490543.json) 的 `preparation.records` 保留两次固定静置的日志起点、采样时间、主机 CPU 累计值与三档负载。两次从命令回显到首次采样约 10.125 / 10.058 秒（包括外壳开销），全机 iowait 计数增量占比约 17.0% / 0.57%。这是环境旁证，不是单样本归因，不证明以往抖动已消除，也不补算签收版第二候选初测未得到的分位数。
+
+Windows M3 与 M4 的框架准备分别 29280 / 30291 ms（仅环境初始化上限 90 s）；M3 原 25 s 检查分别为前置 18420 / 18507 ms、后置 18429 / 18491 ms。直接执行 `node tests/stage3/run-r08c-web.ts` 候选 93893、签收 95149 ms 均退出 0。不能据此声称全新进程冷启动可靠或 Windows 整份 Stage 3 `run-all.ts` 通过：本轮没有执行后者的整套串跑，其对子程序另有 90 s 外限，仍有超时风险。`--check-foundation` 不等于整套。
+
+Windows M3 的原 G05 字体槽：before INVALID_EMPTY_CDP（空 8 槽）、after INVALID_EMPTY_CDP（空 8 槽）；Linux M3 两套均有效，独立可见字形双端均过。Windows M3 另保留签收 M2 的 R08C 对照通过及 **6 次已知原生减动焦点 FAIL**（两引擎各 G05、触摸与跟踪）。候选两引擎原生命令、显式减动、焦点恢复和不抢焦检查均通过。显式常规动效是签收与候选的触摸正控，不是再跑整份历史 G05。签收版的缺陷不曾改判为成功。
+
+### 图证怎样读
+
+- 本次在 [独立目录](evidence/M4/98eb50db4d/) 保存 Linux 原始 PNG 72 张：[四个主视图及预算变更前](evidence/M4/98eb50db4d/before/)、[后](evidence/M4/98eb50db4d/after/)各 10，[研究相关 12](evidence/M4/98eb50db4d/research/)、[关注 32](evidence/M4/98eb50db4d/maintenance/)、[同批全链路 8](evidence/M4/98eb50db4d/integration/)。前后比较以受审 M3 和当前检出为准。本轮 72 项中 25 个对应路径与第二候选字节相同。按本轮摘要去重有 64 份图像均由前端复核者直接目视，另 8 个路径核实为相同字节。Windows 等其余图位于有保留期的 Actions 包，索引本身不能还原原图。
+- Linux Chrome 158.0.8127.0、Windows Edge 158.0.4370.61、Chrome 158.0.8127.108 均分别实跑 8 次关注检查、1 个待办、1 次触发、两次取消，另 6 组同名选材。夜间说明 5/5、短屏键盘焦点 6/6、动态编号 2/2、撤权退场 3/3。双页面以各自一条事件流复核，二次读取确实 404 后仍无旧记录；不是只看撤权截图。原 G05 采集器在 Linux M4 的前后两树各 8 槽均空，按 `INVALID_EMPTY_CDP` 记录；Windows M4 两树有效。另行实测两个宽度两检出的可见字形和轮廓，Linux Noto Sans CJK SC、Windows Microsoft YaHei UI 通过，不能把空槽写成有效。
+- 专项页面第 4 次检查形成待办；同批演示第 3 次形成待办。两者分开。演示 [变化](evidence/M4/98eb50db4d/integration/change-1280x800-light.png) 以新旧值居中，顶部露出的 3.6 是旧页辅引；本次关注的是 3.7，可用同一尾码比对[取消状态](evidence/M4/98eb50db4d/integration/cancelled-1280x800-light.png)。部分窄屏是可滚动视口，并非全文。M2 路径等取实际运行日 12 月 14 日，研究及关注的宿主测试时钟从模拟次日 12 月 15 日 06:00 UTC 起，并非跨日实等或真人使用时间线。
+- Windows M3 的 `18-budget` 预算页双宽双主题有 67 px 纵向滚动差；对齐后的共同视域，手机两图无像素差，桌面只剩合成任务 ID。账面 8.640432 + 0.36 + 0.36 = 9.360432，可用 26.639568。两端 M3 的 `14-review` 同时有待审与已存冲突副本，默认首选可能不同；只比较布局，不作同态像素证明。待审与冲突正文分别由同批演示精确核对。
+
+### H01–H05 最终技术核对
+
+下列为每个托管系统独立验证的分组，不将两个平台相加、不将子断言当成新分母。完整固定输入、独立预期和反例见[契约](../../evals/v4-m4/acceptance-contract.json)，实际命令、费用和退出值按 `m4[].commands` 查，执行环境与目录见[复验入口](../../tests/README.md#v4-m4-关注与复查以及跨阶段总审)。
+
+| 组 | 预登记判断 | 实际证据与限制 |
+|---|---|---|
+| H01 7/7 | 显式、观测、回转、幂等、停止、中断、调度 | `store / runtime / recovery / projection / browser`。初建不主动检查。A→A→无关变动→B→B 五个检查、三版正文、两次变化，一次提醒；独立 A→B→A 为 3/2/1，若再到 B 可另提醒。普通同 URL 投递去重 1，原档不变。三组并发；调度与旧队列双向独立，撤回、重放及中断见下表。 |
+| H02 7/7 | 数值、单位、候选、JSON 围栏、改规则、范围、外发 | `evidence / runtime / store`。298 项结果 76/22/200（满足/未达/未知），另 14 个非法规则、98 处字节定位。6 次跨层控制涉及 2 待办、2 提醒、6 重放、0 错报；16 个存储身份控制 19 事件、11 个提醒、4 个迟确认、16 重放、0 重复；不把各组样本相加。模型只能建议引文，不能覆盖 2 核未达阈值；出站只给核准的本次正文。 |
+| H03 6/6 | 前提、精确依赖、原证据可用性、变更、撤权、只读 | `evidence / projection / runtime / browser`。Wiki 结论 3、历史 2、手改 2、过期 1、缺失 4、撤权 4、研究 3、无关 1、后续合法增补 1、范围 8；另英文问句控制 40。投影 35 断言。审批后旧源、今日观测、规则和通知分开；改页只能回到原采集条目的独立 E06。 |
+| H04 5/5 | 先列清单、无执行库、切换模型、重建、恢复 | `assets`。原文、已采纳知识、决定、出处、报告、观察历史各对应独立预期。只读、切换、重建、配对恢复各 6/6；丢失 `capture/source.md` 的反例 5/6，影响出处、报告和观察历史，三项受影响不等于另丢三件。无引擎时 1 个在途项不可续、拒绝配对、续跑 0。两个替身 4/1 次请求；重建后索引文档、块、全文检索行数为 1/4/4，未恢复旧授权。 |
+| H05 6/6 | 成对、同口径、质量、各状态、隔离、使用证据不足 | `evals/v4-m4/run-value.ts`。三臂均为合成演练，耗时 12/8/9 分钟；准备/审阅/纠错/维护为 5/5/2/0、3/4/1/0、2/3/1/3。纠正次数 2/1/1，误扰 0/0/1，有效引用各 2/3，覆盖各 2/3，复用次数 0/0/1，改变决定 0/1/1。实际请求、缓存、付费、正式副作用均 0。整体净 +3 分钟；历史对照净 −1。工具相同但答错、相邻题退化、无独立参考的未评、拒绝、失败、阻断与未执行不混算。**自然重复任务数 0，个人收益尚无证据，NOT_RUN。** |
+
+### C6 状态、费用与中断对账
+
+| 场景 | 可复核的状态变化及不变量 |
+|---|---|
+| 同源检查 | 13 次检查，含 6 次调度；7 次本地完成，不扣模型费。首组依次 `baseline / unchanged / unmet / met / unchanged`，实际五次网页读取，重复回执不增加读取。建基线的达标状态与后续达标变化分开。 |
+| 实质改规则 | 同文 2 核，把至少 4 改为至少 2，产生一次规则变化提醒；重复、同事实命中、仅改间隔不重复。超期提示不等同于事实被推翻；证据未知时不改写为真。 |
+| 可选模型 | 同源专项 3 次获准替身调用，每次独立预留上界 100、实结 60 微美元，合计 180。目标错配等 4 项阻断；日额只剩 99 时返回未知且无新增模型请求，撤销披露后下次到期无新增读取。5 次取消、2 个迟到控制、1 个撤权；这一专项合计待办 3、真实触发事件 3。 |
+| 物理请求在途强杀 | 启动后已见 1 次物理请求、预留 100。重开两次，原回执仍只有 1 次，`interrupted/host_interrupted`，未核清 1，暂留及保守合计仍 100，不推断已扣费或免费，版本、待办、提醒均不新增。 |
+| 已提交待办、尚未触发时强杀 | 重开两次：变化/待办/触发为 1/1/0，原待办 ID 不变；等原定时器实际触发后才记 1/1/1。触发不等同外部送达或已读。 |
+| 触发后强杀 | 再开两次、旧检查与旧回执重放、取消后唤醒仍为 1/1/1。此宿主专项合计 3 个强杀点、6 次重开、6 次回放；存储断点另为 4 个点各重开两次。 |
+| v24 升级和配对 | 独立脚本核实 v22→23→24→24、v22→24、空库→24→24；中断或冲突回滚保留 23。两组旧表各 14、19 张、已完成与在途各 1、暂留 100、结算 37 微美元、旧提醒 1 均有核对。真实配对恢复保留原 37，备份后另 41 仅在回退副本，**不会自动补账**。当前撤权不被旧授权覆盖；Vault 的手改不被配对恢复抹去。 |
+
+
+### API 合成示例
+
+以 [受控夹具](../../tests/v4/m4-http-fixture.ts) 为准，不对真实网址、模型或项目执行下列例子。已登录、获准的同源页面按顺序向 `/api/v3/watch/` 下各项 POST JSON。示例 ID、保留域名和回执都只是占位；实际 `origin` 从 `choices` 返回的获准项取值，不能靠拼写标识越过授权。
+
+1. `choices` 传 `{"proposalId":"proposal-demo"}`。把选中项的来源交给 `preview`，如 `{"origin":{"kind":"wiki","proposalId":"proposal-demo","claimId":"claim-demo"}}`。研究分支则用 `{"origin":{"kind":"research","taskId":"task-demo","revision":1,"gapIndex":1}}`，索引从 0 开始，指向当前修订实际的 `nextChecks`，不等同于报告的 `gaps` 序号。
+2. 先检查 `decision` 的原句、版本、适用范围和缺口。用户明确确认来源、规则、频率后才向 `create` 发送：
+
+```json
+{
+  "receipt": "example-create-01",
+  "origin": {"kind":"wiki","proposalId":"proposal-demo","claimId":"claim-demo"},
+  "url": "https://example.org/fixture",
+  "rule": {"subject":"Cobalt 3.7","scope":"Linux","metric":"CPU","operator":"gte","threshold":4,"unit":"核"},
+  "intervalMinutes": 1,
+  "reviewAt": null,
+  "quoteTarget": null
+}
+```
+
+3. 此例不要求模型建议，仍需允许读取该指定网页。另选模型时先核对 `options` 返回的实际目标和单次费用上界，用户同意后原样传目标，不接受端点覆盖。创建丢回执用 `receipt` 查询 `{"receipt":"example-create-01"}`，不要另发新意图。
+4. `check` 传 `{"watchId":"watch-demo","ruleVersion":1,"checkId":"check-01"}`。同一检查重放使用同一 ID；下一次新检查用新 ID。只改阈值时向 `revise` 传原 `watchId`、现 `ruleVersion`、修改后的**完整** `rule`、`intervalMinutes` 和 `reviewAt`。以返回的最新版本为准，不重用旧检查结果。
+5. `detail` 传 `{"watchId":"watch-demo"}`，继续读历史时可带 `before`。在仍有读取权时，`locate` 传 `{"watchId":"watch-demo","checkId":"check-01"}`。取消用 `cancel` 传 `{"watchId":"watch-demo","ruleVersion":2}`（仅示意目前确为第 2 版）；失效时先核对详情，不盲重试。
+
+
+### 本阶段结论
+
+在以上明确边界下，独立复审同意，交付侧记录 M4 **技术通过**。证据取自 [受审版本](https://github.com/NorthAdb/AegisPi/commit/98eb50db4dedbf38484e143cb363d8633c1bf106)，账本及原图索引固化至 [证据提交](https://github.com/NorthAdb/AegisPi/commit/e2be9e1a7a50915aa0d68664dfd469207cc28043)。接下来在相同产品树上进行独立集成总审，核实从合成原档、研究、修订、关注到取消的完整证据。若实际使用、正式评审、旧版本兼容或后续 CI 有不同结果，应单独记录，不以当前结论覆盖。
