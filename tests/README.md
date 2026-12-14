@@ -2,6 +2,8 @@
 
 ## v4 M4 关注与复查，以及跨阶段总审
 
+[总审与复验步骤](../docs/v4/INTEGRATION-AUDIT.md)给出同批八步、两端原包、关停与恢复，以及可选的独立 Lumen 对照（纯文本，须先检查，仅 Linux 临时合成环境验证）。受审产品与最终说明版的新运行分开核实。
+
 使用完整 Git 历史和锁定工具链，按 [M4 契约](../evals/v4-m4/acceptance-contract.json) 和 [实测表](../docs/v4/M4-RESULTS.md) 在仓库根运行，先为根和 web 分别 `npm ci`，完成类型检查及前端生产构建。使用临时双库、独立 Vault、合成资料、环回网页及替身模型。不要指向个人数据目录或真实服务。以下检查与既有 M0～M3、G01～G06 各自独立，不能互相代替。
 
 | 命令 | 必查项 |
@@ -17,6 +19,11 @@
 | `node tests/v4/run-v4-integration.ts --views` | 同资料、双库、Vault 跨阶段演示。先设 `V4_FLOW_SCREENSHOTS` 为独立空目录；不带 `--views` 只复跑核心链路，不能代替浏览器版 |
 
 [只读 CI 作业](../.github/workflows/ci.yml) 同时检出受审 M3 产品 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`。两树独立安装及构建后，按工作流设置版本、浏览器、字体和目录，再运行 `node tests/v4/run-m4-ci.ts --baseline <M3绝对路径> --out <独立空目录>`，不要在已有证据上覆写。原始 G05 采集与可见文字补测、M3 旧版与当前版、M4 业务和总审分开核对。
+
+
+### 两份 Watchdog 检出怎样测
+
+对照 [当前工作流](../.github/workflows/ci.yml) 的 `research-watchdog`。在同一临时 Ubuntu 24.04 x64 主机先备候选和签收 `fe8f8232d09785f55d68a9df51518ed5129d9c50`，各自用锁文件安装根与 web 依赖。先后核实两树、HEAD 和 `tests/stage3/run-watchdog.ts` 磁盘 blob `0e560810ec09269e18d5e03cb01113d2fb6673fc`。依次在候选、签收目录各固定静置 10 s，分别执行原命令 `node tests/stage3/run-watchdog.ts`，各 30 对交替、成对增量 p95 ≤20 ms、额外调用 0。任一失败均保留；不按时段、负载或结果筛选样本。若候选失败且未取消，已准备好的签收仍跑。测量前后的 CPU 和负载读数只作观察。Windows 仍执行原候选命令，不套用 Linux 设置。见 [M4 历次结果](../docs/v4/M4-RESULTS.md#m4-release)。
 
 ## v4 M3 异步研究
 
