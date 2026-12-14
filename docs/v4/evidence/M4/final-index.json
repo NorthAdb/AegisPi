@@ -1,0 +1,185 @@
+{
+  "kind": "Historical M3/M4 references only. Check the current PR head and its own CI separately.",
+  "archive": "44d4c93fe5f2a47c9d2b322e6f4a5823852e62ed",
+  "base": "fe8f8232d09785f55d68a9df51518ed5129d9c50",
+  "reviewedM3": "1c6623cbf703653dd3463a0ac1ad6aed0aef475f",
+  "reviewedM4": "98eb50db4dedbf38484e143cb363d8633c1bf106",
+  "canonical": {
+    "head": "6181967c76011f608c88c1b497fcbea93b867c28",
+    "tree": "eb875471b858dbc2c7170b0451e91342fdb90517",
+    "checkout": "ca764dbbd33b79965909ca0506bdb32905d8d428",
+    "run": 49217440744,
+    "attempts": [
+      {
+        "attempt": 1,
+        "status": "failure",
+        "jobs": "8/10",
+        "commands": "108/109",
+        "images": "796/816",
+        "watchdogLinux": [
+          151411035224,
+          78.984768,
+          25.233814
+        ],
+        "watchdogWin": [
+          151411035250,
+          15.1754
+        ],
+        "winM4": [
+          151411035334,
+          19,
+          20,
+          "g05-after:496 timeout; 38/58"
+        ],
+        "artifacts": [
+          16720050373,
+          16719933915,
+          16719882668,
+          16719409276
+        ]
+      },
+      {
+        "attempt": 2,
+        "status": "success",
+        "jobs": "10/10",
+        "commands": "109/109",
+        "images": "816/816",
+        "inheritedJobs": 8,
+        "watchdogLinux": [
+          151417420534,
+          6.793629,
+          6.210007
+        ],
+        "winM4": [
+          151417420512,
+          20,
+          20,
+          "g05-before and after: 58 + 58"
+        ],
+        "artifacts": [
+          16720935793,
+          16720050373,
+          16719933915,
+          16719409276
+        ]
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 16720935793,
+        "lane": "m4-Windows",
+        "bytes": 16450121,
+        "sha256": "b3aa9a864d1de8917ea904b51d8064bb266bd91ccb30aeaa1667db2ab27cc316"
+      },
+      {
+        "id": 16720050373,
+        "lane": "m4-Linux",
+        "bytes": 22208612,
+        "sha256": "7f29b5d5b31d7d051d2f51a6afd79f286f72fe0a8a61c56c08d1bbc4d261f37d"
+      },
+      {
+        "id": 16719933915,
+        "lane": "m3-Windows",
+        "bytes": 10217405,
+        "sha256": "12fc755d24fe08a63eeacd3b708e4a728c199a8c16bcba683928c95c31d8abe7"
+      },
+      {
+        "id": 16719882668,
+        "lane": "m4-Windows",
+        "bytes": 15155863,
+        "sha256": "4662b2861bf29b0b8f8855c4947f6d4a5bc7d70689ca90a51e8e7ccea57025ea"
+      },
+      {
+        "id": 16719409276,
+        "lane": "m3-Linux",
+        "bytes": 15384230,
+        "sha256": "954d0a80474c11d34153928d4a0de2f85762d10e15d1b8aee457dd95f7193927"
+      }
+    ],
+    "watchdogColumns": [
+      "job",
+      "candidateP95Ms",
+      "optional signed M2 P95 ms"
+    ],
+    "watchdogMethod": "30 pairs per measurement; 20 ms maximum; both Linux arms must pass.",
+    "winM4Columns": [
+      "job",
+      "passed",
+      "expected",
+      "note"
+    ],
+    "diagnostics": "Signed M2 only: 6 historical reduced-motion focus failures and 1 R08C pass outside 109 mandatory commands."
+  },
+  "originalFiles": [
+    {
+      "file": "docs/v4/evidence/M3/retest-49138849374.json",
+      "sha256": "2efaba3616d805cbe5f179977a181bc481e30e5a1d001397145966b222bec359"
+    },
+    {
+      "file": "docs/v4/evidence/M3/visual-1c6623cbf7.json",
+      "sha256": "21626fc3c8b33eef6eafe328e8735473bf8bdf616c0f714ddcf658e1df9e80a5"
+    },
+    {
+      "file": "docs/v4/evidence/M4/retest-49200490543.json",
+      "sha256": "3e0bf7e7d27f11b55235a28f227f4e3750a57c581aa8fbb842b8bb9807ada81a"
+    },
+    {
+      "file": "docs/v4/evidence/M4/visual-98eb50db4d.json",
+      "sha256": "674e3a63ad785014eb96626a26df1652c05d6e1fe536fd3afc0684b954ac6906"
+    }
+  ],
+  "linuxFlow": [
+    {
+      "file": "98eb50db4d/integration/blocked-1280x800-light.png",
+      "sha256": "ecacf451697bfefee5f08e169adc8e5585fec40cbf769876caba21911f43a58e",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/cancelled-1280x800-light.png",
+      "sha256": "6c9c35087909fc4cbcf3ee8efa2ec468ec93b4087413a8d90c10d55ef577e005",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/change-1280x800-light.png",
+      "sha256": "9c73a5c51b9429eb3567d6599c00a380ec3ccf8f6543581ba12734f6bc2822af",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/conflict-1280x800-light.png",
+      "sha256": "ee365579d8f3791cb3c8b0439943ef48a712b4052bd0e55f84521aca00960f96",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/paused-1280x800-light.png",
+      "sha256": "5d83ef2f9a6d74c0f8abdb4fed02eae9204ee33f070d35edb706268457396658",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/pending-1280x800-light.png",
+      "sha256": "0dc76d1ea4074a4d6bec5d05fcb27b1e2efd3bc3ae215240441093f553831206",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/reading-1280x800-light.png",
+      "sha256": "7d12ae1723cef5d52066eb8b30d9b141379446d44576b51a8250df83d1a2acaa",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "file": "98eb50db4d/integration/report-1280x800-light.png",
+      "sha256": "92760be2dc98d9507cd7ab225861b0831e42df3ca3af6f1cf95acef33b9a7e6a",
+      "width": 1280,
+      "height": 800
+    }
+  ],
+  "flowZip": {
+    "artifact": 16712314196,
+    "sha256": "bd4926ce9ee642a6ee6d04af2937d4da25144e7b341e1caba41d79b4a0f782a1"
+  }
+}
