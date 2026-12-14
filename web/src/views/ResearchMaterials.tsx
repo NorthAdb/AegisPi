@@ -2,7 +2,21 @@ import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
 import { cognitiveApi } from "../client/api";
 
-export type Material = { kind: "item" | "page" | "extra"; value: string; label: string };
+export type Material = { kind: "item" | "page" | "extra"; value: string; label: string; archive?: string; excerpt?: string };
+// Only use the host's existing authorized, vault-relative display metadata.
+// The delegation still sends IDs or explicitly selected Wiki paths, never hints.
+const location = (row: Material) => row.kind === "item" ? row.archive : row.value;
+export const materialName = (row: Material) => {
+  const path = location(row);
+  return path && path !== row.label ? row.label + " · " + path : row.label;
+};
+function Caption({ row }: { row: Material }) {
+  const path = location(row);
+  return <span className="research-grow">{row.label}
+    {row.excerpt && <small>{row.excerpt}</small>}
+    {path && path !== row.label && <small>{path}</small>}
+  </span>;
+}
 const labels = { item: "归档", page: "Wiki", extra: "允许补查" };
 
 export function MaterialPicker({ selected, onChange, lockedId }: {
@@ -31,7 +45,12 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
         if (!data.ok) return setIssue(true);
         setNext(data.items.length === 20);
         setChoices(data.items.filter((row) => row.rawPath && row.status === "READY")
-          .map((row) => ({ kind: "item", value: row.id, label: row.title })));
+          .map((row) => {
+            const preview = row.preview?.trim() ?? "";
+            const rest = preview.startsWith(row.title) ? preview.slice(row.title.length).trim() : preview;
+            return { kind: "item", value: row.id, label: row.title, archive: row.rawPath!,
+              excerpt: Array.from(rest.replace(/\s+/gu, " ")).slice(0, 64).join("") };
+          }));
       } else {
         const { data } = await cognitiveApi.tree("wiki", true);
         if (!current) return;
@@ -43,6 +62,10 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
     return () => { current = false; };
   }, [picker, offset]);
 
+  const frequencies = new Map<string, number>();
+  for (const choice of choices ?? []) frequencies.set(choice.label, (frequencies.get(choice.label) ?? 0) + 1);
+  const optionName = (row: Material) => row.kind === "item" || (frequencies.get(row.label) ?? 0) > 1
+    ? materialName(row) : row.label;
   const filtered = choices?.filter((row) => (row.label + " " + row.value).toLowerCase().includes(filter.toLowerCase()));
   const picked = (value: string) => selected.some((entry) => entry.value === value);
   const toggle = (kind: typeof picker) => {
@@ -56,11 +79,9 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
       {selected.map((material) => (
         <div className="research-row" key={material.value}>
           <span className="research-tag">{labels[material.kind]}</span>
-          <span className="research-grow">{material.label}
-            {material.kind !== "item" && material.value !== material.label && <small>{material.value}</small>}
-          </span>
+          <Caption row={material} />
           {lockedId === material.value ? <span className="research-note">当前资料</span> :
-            <Button hierarchy="tertiary" type="button" aria-label={"移除 " + material.label}
+            <Button hierarchy="tertiary" type="button" aria-label={"移除 " + materialName(material)}
               onClick={() => onChange(selected.filter((other) => other.value !== material.value))}>移除</Button>}
         </div>
       ))}
@@ -80,14 +101,12 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
                 <div className="research-options custom-scroll">
                   {filtered.map((row) => (
                     <div className="research-row" key={row.value}>
-                      <span className="research-grow">{row.label}
-                        {row.kind === "page" && row.label !== row.value && <small>{row.value}</small>}
-                      </span>
+                      <Caption row={row} />
                       <Button hierarchy="tertiary" type="button" data-action="add-research-material"
-                        aria-label={"选用 " + row.label} disabled={picked(row.value) || selected.length >= 8}
+                        aria-label={"选用 " + optionName(row)} disabled={picked(row.value) || selected.length >= 8}
                         onClick={() => onChange([...selected, row])}>{picked(row.value) ? "已选" : "选用"}</Button>
                       {row.kind === "page" && !picked(row.value) && (
-                        <Button hierarchy="tertiary" type="button" data-action="allow-research-page" aria-label={"允许补查 " + row.label}
+                        <Button hierarchy="tertiary" type="button" data-action="allow-research-page" aria-label={"允许补查 " + optionName(row)}
                           disabled={selected.length >= 8}
                           onClick={() => onChange([...selected, { ...row, kind: "extra" }])}>仅补查</Button>
                       )}

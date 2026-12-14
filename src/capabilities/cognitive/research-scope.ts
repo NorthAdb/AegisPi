@@ -32,6 +32,19 @@ const identifier = /^[@\p{L}\p{N}_][\p{L}\p{N}\p{M}_+./-]*$/u;
 const anonymous = /^(?:当前|本|此|该|这个|本地|目标|现有)$/u;
 const generic = /^(?:on|in|at|with|under|has|have|is|was|for|and|or|test(?:s|ed|ing)?|实测|测试|验证)$/iu;
 
+// A bare English field can also be a noun in a question. Recognize
+// interrogative phrases, function words, passive predicates and common
+// noun compounds before masking values. Assignments and quoted names
+// always take precedence, including values which are themselves verbs.
+function fieldReference(prefix: string, token: string) {
+  if (/\b(?:which|what|whose)(?:\s+(?:other|specific|target|supported))?\s+$/iu.test(prefix)) return true;
+  if (/^(?:(?:are|is|was|were|do|does|did|can|could|will|would|should|has|have|had|must)(?:n['’]t)?|be|been|being|may|might|shall|of|on|in|at|by|with|for|from|to|under|and|or)$/iu.test(token)) return true;
+  if (/\b(?:is|are|was|were|has|have|had)(?:\s+(?:the|a|an|this|that))?\s+$/iu.test(prefix) &&
+      /^[a-z]{3,}ed$/iu.test(token)) return true;
+  return /\b(?:the|a|an|this|that|our|their|its|current|has|have|had|with)\s+$/iu.test(prefix) &&
+    /^(?:names?|labels?|support|compatibility|requirements?|syntax|details?|changes?|options?|versions?|checks?|results?)$/iu.test(token);
+}
+
 const nextMarker = new RegExp("^(?:" + markers.source + ")(?=\\s*[:：=＝为是「“'\"\\x60])", "iu");
 const suffix = /^[的上下中里内时](?=$|\s|[，,。；;！？?!（）()[\]{}、])/u;
 const projectPosition = /(?:^|[（(【\[，,；;：:在于对按])\s*$/u;
@@ -94,7 +107,7 @@ export function requestedScope(input: string) {
 
   // Mask only the selected values and their labels before extracting
   // targets: a numeric commit is not a version, a project is not an OS.
-  let question = input, consumed = 0;
+  let question = input, consumed = 0, inquiry = false;
   for (const match of input.matchAll(markers)) {
     if (match.index < consumed) continue;
     const field = byName.get(match[0].toLowerCase())!;
@@ -122,6 +135,10 @@ export function requestedScope(input: string) {
       size = end + 1;
     } else {
       const token = /^[^\s，,。；;！？?!（）()[\]{}、]+/u.exec(tail)?.[0] ?? "";
+      if (!explicit && /^[a-z]/iu.test(match[0]) && fieldReference(prefix, token)) {
+        inquiry = true;
+        continue;
+      }
       if (!explicit && (!token || field === "project" && (generic.test(token) ||
           /(?:当前|本|此|该|\b(?:current|this|our)\s+)$/iu.test(prefix)))) continue;
       size = token.length;
@@ -136,6 +153,9 @@ export function requestedScope(input: string) {
     consumed = input.length - tail.length + size;
     question = question.slice(0, match.index) + " ".repeat(consumed - match.index) + input.slice(consumed);
   }
+  // An unqualified positive observation cannot answer a negative
+  // question. Do this after masking explicit values, never inside them.
+  if (inquiry && /\b(?:not|no|never|without|except|excluding)\b|n['’]t\b/iu.test(question)) ambiguous = true;
   question = question.replace(/在([\p{L}\p{N}\p{M}_+./-]+?)项目(?=[的上中里])/gu, (s, name: string) => {
     if (anonymous.test(name)) return s;
     requireValue("project", name);

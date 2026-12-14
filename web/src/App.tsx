@@ -16,6 +16,9 @@ import { MemoryView } from "./views/MemoryView";
 import { SettingsPanel } from "./views/SettingsPanel";
 import { WorkspaceView } from "./views/WorkspaceView";
 import { ResearchComposer } from "./views/ResearchComposer";
+import { WatchComposer } from "./views/WatchComposer";
+import type { WatchDraft } from "./client/watch";
+import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
 
 function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
@@ -46,7 +49,17 @@ export const App: React.FC = () => {
   const [canResearch, setCanResearch] = useState(false);
   const [researchDraft, setResearchDraft] = useState<ResearchOrigin>();
   const [researchTarget, setResearchTarget] = useState<TaskRef | "list">();
+  const [watchDraft, setWatchDraft] = useState<WatchDraft>();
+  const [watchTarget, setWatchTarget] = useState<WatchTarget>();
+  const keepWatchProposal = useCallback((id?: string) => {
+    setWatchDraft((draft) => draft?.kind === "proposal" && draft.proposalId !== id ? undefined : draft);
+  }, []);
+  const retireWatchRevision = useCallback((id: string) => {
+    setWatchDraft((draft) => draft?.kind === "revision" && draft.watchId === id ? undefined : draft);
+  }, []);
   const retireResearchRevision = useCallback((key: TaskRef) => {
+    setWatchDraft((draft) => draft?.kind === "research" && draft.taskId === key.taskId && draft.revision === key.revision
+      ? undefined : draft);
     setResearchDraft((draft) => draft?.parent?.taskId === key.taskId && draft.parent.revision === key.revision
       ? undefined : draft);
   }, []);
@@ -75,7 +88,8 @@ export const App: React.FC = () => {
   // Successful refreshes of the same target leave edits untouched.
   useLayoutEffect(() => {
     setResearchDraft(undefined);
-  }, [principalId, activeRuntimeEpoch, activeView, researchTarget, canResearch, settingsSection]);
+    setWatchDraft(undefined);
+  }, [principalId, activeRuntimeEpoch, activeView, researchTarget, watchTarget, canResearch, settingsSection]);
 
   useEffect(() => {
     if (!principalId || settingsSection) return;
@@ -164,7 +178,7 @@ export const App: React.FC = () => {
       };
       timer = window.setTimeout(() => void check(0), 150);
     };
-    const stop = subscribeAppEvents(["research_updated", "open"], invalidate);
+    const stop = subscribeAppEvents(["research_updated", "watch_updated", "open"], invalidate);
     window.addEventListener("online", invalidate);
     window.addEventListener("pageshow", invalidate);
     document.addEventListener("visibilitychange", invalidate);
@@ -236,6 +250,7 @@ export const App: React.FC = () => {
 
   const changeView = (view: ViewId) => {
     setResearchTarget(undefined);
+    setWatchTarget(undefined);
     setActiveView(view);
     rememberNavigation(view, selectedConversationId);
     void refreshGlobalData().catch(() => showToast("连接未恢复，稍后可重试。"));
@@ -375,6 +390,8 @@ export const App: React.FC = () => {
     setConversationDialog(undefined);
     setResearchDraft(undefined);
     setResearchTarget(undefined);
+    setWatchDraft(undefined);
+    setWatchTarget(undefined);
     setSettingsSection(null);
     setAuditLogOpen(false);
     setCommandsOpen(false);
@@ -587,6 +604,14 @@ export const App: React.FC = () => {
               onTarget: setResearchTarget,
               onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
               onUnavailable: retireResearchRevision,
+              onWatch: setWatchDraft,
+              refreshBudget,
+            } : undefined}
+            watch={canResearch ? {
+              target: watchTarget,
+              onTarget: setWatchTarget,
+              onDraft: setWatchDraft,
+              onUnavailable: retireWatchRevision,
               refreshBudget,
             } : undefined}
             onOpenAuditLog={openAuditLog}
@@ -599,6 +624,8 @@ export const App: React.FC = () => {
             principalId={principalId}
             onOpenVaultFile={openVaultFile}
             onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
+            onWatch={canResearch ? (proposalId) => setWatchDraft({ kind: "proposal", proposalId }) : undefined}
+            onWatchParent={keepWatchProposal}
             cognitiveItemId={cognitiveItemId}
             captureRequest={captureRequest}
             settingsOpen={Boolean(settingsSection)}
@@ -620,7 +647,14 @@ export const App: React.FC = () => {
           changeView("workspace");
           setResearchTarget(key ? taskRef(key) : "list");
         }} />}
-      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft ? () => {} : setCommandsOpen}
+      {watchDraft && <WatchComposer draft={watchDraft}
+        onClose={() => setWatchDraft(undefined)}
+        onOpened={(watchId) => {
+          setWatchDraft(undefined);
+          changeView("workspace");
+          setWatchTarget(watchId ? { watchId } : "list");
+        }} />}
+      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft || watchDraft ? () => {} : setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation}
         onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
       {conversationDialog && <ConversationDialog {...conversationDialog} onClose={() => setConversationDialog(undefined)}

@@ -382,15 +382,11 @@ jobs:
       - *install-dependencies
       - *native-fixtures
       - *check-fixtures
-      - name: Verify unchanged Watchdog fixture at the tested commit
-        shell: pwsh
-        run: |
-          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
-          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
-          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
-          node tests/stage3/run-watchdog.ts
-      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+      # Install both dependencies before measuring. Never pick a runner or a
+      # sample from host counters. Keep the two commands and failures separate.
+      - name: Prepare the signed M2 worktree before either Linux measurement
+        id: signed_deps
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -408,9 +404,180 @@ jobs:
           npm ci --prefix web
           git diff --quiet HEAD
           test "$(git hash-object "$fixture")" = "$gate"
+          printf 'directory=%s\n' "$control" >> "$GITHUB_OUTPUT"
+      - name: Check and settle the Linux candidate
+        id: candidate_ready
+        if: ${{ runner.os == 'Linux' && !cancelled() && (success() || steps.signed_deps.outcome == 'failure') }}
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: &watchdog-ready |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --quiet HEAD
+          test "$(git hash-object tests/stage3/run-watchdog.ts)" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
+          sleep 10
+          grep '^cpu ' /proc/stat
+          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
+      - name: Verify unchanged Watchdog fixture at the tested commit
+        if: ${{ success() || (!cancelled() && steps.candidate_ready.outcome == 'success') }}
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
+          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
+          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
+          node tests/stage3/run-watchdog.ts
+      - name: Record Linux candidate end counters
+        if: ${{ !cancelled() && steps.candidate_ready.outcome == 'success' }}
+        run: &watchdog-end |
+          grep '^cpu ' /proc/stat
+          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
+      - name: Check and settle the signed Linux control
+        id: signed_ready
+        if: ${{ !cancelled() && steps.signed_deps.outcome == 'success' }}
+        working-directory: ${{ steps.signed_deps.outputs.directory }}
+        env:
+          EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
+        run: *watchdog-ready
+      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.signed_ready.outcome == 'success' }}
+        working-directory: ${{ steps.signed_deps.outputs.directory }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed=$(git rev-parse HEAD)
+          gate=$(git hash-object tests/stage3/run-watchdog.ts)
+          test "$signed" = fe8f8232d09785f55d68a9df51518ed5129d9c50
+          test "$gate" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
           # This later control can be warmer. It never replaces the candidate's result.
           printf 'Signed M2 control: sha=%s fixture=%s order=second\n' "$signed" "$gate"
           code=0
           node tests/stage3/run-watchdog.ts || code=$?
           printf 'Signed M2 control: node tests/stage3/run-watchdog.ts exit=%d\n' "$code"
           exit "$code"
+      - name: Record signed Linux control end counters
+        if: ${{ !cancelled() && steps.signed_ready.outcome == 'success' }}
+        run: *watchdog-end
+
+  # Compare the reviewed engineering checkpoint (M3 RC9) and M4 on a
+  # single machine. The M3/M2 and historical lanes above remain mandatory.
+  m4-maintenance:
+    name: M4 maintenance / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: reviewed-m3
+          ref: 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - run: npm run typecheck
+      - run: node web/node_modules/typescript/bin/tsc -p web/tsconfig.json --noEmit
+      - run: npm run build --prefix web
+      - name: Build the reviewed M3 checkpoint separately
+        working-directory: reviewed-m3
+        run: |
+          test "$(git rev-parse HEAD)" = 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
+          npm ci
+          npm ci --prefix web
+          npm run build --prefix web
+      - *native-fixtures
+      - name: Supply the signed CJK fallback family for both Linux checkouts
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-list :lang=zh family | sort -u
+          fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
+      - *check-fixtures
+      # Separate, finite host preparation. No application input,
+      # model call, protection operation or settings change in this step.
+      # A later process does not inherit this assembly. Cache warmth is unknown.
+      - name: Check native Windows PowerShell and framework availability once
+        id: framework
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          @'
+          const { spawnSync } = require("node:child_process");
+          const { join } = require("node:path");
+          const assert = require("node:assert/strict");
+          const root = process.env.SystemRoot;
+          assert.equal(process.platform, "win32");
+          assert(root);
+          const script = [
+            "$ErrorActionPreference = 'Stop'",
+            "$clock = [Diagnostics.Stopwatch]::StartNew()",
+            "if ([Math]::Sqrt(81) -ne 9) { exit 41 }",
+            "[Console]::Out.WriteLine('started=' + $clock.ElapsedMilliseconds)",
+            "Add-Type -AssemblyName System.Security",
+            "[Console]::Out.WriteLine('loaded=' + $clock.ElapsedMilliseconds)",
+            "$ok = $false",
+            "foreach ($a in [AppDomain]::CurrentDomain.GetAssemblies()) { if ($a.GetName().Name -eq 'System.Security') { $ok = $true; break } }",
+            "if (!$ok) { exit 42 }",
+            "[Console]::Out.WriteLine('available=' + $clock.ElapsedMilliseconds)"
+          ].join("\n");
+          const start = performance.now();
+          const child = spawnSync(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+            ["-NoProfile", "-NonInteractive", "-Command", script], {
+              env: { SystemRoot: root }, windowsHide: true, timeout: 90_000, maxBuffer: 32_768,
+              encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
+            });
+          const durationMs = Math.round(performance.now() - start);
+          const lines = (child.stdout ?? "").trim().split(/\r?\n/);
+          const values = ["started", "loaded", "available"].map((name, i) => {
+            const match = lines[i]?.match(/^([a-z]+)=(\d+)$/);
+            return match?.[1] === name ? Number(match[2]) : null;
+          });
+          const ok = durationMs <= 90_000 && !child.error && child.status === 0 && lines.length === 3 &&
+            values.every((v, i) => Number.isSafeInteger(v) && v >= 0 && (!i || values[i-1] <= v));
+          console.log("Framework readiness " + JSON.stringify({ status: ok ? "PASS" : "FAIL", durationMs,
+            processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
+          if (!ok) process.exitCode = 1;
+          '@ | node --input-type=commonjs
+      # A readiness failure still fails this job; preserve independent test evidence.
+      - name: Verify C6, H01-H05, migration, recovery, visuals and cross-stage integration
+        if: ${{ !cancelled() && (success() || (failure() && steps.framework.outcome == 'failure')) }}
+        shell: pwsh
+        id: maintenance
+        env:
+          M4_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $env:M4_NPM_VERSION = (npm --version).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
+          node tests/v4/run-m4-ci.ts --baseline ../reviewed-m3 --out (Join-Path $env:RUNNER_TEMP 'm4-proof')
+      - name: Preserve synthetic M4 evidence including incomplete attempts
+        if: ${{ !cancelled() && (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m4-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/m4-proof/results.json
+            ${{ runner.temp }}/m4-proof/g05-before/*.png
+            ${{ runner.temp }}/m4-proof/g05-after/*.png
+            ${{ runner.temp }}/m4-proof/research-before/*.png
+            ${{ runner.temp }}/m4-proof/research-after/*.png
+            ${{ runner.temp }}/m4-proof/watch-*/*.png
+            ${{ runner.temp }}/m4-proof/flow/*.png
