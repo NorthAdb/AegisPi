@@ -81,6 +81,17 @@ export function createWatchRuntime(options: WatchServices) {
       const disclosure = options.permission(owner);
       const allowed = () => { current(); disclosure.check(); };
       allowed();
+      // Only the immediately preceding conclusive observation may supply
+      // a quote. Revalidate it against today's HTML, even for identical text.
+      const prior = repo.history(watch, 1, check.seq)[0];
+      if (prior?.status === "finished" && prior.ruleVersion === check.ruleVersion &&
+          prior.versionId && prior.versionId === check.previousVersionId &&
+          prior.assessment?.quote && prior.assessment.status !== "unknown") {
+        const snapshot = repo.snapshot(watch, prior.versionId);
+        if (snapshot?.coverage === "extracted" && snapshot.text === text) {
+          return judgeWatch(watch.rule, text, JSON.stringify({ evidenceQuote: prior.assessment.quote }), witness);
+        }
+      }
       // Local decision, question, URL, paths, thresholds and earlier versions
       // are intentionally absent. Only the reviewed public webpage may leave.
       const body = JSON.stringify({ text }).replace(/</gu, "\\u003c").replace(/>/gu, "\\u003e");

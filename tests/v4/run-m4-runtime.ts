@@ -182,11 +182,20 @@ try {
   ] });
   const firstQuote = (await json("/watch/check", manual)).check;
   assert.deepEqual([firstQuote.assessment.status, firstQuote.assessment.value, firstQuote.notified], ["unmet", 2, false]);
+  await advance(pageA);
+  const repeated = (await detail(quoted)).watch.latest;
+  assert.equal(repeated.trigger, "scheduled");
+  assert.equal(repeated.versionId, firstQuote.versionId);
+  assert.deepEqual(repeated.assessment, firstQuote.assessment);
+  assert.deepEqual([repeated.outcome, repeated.notified, await total()], ["unchanged", false, before + 1]);
+  assert.deepEqual(repeated.cost, { requests: 0, settledMu: 0, heldMu: 0, conservativeMu: 0, unresolved: 0 });
   await advance(pageB);
   assert.equal((await detail(quoted)).watch.latest.outcome, "unknown");
   assert.deepEqual(totals(), [2, 2]);
   await advance(pageB);
-  const paidChecks = (await detail(quoted)).history.reverse();
+  const history = (await detail(quoted)).history.reverse();
+  assert.equal(history.length, 4);
+  const paidChecks = history.filter((c: { checkId: string }) => c.checkId !== repeated.checkId);
   assert.equal(paidChecks.length, 3);
   assert.deepEqual([paidChecks[2].assessment.value, paidChecks[2].outcome, paidChecks[2].notified], [4, "met", true]);
   const sent = (await fake.stats()).records.slice(before);
@@ -224,7 +233,7 @@ try {
   assert.deepEqual(totals(), [3, 3]);
   assert.deepEqual(readFileSync(join(vault, path)), saved);
   const scheduled = count("watch_checks WHERE trigger_kind='scheduled'");
-  assert.equal(scheduled, 6);
+  assert.equal(scheduled, 7);
   console.log(JSON.stringify({ status: "PASS", hostChecks: count("watch_checks"), scheduled, localObservations,
     modelObservations: paidChecks.length, approvedModelRequests: sent.length, rejectedTargets: 4,
     ordinaryDuplicates: Number(again.items[0].duplicate), todos: totals()[0], deliveryEvents: totals()[1], cancelled, late: 2, revoked: 1 }));

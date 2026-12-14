@@ -176,7 +176,7 @@ function check(entry: string, report: Report) {
       assert.equal(report.ordinaryDuplicates, 1);
       assert.deepEqual([report.scheduled, report.localObservations, report.modelObservations,
         report.approvedModelRequests, report.rejectedTargets, report.todos, report.deliveryEvents, report.late, report.revoked],
-        [6, 7, 3, 3, 4, 3, 3, 2, 1]);
+        [7, 7, 3, 3, 4, 3, 3, 2, 1]);
       break;
     case "tests/v4/run-m4-recovery.ts":
       counts(report, ["kills", "reopens", "physicalRequests", "replays", "todos", "deliveryEvents"]);
