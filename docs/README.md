@@ -1,16 +1,22 @@
-# AegisPi 文档总索引
+# AegisPi 文档中心
 
-**当前开发分支 `codex/v4`**　从 [v4 开发入口](v4/README.md)按阶段直达实现要求和验收用例。[M1 签收记录](v4/M1-FINAL-REPORT.md) · [M1.1 视觉签收](v4/M1.1-VISUAL.md) · [M2 可信修订签收](v4/M2-FINAL-REPORT.md) · [M3 研究与 M4 复查技术签收](v4/M3-M4-FINAL-REPORT.md)。已交付版本的使用与历史证据见下文。
+**[v4 候选版](../README.md)**　[快速启动](../README.md#双端快速启动) · [版本与终审结论](v4/FINAL-REVIEW.md) · [开发入口](v4/README.md)
 
-## 一、使用与工程入口（v3.1.1 基线）
+## 一、按任务查找
 
-1. [项目主页（README.md）](../README.md)：AegisPi v3 定位、四层架构、双端快速启动与三合一量化基准总览。
-2. [自用操作指南（SELF-USE-GUIDE.md）](v3/SELF-USE-GUIDE.md)：双端部署与启停、多模型供应商与自定义/本机环回端点配置、Obsidian Vault 挂载与冲突处理、批投递/早报/哨兵/巡检工作流与常见排查。
-3. [3 分钟演示脚本](v3/DEMO-3MIN-SCRIPT.md)：面向录屏演示的五个核心镜头操作与旁白。
-4. [工程约束（AGENTS.md）](../AGENTS.md)：跨平台工具链锁定、四层单向依赖、`pi-sdk` 单点防腐蚀边界、宿主数据自持铁律与非对称零信任纪律。
-5. [测试与评测目录说明（tests/README.md）](../tests/README.md)：`tests/v3/`、`evals/cognitive-bench/`、Stage 2/3、Week 1/2 回归套件、Docker 生命周期回收与双端运行命令。
+| 要做的事 | 从这里开始 |
+| --- | --- |
+| 第一次安装或升级 | [登录与启停](v4/GUIDE.md#登录与启停) · [升级与恢复](v4/GUIDE.md#升级与恢复) |
+| 处理收藏和修订 Wiki | [第一次投递](v4/GUIDE.md#第一次投递) · [阅读、审批与冲突流程](v4/GUIDE.md#从阅读到决定) |
+| 核查一个问题 | [委托研究、控制费用与中断恢复](v4/M3-USER-GUIDE.md) |
+| 跟进旧决定 | [选择结论、检查变化和停用关注](v4/M4-USER-GUIDE.md) |
+| 了解数据和权限 | [宿主与双库](../README.md#架构与数据归属) · [Vault 披露边界](adr/0011-v4-vault-disclosure.md) |
+| 修改代码或复跑验证 | [工程约束](../AGENTS.md) · [开发与验收手册](v4/DEVELOPMENT.md) · [测试目录](../tests/README.md) |
+| 核对规划与落地 | [产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [阶段签收](v4/README.md#m0-results) · [真实使用对照](../evals/v4-m4/README.md) |
 
-## 二、v3 评测与验收证据
+## 二、v3 历史使用与验收证据
+
+[旧版自用指南](v3/SELF-USE-GUIDE.md) · [旧版三分钟演示](v3/DEMO-3MIN-SCRIPT.md)
 
 1. [v3.1 / v3.1.1 交付与验收报告](v3/audit/V3.1-ACCEPTANCE.md)：28 项稳定性/体验/多供应商目录修复与 9 项前端细节收尾的本地门禁、Linux CI（`#47667009628` / `#47669678646`）与真实 DeepSeek 端到端复验记录。
 2. [v3 三合一量化评测报告](v3/eval-reports/COGNITIVE-BENCH-REPORT.md)：轴 A（DeepSeek 实测与 `conv.fork()` A/B）、轴 B（10/10 注入检出与隔离）、轴 C（5/5 崩溃恢复与幂等）计量口径与原始 JSON 入口。

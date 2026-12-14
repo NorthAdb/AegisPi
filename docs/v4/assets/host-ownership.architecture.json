@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AegisPi · 宿主与数据归属",
+    "output": "host-ownership.html",
+    "quality_profile": "showcase",
+    "locale": "zh-CN",
+    "repository": {
+      "url": "https://github.com/NorthAdb/AegisPi",
+      "revision": "c628290767d887f2630768fbc8238b7ba1adb4f6"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "ui",
+      "type": "external",
+      "label": "浏览器",
+      "sublabel": "搜索 · 定位原文",
+      "sources": [
+        {
+          "path": "web/src/client/wiki-search.ts",
+          "line": 54,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "backend",
+      "label": "同源接口",
+      "sublabel": "L4 · 会话校验",
+      "sources": [
+        {
+          "path": "src/web/server.ts",
+          "line": 3095,
+          "end_line": 3106
+        },
+        {
+          "path": "src/web/server.ts",
+          "line": 3236,
+          "end_line": 3245
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "type": "backend",
+      "label": "宿主运行时",
+      "sublabel": "L3 · 研究与复查",
+      "sources": [
+        {
+          "path": "src/runtime/cognitive-pipeline.ts",
+          "line": 110
+        },
+        {
+          "path": "src/runtime/cognitive-pipeline.ts",
+          "line": 320
+        },
+        {
+          "path": "src/runtime/cognitive-pipeline.ts",
+          "line": 401
+        }
+      ]
+    },
+    {
+      "id": "wiki",
+      "type": "backend",
+      "label": "知识库",
+      "sublabel": "L2 · 索引与修订",
+      "sources": [
+        {
+          "path": "src/capabilities/cognitive/wiki-store.ts",
+          "line": 56,
+          "end_line": 68
+        },
+        {
+          "path": "src/capabilities/cognitive/wiki-store.ts",
+          "line": 199,
+          "end_line": 209
+        },
+        {
+          "path": "src/capabilities/cognitive/wiki-store.ts",
+          "line": 231,
+          "end_line": 265
+        }
+      ]
+    },
+    {
+      "id": "vault",
+      "type": "database",
+      "label": "AegisWiki",
+      "sublabel": "Markdown 原文与笔记",
+      "sources": [
+        {
+          "path": "src/capabilities/cognitive/vault-writer.ts",
+          "line": 77,
+          "end_line": 80
+        },
+        {
+          "path": "src/capabilities/cognitive/vault-writer.ts",
+          "line": 130,
+          "end_line": 166
+        }
+      ]
+    },
+    {
+      "id": "gov",
+      "type": "security",
+      "label": "宿主治理",
+      "sublabel": "L1 · 权限与业务记录",
+      "sources": [
+        {
+          "path": "src/governance/db.ts",
+          "line": 480,
+          "end_line": 484
+        },
+        {
+          "path": "src/governance/watch-schema.ts",
+          "line": 6,
+          "end_line": 19
+        },
+        {
+          "path": "src/governance/wiki-revisions.ts",
+          "line": 1,
+          "end_line": 21
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "治理库",
+      "sublabel": "aegis-gov.sqlite",
+      "sources": [
+        {
+          "path": "src/runtime/harness.ts",
+          "line": 748,
+          "end_line": 762
+        }
+      ]
+    },
+    {
+      "id": "pi",
+      "type": "database",
+      "label": "Pi 执行轨迹",
+      "sublabel": "pi-durable.sqlite",
+      "sources": [
+        {
+          "path": "src/runtime/harness.ts",
+          "line": 748,
+          "end_line": 749
+        },
+        {
+          "path": "src/runtime/harness.ts",
+          "line": 1722
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ui-web",
+      "from": "ui",
+      "to": "web",
+      "label": "HTTP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-host",
+      "from": "web",
+      "to": "host",
+      "label": "调用服务",
+      "variant": "emphasis"
+    },
+    {
+      "id": "host-wiki",
+      "from": "host",
+      "to": "wiki",
+      "label": "查询与提案",
+      "variant": "emphasis"
+    },
+    {
+      "id": "wiki-vault",
+      "from": "wiki",
+      "to": "vault",
+      "label": "核准后修订"
+    },
+    {
+      "id": "wiki-gov",
+      "from": "wiki",
+      "to": "gov",
+      "label": "登记提案",
+      "variant": "security"
+    },
+    {
+      "id": "gov-db",
+      "from": "gov",
+      "to": "db",
+      "label": "读写"
+    },
+    {
+      "id": "host-pi",
+      "from": "host",
+      "to": "pi",
+      "label": "经 Pi SDK"
+    }
+  ]
+}

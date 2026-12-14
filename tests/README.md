@@ -1,5 +1,17 @@
 # AegisPi 测试与评测目录说明（`tests/` & `evals/`）
 
+## v4 候选版复验
+
+[终审记录](../docs/v4/FINAL-REVIEW.md)分列历史与当前检出。以下检查在仓库根运行，先按[快速启动](../README.md#双端快速启动)安装两套依赖并构建 Web。浏览器检查使用隔离数据与合成资料。
+
+| 命令 | 本轮重点 |
+| --- | --- |
+| `node tests/v4/run-m2-evidence.ts` | 无效日期、跳过测试、原文锚点与合法本地测试记录 |
+| `node tests/v4/run-m3-evidence.ts` | 同一版本的不同平台、单句纠错与整版撤回 |
+| `node tests/v4/run-m4-evidence.ts` | 复查依据、已采纳结论与历史记录 |
+| `node tests/v4/run-g05-browser-e2e.ts` | 知识库定位、文件删除后重新读取、折叠重开与触屏返回 |
+| `node tests/v4/run-v4-integration.ts --views` | 投递至取消关注的八步流程。可用 `V4_FLOW_SCREENSHOTS` 指定仓库外截图目录 |
+
 ## v4 M4 关注与复查，以及跨阶段总审
 
 PR #3 终审回归沿用原入口。运行 `node tests/v4/run-m3-evidence.ts` 核对未识别平台的缺口、相邻撤回及无关产品对照。运行 `node tests/v4/run-m4-store.ts` 核对 40 条阻塞关注与第 41 条正常关注的调度次序。运行 `node tests/v4/run-m4-runtime.ts` 核对同文定时复查，增加一轮后共 7 次定时检查，模型请求仍为 3 次。检查完整版本、判断、费用和实际请求数，保留歧义后重试。
