@@ -1,3 +1,4 @@
+import { observationGaps } from "./project-observation.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import type { WikiAnchor, WikiClaim, WikiSnapshot } from "../../governance/wiki-revisions.ts";
 import { anchorOf, compileMaterial, locateWikiQuote, type WikiDraftInput } from "./wiki-anchors.ts";
@@ -174,7 +175,10 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
     return result();
   }
   const current = factsOf(source);
-  const old = previous ? factsOf(previous, input.recordOrigins) : [];
+  const old = previous ? factsOf(previous, input.recordOrigins).map((fact): Fact => {
+    const gaps = observationGaps(fact, Date.now());
+    return gaps.length ? { ...fact, origin: "unclassified", gaps: [...fact.gaps, ...gaps] } : fact;
+  }) : [];
   if (old.some(row => row.gaps.includes("record_origin_unverified"))) gaps.add("record_origin_unverified");
   const heading = previous ? headingOf(previous.content) : headingOf(content);
   const raw = previous && content.startsWith(previous.content) ? content.slice(previous.content.length) : content;

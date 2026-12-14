@@ -1,3 +1,4 @@
+import { observationGaps } from "./project-observation.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { CognitiveOwner } from "../../governance/cognitive-store.ts";
 import type { WatchBasis, WatchRule } from "../../governance/watch.ts";
@@ -74,7 +75,7 @@ export function approvedPremises(db: DatabaseSync, owner: CognitiveOwner, target
         f.record?.claim === claim.text && f.unit.text === quotes[0] &&
         Buffer.byteLength(previous.content.slice(0, f.unit.start)) === first.startByte);
       const r = match?.record;
-      if (!r) return;
+      if (!match || !r || observationGaps(match, claim.checkedAt).length) return;
       if (claim.origin === "personal_judgment") {
         if (!r.reviewAt || !validInstant(r.reviewAt)) return;
         reason = r.reason!;

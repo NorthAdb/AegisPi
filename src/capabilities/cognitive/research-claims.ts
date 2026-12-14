@@ -5,7 +5,8 @@ import type { ResearchSnapshot } from "../../governance/research.ts";
 import type { WikiClaim } from "../../governance/wiki-revisions.ts";
 import { anchorOf, readWikiAnchor } from "./wiki-anchors.ts";
 import { compareFacts, factsOf, parseFact, qualifies, type Fact, type Relation } from "./wiki-facts.ts";
-import { architecture, coversEnvironment, requestedScope, validInstant } from "./research-scope.ts";
+import { architecture, coversEnvironment, requestedScope } from "./research-scope.ts";
+import { observationGaps } from "./project-observation.ts";
 import { wikiRecordOrigins } from "./wiki-provenance.ts";
 
 type Support = "supported" | "unknown" | "needs_review" | "refuted";
@@ -17,7 +18,7 @@ type Row = { claim: ResearchClaim; fact: Fact };
 type Difference = { left: string; right: string; relation: Relation };
 
 const amendment = /更正|纠正|勘误|修正|并非|例外|仅限|\b(?:correction|erratum|instead|except|however|only)\b/iu;
-const withdrawal = /撤回|撤销|作废|不成立|已失效|\b(?:withdrawn|retracted|revoked|rescinded|obsolete|withdrawal|retraction)\b/iu;
+const withdrawal = /有误|说法错误|撤回|撤销|作废|不成立|已失效|\b(?:incorrect|wrong|withdrawn|retracted|revoked|rescinded|obsolete|withdrawal|retraction)\b/iu;
 const recordFields = ["project", "environment", "commit", "command", "inputSha256", "time"];
 const missing = "缺少覆盖待查范围的可核对项目实测。保留原提醒，不把公告、旧版本或个人判断当成本次验证。";
 const verify = "请在目标项目和环境中复验，补齐版本、平台、提交、输入指纹、命令、时间、退出码和结果。本次研究未执行项目命令。";
@@ -38,7 +39,7 @@ function scoped(f: Fact): Fact {
 // Markdown navigation, block quotes and fenced examples are never proof,
 // but they can narrow or withdraw a statement in the surrounding prose.
 function caveatsOf(snapshot: ResearchSnapshot, facts: Fact[]) {
-  const caveats: Fact[] = [];
+  const caveats: (Fact & { refersTo?: number })[] = [];
   let previous: Fact | undefined;
   for (const f of facts) {
     if (f.record) { previous = undefined; continue; }
@@ -47,7 +48,7 @@ function caveatsOf(snapshot: ResearchSnapshot, facts: Fact[]) {
       // assertion. An unscoped notice must still flag all possible matches.
       const refersBack = /^(?:this (?:claim|statement|announcement)|上述(?:公告|声明|说法)|前述声明)/iu.test(f.unit.text);
       caveats.push(!f.subject && refersBack && previous?.polarity
-        ? { ...f, subject: previous.subject, version: previous.version } : f);
+        ? { ...f, refersTo: previous.unit.start } : f);
     } else if (amendment.test(f.unit.text) || !f.polarity && qualifies(f.unit.text)) caveats.push(f);
     previous = f;
   }
@@ -70,35 +71,7 @@ function caveatsOf(snapshot: ResearchSnapshot, facts: Fact[]) {
   return caveats;
 }
 
-// C3 establishes the identity, hash, exit status and source of a local
-// record. Those fields alone cannot say whether a test actually ran.
-// Accept an explicit scoped observation and, if present, only affirmative
-// test-status lines. Keep other transcripts available for local review.
-const passed = /^(?:(?:(?:tests?|suite|verification|validation|checks?)(?: result)?[:：]?\s+)?(?:ok|pass(?:ed)?|success(?:ful)?|succeeded)|(?:测试|验证|实测|复测|检查)(?:结果)?[:：]?\s*(?:已)?(?:通过|成功))[.。!！]*$/iu;
-
-function completedObservation(fact: Fact) {
-  const r = fact.record!;
-  const assertion = r.claim!.trim();
-  if (!assertion.startsWith(fact.subject) || !fact.version || !fact.platform) return false;
-  const versioned = assertion.slice(fact.subject.length).trimStart().replace(/^v/iu, "");
-  if (!versioned.startsWith(fact.version)) return false;
-  const body = versioned.slice(fact.version.length).trim().replace(/[.。!！]+$/u, "");
-  const sides = body.split(fact.platform);
-  if (sides.length !== 2) return false;
-  const left = sides[0]!.trim(), right = sides[1]!.trim();
-  // An observed lack of platform support is different from no observation.
-  const support = fact.polarity && (
-    !right && /^(?:(?:(?:does not|doesn't|no longer|never) )?supports?|(?:版)?(?:不|未|不再)?支持)$/iu.test(left) ||
-    /^(?:no)?$/iu.test(left) && /^support$/iu.test(right));
-  const explicitTest = /^(?:在|于|on)?$/iu.test(left) && passed.test(right.replace(/^[上下]\s*/u, "")) ||
-    !right && /\s+on$/iu.test(left) && passed.test(left.replace(/\s+on$/iu, ""));
-  if (!support && !explicitTest) return false;
-  const lines = r.result!.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-  return lines.filter(line => line === assertion).length === 1 &&
-    lines.every(line => line === assertion || passed.test(line));
-}
-
-function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: number): Row {
+function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: ReturnType<typeof caveatsOf>, now: number): Row {
   const { record, unit } = fact;
   const units = [unit, ...(fact.context ? [fact.context] : [])];
   const gaps = [...fact.gaps];
@@ -107,7 +80,9 @@ function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: num
   if (!record) {
     for (const other of caveats) {
       if (other.unit === unit || other.record) continue;
-      if (fact.subject && other.subject && (fact.subject !== other.subject || fact.version !== other.version)) continue;
+      if (other.refersTo !== undefined && other.refersTo !== unit.start) continue;
+      if (fact.subject && other.subject &&
+          (fact.subject.toLowerCase() !== other.subject.toLowerCase() || fact.version !== other.version)) continue;
       units.push(other.unit);
     }
     if (amendment.test(unit.text) || withdrawal.test(unit.text) ||
@@ -115,8 +90,7 @@ function rowOf(snapshot: ResearchSnapshot, fact: Fact, caveats: Fact[], now: num
     if (fact.origin === "unclassified" && !gaps.length) gaps.push("provenance_missing");
   }
   if (record && fact.origin === "project_verified") {
-    if (!validInstant(record.time!) || Date.parse(record.time!) > now) gaps.push("record_time_invalid");
-    if (!completedObservation(fact)) gaps.push("result_not_confirmed");
+    gaps.push(...observationGaps(fact, now));
     if (gaps.length) gaps.push("qualifier_needs_review");
   }
   const anchors = units.map(u => anchorOf(snapshot, u.start, u.end));

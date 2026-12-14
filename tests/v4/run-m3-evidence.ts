@@ -278,6 +278,19 @@ try {
     assert.equal(withdrawn!.appliesTo.polarity, null);
     assert.deepEqual(withdrawn!.quotes, [assertion, notice]);
   }
+  // Two assertions can share a release without sharing a singular correction.
+  for (const notice of ["This claim was withdrawn.", "This statement was incorrect.", "上述说法有误。"]) {
+    const first = "Laurel 2.0 supports Linux.", second = "Laurel 2.0 supports Windows.";
+    const [kept, corrected] = evidence.report(task({ itemIds: [capture([first, second, notice].join(" "))] })).claims;
+    assert.equal(kept!.assessment.support, "supported");
+    assert.deepEqual(kept!.quotes, [first]);
+    assert.equal(corrected!.assessment.support, "needs_review");
+    assert.equal(corrected!.appliesTo.polarity, null);
+    assert.deepEqual(corrected!.quotes, [second, notice]);
+  }
+  const release = "Laurel 2.0 supports Linux. Laurel 2.0 supports Windows. laurel 2.0 release was withdrawn.";
+  const revoked = evidence.report(task({ itemIds: [capture(release)] })).claims;
+  assert.deepEqual(revoked.slice(0, 2).map(row => row.assessment.support), ["needs_review", "needs_review"]);
   const narrower = task({ itemIds: [capture("Juniper 2.1 supports FreeBSD.\n> Correction: only on x64.")] });
   const caveat = evidence.report(narrower).claims[0]!;
   assert.equal(caveat.assessment.support, "needs_review");

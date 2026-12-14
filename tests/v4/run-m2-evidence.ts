@@ -221,6 +221,17 @@ for (const key of ["commit", "inputSha256", "command", "environment", "result", 
   assert.ok(!report.claims.some(row => row.origin === "project_verified"), key);
   assert.ok(report.claims.some(row => row.gaps.includes("incomplete_record")), key);
 }
+for (const patch of [
+  { time: "2026-02-30T09:00:00Z" },
+  { result: observation + "\nSKIPPED", resultSha256: digest(observation + "\nSKIPPED") },
+]) {
+  const history = mixedPage({ ...run, ...patch });
+  const checked = verifyWikiDraft(pair(newer, history), history + newer);
+  const entry = checked.claims.find(row => row.text === observation)!;
+  assert.equal(entry.origin, "unclassified");
+  assert.partialDeepStrictEqual(entry.assessment, { support: "unknown" });
+  assert.ok(entry.anchors.length);
+}
 const expired = mixed.replace(decision.reviewAt, "2026-11-01T00:00:00Z");
 const dated = verifyWikiDraft(pair(newer, expired), expired + newer);
 assert.ok(dated.claims.find(c => c.origin === "personal_judgment")?.gaps.includes("review_due"));
