@@ -172,11 +172,12 @@ export function requestedScope(input: string) {
   // An explicit platform outside the fact vocabulary still restricts the
   // question. Never collapse it into the unconstrained environment [{}].
   const environments = requestedEnvironments(question);
-  for (const match of question.matchAll(/(?:\bon\s+|\bsupports?\s+|支持\s*|在\s*)([a-z][\w.+-]*)(?=\s|[上下面，。、？！?,!（）()]|$)/giu)) {
+  // Look ahead so "support on <platform>" still visits the second marker.
+  for (const match of question.matchAll(/(?:\bon\s+|\bsupports?\s+|支持\s*|在\s*)(?=([a-z][\w.+-]*)(?:\s|[上下面，。、？！?,!（）()]|$))/giu)) {
     const token = match[1]!;
-    if (/^(?:the|this|that|our|project|commit|version|all|both|current)$/iu.test(token) ||
+    if (fieldReference("", token) || /^(?:the|this|that|our|project|commit|version|all|both|current)$/iu.test(token) ||
         architecture.test(token) || environments.some(e => e.platform?.toLowerCase() === token.toLowerCase())) continue;
-    if (match[0].startsWith("在") && !/^\s*(?:上|下|是否|有|测|验证|实测|[?？]|$)/u.test(question.slice(match.index + match[0].length))) continue;
+    if (match[0].startsWith("在") && !/^\s*(?:上|下|是否|有|测|验证|实测|[?？]|$)/u.test(question.slice(match.index + match[0].length + token.length))) continue;
     ambiguous = true;
   }
   return {
