@@ -4,13 +4,15 @@
 
 ## 一、按任务查找
 
+[先看一份研究报告](../README.md) · [从空 Wiki 做第一次检索](v4/GUIDE.md#单独试一次正文搜索) · [读懂同源请求与存储分工](v4/ARCHITECTURE.md)
+
 | 要做的事 | 从这里开始 |
 | --- | --- |
 | 第一次安装或升级 | [登录与启停](v4/GUIDE.md#登录与启停) · [升级与恢复](v4/GUIDE.md#升级与恢复) |
-| 处理收藏和修订 Wiki | [第一次投递](v4/GUIDE.md#第一次投递) · [阅读、审批与冲突流程](v4/GUIDE.md#从阅读到决定) |
+| 处理收藏和修订 Wiki | [第一次投递](v4/GUIDE.md#第一次投递) · [核对依据与落盘](v4/GUIDE.md#审阅一条修订) · [对比跟进方式](v4/GUIDE.md#选择合适的跟进方式) |
 | 核查一个问题 | [委托研究、控制费用与中断恢复](v4/M3-USER-GUIDE.md) |
 | 跟进旧决定 | [选择结论、检查变化和停用关注](v4/M4-USER-GUIDE.md) |
-| 了解数据和权限 | [宿主与双库](../README.md#架构与数据归属) · [Vault 披露边界](adr/0011-v4-vault-disclosure.md) |
+| 了解数据和权限 | [四层与双库](v4/ARCHITECTURE.md#一台电脑上的分工) · [一次检索的时序](v4/ARCHITECTURE.md#从一次搜索看到原文) · [Vault 披露边界](adr/0011-v4-vault-disclosure.md) |
 | 修改代码或复跑验证 | [工程约束](../AGENTS.md) · [开发与验收手册](v4/DEVELOPMENT.md) · [测试目录](../tests/README.md) |
 | 核对规划与落地 | [产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [阶段签收](v4/README.md#m0-results) · [真实使用对照](../evals/v4-m4/README.md) |
 

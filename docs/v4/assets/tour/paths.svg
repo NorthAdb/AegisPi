@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="415" viewBox="0 0 1080 415" font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img" aria-label="编译提案经人工审阅后写入，委托研究只生成报告，可另行设置关注">
+  <title>编译提案经人工审阅后写入，委托研究只生成报告，可另行设置关注</title>
+  <defs>
+    <linearGradient id="wash" x2="1" y2="1">
+      <stop stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#e8effe"/>
+    </linearGradient>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#c1d1ee" stroke="none" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="1078" height="413" rx="22" fill="url(#wash)" stroke="#cddbf0" />
+  <text x="28" y="49" fill="#254acc" font-size="18" font-weight="700" text-anchor="start" >01</text>
+  <text x="75" y="50" fill="#162b51" font-size="24" font-weight="700" text-anchor="start" >从同一份资料出发</text>
+  <g transform="translate(28 171) ">
+    <rect x="0" y="0" width="231" height="96" rx="14" fill="#102345" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M5 2h10l5 5v15H5ZM14 2v6h6M9 12h7M9 16h5" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#ffffff" font-size="22" font-weight="700" text-anchor="start" >归档原典</text>
+    <text x="18" y="74" fill="#ffffff" font-size="18" font-weight="500" text-anchor="start" >去重、扫描与只读保存</text>
+  </g>
+  <path d="M259 219H278Q288 219 288 209V135Q288 125 298 125H317" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  <g transform="translate(317 125) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(326 77) ">
+    <rect x="0" y="0" width="222" height="96" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M3 21l1-5L17 3q1-1 2 0l2 2q1 1 0 2L8 20ZM14 6l4 4M14 21h7" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#254acc" font-size="22" font-weight="700" text-anchor="start" >编译提案</text>
+    <text x="18" y="74" fill="#254acc" font-size="18" font-weight="500" text-anchor="start" >保留原句和适用范围</text>
+  </g>
+  <path d="M546 125h21" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(567 125) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(574 77) ">
+    <rect x="0" y="0" width="222" height="96" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M12 6C9 3 4 4 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-2 0-7-1-10 2v14" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#254acc" font-size="22" font-weight="700" text-anchor="start" >人工审阅</text>
+    <text x="18" y="74" fill="#254acc" font-size="18" font-weight="500" text-anchor="start" >核对依据与局部差异</text>
+  </g>
+  <path d="M794 125h21" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(815 125) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(822 77) ">
+    <rect x="0" y="0" width="222" height="96" rx="14" fill="#e0e9ff" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M4 12l5 5L20 6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#254acc" font-size="22" font-weight="700" text-anchor="start" >批准后复核</text>
+    <text x="18" y="74" fill="#254acc" font-size="18" font-weight="500" text-anchor="start" >通过才更新 Wiki</text>
+  </g>
+  <text x="326" y="203" fill="#476080" font-size="18" font-weight="500" text-anchor="start" >也可以拒绝提案，保留原页。</text>
+  <path d="M259 219H278Q288 219 288 229V297Q288 307 298 307H317" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  <g transform="translate(317 307) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(326 259) ">
+    <rect x="0" y="0" width="222" height="96" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0M15 15l6 6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#00786e" font-size="22" font-weight="700" text-anchor="start" >委托研究</text>
+    <text x="18" y="74" fill="#00786e" font-size="18" font-weight="500" text-anchor="start" >选材料、工具和预算</text>
+  </g>
+  <path d="M546 307h21" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(567 307) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(574 259) ">
+    <rect x="0" y="0" width="222" height="96" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M5 22V2h14v20l-3-2-4 2-4-2ZM9 7h6m-6 4h4m-4 4h6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#00786e" font-size="22" font-weight="700" text-anchor="start" >只读报告</text>
+    <text x="18" y="74" fill="#00786e" font-size="18" font-weight="500" text-anchor="start" >对照引文与证据缺口</text>
+  </g>
+  <path d="M794 307h21" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(815 307) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(822 259) ">
+    <rect x="0" y="0" width="222" height="96" rx="14" fill="#ddf8f2" stroke="#cddbf0" />
+    <g transform="translate(17 20) scale(1)">
+      <path d="M4 17l2-3V9a6 6 0 0 1 12 0v5l2 3H4ZM10 20q2 3 4 0" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="53" y="40" fill="#00786e" font-size="22" font-weight="700" text-anchor="start" >按需关注</text>
+    <text x="18" y="74" fill="#00786e" font-size="18" font-weight="500" text-anchor="start" >选待复验项，确认条件</text>
+  </g>
+  <text x="326" y="385" fill="#476080" font-size="18" font-weight="500" text-anchor="start" >报告不能直接落盘，关注需另行确认。</text>
+</svg>

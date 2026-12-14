@@ -41,17 +41,17 @@ Windows x64，Node 22.23.5，npm 10.9.9，SQLite 3.54.1，Edge 158.0.4370.61，D
 
 | 范围 | 实际命令 | 退出码与观测 |
 | --- | --- | --- |
-| 修复前生产构建 | `npm.cmd run typecheck`、`npm.cmd run build --prefix web`、`node tests/v4/run-m3-browser.ts`、`node tests/v4/run-m4-browser.ts` | 均 0。40 与 32 帧，关注检查 8 次，提醒 1 次，取消 2 次。主页截图取自本组。 |
+| 修复前生产构建 | `npm.cmd run typecheck`、`npm.cmd run build --prefix web`、`node tests/v4/run-m3-browser.ts`、`node tests/v4/run-m4-browser.ts` | 均 0。40 与 32 帧，关注检查 8 次，提醒 1 次，取消 2 次。研究和关注截图取自本组。 |
 | 历史复现 | 隔离检出 `c8c2668` 后运行 `npm.cmd ci --no-audit --prefer-offline`、`npm.cmd ci --prefix web --no-audit --prefer-offline`、`node evals/v4-m0/run-all.ts`、`node tests/v3/run-trust-profile-and-vault-writer.ts` | 均 0，五套通过。此前误在当前分支跑历史总入口退出 1，B02、B03 要求复现修复前行为。 |
 | 证据修正 | `node tests/v4/run-m2-evidence.ts`、`node tests/v4/run-m2-provenance.ts`、`node tests/v4/run-m3-evidence.ts`、`node tests/v4/run-m4-evidence.ts`、`node tests/v4/run-m4-provenance.ts` | 均 0，M3 材料矩阵 24/24，M4 判断 298 例。 |
 | 同源与权限 | `node tests/v4/run-m2-http.ts`、`node tests/v4/run-m2-lint-pagination.ts`、`node tests/v4/run-cognitive-disclosure.ts`、`node tests/v4/run-vault-privacy.ts` | 均 0，M2 HTTP 重复写入 0。 |
-| 前端修正 | `npm.cmd run build --prefix web`、`node tests/v4/run-g05-browser-e2e.ts`、`node tests/v4/run-v4-integration.ts --views` | 均 0。定位 4 次，中断 1 次，重开 2 次，批准写入、冲突和通知各 1 次。 |
+| 前端修正 | `npm.cmd run build --prefix web`、`node tests/v4/run-g05-browser-e2e.ts`、`node tests/v4/run-v4-integration.ts --views` | 均 0。定位 4 次，中断 1 次，重开 2 次，批准写入、冲突和通知各 1 次。提案截图取自跨阶段复验。 |
 | 采集拆分后 | `node tests/v3/run-capture-batch.ts`、`node tests/v3/run-radar-grok-sentinel.ts`、`npm.cmd run typecheck`、`node tests/stage3/run-all.ts --check-foundation` | 均 0。分层、完整性、冻结检查通过。此前新测试直接读取 unknown 字段导致类型检查退出 2，改用结构断言后复验通过。 |
 | 跨阶段回归 | `npm.cmd run eval:cognitive-bench:ci`、`node evals/v4-m0/run-b04-scanner-baseline.ts`、`node tests/stage3/run-shadow-replay.ts`、`node tests/stage3/run-watchdog.ts`、`npm.cmd run test:week1` | 均 0。A 轴替身 30 篇，B 轴 10 例，C 轴 5 例。B04 的 32 例实际触发 13 类，Watchdog 30 对样本新增 p95 为 15.19 ms，无额外请求，Week 1 矩阵 25/25。 |
 
 ## 首页配图与复现
 
-[架构图源文件](assets/host-ownership.architecture.json)保留源码行号和审查起点，描述查询、提案与数据归属，省略连接器和模型网络拓扑。用 Archify 在仓库根校验后从浏览器导出。首页使用静态双倍分辨率 PNG。生产构建的深浅主题报告由 `M3_SCREENSHOTS` 指定输出目录，关注历史由 `M4_SCREENSHOTS` 指定。更新截图时使用合成材料，不提交运行目录。
+[初版架构图源文件](assets/host-ownership.architecture.json)保留源码行号和审查起点，描述查询、提案与数据归属，省略连接器和模型网络拓扑。用 Archify 在仓库根校验后从浏览器导出。[初版 PNG](assets/host-ownership.png)留作审查记录。当前首页与[架构导读](ARCHITECTURE.md)使用[手绘 SVG](assets/tour/)，每幅图分别提供桌面和小屏排版。生产构建的深浅主题报告由 `M3_SCREENSHOTS` 指定输出目录，关注历史由 `M4_SCREENSHOTS` 指定。提案截图取自 `node tests/v4/run-v4-integration.ts --views` 的 `pending` 帧。更新截图时使用合成材料，不提交运行目录。
 
 ## 双端 CI 与复核边界
 

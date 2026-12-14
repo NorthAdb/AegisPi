@@ -1,0 +1,113 @@
+# AegisPi 的系统设计
+
+[项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md) · [测试入口](../../tests/README.md)
+
+假设你在 Obsidian 里手改了一页笔记，同时，浏览器里还开着一份基于旧内容的提案。现在点击批准，谁知道文件已经变了？如果模型已经读过旧稿，撤销许可还能阻止什么？理解 AegisPi，可以先看**谁持有原文、谁有权发出请求、谁决定写入**。
+
+## 一台电脑上的分工
+
+<picture>
+  <source media="(max-width: 640px)" srcset="assets/tour/architecture-mobile.svg">
+  <img src="assets/tour/architecture.svg" alt="控制台向宿主发请求。运行时编排任务并接入 Pi，能力层操作资料，治理层保存业务状态。" width="100%">
+</picture>
+
+纵向箭头表示代码的依赖方向，右侧列出主要接入点和存储归属。图中各层在同一个应用中协作，无需为每层单独启动服务。**浏览器和服务端 Web 层有不同职责**。浏览器展示状态，服务端验证会话和请求。只有运行时导入 Pi SDK。
+
+| 你在界面上做的事 | 可以从哪里开始读代码 | 这一步不能决定什么 |
+| --- | --- | --- |
+| 在浏览器搜索、确认或取消 | [前端视图](../../web/src/views/) → [服务端入口](../../src/web/server.ts) | 浏览器缓存或一个可见的按钮不能授予权限 |
+| 委托研究，稍后回来查看 | [研究运行时](../../src/runtime/research-runtime.ts) → [步骤循环](../../src/runtime/research-loop.ts) · [Pi 适配器](../../src/runtime/pi-sdk/) | 模型不能自行增加材料、预算或工具权限 |
+| 读取原句或更新文件 | [原文窗口](../../src/capabilities/cognitive/wiki-window.ts) · [写入器](../../src/capabilities/cognitive/vault-writer.ts) | 网页和文件中的文字不能改变宿主策略 |
+| 确认授权和费用 | [来源账本](../../src/governance/vault-ledger.ts) · [预算](../../src/governance/budget.ts) · [研究账本](../../src/governance/research.ts) | 一次许可不能替另一版本、用途或接收方授权 |
+
+## 从一次搜索看到原文
+
+假设在「工作台」搜索 `Quartz 2.0`。这里有两次请求，中间可能发生手改、撤权或退出登录。
+
+```mermaid
+sequenceDiagram
+    actor User as 读者
+    participant UI as 工作台
+    participant Host as 同源接口与运行时
+    participant Index as 宿主索引
+    participant File as Wiki 原文
+    User->>UI: 输入关键词
+    UI->>Host: POST /api/v3/wiki/search
+    Host->>Index: 按用户、项目和 Vault 查候选
+    Index->>File: 核对当前可读内容与版本
+    File-->>Index: 可用原文
+    Index-->>Host: 命中窗口及定位信息
+    Host-->>UI: 标题、片段、短期引用
+    User->>UI: 打开命中
+    UI->>Host: POST /api/v3/wiki/locate
+    alt 会话、引用和授权仍有效
+        Host->>File: 重新检查原文和版本
+        File-->>Host: 当前内容或版本变化
+        Host-->>UI: 返回核准的原文窗口或提示重新检索
+    else 引用失效或不可见
+        Host-->>UI: 不返回原文或替代路径
+    end
+```
+
+1. **先缩小范围。** [检索索引](../../src/capabilities/cognitive/wiki-index.ts)按用户、项目和 Vault 隔离。手动正文搜索覆盖 `wiki/topics/*.md`。用[词项规则](../../src/capabilities/cognitive/wiki-terms.ts)处理中文短词、英文和版本号。归档原典另按来源读取。
+2. **再回文件核对。** 排在最前面的页面也可能只命中标题。检查返回的覆盖信息和前后文。每页最多返回一个 3,600 字节的 UTF-8 片段，字节数与字符数不同。增量对账负责更新索引，普通查询不重写全文索引。
+3. **点击时重新判定。** [运行时](../../src/runtime/wiki-http.ts)把定位信息保存在服务端，给浏览器一个绑定会话的随机引用。有效期上限 15 分钟，容量淘汰、注销、策略变化或宿主重启都可能让它提前失效。[客户端](../../web/src/client/wiki-search.ts)凭引用定位，不能拿旧路径绕过复核。
+
+可验证的反例见[引用失效](../../tests/v4/run-wiki-references.ts)、[手改与对账](../../tests/v4/run-wiki-refresh.ts)和[真实同源请求](../../tests/v4/run-wiki-http.ts)。
+
+## 内容怎样变成依据
+
+同一句“支持 Linux”，出现在公告、项目记录和个人笔记中，能支持的判断不同。AegisPi 在材料进入提案或报告时保留出处和适用范围。回看时要先区分材料的性质。
+
+| 拿到的材料 | 能说什么 | 还缺什么 |
+| --- | --- | --- |
+| 发布公告 | 发布方声称该版本支持 Linux | 本项目的运行结果 |
+| 旧版实测记录 | 给定提交、环境和输入下有对应记录 | 新版本在相同条件下的证据 |
+| 个人备忘录 | 当时为何保留提醒 | 对技术事实的独立验证 |
+| 找不到明确原句或来源不完整 | 仍需核对 | 补原始材料，不能仅靠另一段摘要 |
+
+[项目记录核验](../../src/capabilities/cognitive/project-observation.ts)会检查记录时间和实际结果。日期不存在、记录来自未来或测试被跳过，均不能据此确认项目实测。核验已有记录不代表 AegisPi 运行了命令。语言分析有明确范围，涉及多个版本或平台时，可以拆开问题并逐句检查[研究中的声明](../../src/capabilities/cognitive/research-claims.ts)。
+
+## 写入前还会发生什么
+
+从[资料处理](../../src/runtime/cognitive-pipeline.ts)到[编译提案](../../src/runtime/wiki-compiler.ts)，系统分别记录原典、旧页快照和拟议内容。打开[核对依据](../../web/src/views/WikiEvidence.tsx)时能看到原句和差异。批准之后，[发布模块](../../src/runtime/wiki-publication.ts)还要重验来源、当前目标和草稿。
+
+| 写前看到的情况 | 处理结果 |
+| --- | --- |
+| 来源链完整、授权有效、目标未变且提案通过复核 | 写入核准的内容并记录结果 |
+| 普通笔记在审阅期间被手改，仍满足冲突副本的写入条件 | 保留手改，候选内容进入 `_conflicts/`，可在 Vault 浏览器对比 |
+| 来源失效、权限改变或目标缺失等使复核失败 | 旧批准不能继续执行，需要重新检查 |
+| 操作中断，写入结果尚不确定 | 先核对回执和目标文件，不要再次提交来猜测结果 |
+
+外部编辑器与 AegisPi 没有共用一把写锁。检查和替换之间仍有短暂竞争窗口，确认落盘时避免同时保存。参见[修订恢复测试](../../tests/v4/run-m2-recovery.ts)和[决策测试](../../tests/v4/run-m2-decisions.ts)。
+
+## 模型请求如何计费
+
+研究开始时，宿主固定本次选材和可选工具。允许补查的 Wiki 页也受版本和权限约束。网页默认不启用，获准后仅能访问选定地址。研究工具没有通用命令执行或改写 Wiki 的权限。
+
+每次送出之前，宿主核对材料能否发给当前目标，再检查任务、角色及适用的当日预算。凭据由宿主管理，控制台登录口令和供应商密钥用途不同。自定义模型端点和环回地址也受出站规则约束。
+
+<picture>
+  <source media="(max-width: 640px)" srcset="assets/tour/privacy-mobile.svg">
+  <img src="assets/tour/privacy.svg" alt="本机可读与可送模分别判断。派生材料继承所有来源的限制。" width="100%">
+</picture>
+
+**一个简化的账单例子**　研究上限为 20,000 微美元，某次调用预留 500 微美元。若可信账单显示实际用了 60 微美元，结算后释放其余 440 微美元。在没有其他开销或约束时，本次研究剩余 19,940 微美元。若回执丢失，界面可能保留预留或按上界保守计费。暂停、取消和刷新都不能抹掉已经发送的请求。
+
+[研究预算关联](../../src/governance/research-budget.ts) · [研究任务状态与收费](M3-USER-GUIDE.md#状态与费用) · [披露矩阵](../adr/0011-v4-vault-disclosure.md#权限决策) · [模型端点](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md)
+
+## 关注怎样跨过多次检查
+
+[来源绑定](../../src/capabilities/cognitive/watch-origins.ts)把关注绑定到已采纳结论或可复验项。[调度器](../../src/runtime/radar-scheduler.ts)在宿主运行时检查到期项，[复查运行时](../../src/runtime/watch-runtime.ts)核对版本和范围，再按[条件规则](../../src/capabilities/cognitive/watch-condition.ts)比较有明确单位的观测。你可以从[历史记录](../../src/governance/watch-history.ts)理解当时为什么提醒。
+
+同一页面上“有更新”和“改变判断”是两件事。只改页脚、信息缺失、从未满足变为满足，处理各不相同。取消后，迟到的结果不能重新启动这条关注。[对照具体输入与结果](M4-USER-GUIDE.md#一条可复核的例子)
+
+## 换机器前要带走什么
+
+- **知识文件**保存在独立的 `AegisWiki/`。只带走 Markdown 可以阅读旧稿，无法完整恢复授权、任务或费用。
+- **治理库** `aegis-gov.sqlite` 保存业务记录，使用 WAL、FULL 和外键检查。检索索引可以重建，来源、授权和账务需要保留。
+- **执行库** `pi-durable.sqlite` 使用 WAL 和 NORMAL，由 Pi 持有。运行时通过适配器接入，业务模块不直接读取私有表。
+
+先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](GUIDE.md#升级与恢复)在隔离副本中核对两库配对、恢复权限和未决账务。旧版程序与新版数据库不可随意混用。
+
+[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [候选版审查记录](FINAL-REVIEW.md)

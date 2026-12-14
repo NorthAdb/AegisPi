@@ -1,6 +1,6 @@
 # AegisPi v4 · 使用与开发
 
-[快速启动](../../README.md#双端快速启动) · [使用与升级](GUIDE.md) · [终审与候选版本](FINAL-REVIEW.md) · [开发手册](DEVELOPMENT.md)
+[快速启动](../../README.md#双端快速启动) · [使用与升级](GUIDE.md) · [系统设计与代码入口](ARCHITECTURE.md) · [终审与候选版本](FINAL-REVIEW.md) · [开发手册](DEVELOPMENT.md)
 
 **M0 至 M4 已完成技术签收。** [PR #3](https://github.com/NorthAdb/AegisPi/pull/3) 合并于 `c90fd9f`，治理库 v24。查看[签收范围、复验结果和回退步骤](M3-M4-FINAL-REPORT.md)。真实个人收益尚无证据，v4 尚未发布。
 

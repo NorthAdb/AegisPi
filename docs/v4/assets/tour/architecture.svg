@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="657" viewBox="0 0 1080 657" font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img" aria-label="L4 同源控制台 → L3 运行时 → L2 能力 → L1 治理。Pi 轨迹、Markdown、治理库独立保存">
+  <title>L4 同源控制台 → L3 运行时 → L2 能力 → L1 治理。Pi 轨迹、Markdown、治理库独立保存</title>
+  <defs>
+    <linearGradient id="wash" x2="1" y2="1">
+      <stop stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#e8effe"/>
+    </linearGradient>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#c1d1ee" stroke="none" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="1" y="1" width="1078" height="655" rx="22" fill="url(#wash)" stroke="#cddbf0" />
+  <text x="28" y="49" fill="#254acc" font-size="18" font-weight="700" text-anchor="start" >03</text>
+  <text x="75" y="50" fill="#162b51" font-size="24" font-weight="700" text-anchor="start" >一次请求，四层分工</text>
+  <g transform="translate(30 80) ">
+    <rect x="0" y="0" width="632" height="94" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(18 17) scale(1.15)">
+      <path d="M2 4h20v13H2ZM12 17v4m-5 0h10" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="57" y="38" fill="#162b51" font-size="22" font-weight="700" text-anchor="start" >同源控制台</text>
+    <text x="612" y="36" fill="#254acc" font-size="17" font-weight="700" text-anchor="end" >L4</text>
+    <text x="57" y="72" fill="#476080" font-size="19" font-weight="500" text-anchor="start" >会话校验、请求入口与事件通知</text>
+    <text x="557" y="38" fill="#476080" font-size="18" font-weight="500" text-anchor="end" >Web</text>
+  </g>
+  <path d="M346 174v23" fill="none" stroke="#476080" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(346 197) rotate(90)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#476080" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(30 204) ">
+    <rect x="0" y="0" width="632" height="94" rx="14" fill="#254acc" stroke="#254acc" />
+    <g transform="translate(18 17) scale(1.15)">
+      <path d="M5 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5v10m0 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5m14-10a2.5 2.5 0 1 0 0-5 2.5 2.5 0 1 0 0 5v2q0 5-6 5H9q-4 0-4 3" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="57" y="38" fill="#ffffff" font-size="22" font-weight="700" text-anchor="start" >运行时</text>
+    <text x="612" y="36" fill="#cddcff" font-size="17" font-weight="700" text-anchor="end" >L3</text>
+    <text x="57" y="72" fill="#ffffff" font-size="19" font-weight="500" text-anchor="start" >编排任务、核对范围、暂停与恢复</text>
+    <text x="557" y="38" fill="#cddcff" font-size="18" font-weight="500" text-anchor="end" >Runtime</text>
+  </g>
+  <path d="M346 298v23" fill="none" stroke="#476080" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(346 321) rotate(90)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#476080" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(30 328) ">
+    <rect x="0" y="0" width="632" height="94" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(18 17) scale(1.15)">
+      <path d="M12 2l10 5-10 5L2 7ZM2 12l10 5 10-5M2 17l10 5 10-5" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="57" y="38" fill="#162b51" font-size="22" font-weight="700" text-anchor="start" >能力</text>
+    <text x="612" y="36" fill="#254acc" font-size="17" font-weight="700" text-anchor="end" >L2</text>
+    <text x="57" y="72" fill="#476080" font-size="19" font-weight="500" text-anchor="start" >检索原文、比较证据、受控写入</text>
+    <text x="557" y="38" fill="#476080" font-size="18" font-weight="500" text-anchor="end" >Capabilities</text>
+  </g>
+  <path d="M346 422v23" fill="none" stroke="#476080" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+  <g transform="translate(346 445) rotate(90)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#476080" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(30 452) ">
+    <rect x="0" y="0" width="632" height="94" rx="14" fill="#ffffff" stroke="#cddbf0" />
+    <g transform="translate(18 17) scale(1.15)">
+      <path d="M12 2l9 4q0 12-9 16Q3 18 3 6ZM8 12l3 3 5-6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="57" y="38" fill="#162b51" font-size="22" font-weight="700" text-anchor="start" >治理</text>
+    <text x="612" y="36" fill="#254acc" font-size="17" font-weight="700" text-anchor="end" >L1</text>
+    <text x="57" y="72" fill="#476080" font-size="19" font-weight="500" text-anchor="start" >授权、费用、审计与事务</text>
+    <text x="557" y="38" fill="#476080" font-size="18" font-weight="500" text-anchor="end" >Governance</text>
+  </g>
+  <g transform="translate(734 80) ">
+    <rect x="0" y="0" width="316" height="94" rx="14" fill="#102345" stroke="none" />
+    <g transform="translate(18 17) scale(1.2)">
+      <path d="M2 12a10 10 0 1 1 20 0a10 10 0 1 1-20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2" fill="none" stroke="#90eff1" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="62" y="38" fill="#ffffff" font-size="21" font-weight="700" text-anchor="start" >模型服务与网页</text>
+    <text x="20" y="72" fill="#d9e6ff" font-size="18" font-weight="500" text-anchor="start" >按用途和目标检查出站请求</text>
+  </g>
+  <path d="M662 227H694V127H726" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" stroke-dasharray="5 5"/>
+  <g transform="translate(726 127) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <path d="M662 251h64" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  <g transform="translate(726 251) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(734 204) ">
+    <rect x="0" y="0" width="316" height="94" rx="14" fill="#dae5ff" stroke="none" />
+    <g transform="translate(17 14) scale(1.15)">
+      <path d="M5 5h14v14H5ZM9 9h6v6H9ZM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" fill="none" stroke="#254acc" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="58" y="34" fill="#254acc" font-size="20" font-weight="700" text-anchor="start" >Pi SDK 适配器</text>
+    <text x="58" y="59" fill="#102345" font-size="18" font-weight="600" text-anchor="start" >pi-durable.sqlite</text>
+    <text x="58" y="82" fill="#476080" font-size="16" font-weight="500" text-anchor="start" >执行轨迹与检查点</text>
+  </g>
+  <path d="M662 375h64" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  <g transform="translate(726 375) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(734 328) ">
+    <rect x="0" y="0" width="316" height="94" rx="14" fill="#dcf6f1" stroke="none" />
+    <g transform="translate(17 14) scale(1.15)">
+      <path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10H2Z M2 11h20" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="58" y="34" fill="#00786e" font-size="20" font-weight="700" text-anchor="start" >Obsidian 目录</text>
+    <text x="58" y="59" fill="#102345" font-size="18" font-weight="600" text-anchor="start" >AegisWiki/</text>
+    <text x="58" y="82" fill="#476080" font-size="16" font-weight="500" text-anchor="start" >原典、笔记与冲突副本</text>
+  </g>
+  <path d="M662 499h64" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+  <g transform="translate(726 499) rotate(0)">
+    <path d="M-9 -6L0 0l-9 6" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6" />
+  </g>
+  <g transform="translate(734 452) ">
+    <rect x="0" y="0" width="316" height="94" rx="14" fill="#dcf6f1" stroke="none" />
+    <g transform="translate(17 14) scale(1.15)">
+      <path d="M3 6a9 3.5 0 1 0 18 0a9 3.5 0 1 0-18 0v12c0 5 18 5 18 0V6M3 12c0 5 18 5 18 0" fill="none" stroke="#00786e" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <text x="58" y="34" fill="#00786e" font-size="20" font-weight="700" text-anchor="start" >治理库</text>
+    <text x="58" y="59" fill="#102345" font-size="18" font-weight="600" text-anchor="start" >aegis-gov.sqlite</text>
+    <text x="58" y="82" fill="#476080" font-size="16" font-weight="500" text-anchor="start" >权限、任务与费用</text>
+  </g>
+  <rect x="30" y="571" width="1020" height="60" rx="12" fill="#102345" stroke="none" />
+  <g transform="translate(52 588) scale(1.1)">
+    <path d="M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3M12 14v3" fill="none" stroke="#91fbdd" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+  </g>
+  <text x="98" y="608" fill="#ffffff" font-size="20" font-weight="600" text-anchor="start" >浏览器只访问宿主接口</text>
+  <text x="1025" y="608" fill="#c6d9fc" font-size="19" font-weight="500" text-anchor="end" >宿主持有知识与治理记录，Pi 管理执行轨迹</text>
+</svg>

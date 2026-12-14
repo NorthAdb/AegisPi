@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="335" viewBox="0 0 1080 335" font-family="Segoe UI, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img" aria-label="AegisPi · 用原文核对每一次知识更新">
+  <title>AegisPi · 用原文核对每一次知识更新</title>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".2">
+      <stop stop-color="#091733"/>
+      <stop offset=".6" stop-color="#102658"/>
+      <stop offset="1" stop-color="#183d99"/>
+    </linearGradient>
+    <linearGradient id="page" x2="0.5" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#a3c7ff"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#88aeff" stroke="none" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="1080" height="335" rx="22" fill="url(#night)" stroke="none" />
+  <rect x="0" y="0" width="1080" height="335" rx="22" fill="url(#dots)" stroke="none" opacity=".26"/>
+  <g transform="translate(56 59) ">
+    <g transform="translate(0 0) scale(2.45)">
+      <rect x="0" y="0" width="28" height="28" rx="7" fill="#345fff" stroke="none" />
+      <path d="M5.2 22.8L12.6 5.2H16.6L11.4 17.5L15.4 17.5L13.7 21.3H9.8L9.2 22.8H5.2ZM17.3 9.2L22.8 22.8H18.4L15.1 14.3L17.3 9.2Z" fill="#ffffff" stroke="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="0" />
+    </g>
+    <text x="89" y="59" fill="#ffffff" font-size="76" font-weight="700" text-anchor="start" letter-spacing="-3">AegisPi</text>
+    <text x="1" y="133" fill="#ffffff" font-size="36" font-weight="700" text-anchor="start" >用原文核对每一次知识更新</text>
+    <text x="3" y="189" fill="#b6d1ff" font-size="23" font-weight="500" text-anchor="start" >Obsidian    /    个人研究与知识工作台</text>
+  </g>
+  <g transform="translate(796 166) scale(1.09)">
+    <path d="M-268 117l443-227 M-243 -42l410 210" fill="none" stroke="#4268c4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+    <path d="M-241 131l443-227 M-214 -57l410 210" fill="none" stroke="#4268c4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+    <path d="M-214 145l443-227 M-185 -72l410 210" fill="none" stroke="#4268c4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+    <path d="M-187 159l443-227 M-156 -87l410 210" fill="none" stroke="#4268c4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+    <path d="M-160 173l443-227 M-127 -102l410 210" fill="none" stroke="#4268c4" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+    <g transform="translate(0 42) ">
+      <g transform="translate(0 6) ">
+        <path d="M-149 -9L-27 -72Q-17 -78 -6 -72L148 5Q160 11 147 18L25 81Q15 87 4 81L-149 4Q-162 -3 -149 -9Z" fill="#1a3dba" stroke="#96baff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+      </g>
+      <path d="M-149 -9L-27 -72Q-17 -78 -6 -72L148 5Q160 11 147 18L25 81Q15 87 4 81L-149 4Q-162 -3 -149 -9Z" fill="#183bb0" stroke="#6d9afd" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" />
+    </g>
+    <g transform="translate(0 -3) ">
+      <g transform="translate(0 6) ">
+        <path d="M-149 -9L-27 -72Q-17 -78 -6 -72L148 5Q160 11 147 18L25 81Q15 87 4 81L-149 4Q-162 -3 -149 -9Z" fill="#1a3dba" stroke="#96baff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+      </g>
+      <path d="M-149 -9L-27 -72Q-17 -78 -6 -72L148 5Q160 11 147 18L25 81Q15 87 4 81L-149 4Q-162 -3 -149 -9Z" fill="#3362ee" stroke="#6d9afd" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" />
+    </g>
+    <g transform="translate(0 -48) ">
+      <g transform="translate(0 6) ">
+        <path d="M-149 -9L-27 -72Q-17 -78 -6 -72L148 5Q160 11 147 18L25 81Q15 87 4 81L-149 4Q-162 -3 -149 -9Z" fill="#699bee" stroke="#96baff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1" />
+      </g>
+      <path d="M-149 -9L-27 -72Q-17 -78 -6 -72L148 5Q160 11 147 18L25 81Q15 87 4 81L-149 4Q-162 -3 -149 -9Z" fill="url(#page)" stroke="#6d9afd" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" />
+      <g transform="translate(-16 -55) matrix(.95 .48 -1 .51 0 0)">
+        <rect x="0" y="0" width="46" height="14" rx="3" fill="#254acc" stroke="none" />
+        <rect x="0" y="25" width="135" height="6" rx="2" fill="#618de2" stroke="none" />
+        <rect x="0" y="39" width="109" height="6" rx="2" fill="#618de2" stroke="none" />
+        <rect x="0" y="53" width="130" height="10" rx="2" fill="#70e6d4" stroke="none" />
+        <rect x="0" y="71" width="87" height="6" rx="2" fill="#618de2" stroke="none" />
+        <rect x="0" y="86" width="122" height="6" rx="2" fill="#618de2" stroke="none" />
+      </g>
+    </g>
+    <path d="M-194 -83v35l65 32" fill="none" stroke="#91b7ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+    <circle cx="-129" cy="-16" r="5" fill="#91b7ff" stroke="none" stroke-width="1"/>
+    <circle cx="-194" cy="-83" r="25" fill="#102963" stroke="#91b7ff" stroke-width="2"/>
+    <g transform="translate(-208 -97) scale(1.16)">
+      <path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0M15 15l6 6" fill="none" stroke="#91b7ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <path d="M191 -64v35l-65 32" fill="none" stroke="#77f5d9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+    <circle cx="126" cy="3" r="5" fill="#77f5d9" stroke="none" stroke-width="1"/>
+    <circle cx="191" cy="-64" r="25" fill="#102963" stroke="#77f5d9" stroke-width="2"/>
+    <g transform="translate(177 -78) scale(1.16)">
+      <path d="M4 12l5 5L20 6" fill="none" stroke="#77f5d9" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+    <path d="M159 100v-35l-65 -32" fill="none" stroke="#b1caff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" />
+    <circle cx="94" cy="33" r="5" fill="#b1caff" stroke="none" stroke-width="1"/>
+    <circle cx="159" cy="100" r="25" fill="#102963" stroke="#b1caff" stroke-width="2"/>
+    <g transform="translate(145 86) scale(1.16)">
+      <path d="M4 17l2-3V9a6 6 0 0 1 12 0v5l2 3H4ZM10 20q2 3 4 0" fill="none" stroke="#b1caff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" />
+    </g>
+  </g>
+</svg>
