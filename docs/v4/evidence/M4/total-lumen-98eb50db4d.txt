@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from "node:crypto";
+import {mkdtempSync, mkdirSync, realpathSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createServer} from "node:http";
+import {once} from "node:events";
+import {rmDirWithRetry} from "./tests/week2/cli-helpers.ts";
+import {openGovernanceDb} from "./src/governance/db.ts";
+import {sha256Hex} from "./src/governance/canonical.ts";
+import {createVaultWorkspace} from "./src/runtime/vault-workspace.ts";
+import {ensureVaultStructure} from "./src/capabilities/cognitive/vault-writer.ts";
+import {scanMemoryText} from "./src/governance/scanner.ts";
+import {fireDueTodoReminders} from "./src/governance/todos.ts";
+import {createResearchTask, startResearchTask, finishResearchTask, getResearchTask, researchUsage} from "./src/governance/research.ts";
+import {createResearchEvidence} from "./src/runtime/research-evidence.ts";
+import {createWatchRuntime} from "./src/runtime/watch-runtime.ts";
+const base=realpathSync.native(mkdtempSync(join(tmpdir(),"m34-total-lumen-")));
+const root=join(base,"Vault"),dataDir=join(base,"Data"),dbFile=join(dataDir,"aegis-gov.sqlite");
+mkdirSync(root);mkdirSync(dataDir);ensureVaultStructure(root,dataDir);
+const actor={principalId:"owner",scopeId:"scope:default"};
+const vault=createVaultWorkspace({dataDir,owner:actor,legacyRoot:()=>undefined,preferences:()=>({trustProfile:"standard",vaultRoot:root})});
+let {db}=openGovernanceDb(dbFile);
+const epoch="audit-14";
+db.exec("INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES('scope:default',1,1,'[\"owner\"]');INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('audit-14','trace-test','ACTIVE')");
+const owner={...actor,vaultBinding:vault.binding(db,actor).id};
+let now=Date.UTC(2026,11,14,6),reads=0;
+const A="发布公告。\nLumen 4.9 Linux P95: 0.2 ms.\nLumen 4.8 Linux P95: 3.5 ms.";
+const B=A.replace("0.2 ms","0.8 ms"), C=B.replace("3.5 ms","4.0 ms");
+let page=A;
+const web=createServer((req,res)=>{assert.equal(req.url,"/timings");reads++;res.writeHead(200,{"content-type":"text/plain;charset=utf-8"});res.end(page)});
+web.listen(0,"127.0.0.1");await once(web,"listening");
+const site="http://127.0.0.1:"+web.address().port;
+const model={provider:"fake-local",modelId:"fixture",slotName:"router",baseUrl:"http://127.0.0.1:9"};
+const guard=text=>assert.equal(scanMemoryText(text,{capacityChars:262144}).clean,true);
+let host,service,stop;
+function connect(){
+ host={govDb:db,isAcceptingCommands:true,runtimeEpoch:epoch,config:{now:()=>now,vaultWorkspace:vault,vault:{registeredSecretMarkersForAudit:()=>['not-present-in-lumen-fixtures']},modelSlots:[],webFetchFixture:{loopbackOrigins:[site]}}};
+ stop=new AbortController();
+ service=createWatchRuntime({host:()=>host,guard,shutdown:stop.signal,emit(){},
+ ensure:o=>{assert.deepEqual(o,owner);assert.equal(vault.binding(db,o).id,owner.vaultBinding);return {root}},
+ permission:()=>assert.fail("unexpected permission operation"),analyze:()=>assert.fail("no model allowed")});
+ service.recover();
+}
+async function restart(){stop.abort();await service.drain();db.close();db=openGovernanceDb(dbFile).db;connect()}
+const post=(action,input)=>service.service(owner)(action,input);
+function makeGap(name,parent){
+ const question=name+" 在 Linux 下是否实测？",receipt=randomUUID();
+ const task=createResearchTask(db,{...owner,runtimeEpoch:epoch,receipt,intentHash:sha256Hex(receipt),now,parent,request:{entry:"chat",question,materials:[],pages:[],itemIds:[],extraPages:[],urls:[],tools:["locate"],target:model,maxTools:1,maxModels:1,maxCostMu:100,deadlineAt:now+60000}});
+ const report=createResearchEvidence(host,owner).report(startResearchTask(db,task,now));
+ assert.equal(report.claims.length,0);
+ const gapIndex=report.nextChecks.indexOf("待复验："+name+" Linux");
+ assert.ok(gapIndex>=0,"gap not produced");
+ finishResearchTask(db,task,{status:"partial",reason:"missing_source",report:{...report,question},now});
+ return {kind:"research",taskId:task.taskId,revision:task.revision,gapIndex};
+}
+try {
+ connect();
+ const origin=makeGap("Lumen 4.8");
+ const rule={subject:"Lumen 4.8",scope:"Linux",metric:"P95",operator:"lt",threshold:3.5,unit:"ms"};
+ const intent={origin,receipt:randomUUID(),url:site+"/timings",rule,intervalMinutes:1,quoteTarget:null,reviewAt:null};
+ assert.equal((await post("list",{})).watches.length,0);
+ const {watchId}=(await post("create",intent)).watch;
+ const check=(ruleVersion)=>({watchId,ruleVersion,checkId:randomUUID()});
+ const a=await post("check",check(1));
+ assert.deepEqual([a.check.outcome,a.check.assessment.status,a.check.assessment.value,a.check.notified],["baseline","unmet",3.5,false]);
+ const quote="Lumen 4.8 Linux P95: 3.5 ms.";
+ const loc=await post("locate",{watchId,checkId:a.check.checkId});
+ assert.deepEqual([loc.quote,loc.startByte,loc.endByte],[quote,Buffer.byteLength(A.slice(0,A.indexOf(quote))),Buffer.byteLength(A)]);
+ now+=7;
+ const revised=await post("revise",{watchId,ruleVersion:1,rule:{...rule,operator:"lte"},intervalMinutes:1,reviewAt:null});
+ assert.equal(revised.watch.ruleVersion,2);
+ const boundary=check(2);
+ const b=await post("check",boundary);
+ assert.deepEqual([b.check.outcome,b.check.notified,b.check.versionId===a.check.versionId],["met",true,true]);
+ await restart();
+ assert.deepEqual(fireDueTodoReminders(db,now),["owner"]);
+ await restart();
+ assert.deepEqual(fireDueTodoReminders(db,now),[]);
+ const replay=await post("check",boundary);
+ assert.deepEqual([reads,replay.check.delivered,replay.history.length],[2,true,2]);
+ const rev2=makeGap("Lumen 4.9",origin);assert.equal(rev2.revision,2);
+ assert.equal(rev2.taskId,origin.taskId);
+ const sequence=[];
+ for(const body of [B,C,A]){page=body;now+=60000;await service.poll();const item=(await post("detail",{watchId})).watch.latest;sequence.push([item.assessment.status,item.notified])}
+ assert.deepEqual(sequence,[["met",false],["unmet",false],["met",true]]);
+ assert.deepEqual(fireDueTodoReminders(db,now),["owner"]);
+ await post("cancel",{watchId,ruleVersion:2});await restart();now+=120000;
+ await service.poll();assert.deepEqual(fireDueTodoReminders(db,now),[]);
+ const result=await post("detail",{watchId});
+ const query=sql=>db.prepare(sql).get().n;
+ const totals=["watch_versions","watch_bodies","watch_events","watch_reminders","wiki_revisions","memory_notes","budget_reservations"].map(table=>query("SELECT COUNT(*) n FROM "+table));
+ assert.deepEqual(totals,[4,3,4,2,0,0,0]);
+ assert.deepEqual([reads,result.watch.active,result.history.length,result.watch.decision.subject,result.watch.origin.revision],[5,false,5,"Lumen 4.8",1]);
+ for(const key of [origin,rev2]){assert.equal(getResearchTask(db,key).status,"partial");assert.equal(researchUsage(db,key).settledMu,0)}
+ assert.equal((await post("locate",{watchId,checkId:a.check.checkId})).quote,quote);
+ assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+ assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+ console.log(JSON.stringify({status:"PASS",reads,totals,originRevision:result.watch.origin.revision,latestResearchRevision:rev2.revision,reopens:3,replays:1,observations:result.history.length,sequence,utf8:[loc.startByte,loc.endByte]}));
+}finally{web.closeAllConnections();web.close();stop?.abort();await service?.drain();db.close();await rmDirWithRetry(base)}

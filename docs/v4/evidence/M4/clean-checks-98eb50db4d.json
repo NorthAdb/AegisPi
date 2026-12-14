@@ -1,0 +1,552 @@
+{
+  "dateUTC": "2026-12-14",
+  "remote": "98eb50db4dedbf38484e143cb363d8633c1bf106",
+  "tree": "bb251fbe118f0de0c542914451681b6c4a9c39cc",
+  "isolatedLocalEquivalent": "f6237884c5d4712a4d69841da87aaa593026f894",
+  "actualHostedPR": "65061e804017318c7abe5456c53602b2f90f8de7",
+  "run": 49200490543,
+  "decisionRecordedBeforeReview": "804d711d2fd133d44013c53d885b50d3a727aeff",
+  "scope": "Detached full-history checkout, temporary synthetic material only. Local command exit codes, not GitHub jobs. No personal host or external model. SDK and --views failures in this environment are retained.",
+  "toolchain": {
+    "node": "22.23.5",
+    "npm": "10.9.9",
+    "sqlite": "3.54.1",
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "installation": [
+    [
+      "npm ci --no-audit --no-fund --loglevel=error",
+      0,
+      145
+    ],
+    [
+      "npm ci --prefix web --no-audit --no-fund --loglevel=error",
+      0,
+      145
+    ]
+  ],
+  "columns": [
+    "command",
+    "exitCode",
+    "observation"
+  ],
+  "commands": [
+    [
+      "npm run typecheck",
+      0,
+      null
+    ],
+    [
+      "npm run typecheck --prefix web",
+      0,
+      null
+    ],
+    [
+      "npm run build --prefix web",
+      0,
+      null
+    ],
+    [
+      "node tests/stage3/run-all.ts --check-foundation",
+      0,
+      null
+    ],
+    [
+      "npm run test:sdk-compat",
+      1,
+      "S1,S2,S3 PASS; S4 FAIL listen EPERM, tests/v3/run-sdk-compat.ts:23. No lock bypass. Same-tree hosted job 151356676372 passed."
+    ],
+    [
+      "node tests/v4/run-wiki-migration.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-wiki-revisions.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m2-evidence.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m2-provenance.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m2-lint-pagination.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m3-storage.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m3-evidence.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m3-scope-audit.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m4-migration.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m4-store.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m4-evidence.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m4-projection.ts",
+      0,
+      null
+    ],
+    [
+      "node evals/v4-m4/run-value.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-g04-cli-boundary.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-wiki-terms.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-wiki-index.ts",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-m3-adapter.ts",
+      0,
+      null
+    ],
+    [
+      "node evals/v4-m1/run-k06.ts --full",
+      0,
+      null
+    ],
+    [
+      "node tests/v4/run-v4-integration.ts --views",
+      1,
+      "Independent empty V4_FLOW_SCREENSHOTS. Host fixture listen failed at src/governance/lock.ts:67. 0 local frames; hosted original Linux and Windows receipts must be used."
+    ],
+    [
+      "node --input-type=module - < total-lumen-98eb50db4d.txt",
+      0,
+      "Run from product root by redirecting the referenced archive text on stdin. Evidence file is not installed or executed automatically."
+    ]
+  ],
+  "facts": {
+    "foundation": {
+      "layerBoundary": {
+        "ok": true,
+        "violations": []
+      },
+      "lockIntegrity": true,
+      "frozenPaths": true
+    },
+    "g04": [
+      [
+        "valid_cli_and_nested_imports",
+        true
+      ],
+      [
+        "cli_bypass_to_capabilities",
+        false
+      ],
+      [
+        "inner_layers_reverse_import_cli",
+        false
+      ],
+      [
+        "cli_restricted_pi_sdk_imports",
+        false
+      ],
+      [
+        "cli_ts_extension_and_existing_layer_assertions",
+        false
+      ],
+      [
+        "web_cli_entry_cross_imports_rejected",
+        false
+      ],
+      [
+        "missing_web_source_root_rejected",
+        false
+      ],
+      [
+        "both_source_roots_missing_rejected",
+        false
+      ],
+      [
+        "explicit_web_root_null_allowed",
+        true
+      ],
+      [
+        "empty_src_root_rejected",
+        false
+      ],
+      [
+        "file_as_src_root_rejected",
+        false
+      ],
+      [
+        "default_missing_web_src_rejected",
+        false
+      ],
+      [
+        "default_empty_web_src_rejected",
+        false
+      ],
+      [
+        "non_source_only_web_src_rejected",
+        false
+      ]
+    ],
+    "g04Semantics": "[case, accepted by boundary check]; includes intended rejection control cases.",
+    "m2Provenance": {
+      "id": "M2_PROVENANCE",
+      "status": "PASS",
+      "approvedRounds": 3,
+      "preservedRecords": 2,
+      "omittedLineBlocked": true,
+      "identicalReplayDenied": true,
+      "staleApprovalDenied": true,
+      "inheritedRevocation": true,
+      "modelCalls": 0
+    },
+    "wikiIndex": {
+      "status": "PASS",
+      "ftsQueryWrites": 0,
+      "restricted": 7,
+      "blockedScan": 1,
+      "blockedSize": 1,
+      "repeated": 3,
+      "restartAfterAbort": true,
+      "refresh": {
+        "read": 13,
+        "bytes": 6052,
+        "replaced": 1,
+        "deleted": 2,
+        "blocks": 2
+      }
+    },
+    "adapter": {
+      "status": "PASS",
+      "fixture": "SDK MemoryStorage + loopback, not a durable host",
+      "visibleHistory": 101,
+      "physical": 17,
+      "exactPrice": [
+        200,
+        199
+      ],
+      "physicalByCost": [
+        2,
+        1
+      ],
+      "raced": 1,
+      "watchdog": 1,
+      "noProgress": 1,
+      "afterDeadline": 0,
+      "wrongDestination": 0,
+      "unknownAttribution": 0,
+      "unknownPrice": 0
+    },
+    "m3Scope": {
+      "id": "M3_SCOPE_AUDIT",
+      "status": "PASS",
+      "groups": [
+        {
+          "total": 78,
+          "precise": 68,
+          "uncertain": 10,
+          "incorrect": 0,
+          "byPosition": "PPPPPPPPPPPPPPPPPPPPPUUPPPPPPPPPPPPPPPPPPPPPPPPPPUPPUPPUPPPPPUUPPPPPPPPPPPUPUU"
+        },
+        {
+          "total": 22,
+          "precise": 19,
+          "uncertain": 3,
+          "incorrect": 0,
+          "byPosition": "PPPPPPPPPUPPPPUPPPUPPP"
+        }
+      ]
+    },
+    "m4Migration": {
+      "status": "PASS",
+      "schema": [
+        22,
+        23,
+        24,
+        24
+      ],
+      "direct": [
+        22,
+        24
+      ],
+      "blank": [
+        24,
+        24
+      ],
+      "interrupted": 23,
+      "collision": 23,
+      "reopenedAfterKill": 2,
+      "preservedTables": [
+        14,
+        19
+      ],
+      "retained": {
+        "heldMu": 100,
+        "settledMu": 37,
+        "oldReminders": 1,
+        "published": 1,
+        "running": 1,
+        "completed": 1
+      },
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "platform": "linux"
+    },
+    "m4Store": {
+      "status": "PASS",
+      "schema": 24,
+      "delayedConfirmation": 3,
+      "observations": 5,
+      "versions": 3,
+      "returnTrip": [
+        3,
+        2,
+        1
+      ],
+      "retrigger": 2,
+      "races": 3,
+      "killPoints": 4,
+      "reopensPerPoint": 2,
+      "watchHints": {
+        "sameInstant": 2,
+        "projected": 2,
+        "delivered": 2,
+        "afterRegrant": 0,
+        "ordinary": 1,
+        "stored": 0
+      },
+      "factIdentity": {
+        "cases": 16,
+        "events": 19,
+        "reminders": 11,
+        "delayed": 4,
+        "replayed": 16,
+        "duplicates": 0
+      },
+      "node": "v22.23.5",
+      "sqlite": "3.54.1",
+      "platform": "linux"
+    },
+    "m4Evidence": {
+      "id": "M4_EVIDENCE",
+      "status": "PASS",
+      "legacyAcceptedMismatch": true,
+      "h02": {
+        "controls": {
+          "cases": 6,
+          "todos": 2,
+          "deliveryEvents": 2,
+          "replays": 6,
+          "falseAlerts": 0
+        },
+        "cases": 298,
+        "met": 76,
+        "unmet": 22,
+        "unknown": 200,
+        "invalidRules": 14,
+        "anchors": 98
+      },
+      "h03": {
+        "controls": {
+          "cases": 40
+        },
+        "wikiClaims": 3,
+        "history": 2,
+        "edited": 2,
+        "expired": 1,
+        "missing": 4,
+        "revoked": 4,
+        "research": 3,
+        "unrelated": 1,
+        "additive": 1,
+        "scopes": 8
+      },
+      "modelCalls": 0,
+      "notifications": 0
+    },
+    "m4Projection": {
+      "status": "PASS",
+      "assertions": 35,
+      "reads": 5,
+      "modelAttempts": 1,
+      "delivered": 1,
+      "independence": [
+        true,
+        true
+      ],
+      "watchTurns": 2,
+      "feedTurns": 2,
+      "enqueues": 2
+    },
+    "naturalEvidence": "NOT_RUN",
+    "ordinaryOverall": {
+      "saved": 6,
+      "added": 3,
+      "net": 3
+    },
+    "historyOnly": {
+      "saved": 2,
+      "added": 3,
+      "net": -1
+    }
+  },
+  "independentLumen": {
+    "textSha256": "91fea2557be60a08cdcc0d76c7fa2087201976e4941dcafa7671934d9cb6d865",
+    "firstAttempt": "fixture missing synthetic marker registry; research_evidence_blocked; exit 1",
+    "totalsColumns": [
+      "versions",
+      "bodies",
+      "events",
+      "reminders",
+      "wikiRevisions",
+      "memoryNotes",
+      "reservations"
+    ],
+    "receipt": {
+      "status": "PASS",
+      "reads": 5,
+      "totals": [
+        4,
+        3,
+        4,
+        2,
+        0,
+        0,
+        0
+      ],
+      "originRevision": 1,
+      "latestResearchRevision": 2,
+      "reopens": 3,
+      "replays": 1,
+      "observations": 5,
+      "sequence": [
+        [
+          "met",
+          false
+        ],
+        [
+          "unmet",
+          false
+        ],
+        [
+          "met",
+          true
+        ]
+      ],
+      "utf8": [
+        45,
+        73
+      ]
+    },
+    "originalScriptSha256": "abe30685e9ca4700f4c2a34b7d081bfc2391429a0a10cf16a918b2d2f0c5f337",
+    "archiveNote": "One trailing blank line removed for git diff --check. Public text was separately executed in the same clean checkout and produced the same receipt (exit 0)."
+  },
+  "differences": [
+    {
+      "stage": "M3",
+      "base": "fe8f8232d09785f55d68a9df51518ed5129d9c50",
+      "head": "1c6623cbf703653dd3463a0ac1ad6aed0aef475f",
+      "tree": "fc13eca6945ec789b67c5b3330e088cd6cb0a194",
+      "commits": 81,
+      "files": 122,
+      "insertions": 11125,
+      "deletions": 58,
+      "binary": 44,
+      "stats": "122 files changed, 11125 insertions(+), 58 deletions(-)",
+      "compareNames": 122,
+      "compareTruncated": false,
+      "compareNonbinaryDiffCounts": 0
+    },
+    {
+      "stage": "M4",
+      "base": "1c6623cbf703653dd3463a0ac1ad6aed0aef475f",
+      "head": "98eb50db4dedbf38484e143cb363d8633c1bf106",
+      "tree": "bb251fbe118f0de0c542914451681b6c4a9c39cc",
+      "commits": 67,
+      "files": 205,
+      "insertions": 12226,
+      "deletions": 123,
+      "binary": 120,
+      "stats": "205 files changed, 12226 insertions(+), 123 deletions(-)",
+      "compareNames": 205,
+      "compareTruncated": false,
+      "compareNonbinaryDiffCounts": 0
+    },
+    {
+      "stage": "integration",
+      "base": "fe8f8232d09785f55d68a9df51518ed5129d9c50",
+      "head": "98eb50db4dedbf38484e143cb363d8633c1bf106",
+      "tree": "bb251fbe118f0de0c542914451681b6c4a9c39cc",
+      "commits": 148,
+      "files": 293,
+      "insertions": 23277,
+      "deletions": 107,
+      "binary": 164,
+      "stats": "293 files changed, 23277 insertions(+), 107 deletions(-)",
+      "compareNames": 293,
+      "compareTruncated": false,
+      "compareNonbinaryDiffCounts": 82
+    }
+  ],
+  "changedM3ProjectionFieldsVsRC9": [
+    [
+      ".governance.schema.1",
+      23,
+      24
+    ],
+    [
+      ".governance.schema.2",
+      23,
+      24
+    ],
+    [
+      ".paired.schema",
+      23,
+      24
+    ]
+  ],
+  "hostedGroups": [
+    7,
+    7,
+    6,
+    5,
+    6
+  ]
+}
