@@ -382,15 +382,11 @@ jobs:
       - *install-dependencies
       - *native-fixtures
       - *check-fixtures
-      - name: Verify unchanged Watchdog fixture at the tested commit
-        shell: pwsh
-        run: |
-          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
-          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
-          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
-          node tests/stage3/run-watchdog.ts
-      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+      # Install both dependencies before measuring. Never pick a runner or a
+      # sample from host counters. Keep the two commands and failures separate.
+      - name: Prepare the signed M2 worktree before either Linux measurement
+        id: signed_deps
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -408,12 +404,59 @@ jobs:
           npm ci --prefix web
           git diff --quiet HEAD
           test "$(git hash-object "$fixture")" = "$gate"
+          printf 'directory=%s\n' "$control" >> "$GITHUB_OUTPUT"
+      - name: Check and settle the Linux candidate
+        id: candidate_ready
+        if: ${{ runner.os == 'Linux' && !cancelled() && (success() || steps.signed_deps.outcome == 'failure') }}
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: &watchdog-ready |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --quiet HEAD
+          test "$(git hash-object tests/stage3/run-watchdog.ts)" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
+          sleep 10
+          grep '^cpu ' /proc/stat
+          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
+      - name: Verify unchanged Watchdog fixture at the tested commit
+        if: ${{ success() || (!cancelled() && steps.candidate_ready.outcome == 'success') }}
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
+          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
+          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
+          node tests/stage3/run-watchdog.ts
+      - name: Record Linux candidate end counters
+        if: ${{ !cancelled() && steps.candidate_ready.outcome == 'success' }}
+        run: &watchdog-end |
+          grep '^cpu ' /proc/stat
+          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
+      - name: Check and settle the signed Linux control
+        id: signed_ready
+        if: ${{ !cancelled() && steps.signed_deps.outcome == 'success' }}
+        working-directory: ${{ steps.signed_deps.outputs.directory }}
+        env:
+          EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
+        run: *watchdog-ready
+      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.signed_ready.outcome == 'success' }}
+        working-directory: ${{ steps.signed_deps.outputs.directory }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed=$(git rev-parse HEAD)
+          gate=$(git hash-object tests/stage3/run-watchdog.ts)
+          test "$signed" = fe8f8232d09785f55d68a9df51518ed5129d9c50
+          test "$gate" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
           # This later control can be warmer. It never replaces the candidate's result.
           printf 'Signed M2 control: sha=%s fixture=%s order=second\n' "$signed" "$gate"
           code=0
           node tests/stage3/run-watchdog.ts || code=$?
           printf 'Signed M2 control: node tests/stage3/run-watchdog.ts exit=%d\n' "$code"
           exit "$code"
+      - name: Record signed Linux control end counters
+        if: ${{ !cancelled() && steps.signed_ready.outcome == 'success' }}
+        run: *watchdog-end
 
   # Compare the reviewed engineering checkpoint (M3 RC9) and M4 on a
   # single machine. The M3/M2 and historical lanes above remain mandatory.
