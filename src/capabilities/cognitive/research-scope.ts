@@ -169,8 +169,18 @@ export function requestedScope(input: string) {
     });
   question = question.replace(/(?<![a-z0-9_.-])\d{4}(?:年(?:\d{1,2}月(?:\d{1,2}日)?)?|[-/]\d{1,2}[-/]\d{1,2})(?:T[0-9:.+Z-]+|\s+\d{1,2}[:：][0-9:.+Z-]+)?/giu,
     date => { requireValue("time", date); return " "; });
+  // An explicit platform outside the fact vocabulary still restricts the
+  // question. Never collapse it into the unconstrained environment [{}].
+  const environments = requestedEnvironments(question);
+  for (const match of question.matchAll(/(?:\bon\s+|\bsupports?\s+|支持\s*|在\s*)([a-z][\w.+-]*)(?=\s|[上下面，。、？！?,!（）()]|$)/giu)) {
+    const token = match[1]!;
+    if (/^(?:the|this|that|our|project|commit|version|all|both|current)$/iu.test(token) ||
+        architecture.test(token) || environments.some(e => e.platform?.toLowerCase() === token.toLowerCase())) continue;
+    if (match[0].startsWith("在") && !/^\s*(?:上|下|是否|有|测|验证|实测|[?？]|$)/u.test(question.slice(match.index + match[0].length))) continue;
+    ambiguous = true;
+  }
   return {
-    targets: requestedVersions(question), environments: requestedEnvironments(question),
+    targets: requestedVersions(question), environments,
     labels: [...names], ambiguous, matches: (fact: Fact) => !ambiguous && tests.every(test => test(fact)),
   };
 }

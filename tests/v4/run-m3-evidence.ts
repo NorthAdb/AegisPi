@@ -450,6 +450,13 @@ try {
     const guidance = [...gaps, ...nextChecks].join(" ");
     return ["Linux x64", "Linux arm64", "Windows arm64"].filter(s => guidance.includes(s)).join(",") || "unspecified";
   }
+  for (const platform of ["AIX", "Haiku", "Ubuntu", "FreeBSD", "Linux arm64"]) {
+    assert.notEqual(coverage([flint], "Was Flint 5.4 tested on " + platform + "?"), "complete", platform);
+  }
+  assert.notEqual(coverage([flint], "Flint 5.4 在 Haiku 上有实测吗？"), "complete");
+  for (const suffix of ["", " on Linux", " on Linux x64"]) {
+    assert.equal(coverage([flint], "Was Flint 5.4 tested" + suffix + "?"), "complete");
+  }
   const auditA06 = {
     original: coverage([flint]), other: coverage([winArm]),
     correct: coverage([flint, winArm]), correctReversed: coverage([winArm, flint]),
