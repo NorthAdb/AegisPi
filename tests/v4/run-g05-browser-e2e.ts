@@ -293,6 +293,23 @@ try {
   const fileReadsAfter404 = await cdp.evalJs<number>("window.__g05Requests.filter(r => r.url.includes('/api/v3/wiki/file')).length");
   assert.equal(fileReadsAfter404, fileReadsBefore409, "404 must never fallback to path read");
 
+  // The file browser is a separate explicit read. A failed re-read must
+  // discard the previous body, including after collapse and reopen.
+  await clickConsole(cdp, "[data-vault-toggle]");
+  const fileButton = "[...document.querySelectorAll('[data-vault-browser] li button')].find(b => b.textContent.includes('QuartzG05.md'))";
+  await cdp.waitFor("Boolean(" + fileButton + ")");
+  await cdp.evalJs(fileButton + ".click()");
+  await cdp.waitFor("document.querySelector('[data-vault-browser] article')?.textContent.includes('已更新版本内容')");
+  unlinkSync(publicDocPath);
+  await cdp.evalJs(fileButton + ".click()");
+  await cdp.waitFor("document.querySelector('[data-vault-browser] [role=status]')?.textContent.includes('无法')");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-vault-browser] article')"), false);
+  await clickConsole(cdp, "[data-vault-toggle]");
+  await clickConsole(cdp, "[data-vault-toggle]");
+  await cdp.waitFor("!!document.querySelector('[data-vault-browser]')");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-vault-browser] article')"), false);
+  await clickConsole(cdp, "[data-vault-toggle]");
+
   // Drop the acknowledgement only after the real host has accepted a second
   // capture. Refresh must neither replay the POST nor create a duplicate row.
   await clickConsole(cdp, '[data-nav-view="approvals"]');

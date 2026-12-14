@@ -383,6 +383,9 @@ export const App: React.FC = () => {
     selectionSeqRef.current = 0;
     selectedIdRef.current = null;
     setPrincipalId(null);
+    setVaultPath(undefined);
+    setCognitiveItemId(undefined);
+    setCaptureRequest(0);
     setCanManageSettings(false);
     setCanManageWorkspace(false);
     setCanResearch(false);
@@ -502,7 +505,7 @@ export const App: React.FC = () => {
   const chatDraftKey = draftKey(principalId, draftEpoch, selectedConversationId ?? "new", "chat");
   const chatDraft = readDraft<unknown>(chatDraftKey);
   const openVaultFile = (file: string) => { setVaultPath(file); changeView("workspace"); };
-  const openCognitiveItem = (id: string) => { setCognitiveItemId(id); changeView("approvals"); };
+  const openCognitiveItem = (id: string) => { setCaptureRequest(0); setCognitiveItemId(id); changeView("approvals"); };
   const commands: Command[] = [
     ...views.map(({ id, label }) => ({ id: `view-${id}`, title: label, group: "视图", keywords: id, run: () => changeView(id) })),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
@@ -586,7 +589,7 @@ export const App: React.FC = () => {
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
             onResearch={canResearch ? () => setResearchDraft({}) : undefined}
-            onOpenCapture={() => { setCaptureRequest((v) => v + 1); changeView("approvals"); }}
+            onOpenCapture={() => { setCognitiveItemId(undefined); setCaptureRequest((v) => v + 1); changeView("approvals"); }}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
             onThinking={setChatThinking}

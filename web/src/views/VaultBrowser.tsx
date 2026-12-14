@@ -55,9 +55,16 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
     }
   }, [selectedPath]);
 
-  async function select(path: string) {
-    const id = ++request.current;
+  function clearSelection() {
+    request.current++;
+    setFile(undefined);
     setCompare(undefined);
+    setError("");
+  }
+
+  async function select(path: string) {
+    clearSelection();
+    const id = request.current;
     try {
       const { data } = await cognitiveApi.file(path);
       if (id !== request.current) return;
@@ -71,8 +78,7 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
   }
 
   const switchSection = (next: typeof sections[number]) => {
-    request.current++;
-    setFile(undefined);
+    clearSelection();
     setSection(next);
   };
   const archive = file?.relPath.match(/^(raw\/.+)\/(?:source\.md|critique\.json)$/u)?.[1];
@@ -98,7 +104,7 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
   }
   return <Card className="rounded-xl border border-line bg-canvas p-4">
     <Button type="button" hierarchy="tertiary" data-vault-toggle aria-expanded={open}
-      className="w-full !justify-start text-left font-semibold rounded-lg" onClick={() => setOpen((value) => !value)}>
+      className="w-full !justify-start text-left font-semibold rounded-lg" onClick={() => { if (open) clearSelection(); setOpen(!open); }}>
       <span aria-hidden="true">{open ? "▼" : "▶"}</span> Vault 浏览器</Button>
     {open && <div className="mt-3 space-y-3" data-vault-browser>
       <div role="tablist" aria-label="Vault 目录" className="flex flex-wrap gap-2">
@@ -135,7 +141,8 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
             <Button hierarchy="tertiary" className={button} onClick={() => setSource(!source)}>{source ? "渲染视图" : "源码视图"}</Button>
             {target && <Button hierarchy="tertiary" className={button} onClick={async () => {
               if (compare) { setCompare(undefined); return; }
-              const id = request.current;
+              const id = ++request.current;
+              setError("");
               try {
                 const { data } = await cognitiveApi.file(target);
                 if (id !== request.current) return;

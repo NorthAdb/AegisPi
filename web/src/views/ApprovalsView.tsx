@@ -100,6 +100,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [cogVisible, setCogVisible] = useState(false);
   const [canCapture, setCanCapture] = useState(false);
   const [items, setItems] = useState<CognitiveItemView[]>([]);
+  const [pinFailed, setPinFailed] = useState(false);
   const [pinnedItem, setPinnedItem] = useState<CognitiveItemView>();
   const [proposals, setProposals] = useState<WikiProposalView[]>([]);
   const [cogView, setCogView] = useState<CognitiveView>("active");
@@ -179,7 +180,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       setProposals(nextProposals);
       setCogChecked(true);
       setSelectedItemId((prev) => {
-        if (prev && nextItems.some((item) => item.id === prev)) return prev;
+        if (prev && (prev === cognitiveItemId || nextItems.some((item) => item.id === prev))) return prev;
         return nextItems[0]?.id ?? null;
       });
       setSelectedProposalId((prev) => {
@@ -190,19 +191,30 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       if (active) setCogChecked(true);
     });
     return () => { active = false; };
-  }, [cogRefresh, itemPage, proposalPage, settingsOpen, cogView, hideSkipped]);
+  }, [cogRefresh, itemPage, proposalPage, settingsOpen, cogView, hideSkipped, cognitiveItemId]);
+
+  useEffect(() => {
+    setPinnedItem(undefined);
+    setPinFailed(false);
+    if (!cognitiveItemId) return;
+    setActiveTab("items");
+    setSelectedItemId(cognitiveItemId);
+    setMobileDetail(true);
+  }, [cognitiveItemId]);
 
   useEffect(() => {
     if (!cognitiveItemId) return;
     let active = true;
-    setActiveTab("items");
-    setSelectedItemId(cognitiveItemId);
-    setMobileDetail(true);
+    function update(item?: CognitiveItemView) {
+      if (!active) return;
+      setPinnedItem(item);
+      setPinFailed(!item);
+    }
     void cognitiveApi.item(cognitiveItemId).then(({ data }) => {
-      if (active) setPinnedItem(data.ok ? data.item : undefined);
-    }).catch(() => {});
+      update(data.ok ? data.item : undefined);
+    }).catch(() => update());
     return () => { active = false; };
-  }, [cognitiveItemId, cogRefresh]);
+  }, [cognitiveItemId, cogRefresh, settingsOpen]);
 
   useEffect(() => {
     if (captureRequest > 0) {
@@ -538,11 +550,15 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   }
 
   // Full Knowledge Inbox Master-Detail Workbench (Standard Vault bound)
-  const displayItems = pinnedItem && !items.some((i) => i.id === pinnedItem.id) ? [pinnedItem, ...items] : items;
-  const activeItem = displayItems.find((i) => i.id === selectedItemId) ?? displayItems[0] ?? null;
+  const visibleItems = pinFailed ? items.filter(item => item.id !== cognitiveItemId) : items;
+  const displayItems = pinnedItem && !visibleItems.some(i => i.id === pinnedItem.id) ? [pinnedItem, ...visibleItems] : visibleItems;
+  const activeItem = displayItems.find(i => i.id === selectedItemId) ??
+    (selectedItemId === cognitiveItemId ? null : displayItems[0] ?? null);
   const activeItemIndex = activeItem ? displayItems.findIndex((i) => i.id === activeItem.id) : -1;
   const activeProposalIndex = activeProposal ? proposals.findIndex((p) => p.id === activeProposal.id) : -1;
   const linkedProposals = activeItem ? proposals.filter((p) => p.originId === activeItem.id) : [];
+
+  const linkedPending = linkedProposals.filter(p => p.status === "PENDING");
 
   const openDetailOnMobile = () => {
     if (listScrollRef.current) savedScrollTopRef.current = listScrollRef.current.scrollTop;
@@ -1044,25 +1060,27 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 {linkedProposals.length > 0 && (
                   <section className="rounded-xl border border-line bg-accent-surface p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-ink font-medium">
-                      该资料已生成 {linkedProposals.length} 份 Wiki 修订提案（需核对 Diff 后手动决定）。
+                      本页有 {linkedProposals.length} 份关联提案，其中 {linkedPending.length} 份待审。
                     </span>
                     <Button
                       hierarchy="tertiary"
                       type="button"
                       className="btn-framed px-2.5 py-1 rounded-md text-xs"
                       onClick={() => {
-                        setSelectedProposalId(linkedProposals[0]!.id);
+                        setSelectedProposalId((linkedPending[0] ?? linkedProposals[0]!).id);
                         setActiveTab("proposals");
                       }}
                     >
-                      前往审阅提案
+                      {linkedPending.length ? "前往审阅提案" : "查看关联提案"}
                     </Button>
                   </section>
                 )}
               </article>
             ) : (
               <div className="p-8 text-center text-sm text-muted">
-                从左侧选择一条资料查看要点、原文摘录与相关笔记。关闭阅读不会发起后台研究。
+                {pinFailed && selectedItemId === cognitiveItemId ? <>
+                  此资料暂不可用。<button type="button" className="underline" onClick={reloadCognitive}>重新读取</button>
+                </> : "从左侧选择一条资料查看要点、原文摘录与相关笔记。关闭阅读不会发起后台研究。"}
               </div>
             )
           )}
@@ -1232,7 +1250,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               )}
             </div>
             <span className="text-xs text-muted">
-              {linkedProposals.length > 0 ? `已有 ${linkedProposals.length} 份待审提案` : "未改动 Wiki"}
+              {linkedProposals.length > 0 ? `本页待审 ${linkedPending.length} 份` : "本页无关联提案"}
             </span>
           </footer>
         )}
