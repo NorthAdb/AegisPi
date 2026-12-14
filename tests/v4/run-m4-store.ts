@@ -36,6 +36,28 @@ function setup(file = ":memory:", authorized = true) {
   return { db, task, repo, w };
 }
 
+function deferredFairness() {
+  const { db, task, repo, w } = setup();
+  try {
+    // Four batches of ten unavailable origins become eligible again after
+    // four 15s ticks. A newer, overdue watch must precede that second pass.
+    for (let i = 1; i < 40; i++) repo.create({ ...intent(task, randomUUID()), now: now + i });
+    const ready = repo.create({ ...intent(task, randomUUID()), now: now + 40 });
+    for (let i = 0; i < 4; i++) {
+      const at = now + minute + 100 + i * 15_000;
+      const batch = repo.due(owner, at);
+      assert.equal(batch.length, 10);
+      if (!i) assert.equal(batch[0]!.watchId, w.watchId);
+      for (const item of batch) {
+        assert.notEqual(item.watchId, ready.watchId);
+        assert.ok(repo.defer(item, at));
+      }
+    }
+    assert.equal(repo.due(owner, now + 2 * minute + 100)[0]!.watchId, ready.watchId);
+    assert.equal(repo.latest(w), null);
+  } finally { db.close(); }
+}
+
 // An unconfirmed observation is neither a new numeric baseline nor an
 // already-delivered change. A fresh check may later confirm those same bytes.
 function delayedConfirmation() {
@@ -846,6 +868,7 @@ else if (process.argv[2] === "--victim") victim(process.argv[3]!, process.argv[4
 else {
   const root = mkdtempSync(path.join(tmpdir(), "aegis-m4-watch-"));
   try {
+    deferredFairness();
     delayedConfirmation();
     noResolver();
     const hints = watchHints();

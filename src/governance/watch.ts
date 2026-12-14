@@ -223,7 +223,7 @@ export function createWatchStore(db: DatabaseSync) {
     return db.prepare(watchSql + ` AND runtime_epoch=? AND scope_epoch=? AND active=1
       AND policy_revision=? AND next_due_at<=? AND NOT EXISTS (
         SELECT 1 FROM watch_checks c WHERE c.watch_id=w.watch_id AND status='running'
-      ) ORDER BY coalesce(last_checked_at,w.created_at),watch_id LIMIT ?`)
+      ) ORDER BY next_due_at,coalesce(last_checked_at,w.created_at),watch_id LIMIT ?`)
       .all(...ownerArgs(owner), actor.runtimeEpoch, actor.scopeEpoch, vaultPolicyRevision(db, owner), now, pageSize(limit))
       .map(decodeWatch);
   }
