@@ -2,7 +2,8 @@ import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { isGrokBriefing, parseGrokBriefing } from "./grok-bridge.ts";
-import type { CognitiveItem, CognitiveSource } from "../../governance/cognitive-store.ts";
+import { captureTitle, type CaptureEntry } from "./capture-entry.ts";
+import type { CognitiveItem } from "../../governance/cognitive-store.ts";
 import { fetchWebPage, scanWebText } from "../web/reader.ts";
 import { parseWebUrl, type WebHttpFixture } from "../web/http.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
@@ -11,8 +12,7 @@ import type { createVaultWriter } from "./vault-writer.ts";
 export const CAPTURE_LIMIT = 20;
 export const CAPTURE_TEXT_BYTES = 64 * 1024;
 export const UNTRUSTED_CAPTURE = "untrusted_external_web_data";
-export type CaptureEntry = { title: string; url: string | null; text: string | null; hash: string | null;
-  kind?: CognitiveSource; warnings?: string[] };
+export type { CaptureEntry } from "./capture-entry.ts";
 
 export function canonicalCaptureUrl(value: string): string {
   const url = parseWebUrl(value);
@@ -28,14 +28,6 @@ export function canonicalCaptureUrl(value: string): string {
 }
 
 export type CaptureMode = "auto" | "briefing" | "batch";
-
-export function captureTitle(text: string): string {
-  const cleaned = text.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
-    .replace(/https?:\/\/[^\s<>]+/giu, "").replace(/[`*#_]/gu, "").replace(/\s+/gu, " ").trim();
-  const firstSentence = cleaned.split(/[。！？!?](?:\s*|$)/u, 1)[0] ?? "";
-  const chars = Array.from(firstSentence || cleaned || "未命名资料");
-  return chars.length > 48 ? chars.slice(0, 48).join("") + "…" : chars.join("");
-}
 
 export function captureLinks(text: string) {
   const links = new Map<string, { label: string; url: string }>();

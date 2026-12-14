@@ -1,7 +1,7 @@
 import { sha256Hex } from "../../governance/canonical.ts";
 import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
-import { captureTitle, type CaptureEntry } from "./capture.ts";
+import { captureTitle, type CaptureEntry } from "./capture-entry.ts";
 
 export const GROK_BRIEFING_TAG = "[Grok-Briefing]";
 export const GROK_BRIEFING_LIMIT = 20;
