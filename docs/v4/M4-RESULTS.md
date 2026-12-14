@@ -105,3 +105,12 @@ M4_PRE
 - 三个浏览器实例（Linux Chrome、Windows Edge 和 Chrome）各 32/32 帧与 8 次复查、1 个待办、1 个提醒、2 次取消。夜间提示 5/5、缩放窄窗焦点 6/6、识别提示 2/2 与撤回 3/3 均过。
 - M3 [Linux 20/20](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336584) 与 [Windows 50/51](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336570)。Windows 仅 M2 签收检出的 G05 严格截图失败：Edge 等 `[data-wiki-hit]` 20 s，`capture-g05-evidence.ts:496`，总耗时 27,935 ms 退出 1。仅 38/58；候选自身 58/58（11,242 ms，退出 0），研究 40/40，合计 136/156，配对未完成。属于**硬失败**，不同于历史减动焦点六红。两端各独立可见字形实测不补缺图。Windows R08C 候选 / 同机签收为 93,544 / 93,654 ms，均退出 0。
 - [Linux Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336469) 候选 30 对 p95 增量 **89.095048 ms > 20**，退出 1；签收 M2 同机后测在第 348 行先因 summary 预留 1≠0 退出 1，**未进入计时**，两者不是同一种失败。[Windows Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151192336529) 30 对 13.7822 ms，新增模型请求 0。
+
+### [同 SHA 仅重跑两个失败作业：9/10，仍退回](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/attempts/2)
+
+[逐项映射、原始时延、第二次 Windows 收据及 156 张图摘要](evidence/M4/retest-49149326074-attempt-2.json)。另外八个作业沿用初测；新旧 ID 不同，但返回的步骤和日志逐字相同，各对保留一份日志摘要。历史分、M4 和 Linux M3 等都**没有再跑**。
+
+1. [Windows M3](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151349547213) 硬命令 51/51；签收与候选严格截图均退出 0，10,236 / 10,006 ms，各自 58/58、两套旧探针均有效、独立可见字形通过，另研究 40/40。[本次 Windows 包](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/artifacts/16712290667) 与沿用的三个包合计 816/816，不将初测缺图补成通过。环境准备 18,251 ms，25 s 前置检查 11,151 / 11,186 ms，后置 10,924 / 10,909 ms，R08C 候选和签收 56,942 / 56,133 ms 均退出 0。六项签收旧减动焦点诊断仍失败；候选相关门禁通过。
+2. [Linux Watchdog](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/job/151349547490) 候选 30 对、额外物理请求 0、p95 成对增量 **18.580432 ms，退出 0**。后置签收 M2 已通过原 348 行，进入计时并实跑 30 对；第 12、18 对分别增加 20.975178、22.833212 ms，第 29 小为 **20.975178 ms > 20**，第 371 行退出 1。初测的预留行异常与本次性能失败是两个独立观测。
+
+同 SHA 的一次定向复验到此结束。虽然四个命令集合合计 109/109，独立 Watchdog 作业仍失败。不能用不同尝试中较好的数据拼接通过。技术决定：**第二候选未放行**。

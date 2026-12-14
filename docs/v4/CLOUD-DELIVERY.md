@@ -115,3 +115,9 @@ M3 放行 `e04c1c9c5c68ad38ec50216257be35290ea87500`；文档推送另触发 [49
 首版 [9025483caf / 49145873559](https://github.com/NorthAdb/AegisPi/actions/runs/49145873559) 退回，未重跑。首轮异常及修复逐项见 [M4-AUDIT](M4-AUDIT.md)，[实测和原件](M4-RESULTS.md) 保持该时点的 6/10。已在云端合成数据上重验治理、陈述、跨指标与相邻反例；真实双端、自动化 UI、恢复与独立复审以新 SHA 为准。
 
 下一步：核对草稿 PR 最新 head、实际 merge 测试树及同轮 10 项；按[测试说明](../../tests/README.md)复跑。先查 `node tests/v4/run-v4-integration.ts --views`、`node tests/stage3/run-watchdog.ts`、`node tests/stage3/run-r08c-web.ts`，并完整保留原历史、M3 和 M4 的每一项。不能用签收对照、旧绿灯或模块测试解除新失败。仅在独审同意后转入独立的跨阶段总审。
+
+### M4 第二候选退回与下一步 · 2026-12-14 UTC
+
+草稿分支 `dd7eb316d466f8fd6b3fb4e40e1208184c941cae`，实测 `5bf9a32e377e8a1bfe0ef32aa0d56eee72ed3cf2`。[初测](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/attempts/1) 8/10：Linux Watchdog 候选超限、同机签收未到计时；Windows M3 签收截图缺 20 张。[两个失败作业同 SHA 复验](https://github.com/NorthAdb/AegisPi/actions/runs/49149326074/attempts/2) 9/10：Windows 补测 51/51 命令、156/156 图；Linux 候选通过，但签收版增量 20.975178 ms > 20。第二候选不再重跑；[原始记录](M4-RESULTS.md)与[独审和计时干扰对照](M4-AUDIT.md)各自保留。
+
+下一检出只做已复核的同机双树先安装、各固定静置 10 秒与整体计数记录，再全跑 10 项。先按 `node tests/stage3/run-watchdog.ts` 在同一 runner 独立核对两次进程的实际退出与分位数；复核最新合测 SHA、两端四包、原 107 步及新反例，作出独立 M4 阶段决定前不进入总审。无合并、标签或正式签收。
