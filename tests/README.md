@@ -2,6 +2,10 @@
 
 ## v4 M4 关注与复查，以及跨阶段总审
 
+PR #3 终审回归沿用原入口。运行 `node tests/v4/run-m3-evidence.ts` 核对未识别平台的缺口、相邻撤回及无关产品对照。运行 `node tests/v4/run-m4-store.ts` 核对 40 条阻塞关注与第 41 条正常关注的调度次序。运行 `node tests/v4/run-m4-runtime.ts` 核对同文定时复查，增加一轮后共 7 次定时检查，模型请求仍为 3 次。检查完整版本、判断、费用和实际请求数，保留歧义后重试。
+
+来源正反例单独运行 `node tests/v4/run-m4-provenance.ts`，需要完整历史及 `origin/codex/archive-v4-m3-m4-44d4c93f`。CI 在类型与构建作业中执行，不计入 H01～H05 分母。
+
 [总审与复验步骤](../docs/v4/INTEGRATION-AUDIT.md)给出同批八步、两端原包、关停与恢复，以及可选的独立 Lumen 对照（纯文本，须先检查，仅 Linux 临时合成环境验证）。受审产品与最终说明版的新运行分开核实。
 
 使用完整 Git 历史和锁定工具链，按 [M4 契约](../evals/v4-m4/acceptance-contract.json) 和 [实测表](../docs/v4/M4-RESULTS.md) 在仓库根运行，先为根和 web 分别 `npm ci`，完成类型检查及前端生产构建。使用临时双库、独立 Vault、合成资料、环回网页及替身模型。不要指向个人数据目录或真实服务。以下检查与既有 M0～M3、G01～G06 各自独立，不能互相代替。
