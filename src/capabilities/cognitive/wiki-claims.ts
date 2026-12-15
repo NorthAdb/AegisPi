@@ -318,14 +318,28 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
       !["url", "text", "batch_paste"].includes(source.kind) ||
       (input.pasted && !/\b[A-Za-z][\w-]+[ \t]+v?\d+\.\d+/u.test(source.content)) ||
       /project-test:|personal-decision:/iu.test(source.content)) return;
-  const rows = factsOf(source).filter(fact => {
+  const eligible = factsOf(source).filter(fact => {
     const text = fact.unit.text;
     return !/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(text) &&
       !fact.record && !fact.context && text.length >= 14 && text.length <= 420 &&
       /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(text) &&
       !/https?:|[#*_]{2}/iu.test(text) &&
       source.content.indexOf(text) === source.content.lastIndexOf(text);
-  }).slice(0, 8);
+  });
+  // Never truncate a paragraph at the quota or silently drop a correction.
+  // Only separately delimited web paragraphs can stand on their own.
+  const rows: Fact[] = [];
+  if (input.pasted) {
+    if (eligible.length > 8 || omittedQualifier(source.content, eligible)) return;
+    rows.push(...eligible);
+  } else {
+    if (/有误|更正|勘误|撤回|\b(?:correction|erratum|retracted|confined to)\b/iu.test(source.content)) return;
+    const byText = new Map(eligible.map(fact => [fact.unit.text, fact]));
+    for (const block of source.content.split(/\r?\n[ \t]*\r?\n/u)) {
+      const paragraph = sentences(block).map(unit => byText.get(unit.text));
+      if (paragraph.every((row): row is Fact => !!row) && rows.length + paragraph.length <= 8) rows.push(...paragraph);
+    }
+  }
   if (!rows.length) return;
   const first = rows[0]!.unit.text;
   const label = source.content.split(/\r?\n/u, 1)[0]?.trim().replace(/^#\s+/u, "");

@@ -104,8 +104,12 @@ export function createWikiCompiler(options: {
     function persist(raw: string, finishRequest: boolean) {
       check();
       const verified = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
-      const card = !verified.approved && !uncertain &&
-        !verified.gaps.some(g => ["unverified_promotion", "coverage_incomplete", "source_stale", "record_origin_unverified"].includes(g))
+      // Reformat grounded statements only. A missing or contradicted claim
+      // must stay visible as a blocked draft, even for a brand-new topic.
+      const document = !input.pasted && /\r?\n[ \t]*\r?\n/u.test(source.content.trim());
+      const card = !verified.approved && !uncertain && verified.gaps.every(g =>
+        ["heading_unbound", "heading_mismatch", "compound_claim"].includes(g) ||
+        document && ["qualifier_omitted", "missing_version"].includes(g))
         ? sourceCard(input, rename?.title) : undefined;
       const result = card ?? verified;
       if (card) raw = "# " + card.heading + "\n" + card.claims.map(c => c.text).join("\n");

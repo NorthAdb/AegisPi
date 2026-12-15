@@ -110,6 +110,16 @@ function rejectBlocked(f: Fixture) {
   assert.equal(f.store.decideProposal(owner, row.proposal_id, "REJECTED"), false);
 }
 
+function excerptScope(f: Fixture) {
+  const fact = "Atlas 2.0 supports Linux.";
+  for (const tail of ["该说法有误。", " Support is confined to ARM64.", "\nOnly on ARM64."]) {
+    const row = f.capture(fact + tail).propose("# Atlas\n" + fact);
+    assert.equal(row.status, "NEEDS_REVIEW");
+    assert.equal(f.open().review(row.proposal_id)?.canApply, false);
+  }
+  assert.deepEqual(f.writes, []);
+}
+
 function rebuild(f: Fixture) {
   const first = "Cedar observations include cones.";
   const second = "Cedar records include drawings.";
@@ -368,7 +378,7 @@ async function lint(f: Fixture) {
   assert.equal(f.conflicts().length, 1);
 }
 
-for (const check of [rejectBlocked, rebuild, revoke, conflict, ambiguous, legacy, lint,
+for (const check of [rejectBlocked, excerptScope, rebuild, revoke, conflict, ambiguous, legacy, lint,
   ambiguousBeyondTopFive, uniqueBeyondTopFive, competingTitleDuringWorker, competingTitleBeforeApply, historicalReceipt]) {
   const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m2-decisions-"));
   try {
