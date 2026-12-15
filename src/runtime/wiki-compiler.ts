@@ -136,8 +136,9 @@ export function createWikiCompiler(options: {
     }
     return {
       target, newPage: !previous,
-      // A complete, independently verified extract needs no worker round trip.
-      excerpt: !uncertain && !previous && (!input.pasted || item.title.endsWith("…"))
+      // Only web documents have independently delimited paragraphs. A
+      // shortened paste title says nothing about the scope of the next sentence.
+      excerpt: !uncertain && !previous && !input.pasted
         ? sourceCard(input, rename?.title) : undefined,
       material: compileMaterial(input),
       propose: (raw: string) => persist(raw, false),
