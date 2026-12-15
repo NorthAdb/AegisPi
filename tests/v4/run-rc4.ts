@@ -5,6 +5,13 @@ import { documentScan } from "../../src/capabilities/web/document.ts";
 import { evidencePool, synthesis } from "../../src/runtime/research-synthesis.ts";
 import { defaultConversationTitle } from "../../src/runtime/conversation-transcript.ts";
 
+import { matchingTargets } from "../../src/runtime/wiki-compiler.ts";
+
+const topics = { relatedTitles: () => ["Atlas 2.4.2", "Atlas", "Other 1.0"].map(title => ({ title, path: title })) };
+const doc = "Atlas 2.0\n\nAtlas 2.4.2 and Other 1.0";
+const matched = (title: string) => matchingTargets(topics as unknown as Parameters<typeof matchingTargets>[0], doc, undefined, title);
+assert.deepEqual(matched("Atlas 2.0").map(row => row.path), ["Atlas", "Other 1.0"]);
+assert.equal(matched("Atlas 3.0").length, 3);
 const link = "https://github.com/honojs/hono/blob/main/README.md";
 const input = "参考链接：“" + link + "”，2026-12-15。";
 assert.equal(parseCaptureBatch(input)[0]?.url, link);

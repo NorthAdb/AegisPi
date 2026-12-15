@@ -120,8 +120,8 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
               return <p key={id}>{label(claims[i]!)} · {primary[i]} {reference(i)}</p>;
             })}
           </div>)}
-        {answer.lines?.map(({text, claimId}, index) => <p key={index}>{text} {reference(order.get(claimId)! - 1)}</p>)}
-        {!answer.lines?.some(line => line.text.startsWith("需核对")) && <p>下一步 · {({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
+        {answer.lines?.filter(line => /^(需核对|建议)/u.test(line.text)).map(({text, claimId}, index) => <p key={index}>{text} {reference(order.get(claimId)! - 1)}</p>)}
+        {!answer.lines?.some(line => /^(需核对|建议)/u.test(line.text)) && <p>下一步 · {({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
           installation: "在隔离目录按文档核对依赖和安装步骤，记录版本和首个失败步骤。",
           cost: "用同一小任务记录实际用量与耗时，对比现有方案。",
           reproduction: "选一条关键能力，用最小样例对照预期输出并保存结果。" })[answer.next]}</p>}

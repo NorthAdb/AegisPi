@@ -71,7 +71,8 @@ export function createWikiReview(options: {
       }
     }
     if (row.status === "PENDING" || row.status === "WRITING") {
-      if (!published && matchingTargets(knowledge, source.content, target).length) return stale();
+      if (!published && matchingTargets(knowledge, source.content, target,
+        origin.canonical_url && !JSON.parse(origin.connections_json ?? "[]").length ? origin.title : undefined).length) return stale();
       const draft = typeof data.excerptHeading === "string"
         ? sourceCard({ title: origin.title, target, source, previous, pasted: !origin.canonical_url }, data.excerptHeading) ?? stale()
         : verifyWikiDraft({ title: origin.title, target, source, previous, pasted: data.pasted === true && !origin.canonical_url,

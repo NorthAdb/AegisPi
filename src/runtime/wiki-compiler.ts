@@ -12,13 +12,20 @@ import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.t
 type Wiki = ReturnType<typeof createWikiStore>;
 const stale = (): never => { throw new Error("wiki_revision_stale"); };
 
-export function matchingTargets(knowledge: Wiki, body: string, except?: string) {
+// A versioned README can mention another release in its change log. A
+// different release is not an edit target. Unversioned headings, other
+// products and explicit links still require the original ambiguity check.
+export function matchingTargets(knowledge: Wiki, body: string, except?: string, documentTitle?: string) {
+  const versioned = /^([a-z][\w.+-]*) v?(\d+(?:\.\d+)+)$/iu;
+  const release = documentTitle && body.startsWith(documentTitle + "\n\n") ? versioned.exec(documentTitle) : null;
   const normal = (s: string) => s.normalize("NFC").trim().toLowerCase();
   const words = (s: string) => normal(s).match(/[\p{L}\p{N}]+/gu) ?? [];
   const document = normal(body);
   const stream = " " + words(body).join(" ") + " ";
   return knowledge.relatedTitles(except).flatMap(hit => {
     const title = normal(hit.title);
+    const other = release && versioned.exec(title);
+    if (release && other && normal(release[1]!) === other[1] && release[2] !== other[2]) return [];
     if (title.length < 2 || !/\p{L}/u.test(title)) return [];
     const position = /\p{Script=Han}/u.test(title) ? document.indexOf(title) :
       stream.indexOf(" " + words(title).join(" ") + " ");
@@ -33,7 +40,7 @@ function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string, linked
   const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
   const { hits, coverage } = knowledge.search(query, 5, "related");
   if (coverage.indexLag) return stale();
-  const matches = matchingTargets(knowledge, body);
+  const matches = matchingTargets(knowledge, body, undefined, !linked && item.canonical_url ? item.title : undefined);
   // A multi-topic source may still be useful to the operator. Keep one
   // deterministic comparison, but no writable proposal until disambiguated.
   matches.sort((a, b) => a.position - b.position || (a.path < b.path ? -1 : 1));
@@ -114,7 +121,7 @@ export function createWikiCompiler(options: {
       const result = card ?? verified;
       if (card) raw = "# " + card.heading + "\n" + card.claims.map(c => c.text).join("\n");
       // A competing page can arrive while the worker is running.
-      const ambiguousNow = uncertain || matchingTargets(knowledge, body, target).length > 0;
+      const ambiguousNow = uncertain || matchingTargets(knowledge, body, target, !links.length && item.canonical_url && !rename ? item.title : undefined).length > 0;
       if (ambiguousNow) result.gaps.push("target_ambiguous");
       const summary = result.approved && !ambiguousNow ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
         (claim.assessment as { support?: string }).support === "supported")?.text : null;

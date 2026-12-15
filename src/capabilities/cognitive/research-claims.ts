@@ -173,13 +173,20 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
       if (snapshot.source.kind === "item" && snapshot.coverage === "extracted") {
         const terms = [...new Set(question.toLowerCase().match(/[a-z0-9][a-z0-9.+_-]*|[\p{Script=Han}]{2}/gu) ?? [])].slice(0, 32);
         const candidates = facts.filter(f => !f.record && f.unit.text.length >= 14 && f.unit.text.length <= 600 &&
-          !/见.{0,20}指南|^挂接式 .*Quota|参与贡献|贡献指南|版权|许可证|copyright|contributing|\.md\b|https?:|[?？]|想了解|请问/iu.test(f.unit.text) &&
+          !/^[\d/-]+ · |^\/|^改用 --|^\d+ 秒看懂|见.{0,20}指南|^[^。]{1,14} · [\w ]+。$|参与贡献|贡献指南|感谢|你们|贡献代码|版权|许可证|标识使用|衍生作品|衍生分发|保留所有权利|copyright|contributing|\.md\b|https?:|[?？]|想了解|请问/iu.test(f.unit.text) &&
           /[。.!！]$/u.test(f.unit.text)).map(f => ({
-          f, score: (hits.some(hit => hit.includes(f.unit.text)) ? 3 : 0) +
+          f, score: (hits.some(hit => hit.includes(f.unit.text)) ? 1 : 0) +
+            (/会话|任务|工作流|中断|续跑|恢复|重启|工作台|执行交给|workflow|resume/iu.test(question) &&
+              /中断|续跑|恢复执行|执行交给|跟进对话|重启后|断点|resume/iu.test(f.unit.text) ? 7 : 0) +
             (/需要 |暂不支持|中断后|恢复执行|requires? |under \d/iu.test(f.unit.text) ? 4 : 0) +
             (/(?:windows|linux|macos|python|node\.js|attached|中断|恢复|依赖)/iu.test(f.unit.text) ? 2 : 0) + terms.filter(t => f.unit.text.toLowerCase().includes(t)).length,
         })).filter(r => r.score).sort((a, b) => b.score - a.score);
-        for (const { f } of candidates.slice(0, Math.max(0, 8 - leads.length))) {
+        // Keep room for both prerequisites and workflow, even when one
+        // section repeats the same keyword in every sentence.
+        const constraints = candidates.filter(({ f }) =>
+          /需要 |暂不支持|不支持|仅限|requires? |under \d/iu.test(f.unit.text));
+        const ranked = new Set([...constraints.slice(0, 3), ...candidates]);
+        for (const { f } of [...ranked].slice(0, Math.max(0, 8 - leads.length))) {
           const { claim } = rowOf(snapshot, f, [], now);
           claim.origin = "unclassified";
           claim.assessment.support = "needs_review";

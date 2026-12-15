@@ -5,9 +5,11 @@ export const synthesisPrompt = [
   "Finish by returning a single JSON object. Choose a verdict trial or defer, select the most relevant capability",
   "and limitation citations in priority order, and choose one concrete next check (compatibility, installation, cost, reproduction).",
   "Each citation must be a supplied integer id. Never list a personal memo or a negative statement as a capability. Never claim local execution. Leave missing categories empty and set gap true.",
-  "Also give Chinese lines: 文档说明：<exact full quote> [k] or 尚待核对：<exact full quote> [k].",
+  "Address workflow, prerequisites, limitations and unknowns separately. Use the same language as the user.",
+  "You may use Chinese recommendations like 建议先在隔离目录核对依赖 [k] and questions like 需核对…？ [k].",
+  "Do not repeat the evidence. Give one concrete recommendation and one next question, each with a matching [k].",
   "For the next step supply a concrete question 需核对…？ [k] using terms in that quote. No other claims.",
-  'Shape: {"tool":"finish","gap":true,"answer":{"verdict":"defer","capabilities":[1],"limitations":[2],"next":"compatibility","lines":["文档说明：<quote> [1]","需核对…？ [2]"]}}',
+  'Shape: {"tool":"finish","gap":true,"answer":{"verdict":"defer","capabilities":[1],"limitations":[2],"next":"compatibility","lines":["建议先核对目标平台能否运行工作台 [1]","需核对…？ [2]"]}}',
 ].join(" ");
 
 export function evidencePool(rows: Evidence[], question = "") {
@@ -35,6 +37,12 @@ export function synthesis(answer: unknown, pool: ReturnType<typeof evidencePool>
       capabilities.some(id => limitations.includes(id)) || (!capabilities.length && a.verdict === "trial")) return;
   if (capabilities.some(id => /没有在我的|尚未实测|未验证|不支持|暂不|cannot|does not/iu.test(
     pool.find(p => p.claimId === id)!.quote))) return;
+  const recommendations = [
+    ["建议先在隔离目录核对依赖", /依赖|需要 |安装|requires?|dependencies/iu],
+    ["建议先用可丢弃的任务验证中断后能否续跑", /中断|恢复|续跑|resume/iu],
+    ["建议先核对目标平台能否运行工作台", /Windows|macOS|Linux|workbench/iu],
+    ["建议记录一次试跑的用量和耗时", /用量|耗时|成本|额度|cost|quota/iu],
+  ] as const;
   const lines: { text: string; claimId: string }[] = [];
   if (Array.isArray(a.lines)) for (const line of a.lines.slice(0, 6)) {
     if (typeof line !== "string") continue;
@@ -43,7 +51,8 @@ export function synthesis(answer: unknown, pool: ReturnType<typeof evidencePool>
     if (!ref || ![...capabilities, ...limitations].includes(ref.claimId)) continue;
     const text = match![1]!;
     if (/实测|验证通过|已验证|确认支持|tested|verified/iu.test(text)) continue;
-    if (text === "文档说明：" + ref.quote || text === "尚待核对：" + ref.quote ||
+    if (recommendations.some(([message, re]) => message === text && re.test(ref.quote)) ||
+        text === "文档说明：" + ref.quote || text === "尚待核对：" + ref.quote ||
         /^需核对[^。！?!？]{4,90}？$/u.test(text) &&
         (text.match(/[\w-]{3,}|[\p{Script=Han}]{2}/gu) ?? []).some(term => ref.quote.includes(term))) {
       lines.push({ text, claimId: ref.claimId });

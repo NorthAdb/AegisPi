@@ -231,7 +231,7 @@ export function createResearchLoop(options: ResearchServices) {
       controls.set(task.ownerTaskId, control);
       emit(active);
       const signal = AbortSignal.any([control.signal, execution.signal,
-        AbortSignal.timeout(Math.max(1, Math.min(45_000, request.deadlineAt - now())))]);
+        AbortSignal.timeout(Math.max(1, Math.min(synthesize ? 90_000 : 45_000, request.deadlineAt - now())))]);
       assertActive();
       if (duplicate) {
         finishResearchStep(db, task, { step: step.step, inputHash: hash, status: "failed",
