@@ -118,10 +118,11 @@ export function createCognitiveStore(db: DatabaseSync) {
       return db.prepare("UPDATE cognitive_items SET dismissed_at = ? WHERE " + ownerWhere +
         " AND dismissed_at IS NULL AND verdict = 'skip'").run(Date.now(), ...ownerArgs(owner)).changes;
     },
-    retry(owner: CognitiveOwner, id: string) {
-      return db.prepare(`UPDATE cognitive_items SET status = 'QUEUED', updated_at = ?, error_code = NULL,
-        pi_task_id = NULL, dismissed_at = NULL WHERE ${ownerWhere} AND item_id = ? AND status = 'FAILED'`)
-        .run(Date.now(), ...ownerArgs(owner), id).changes === 1;
+    retry(owner: CognitiveOwner, id: string, reviewDigest?: string) {
+      return db.prepare(`UPDATE cognitive_items SET status = 'QUEUED', updated_at = ?, error_code = ?,
+        pi_task_id = NULL, dismissed_at = NULL WHERE ${ownerWhere} AND item_id = ? AND status = 'FAILED'
+        AND (? IS NULL OR (content_sha256 = ? AND error_code = 'cognitive_injection_quarantined'))`)
+        .run(Date.now(), reviewDigest ? 'review_png' : null, ...ownerArgs(owner), id, reviewDigest ?? null, reviewDigest ?? null).changes === 1;
     },
     recover(owner: CognitiveOwner) {
       return db.prepare("SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND " + activeWhere + " ORDER BY created_at, rowid")
@@ -184,8 +185,8 @@ export function createCognitiveStore(db: DatabaseSync) {
       // A revision is applied only through the fingerprint-bound WRITING transition.
       if (revised && (status === "REJECTED" || status === "SUPERSEDED")) {
         const changed = db.prepare("UPDATE wiki_revisions SET status=?, decided_at=? WHERE " +
-          ownerWhere + " AND proposal_id=? AND (status='PENDING' OR (status='NEEDS_REVIEW' AND ?='SUPERSEDED'))")
-          .run(status, Date.now(), ...ownerArgs(owner), id, status).changes;
+          ownerWhere + " AND proposal_id=? AND status IN ('PENDING','NEEDS_REVIEW')")
+          .run(status, Date.now(), ...ownerArgs(owner), id).changes;
         if (changed === 1) return true;
       }
       if (!["APPLIED", "REJECTED", "CONFLICT_SAVED", "SUPERSEDED"].includes(status)) return false;

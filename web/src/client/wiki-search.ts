@@ -21,6 +21,8 @@ export interface WikiWindowText {
 
 export interface WikiSearchHit extends WikiWindowText {
   title: string;
+  path: string;
+  startLine: number;
   ref: string;
 }
 

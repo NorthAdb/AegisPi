@@ -879,6 +879,7 @@ export interface CognitiveItemView {
   critique: { assumptions: string[]; biases: string[]; verifyPoints: string[] } | null;
   connections: Array<{ path: string; relation: string; evidence: string }>;
   injectionWarnings: string[];
+  summarySourceSha256?: string | null;
   errorCode: string | null;
   dismissedAt: number | null;
   preview?: string;
@@ -939,6 +940,8 @@ export const cognitiveApi = {
     `/api/v3/cognitive/items?limit=20&offset=${offset}&view=${view}&hideSkipped=${hideSkipped ? 1 : 0}`),
   dismiss: (id: string, dismissed: boolean) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/dismiss",
     { method: "POST", body: JSON.stringify({ dismissed }) }),
+  reviewSummary: (id: string, digest: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) +
+    "/review-summary", { method: "POST", body: JSON.stringify({ digest }) }),
   retry: (id: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/retry", { method: "POST" }),
   dismissSkipped: () => reqJson<{ ok: boolean; count: number }>("/api/v3/cognitive/items/dismiss-skipped", { method: "POST" }),
   capture: (text: string, preview = false, mode: CaptureMode = "auto") => reqJson<{
@@ -948,8 +951,10 @@ export const cognitiveApi = {
     "/api/v3/cognitive/items/" + encodeURIComponent(id)),
   compile: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView }>(
     "/api/v3/cognitive/items/" + encodeURIComponent(id) + "/compile-wiki", { method: "POST" }),
-  proposals: (offset = 0, origin?: "lint" | "ingest") => reqJson<{ ok: boolean; proposals: WikiProposalView[] }>(
-    "/api/v3/wiki/proposals?limit=20&offset=" + offset + (origin ? "&origin_kind=" + origin + "&status=PENDING" : "")),
+  proposals: (offset = 0, origin?: "lint" | "ingest") => reqJson<{ ok: boolean; proposals: WikiProposalView[]; pendingCount?: number }>(
+    "/api/v3/wiki/proposals?limit=20&offset=" + offset + (origin ? "&origin_kind=" + origin + "&status=PENDING" : "&includePending=1")),
+  retitle: (id: string, heading: string) => reqJson<{ ok: boolean; proposal: WikiProposalView }>(
+    "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/heading", { method: "POST", body: JSON.stringify({ heading }) }),
   review: (id: string) => reqJson<{ ok: boolean; proposal: WikiReviewView; reviewRef: string | null }>(
     "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/review", { method: "POST", body: "{}" }),
   rebuild: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView }>(
@@ -1131,6 +1136,9 @@ export const api = {
       },
     ),
   getConnectorsStatus: () => reqJson<{ ok: boolean; status: ConnectorsStatus }>("/api/connectors/status"),
+  workspaceAccess: (id: string, runtimeEpoch: string, paused?: boolean) =>
+    reqJson<{ ok: boolean; paused: boolean }>("/api/conversations/" + encodeURIComponent(id) + "/workspace-access",
+      { method: "POST", body: JSON.stringify({ runtimeEpoch, paused }) }),
   getWorkspaceDisclosure: (slotName: DisclosureSlot = "router", purpose: DisclosurePurpose = "conversation") =>
     reqJson<WorkspaceDisclosure>("/api/operator-settings/workspace-disclosure?" + new URLSearchParams({ slotName, purpose })),
   getWorkspaceFiles: () => reqJson<WorkspaceFilesResponse>("/api/workspace/files"),

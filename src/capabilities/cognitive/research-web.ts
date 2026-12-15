@@ -4,6 +4,7 @@ import type { ResearchSnapshot } from "../../governance/research.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
 import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { parseWebUrl, readWebResponse, WebReadError, type WebHttpFixture } from "../web/http.ts";
+import { documentScan } from "../web/document.ts";
 import { cleanWebText } from "../web/reader.ts";
 import { canonicalCaptureUrl } from "./capture.ts";
 
@@ -30,15 +31,18 @@ export async function readResearchPage(approved: string, options: {
   signal: AbortSignal; fixture?: WebHttpFixture; guard: (value: string) => void;
   check: () => void; now: () => number;
   // Optional local structural check. Never transmit or persist the markup.
+  standardWatch?: boolean;
   observeHtml?: (html: string) => void;
 }): Promise<ResearchSnapshot | null> {
   const { guard, signal, fixture, check } = options;
   if (researchUrl(approved, guard) !== approved) return blocked();
   check();
+  const link = new URL(approved);
+  const article = options.standardWatch && link.origin === "https://github.com" && /^\/[^/]+\/[^/]+\/blob\//u.test(link.pathname);
   let response: Awaited<ReturnType<typeof readWebResponse>>;
   try {
     response = await readWebResponse(parseWebUrl(approved), {
-      signal, fixture, maxBodyBytes: 64 * 1024, maxRedirects: 0, beforeRequest: check,
+      signal, fixture, documentTimeout: article, maxBodyBytes: article ? 1024 * 1024 : 64 * 1024, maxRedirects: 0, beforeRequest: check,
       checkUrl(url) {
         if (url.href !== approved) blocked();
         check();
@@ -49,23 +53,36 @@ export async function readResearchPage(approved: string, options: {
     check();
     // Inaccessible pages are gaps. No URL, response text or error is
     // reflected into a prompt; failed validation is not permission to retry.
+    if (article && error instanceof WebReadError && ["web_timeout", "web_redirect_blocked"].includes(error.message)) throw error;
     if (error instanceof WebReadError) return null;
     return blocked();
   }
   signal.throwIfAborted();
   check();
   if (response.url !== approved) return blocked();
+  if (article && response.status !== 200) throw new Error("watch_http_error");
   if (response.status !== 200 || !response.body.trim()) return null;
   const html = response.contentType === "text/html" || response.contentType === "application/xhtml+xml";
   if (!html && !["text/plain", "text/markdown"].includes(response.contentType)) return null;
-  const content = html ? cleanWebText(response.body).text : response.body;
+  if (article && response.contentType === "text/html") {
+    if (response.truncated || response.body.match(/<article\b/giu)?.length !== 1 ||
+        !/<\/article>/iu.test(response.body)) throw new Error("watch_document_incomplete");
+    guard(response.body);
+    const extracted = cleanWebText(response.body, true, true);
+    const doc = documentScan(approved, response.body, extracted.title, extracted.text);
+    if (doc.warnings.length) throw new Error("watch_document_unsafe");
+    if (Buffer.byteLength(doc.body) > 65536) throw new Error("watch_document_incomplete");
+    options.observeHtml?.(response.body);
+    response = { ...response, body: doc.body };
+  }
+  const content = html && !article ? cleanWebText(response.body).text : response.body;
   for (const value of [response.body, content]) {
     guard(value);
     if (value.includes("\uFFFD") || !scanMemoryText(value, { capacityChars: 64 * 1024 }).clean ||
         classifyVaultPrivacy(value) !== "normal") return blocked();
   }
   if (!content.trim()) return null;
-  if (html && !response.truncated) options.observeHtml?.(response.body);
+  if (html && !article && !response.truncated) options.observeHtml?.(response.body);
   const sourceId = randomUUID(), versionId = randomUUID(), contentSha256 = sha256Hex(content);
   // Hash only the frozen extracted bytes. A fresh remote read is never
   // evidence for a prior answer, and a cut response proves no conclusion.

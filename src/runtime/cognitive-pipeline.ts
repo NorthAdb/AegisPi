@@ -41,6 +41,7 @@ function stringList(value: unknown): string[] {
   return value.map((value) => textField(value, 800));
 }
 function score(value: unknown, max: number): number {
+  if (typeof value === "string" && /^\d{1,4}$/u.test(value)) value = Number(value);
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > max) throw new Error("cognitive_model_output_invalid");
   return value;
 }
@@ -48,10 +49,10 @@ function triageResult(value: unknown) {
   const data = object(value);
   const verdict = cognitiveVerdicts.find((verdict) => verdict === data.verdict);
   if (!verdict) throw new Error("cognitive_model_output_invalid");
-  const critique = object(data.critique);
+  const critique = object(data.critique ?? {});
   return { verdict, readMinutes: score(data.readMinutes, 1440), densityScore: score(data.densityScore, 10),
     originalityScore: score(data.originalityScore, 10), takeaways: stringList(data.takeaways),
-    critique: { assumptions: stringList(critique.assumptions), biases: stringList(critique.biases), verifyPoints: stringList(critique.verifyPoints) } };
+    critique: { assumptions: stringList(critique.assumptions ?? []), biases: stringList(critique.biases ?? []), verifyPoints: stringList(critique.verifyPoints ?? []) } };
 }
 
 function wrap(input: string): string {
@@ -183,11 +184,12 @@ export function createCognitivePipeline(options: {
         update(owner, item, "TRIAGING", { capture_text: null });
       }
       if (phase === "triage" && item.status === "TRIAGING") {
+        const reviewed = item.error_code === "review_png" && reviewableOnly(item);
         const warningClasses = JSON.parse(item.injection_warnings_json) as string[];
         const body = archiveBody(owner, item);
         // The full HTML scan flags structural script/style tags. Only cleaned, independently scanned text may reach a model.
         const grok = item.source_kind === "grok_briefing";
-        if (warningClasses.some((warning) => warning !== "capacity_overflow" && (warning !== "hidden_html_or_comment" || grok)) ||
+        if ((!reviewed && warningClasses.some((warning) => warning !== "capacity_overflow" && (warning !== "hidden_html_or_comment" || grok))) ||
             !scanMemoryText(item.title + "\n" + body, { capacityChars: 70 * 1024 }).clean) {
           throw new Error("cognitive_injection_quarantined");
         }
@@ -198,13 +200,22 @@ export function createCognitivePipeline(options: {
           const summaries: string[] = [];
           if (chunks.length > 1) {
             for (const chunk of chunks) {
-              const answer = await ask(disclosure, execution, "router",
-                'Summarize this section faithfully. Return {"summary":"..."} within 1600 characters.', chunk);
-              summaries.push(textField(object(answer).summary, 1600));
+              const summarize = async (limit: number) => {
+                const answer = object(await ask(disclosure, execution, "router",
+                  'Return ONLY {"summary":"one short paragraph"}. Summarize in the source language, preserve versions and limitations. ' +
+                  'No lists, reasoning, code or extra fields. Maximum ' + limit + ' characters.', chunk));
+                return textField(answer.summary, 1600);
+              };
+              try { summaries.push(await summarize(600)); }
+              catch (error) {
+                if (!(error instanceof Error) || !["cognitive_model_json_invalid", "cognitive_model_output_invalid"].includes(error.message)) throw error;
+                execution.signal.throwIfAborted();
+                summaries.push(await summarize(300));
+              }
             }
           }
           const instructions = 'Return one JSON object shaped as {"verdict":"skim","readMinutes":1,"densityScore":1,"originalityScore":1,"takeaways":[],"critique":{"assumptions":[],"biases":[],"verifyPoints":[]}}. ' +
-            "Choose verdict from must_read, worth_reading, skim, summary_only, skip. All three numbers are integers. Use readMinutes at least 1 even for low-value content. Use densityScore and originalityScore from 1 to 10. All arrays contain only strings.";
+            "Choose verdict from must_read, worth_reading, skim, summary_only, skip. All three numbers are integers. Use readMinutes at least 1 even for low-value content. Use densityScore and originalityScore from 1 to 10. Each array has 0 to 5 short plain strings under 180 characters each. No Markdown or reasoning.";
           const material = { title: item.title, material: summaries.length ? summaries : body };
           const classify = async (correction = "") => triageResult(await ask(disclosure, execution, "router", instructions + correction, material));
           let result;
@@ -223,6 +234,10 @@ export function createCognitivePipeline(options: {
           disclosure.record("triage", item.item_id, triageDigest({ ...item, ...changes }));
           update(owner, item, "TRIAGING", changes);
           item = latest()!;
+        }
+        if (reviewed) {
+          update(owner, item, "FAILED", { error_code: "cognitive_injection_quarantined" });
+          return;
         }
         disclosure.triage(item);
         const path = item.raw_rel_path + "/critique.json";
@@ -468,7 +483,9 @@ export function createCognitivePipeline(options: {
           const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
           const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
             .replace(/https?:\/\/[^\s<>]+/giu, "");
-          return { ...projectItem(item), preview: clipWebText(preview, 360), links };
+          const clipped = clipWebText(preview, 360);
+          return { ...projectItem(item), preview: clipped === preview ? clipped :
+            (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
         }),
         item(id: string) {
           const item = get(id);
@@ -487,6 +504,13 @@ export function createCognitivePipeline(options: {
           if (count) emit(owner, "cognitive_item_updated", "dismiss-skipped");
           return count;
         },
+        reviewSummary(id: string, digest: unknown) {
+          const item = get(id);
+          if (binding(owner).id !== owner.vaultBinding || !item || !reviewableOnly(item) || item.triage_json ||
+              !digest || digest !== item.content_sha256 || sha256Hex(archiveBody(owner, item)) !== digest ||
+              !repository.retry(owner, id, digest)) throw new Error("cognitive_retry_quarantined");
+          kick();
+        },
         retry(id: string) {
           binding(owner);
           const item = get(id);
@@ -497,6 +521,26 @@ export function createCognitivePipeline(options: {
           emit(owner, "cognitive_item_updated", id);
           kick();
           return projectItem(get(id)!);
+        },
+        retitle(id: string, heading: unknown) {
+          const db = host().govDb;
+          const revisions = createWikiRevisions(db);
+          const row = revisions.get(owner, id);
+          if (!row || row.origin_kind !== "ingest" || !["PENDING", "NEEDS_REVIEW"].includes(row.status) ||
+              !knowledge.locallyVisible(row) || !revisions.verify(owner, id) ||
+              typeof heading !== "string" || !/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) ||
+              !scanMemoryText(heading).clean) throw new Error("wiki_revision_stale");
+          const data = revisions.evidence(owner, id);
+          const item = get(row.origin_id);
+          if (!item || item.status !== "READY" || item.compile_requested || typeof data?.raw !== "string" ||
+              !/^# [^\r\n]+\r?\n/u.test(data.raw) || data.snapshots.some(s => s.basis === "wiki_file")) throw new Error("wiki_revision_stale");
+          const disclosure = permission(owner, "worker");
+          const body = archiveBody(owner, item, disclosure);
+          const draft = createWikiCompiler({ db, owner, knowledge: wiki(owner, true, disclosure), disclosure }).prepare(item, body, { id, title: heading });
+          if (!draft.newPage || !body.includes(heading)) throw new Error("wiki_revision_stale");
+          const next = draft.propose(data.raw.replace(/^# [^\r\n]+/u, "# " + heading));
+          notifyCreation(owner, next.proposal_id);
+          return projectProposal(next);
         },
         compile: requestCompile,
         rebuild(id: string) {
@@ -536,10 +580,16 @@ export function createCognitivePipeline(options: {
   };
 }
 
+function reviewableOnly(item: CognitiveItem) {
+  return ['["removed_inline_png"]', '["removed_uv_installer"]'].includes(item.injection_warnings_json) && !!item.canonical_url &&
+    (item.source_kind === "url" || item.source_kind === "batch_paste");
+}
+
 function projectItem(item: CognitiveItem) {
   return { id: item.item_id, title: item.title, status: item.status, verdict: item.verdict as CognitiveVerdict | null,
     sourceKind: item.source_kind, canonicalUrl: item.canonical_url, rawPath: item.raw_rel_path,
     triage: JSON.parse(item.triage_json ?? "null"), critique: JSON.parse(item.critique_json ?? "null"),
     connections: JSON.parse(item.connections_json ?? "[]"), injectionWarnings: JSON.parse(item.injection_warnings_json),
+    summarySourceSha256: reviewableOnly(item) && !item.triage_json && item.error_code === "cognitive_injection_quarantined" ? item.content_sha256 : null,
     errorCode: item.error_code, dismissedAt: item.dismissed_at, compileRequested: Boolean(item.compile_requested), createdAt: item.created_at, updatedAt: item.updated_at };
 }

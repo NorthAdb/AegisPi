@@ -155,6 +155,10 @@ try {
   const out = evidenceDir && path.join(evidenceDir, "r14a");
   const shots = await reviewConsoleThemes(cdp, out, "sidebar");
   await clickConsole(cdp, '[data-nav-view="workspace"]');
+  await cdp.waitFor("Boolean(document.querySelector('[data-advanced-workspace]'))");
+  if (!await cdp.evalJs("document.querySelector('[data-advanced-workspace]').open")) {
+    await clickConsole(cdp, "[data-advanced-workspace] > summary");
+  }
   await sendKeys(cdp, "[data-routine-input]", "Synthetic routine draft");
   await clickConsole(cdp, '[data-nav-view="memory"]');
   await clickConsole(cdp, '[data-nav-view="workspace"]');

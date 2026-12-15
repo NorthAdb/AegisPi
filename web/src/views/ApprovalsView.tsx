@@ -1,3 +1,4 @@
+import { ArchiveDrawer, warningName } from "./ArchiveDrawer";
 import { WikiEvidence } from "./WikiEvidence";
 import { usePersonalTodos } from "./usePersonalTodos";
 import { useWikiReview } from "./useWikiReview";
@@ -46,7 +47,7 @@ function localReminderInput(time: number | null): string {
   return new Date(time - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-type InboxTab = "items" | "proposals" | "todos" | "briefing" | "rules" | "approvals";
+export type InboxTab = "items" | "proposals" | "todos" | "briefing" | "rules" | "approvals";
 
 interface ApprovalsViewProps {
   principalId: string;
@@ -60,6 +61,10 @@ interface ApprovalsViewProps {
   onWatch?: (proposalId: string) => void;
   onWatchParent?: (proposalId?: string) => void;
   cognitiveItemId?: string;
+  onPendingWiki?: (count: number) => void;
+  inboxTab?: InboxTab;
+  proposalId?: string;
+  onNavigate?: (tab: InboxTab, id?: string) => void;
   captureRequest?: number;
   onCreateConversation: (draft?: string, title?: string) => Promise<void>;
   settingsOpen?: boolean;
@@ -77,7 +82,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   onResearch,
   onWatch,
   onWatchParent,
-  cognitiveItemId,
+  cognitiveItemId, inboxTab, proposalId, onNavigate, onPendingWiki,
   captureRequest = 0,
   settingsOpen = false,
 }) => {
@@ -115,6 +120,13 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [activeTab, setActiveTab] = useState<InboxTab>("items");
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState("");
+  useEffect(() => {
+    if (!receipt) return;
+    const timer = setTimeout(() => setReceipt(""), 8000);
+    return () => clearTimeout(timer);
+  }, [receipt]);
+  const [archivePath, setArchivePath] = useState<string>();
   const [captureOpen, setCaptureOpen] = useState(false);
   const [mobileDetail, setMobileDetail] = useState(false);
   const listScrollRef = useRef<HTMLDivElement>(null);
@@ -129,7 +141,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const pendingDecisions = decisions.filter((d) => d.state === "PENDING");
   const displayedApprovals = history ? approvals.filter((item) => item.approvalState !== "PENDING" || item.expired) : pending;
   const openTodos = todos.filter((t) => t.status === "OPEN");
-  const pendingWikiProposals = proposals.filter((p) => p.status === "PENDING");
+  const [pendingWikiCount, setPendingWikiCount] = useState(0);
   const urgentGovCount = pending.length + pendingDecisions.length;
 
   const reloadCognitive = useCallback(() => setCogRefresh((v) => v + 1), []);
@@ -178,6 +190,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       const nextProposals = pRes.data.ok ? pRes.data.proposals : [];
       setItems(nextItems);
       setProposals(nextProposals);
+      const count = pRes.data.pendingCount ?? 0;
+      setPendingWikiCount(count);
+      onPendingWiki?.(count);
       setCogChecked(true);
       setSelectedItemId((prev) => {
         if (prev && (prev === cognitiveItemId || nextItems.some((item) => item.id === prev))) return prev;
@@ -191,7 +206,14 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       if (active) setCogChecked(true);
     });
     return () => { active = false; };
-  }, [cogRefresh, itemPage, proposalPage, settingsOpen, cogView, hideSkipped, cognitiveItemId]);
+  }, [cogRefresh, itemPage, proposalPage, settingsOpen, cogView, hideSkipped, cognitiveItemId, onPendingWiki]);
+
+  useEffect(() => {
+    if (!inboxTab) return;
+    setActiveTab(inboxTab);
+    if (proposalId) setSelectedProposalId(proposalId);
+    setMobileDetail(Boolean(proposalId || cognitiveItemId));
+  }, [inboxTab, proposalId, cognitiveItemId]);
 
   useEffect(() => {
     setPinnedItem(undefined);
@@ -328,7 +350,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         </div>
         {displayedApprovals.length === 0 ? (
           <div className="bg-surface border border-line rounded-xl p-4 text-xs text-muted">
-            {history ? "暂无审批历史" : "当前没有待处理的 Tier 1/2 外部操作审批"}
+            {history ? "暂无审批历史" : "当前没有待处理的 外部操作审批"}
           </div>
         ) : (
           <div className="space-y-3">
@@ -376,18 +398,18 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       </div>
 
       <details className="text-xs rounded-xl border border-line bg-surface p-3">
-        <summary className="cursor-pointer font-medium text-ink">哪些操作需要审批？（Tier 0 / 1 / 2 分级说明）</summary>
+        <summary className="cursor-pointer font-medium text-ink">哪些操作需要审批？</summary>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
           <div className="bg-canvas border border-line rounded-lg p-3 space-y-1">
-            <div className="font-semibold text-positive">Tier 0 · 自动放行与正向清单</div>
+            <div className="font-semibold text-positive">已授权自动执行</div>
             <div className="text-muted leading-relaxed">已授权只读；命中宿主正向清单的低风险写走两次 CAS，免弹审批卡。</div>
           </div>
           <div className="bg-canvas border border-line rounded-lg p-3 space-y-1">
-            <div className="font-semibold text-accent">Tier 1 · 首次确认 / 记住规则</div>
+            <div className="font-semibold text-accent">首次确认 / 记住规则</div>
             <div className="text-muted leading-relaxed">本地受管写、草稿与例程创建启用，支持可随时撤销的作用域规则。</div>
           </div>
           <div className="bg-canvas border border-line rounded-lg p-3 space-y-1">
-            <div className="font-semibold text-caution">Tier 2 · 逐次强校验审批</div>
+            <div className="font-semibold text-caution">逐次确认</div>
             <div className="text-muted leading-relaxed">外发邮件与外仓/高危写入逐次批准，审批前展示目标与后果。</div>
           </div>
         </div>
@@ -558,7 +580,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const activeProposalIndex = activeProposal ? proposals.findIndex((p) => p.id === activeProposal.id) : -1;
   const linkedProposals = activeItem ? proposals.filter((p) => p.originId === activeItem.id) : [];
 
-  const linkedPending = linkedProposals.filter(p => p.status === "PENDING");
+  const linkedPending = linkedProposals.filter(p => p.status === "PENDING" || p.status === "NEEDS_REVIEW");
 
   const openDetailOnMobile = () => {
     if (listScrollRef.current) savedScrollTopRef.current = listScrollRef.current.scrollTop;
@@ -567,6 +589,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
   const closeDetailOnMobile = () => {
     setMobileDetail(false);
+    onNavigate?.(activeTab);
     requestAnimationFrame(() => {
       if (listScrollRef.current) listScrollRef.current.scrollTop = savedScrollTopRef.current;
       if (activeTab === "items" && activeItem) itemCardRefs.current.get(activeItem.id)?.focus();
@@ -586,7 +609,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
   const tabs: Array<{ id: InboxTab; label: string; count?: number }> = [
     { id: "items", label: "资料" },
-    { id: "proposals", label: "提案", count: pendingWikiProposals.length || undefined },
+    { id: "proposals", label: "提案", count: pendingWikiCount || undefined },
     { id: "todos", label: "待办", count: openTodos.length || undefined },
     { id: "briefing", label: "早报" },
     { id: "rules", label: "规则", count: rules.length || undefined },
@@ -607,10 +630,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       data-mobile-detail={mobileDetail ? "true" : undefined}
       className="inbox-workbench"
     >
+      {archivePath && <ArchiveDrawer path={archivePath} close={() => setArchivePath(undefined)} />}
       {/* Left Master Column */}
       <div className="inbox-list-pane">
         <header className="inbox-pane-header">
-          <h1>知识收件箱</h1>
+          <h1>等你处理</h1>
           <Button
             hierarchy="tertiary"
             type="button"
@@ -641,11 +665,12 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               className="inbox-tab"
               onClick={() => {
                 setActiveTab(tab.id);
+                onNavigate?.(tab.id);
                 if (tab.id !== "items" && tab.id !== "proposals") setMobileDetail(false);
               }}
             >
               <span>{tab.label}</span>
-              {tab.count !== undefined && <span className="inbox-tab-count">{tab.count}</span>}
+              {tab.count !== undefined && <span className="inbox-tab-count">{tab.count >= 100 ? "99+" : tab.count}</span>}
             </button>
           ))}
         </div>
@@ -667,14 +692,19 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           </button>
         )}
 
-        {(captureOpen || (activeTab === "items" && displayItems.length === 0)) && (
+        {receipt && <p data-capture-receipt role="status" className="mx-3 rounded-lg bg-positive-surface p-2 text-xs">{receipt}</p>}
+        {captureOpen && (
           <CaptureComposer
             canCapture={canCapture}
-            onSubmitted={() => {
+            onSubmitted={message => {
+              setReceipt(message);
               setItemPage(0);
               reloadCognitive();
             }}
-            onClose={displayItems.length > 0 ? () => setCaptureOpen(false) : undefined}
+            onClose={() => {
+              setCaptureOpen(false);
+              requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-action="open-capture"]')?.focus());
+            }}
           />
         )}
 
@@ -723,7 +753,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               ) : (
                 displayItems.map((item) => {
                   const isSelected = activeItem?.id === item.id;
-                  const isQuarantined = item.errorCode === "cognitive_injection_quarantined" || item.injectionWarnings.length > 0;
+                  const isQuarantined = item.errorCode === "cognitive_injection_quarantined" || item.injectionWarnings.some(reason => reason !== "capacity_overflow" && reason !== "hidden_html_or_comment");
                   const tone = isQuarantined ? "critical" : item.status === "FAILED" ? "caution" : (item.verdict ? VERDICT_TONES[item.verdict] ?? "muted" : "muted");
                   const summaryText = item.preview && item.preview !== item.title
                     ? item.preview
@@ -743,6 +773,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       className="inbox-item-card space-y-1.5"
                       onClick={() => {
                         setSelectedItemId(item.id);
+                        onNavigate?.("items", item.id);
                         openDetailOnMobile();
                       }}
                     >
@@ -807,6 +838,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       className="inbox-item-card space-y-1.5"
                       onClick={() => {
                         setSelectedProposalId(proposal.id);
+                        onNavigate?.("proposals", proposal.id);
                         openDetailOnMobile();
                       }}
                     >
@@ -862,7 +894,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <div className="inbox-list-scroll custom-scroll">
             <div className="lg:hidden"><RememberedRules rules={rules} onUpdated={loadGovernance} onToast={onToast} /></div>
             <div className="hidden lg:block text-xs text-muted p-1">
-              当前生效 {rules.length} 条 Tier 1 记住规则，可在右侧按需撤销。
+              当前生效 {rules.length} 条 自动审批规则，可在右侧按需撤销。
             </div>
           </div>
         )}
@@ -914,7 +946,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     <span className="inline-flex items-center gap-1.5 font-medium text-accent">
                       <span
                         className="verdict-dot"
-                        data-tone={activeItem.errorCode === "cognitive_injection_quarantined" || activeItem.injectionWarnings.length > 0
+                        data-tone={activeItem.errorCode === "cognitive_injection_quarantined"
                           ? "critical" : activeItem.verdict ? VERDICT_TONES[activeItem.verdict] ?? "muted" : "muted"}
                         aria-hidden="true"
                       />
@@ -945,20 +977,32 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 {(activeItem.injectionWarnings.length > 0 || activeItem.errorCode) && (
                   <div role="alert" className="rounded-xl border border-line bg-critical-surface p-4 space-y-1.5 text-xs">
                     <div className="font-semibold text-critical">
-                      ⚠ {activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : "处理受限或失败"}
+                      ⚠ {!activeItem.errorCode ? "资料覆盖范围" : activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : "处理受限或失败"}
                     </div>
                     {activeItem.errorCode && (
                       <p className="text-ink">{ITEM_ERROR_LABELS[activeItem.errorCode] ?? `错误码：${activeItem.errorCode}`}</p>
                     )}
+                    {canCapture && activeItem.summarySourceSha256 && <div>
+                      <p>{activeItem.injectionWarnings.includes("removed_uv_installer")
+                        ? "安装示例 curl -LsSf https://astral.sh/uv/install.sh | sh 或 Windows 安装命令已剔除。"
+                        : "命中内嵌图片 data:image/png;base64,…，已剔除。"}仅发送复扫通过的正文，可能产生费用。禁止工具、编译与研究。</p>
+                      <Button disabled={busyIds.has(activeItem.id)} onClick={() => {
+                        if (window.confirm("确认把此版本的不可信正文发给摘要模型？仅生成只读阅读要点，保留隔离。"))
+                          void performCognitive(activeItem.id, async () => {
+                            if (!(await cognitiveApi.reviewSummary(activeItem.id, activeItem.summarySourceSha256!)).data.ok) throw new Error("review_failed");
+                          });
+                      }}>确认只读摘要</Button>
+                    </div>}
                     {activeItem.injectionWarnings.length > 0 && (
-                      <p className="text-muted font-mono">命中分类：{activeItem.injectionWarnings.join("、")}</p>
+                      <div className="text-muted">{activeItem.injectionWarnings.map(warningName).join("、")}
+                        <details><summary>技术详情</summary>{activeItem.injectionWarnings.join("、")}</details></div>
                     )}
                     <p className="text-muted">
                       {activeItem.errorCode === "cognitive_injection_quarantined"
-                        ? "已阻止该内容进入模型请求与知识库写入；确认不需要后可选择忽略。"
+                        ? activeItem.triage ? "已完成只读摘要，原资料仍隔离。" : "禁止自动送模与知识库写入；可选择忽略。"
                         : activeItem.errorCode === "cognitive_disclosure_required"
                           ? "该内容包含仅本地隐私限制，仅可在本地查看，禁止发送给模型。"
-                          : "请检查网络、模型设置或手动补充正文后重试。"}
+                          : !activeItem.errorCode ? "网页可能包含未归档的结构标记，长文可能截断。请核对原文覆盖范围。" : "请检查网络、模型设置或手动补充正文后重试。"}
                     </p>
                   </div>
                 )}
@@ -984,9 +1028,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                           <button
                             type="button"
                             className="text-accent font-medium hover:underline"
-                            onClick={() => onOpenVaultFile(activeItem.rawPath + "/source.md")}
+                            onClick={() => setArchivePath(activeItem.rawPath + "/source.md")}
                           >
-                            查看归档原文 ↗
+                            查看归档原文
                           </button>
                         )}
                         {activeItem.links?.map((link) => (
@@ -1069,6 +1113,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       onClick={() => {
                         setSelectedProposalId((linkedPending[0] ?? linkedProposals[0]!).id);
                         setActiveTab("proposals");
+                        onNavigate?.("proposals", (linkedPending[0] ?? linkedProposals[0]!).id);
                       }}
                     >
                       {linkedPending.length ? "前往审阅提案" : "查看关联提案"}
@@ -1136,6 +1181,25 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 {activeProposal.originKind === "ingest" && ["PENDING", "NEEDS_REVIEW"].includes(activeProposal.status) && (
                   <details data-rebuild className="text-sm text-muted">
                     <summary className="cursor-pointer">重新编译此提案</summary>
+                    {review.detail && !review.detail.sources.some(s => s.basis === "wiki_file") &&
+                      <form key={activeProposal.id} className="flex flex-wrap items-end gap-2" onSubmit={event => {
+                        event.preventDefault();
+                        const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
+                        if (title) void performCognitive(activeProposal.id, async () => {
+                          const { data } = await cognitiveApi.retitle(activeProposal.id, title);
+                          if (!data.ok) {
+                            onToast("标题须取自原文，且目标路径不能已存在。如提案有更新，请重新核对。");
+                            return;
+                          }
+                          setSelectedProposalId(data.proposal.id);
+                          onNavigate?.("proposals", data.proposal.id);
+                        });
+                      }}>
+                        <label>取自原文的新标题（同时更新路径，需重新核对）
+                          <input required name="title" maxLength={80} className="block border border-line rounded-lg p-2" />
+                        </label>
+                        <Button type="submit" disabled={!canCapture || review.busy || busyIds.has(activeProposal.id)}>调整新页标题</Button>
+                      </form>}
                     <p className="my-2">重新编译会请求模型并计入预算。生成新修订后，旧批准将失效。</p>
                     <Button type="button" hierarchy="tertiary" className="btn-framed px-3 py-2"
                       data-action="rebuild-wiki-proposal" disabled={!canCapture || review.busy}
@@ -1206,7 +1270,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   展开追问
                 </Button>
               )}
-              {canCapture && onResearch && activeItem.rawPath && activeItem.status === "READY" && (
+              {canCapture && onResearch && activeItem.rawPath && (activeItem.status === "READY" || (activeItem.status === "FAILED" && !activeItem.injectionWarnings.length)) && (
                 <Button hierarchy="tertiary" type="button" data-action="item-research"
                   className="btn-framed px-3 py-2 rounded-lg text-xs" disabled={busyIds.has(activeItem.id)}
                   onClick={() => onResearch(activeItem.id)}>委托研究</Button>
@@ -1243,6 +1307,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   disabled={busyIds.has(activeItem.id)}
                   onClick={() => void performCognitive(activeItem.id, async () => {
                     if (!(await cognitiveApi.retry(activeItem.id)).data.ok) throw new Error("retry_failed");
+                    const queued = { ...activeItem, status: "QUEUED" as const, errorCode: null };
+                    setPinnedItem(current => current?.id === activeItem.id ? queued : current);
+                    setItems(current => current.map(item => item.id === activeItem.id ? queued : item));
                   })}
                 >
                   重试
@@ -1258,9 +1325,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         {activeTab === "proposals" && activeProposal && (
           <footer className="inbox-detail-footer">
             <div className="flex flex-wrap items-center gap-2">
-              {activeProposal.status === "PENDING" && (
+              {["PENDING", "NEEDS_REVIEW"].includes(activeProposal.status) && (
                 <>
-                  <Button
+                  {activeProposal.status === "PENDING" ? <Button
                     hierarchy="primary"
                     type="button"
                     data-action="apply-wiki-proposal"
@@ -1269,7 +1336,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     className="px-4 py-2 rounded-lg text-xs font-semibold"
                   >
                     确认落盘
-                  </Button>
+                  </Button> : <span className="text-xs text-muted">请核对原句，按单一结论重新投递，或拒绝并保留原页。</span>}
                   <Button
                     hierarchy="tertiary"
                     type="button"

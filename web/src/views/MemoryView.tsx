@@ -206,13 +206,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
 
         {scopeId && memory.review && (
           <Section.Root className="space-y-3 rounded-xl border border-line bg-canvas !p-4 text-sm" data-memory-review>
-            <h3 className="text-lg font-semibold text-ink">Dreaming 建议</h3>
+            <h3 className="text-lg font-semibold text-ink">记忆整理建议</h3>
             {!memory.review.suggestions.length && <p className="text-muted">暂无建议。</p>}
             {memory.review.suggestions.map((item) => (
               <Card render={<article />} key={item.id} data-dreaming-id={item.id} data-dreaming-state={item.state} className="rounded-lg border border-line p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-medium">{{ DUPLICATE: "重复记忆", CONFLICT: "记忆冲突", STALE_ARCHIVE: "低热度归档",
-                    PROMOTE_TO_L0: "添加 L0 索引", DEMOTE_TO_L2: "正文移至 L2" }[item.kind]} · {item.domain}</h4>
+                    PROMOTE_TO_L0: "加入自动记忆", DEMOTE_TO_L2: "改为按需读取" }[item.kind]} · {item.domain}</h4>
                   <span className="text-xs text-muted">
                     {{ PENDING: "待审阅", ACCEPTED: "已接受", IGNORED: "已忽略", INVALIDATED: "来源已失效" }[item.state]}
                   </span>
@@ -300,14 +300,14 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
             <div className="bg-canvas border border-line rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-base font-semibold text-ink">
-                  L0 冻结快照（域：{memory?.l0Snapshot.domain ?? "default"} · {memory?.l0Snapshot.noteCount ?? 0} 条）
+                  自动记忆快照（域：{memory?.l0Snapshot.domain ?? "default"} · {memory?.l0Snapshot.noteCount ?? 0} 条）
                 </span>
                 <span className="font-mono text-xs text-positive bg-positive-surface px-2 py-0.5 rounded">
-                  sha: {memory?.l0Snapshot.snapshotDigest.slice(0, 12) ?? "-"}
+                  <details><summary>技术详情</summary>{memory?.l0Snapshot.snapshotDigest.slice(0, 12) ?? "-"}</details>
                 </span>
               </div>
               <pre className="readable-preview text-xs bg-surface border border-line rounded-lg p-3 text-ink">
-                {memory?.l0Snapshot.renderedText || "(当前域无 L0 冻结快照)"}
+                {memory?.l0Snapshot.renderedText || "(当前域无 自动记忆快照)"}
               </pre>
               {memory?.l0Snapshot.budgetStatus && <div data-l0-budget>{memory.l0Snapshot.budgetStatus}</div>}
               {modelContext?.available && modelContext.notes.some((note) => !note.tier || note.tier === "L0") && (
@@ -327,7 +327,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
 
             <div className="bg-canvas border border-line rounded-xl p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-base font-semibold text-ink">记忆笔记（FTS5 检索）</span>
+                <span className="text-base font-semibold text-ink">搜索记忆笔记</span>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -402,7 +402,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                           }}
                           className="px-2.5 py-1 rounded-md border border-line bg-critical-surface text-critical text-xs"
                         >
-                          遗忘 (Tombstone)
+                          遗忘
                         </Button>
                         </div>
                       </div>
@@ -449,7 +449,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
               <dl className="budget-pools grid gap-3 tabular-nums lg:grid-cols-3">
                 {budget.poolTotals.map((entry) => (
                   <div key={entry.pool} className="rounded-xl border border-line bg-canvas p-3 text-xs">
-                    <dt className="font-semibold text-ink">{entry.pool}</dt>
+                    <dt className="font-semibold text-ink">{{ prod: "生产", shadow: "影子", summary: "摘要" }[entry.pool]}</dt>
                     <dd>冻结 <Money mu={entry.heldMu} /></dd>
                     <dd>已结算 <Money mu={entry.settledMu} /></dd>
                     <dd>保守计费 <Money mu={entry.chargedBoundMu} /></dd>
@@ -512,9 +512,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
 
               <div className="pt-2 border-t border-line space-y-1.5">
                 <div className="font-semibold text-ink">任务级账户 ({budget?.taskAccounts.length ?? 0})</div>
-                {(budget?.taskAccounts ?? []).slice(0, 6).map((a) => (
+                {(budget?.taskAccounts ?? []).slice(0, 6).map((a, i) => (
                   <div key={a.accountId} className="font-mono text-xs text-muted flex justify-between gap-2">
-                    <span className="truncate">{a.accountId.replace("acct:task:", "")}</span>
+                    <details className="min-w-0 break-all"><summary className="font-sans text-ink">{a.accountId.includes("research:") ? "委托研究" : a.accountId.includes("cognitive:radar:") ?
+                      "网页复查" : a.accountId.includes("cognitive:") ? "资料整理" : a.accountId.includes("worker") ? "后台任务" : "对话任务"} · {i + 1}</summary>{a.accountId}</details>
                     <span>
                       <Money mu={a.chargedMu} /> / <Money mu={a.limitMu} />
                     </span>

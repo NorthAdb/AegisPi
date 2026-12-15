@@ -1275,7 +1275,7 @@ export class AegisHostRuntime {
       };
 
       const currentSlot = (role: "router" | "worker") =>
-        config.modelSlots.find((slot) => slot.slotName === role && (slot.pool ?? "prod") === "prod") ?? config.modelSlots[0];
+        effectiveConfig.modelSlots.find((slot) => slot.slotName === role && (slot.pool ?? "prod") === "prod") ?? effectiveConfig.modelSlots[0];
       const registry = createRegistry();
       for (const extension of config.durableExtensions ?? []) registry.install(extension);
       if (stageThree) customMcp = new CustomMcpRegistry({

@@ -41,7 +41,7 @@ export function createWikiHttp(db: DatabaseSync, now: () => number) {
         refs.set(ref, { session, policy, expires, locator: {
           path, sourceId, versionId, digest, basis, span, anchorByte, coverage,
         } });
-        return { ref, title: hit.title, ...windowFields(hit) };
+        return { ref, path, startLine: hit.startLine, title: hit.title, ...windowFields(hit) };
       }) };
     },
     locate(service: ManualWiki, session: string, ref: string) {

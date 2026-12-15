@@ -178,10 +178,10 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-xs font-bold text-ink">
             {proposal.toolName === "send_email"
-              ? "外发邮件审批卡 (Tier 2)"
+              ? "外发邮件审批卡"
               : proposal.toolName === "github_write_file"
-                ? `GitHub 写入 (${proposal.autoIssuedTier0 ? "Tier 0 宿主直通" : "Tier 2"})`
-                : isCustomMcp ? "MCP 写入审批 (Tier 2)" : `操作审批 (${proposal.toolName})`}
+                ? `GitHub 写入 (${proposal.autoIssuedTier0 ? "已授权自动执行" : "逐次确认"})`
+                : isCustomMcp ? "MCP 写入审批" : `操作审批 (${proposal.toolName})`}
           </span>
           <span
             data-ui-status-label

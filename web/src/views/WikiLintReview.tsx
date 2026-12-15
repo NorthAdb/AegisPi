@@ -38,7 +38,7 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
   return <div className="space-y-4">
     {proposals && <Card className="rounded-xl border border-line bg-canvas p-4 space-y-3" data-wiki-lint-review>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">夜间 Wiki Lint 提案</h2>
+        <h2 className="font-semibold">夜间笔记巡检提案</h2>
         {status?.canRun && <Button hierarchy="tertiary" type="button" className="btn-framed" disabled={running} onClick={async () => {
           setRunning(true);
           try {

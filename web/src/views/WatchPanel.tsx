@@ -11,6 +11,7 @@ export type WatchTarget = "list" | { watchId: string };
 export type WatchNavigation = {
   target?: WatchTarget;
   onTarget: (target?: WatchTarget) => void;
+  onStart: (source: "wiki" | "research") => void;
   onDraft: (draft: WatchDraft) => void;
   onUnavailable: (watchId: string) => void;
   refreshBudget: () => Promise<void>;
@@ -166,6 +167,11 @@ export function WatchPanel({ navigation, settingsOpen }: { navigation: WatchNavi
         <h1 ref={heading} tabIndex={-1} className="research-grow">{selected ? "复查详情" : "关注与复查"}</h1>
         <Button hierarchy="tertiary" data-action="watch-refresh" onClick={refresh}>刷新</Button>
       </header>
+      {!selected && <details><summary>新建关注</summary>
+        <p>先选择可复查的结论或待复验项，再指定网页、条件与费用。</p>
+        <Button onClick={() => navigation.onStart("wiki")}>去收件箱选择已落盘提案</Button>
+        <Button onClick={() => navigation.onStart("research")}>从研究报告选择</Button>
+      </details>}
       {issue ? <p className="research-caution" role="alert">{issue}</p> :
         !snapshot && <p role="status">核对本机记录…</p>}
       {disconnected && snapshot && <p className="research-note" role="status">实时连接已中断，当前显示本机服务最近一次返回的记录。</p>}

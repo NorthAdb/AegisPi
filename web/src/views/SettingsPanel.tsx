@@ -15,7 +15,7 @@ import { CustomMcpSettings } from "./CustomMcpSettings";
 
 const action = "rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:border-muted disabled:opacity-50";
 const primary = "rounded-lg bg-solid px-4 py-2 text-xs font-semibold text-on-solid hover:bg-solid-hover disabled:opacity-40";
-const field = "w-full min-w-0 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none";
+const field = "font-normal w-full min-w-0 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none";
 const card = "rounded-xl border border-line bg-canvas p-4";
 const detail = "rounded-lg bg-surface px-3 py-2.5";
 
@@ -39,6 +39,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   initialSection?: Section;
 }) {
   const phone = usePhoneLayout();
+  const [jump, setJump] = useState(0);
   const [sectionIndex, setSectionIndex] = useState(false);
   const [section, setSection] = useState<Section>(initialSection);
   const [connector, setConnector] = useState<Connector | null>(null);
@@ -342,6 +343,20 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     github?.connected ? (accounts?.active.github ? "账号已接入" : "设备已连接 MCP") : credentials?.github ? "未连接" : "待配置";
   const gmailLabel = accounts?.active.gmail ? "账号已接入" : gmail?.configured ? "设备已配置" : "待配置";
 
+  const saved = settings?.saved;
+  const dirty = saved ? [
+    vaultRoot !== (saved.vaultRoot ?? "") && "知识库",
+    (workspace.root !== (saved.workspace?.root ?? "") || workspace.read !== (saved.workspace?.readPaths.join("\n") ?? "") ||
+      workspace.write !== (saved.workspace?.writePaths.join("\n") ?? "")) && "工作区",
+    (workspace.task !== money.input(saved.taskLimitMu) || workspace.day !== money.input(saved.dayLimitMu)) && "预算",
+    Number(exchangeRate) !== money.rate && "汇率",
+  ].filter(Boolean).join("、") : "";
+  const closeSettings = () => { if (!dirty || window.confirm("放弃尚未保存的修改？" + dirty)) onClose(); };
+  const files = workspaceDisclosure?.files ?? [];
+  const disclosureGroups = [
+    { label: "本机工作区", rows: files.filter(f => !f.relPath.startsWith("vault:")) },
+    { label: "知识库", rows: files.filter(f => f.relPath.startsWith("vault:")) },
+  ];
   const sections = ([["models", "模型"], ["connectors", "连接器"], ["persona", "人设"],
     ["workspace", "工作区与预算"]] as const).filter(([id]) => id !== "workspace" || settings?.minimumBudgetMu !== undefined);
   const sectionLabel = sections.find(([id]) => id === section)?.[1] ?? "工作区与预算";
@@ -353,6 +368,9 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
           {label}<span aria-hidden="true">›</span>
         </Button>
       ))}
+      <Button hierarchy="tertiary" data-settings-section="advanced" onClick={() => {
+        if (!dirty || window.confirm("放弃尚未保存的修改？" + dirty)) onOpenPins();
+      }}>高级 · 工具、技能与例程 ↗</Button>
     </nav>
   );
   const body = (
@@ -361,6 +379,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
       {(!phone || !sectionIndex) && (
         <div className="settings-content custom-scroll">
             <div className="settings-feedback">
+            {dirty && <p role="status" className="text-xs text-caution">尚未保存 · {dirty}。请在对应分区保存。</p>}
             {pending && <div data-settings-restart className="mb-4 flex items-center justify-between gap-3 rounded-lg bg-caution-surface px-3 py-2 text-xs text-caution">
               <span>有修改已保存，应用时宿主会短暂重启。</span>
               <Button hierarchy="tertiary" type="button" data-action="apply-settings" className={primary} disabled={busy || testing} onClick={() => void apply()}>应用配置</Button>
@@ -369,22 +388,24 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
             {notice && <p role="status" className="mb-4 rounded-lg bg-positive-surface px-3 py-2 text-xs text-positive">{notice}</p>}
             </div>
             {section === "workspace" && settings?.active.vaultRoot !== undefined && (
-              <section className={`${card} mb-4 space-y-3 text-xs`} aria-label="信任档位与 Obsidian Vault">
-                <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={busy}>
-                  <legend className="mb-2 font-semibold">信任档位</legend>
-                  {([["standard", "Standard 个人认知工作台"], ["strict", "Strict 严苛兼容档"]] as const).map(([profile, label]) => (
-                    <label key={profile} className="flex items-center gap-2">
-                      <input type="radio" name="trust-profile" value={profile} checked={settings.active.trustProfile === profile}
-                        onChange={() => void save({ trustProfile: profile })} />{label}
-                    </label>
-                  ))}
-                </fieldset>
+              <section className={`${card} mb-4 space-y-3 text-xs`} aria-label="知识库与工作区">
+                <nav className="settings-jumps flex flex-wrap gap-2" aria-label="工作区分区">
+                  {["知识库与工作区", "隐私与送模授权", "模型与预算"].map((label, i) =>
+                    <button key={label} type="button" aria-current={jump === i} onClick={() => {
+                      setJump(i);
+                      const node = document.getElementById("workspace-section-" + i);
+                      node?.focus();
+                      node?.scrollIntoView({ block: "start" });
+                    }}>{label}</button>)}
+                </nav>
+                <h3 tabIndex={-1} id="workspace-section-0" className="text-sm font-semibold">知识库与工作区</h3>
+                <p>Obsidian 知识库保存原典、Wiki 和简报。本机工作区用于对话中读写你指定的项目文件。</p>
                 <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void save({ vaultRoot: vaultRoot.trim() || null }); }}>
                   <label className="block font-semibold">Obsidian Vault 目录
                     <input className={field} value={vaultRoot} placeholder="AegisWiki" onChange={(event) => setVaultRoot(event.target.value)} />
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button hierarchy="tertiary" type="button" className={action} onClick={() => setBrowsingVault(true)}>选择文件夹</Button>
+                    <Button hierarchy="tertiary" type="button" className={action + " btn-framed"} onClick={() => setBrowsingVault(true)}>选择文件夹</Button>
                     <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy || vaultRoot.trim() === (settings.active.vaultRoot ?? "")}>保存 Vault</Button>
                     {browsingVault && <WorkspaceDirectoryPicker initialPath={vaultRoot.trim() || undefined} onClose={() => setBrowsingVault(false)}
                       onPick={(root) => { setVaultRoot(root); setBrowsingVault(false); }} />}
@@ -466,7 +487,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               </div>
             ) : section === "workspace" && settings ? (
               <div className="space-y-5 text-xs">
-                <form className="space-y-3" onSubmit={(event) => {
+                <form className={card + " space-y-3"} onSubmit={(event) => {
                   event.preventDefault();
                   const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
                   if (window.confirm("保存工作区路径和白名单？点击应用配置后，宿主将在同一端口重启。")) {
@@ -477,7 +498,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     <label className="block">本机工作区目录
                       <input className={field} value={workspace.root} onChange={(event) => setWorkspace({ ...workspace, root: event.target.value })} />
                     </label>
-                    <Button type="button" hierarchy="tertiary" className={`workspace-touch ${action}`} data-workspace-browse
+                    <Button type="button" hierarchy="tertiary" className={`workspace-touch btn-framed ${action}`} data-workspace-browse
                       onClick={() => setBrowsingWorkspace(true)}>选择文件夹</Button>
                     {browsingWorkspace && <WorkspaceDirectoryPicker initialPath={workspace.root.trim() || undefined}
                       onClose={() => setBrowsingWorkspace(false)} onPick={(root) => {
@@ -486,34 +507,49 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     }} />}
                   </div>
                   <label className="block">允许读取的相对路径（每行一项，目录以 / 结尾）
-                    <textarea className={field} rows={3} placeholder={"notes.md\ndocs/"} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
+                    {workspace.root.trim() && !workspace.read.trim() && <span role="status" className="block rounded-lg bg-caution-surface p-2 text-caution">还没有允许读取的文件。请列出文件或目录，保存后再到隐私分区选择可送模的文件。</span>}
+                    <textarea className={field} rows={3} placeholder={"示例：notes.md\n每行一个相对路径"} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
                   </label>
                   <label className="block">写入白名单（每行一项，网页上传目录以 / 结尾）
-                    <textarea className={field} rows={3} placeholder="uploads/" value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
+                    <textarea className={field} rows={3} placeholder="示例：uploads/" value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
                 </form>
+                <section className={card + " space-y-3"}>
+                <h3 tabIndex={-1} id="workspace-section-1" className="text-sm font-semibold">隐私与送模授权</h3>
+                <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={busy}>
+                  <legend className="mb-2 font-semibold">信任档位</legend>
+                  {([["standard", "Standard 个人认知工作台"], ["strict", "Strict 严苛兼容档"]] as const).map(([profile, label]) => (
+                    <label key={profile} className="flex items-center gap-2">
+                      <input type="radio" name="trust-profile" value={profile} checked={settings.active.trustProfile === profile}
+                        onChange={() => void save({ trustProfile: profile })} />{label}
+                    </label>
+                  ))}
+                </fieldset>
+                <p>Standard 支持知识归档和按目录授权。Strict 仅使用核准模型与受管沙箱。切换后立即生效。</p>
+                <p>知识库文件单独受保护，不计入工作区。对话和后台分析分别授权。</p>
                 <div className="flex flex-wrap gap-3">
                   <label>送模用途<select className={field} value={purpose} disabled={busy}
                     onChange={(e) => setPurpose(e.target.value === "conversation" ? "conversation" : "cognitive")}>
                     <option value="conversation">对话与只读工具</option>
                     <option value="cognitive">资料分析、关联、编译与雷达</option>
                   </select></label>
-                  <label>模型槽位<select className={field} value={slotName} disabled={busy}
+                  <details><summary>高级 · 选择处理模型</summary><label>模型槽位<select className={field} value={slotName} disabled={busy}
                     onChange={(e) => setSlotName(e.target.value === "router" ? "router" : "worker")}>
                     <option value="router">Router</option>
                     <option value="worker">Worker</option>
-                  </select></label>
+                  </select></label></details>
                 </div>
                 {workspaceDisclosure && !workspaceDisclosure.target && <p>此槽位没有可用的送模目标。</p>}
-                {workspaceDisclosure?.target && workspaceDisclosure.files.length === 0 && <p>此用途下暂无可用文件。</p>}
-                {workspaceDisclosure?.target && workspaceDisclosure.slotName === slotName && workspaceDisclosure.purpose === purpose && workspaceDisclosure.files.length > 0 && <details className="space-y-2 border-t border-line pt-3">
-                  <summary className="cursor-pointer font-semibold">授权将文件发送给模型 · 已授权 {workspaceDisclosure.files.filter((file) => file.granted).length} / 共 {workspaceDisclosure.files.length} 个文件</summary>
+                {workspaceDisclosure?.target && files.length === 0 && <p>此用途下暂无可用文件。</p>}
+                {workspaceDisclosure?.target && workspaceDisclosure.slotName === slotName && workspaceDisclosure.purpose === purpose && disclosureGroups.map(({ label, rows }) => rows.length > 0 && <details key={label} className="space-y-2 border-t border-line pt-3">
+                  <summary className="cursor-pointer font-semibold">{label} · 已授权 {rows.filter(f => f.granted && !f.forbidden).length} / 可送模 {rows.filter(f => !f.forbidden).length} 个文件</summary>
+                  {rows.some(f => f.forbidden) && <p>另有 {rows.filter(f => f.forbidden).length} 个文件仅限本地，不能发送给模型。</p>}
                   <input aria-label="筛选授权文件" placeholder="筛选文件" type="search" className={field} value={disclosureQuery}
                     onChange={(event) => setDisclosureQuery(event.target.value)} />
-                  {workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
-                  <p className="break-all">送模目的端 {workspaceDisclosure.target.provider} / {workspaceDisclosure.target.modelId} · {workspaceDisclosure.target.baseUrl}</p>
-                  {workspaceDisclosure.files.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
+                  {label === "本机工作区" && workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
+                  <p className="break-all">接收模型 {workspaceDisclosure.target!.provider} / {workspaceDisclosure.target!.modelId} · {workspaceDisclosure.target!.baseUrl}</p>
+                  {rows.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="break-all">{file.relPath} {!file.forbidden && file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
                     {file.forbidden && <span className="text-muted">禁止发送，仅限本地</span>}
                     {file.forbidden && !file.managedGrant ? null : file.automatic && !file.managedGrant ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {
@@ -527,8 +563,11 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                       } catch { setIssue("无法更新工作区送模授权。"); } finally { setBusy(false); }
                     }}>{file.managedGrant ? "撤销送模授权" : "授权发送给模型"}</Button>}
                   </div>)}
-                </details>}
-                <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+                </details>)}
+                </section>
+                <section className={card + " space-y-3"}>
+                <h3 tabIndex={-1} id="workspace-section-2" className="text-sm font-semibold">模型与预算</h3>
+                <div className="flex flex-wrap items-end gap-3">
                   <label>显示币种
                     <select aria-label="显示币种" data-setting="display-currency" className={field} value={money.currency} onChange={(event) => {
                       const currency = event.target.value === "USD" ? "USD" : "CNY";
@@ -566,7 +605,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     void save({ taskLimitMu, dayLimitMu });
                   }
                 }}>
-                  <p>单次保守预留上界为 <Money mu={settings.minimumBudgetMu ?? 0} />，两项上限都须覆盖该金额。</p>
+                  <p>当前模型单次最多预留 <Money mu={settings.minimumBudgetMu ?? 0} />，两项上限都须覆盖该金额。</p>
                   <label className="block">任务预算（{money.symbol}{money.currency === "CNY" ? " · 参考折算" : ""}）
                     <input type="number" min={money.input(settings.minimumBudgetMu)} step="any" required className={field} value={workspace.task} onChange={(event) => setWorkspace({ ...workspace, task: event.target.value })} />
                   </label>
@@ -574,7 +613,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     <input type="number" min={money.input(settings.minimumBudgetMu)} step="any" required className={field} value={workspace.day} onChange={(event) => setWorkspace({ ...workspace, day: event.target.value })} />
                   </label>
                   <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存预算</Button>
-                </form>
+                </form></section>
               </div>
             ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-muted">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">
@@ -728,7 +767,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   </>
                 )}
                 {settings && <details className={card}>
-                  <summary className="cursor-pointer text-sm font-semibold">高级连接器（Advanced Connectors）</summary>
+                  <summary className="cursor-pointer text-sm font-semibold">高级连接器</summary>
                   <div className="mt-3 space-y-3 text-xs">
                     <div className={detail}><strong>Gmail SMTP · 逐次审批</strong><p className="my-2 break-words text-muted">{gmail?.smtpHost ?? "未配置"} · {gmail?.smtpTlsMode ?? "—"}</p><Credential configured={credentials?.gmailSmtp} /></div>
                     <div className={`${detail} space-y-2`}>
@@ -752,14 +791,14 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     </div>
   );
   if (phone) {
-    return <Sheet title={sectionIndex ? "设置" : sectionLabel} open onClose={onClose} closeLabel="关闭设置"
+    return <Sheet title={sectionIndex ? "设置" : sectionLabel} open onClose={closeSettings} closeLabel="关闭设置"
       leading={!sectionIndex && <Button hierarchy="tertiary" className="panel-close" aria-label="返回设置分类"
         onClick={() => setSectionIndex(true)}><ArrowBackIcon /></Button>}>
       {body}
     </Sheet>;
   }
   return (
-    <Modal.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Modal.Root open onOpenChange={(open) => { if (!open) closeSettings(); }}>
       <Modal.Portal>
         <Modal.Backdrop className="sheet-backdrop" />
         <Modal.Viewport className="settings-viewport">

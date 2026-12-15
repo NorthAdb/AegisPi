@@ -132,6 +132,7 @@ export interface WebHttpOptions {
   allowPrivate?: boolean;
   maxRedirects?: number;
   maxBodyBytes?: number;
+  documentTimeout?: boolean;
   xml?: boolean;
   headers?: Record<string, string>;
   body?: string;
@@ -160,7 +161,8 @@ function requestPinned(url: URL, pinned: Address, signal: AbortSignal, opts: Web
 }
 
 export async function readWebResponse(initialUrl: URL, opts: WebHttpOptions = {}) {
-  const deadline = AbortSignal.timeout(Math.min(15_000, opts.fixture?.timeoutMs ?? 15_000));
+  const ceiling = opts.documentTimeout ? 40_000 : 15_000;
+  const deadline = AbortSignal.timeout(Math.min(ceiling, opts.fixture?.timeoutMs ?? ceiling));
   const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
   let url = initialUrl;
   try {

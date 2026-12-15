@@ -1,3 +1,4 @@
+import { useMoney } from "../client/money";
 import { localInput, localTime } from "./workbenchFormat";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -146,7 +147,7 @@ export function WatchComposer({ draft, onClose, onOpened }: Props) {
                 {error ? <>
                   <p role="alert">{error}</p>
                   <div className="research-actions">
-                    <Button hierarchy="tertiary" ref={first} onClick={() => onOpened()}>去工作台核对</Button>
+                    <Button hierarchy="tertiary" ref={first} onClick={close}>返回来源</Button>
                     <Button hierarchy="tertiary" onClick={() => setRetry((n) => n + 1)}>重新核对权限</Button>
                   </div>
                 </> : <p role="status">核对当前授权和原始依据…</p>}
@@ -163,7 +164,7 @@ export function WatchComposer({ draft, onClose, onOpened }: Props) {
                         aria-label={"选择第 " + (index + 1) + " 项 · " + scopeOf(decision)}
                         onClick={() => setPicked(origin)}>选择第 {index + 1} 项</Button>
                     </section>)}
-                </> : <p>此版本暂无已核准且可回读的结论。请在原提案中核对依据。</p>}
+                </> : <p>已落盘不代表能自动复查。此页没有可单独绑定的明确结论。请用产品、版本和平台发起研究，再从待复验项指定检查网页。</p>}
               </div>
             ) : (
               <RuleForm setup={ready} busy={busy} setBusy={(value) => { committing.current = value; setBusy(value); }} onDenied={deny}
@@ -200,6 +201,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
   setup: Exclude<Prepared, { choices: Choice[] }>; busy: boolean; setBusy: (value: boolean) => void;
   onDenied: (reason: string) => void; onOpened: Props["onOpened"]; back: () => void;
 }) {
+  const mu = useMoney().format;
   const { decision, options, origin, previous } = setup;
   const [url, setUrl] = useState(previous?.url ?? "");
   const [scope, setScope] = useState(previous?.rule.scope ?? decision.scope);
@@ -302,7 +304,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <div><dt>复查条件</dt><dd>{condition(intent.rule)}</dd></div>
           <div><dt>检查间隔</dt><dd>{intent.intervalMinutes} 分钟，{scheduleNote}</dd></div>
           <div><dt>复验时间</dt><dd>{intent.reviewAt ? localTime(intent.reviewAt) + "（本地）" : "不指定"}</dd></div>
-          <div><dt>引文建议</dt><dd>{adviser(intent.quoteTarget)}</dd></div>
+          <div><dt>引文建议</dt><dd>{adviser(mu, intent.quoteTarget)}</dd></div>
         </dl>
         {intent.quoteTarget && <p className="research-caution">每次可将获准的网页正文交给上述模型建议引文。不会发送原问题、决定或条件。费用逐次核算，单次预留不是总上限。</p>}
         <p className="research-note">确认后允许本机按间隔读取指定网页，直到取消。{previous
@@ -342,10 +344,10 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <label>复验时间（本地，可选）<input type="datetime-local" data-watch-review-at
             value={review} onChange={(e) => setReview(e.target.value)} /></label>
         </div>
-        {previous ? <p className="research-note">{adviser(previous.quoteTarget)}。如需换来源或目标，请另建关注。</p> :
+        {previous ? <p className="research-note">{adviser(mu, previous.quoteTarget)}。如需换来源或目标，请另建关注。</p> :
           options.target ? <label className="research-check">
             <input type="checkbox" data-watch-advice checked={advice} onChange={(e) => setAdvice(e.target.checked)} />
-            <span>允许将该网页正文交给 {adviser(options.target)}（可选）</span>
+            <span>允许将该网页正文交给 {adviser(mu, options.target)}（可选）</span>
           </label> : <p className="research-note">仅本机规则核对，当前没有可用的引文模型。</p>}
         <p className="research-note">阈值和单位由本机核验。默认不调用模型，不会增加权限。</p>
       </div>

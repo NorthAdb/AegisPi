@@ -9,9 +9,12 @@ param(
     [switch] $CopyConsoleToken
 )
 $ErrorActionPreference = 'Stop'
-$owners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
-    Select-Object -ExpandProperty OwningProcess -Unique)
-if ($owners.Count -gt 0) { throw "Port $Port is already listening (PID $($owners -join ', '))." }
+$listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+if ($listeners.Port -contains $Port) {
+    $owners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($owners.Count -gt 0) { throw "Port $Port is already listening (PID $($owners -join ', '))." }
+}
 if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
 
 $directory = [IO.Path]::GetFullPath($DataDir)

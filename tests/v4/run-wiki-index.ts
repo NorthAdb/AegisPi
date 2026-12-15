@@ -35,7 +35,10 @@ for (const change of ["delete", "replace", "deny", "scan", "restrict"]) {
       wiki.reconcile();
       const mode = change === "restrict" ? "related" : "manual";
       const search = () => wiki.search("SyntheticNeedle", 1, mode);
-      assert.equal(search().hits[0]?.title, "SyntheticNeedle secret title");
+      const first = search().hits[0]!;
+      assert.equal(first.title, "SyntheticNeedle secret title");
+      assert.equal(first.coverage.titleOnly, false);
+      assert.equal(first.anchorByte, Buffer.byteLength("# SyntheticNeedle secret title\n"));
       armed = true;
       const result = change === "delete"
         ? createWikiHttp(db, Date.now).search({ owner, ...wiki }, "session", "SyntheticNeedle", 1)

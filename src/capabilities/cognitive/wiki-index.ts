@@ -7,7 +7,7 @@ import { listWorkspaceFilePaths, readWorkspaceFile } from "../workspace/reader.t
 import { bestOccurrence } from "./archive-window.ts";
 import { observeVaultFile, verifyVaultParents } from "./vault-evidence.ts";
 import { indexedTerms, occurrences, wikiQuery } from "./wiki-terms.ts";
-import { wikiBlocks, wikiWindow } from "./wiki-window.ts";
+import { linesOf, wikiBlocks, wikiWindow } from "./wiki-window.ts";
 
 type File = ReturnType<typeof readWorkspaceFile>;
 type Mode = "manual" | "related";
@@ -140,13 +140,21 @@ export function createWikiIndex(options: {
         return [];
       }
       const content = page.file.content;
-      const hit = bestOccurrence(content, values);
+      let hit = bestOccurrence(content, values);
       if (!hit) return [];
       // Reward distinct terms before repetition. A frontmatter alias is only
       // evidence when its literal bytes are present in the visible document.
       const aliases = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content)?.[1]
         ?.match(/^aliases?:[^\r\n]*(?:\r?\n[ \t]*- [^\r\n]*)*/imu)?.[0] ?? "";
       const terms = occurrences(content, values);
+      const lines = linesOf(content);
+      if (lines.some(l => l.type === "heading" && l.start <= hit!.offset && hit!.offset < l.end)) {
+        let line = 0;
+        for (const term of terms) {
+          while (line < lines.length - 1 && lines[line]!.end <= term.offset) line++;
+          if (lines[line]?.type !== "heading") { hit = term; break; }
+        }
+      }
       const distinct = (text: string) => new Set(occurrences(text, values).map(t => t.value)).size;
       const score = new Set(terms.map(t => t.value)).size * 10 + distinct(page.title) * 2 +
         distinct(aliases) + terms.length / (1 + terms.length);
@@ -163,7 +171,8 @@ export function createWikiIndex(options: {
       coverage.truncated ||= window.coverage.truncated;
       coverage.titleOnly ||= window.coverage.titleOnly;
       const anchorByte = page.bom + Buffer.byteLength(page.file.content.slice(0, hit.offset));
-      return { ...window, anchorByte, path: doc.rel_path, title: page.title, versionId: doc.version_id,
+      const startLine = Buffer.from(page.file.content).subarray(0, window.span.startByte - page.bom).toString().split(/\r\n?|\n/u).length;
+      return { ...window, startLine, anchorByte, path: doc.rel_path, title: page.title, versionId: doc.version_id,
         sourceId: page.version.sourceId, digest: doc.digest };
     });
     const indexVersion = sha256Hex(JSON.stringify([mode, ...Array.from(visible.values(), doc => doc.version_id)]));

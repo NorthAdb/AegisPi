@@ -789,6 +789,12 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     })).json() as { conversationId: string; runtimeEpoch: string };
     await submitCapCheck(writeConversation.conversationId, writeConversation.runtimeEpoch);
     await cdp.send("Page.reload", {});
+    // Refresh preserves the open conversation. Select the separate fixture created over HTTP.
+    const writeThread = '[data-conversation-item="' + writeConversation.conversationId + '"]';
+    await cdp.waitFor(`!!document.querySelector('[data-open-drawer="threads"]') && !document.querySelector('[data-settings-dialog]')`, 15_000);
+    await cdp.evalJs(`document.querySelector('[data-open-drawer="threads"]').click()`);
+    await cdp.waitFor(`!!document.querySelector(${JSON.stringify(writeThread)})`, 15_000);
+    await cdp.evalJs(`document.querySelector(${JSON.stringify(writeThread)}).click()`);
     await cdp.waitFor(`document.querySelector('[data-approval-card]')?.textContent.includes('BROWSER-TEST.md') === true`, 15_000);
     assert.equal(mcpCalls(), writeCallsBefore);
     await cdp.evalJs(`document.querySelector('[data-approval-card] [data-action="approve"]').click()`);

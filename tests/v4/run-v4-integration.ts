@@ -34,7 +34,7 @@ const reference = (anchor: { sourceId: string; versionId: string; basis: string 
   assert.equal(anchor.basis, "archived_body");
   const proof = hash(JSON.stringify([anchor.sourceId, anchor.versionId, "archived_body", hash(sentence)]));
   const ref = "[^src-" + proof.slice(0, 24) + "]";
-  return { proof, appendix: sentence + ref + "\n\n" + ref + ": 外部声明，未作项目验证。urn:aegispi:source:" + proof + "\n" };
+  return { proof, appendix: sentence + ref + "\n\n" + ref + ": 手动粘贴，未作项目验证。urn:aegispi:source:" + proof + "\n" };
 };
 const pending = "/wiki/proposals?status=PENDING&origin_kind=ingest";
 const physical = async () => (await fake.stats()).totalPhysicalRequests;

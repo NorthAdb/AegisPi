@@ -141,7 +141,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
       className="governance-page custom-scroll"
     >
       <div className="governance-content">
-        <PageHeader.Root className="governance-heading">
+        {!pinRequest && <><PageHeader.Root className="governance-heading">
           <PageHeader.Row>
             <PageHeader.Title level={1}>工作台</PageHeader.Title>
             {research && <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
@@ -171,8 +171,11 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
           </details>
         )}
 
+        <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。要复查某项决定，请用「关注与复查」。例程用于定时执行任务。</p>
+        </>}
+        {!!pinRequest && <h1>高级设置 · 工具、技能与例程</h1>}
         <details ref={advancedRef} className="rounded-xl border border-line bg-canvas p-4" data-advanced-workspace open={onOpenWorkspaceSettings ? undefined : true}>
-          <summary className="cursor-pointer text-sm font-semibold text-ink">连接器、MCP 指纹与技能治理</summary>
+          <summary className="cursor-pointer text-sm font-semibold text-ink">高级设置 · 连接器、技能与定时例程</summary>
           <div className="mt-3 space-y-4">
 
         {/* 1. Read-Only Connectors & Connectivity Test */}
@@ -258,12 +261,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
                   data-action="recheck-mcp-pins"
                   onClick={async () => {
                     const r = await api.recheckMcpPins();
-                    onToast(r.data.ok ? "已完成 MCP Pin 重检" : `重检失败: ${r.data.error}`);
+                    onToast(r.data.ok ? "已重新核对工具指纹" : `重检失败: ${r.data.error}`);
                     await loadAll();
                   }}
                   className="text-xs px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink"
                 >
-                  重检工具指纹 (C4)
+                  重新核对工具指纹
                 </Button>
               </div>
             </Card>
@@ -281,7 +284,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
 
         {/* 2. MCP Tool Pins Table */}
         <div className="space-y-3" data-mcp-pin-panel>
-          <h3 className="text-sm font-semibold text-ink">MCP 工具指纹 Pin 准入表 (C4)</h3>
+          <h3 className="text-sm font-semibold text-ink">外部工具核准记录</h3>
           {pins.servers.length > 0 && <ul className="rounded-xl border border-line divide-y divide-line">
             {pins.servers.map((server) => <li key={server.serverId} data-mcp-server-summary={server.serverId} className="p-3 text-xs space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -309,7 +312,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
                         {t.serverId} / {t.toolName}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        className={`whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           t.state === "APPROVED"
                             ? "bg-positive-surface text-positive border-line"
                             : t.state === "QUARANTINED"
@@ -388,9 +391,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
         {/* 3. Skills 3-Level Progressive Disclosure */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-ink">Skills（三级渐进披露）</h3>
+            <h3 className="text-sm font-semibold text-ink">技能与访问范围</h3>
             <span className="font-mono text-[11px] text-muted">
-              skill_set_hash: {skillsHash ? skillsHash.slice(0, 16) : "-"}
+              <details><summary>技术详情</summary>{skillsHash ? skillsHash.slice(0, 16) : "-"}</details>
             </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -402,10 +405,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-ink">
-                    {s.name} (v{s.version})
+                    {s.skillId === "weekly-brief-helper" ? "周报与里程碑核对" : s.name} (v{s.version})
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                    className={`whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                       s.state === "ACTIVE"
                         ? "bg-positive-surface text-positive border-line"
                         : "bg-critical-surface text-critical border-line"
@@ -414,9 +417,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
                     {s.state}
                   </span>
                 </div>
-                <div className="text-muted">{s.summary}</div>
+                <div className="text-muted">{s.skillId === "weekly-brief-helper" ? "核对邮件和代码仓库的里程碑变动，生成进度回复草稿和周报。" : s.summary}</div>
                 <div className="text-[11px] text-muted">
-                  L1 索引注入 · L3 审阅脚本数: {s.scriptCount} · 可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
+                  可审阅脚本数 {s.scriptCount} · 可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button hierarchy="tertiary"
@@ -464,7 +467,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
             <div data-skill-disclosure-panel className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-ink">
-                  L2 按需披露：{openedSkill.name} v{openedSkill.version} (sha: {openedSkill.bodySha256.slice(0, 12)})
+                  技能说明 · {openedSkill.name} v{openedSkill.version} (sha: {openedSkill.bodySha256.slice(0, 12)})
                 </span>
                 <Button hierarchy="tertiary"
                   type="button"
@@ -479,13 +482,13 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
               </pre>
               {openedSkill.scripts.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-ink">L3 人工审阅脚本引用（无网沙箱独立授权执行）</div>
+                  <div className="font-semibold text-ink">人工审阅脚本（无网沙箱独立授权执行）</div>
                   {openedSkill.scripts.map((sc) => (
                     <div key={sc.scriptId} className="p-2.5 rounded-lg bg-surface border border-line font-mono text-[11px]">
                       <div className="font-semibold text-ink">
                         {sc.name} ({sc.runtime}) · 审阅人: {sc.reviewedBy}
                       </div>
-                      <div className="text-muted">sha256: {sc.scriptSha256}</div>
+                      <details><summary>技术详情</summary>{sc.scriptSha256}</details>
                       <div className="font-sans text-muted mt-0.5">{sc.description}</div>
                     </div>
                   ))}
@@ -496,11 +499,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
         </div>
 
           </div>
-        </details>
-
         {/* 4. Natural Language Routines */}
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-ink">自然语言例程与 30 秒幂等轮询 (Routines)</h3>
+          <h3 className="text-sm font-semibold text-ink">定时例程 · 每 30 秒检查一次</h3>
           <div className="bg-canvas border border-line rounded-xl p-4 space-y-3">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
@@ -563,7 +564,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-ink">{r.name}</span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        className={`whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           r.enabled
                             ? "bg-positive-surface text-positive border-line"
                             : "bg-filled text-muted border-line"
@@ -666,6 +667,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
             )}
           </div>
         </div>
+        </details>
       </div>
     </section>
   );
@@ -754,13 +756,13 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
           <label className="min-w-0 max-w-full text-xs">来源运行
             <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={runId} onChange={(e) => setRunId(e.target.value)}>
               <option value="">选择已结束运行</option>
-              {data.runs.map((run) => <option key={run.runId} value={run.runId}>{run.runId} · {run.status === "DONE" ? "完成" : "失败"}</option>)}
+              {data.runs.map((run, i) => <option key={run.runId} value={run.runId}>第 {i + 1} 次 · {run.status === "DONE" ? "完成" : "失败"}</option>)}
             </select>
           </label>
           <label className="min-w-0 max-w-full text-xs">目标技能
             <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
               <option value="">选择技能</option>
-              {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
+              {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.skillId === "weekly-brief-helper" ? "周报与里程碑核对" : skill.name}</option>)}
             </select>
           </label>
           <Button hierarchy="tertiary" type="button" className={button} disabled={busy || !runId || !skillId}
@@ -803,7 +805,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
               {candidate.shadowBatches.map((batch) => (
                 <SortableTable key={batch.batchId} label="配对影子回放" className="shadow-comparison rounded border border-line"
                   caption={`配对回放 · 对照 v${batch.controlVersion} · ${batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"}`}
-                  columns={["历史运行", "分支", "步骤", "失败率", "用时", "花费（微美元）"].map((label) => ({ label }))}
+                  columns={["历史运行", "分支", "步骤", "失败率", "用时", "花费"].map((label) => ({ label }))}
                   rows={batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
                     const metric = pair[variant];
                     return { id: pair.runId + variant, cells: [
@@ -837,7 +839,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
                             disabled={!selected.includes(run.runId) && selected.length >= 5}
                             onChange={(event) => setSelectedRuns({ ...selectedRuns, [candidateId]: event.target.checked
                               ? [...selected, run.runId] : selected.filter((id) => id !== run.runId) })} />
-                          <span>{run.runId} · {run.status === "DONE" ? "已完成" : "失败"}</span>
+                          <span title={run.runId}>运行 {run.runId.slice(-6)} · {run.status === "DONE" ? "已完成" : "失败"}</span>
                         </label>
                       ))}
                     </div>

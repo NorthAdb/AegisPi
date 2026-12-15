@@ -1,3 +1,4 @@
+import { workspacePaused } from "../../governance/conversation-workspace.ts";
 import type { Context } from "@earendil-works/pi-ai";
 import type { DatabaseSync } from "node:sqlite";
 import { listConversationSources, recordVaultReference, type VaultDestination } from "../../governance/policy.ts";
@@ -9,6 +10,14 @@ type Auth = VaultDestination & {
 // v19 list results and refusals may contain names without corresponding
 // provenance. A current file at the same path cannot authorize such history.
 export function prepareVaultHistory(db: DatabaseSync, auth: Auth, context: Context): Context | null {
+  if (workspacePaused(db, auth)) {
+    // Pi can replay tools through incremental system messages as well as
+    // the top-level shorthand, including after a conversation is restored.
+    const keep = (t: { name: string }) => !["workspace_list_files", "workspace_read_file"].includes(t.name);
+    context = { ...context, tools: context.tools?.filter(keep),
+      messages: context.messages.map(m => m.role === "system" && m.toolsAdded
+        ? { ...m, toolsAdded: m.toolsAdded.filter(keep) } : m) };
+  }
   const paths = new Set(listConversationSources(db, auth.runtimeEpoch, auth.conversationId)
     .filter(source => source.source_type === "vault_read").map(source => source.source_id));
   for (const message of context.messages) {

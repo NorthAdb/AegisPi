@@ -170,7 +170,7 @@ export const InlineRoutineDraftCard: React.FC<InlineRoutineDraftCardProps> = ({
               checked={rememberRule}
               onChange={(e) => setRememberRule(e.target.checked)}
             />
-            <span>记住此类例程启用规则 (Tier 1)</span>
+            <span>记住此类例程启用规则</span>
           </label>
           <div className="flex items-center gap-2">
             <Button

@@ -140,6 +140,11 @@ function verifyOrigin(db: DatabaseSync, input: Creation) {
   } else invalid();
 }
 
+export function canRetryBaseline(w: Watch, last: WatchCheck | null) {
+  return !w.baselineVersionId && last?.seq === 1 && !last.ownerTaskId &&
+    (last.status === "interrupted" || ["url_unavailable", "web_timeout", "watch_http_error"].includes(last.reason ?? ""));
+}
+
 export function createWatchStore(db: DatabaseSync) {
   function by(owner: VaultOwner, field: "watch_id" | "receipt", value: string) {
     const current = scope(db, owner);
@@ -298,7 +303,8 @@ export function createWatchStore(db: DatabaseSync) {
       // A real rule edit permits one immediate manual recheck; a timing-only
       // edit must not create another such exception.
       const first = !last || canonicalJson(last.rule) !== canonicalJson(live.rule);
-      if (now < live.nextDueAt && !(first && trigger === "manual")) throw new Error("watch_rate_limited");
+      const retryBaseline = canRetryBaseline(live, last);
+      if (now < live.nextDueAt && !((first || retryBaseline) && trigger === "manual")) throw new Error("watch_rate_limited");
       db.prepare(`INSERT INTO watch_checks(watch_id,check_id,seq,rule_version,trigger_kind,input_hash,
         status,owner_task_id,started_at,previous_version_id) VALUES(?,?,?,?,?,?,'running',?,?,?)`)
         .run(live.watchId, checkId, (last?.seq ?? 0) + 1, live.ruleVersion, trigger, inputHash,

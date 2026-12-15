@@ -4,6 +4,7 @@ import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { isGrokBriefing, parseGrokBriefing } from "./grok-bridge.ts";
 import { captureTitle, type CaptureEntry } from "./capture-entry.ts";
 import type { CognitiveItem } from "../../governance/cognitive-store.ts";
+import { documentScan } from "../web/document.ts";
 import { fetchWebPage, scanWebText } from "../web/reader.ts";
 import { parseWebUrl, type WebHttpFixture } from "../web/http.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../workspace/reader.ts";
@@ -33,8 +34,10 @@ export function captureLinks(text: string) {
   const links = new Map<string, { label: string; url: string }>();
   for (const match of text.matchAll(/\[([^\]\n]{1,60})\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>\[\]()]+)/giu)) {
     try {
-      const url = canonicalCaptureUrl((match[2] ?? match[3]!).replace(/[.,;，。]+$/u, ""));
-      links.set(url, { label: match[1] ?? new URL(url).hostname, url });
+      const url = canonicalCaptureUrl((match[2] ?? match[3]!).replace(/[.,;，。；！？”’）"']+$/u, ""));
+      const parsed = new URL(url);
+      const leaf = parsed.pathname.split("/").filter(Boolean).pop();
+      links.set(url, { label: match[1] ?? (parsed.hostname + (leaf ? " · " + leaf : "")), url });
     } catch { /* Malformed links remain in the original text. */ }
   }
   return [...links.values()];
@@ -101,7 +104,7 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
         preceding = pending.pop()!;
       } else flush();
       const match = markdown ?? bare!;
-      const url = canonicalCaptureUrl(match[2]!);
+      const url = canonicalCaptureUrl(match[2]!.replace(/[，。；！？”’）"']+$/u, ""));
       const title = match[1] ?? (preceding || new URL(url).hostname);
       if (group.length) {
         add(title, url, [...group, value].join("\n"));
@@ -119,16 +122,25 @@ export async function fetchCaptureText(item: CognitiveItem, options: {
 }) {
   let body = item.capture_text ?? "";
   let title = item.title;
-  let warnings = [...new Set([
+  let warnings: string[] = [...new Set([
     ...(JSON.parse(item.injection_warnings_json) as ReturnType<typeof scanWebText>),
     ...scanWebText(title, body, item.canonical_url ?? ""),
   ])];
+  if (!item.canonical_url && ["text", "batch_paste"].includes(item.source_kind) &&
+      Buffer.byteLength(body) <= CAPTURE_TEXT_BYTES && item.injection_warnings_json === "[]") {
+    warnings = warnings.filter(w => w !== "capacity_overflow");
+  }
   if (item.canonical_url && item.capture_text === null) {
-    const response = await fetchWebPage(item.canonical_url, { ...options, maxTextBytes: 65536, preferArticle: true });
+    let document: ReturnType<typeof documentScan> | undefined;
+    const response = await fetchWebPage(item.canonical_url, { ...options,
+      document: (url, html, title, text) => {
+        if (item.source_kind === "url" || item.source_kind === "batch_paste") document = documentScan(url, html, title, text);
+      }, maxTextBytes: 65536, preferArticle: true });
     if (response.status < 200 || response.status > 299 || !response.text) throw new Error("capture_web_unavailable");
-    body = response.text.normalize("NFC");
-    title = response.title ? captureTitle(response.title) : title;
-    warnings = [...new Set([...warnings, ...(response.injectionWarning ?? []), ...(response.truncated ? ["capacity_overflow" as const] : [])])];
+    if (response.truncated || (document && Buffer.byteLength(document.body) > CAPTURE_TEXT_BYTES)) document = undefined;
+    body = document?.body ?? response.text.normalize("NFC");
+    title = document?.heading ? captureTitle(document.heading) : response.title ? captureTitle(response.title) : title;
+    warnings = [...new Set([...warnings, ...(document?.warnings ?? response.injectionWarning ?? []), ...(response.truncated ? ["capacity_overflow" as const] : [])])];
   }
   options.guard(title + "\n" + body);
   return { title, body, warnings, hash: sha256Hex(body) };

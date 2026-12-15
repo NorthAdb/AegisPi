@@ -44,7 +44,7 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
         if (!current) return;
         if (!data.ok) return setIssue(true);
         setNext(data.items.length === 20);
-        setChoices(data.items.filter((row) => row.rawPath && row.status === "READY")
+        setChoices(data.items.filter((row) => row.rawPath && (row.status === "READY" || (row.status === "FAILED" && !row.injectionWarnings.length)))
           .map((row) => {
             const preview = row.preview?.trim() ?? "";
             const rest = preview.startsWith(row.title) ? preview.slice(row.title.length).trim() : preview;

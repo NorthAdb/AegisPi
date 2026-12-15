@@ -1,3 +1,4 @@
+import { setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { wikiRequest } from "./wiki-request.ts";
 import { createWikiReviewRefs, wikiDecision } from "./wiki-review.ts";
 import { createWikiHttp } from "../runtime/wiki-http.ts";
@@ -1180,6 +1181,19 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ ok: result.status === 200, code: result.code }, result.status);
     });
   }
+
+  app.post("/api/conversations/:id/workspace-access", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const { host } = config;
+    const owner = { runtimeEpoch: host.runtimeEpoch, conversationId: c.req.param("id"), principalId: c.get("authSession").principalId };
+    const body = await c.req.json<{ runtimeEpoch?: unknown; paused?: unknown }>().catch(() => null);
+    if (host.config.egressPolicy?.stage !== 3 || !host.isAcceptingCommands || body?.runtimeEpoch !== owner.runtimeEpoch ||
+        !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId)) return c.json({ ok: false }, 403);
+    if (body.paused !== undefined) {
+      if (typeof body.paused !== "boolean") return c.json({ ok: false }, 400);
+      setWorkspacePaused(host.govDb, owner, body.paused);
+    }
+    return c.json({ ok: true, paused: workspacePaused(host.govDb, owner) });
+  });
 
   app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {
     if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false }, 404);
@@ -3159,6 +3173,12 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const item = service.dismiss(c.req.param("id") ?? "", body.dismissed);
     return item ? c.json({ ok: true, item }) : c.json({ ok: false, error: "not_found" }, 404);
   }));
+  app.post("/api/v3/cognitive/items/:id/review-summary", bodyLimit({ maxSize: 1024 }), withCognitive(async (c, service) => {
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
+    const body = await c.req.json<{ digest?: unknown }>().catch(() => null);
+    service.reviewSummary(c.req.param("id") ?? "", body?.digest);
+    return c.json({ ok: true }, 202);
+  }));
   app.post("/api/v3/cognitive/items/:id/retry", withCognitive((c, service) => {
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
     const item = service.retry(c.req.param("id") ?? "");
@@ -3169,6 +3189,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const item = service.compile(c.req.param("id") ?? "");
     return item ? c.json({ ok: true, item }, 202) : c.json({ ok: false, error: "not_found" }, 404);
   }));
+  app.post("/api/v3/wiki/proposals/:id/heading", bodyLimit({ maxSize: 1024 }), withCognitive(async (c, service) => {
+    if (!service.canCapture || !config.host.isAcceptingCommands) return c.json({ ok: false }, 403);
+    const body = await c.req.json<{ heading?: unknown }>().catch(() => null);
+    return c.json({ ok: true, proposal: service.retitle(c.req.param("id") ?? "", body?.heading) });
+  }));
   app.get("/api/v3/wiki/proposals", withCognitive((c, service) => {
     const filters = cognitivePagination(c);
     const status = c.req.query("status") ?? null;
@@ -3177,7 +3202,14 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (status !== null && !states.some((value) => value === status)) throw new Error("cognitive_filter_invalid");
     const origin = c.req.query("origin_kind");
     if (origin !== undefined && origin !== "lint" && origin !== "ingest") throw new Error("cognitive_filter_invalid");
-    return c.json({ ok: true, proposals: service.proposals(states.find((value) => value === status) ?? null, filters.limit, filters.offset, origin) });
+    const proposals = service.proposals(states.find((value) => value === status) ?? null, filters.limit, filters.offset, origin);
+    // Count only rows the current principal can still open. Bound file rechecks for large inboxes.
+    if (c.req.query("includePending") === "1" && status === null && !origin) {
+      const awaiting = service.proposals("PENDING", 100, 0).length;
+      const pendingCount = awaiting === 100 ? 100 : awaiting + service.proposals("NEEDS_REVIEW", 100 - awaiting, 0).length;
+      return c.json({ ok: true, proposals, pendingCount });
+    }
+    return c.json({ ok: true, proposals });
   }));
   for (const action of ["review", "rebuild", "apply", "reject"] as const) {
     app.post("/api/v3/wiki/proposals/:id/" + action, bodyLimit({ maxSize: 8192,

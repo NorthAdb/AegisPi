@@ -30,7 +30,7 @@ function expectedDiff(stage: "blocked" | "pending" | "conflict", proof?: string)
     assert.ok(proof && /^[0-9a-f]{64}$/u.test(proof));
     const footnote = "[^src-" + proof.slice(0, 24) + "]";
     additions.push("+" + (other ? "Bracken 1.2 supports Windows." : claim) + footnote, "+",
-      "+" + footnote + ": 外部声明，未作项目验证。urn:aegispi:source:" + proof);
+      "+" + footnote + ": 手动粘贴，未作项目验证。urn:aegispi:source:" + proof);
   }
   return ["--- a/" + file, "+++ b/" + file, "@@ -1," + previous.length + " +1," +
     (previous.length + additions.length) + " @@", ...previous.map(line => " " + line), ...additions, ""].join("\n");
@@ -117,8 +117,8 @@ export async function openFlowViews(origin: string) {
     await see("[data-research-status=" + status + "]");
     assert.equal((await text("[data-research-status] .research-question")).trim(), question);
     const usage = (await text("[data-research-usage]")).replace(/\s+/gu, " ");
-    assert.ok(usage.includes(done ? "已结算 120 " : "已结算 60 "));
-    assert.ok(usage.includes(done ? "剩余 19,880 微美元" : "剩余 19,940 微美元"));
+    assert.ok(usage.includes(done ? "已结算 ¥0.000864 " : "已结算 ¥0.000432 "));
+    assert.ok(usage.includes(done ? "剩余 ¥0.143136" : "剩余 ¥0.143568"));
     if (!done) {
       await see("[data-action=resume-research]:enabled");
       assert.equal(await count("[data-research-report]"), 0);
@@ -136,7 +136,7 @@ export async function openFlowViews(origin: string) {
     assert.deepEqual(pending, [
       ["待复验：Cobalt 3.7", "0"],
       ["待复验：Cobalt 3.7 Linux", "1"],
-      ["请在目标项目和环境中复验，补齐版本、平台、提交、输入指纹、命令、时间、退出码和结果。本次研究未执行项目命令。", "2"],
+      ["请按「Cobalt 3.7」「Cobalt 3.7 Linux」分别复验，记录项目提交、输入指纹、命令、时间、退出码和结果。核对平台兼容性 [1]", "2"],
     ]);
     await click("[data-action=research-locate]");
     await see("[data-research-quote]");

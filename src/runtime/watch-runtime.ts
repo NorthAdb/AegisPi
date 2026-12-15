@@ -120,7 +120,7 @@ export function createWatchRuntime(options: WatchServices) {
     try {
       current();
       const page = await readResearchPage(watch.url, {
-        fixture: h.config.webFetchFixture, signal, guard, now, check: current,
+        fixture: h.config.webFetchFixture, signal, guard, now, check: current, standardWatch: true,
         observeHtml(html) { witness = watchHtmlWitness(html); },
       });
       current();
@@ -129,10 +129,12 @@ export function createWatchRuntime(options: WatchServices) {
         coverage === "truncated" ? unknown("truncated") : await assess(page.content);
       current();
       repo.finish(watch, check.checkId, { text: page?.content ?? null, coverage, assessment, now: now() });
-    } catch {
+    } catch (error) {
       // Cancellation or a rule edit has already closed its own check. A
       // blocked or interrupted operation cannot publish data or a reminder.
-      repo.interrupt(watch, check.checkId, signal.aborted ? "interrupted" : "check_blocked", now());
+      const reason = error instanceof Error && ["web_timeout", "web_redirect_blocked", "watch_http_error", "watch_document_incomplete", "watch_document_unsafe", "research_evidence_blocked"].includes(error.message)
+        ? error.message : "check_blocked";
+      repo.interrupt(watch, check.checkId, signal.aborted ? "interrupted" : reason, now());
     } finally {
       if (!shutdown.aborted) emit(owner);
     }

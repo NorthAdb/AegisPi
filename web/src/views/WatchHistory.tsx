@@ -1,4 +1,5 @@
-import { localTime, mu } from "./workbenchFormat";
+import { useMoney } from "../client/money";
+import { localTime } from "./workbenchFormat";
 import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
 import { watchApi, type Location, type WatchCheck, type WatchDetail } from "../client/watch";
@@ -10,7 +11,12 @@ const reasons: Record<string, string> = {
   no_scoped_observation: "找不到与主体、范围、指标和单位对应的完整原句", quote_mismatch: "建议的引文与原句不符",
   url_unavailable: "本次无法读取指定网页。此前的合法快照仍可从历史核对。", truncated: "正文被截断",
   suggestion_unavailable: "未能获得引文建议", suggestion_invalid: "引文建议无效",
-  billing_unconfirmed: "费用尚未核清", check_blocked: "宿主已阻止本次检查",
+  billing_unconfirmed: "费用尚未核清", check_blocked: "检查中断，请核对资料权限和当前模型设置",
+  web_timeout: "网页读取超时，请稍后重试", web_redirect_blocked: "网页发生跳转，请核对并授权最终地址",
+  watch_http_error: "网页未返回正常响应，请检查公开访问权限和链接",
+  watch_document_unsafe: "网页正文触发安全扫描，未建立基线",
+  watch_document_incomplete: "未取到完整网页正文，请核对链接和网页大小",
+  research_evidence_blocked: "网页包含受限内容或未通过安全检查",
   rule_changed: "检查期间规则已修改", cancelled: "检查期间已取消关注", interrupted: "未取得完整结果",
 };
 
@@ -65,6 +71,7 @@ function Locate({ watchId, check, onDenied }: { watchId: string; check: WatchChe
 }
 
 function RecordBody({ check, watchId, onDenied }: { check: WatchCheck; watchId: string; onDenied: () => void }) {
+  const mu = useMoney().format;
   const cost = check.cost;
   return <div className="watch-record">
     <p>{observation(check)}</p>
@@ -79,7 +86,7 @@ function RecordBody({ check, watchId, onDenied }: { check: WatchCheck; watchId: 
       本次版本 {check.versionId}{check.previousVersionId && <><br />上次版本 {check.previousVersionId}</>}</p>}
     {!check.missing && check.assessment?.quote &&
       <Locate watchId={watchId} check={check} onDenied={onDenied} />}
-    <p className="research-note" data-watch-cost>模型 {cost.requests} 次 · 结算 {mu(cost.settledMu)} 微美元
+    <p className="research-note" data-watch-cost>模型 {cost.requests} 次 · 结算 {mu(cost.settledMu)}
       {cost.heldMu > 0 && " · 预留 " + mu(cost.heldMu)}
       {cost.conservativeMu > 0 && " · 保守计费 " + mu(cost.conservativeMu)}
       {cost.unresolved > 0 && " · 待核清 " + cost.unresolved + " 笔"}</p>
@@ -98,6 +105,7 @@ function Comparison({ label, check }: { label: string; check: WatchCheck }) {
 export function WatchHistory({ watch, history, onDenied }: {
   watch: WatchDetail; history: WatchCheck[]; onDenied: () => void;
 }) {
+  const mu = useMoney().format;
   const { latest, first, lastKnown, decision, origin } = watch;
   const gap = origin.kind === "research";
   const basis = latest && (latest.missing || latest.status !== "finished" || latest.outcome === "unknown") ? lastKnown : first;
@@ -109,7 +117,7 @@ export function WatchHistory({ watch, history, onDenied }: {
       <p dir="ltr">{watch.url}</p>
       <p>{watch.active ? <>每 {watch.intervalMinutes} 分钟检查一次，{scheduleNote}</> :
         <>原检查间隔：{watch.intervalMinutes} 分钟（已停止）</>}</p>
-      <p className="research-note">{!watch.active && "原方式："}{adviser(watch.quoteTarget)}</p>
+      <p className="research-note">{!watch.active && "原方式："}{adviser(mu, watch.quoteTarget)}</p>
       {watch.reviewAt !== null && <p className="research-note">{!watch.active && "原"}约定复验时间：{localTime(watch.reviewAt)}</p>}
       <p className="research-note">{gap ? "所选待复验项仅是研究建议，不代表项目已通过实测。" :
         "复查只读。若需修订知识，仍须根据合法原来源逐条核对并审批。"}</p>

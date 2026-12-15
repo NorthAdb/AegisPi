@@ -1,3 +1,4 @@
+import { canRetryBaseline } from "../governance/watch.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
 import { createWatchStore, type Watch, type WatchBasis, type WatchCheck } from "../governance/watch.ts";
@@ -53,7 +54,7 @@ export function createWatchViews(host: AegisHostRuntime, owner: CognitiveOwner, 
     const recent = repo.latest(w);
     const latest = recent && project(w, recent);
     const canRevise = active && evidence.accepts(basis, rule) && repo.canRun(w) && liveRouter(host, w);
-    const fresh = !recent || canonicalJson(recent.rule) !== canonicalJson(rule);
+    const fresh = canRetryBaseline(w, recent) || !recent || canonicalJson(recent.rule) !== canonicalJson(rule);
     const canCheck = canRevise && latest?.status !== "running" && (fresh || w.nextDueAt <= now());
     const needsRecheck = state !== "current" || (reviewAt !== null && reviewAt <= now()) || active && !canRevise ||
       Boolean(latest?.missing || latest?.outcome === "unknown" || latest?.outcome === "interrupted" || recent && fresh);

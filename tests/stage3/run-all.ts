@@ -48,7 +48,11 @@ type ItemResult = {
 function integrityRecordsMatch() {
   const root = JSON.parse(readFileSync("docs/v2/dependency-integrity.json", "utf8"));
   const web = JSON.parse(readFileSync("docs/v2/web-dependency-integrity.json", "utf8"));
-  return root.packageManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 &&
+  const documents = JSON.parse(readFileSync("docs/adr/0012-integrity.json", "utf8"));
+  const policies = ["src/capabilities/web/document.ts", "src/runtime/pi-sdk/vault-history.ts", "src/capabilities/cognitive/research-web.ts"];
+  return policies.every(policy => documents[policy] === createHash("sha256")
+    .update(readFileSync(policy, "utf8").replace(/\r\n/g, "\n")).digest("hex")) &&
+    root.packageManifestSha256 === EXPECTED_ROOT_MANIFEST_SHA256 &&
     root.packageLockSha256 === EXPECTED_ROOT_LOCK_SHA256 &&
     web.packageManifestSha256 === EXPECTED_WEB_MANIFEST_SHA256 &&
     web.packageLockSha256 === EXPECTED_WEB_LOCK_SHA256;

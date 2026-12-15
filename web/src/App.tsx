@@ -1,6 +1,6 @@
 import { forwardAppEvents, subscribeAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
+import { api, cognitiveApi, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
 import { AUTH_CHANNEL, AUTH_ENDED, broadcastAuthEnded, clearAllDrafts, clearConversationDrafts,
   clearDraft, clearLegacyChatRetries, draftKey, readDraft, writeDraft } from "./client/tab-drafts";
 import { Button, Card, Input } from "@earendil-works/elanor-react";
@@ -10,7 +10,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
-import { ApprovalsView } from "./views/ApprovalsView";
+import { ApprovalsView, type InboxTab } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
 import { MemoryView } from "./views/MemoryView";
 import { SettingsPanel } from "./views/SettingsPanel";
@@ -43,6 +43,14 @@ export const App: React.FC = () => {
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [pinRequest, setPinRequest] = useState(0);
   const [vaultPath, setVaultPath] = useState<string>();
+  const [inboxTab, setInboxTab] = useState<InboxTab>("items");
+  const [proposalId, setProposalId] = useState<string>();
+  const navigateInbox = (tab: InboxTab, id?: string) => {
+    setCaptureRequest(0);
+    setInboxTab(tab);
+    setProposalId(tab === "proposals" ? id : undefined);
+    setCognitiveItemId(tab === "items" ? id : undefined);
+  };
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
   // Only transient host identities cross views. Reports and drafts never enter navigation storage.
@@ -77,7 +85,8 @@ export const App: React.FC = () => {
   const [, updateDraftView] = useState(0);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
   const [todoReminders, setTodoReminders] = useState<PersonalTodoView[]>([]);
-  const inboxCount = pendingApprovalCount + todoReminders.length;
+  const [pendingWikiCount, setPendingWikiCount] = useState(0);
+  const inboxCount = pendingApprovalCount + pendingWikiCount + todoReminders.length;
   const [todayHeldMu, setTodayHeldMu] = useState(0);
   const [todayBoundMu, setTodayBoundMu] = useState(0);
   const [todayChargedMu, setTodayChargedMu] = useState(0);
@@ -195,10 +204,11 @@ export const App: React.FC = () => {
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
     const myRefreshSeq = ++refreshSeqRef.current;
     const selSeqAtStart = selectionSeqRef.current;
-    const [cRes, aRes, dRes] = await Promise.all([
+    const [cRes, aRes, dRes, wiki] = await Promise.all([
       api.listConversations(),
       api.listApprovals(),
       api.listDecisions({ onlyPending: true }),
+      cognitiveApi.proposals().catch(() => null),
       refreshBudget(),
     ]);
     if (myRefreshSeq !== refreshSeqRef.current) return;
@@ -234,12 +244,49 @@ export const App: React.FC = () => {
         : 0;
     const pendingDec = dRes.status === 200 && dRes.data.ok ? dRes.data.decisions.length : 0;
     setPendingApprovalCount(pendingApr + pendingDec);
+    setPendingWikiCount(wiki?.data.pendingCount ?? 0);
   }, [refreshBudget]);
 
   const restoreNavigation = (owner: string) => {
     const { view } = readNavigation(owner);
-    setActiveView(views.find((item) => item.id === view)?.id ?? "chat");
+    setActiveView(views.find(item => item.id === location.hash.slice(1).split("/")[0])?.id ??
+      views.find(item => item.id === view)?.id ?? "chat");
+    const saved = history.state?.owner === owner ? history.state : undefined;
+    const section = location.hash.split("/")[1];
+    setPinRequest(section === "advanced" ? 1 : 0);
+    setResearchTarget(section === "research" ? saved?.research ?? "list" : undefined);
+    setWatchTarget(section === "watch" ? saved?.watch ?? "list" : undefined);
+    const tab = section && ["proposals", "todos", "briefing", "rules", "approvals"].includes(section)
+      ? section as InboxTab : "items";
+    navigateInbox(tab, tab === "proposals" ? saved?.proposal : saved?.item);
+    if (saved?.chat) setSelectedConversationId(saved.chat);
   };
+
+  // Only view names enter URLs. Identifiers stay in this tab's history.
+  useEffect(() => {
+    if (!principalId) return;
+    const navigate = () => {
+      restoreNavigation(principalId);
+    };
+    window.addEventListener("popstate", navigate);
+    return () => window.removeEventListener("popstate", navigate);
+  }, [principalId]);
+
+  useEffect(() => {
+    if (!principalId) return;
+    const research = activeView === "workspace" ? researchTarget : undefined;
+    const watch = activeView === "workspace" ? watchTarget : undefined;
+    const item = activeView === "approvals" ? cognitiveItemId : undefined;
+    const chat = activeView === "chat" ? selectedConversationId : undefined;
+    const tab = activeView === "approvals" ? inboxTab : undefined;
+    const proposal = tab === "proposals" ? proposalId : undefined;
+    const section = research ? "/research" : watch ? "/watch" : activeView === "workspace" && pinRequest ? "/advanced"
+      : item ? "/item" : tab && tab !== "items" ? "/" + tab : "";
+    const hash = "#" + activeView + section;
+    const state = { owner: principalId, research, watch, item, chat, tab, proposal };
+    if (!history.state?.owner || history.state.owner !== principalId) history.replaceState(state, "", hash);
+    else if (location.hash !== hash || JSON.stringify(history.state) !== JSON.stringify(state)) history.pushState(state, "", hash);
+  }, [principalId, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId]);
 
   const rememberNavigation = (view: ViewId, conversationId: string | null) => {
     if (!principalId) return;
@@ -249,6 +296,7 @@ export const App: React.FC = () => {
   };
 
   const changeView = (view: ViewId) => {
+    setPinRequest(0);
     setResearchTarget(undefined);
     setWatchTarget(undefined);
     setActiveView(view);
@@ -382,6 +430,9 @@ export const App: React.FC = () => {
     setTodayLimitMu(5_000_000);
     selectionSeqRef.current = 0;
     selectedIdRef.current = null;
+    history.replaceState(null, "", location.pathname + location.search);
+    setPendingWikiCount(0);
+    setPendingApprovalCount(0);
     setPrincipalId(null);
     setVaultPath(undefined);
     setCognitiveItemId(undefined);
@@ -489,6 +540,8 @@ export const App: React.FC = () => {
           <ThemeSelect />
         </header>
         <p className="login-subtitle">本机个人认知与治理工作台。输入控制台口令以继续。</p>
+        <details className="text-xs text-muted"><summary>如何获取本机口令？</summary>
+          Windows 下在仓库运行 <code>.\scripts\manage-local.ps1 <span className="whitespace-nowrap">-Action copy-token</span></code>。使用独立数据目录时附上启动时的 <code className="whitespace-nowrap">-DataDir</code>。</details>
         <form onSubmit={(event) => void handleLogin(event)}>
           <label htmlFor="stage2-token-input">本机控制台口令</label>
           <Input id="stage2-token-input" data-login-token type="password" autoComplete="current-password"
@@ -505,14 +558,12 @@ export const App: React.FC = () => {
   const chatDraftKey = draftKey(principalId, draftEpoch, selectedConversationId ?? "new", "chat");
   const chatDraft = readDraft<unknown>(chatDraftKey);
   const openVaultFile = (file: string) => { setVaultPath(file); changeView("workspace"); };
-  const openCognitiveItem = (id: string) => { setCaptureRequest(0); setCognitiveItemId(id); changeView("approvals"); };
+  const openCognitiveItem = (id: string) => { navigateInbox("items", id); changeView("approvals"); };
   const commands: Command[] = [
     ...views.map(({ id, label }) => ({ id: `view-${id}`, title: label, group: "视图", keywords: id, run: () => changeView(id) })),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
     { id: "audit", title: "操作记录", group: "控制台", keywords: "审计 audit", run: () => openAuditLog() },
     ...(canManageSettings ? [{ id: "settings", title: "打开设置", group: "控制台", keywords: "settings", run: () => setSettingsSection("models") }] : []),
-    ...(canManageWorkspace ? [{ id: "settings-workspace", title: "打开工作区设置", group: "控制台",
-      keywords: "workspace vault budget", run: () => setSettingsSection("workspace") }] : []),
     ...Object.entries(themes).map(([theme, label]) => ({
       id: `theme-${theme}`, title: label, group: "主题", keywords: theme, run: () => setTheme(theme as Theme),
     })),
@@ -572,7 +623,7 @@ export const App: React.FC = () => {
         onWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
         onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
-          <ChatView
+          <ChatView settingsOpen={!!settingsSection}
             key={chatDraftKey}
             principalId={principalId}
             activeRuntimeEpoch={activeRuntimeEpoch}
@@ -589,7 +640,7 @@ export const App: React.FC = () => {
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
             onResearch={canResearch ? () => setResearchDraft({}) : undefined}
-            onOpenCapture={() => { setCognitiveItemId(undefined); setCaptureRequest((v) => v + 1); changeView("approvals"); }}
+            onOpenCapture={() => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); }}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
             onThinking={setChatThinking}
@@ -605,6 +656,7 @@ export const App: React.FC = () => {
             research={canResearch ? {
               target: researchTarget,
               onTarget: setResearchTarget,
+              onNew: () => setResearchDraft({}),
               onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
               onUnavailable: retireResearchRevision,
               onWatch: setWatchDraft,
@@ -614,6 +666,10 @@ export const App: React.FC = () => {
               target: watchTarget,
               onTarget: setWatchTarget,
               onDraft: setWatchDraft,
+              onStart: source => {
+                if (source === "wiki") { navigateInbox("proposals"); changeView("approvals"); }
+                else { setWatchTarget(undefined); setResearchTarget("list"); }
+              },
               onUnavailable: retireWatchRevision,
               refreshBudget,
             } : undefined}
@@ -629,6 +685,8 @@ export const App: React.FC = () => {
             onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
             onWatch={canResearch ? (proposalId) => setWatchDraft({ kind: "proposal", proposalId }) : undefined}
             onWatchParent={keepWatchProposal}
+            onPendingWiki={setPendingWikiCount}
+            inboxTab={inboxTab} proposalId={proposalId} onNavigate={navigateInbox}
             cognitiveItemId={cognitiveItemId}
             captureRequest={captureRequest}
             settingsOpen={Boolean(settingsSection)}
@@ -680,7 +738,7 @@ export const App: React.FC = () => {
             openConversation(id);
             void refreshGlobalData();
           }}
-          onOpenPins={() => { setSettingsSection(null); setPinRequest((value) => value + 1); changeView("workspace"); }}
+          onOpenPins={() => { setSettingsSection(null); changeView("workspace"); setPinRequest(1); }}
         />
       )}
     </>

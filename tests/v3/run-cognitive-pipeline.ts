@@ -102,7 +102,7 @@ try {
   assert.ok(resource);
   const footnote = "[^src-" + resource[1]!.slice(0, 24) + "]";
   assert.equal(actual, quartzBase + quartz + footnote + "\n\n" + footnote +
-    ": 外部声明，未作项目验证。urn:aegispi:source:" + resource[1] + "\n");
+    ": 手动粘贴，未作项目验证。urn:aegispi:source:" + resource[1] + "\n");
   assert.match(readFileSync(path.join(vault, "wiki/index.md"), "utf8"), /\[\[Quartz\]\] Quartz observations document a stable reference\./u);
   assert.match(readFileSync(path.join(vault, "wiki/log.md"), "utf8"), new RegExp(proposal.id));
 

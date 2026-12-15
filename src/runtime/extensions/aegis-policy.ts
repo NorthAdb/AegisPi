@@ -1,3 +1,4 @@
+import { workspacePaused } from "../../governance/conversation-workspace.ts";
 import { type Context } from "@earendil-works/chord/context";
 import path from "node:path";
 import { readWorkspaceFile, listWorkspaceFiles, isWorkspaceReadablePath, WorkspaceReadError } from "../../capabilities/workspace/reader.ts";
@@ -495,7 +496,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const res = recallMemory(options.govDb, {
         principalId: auth.principalId,
         scopeId: auth.scopeId,
-        domain: typed.domain,
+        domain: typed.domain ?? (options.egressPolicy?.stage === 3 ? options.defaultMemoryDomain ?? "default" : undefined),
         query: typed.query,
         maxHops: typed.maxHops ?? 2,
         now,
@@ -1380,7 +1381,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const auth = stageThreeAuthority(String(api.conversationId), name);
       const root = options.workspaceReadRoot;
       const argument = (args as { path?: string }).path;
-      if (!auth || (argument !== undefined && (typeof argument !== "string" || argument.length > 512))) {
+      if (!auth || workspacePaused(options.govDb, auth) || (argument !== undefined && (typeof argument !== "string" || argument.length > 512))) {
         return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
       }
       const vault = options.vaultWorkspace;

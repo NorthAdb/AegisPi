@@ -1,3 +1,4 @@
+import { useMoney } from "../client/money";
 import { localInput, localTime, toolNames } from "./workbenchFormat";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +20,7 @@ async function prepare({ itemId, parent }: ResearchOrigin, signal: AbortSignal):
   for (const id of task?.itemIds ?? (itemId ? [itemId] : [])) {
     if (signal.aborted) return;
     const result = await cognitiveApi.item(id);
-    if (!result.data.ok || result.data.item.status !== "READY" || !result.data.item.rawPath) return;
+    if (!result.data.ok || (result.data.item.status !== "READY" && !(result.data.item.status === "FAILED" && !result.data.item.injectionWarnings.length)) || !result.data.item.rawPath) return;
     materials.push({ kind: "item", value: id, label: result.data.item.title, archive: result.data.item.rawPath });
   }
   for (const value of task?.pages ?? []) materials.push({ kind: "page", value, label: value });
@@ -100,10 +101,17 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
   const [model, setModel] = useState(0);
   const [tools, setTools] = useState<Tool[]>(available.filter((tool) => tool !== "web"));
   const [websites, setWebsites] = useState("");
-  const [cost, setCost] = useState(String(Math.min(50_000, limits.maxCostMu)));
+  const money = useMoney();
+  const [custom, setCustom] = useState<string>();
   const [toolCount, setToolCount] = useState(String(Math.min(4, limits.maxTools)));
   const modelLimit = Math.min(limits.maxModels, models[model]?.maxModels ?? limits.maxModels);
   const reserve = models[model]?.reserveMu;
+  const minimum = reserve ?? 1;
+  const suggested = money.input(Math.min(limits.maxCostMu, Math.max(50_000, Math.ceil(minimum * 1.5))));
+  const rounded = Number(suggested).toFixed(2);
+  const cost = custom ?? (money.toMu(rounded) >= minimum && money.toMu(rounded) <= limits.maxCostMu ? rounded : suggested);
+  const amount = money.toMu(cost);
+  const invalidCost = !(amount >= minimum && amount <= limits.maxCostMu);
   const [modelCount, setModelCount] = useState(String(Math.min(5, modelLimit)));
   const [deadline, setDeadline] = useState(() => localInput(Date.now() + Math.min(900_000, limits.maxDurationMs)));
   const [review, setReview] = useState<ResearchIntent>();
@@ -156,12 +164,12 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
     setError("");
     setReview({ question: question.trim(), entry: setup.entry, itemIds: select("item"), pages: select("page"),
       extraPages: select("extra"), urls, tools: Number(toolCount) ? tools : [], slotName, provider, modelId,
-      maxTools: Number(toolCount), maxModels: Number(modelCount), maxCostMu: Number(cost), deadlineAt,
+      maxTools: Number(toolCount), maxModels: Number(modelCount), maxCostMu: amount, deadlineAt,
       ...(origin.parent ? { parent: taskRef(origin.parent) } : {}) });
   };
 
   const send = async () => {
-    if (submitting.current || !review) return;
+    if (submitting.current || !review || (!pendingReceipt && review.maxCostMu < minimum)) return;
     if (!pendingReceipt && review.deadlineAt <= Date.now()) return setError("截止时间已过，请返回调整。");
     submitting.current = true;
     setBusy(true);
@@ -214,11 +222,15 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
             <div><dt>联网</dt><dd>{review.urls.length ? review.urls.join("\n") : "关闭"}</dd></div>
             <div><dt>模型</dt><dd>{review.slotName} · {review.provider} / {review.modelId} · 最多 {review.maxModels} 次</dd></div>
             <div><dt>工具</dt><dd>{review.tools.map((tool) => toolNames[tool]).join("、") || "关闭"} · 最多 {review.maxTools} 次</dd></div>
-            <div><dt>费用上限</dt><dd>{review.maxCostMu.toLocaleString("zh-CN")} 微美元</dd></div>
-            {reserve !== undefined && <div><dt>单次预留</dt><dd>{reserve.toLocaleString("zh-CN")} 微美元，按实际用量结算</dd></div>}
+            <div><dt>费用上限</dt><dd>{money.format(review.maxCostMu, true)}</dd></div>
+            {reserve !== undefined && <div><dt>单次预留</dt><dd>{money.format(reserve)}，按实际用量结算</dd></div>}
             <div><dt>截止</dt><dd>{localTime(review.deadlineAt)}（本地时间）</dd></div>
           </dl>
-          {reserve !== undefined && review.maxCostMu < reserve && <p className="research-caution">费用上限不足以预留一次模型调用。宿主将停止，不会放宽上限。</p>}
+          {reserve !== undefined && review.maxCostMu < reserve && <p className="research-caution">费用上限不足以预留一次模型调用。
+            {reserve <= limits.maxCostMu && <button data-action="research-minimum" className="btn-framed" type="button" onClick={() => {
+              setCustom(money.input(reserve));
+              setReview({ ...review, maxCostMu: reserve });
+            }}>设为建议最低额度</button>}</p>}
           {!materials.length && !review.urls.length && <p className="research-caution">未选来源。仅提交问题，不检索整库、不联网；报告可能只有缺口。</p>}
           <p className="research-note">仅本地资料不能发给模型。私密资料须事先授予所选模型对应的「资料分析（cognitive）」许可，本次委托不会新增授权。</p>
           <p className="research-note">提交时核对来源版本、权限和可用额度，按更严限制执行。关闭页面不会取消研究，可在工作台暂停或取消。</p>
@@ -253,15 +265,18 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
                 <option key={slotName} value={index}>{slotName} · {modelId}</option>)}
             </select>
             <span className="research-note">{models[model]?.provider} / {models[model]?.modelId}
-              {reserve !== undefined && " · 单次预留 " + reserve.toLocaleString("zh-CN") + " 微美元"}</span>
+              {reserve !== undefined && " · 单次预留 " + money.format(reserve)}</span>
           </label>
           <div className="research-grid">
             <label>工具次数上限<input type="number" min="0" max={limits.maxTools} required data-research-limit="tools"
               value={toolCount} onChange={(event) => setToolCount(event.target.value)} /></label>
             <label>模型次数上限（最多 {modelLimit}）<input type="number" min="1" max={modelLimit} required data-research-limit="models"
               value={modelCount} onChange={(event) => setModelCount(event.target.value)} /></label>
-            <label>费用上限（微美元）<input type="number" min="1" max={limits.maxCostMu} required data-research-limit="cost"
-              value={cost} onChange={(event) => setCost(event.target.value)} /></label>
+            <label>费用上限（{money.symbol}）<input type="number" step="any" min="0" max={money.input(limits.maxCostMu)} required data-research-limit="cost"
+              value={cost} onChange={(event) => setCustom(event.target.value)} />
+              {invalidCost && <span role="alert">{minimum > limits.maxCostMu ? "任务预算不足，请调整预算或更换模型。" :
+                <>请输入 {money.format(minimum)} 至 {money.format(limits.maxCostMu)}
+                  <button type="button" onClick={() => setCustom(money.input(minimum))}>设为建议最低额度</button></>}</span>}</label>
             <label>截止时间（本地）<input type="datetime-local" required data-research-limit="deadline"
               value={deadline} onChange={(event) => setDeadline(event.target.value)} /></label>
           </div>
@@ -270,9 +285,9 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
       {error && <p role="alert">{error}</p>}
       <footer>
         <Button hierarchy="tertiary" type="button" disabled={busy}
-          onClick={back}>
+          data-action="research-edit" onClick={back}>
           {pendingReceipt ? "去工作台核对" : review ? "返回修改" : "取消"}</Button>
-        <Button hierarchy="primary" type="submit" disabled={busy || !question.trim()}
+        <Button hierarchy="primary" type="submit" disabled={busy || !question.trim() || (!!review && !pendingReceipt && invalidCost)}
           data-action={pendingReceipt ? "reconcile-research" : review ? "confirm-research" : "review-research"}>
           {busy ? "正在核对…" : pendingReceipt ? "核对回执" : review ? "确认委托" : "核对范围与费用"}</Button>
       </footer>

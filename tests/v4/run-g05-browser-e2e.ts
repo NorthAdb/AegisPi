@@ -183,6 +183,8 @@ try {
 
   await cdp.waitFor("Boolean(document.querySelector('[data-wiki-located]')) && Boolean(document.querySelector('[data-wiki-byte-matched]'))");
   const locatedText = await cdp.evalJs<string>("document.querySelector('[data-wiki-located-text]')?.textContent || ''");
+  assert.ok(await cdp.evalJs("Number(document.querySelector('[data-wiki-located-text] [data-line]')?.dataset.line) > 0"));
+  assert.equal(await cdp.evalJs("document.querySelector('[data-wiki-located-text] mark')?.textContent"), "微信检索");
   assert.ok(locatedText.includes("微信检索测试文档"), "located window must contain exact original UTF-8 text");
 
   const tabsToBack = await tabUntilFocused('[data-action="wiki-locate-back"]', 20);

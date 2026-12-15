@@ -191,7 +191,7 @@ export function createWikiStore(options: {
       });
     },
     proposeRevision(origin: string, path: string, base: ReturnType<typeof topicSnapshot>, content: string, summary: string,
-      evidence: WikiEvidence, policy: string, approvable: boolean, request?: CompileRequest) {
+      evidence: WikiEvidence, policy: string, approvable: boolean, request?: CompileRequest, replaces?: string) {
       const input = prepare(origin, path, base, content, summary);
       if (policy !== vaultPolicyRevision(db, owner)) throw new Error("wiki_revision_stale");
       const fresh = optional(path);
@@ -200,7 +200,7 @@ export function createWikiStore(options: {
       const disclosure = options.disclosure;
       if (!disclosure) throw new Error("wiki_revision_stale");
       return revisions.put(owner, input, evidence, policy, approvable && input.unified_diff ? "PENDING" : "NEEDS_REVIEW",
-        row => disclosure.record("proposal", row.proposal_id, row.candidate_sha256), request);
+        row => disclosure.record("proposal", row.proposal_id, row.candidate_sha256), request, replaces);
     },
     locallyVisible(proposal: WikiProposal) {
       try {

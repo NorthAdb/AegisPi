@@ -36,10 +36,10 @@ export const PROGRESS_LABELS = {
 export const ITEM_ERROR_LABELS: Record<string, string> = {
   cognitive_link_unavailable: "跨库关联暂时跳过（未影响主消化结果）",
   cognitive_model_json_invalid: "模型返回的 JSON 无法解析，自动重试后仍未成功。",
-  cognitive_model_output_invalid: "模型回复缺少必要字段或格式有误，自动重试后仍未成功。",
+  cognitive_model_output_invalid: "摘要字段、长度或评分不符合要求。可直接选择已安全归档的原文进行研究。",
   cognitive_model_unavailable: "模型连接暂时不可用。",
   cognitive_model_incomplete: "模型回复不完整，请检查输出上限。",
-  cognitive_injection_quarantined: "检测到可疑指令，已隔离，不可送模或重试。",
+  cognitive_injection_quarantined: "资料已隔离，禁止自动处理。",
   cognitive_disclosure_required: "该原典限制发送给模型（仅限本地阅读）。",
   capture_web_unavailable: "暂时无法获取原文网页，可手动粘贴正文。",
 };
@@ -75,7 +75,7 @@ export function CaptureComposer({
   onClose,
 }: {
   canCapture: boolean;
-  onSubmitted: () => void;
+  onSubmitted: (message: string) => void;
   onClose?: () => void;
 }) {
   const [text, setText] = useState("");
@@ -99,8 +99,17 @@ export function CaptureComposer({
     };
   }, [text, mode, canCapture]);
 
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (!submitting && event.key === "Escape" && !event.defaultPrevented &&
+          !document.querySelector("dialog[open], [role=dialog]")) onClose?.();
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [onClose, submitting]);
+
   return (
-    <div data-capture-drawer className="mx-3 my-2 rounded-xl border border-line bg-canvas p-3 space-y-2.5">
+    <div onKeyDown={event => { if (event.key === "Escape" && !submitting) { event.stopPropagation(); onClose?.(); } }} data-capture-drawer className="mx-3 my-2 rounded-xl border border-line bg-canvas p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <label htmlFor="batch-paste" className="text-xs font-semibold text-ink">批量投递资料</label>
         {onClose && (
@@ -126,7 +135,7 @@ export function CaptureComposer({
             setFeedback(`已接收 ${data.items!.length - duplicates} 条，去重 ${duplicates} 条。`);
             setText("");
             setCount(undefined);
-            onSubmitted();
+            onSubmitted("已接收 " + (data.items!.length - duplicates) + " 条，去重 " + duplicates + " 条，提交失败 0 条。后台处理结果请查看列表。");
           }).catch(() => {
             setFeedback("网络中断，投递结果未确认，请先刷新列表再决定是否重试。");
           }).finally(() => setSubmitting(false));
@@ -162,7 +171,7 @@ export function CaptureComposer({
             <option value="batch">普通批量投递</option>
           </select>
           <span role="status" className="text-xs text-muted">
-            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || (count ? `识别 ${count} 条` : "")}
+            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || (count !== undefined ? `已识别 ${count} 条内容` : "")}
           </span>
         </div>
       </form>

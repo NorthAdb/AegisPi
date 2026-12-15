@@ -31,7 +31,7 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-type RadarFixture = { now: number; imap?: ImapEndpointConfig };
+type RadarFixture = { now: number; strict?: boolean; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
 export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
@@ -44,7 +44,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 };
   const egressPolicy = { stage: 3 as const, allowedRemoteModelHosts: live ? [new URL(baseUrl).hostname] : [] };
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
-    preferences: () => ({ trustProfile: "standard", vaultRoot }) });
+    preferences: () => ({ trustProfile: radar?.strict ? "strict" : "standard", vaultRoot }) });
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl],
     allowedModelIds: [...new Set(roles.map(([, id]) => id))], priceVersion: priceSchedule.priceVersion },
     live?.key ?? "SYNTHETIC_COGNITIVE_MODEL", egressPolicy);

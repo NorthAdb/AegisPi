@@ -50,6 +50,8 @@ type Anchor = {
 };
 export type LocatedQuote = { quote: string; anchor: Anchor };
 export type Report = {
+  answer?: { verdict: "trial" | "defer"; capabilities: string[]; limitations: string[];
+    next: "compatibility" | "installation" | "cost" | "reproduction" };
   checked: { kind: "item" | "wiki" | "web"; id: string; versionId: string;
     coverage: "complete" | "extracted" | "truncated" | "unknown" }[];
   unchecked: string[];
@@ -60,6 +62,7 @@ export type Report = {
     appliesTo: Record<string, string | number | null>;
     origin: "external_claim" | "personal_judgment" | "project_verified" | "unclassified";
     anchors: Anchor[];
+    quotes: string[];
     assessment: { support: "supported" | "unknown" | "needs_review" | "refuted" };
     gaps: string[];
     checkedAt: number;
@@ -71,6 +74,7 @@ export type Report = {
   }[];
   gaps: string[];
   nextChecks: string[];
+  watchable?: boolean[];
 };
 export type ResearchDetail = ResearchSummary & Materials & ModelTarget & {
   steps: {

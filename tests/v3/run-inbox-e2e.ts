@@ -144,8 +144,12 @@ try {
   await cdp.waitFor("document.querySelector('#batch-paste')?.disabled === false");
   await clickConsole(cdp, "#batch-paste");
   await cdp.send("Input.insertText", { text: "Browser capture fixture prose" });
-  await cdp.waitFor("document.querySelector('#batch-paste').closest('form').textContent.includes('识别 1 条')");
+  await cdp.waitFor("document.querySelector('#batch-paste').closest('form').textContent.includes('已识别 1 条内容')");
   await clickConsole(cdp, '[data-action="submit-capture"]');
+  await cdp.waitFor("document.querySelector('[data-capture-receipt]')?.textContent.includes('已接收 1 条，去重 0 条，提交失败 0 条')");
+  await clickConsole(cdp, "#batch-paste");
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp.waitFor("!document.querySelector('#batch-paste') && document.activeElement.matches('[data-action=open-capture]')");
   await cdp.waitFor("[...document.querySelectorAll('[data-cognitive-item]')].some(el => el.textContent.includes('Browser capture fixture prose') && el.textContent.includes('已消化'))");
   await clickConsole(cdp, '[data-inbox-tab="proposals"]');
   await cdp.waitFor("document.querySelectorAll('[data-wiki-proposal]').length >= 2");

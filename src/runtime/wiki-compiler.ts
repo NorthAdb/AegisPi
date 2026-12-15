@@ -4,7 +4,7 @@ import { createCognitiveStore, type CognitiveItem, type CognitiveOwner } from ".
 import { vaultPolicyRevision, vaultSourceAt } from "../governance/vault-ledger.ts";
 import type { WikiSnapshot } from "../governance/wiki-revisions.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
-import { compileMaterial, verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
+import { compileMaterial, verifyWikiDraft, sourceCard } from "../capabilities/cognitive/wiki-claims.ts";
 import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
@@ -44,8 +44,15 @@ function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string, linked
     if (!hits.length) return stale();
     return { target: hits[0]!.path, ambiguous: true };
   }
-  const slug = item.title.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 55);
-  return { target: "wiki/topics/topic-" + (slug || item.item_id.slice(0, 12)) + ".md", ambiguous: matches.length > 0 };
+  return { target: topicPath(item.title, item.item_id), ambiguous: matches.length > 0 };
+}
+
+function topicPath(title: string, fallback: string) {
+  const slug = title.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/gu, "");
+  const short = Array.from(slug).length > 26
+    ? Array.from(slug).slice(0, 18).join("").replace(/-+$/, "") + "-" + sha256Hex(slug).slice(0, 8)
+    : slug;
+  return "wiki/topics/topic-" + (short || fallback.slice(0, 12)) + ".md";
 }
 
 export function createWikiCompiler(options: {
@@ -59,7 +66,7 @@ export function createWikiCompiler(options: {
     const { sourceId, versionId, restriction, parents } = version;
     return { sourceId, versionId, restriction, parents, content, contentSha256, basis, coverage, kind, capturedAt: Date.now() };
   }
-  function prepare(item: CognitiveItem, body: string) {
+  function prepare(item: CognitiveItem, body: string, rename?: { id: string; title: string }) {
     if (!item.content_sha256 || !item.raw_rel_path || !item.triage_json) return stale();
     disclosure.triage(item);
     const policy = vaultPolicyRevision(db, owner);
@@ -67,11 +74,13 @@ export function createWikiCompiler(options: {
       JSON.parse(item.injection_warnings_json).includes("capacity_overflow") ? "truncated" :
         item.canonical_url ? "extracted" : "complete", item.source_kind);
     const links = JSON.parse(item.connections_json ?? "[]") as { path: string; evidence: string }[];
-    const { target, ambiguous } = selectTarget(knowledge, item, body, links.length > 0);
+    const selectedTarget = selectTarget(knowledge, item, body, links.length > 0);
+    const { ambiguous } = selectedTarget;
+    const target = rename ? topicPath(rename.title, item.item_id) : selectedTarget.target;
     const repository = createCognitiveStore(db);
     const prior = repository.proposalsForItem(owner, item.item_id);
     if (prior.some(row => row.status === "UNKNOWN" || row.status === "WRITING") ||
-        prior.length && !prior.some(row => row.target_rel_path === target)) return stale();
+        !rename && prior.length && !prior.some(row => row.target_rel_path === target)) return stale();
     const validLinks = links.length && disclosure.reuse("links", item.item_id, sha256Hex(item.connections_json!));
     if (links.length && !validLinks && !prior.length) throw new Error("cognitive_disclosure_required");
     const selected = validLinks ? links.filter(row => row.path === target) : [];
@@ -84,7 +93,7 @@ export function createWikiCompiler(options: {
     const previous = base && snapshot(target, "wiki_file",
       base.sizeBytes === Buffer.byteLength(base.content) ? base.content : "\ufeff" + base.content,
       base.contentDigest, "complete", "wiki");
-    const input = { title: item.title, target, source, previous, quote };
+    const input = { title: item.title, target, source, previous, quote, pasted: !item.canonical_url };
     const check = () => {
       disclosure.check();
       const now = repository.getItem(owner, item.item_id);
@@ -94,7 +103,12 @@ export function createWikiCompiler(options: {
     check();
     function persist(raw: string, finishRequest: boolean) {
       check();
-      const result = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
+      const verified = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
+      const card = !verified.approved && !uncertain &&
+        !verified.gaps.some(g => ["unverified_promotion", "coverage_incomplete", "source_stale", "record_origin_unverified"].includes(g))
+        ? sourceCard(input, rename?.title) : undefined;
+      const result = card ?? verified;
+      if (card) raw = "# " + card.heading + "\n" + card.claims.map(c => c.text).join("\n");
       // A competing page can arrive while the worker is running.
       const ambiguousNow = uncertain || matchingTargets(knowledge, body, target).length > 0;
       if (ambiguousNow) result.gaps.push("target_ambiguous");
@@ -103,13 +117,14 @@ export function createWikiCompiler(options: {
       const preview = summary?.replace(/\s+/gu, " ").trim().slice(0, 240) || "待核对";
       const evidence = {
         snapshots: previous ? [source, previous] : [source], claims: result.claims, gaps: result.gaps,
-        relation: result.relation, raw, quote: quote ?? null, title: item.title, destination: disclosure.destination(),
+        ...(card ? { excerptHeading: card.heading } : {}), relation: result.relation, pasted: input.pasted, raw, quote: quote ?? null, title: item.title, destination: disclosure.destination(),
       };
       check();
       return knowledge.proposeRevision(item.item_id, target, base, result.content, preview, evidence,
-        policy, !ambiguousNow && result.approved && Boolean(summary), finishRequest ? item : undefined);
+        policy, !ambiguousNow && result.approved && Boolean(summary), finishRequest ? item : undefined, rename?.id);
     }
     return {
+      target, newPage: !previous,
       material: compileMaterial(input),
       propose: (raw: string) => persist(raw, false),
       complete: (raw: string) => persist(raw, true),

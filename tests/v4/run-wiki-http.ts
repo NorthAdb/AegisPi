@@ -42,7 +42,7 @@ const counts: Record<number, number> = {};
 const issued = new Set<string>();
 
 type Coverage = { truncated: boolean; indexLag: boolean; titleOnly: boolean };
-type Hit = { title: string; ref: string; basis: "wiki_file"; span: { startByte: number; endByte: number };
+type Hit = { path: string; startLine: number; title: string; ref: string; basis: "wiki_file"; span: { startByte: number; endByte: number };
   text: string; coverage: Coverage; headingPath: string[] };
 type Result = { ok: true; indexVersion: string; hits: Hit[]; coverage: Coverage };
 type Options = { auth?: string | null; origin?: string; type?: string; raw?: string; scope?: string };
@@ -94,13 +94,15 @@ async function search(query: string, limit?: number): Promise<Result> {
   assert.ok(result.indexVersion && Array.isArray(result.hits) && result.hits.length <= (limit ?? 5));
   coverage(result.coverage);
   for (const hit of result.hits) {
-    assert.deepEqual(Object.keys(hit).sort(), ["basis", "coverage", "headingPath", "ref", "span", "text", "title"]);
+    assert.deepEqual(Object.keys(hit).sort(), ["basis", "coverage", "headingPath", "path", "ref", "span", "startLine", "text", "title"]);
     assert.deepEqual(Object.keys(hit.span).sort(), ["endByte", "startByte"]);
     const { startByte, endByte } = hit.span;
     assert.ok(Number.isSafeInteger(startByte) && Number.isSafeInteger(endByte) && startByte >= 0 && endByte > startByte);
     assert.equal(Buffer.byteLength(hit.text), endByte - startByte);
     assert.ok(endByte - startByte <= 3600);
     assert.equal(hit.basis, "wiki_file");
+    assert.match(hit.path, /^wiki\/topics\/[^/]+\.md$/u);
+    assert.ok(Number.isInteger(hit.startLine) && hit.startLine > 0);
     assert.equal(typeof hit.title, "string");
     assert.ok(Array.isArray(hit.headingPath) && hit.headingPath.every(part => typeof part === "string"));
     coverage(hit.coverage);
@@ -120,7 +122,7 @@ async function find(query: string) {
   });
 }
 async function locate(hit: Hit, expected = 200, options?: Options) {
-  const { title, ref, ...window } = hit;
+  const { title, ref, path, startLine, ...window } = hit;
   const located = await post("locate", { ref }, expected, options);
   if (expected === 200) assert.deepEqual(located, { ok: true, ...window });
 }

@@ -19,18 +19,16 @@ const basisLabels: Record<WikiSearchHit["basis"], string> = {
 };
 
 // Keep the located source byte-for-byte intact. Only the list preview is condensed.
-function HitPreview({ text, term }: { text: string; term: string }) {
-  const index = term ? text.indexOf(term) : -1;
-  if (index < 0) return <>{text}</>;
-  const prefix = Array.from(text.slice(0, index));
-  return (
-    <>
-      {prefix.length > 24 && "…"}
-      {prefix.slice(-24).join("")}
-      <mark className="bg-accent-surface text-accent font-medium">{term}</mark>
-      {text.slice(index + term.length)}
-    </>
-  );
+function HitPreview({ text, term, full = false }: { text: string; term: string; full?: boolean }) {
+  const tokens = term.split(/\s+/u).filter(Boolean).map(t => t.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
+  if (!tokens.length) return <>{text}</>;
+  const parts = text.split(new RegExp("(" + tokens.join("|") + ")", "giu"));
+  if (!full && parts.length > 1) {
+    const prefix = Array.from(parts[0]!);
+    if (prefix.length > 24) parts[0] = "…" + prefix.slice(-24).join("");
+  }
+  return <>{parts.map((part, i) => i % 2 ?
+    <mark className="bg-accent-surface text-accent font-medium" key={i}>{part}</mark> : part)}</>;
 }
 
 function CoverageBadges({ coverage }: { coverage: WikiCoverage }) {
@@ -238,6 +236,12 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
     }
   };
 
+  const sourceWindow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = sourceWindow.current;
+    const mark = container?.querySelector("mark");
+    if (container && mark) container.scrollTop = mark.getBoundingClientRect().top - container.getBoundingClientRect().top - 36;
+  }, [located]);
   const selectedHit = hits.find((h) => h.ref === selectedRef) ?? null;
   const byteMatched = Boolean(
     located &&
@@ -258,7 +262,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
         </div>
         <details className="text-xs text-muted leading-relaxed">
           <summary className="cursor-pointer">检索详情</summary>
-          <p>同源 C2 检索，每页返回一个片段，最多 3,600 UTF-8 字节。查询词不写入 URL 或本地缓存。</p>
+          <p>每页显示一处命中，可定位原文。查询词不写入 URL 或本地缓存。</p>
           {indexVersion && <p data-wiki-index-version>可见索引版本 {indexVersion.slice(0, 12)}</p>}
         </details>
       </div>
@@ -351,7 +355,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
       {hasSearched && coverage && (
         <div className="px-4 py-2 border-b border-line bg-surface flex flex-wrap items-center justify-between gap-2 text-xs" data-wiki-search-meta>
           <span className="text-muted">返回 <strong className="text-ink">{hits.length}</strong> 条命中</span>
-          <CoverageBadges coverage={coverage} />
+          <CoverageBadges coverage={{ ...coverage, titleOnly: false }} />
         </div>
       )}
 
@@ -377,7 +381,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                       <div className="min-w-0 space-y-0.5">
                         <h3 className="text-sm font-semibold text-ink break-words">{hit.title}</h3>
                         <p className="text-xs text-muted break-words">
-                          {hit.headingPath.length > 0 ? hit.headingPath.join(" › ") : "正文顶层"}
+                          {hit.path}
                         </p>
                       </div>
                       <span className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-xs text-muted">
@@ -386,7 +390,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                     </div>
                     <CoverageBadges coverage={hit.coverage} />
                     <p className="text-sm leading-relaxed text-ink line-clamp-3 break-words">
-                      <HitPreview text={hit.text} term={lastQueryRef.current?.query.trim() ?? ""} />
+                      <HitPreview text={hit.text.replace(/^\s*\[\^src-[a-f0-9]+\]:.*$/gimu, "").replace(/\[\^src-[a-f0-9]+\]|urn:aegispi:source:[a-f0-9]+/giu, "")} term={lastQueryRef.current?.query.trim() ?? ""} />
                     </p>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <span className="text-xs text-muted">相关命中 · 仅反映检索窗口</span>
@@ -427,7 +431,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                       {selectedHit?.title ?? "原文定位窗口"}
                     </div>
                     <div className="text-xs text-muted break-words">
-                      {located.headingPath.length > 0 ? located.headingPath.join(" › ") : "正文顶层"}
+                      {selectedHit?.path}
                     </div>
                   </div>
                   <Button
@@ -463,9 +467,19 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
 
                 <CoverageBadges coverage={located.coverage} />
 
-                <pre className="workspace-plain-text max-h-96 border border-line bg-canvas" data-wiki-located-text>
-                  {located.text}
-                </pre>
+                <div ref={sourceWindow} className="workspace-plain-text max-h-96 border border-line bg-canvas" data-wiki-located-text>
+                  {(() => {
+                    const header = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/u.exec(located.text)?.[0] ?? "";
+                    const offset = header.split("\n").length - 1;
+                    return <>
+                      {header && <details><summary>文档属性 · {offset} 行</summary><pre>{header}</pre></details>}
+                      {located.text.slice(header.length).split(/(?<=\n)/u).map((line, index) =>
+                        <span key={index} className="wiki-source-line" data-line={(selectedHit?.startLine ?? 1) + index + offset}>
+                          <span><HitPreview text={line} term={lastQueryRef.current?.query.trim() ?? ""} full /></span>
+                        </span>)}
+                    </>;
+                  })()}
+                </div>
               </div>
             )}
           </div>

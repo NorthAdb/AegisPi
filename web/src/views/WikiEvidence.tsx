@@ -34,11 +34,13 @@ export function WikiEvidence({ review }: { review: WikiReviewView }) {
   const prior = review.claims.filter(row => !latest.includes(row));
   const render = (claim: WikiReviewView["claims"][number]) => {
     const { assessment, appliesTo } = claim;
+    const source = sources.get(claim.anchors[0]?.versionId ?? "");
+    const pasted = source?.coverage === "complete" && ["text", "batch_paste"].includes(source.kind);
     const scope = [claim.subject, appliesTo.version, appliesTo.platform, appliesTo.project, appliesTo.time,
       appliesTo.preconditions, appliesTo.quantity].filter(Boolean);
     return <section key={claim.claimId} className="space-y-2 border-t border-line pt-3">
       <p className="font-semibold text-ink">{claim.text}</p>
-      <p className="text-sm text-muted">{[describe(claim.origin), describe(assessment.support),
+      <p className="text-sm text-muted">{[pasted && claim.origin === "external_claim" ? "手动粘贴 · 未作项目验证" : describe(claim.origin), describe(assessment.support),
         describe(assessment.applicability), assessment.relation && assessment.relation !== review.relation && describe(assessment.relation),
         ...scope, ...claim.gaps.map(describe)].filter(Boolean).join(" · ")}</p>
       {claim.anchors.map((a, i) => {

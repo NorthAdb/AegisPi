@@ -122,7 +122,8 @@ try {
   await wait("[data-budget-charts]");
   assert.ok(await cdp.evalJs<boolean>("Number(document.querySelector('.budget-analytics .budget-spend').getAttribute('width')) < 2"));
   shots.push(...await reviewConsoleThemes(cdp, out, "cost"));
-  await click('[data-action="open-workspace-settings"]');
+  await click('[data-action="open-settings"]');
+  await click('[data-settings-section="workspace"]');
   await wait('[data-settings-dialog] [data-setting="display-currency"]');
   const currency = '[data-settings-dialog] [data-setting="display-currency"]';
   await cdp.evalJs(`(() => {

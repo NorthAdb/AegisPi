@@ -1,4 +1,5 @@
-import { localTime, mu, toolNames } from "./workbenchFormat";
+import { useMoney } from "../client/money";
+import { localTime, toolNames } from "./workbenchFormat";
 import { Button } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useHostSnapshot } from "./useHostSnapshot";
@@ -10,6 +11,7 @@ import type { WatchDraft } from "../client/watch";
 export type ResearchNavigation = {
   target?: TaskRef | "list";
   onTarget: (target?: TaskRef | "list") => void;
+  onNew?: () => void;
   onRevise: (task: TaskRef) => void;
   onUnavailable: (task: TaskRef) => void;
   onWatch: (draft: WatchDraft) => void;
@@ -46,6 +48,7 @@ const researchSource = {
 export function ResearchPanel({ navigation, settingsOpen }: {
   navigation: ResearchNavigation; settingsOpen: boolean;
 }) {
+  const mu = useMoney().format;
   const { target, onTarget, onRevise, onUnavailable, refreshBudget } = navigation;
   // Remember only in-memory cursors, never the rows from previous pages.
   // Going back must consult the host again, even if the list just loaded.
@@ -128,9 +131,11 @@ export function ResearchPanel({ navigation, settingsOpen }: {
         <header className="research-row governance-heading">
           <Button hierarchy="tertiary" className="btn-framed" data-action="research-back" onClick={back}>
             ← {target === "list" ? "工作台" : "任务列表"}</Button>
+          {target === "list" && navigation.onNew && <Button hierarchy="secondary" onClick={navigation.onNew}>新建研究</Button>}
           <h1 ref={heading} tabIndex={-1} className="research-grow">{target === "list" ? "研究任务" : "研究详情"}</h1>
           <Button hierarchy="tertiary" data-action="research-refresh" disabled={pending} onClick={refresh}>刷新</Button>
         </header>
+        <p className="research-note">当前详情保留在本标签页历史中，复制地址只会打开任务列表。</p>
         {message && <p role="status" className="research-caution">{message}</p>}
         {error ? <p role="alert" className="research-caution">{error}</p> :
           !task && !tasks && <p role="status">正在核对本机记录…</p>}
@@ -145,7 +150,7 @@ export function ResearchPanel({ navigation, settingsOpen }: {
                   <span className="research-note">修订 {row.revision} · {localTime(row.updatedAt)}</span>
                 </span>
                 <strong>{row.question}</strong>
-                <span className="research-note">已结算 {mu(row.usage.settledMu)} · 剩余 {mu(row.usage.remainingMu)} 微美元</span>
+                <span className="research-note">已结算 {mu(row.usage.settledMu)} · 剩余 {mu(row.usage.remainingMu)}</span>
               </button>
             </li>)}
           </ul>
@@ -172,7 +177,7 @@ export function ResearchPanel({ navigation, settingsOpen }: {
   );
 }
 
-function chargeLabel({ state, actualMu, upperMu, corrected }: NonNullable<ResearchDetail["steps"][number]["billing"]>) {
+function chargeLabel(mu: (value: number) => string, { state, actualMu, upperMu, corrected }: NonNullable<ResearchDetail["steps"][number]["billing"]>) {
   if (state === "RELEASED") return "已释放，计费 0";
   if (state === "SETTLED" && actualMu !== null) return "已结算 " + mu(actualMu);
   if (state === "CHARGED_BOUND") {
@@ -186,9 +191,11 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
   task: ResearchDetail;
   pending: boolean;
   onControl: (action: ResearchAction) => void;
+  onNew?: () => void;
   onRevise: (task: TaskRef) => void;
   onDenied: () => void;
 }) {
+  const mu = useMoney().format;
   const { status, reason, usage, steps, report } = task;
   const current = steps.find((step) => step.status === "started") ?? steps.at(-1);
   const terminal = !active(task) && status !== "paused";
@@ -200,7 +207,8 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
           <span className="research-tag" data-state={status}>{states[status]}</span>
           <span className="research-note">修订 {task.revision} · {task.entry === "selection" ? "选中资料" : "对话委托"}</span>
         </div>
-        <h2 className="research-question">{task.question}</h2>
+        <h2 className="research-question">{task.question.split(/[？。！\n]/u)[0]?.slice(0, 46) || "研究报告"}</h2>
+        <details data-question><summary>完整问题</summary>{task.question}</details>
         {reason && <p className={status === "completed" ? "research-note" : "research-warning"} data-research-reason>
           {reasons[reason] ?? "本轮已停止，请核对执行记录。"}
         </p>}
@@ -214,7 +222,7 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
         <span>已结算 <strong>{mu(usage.settledMu)}</strong></span>
         <span>预留 {mu(usage.heldMu)}</span>
         <span>保守计费 {mu(usage.conservativeMu)}</span>
-        <span>剩余 <strong>{mu(usage.remainingMu)}</strong> 微美元</span>
+        <span>剩余 <strong>{mu(usage.remainingMu)}</strong></span>
         {usage.unresolved > 0 && <span className="research-warning">未核清 {usage.unresolved} 项</span>}
       </div>
       {!terminal && (
@@ -233,7 +241,7 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
             </>}
         </div>
       )}
-      {report && <ResearchReport task={task} report={report} onDenied={onDenied}
+      {report && <ResearchReport question={task.question} task={task} report={report} onDenied={onDenied}
         onWatch={status === "completed" || status === "partial"
           ? (gapIndex) => onWatch({ kind: "research", ...taskRef(task), gapIndex }) : undefined} />}
       <details data-research-steps open={!terminal}>
@@ -244,11 +252,11 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
               <span className="research-note">{stepStates[step.status]} · {localTime(step.updatedAt)}</span>
             </div>
             <p>{step.observation}</p>
-            {step.billing && <p className="research-note">{chargeLabel(step.billing)} 微美元</p>}
+            {step.billing && <p className="research-note">{chargeLabel(mu, step.billing)}</p>}
           </li>)}</ol>}
       </details>
       <details data-research-scope>
-        <summary>范围与费用 · 上限 {mu(task.maxCostMu)} 微美元</summary>
+        <summary>范围与费用 · 上限 {mu(task.maxCostMu)}</summary>
         <dl className="research-summary">
           <div><dt>模型</dt><dd>{task.slotName} · {task.provider} / {task.modelId}</dd></div>
           <div><dt>工具</dt><dd>{task.tools.map((tool) => toolNames[tool]).join("、") || "关闭"}</dd></div>

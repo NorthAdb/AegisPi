@@ -61,7 +61,9 @@ try {
   assert.match(manage("managedStart", "start").stdout, /READY/);
   const startup = pidRecord();
   pid = startup.Pid;
-  assert.match(manage("managedStatus", "status").stdout, new RegExp(String(pid)));
+  const managedStatus = manage("managedStatus", "status").stdout;
+  assert.match(managedStatus, new RegExp(String(pid)));
+  assert.match(managedStatus, /Running.*READY/u);
   const rejected = connect(`\\\\.\\pipe\\aegispi-manage-${startup.Id}`);
   await once(rejected, "connect");
   rejected.on("error", () => {});

@@ -148,7 +148,8 @@ function render(input: WikiDraftInput, heading: string, lines: string[]) {
   const beginning = previous ? previous.content + (previous.content.endsWith("\n") ? "" : "\n") :
     "---\ntype: concept\nsources:\n  - id: " + id + "\n    resource: " + resource + "\n---\n# " + heading + "\n";
   return beginning + lines.map(text => text + ref).join("\n") + "\n\n" + ref +
-    ": 外部声明，未作项目验证。" + resource + "\n";
+    (input.pasted && source.coverage === "complete" && ["text", "batch_paste"].includes(source.kind)
+      ? ": 手动粘贴，未作项目验证。" : ": 外部声明，未作项目验证。") + resource + "\n";
 }
 
 // The only generative freedom is selecting complete statements and a
@@ -307,4 +308,33 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
     return result();
   }
   return result(rendered);
+}
+
+// A new source card quotes archived text only. It never upgrades a model
+// assertion, creates a verified observation or merges an existing topic.
+export function sourceCard(input: WikiDraftInput, title?: string) {
+  const { source, previous } = input;
+  if (previous || input.quote || !["complete", "extracted"].includes(source.coverage) ||
+      !["url", "text", "batch_paste"].includes(source.kind) ||
+      (input.pasted && !/\b[A-Za-z][\w-]+[ \t]+v?\d+\.\d+/u.test(source.content)) ||
+      /project-test:|personal-decision:|实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(source.content)) return;
+  const rows = factsOf(source).filter(fact => {
+    const text = fact.unit.text;
+    return !fact.record && !fact.context && text.length >= 14 && text.length <= 420 &&
+      /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(text) &&
+      !/https?:|[#*_]{2}/iu.test(text) &&
+      source.content.indexOf(text) === source.content.lastIndexOf(text);
+  }).slice(0, 8);
+  if (!rows.length) return;
+  const first = rows[0]!.unit.text;
+  const heading = title ?? (/^[\p{L}\p{N}][\p{L}\p{N}_+-]*(?: v?\d+(?:\.\d+)+)?/u.exec(first)?.[0] ?? "").slice(0, 40);
+  if (!/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) || !source.content.includes(heading)) return;
+  const claims = rows.map((row, i) => claim(row.unit.text, { ...row, origin: "external_claim" },
+    anchors(source, row), { location: "located", relation: null, support: "supported",
+      applicability: "needs_recheck", by: "deterministic" }, [], i));
+  const content = render(input, heading, claims.map(c => "> " + c.text));
+  if (!content) return;
+  return { approved: true, content: content.replace("# " + heading + "\n",
+    "# " + heading + "\n\n资料摘录，未作项目验证。请结合原文核对适用范围和例外。\n\n"),
+    claims, gaps: [] as string[], relation: null, heading };
 }

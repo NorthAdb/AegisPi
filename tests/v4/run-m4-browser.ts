@@ -165,7 +165,7 @@ try {
       const review = await text("[data-watch-review]");
       notice(review);
       for (const part of [url, "Cobalt 3.7", "Linux", "CPU 至少 4 核", "1 分钟",
-        advice ? "单次预留 100" : "不调用模型", advice ? "尚未验证" : "当时采纳的结论"]) {
+        advice ? "单次预留 ¥0.00072" : "不调用模型", advice ? "尚未验证" : "当时采纳的结论"]) {
         assert.ok(review.includes(part), "missing confirmation: " + part);
       }
       if (advice) assert.ok(review.includes("不会发送原问题、决定或条件"));
@@ -478,7 +478,7 @@ try {
     assert.equal(ambiguous.assessment.value, null);
     assert.deepEqual(ambiguous.cost, { requests: 1, settledMu: 60, heldMu: 0, conservativeMu: 0, unresolved: 0 });
     await click("[data-watch-seq] summary");
-    assert.ok((await text("[data-watch-cost]")).includes("结算 60 微美元"));
+    assert.ok((await text("[data-watch-cost]")).includes("结算 ¥0.000432"));
     await cancel();
     await fixture.tick(now += 61_000);
     assert.equal(await calls(), 4);
@@ -500,6 +500,10 @@ try {
     // Reload from host state. No reopened tab may resubscribe or rerun.
     await ui.clean();
     await cdp.send("Page.reload", { ignoreCache: true });
+    await see("[data-watch-detail]");
+    await act("watch-back");
+    await see("[data-watch-row]");
+    await act("watch-back");
     await see("[data-action=open-watch]");
     // A fresh mobile visit is observation only. Use trusted touch input
     // at the real hit target and restore focus to each original opener.

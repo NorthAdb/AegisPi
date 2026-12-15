@@ -11,6 +11,7 @@ const relations = {
   different_scope: "适用范围不同", unrelated: "主题不同", unclear: "关系待核实",
 };
 const caveats: Record<string, string> = {
+  scope_incomplete: "仅供定位，请核对完整段落和例外条件",
   qualifier_needs_review: "请连同更正或限制核对", provenance_missing: "出处待核实",
   incomplete_record: "实测或决定记录不完整", record_origin_unverified: "无法确认原始记录",
   result_not_confirmed: "记录不足以证明已执行测试并取得所述结果",
@@ -69,22 +70,75 @@ function OriginalQuote({ task, claimId, index, onDenied }: {
   </div>;
 }
 
-export function ResearchReport({ report, task, onDenied, onWatch }: {
-  report: Report; task: TaskRef; onDenied: () => void; onWatch?: (gapIndex: number) => void;
+export function ResearchReport({ question, report, task, onDenied, onWatch }: {
+  question: string; report: Report; task: TaskRef; onDenied: () => void; onWatch?: (gapIndex: number) => void;
 }) {
   const { checked, unchecked, claims, differences, gaps, nextChecks } = report;
   const order = new Map(claims.map((claim, index) => [claim.claimId, index + 1]));
+  const label = (claim: Report["claims"][number]) => claim.gaps.includes("scope_incomplete") ? "长文检索线索 · 未核对全文限制" : claim.origin === "external_claim" &&
+    checked.some(row => row.kind === "item" && row.coverage === "complete" && row.versionId === claim.anchors[0]?.versionId)
+    ? "手动粘贴 · 未作项目验证" : origins[claim.origin];
+  const uses = new Map<string, number[]>();
+  claims.forEach((claim, i) => claim.quotes?.slice(1).forEach(quote => {
+    const ids = uses.get(quote) ?? [];
+    if (!ids.includes(i)) ids.push(i);
+    uses.set(quote, ids);
+  }));
+  const shared = [...uses].filter(([, ids]) => ids.length > 1);
+  const common = new Set(shared.map(([quote]) => quote));
+  const verified = claims.filter(c => c.origin === "project_verified" && c.assessment.support === "supported" && !c.gaps.length);
+  const answer = report.answer;
+  const primary = claims.map(c => c.quotes?.length > 1 ? c.quotes[0]! : c.text);
+  const platforms = new Set(question.match(/\b(?:windows|linux|macos|android|ios)\b/giu) ?? []);
+  const relevantPlatform = primary.findIndex(text => [...platforms].some(p => text.toLowerCase().includes(p.toLowerCase())));
+  const trial = /试跑|试用|是否值得|是否适合|选型/u.test(question);
+  const citationNote = (i: number) => claims[i]!.gaps.includes("qualifier_needs_review") ?
+    "涉及限制或更正，须连同下方依据核对" : support[claims[i]!.assessment.support];
+  const pending = nextChecks.filter(check => check.startsWith("待复验：")).map(check => check.slice(4));
+
+  const reference = (i: number) => <button key={i} type="button" className="text-accent"
+    onClick={() => document.getElementById("evidence-" + i)?.focus()}>[{i + 1}]</button>;
   return <section data-research-report className="research-report">
     <h2>只读报告</h2>
+    <section className="research-claim" data-report-summary>
+      <h3>结论摘要</h3>
+      <p>{pending.length ? "以下范围仍缺少对应的项目实测依据：" + pending.join("、") + "。" :
+        verified.length ? "有项目记录可核对，结论仅适用于记录中的版本与环境。" :
+        "现有依据不足以确认项目已验证，相关判断仍需复验。"}本次未执行项目命令。</p>
+      {!answer && trial && gaps.length > 0 && <p>选型建议：暂缓正式采用。
+        {relevantPlatform < 0 ? "先补齐目标环境的兼容性说明，再决定是否试跑。" :
+          <>先核对 {Array.from(platforms).join("、")} 的适用条件 {reference(relevantPlatform)}，
+            满足条件后再安排隔离试跑，记录成功标准与结果。</>}</p>}
+      {answer ? <>
+        <p><strong>{answer.verdict === "trial" ? "建议先做隔离试跑" : "建议暂缓采用，先核对限制"}</strong>
+          {[...answer.capabilities, ...answer.limitations].map(id => reference(order.get(id)! - 1))}</p>
+        {([["能力依据", answer.capabilities], ["限制与缺口", answer.limitations]] as const).map(([title, ids]) =>
+          <div key={title}><strong>{title}</strong>
+            {!ids.length && <p>还缺少可核对的资料。</p>}
+            {ids.map(id => {
+              const i = order.get(id)! - 1;
+              return <p key={id}>{label(claims[i]!)} · {primary[i]} {reference(i)}</p>;
+            })}
+          </div>)}
+        <p>下一步 · {({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
+          installation: "在隔离目录按文档核对依赖和安装步骤，记录版本和首个失败步骤。",
+          cost: "用同一小任务记录实际用量与耗时，对比现有方案。",
+          reproduction: "选一条关键能力，用最小样例对照预期输出并保存结果。" })[answer.next]}</p>
+      </> : primary.flatMap((text, i) => common.has(text) || !claims[i]?.anchors.length || /备忘录[。.]?$/u.test(text)
+        ? [] : [<p key={i}>{label(claims[i]!)} · {citationNote(i)}　{text} {reference(i)}</p>]).slice(0, 3)}
+      {shared.length > 0 && <><h3>共同前提与限制</h3>
+        {shared.map(([quote, ids], j) => <p key={quote}>{j + 1}. {quote} {ids.map(reference)}</p>)}</>}
+    </section>
     {gaps.length > 0 && <ul className="research-caution">{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>}
     {!claims.length && <p>暂无可定位的结论。缺少证据不代表已证伪。</p>}
     {claims.map((claim, index) => {
+      if (/备忘录[。.]?$/u.test(primary[index]!)) return null;
       const scope = claim.appliesTo;
-      const conditions = [scope.version, scope.platform, scope.environment, scope.condition, scope.quantity]
+      const conditions = [scope.version, scope.platform, scope.environment, scope.condition === claim.text ? null : scope.condition, scope.quantity]
         .filter((value) => value && value !== claim.text);
-      return <section key={claim.claimId} className="research-claim" data-research-claim>
+      return <section id={"evidence-" + index} tabIndex={-1} key={claim.claimId} className="research-claim" data-research-claim>
         <div className="research-actions">
-          <span className="research-tag">{index + 1} · {origins[claim.origin] ?? "未分类"}</span>
+          <span className="research-tag">{index + 1} · {label(claim) ?? "未分类"}</span>
           <span className={claim.assessment.support === "supported" ? "research-note" : "research-warning"}>
             {support[claim.assessment.support] ?? "依据待核实"}
           </span>
@@ -92,7 +146,11 @@ export function ResearchReport({ report, task, onDenied, onWatch }: {
             <span className="research-note">项目 {scope.project}</span>}
           {conditions.length > 0 && <span className="research-note">{conditions.join(" · ")}</span>}
         </div>
-        <p>{claim.text}</p>
+        {!common.has(primary[index]!) && <p>{primary[index]}</p>}
+        {claim.quotes?.some(q => common.has(q)) && <p className="research-warning">
+          同时适用上方共同限制 {shared.flatMap(([q], j) => claim.quotes.includes(q) ? [j + 1] : []).join("、")}
+        </p>}
+        {claim.quotes?.slice(1).map((q, i) => common.has(q) ? null : <p key={i}>{q}</p>)}
         {claim.gaps.length > 0 && <p className="research-warning">{claim.gaps.map((gap) => caveats[gap] ?? "缺少可核对的依据").join(" · ")}</p>}
         {claim.origin === "project_verified" && (
           <details>
@@ -115,8 +173,14 @@ export function ResearchReport({ report, task, onDenied, onWatch }: {
     {nextChecks.length > 0 && <section>
       <h3>建议复验 · 尚未执行</h3>
       <ul>{nextChecks.map((value, index) => <li key={value}>
-        <span>{value}</span>
-        {gaps.length > 0 && onWatch && <Button hierarchy="tertiary" type="button" className="btn-framed"
+        <span>{value.startsWith("请在目标项目") && claims.length ?
+          <>请按{pending.length ? "「" + pending.join("」「") + "」" : "本次问题中的版本与平台"}分别复验，记录项目提交、输入指纹、命令、时间、退出码和结果。
+            {primary.map((text, i) => ({text, i})).filter(({text}) => /windows|linux|macos|node\b|要求|最低|版本/iu.test(text ?? ""))
+              .slice(0, 3).map(({text, i}) => <span className="block" key={i}>{/要求|最低|版本|node\b/iu.test(text!) ? "核对实际安装版本与要求" : "核对平台兼容性"} {reference(i)}</span>)}
+          </> : value}</span>
+        {gaps.length > 0 && onWatch && !report.watchable?.[index] &&
+          <p className="research-note">这项建议缺少唯一可核对的对象和范围。请在新委托中指定一个产品、版本和平台，例如 Quartz 2.0 在 Linux 上是否已验证。</p>}
+        {gaps.length > 0 && onWatch && report.watchable?.[index] && <Button hierarchy="tertiary" type="button" className="btn-framed"
           data-watch-gap={index} aria-label={"关注第 " + (index + 1) + " 项待复验建议"}
           onClick={() => onWatch(index)}>关注此项</Button>}
       </li>)}</ul>

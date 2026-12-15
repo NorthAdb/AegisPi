@@ -33,7 +33,7 @@ export function verifyCognitiveSend(signal: AbortSignal | undefined, actual: Vau
 }
 
 export function parseCognitiveJson(text: string): unknown {
-  const trimmed = text.trim();
+  const trimmed = text.trim().replace(/^<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>\s*/iu, "");
   try { return JSON.parse(trimmed); } catch { /* Providers may wrap an object in prose or a fence. */ }
   const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]+)\r?\n```$/iu.exec(trimmed);
   if (fenced) {

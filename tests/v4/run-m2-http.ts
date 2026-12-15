@@ -223,6 +223,8 @@ async function integration() {
     });
     const list = await request(proposals + "?status=PENDING&origin_kind=ingest", 200);
     assert.equal(list.proposals.length, 1);
+    const page = await request(proposals + "?includePending=1&limit=1&offset=1", 200);
+    assert.deepEqual([page.proposals.length, page.pendingCount], [0, 1]);
     const row = list.proposals[0];
     assert.equal(row.originId, id);
     assert.ok(!("reviewRef" in row));

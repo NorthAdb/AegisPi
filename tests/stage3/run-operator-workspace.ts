@@ -1,4 +1,5 @@
 import { windowsPowerShellExe } from "../fakes/platform-helpers.ts";
+import { startFakeModelServer } from "../fakes/client.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -21,8 +22,9 @@ writeFileSync(file, "synthetic workspace content");
 const token = "SYNTHETIC_OPERATOR_WORKSPACE_TOKEN";
 const other = "SYNTHETIC_OTHER_OPERATOR_TOKEN";
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key)));
+const fake = await startFakeModelServer(path.join(root, "fake"));
 const nodeArgs = [path.resolve("src/index.ts"), "--stage", "3", "--port", "0", "--data-dir", dataDir,
-  "--allow-synthetic-fake-model", "--model-base-url", "http://127.0.0.1:9"];
+  "--allow-synthetic-fake-model", "--model-base-url", fake.baseUrl];
 const child = spawn(process.execPath, nodeArgs, {
   env: { ...env, AEGISPI_CONSOLE_TOKEN: token, AEGISPI_PRINCIPAL_TOKENS_JSON: JSON.stringify({ observer: other }) },
   stdio: ["ignore", "pipe", "pipe"],
@@ -88,12 +90,18 @@ try {
   const convRes = await call("/api/conversations", "POST", {}, cookie);
   assert.equal(convRes.status, 200);
   const { runtimeEpoch, conversationId } = await convRes.json();
+  const access = "/api/conversations/" + conversationId + "/workspace-access";
+  assert.equal((await call(access, "POST", { runtimeEpoch: "old", paused: true }, cookie)).status, 403);
+  assert.equal((await call(access, "POST", { runtimeEpoch, paused: true }, cookie)).status, 200);
+  assert.equal((await (await call(access, "POST", { runtimeEpoch }, cookie)).json()).paused, true);
+  assert.equal((await (await call(access, "POST", { runtimeEpoch, paused: false }, cookie)).json()).paused, false);
+  assert.equal((await getWorkspace()).granted, false);
   const db = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"));
   try {
     assert.equal(db.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'model_slots_hot_swapped'").get()?.n, 1);
     const binding = { runtimeEpoch, conversationId, principalId: "owner" };
     const destination = { ...binding, scopeId: "scope:default", provider: "fake-local",
-      modelId: "fake-router-1", baseUrl: "http://127.0.0.1:9", slotName: "router" };
+      modelId: "fake-router-1", baseUrl: fake.baseUrl, slotName: "router" };
     recordConversationSource(db, { ...binding, sourceType: "workspace_read", sourceId: "workspace:fixture.txt",
       versionRef: updated.contentDigest, title: "fixture.txt", contentDigest: updated.contentDigest,
       metadata: { operatorWorkspaceRoot: workspace }, now: Date.now() });
@@ -140,9 +148,16 @@ try {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       document.querySelector('[data-action="login"]').click();
     })()`);
-    await until(async () => (await evaluate("!!document.querySelector('[data-action=open-workspace-settings]')")) ? true : null);
-    await evaluate("document.querySelector('[data-action=open-workspace-settings]').click()");
+    await until(async () => (await evaluate("!!document.querySelector('[data-action=open-settings]')")) ? true : null);
+    await evaluate("document.querySelector('[data-action=open-settings]').click()");
+    await until(async () => (await evaluate("!!document.querySelector('[aria-label=返回设置分类]')")) ? true : null);
+    await evaluate("document.querySelector('[aria-label=返回设置分类]').click()");
+    await until(async () => (await evaluate("!!document.querySelector('[data-settings-section=workspace]')")) ? true : null);
+    await evaluate("document.querySelector('[data-settings-section=workspace]').click()");
     await until(async () => (await evaluate("!!document.querySelector('[data-workspace-disclosure]')")) ? true : null);
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    assert.equal(await evaluate("document.querySelectorAll('[id^=workspace-section-]').length"), 3);
+    assert.equal(await evaluate("Array.from(document.querySelectorAll('.settings-layout select')).filter(s => s.offsetWidth).every(s => s.offsetHeight <= 44 && getComputedStyle(s).whiteSpace === 'nowrap')"), true);
     await evaluate(`window.confirm = (message) => { window.reviewedDisclosure = message; return true; };
       document.querySelector("[data-workspace-disclosure]").click()`);
     await until(async () => (await getWorkspace()).granted ? true : null);
@@ -150,9 +165,42 @@ try {
     await evaluate("document.querySelector('button[aria-label=关闭设置]').click(); document.querySelector('[data-nav-view=workspace]').click()");
     await until(async () => (await evaluate("document.querySelector('[data-workspace-files]')?.textContent.includes('fixture.txt')")) ? true : null);
     assert.match(String(await evaluate("document.querySelector('[data-workspace-files]').textContent")), /已授权送模/);
+    await evaluate("document.querySelector('[data-nav-view=chat]').click()");
+    await until(async () => (await evaluate("!!document.querySelector('[data-action=toggle-workspace]')")) ? true : null);
+    await evaluate("document.querySelector('[data-action=toggle-workspace]').click()");
+    await until(async () => (await evaluate("document.querySelector('[data-action=toggle-workspace]')?.textContent.includes('恢复')")) ? true : null);
+    assert.equal((await (await call(access, "POST", { runtimeEpoch }, cookie)).json()).paused, true);
+    await evaluate("history.back()");
+    await until(async () => (await evaluate("location.hash === '#workspace' && !!document.querySelector('[data-workspace-files]')")) ? true : null);
+    await evaluate("history.forward()");
+    await until(async () => (await evaluate("location.hash === '#chat' && document.querySelector('[data-action=toggle-workspace]')?.textContent.includes('恢复')")) ? true : null);
+    await evaluate("document.querySelector('[data-action=toggle-workspace]').click()");
+    await until(async () => (await evaluate("document.querySelector('[data-action=toggle-workspace]')?.textContent.includes('关闭')")) ? true : null);
     await evaluate("document.querySelector('[data-nav-view=memory]').click()");
     await until(async () => (await evaluate("document.querySelectorAll('[data-memory-disclosure]').length")) === 2 ? true : null);
   } finally { await browser.close(); }
+  const activeDb = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"));
+  try {
+    const marker = "updated synthetic workspace content";
+    const tool = '"name":"workspace_read_file"';
+    await fake.queue({ watchMarkers: [marker, tool], scripts: [
+      { kind: "text", modelId: "fake-router-1", text: "Paused." },
+      { kind: "tool_call", modelId: "fake-router-1", toolCall: { id: "read", name: "workspace_read_file", arguments: { path: "fixture.txt" } } },
+      { kind: "text", modelId: "fake-router-1", text: "Done." },
+    ] });
+    for (const paused of [true, false]) {
+      const { conversationId: id } = await (await call("/api/conversations", "POST", {}, cookie)).json();
+      const route = "/api/conversations/" + id;
+      if (paused) assert.ok((await call(route + "/workspace-access", "POST", { runtimeEpoch, paused }, cookie)).ok);
+      const response = await call(route + "/chat", "POST", { runtimeEpoch, chatKey: crypto.randomUUID(), content: "Read fixture.txt" }, cookie);
+      assert.ok(response.ok, "chat " + response.status);
+      await until(async () => activeDb.prepare("SELECT 1 FROM conversation_runs WHERE conversation_id=? AND status='DONE'").get(id) ?? null);
+      const stats = await fake.stats();
+      const last = stats.records.at(-1)!;
+      assert.equal(Boolean(last.markerHits?.[tool]), !paused, "tool availability");
+      assert.equal(Boolean(last.markerHits?.[marker]), !paused, "authorized bytes");
+    }
+  } finally { activeDb.close(); }
 
   if (process.platform === "win32") {
     const powershell = windowsPowerShellExe();
@@ -205,9 +253,10 @@ try {
   }
   assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), updated.contentDigest);
   console.log(JSON.stringify({ status: "PASS", workspaceDisclosure: true, memoryTiers: ["L1", "L2"], budgetApplied: true,
-    workspaceRebound: true, browserViewport: "390x844", modelRequests: 0 }));
+    workspaceRebound: true, browserViewport: "390x844", modelRequests: (await fake.stats()).totalPhysicalRequests }));
 } finally {
   child.kill();
   await closed;
+  await fake.stop();
   rmSync(root, { recursive: true, force: true });
 }

@@ -102,6 +102,14 @@ function fixture(dir: string) {
 }
 
 type Fixture = ReturnType<typeof fixture>;
+function rejectBlocked(f: Fixture) {
+  const row = f.capture("Aster 2.0 supports Linux.").propose("# Aster\nAster 2.0 supports Windows.");
+  assert.equal(row.status, "NEEDS_REVIEW");
+  assert.equal(f.store.decideProposal(owner, row.proposal_id, "REJECTED"), true);
+  assert.equal(f.status(row.proposal_id), "REJECTED");
+  assert.equal(f.store.decideProposal(owner, row.proposal_id, "REJECTED"), false);
+}
+
 function rebuild(f: Fixture) {
   const first = "Cedar observations include cones.";
   const second = "Cedar records include drawings.";
@@ -360,7 +368,7 @@ async function lint(f: Fixture) {
   assert.equal(f.conflicts().length, 1);
 }
 
-for (const check of [rebuild, revoke, conflict, ambiguous, legacy, lint,
+for (const check of [rejectBlocked, rebuild, revoke, conflict, ambiguous, legacy, lint,
   ambiguousBeyondTopFive, uniqueBeyondTopFive, competingTitleDuringWorker, competingTitleBeforeApply, historicalReceipt]) {
   const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m2-decisions-"));
   try {

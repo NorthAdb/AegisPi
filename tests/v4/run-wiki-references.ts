@@ -10,7 +10,7 @@ const refs = createWikiHttp(db, () => clock);
 const owner = { principalId: "A", scopeId: "X", vaultBinding: "one" };
 const coverage = { truncated: false, titleOnly: false, indexLag: false };
 const window = { basis: "wiki_file" as const, span: { startByte: 0, endByte: 4 }, coverage, text: "Test", headingPath: [] };
-const hit = { ...window, path: "wiki/topics/a.md", title: "A", sourceId: "s", versionId: "v", digest: "d", anchorByte: 1 };
+const hit = { ...window, startLine: 1, path: "wiki/topics/a.md", title: "A", sourceId: "s", versionId: "v", digest: "d", anchorByte: 1 };
 let reads = 0;
 const wiki = {
   owner,

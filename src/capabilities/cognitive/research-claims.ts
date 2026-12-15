@@ -147,6 +147,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
   question: string, unchecked: string[], now: number) {
   const rows: Row[] = [];
   const differences: Difference[] = [];
+  const leads: ResearchClaim[] = [];
   const gaps = new Set<string>();
   const nextChecks = new Set<string>();
   const checked: { kind: ResearchSnapshot["source"]["kind"]; id: string; versionId: string; coverage: ResearchSnapshot["coverage"] }[] = [];
@@ -167,6 +168,23 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
         [...facts, ...caveats].some(f => Buffer.byteLength(f.unit.text) > 8192)) {
       unchecked.push(snapshot.source.id);
       gaps.add("原文超出逐条核对范围，请缩小材料范围后复查。");
+      // Never treat a search hit from an oversized document as a verified fact.
+      // Keep the source unchecked. These leads cannot enter comparisons or watches.
+      if (snapshot.source.kind === "item" && snapshot.coverage === "extracted") {
+        const terms = [...new Set(question.toLowerCase().match(/[a-z0-9][a-z0-9.+_-]*|[\p{Script=Han}]{2}/gu) ?? [])].slice(0, 32);
+        const candidates = facts.filter(f => !f.record && f.unit.text.length <= 600).map(f => ({
+          f, score: terms.filter(t => f.unit.text.toLowerCase().includes(t)).length,
+        })).filter(r => r.score).sort((a, b) => b.score - a.score);
+        for (const { f } of candidates.slice(0, Math.max(0, 8 - leads.length))) {
+          const { claim } = rowOf(snapshot, f, [], now);
+          claim.origin = "unclassified";
+          claim.assessment.support = "needs_review";
+          claim.assessment.applicability = "needs_recheck";
+          claim.appliesTo.polarity = null;
+          claim.gaps.push("scope_incomplete");
+          leads.push(claim);
+        }
+      }
       continue;
     }
     checked.push({ kind: snapshot.source.kind, id: snapshot.source.id, versionId: snapshot.versionId, coverage: snapshot.coverage });
@@ -230,6 +248,6 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
   if (measured.length) nextChecks.add("项目记录只适用于所列提交、输入、版本和环境；换平台或条件须重新验证。");
   if (unchecked.length) nextChecks.add("补齐缺失原文或明确授权范围后，再发起新修订。");
   if (!rows.length) gaps.add("当前没有可用结论，不能据此推断不支持。");
-  return { checked, unchecked: [...new Set(unchecked)], claims: rows.map(r => r.claim), differences,
+  return { checked, unchecked: [...new Set(unchecked)], claims: [...rows.map(r => r.claim), ...leads], differences,
     gaps: [...gaps], nextChecks: [...nextChecks] };
 }

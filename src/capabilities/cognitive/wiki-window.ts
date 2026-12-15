@@ -3,7 +3,7 @@ type Budget = { bytes?: number; units?: number };
 
 // Keep offsets in the saved string. In particular, stripping the BOM or converting
 // CRLF when recognizing Markdown must not move a single output byte.
-function linesOf(text: string): Part[] {
+export function linesOf(text: string): Part[] {
   const lines: Part[] = [];
   const headings: { level: number; label: string }[] = [];
   let headingPath: string[] = [];

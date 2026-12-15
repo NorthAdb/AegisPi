@@ -16,7 +16,7 @@ function decodeEntities(text: string): string {
   });
 }
 
-export function cleanWebText(html: string, preferArticle = false): { title: string; text: string } {
+export function cleanWebText(html: string, preferArticle = false, structured = false): { title: string; text: string } {
   const skipped = new Set(["script", "style", "noscript", "iframe", "object", "embed", "template"]);
   if (preferArticle) for (const name of ["nav", "footer", "aside"]) skipped.add(name);
   const blocks = new Set(["article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "h1", "h2",
@@ -50,13 +50,15 @@ export function cleanWebText(html: string, preferArticle = false): { title: stri
     } else if (name === "title") {
       inTitle = !closing;
     } else if (blocks.has(name) && !inTitle) {
-      append(" ");
+      append(structured ? "\n" : " ");
       if (name === "article") articles = Math.max(0, articles + (closing ? -1 : 1));
       if (name === "main") mains = Math.max(0, mains + (closing ? -1 : 1));
     }
   }
   if (!hidden) append(html.slice(start));
-  const normalize = (value: string) => decodeEntities(value).replace(/\s+/gu, " ").trim();
+  const normalize = (value: string) => structured
+    ? decodeEntities(value).replace(/\r\n?/gu, "\n").replace(/[ \t]+\n/gu, "\n").replace(/\n{3,}/gu, "\n\n").trim()
+    : decodeEntities(value).replace(/\s+/gu, " ").trim();
   const preferred = preferArticle && (normalize(article.join("")) || normalize(main.join("")));
   return { title: normalize(title.join("")), text: preferred || normalize(text.join("")) };
 }
@@ -82,16 +84,18 @@ export function scanWebText(...values: string[]): ScannerControlClass[] {
 
 export async function fetchWebPage(rawUrl: string, opts: {
   signal?: AbortSignal; fixture?: WebHttpFixture; guard?: (value: string) => void;
-  maxTextBytes?: 65536; preferArticle?: boolean; fullTextDigest?: boolean;
+  maxTextBytes?: 65536; preferArticle?: boolean; fullTextDigest?: boolean; document?: (url: string, html: string, title: string, text: string) => void;
 } = {}) {
   const page = await readWebResponse(parseWebUrl(rawUrl), {
     signal: opts.signal, fixture: opts.fixture, maxRedirects: 3,
+    documentTimeout: !!opts.document && new URL(rawUrl).origin === "https://github.com",
     checkUrl: (url) => opts.guard?.(url.href),
   });
   opts.guard?.(page.body);
   const { title, text } = ["text/html", "application/xhtml+xml", "application/xml", "text/xml"].includes(page.contentType)
     ? cleanWebText(page.body, opts.preferArticle) : { title: "", text: page.body.replace(/\s+/gu, " ").trim() };
   opts.guard?.(title + "\n" + text);
+  if (!page.truncated && page.contentType === "text/html") opts.document?.(page.url, page.body, title, cleanWebText(page.body, opts.preferArticle, true).text);
   const shortened = clipWebText(text, opts.maxTextBytes === 65536 ? 65536 : 16 * 1024);
   const warnings = scanWebText(page.url, page.body, title + "\n" + text);
   const hint = page.status === 401 || page.status === 403

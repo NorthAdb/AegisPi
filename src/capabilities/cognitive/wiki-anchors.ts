@@ -16,6 +16,7 @@ export type WikiDraftInput = {
   title: string;
   target: string;
   quote?: string;
+  pasted?: boolean;
   recordOrigins?: WikiRecordOrigins;
 };
 
@@ -54,10 +55,10 @@ export function locateWikiQuote(snapshot: WikiSnapshot, quote: string) {
 
 // Keep the serialized request bounded even for escaped input. A cut window
 // is useful for orientation, never a substitute for complete evidence.
-function material(snapshot: WikiSnapshot, quote?: string) {
+function material(snapshot: WikiSnapshot, quote?: string, budget = 28 * 1024) {
   const { content, basis, coverage } = snapshot;
   if (!validSnapshot(snapshot)) throw new Error("wiki_source_stale");
-  const complete = Buffer.byteLength(JSON.stringify(content)) <= 28 * 1024;
+  const complete = Buffer.byteLength(JSON.stringify(content)) <= budget;
   if (complete) return { basis, coverage, truncated: false,
     windows: [{ text: content, span: { startByte: 0, endByte: Buffer.byteLength(content) } }] };
   const tail = content.length - (content.codePointAt(content.length - 2)! > 0xffff ? 2 : 1);
@@ -74,5 +75,5 @@ function material(snapshot: WikiSnapshot, quote?: string) {
 export function compileMaterial(input: WikiDraftInput) {
   const { source, previous, title, target, quote } = input;
   if (source.basis !== "archived_body" || previous && previous.basis !== "wiki_file") throw new Error("wiki_source_stale");
-  return { title, target, source: material(source, quote), previous: previous ? material(previous) : null };
+  return { title, target, source: material(source, quote, !previous && source.coverage === "extracted" ? 64 * 1024 : undefined), previous: previous ? material(previous) : null };
 }

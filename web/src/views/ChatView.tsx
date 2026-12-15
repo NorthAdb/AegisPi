@@ -70,6 +70,7 @@ interface ChatViewProps {
   onOpenMemory: () => void;
   onOpenCapture?: () => void;
   onResearch?: () => void;
+  settingsOpen?: boolean;
   onOpenWorkspaceSettings?: () => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
@@ -92,7 +93,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenMemory,
   onOpenCapture,
   onResearch,
-  onOpenWorkspaceSettings,
+  onOpenWorkspaceSettings, settingsOpen,
   onOpenConnectors,
   onOpenModelSettings,
   onThinking,
@@ -101,10 +102,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onGlobalRefresh,
 }) => {
   const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
-  const [sseStatus, setSseStatus] = useState("未连接");
+  const [sseStatus, setSseStatus] = useState("正在同步对话…");
   const [streamCursor, setStreamCursor] = useState<string>("");
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; count?: number; vaultCount?: number }>();
+  const [switchingAccess, setSwitchingAccess] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (!selectedConversationId || !onOpenWorkspaceSettings || settingsOpen) return;
+    void Promise.all([api.workspaceAccess(selectedConversationId, activeRuntimeEpoch), api.getWorkspaceDisclosure()])
+      .then(([access, files]) => {
+        if (active && access.data.ok) setWorkspaceAccess({ id: selectedConversationId, paused: access.data.paused,
+          vaultCount: files.data.files?.filter(f => f.granted && !f.forbidden && f.relPath.startsWith("vault:")).length,
+          count: files.data.files?.filter(f => f.granted && !f.forbidden && !f.relPath.startsWith("vault:")).length });
+      }).catch(() => {});
+    return () => { active = false; };
+  }, [selectedConversationId, activeRuntimeEpoch, settingsOpen]);
   const [memoryContext, setMemoryContext] = useState<MemoryModelContext | null>(null);
   const [sending, setSending] = useState(false);
   const [steer, setSteer] = useState(false);
@@ -135,6 +149,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const inFlight = useRef(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMeta, setAttachmentMeta] = useState<Record<string, AttachmentNormalizationMeta>>({});
+  const [references, setReferences] = useState<string[]>([]);
+  useEffect(() => { setReferences([]); setWorkspaceRefOpen(false); }, [selectedConversationId, activeRuntimeEpoch]);
   const [workspaceRefOpen, setWorkspaceRefOpen] = useState(false);
   const [saveToWorkspaceText, setSaveToWorkspaceText] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
@@ -452,9 +468,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleSend = async (continuation?: string) => {
-    const content = continuation ?? chatInput.trim();
+    const content = continuation ?? [
+      ...references.map(path => "请先读取" + (path.startsWith("vault:") ? " Vault " : "工作区") + "文件 \x60" + path + "\x60"),
+      chatInput.trim(),
+    ].filter(Boolean).join("\n");
     const attachmentIds = continuation ? [] : attachmentDraft.current.map((item) => item.attachmentId);
-    if ((!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
+    if (switchingAccess || (!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
         !selectedConversationId || uploadInProgress.current || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
     const epoch = snapshot?.runtimeEpoch ?? activeRuntimeEpoch;
@@ -483,6 +502,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         clearDraft(storageKey);
         if (!continuation) {
           setChatInput("", chatInput);
+          setReferences([]);
           attachmentDraft.current = [];
           setAttachments([]);
           if (!rememberConsent) setAttachmentConsent(null);
@@ -925,7 +945,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       <Button type="button" hierarchy="tertiary" className="btn-framed" disabled={!canChangeHistory}
                         onClick={() => void handleSend("请从上一条回复中断的位置继续。")}>继续生成</Button>}
                   </div>}
-                  <div className="chat-message-actions">
+                  {index === turn.answers.length - 1 && <div className="chat-message-actions">
                     {!message.failed && !answerRedacted && (message.entryId !== undefined || !snapshot?.revokedSourceCount) && <>
                       <CopyButton aria-label="复制 Markdown" value={content} />
                       <Button hierarchy="tertiary" type="button" data-action="save-answer-memory" disabled={savingNote}
@@ -936,7 +956,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           void api.saveMemory(scope, {
                             title, body: content.slice(0, 8000), tier: "L2", domain: "general", deduplicate: true,
                           }).then(({ data }) => {
-                            onToast(data.ok ? data.duplicate ? "相同内容已存为笔记。" : `已存入 L2 记忆：${title}` : "存入记忆失败，可能触发内容拦截或权限限制。");
+                            onToast(data.ok ? data.duplicate ? "相同内容已存为笔记。" : `已存入按需读取的记忆：${title}` : "存入记忆失败，可能触发内容拦截或权限限制。");
                           }).catch(() => onToast("连接中断，未能存入记忆。")).finally(() => setSavingNote(false));
                         }}>存为笔记</Button>
                       <Button hierarchy="tertiary" type="button" data-action="save-answer-workspace"
@@ -945,7 +965,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     {turn.user?.canBranch && turn.user.entryId !== undefined && message.entryId !== undefined &&
                       <Button hierarchy="tertiary" data-action="retry-message" disabled={!canChangeHistory}
                         onClick={() => void branch(turn.user!.entryId!)}>重新生成</Button>}
-                  </div>
+                  </div>}
                 </div>;
               })}
             </div>
@@ -1130,6 +1150,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 {lastDenial.code.includes("budget") ? "本次可用预算不足，消息未发给模型。" : "本机拦截了发送。可展开上方记录查看原因。"}
               </p>
             )}
+            {workspaceAccess && workspaceAccess.id === selectedConversationId && !modelTest &&
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后禁止本会话新增工作区与知识库工具读取。已有对话内容保留。">
+                工作区 · {workspaceAccess.paused ? "已关闭自动读取" : (workspaceAccess.count ?? "未知") + " 个已授权文件"}
+                {!workspaceAccess.paused && !!workspaceAccess.vaultCount && <span>知识库 · {workspaceAccess.vaultCount} 个已授权文件</span>}
+                <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}
+                  onClick={async () => {
+                    setSwitchingAccess(true);
+                    try {
+                      const { data } = await api.workspaceAccess(workspaceAccess.id, activeRuntimeEpoch, !workspaceAccess.paused);
+                      if (!data.ok) throw new Error();
+                      if (data.paused) setReferences([]);
+                      setWorkspaceAccess(current => current?.id === workspaceAccess.id ? { ...current, paused: data.paused } : current);
+                    } catch { setChatError("工作区权限更新未确认，请刷新核对。"); }
+                    finally { setSwitchingAccess(false); }
+                  }}>{workspaceAccess.paused ? "恢复本会话读取" : "仅本会话关闭"}</button>
+              </div>}
             {memoryContext?.available && !modelTest && selectedScope === memoryContext.scopeId && memoryContext.notes.length > 0 && (
               <details className="mb-2 text-xs text-muted">
                 <summary className="cursor-pointer">自动记忆 · {memoryContext.notes.filter((note) => note.authorized).length} 条已授权</summary>
@@ -1173,8 +1209,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <Button hierarchy="tertiary" type="button" aria-label="添加附件" data-action="add-attachment"
                   onClick={() => fileInput.current?.click()} disabled={uploading || sending}>{uploading ? "上传中…" : "添加附件"}</Button>
                 <Button hierarchy="tertiary" type="button" aria-label="引用工作区文件" data-action="reference-workspace-file"
-                  onClick={() => setWorkspaceRefOpen(true)} disabled={sending}>工作区</Button>
+                  onClick={() => setWorkspaceRefOpen(true)} disabled={sending || workspaceAccess?.paused}>工作区</Button>
               </>}
+              {!!references.length && <div className="composer-files">{references.map(path =>
+                <button key={path} type="button" disabled={sending} aria-label={"移除 " + path}
+                  onClick={() => setReferences(list => list.filter(p => p !== path))}>{path} ×</button>)}</div>}
+              {snapshot?.thinking && snapshot.thinking.supported.length > 1 && <label className="thinking-control">
+                思考 <select aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
+                  onChange={async (event) => {
+                    const id = snapshot.conversationId;
+                    setSavingThinking(true);
+                    try {
+                      const response = await api.setThinkingLevel(id, snapshot.runtimeEpoch, event.target.value);
+                      if (!response.data.thinking) throw new Error("thinking_level_failed");
+                      setSnapshot((current) => current?.conversationId === id ? { ...current, thinking: response.data.thinking } : current);
+                    } catch {
+                      setChatError("无法切换思考档位，请重试。");
+                    } finally { setSavingThinking(false); }
+                  }}>
+                  {snapshot.thinking.supported.map((level) => <option key={level} value={level}>{level}</option>)}
+                </select>
+              </label>}
               <TextArea
                 data-chat-input
                 ref={composerInput}
@@ -1205,7 +1260,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 type="button" hierarchy="primary"
                 data-action="send-chat"
                 aria-describedby={attachments.length && !authorizedAttachments ? "attachment-send-reason" : undefined}
-                disabled={!selectedConversationId || (!chatInput.trim() && !attachments.length) || uploading || sending || Boolean(messageAction) ||
+                disabled={!selectedConversationId || (!chatInput.trim() && !attachments.length && !references.length) || uploading || sending || Boolean(messageAction) ||
                   (attachments.length > 0 && (!attachmentEnabled || !authorizedAttachments))}
                 onClick={() => void handleSend()}
                 className="composer-send"
@@ -1214,22 +1269,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </Button>
             </div>
             <Composer.Footer className="composer-footer">
-              {snapshot?.thinking && snapshot.thinking.supported.length > 1 && <label className="thinking-control">
-                思考 <select aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
-                  onChange={async (event) => {
-                    const id = snapshot.conversationId;
-                    setSavingThinking(true);
-                    try {
-                      const response = await api.setThinkingLevel(id, snapshot.runtimeEpoch, event.target.value);
-                      if (!response.data.thinking) throw new Error("thinking_level_failed");
-                      setSnapshot((current) => current?.conversationId === id ? { ...current, thinking: response.data.thinking } : current);
-                    } catch {
-                      setChatError("无法切换思考档位，请重试。");
-                    } finally { setSavingThinking(false); }
-                  }}>
-                  {snapshot.thinking.supported.map((level) => <option key={level} value={level}>{level}</option>)}
-                </select>
-              </label>}
               {model && <button className="composer-model" title={model.modelId} type="button"
                 onClick={onOpenModelSettings} disabled={!onOpenModelSettings}>
                 <span>{model.modelId}</span><small>{model.slotName}</small>
@@ -1265,10 +1304,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           onOpenSettings={onOpenWorkspaceSettings}
           onClose={() => setWorkspaceRefOpen(false)}
           onSelect={(relPath) => {
-            const prefix = chatInput.trim() ? `${chatInput}\n` : "";
-            setChatInput(`${prefix}请先读取${relPath.startsWith("vault:") ? " Vault " : "工作区"}文件 \`${relPath}\`：`);
-            setWorkspaceRefOpen(false);
-            requestAnimationFrame(() => composerInput.current?.focus());
+            setReferences(list => list.includes(relPath) ? list : [...list, relPath]);
           }}
         />
       )}

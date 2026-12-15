@@ -357,7 +357,18 @@ async function choose(row: Sample, entry: "selection" | "chat") {
     await click('[data-action=add-research-material][aria-label*="' + row.subject + '"]');
   }
   await number("tools", row.tools);
-  await number("cost", row.cost);
+  if (row === samples[0] && entry === "selection") {
+    await act("review-research");
+    await see("[data-action=confirm-research]:enabled");
+    await act("research-edit");
+    await number("cost", 0.0000072);
+    await act("review-research");
+    await see("[data-action=confirm-research]:disabled");
+    await act("research-minimum");
+    await see("[data-action=confirm-research]:enabled");
+    await act("research-edit");
+  }
+  await number("cost", row.cost * 7.2 / 1_000_000);
 }
 async function pages(row: Sample, rolesToAdd: Role[], supplementary = false) {
   await act("pick-research-page");
@@ -464,8 +475,12 @@ async function compare(row: Sample, entry: "selection" | "chat", reverse: boolea
   assert.equal(proposals(), 0);
   const report = await content("[data-research-report]");
   assert.match(report, /只读报告/u);
-  assert.match(report, /外部声明/u);
+  assert.match(report, /手动粘贴 · 未作项目验证/u);
+  assert.ok(task.report.claims.some(c => c.origin === "external_claim"));
   assert.match(report, /个人判断/u);
+  assert.match(await content("[data-report-summary]"), /结论摘要.*本次未执行项目命令/su);
+  await click("[data-report-summary] button");
+  await cdp.waitFor("document.activeElement.matches('[data-research-claim]')");
   assert.match(report, /项目实测记录/u);
   const headings = await cdp.evalJs<string[]>(`Array.from(document.querySelectorAll(
     "[data-research-claim] > .research-actions"), el => el.innerText)`);
@@ -516,6 +531,7 @@ async function historyPage() {
   assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-action=research-next]'))"), false);
   await click("[data-research-row]");
   await see("[data-research-report]");
+  await click("[data-research-status] details[data-question] > summary");
   assert.ok((await content("[data-research-status]")).includes(samples[0].question));
   await act("research-back");
   await cdp.waitFor("document.activeElement.matches('[data-research-row]')");
@@ -551,10 +567,10 @@ async function offlineAndBack() {
   await viewport(1280, 800);
   assert.equal(recordCount(), count);
 
-  // Reload returns to the workspace, not a reissued request or a cached report.
+  // Reload the selected report from the host without issuing another request.
   await cdp.send("Page.reload", { ignoreCache: true });
-  await see("[data-action=open-research]");
-  await act("open-research");
+  await see("[data-research-report]");
+  await act("research-back");
   await click("[data-research-row]");
   await see("[data-research-report]");
   assert.equal(await cdp.evalJs("window.observed.creates"), 0);

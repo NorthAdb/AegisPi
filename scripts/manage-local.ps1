@@ -111,8 +111,12 @@ if (-not [IO.Directory]::Exists($directory)) {
     return
 }
 
+$script:HealthFailure = 'waiting for listener'
 function Get-ManagedHealth($Record) {
     try {
+        # Avoid a one-second refused connection wait on each cold-start poll.
+        $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+        if ($listeners.Port -notcontains $Record.Port) { return $null }
         $request = [Net.WebRequest]::Create("http://127.0.0.1:$($Record.Port)/api/health")
         $request.Proxy = $null
         $request.AllowAutoRedirect = $false
@@ -125,7 +129,11 @@ function Get-ManagedHealth($Record) {
         $owner = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $Record.Port -ErrorAction SilentlyContinue |
             Where-Object OwningProcess -eq $Record.Pid
         if ($owner) { return $result.health }
-    } catch { return $null }
+        $script:HealthFailure = 'listener PID did not match the managed process'
+    } catch {
+        $script:HealthFailure = $_.Exception.GetBaseException().GetType().Name
+        return $null
+    }
 }
 
 function Request-ManagedStop($Record, [Diagnostics.Stopwatch] $Clock) {
@@ -187,7 +195,9 @@ function Start-ManagedInstance([int] $LaunchPort, [bool] $ShouldOpenBrowser) {
         if ($health) { break }
         Start-Sleep -Milliseconds 200
     } while ($clock.Elapsed.TotalSeconds -lt $TimeoutSec)
-    if (-not $health) { throw 'Timed out waiting for the managed host health check. Use -Action status or stop.' }
+    if (-not $health) {
+        throw "Managed host health check timed out after $TimeoutSec seconds (PID $($rec.Pid), port $LaunchPort). Last check: $script:HealthFailure. Use -Action status or stop."
+    }
     return [pscustomobject] @{ Record = $rec; Health = $health }
 }
 

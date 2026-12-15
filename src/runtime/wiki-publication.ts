@@ -4,7 +4,7 @@ import { createCognitiveStore, type CognitiveOwner, type WikiProposal } from "..
 import { vaultSourceAt } from "../governance/vault-ledger.ts";
 import { createWikiRevisions, wikiQuote, type WikiClaim, type WikiRevision } from "../governance/wiki-revisions.ts";
 import { readWorkspaceFile, WorkspaceReadError } from "../capabilities/workspace/reader.ts";
-import { verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
+import { sourceCard, verifyWikiDraft } from "../capabilities/cognitive/wiki-claims.ts";
 import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import type { CognitiveDisclosure } from "./cognitive-disclosure.ts";
@@ -72,7 +72,9 @@ export function createWikiReview(options: {
     }
     if (row.status === "PENDING" || row.status === "WRITING") {
       if (!published && matchingTargets(knowledge, source.content, target).length) return stale();
-      const draft = verifyWikiDraft({ title: origin.title, target, source, previous,
+      const draft = typeof data.excerptHeading === "string"
+        ? sourceCard({ title: origin.title, target, source, previous, pasted: !origin.canonical_url }, data.excerptHeading) ?? stale()
+        : verifyWikiDraft({ title: origin.title, target, source, previous, pasted: data.pasted === true && !origin.canonical_url,
         recordOrigins: wikiRecordOrigins(db, owner, target, previous),
         quote: typeof data.quote === "string" ? data.quote : undefined }, raw);
       if (!draft.approved || draft.content !== row.proposed_content || facts(draft.claims) !== facts(data.claims) ||

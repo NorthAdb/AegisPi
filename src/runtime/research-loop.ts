@@ -1,3 +1,4 @@
+import { evidencePool, synthesis, synthesisPrompt } from "./research-synthesis.ts";
 import { availableMu, dayAccountIdFor, DEFAULT_DAY_LIMIT_MU, DEFAULT_TASK_LIMIT_MU, formatChargeDay,
   getBudgetAccount, getBudgetPoolBinding, taskAccountIdFor } from "../governance/budget.ts";
 import { canonicalJson } from "../governance/canonical.ts";
@@ -99,7 +100,9 @@ export function createResearchLoop(options: ResearchServices) {
           reason = "missing_source";
         }
         const usage = researchUsage(db, live);
-        report = { ...body, question: live.request.question, reason, steps: researchStepViews(host(), live, true),
+        const answer = (researchSteps(db, live).at(-1)?.result as { answer?: ReturnType<typeof synthesis> } | null)?.answer;
+        const valid = answer && [...answer.capabilities, ...answer.limitations].every(id => body.claims.some(c => c.claimId === id));
+        report = { ...body, ...(valid ? { answer } : {}), question: live.request.question, reason, steps: researchStepViews(host(), live, true),
           usage: { ...usage, unresolved: usage.unresolved.length } };
         guard(JSON.stringify(report));
       } catch {
@@ -198,7 +201,16 @@ export function createResearchLoop(options: ResearchServices) {
       if (!next && !affordable(h, active, model.bound, now())) return stop(active, "partial", "cost_limit");
       // Validate the complete untrusted envelope before allocating a step.
       // Oversize input does not consume the next model attempt or its hold.
-      const payload = next ? "" : researchPayload({ question: request.question, ...evidence.modelInput(active),
+      const body = !next && !request.urls.length ? evidence.report(active) : undefined;
+      // Long documents contribute explicitly unverified leads, even though
+      // their coverage must remain unchecked in the published report.
+      const inputs = next ? undefined : evidence.modelInput(active);
+      const pool = body && inputs?.materials.every(s => !s.supplementary || "excerpt" in s)
+        ? evidencePool(body.claims) : [];
+      const synthesize = pool.length > 0 && /选型|试跑|是否值得|是否适合|综合|评估|建议|对比|比较|recommend|evaluate/iu.test(request.question);
+      const payload = next ? "" : synthesize
+        ? researchPayload({ question: request.question, evidence: pool.map(({id, quote}) => ({id, quote})) }, guard)
+        : researchPayload({ question: request.question, ...inputs,
         tools: request.tools, remainingTools: request.maxTools - usage.tools,
         previous: steps.map(s => ({ action: s.action, status: s.status, result: s.result })) }, guard);
       const { reused, step } = beginResearchStep(db, task, {
@@ -220,11 +232,24 @@ export function createResearchLoop(options: ResearchServices) {
         assertActive();
         finishResearchStep(db, task, { step: step.step, inputHash: hash, status: "succeeded", result, snapshot, now: now() });
       } else {
-        const response = await execution.complete(researchPrompt, payload, signal, assertActive);
+        const response = await execution.complete(synthesize ? synthesisPrompt : researchPrompt, payload, signal, assertActive);
         assertActive();
-        const choice = parseResearchChoice(response, guard);
+        let answer;
+        let raw = response;
+        if (synthesize) {
+          guard(response);
+          try {
+            const parsed = JSON.parse(response.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/giu, ""));
+            if (parsed?.tool === "finish" && parsed.answer) {
+              answer = synthesis(parsed.answer, pool);
+              delete parsed.answer;
+              raw = JSON.stringify(parsed);
+            }
+          } catch { /* Normal action validation below fails closed. */ }
+        }
+        const choice = parseResearchChoice(raw, guard);
         finishResearchStep(db, task, { step: step.step, inputHash: hash, status: choice ? "succeeded" : "failed",
-          result: choice ? { choice } : { reason: "invalid_action" }, now: now() });
+          result: choice ? { choice, ...(answer ? { answer } : {}) } : { reason: "invalid_action" }, now: now() });
       }
       checkpoint?.("result");
       emit(active);

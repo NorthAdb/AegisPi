@@ -153,7 +153,7 @@ export function ConsoleShell(props: Props) {
                         onClick={(event) => { event.preventDefault(); dismiss(); props.onView(id); }}>
                         <span className="nav-label">{label}</span>
                         {id === "approvals" && props.inboxCount > 0 &&
-                          <span className="inbox-count" data-nav-approval-badge aria-label={`等你处理 ${props.inboxCount} 项`}>{props.inboxCount}</span>}
+                          <span className="inbox-count" data-nav-approval-badge aria-label={`待处理 ${props.inboxCount >= 100 ? "超过 99" : props.inboxCount} 项`}>{props.inboxCount >= 100 ? "99+" : props.inboxCount}</span>}
                       </SideNavigation.Link>
                     </SideNavigation.Item>
                   ))}
@@ -250,8 +250,7 @@ export function ConsoleShell(props: Props) {
                 </Button>
                 {props.onSettings && <Button hierarchy="tertiary" aria-label="设置" data-action="open-settings"
                   onClick={() => { dismiss(); props.onSettings?.(); }}><SettingsIcon /><span>设置</span></Button>}
-                {props.onWorkspaceSettings && <Button hierarchy="tertiary" aria-label="工作区设置" data-action="open-workspace-settings"
-                  onClick={() => { dismiss(); props.onWorkspaceSettings?.(); }}><FolderIcon /><span>工作区设置</span></Button>}
+
                 <Button hierarchy="tertiary" aria-label="注销" data-action="logout" onClick={props.onLogout}><LogoutIcon /><span>注销</span></Button>
               </div>
             </Sidebar.Footer>
@@ -278,7 +277,6 @@ export function ConsoleShell(props: Props) {
               <MenuIcon />
             </Button>
             <span>{views.find((view) => view.id === props.activeView)?.label}</span>
-            {props.inboxCount > 0 && <span className="inbox-count" aria-label={`等你处理 ${props.inboxCount} 项`}>{props.inboxCount}</span>}
             <Button hierarchy="tertiary" className="mobile-search" aria-label="搜索命令或会话" onClick={props.onCommands}><SearchIcon /></Button>
           </Layout.Header>
           {props.workspaceWarning && (

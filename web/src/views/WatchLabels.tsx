@@ -1,4 +1,4 @@
-import { localTime, mu } from "./workbenchFormat";
+import { localTime } from "./workbenchFormat";
 import type { Decision, QuoteTarget, Rule, WatchCheck } from "../client/watch";
 
 export const scheduleNote = "受限频约束。网页检查不受 Wiki 巡检时段限制，夜间也可能执行。";
@@ -6,8 +6,8 @@ export const operators = { gte: "至少", gt: "大于", lte: "至多", lt: "小�
 export const condition = (rule: Rule) => rule.metric + " " + operators[rule.operator] + " " + rule.threshold + " " + rule.unit;
 export const scopeOf = (rule: Pick<Rule, "subject" | "scope">) =>
   rule.subject + " · " + (rule.scope || "未限定平台");
-export const adviser = (target: QuoteTarget | null) => target
-  ? "Router · " + target.provider + " / " + target.modelId + " 提供引文建议，单次预留 " + mu(target.reserveMu) + " 微美元"
+export const adviser = (mu: (value: number) => string, target: QuoteTarget | null) => target
+  ? "Router · " + target.provider + " / " + target.modelId + " 提供引文建议，单次预留 " + mu(target.reserveMu)
   : "仅本机规则核对，不调用模型";
 const stateLabels = {
   edited: "原页已手改。旧决定仅供追溯，请核对当前页面，不要沿用旧批准。",
