@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
@@ -30,14 +31,19 @@ export function canonicalCaptureUrl(value: string): string {
 
 export type CaptureMode = "auto" | "briefing" | "batch";
 
+function sourceLabel(url: URL) {
+  const repo = /^\/([\w.-]+\/[\w.-]+)(?:\/|$)/u.exec(url.pathname);
+  return url.hostname === "github.com" && repo ? repo[1]! : url.hostname;
+}
+
 export function captureLinks(text: string) {
   const links = new Map<string, { label: string; url: string }>();
-  for (const match of text.matchAll(/\[([^\]\n]{1,60})\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>\[\]()]+)/giu)) {
+  for (const match of text.matchAll(/\[([^\]\n]{1,60})\]\((https?:\/\/[^)\s”’，。）】》；：！？]+)\)|(https?:\/\/[^\s<>\[\]()”’，。）】》；：！？]+)/giu)) {
     try {
       const url = canonicalCaptureUrl((match[2] ?? match[3]!).replace(/[.,;，。；！？”’）"']+$/u, ""));
       const parsed = new URL(url);
       const leaf = parsed.pathname.split("/").filter(Boolean).pop();
-      links.set(url, { label: match[1] ?? (parsed.hostname + (leaf ? " · " + leaf : "")), url });
+      links.set(url, { label: match[1] ?? (sourceLabel(parsed) + (leaf ? " · " + leaf : "")), url });
     } catch { /* Malformed links remain in the original text. */ }
   }
   return [...links.values()];
@@ -98,6 +104,12 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
     }
     const markdown = /^\[([^\]\n]{1,512})\]\((https?:\/\/\S+)\)$/i.exec(value);
     const bare = /^(?:(.{1,512}?)\s+)?<?(https?:\/\/[^\s<>]+)>?$/i.exec(value);
+    const quoted = /^(?:参考链接[：:]\s*)?[“‘《【（]?(https?:\/\/[^\s<>”’，。）】》；：！？]+)[”’，。）】》；：！？]/iu.exec(value);
+    if (quoted && !group.length && !pending.length && !/https?:/iu.test(value.slice(quoted[0].length))) {
+      const url = canonicalCaptureUrl(quoted[1]!);
+      add(sourceLabel(new URL(url)), url, null);
+      continue;
+    }
     if (markdown || bare) {
       let preceding = "";
       if (pending.length === 1 && pending[0]!.length <= 180) {
@@ -105,7 +117,7 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
       } else flush();
       const match = markdown ?? bare!;
       const url = canonicalCaptureUrl(match[2]!.replace(/[，。；！？”’）"']+$/u, ""));
-      const title = match[1] ?? (preceding || new URL(url).hostname);
+      const title = match[1] ?? (preceding || sourceLabel(new URL(url)));
       if (group.length) {
         add(title, url, [...group, value].join("\n"));
         group = [];
@@ -115,6 +127,32 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
   flush();
   if (!entries.length) throw new Error("capture_count_invalid");
   return entries;
+}
+
+const fetching = new Map<string, Promise<void>>();
+
+async function fetchSerial(url: string, options: NonNullable<Parameters<typeof fetchWebPage>[1]> & { signal: AbortSignal }) {
+  const host = new URL(url).hostname;
+  const previous = fetching.get(host);
+  let release!: () => void;
+  const turn = new Promise<void>(resolve => { release = resolve; });
+  fetching.set(host, turn);
+  try {
+    await previous;
+    options.signal.throwIfAborted();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const page = await fetchWebPage(url, options);
+        if (attempt || ![429, 502, 503, 504].includes(page.status)) return page;
+      } catch (error) {
+        if (attempt || !(error instanceof Error) || !["web_timeout", "web_request_failed"].includes(error.message)) throw error;
+      }
+      await delay(1200, undefined, { signal: options.signal });
+    }
+  } finally {
+    release();
+    if (fetching.get(host) === turn) fetching.delete(host);
+  }
 }
 
 export async function fetchCaptureText(item: CognitiveItem, options: {
@@ -132,7 +170,7 @@ export async function fetchCaptureText(item: CognitiveItem, options: {
   }
   if (item.canonical_url && item.capture_text === null) {
     let document: ReturnType<typeof documentScan> | undefined;
-    const response = await fetchWebPage(item.canonical_url, { ...options,
+    const response = await fetchSerial(item.canonical_url, { ...options,
       document: (url, html, title, text) => {
         if (item.source_kind === "url" || item.source_kind === "batch_paste") document = documentScan(url, html, title, text);
       }, maxTextBytes: 65536, preferArticle: true });

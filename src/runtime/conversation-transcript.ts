@@ -49,7 +49,7 @@ export function sanitizeConversationText(text: string, markers: readonly string[
 }
 
 export function defaultConversationTitle(text: string): string | undefined {
-  const cleaned = text.replace(/\[credential_redacted\]/g, "").normalize("NFKC")
+  const cleaned = text.replace(/^(?:请先读取(?: Vault |工作区)文件 \x60[^\x60\r\n]+\x60(?:\r?\n|$))+/u, "").replace(/\[credential_redacted\]/g, "").normalize("NFKC")
     .replace(/^[\s>#*_`-]+/u, "").replace(/[\r\n\t]+/gu, " ").replace(/\s+/gu, " ").trim();
   const graphemes = [...new Intl.Segmenter().segment(cleaned)];
   if (graphemes.length <= 28) return cleaned || undefined;

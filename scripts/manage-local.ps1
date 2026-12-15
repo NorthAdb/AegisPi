@@ -6,7 +6,7 @@ param(
     [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
-    [ValidateRange(1, 600)] [int] $TimeoutSec = 45,
+    [ValidateRange(1, 600)] [int] $TimeoutSec = 60,
     [string] $BackupDir = (Join-Path $env:LOCALAPPDATA 'AegisPi-backups'),
     [ValidateRange(1, 100)] [int] $KeepBackups = 7,
     [switch] $RestartAfterBackup,

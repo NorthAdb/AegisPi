@@ -934,7 +934,14 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       created_at: number;
       archived_at: number | null;
     }>;
+    let cognitiveAccess: "standard" | "read" | "none" = "none";
+    const scope = config.host.config.defaultScopeId ?? "scope:default";
+    if (config.cognitive && workflowEnabled && hasActiveScopeAccess(config.host.govDb, scope, session.principalId)) {
+      try { cognitiveAccess = cognitiveConsole(config.cognitive, session.principalId, scope).canCapture ? "standard" : "read"; }
+      catch { /* No active Vault for this principal. */ }
+    }
     return c.json({
+      cognitiveAccess,
       principalId: session.principalId,
       activeRuntimeEpoch: activeEpoch,
       conversationManagement,

@@ -16,6 +16,7 @@ export function documentScan(url: string, html: string, title: string, text: str
       // A Camo URL embeds the original image URL as a long hex path.
       // Discard only image transport attributes, never alt text or surrounding markup.
       source = article[0]
+        .replace(/(<a\b[^<>]*?\s)href="(https:\/\/camo\.githubusercontent\.com\/[a-f0-9]{64}\/[a-f0-9]+)"(?=[^<>]*>\s*<img\s+src="\2")/giu, "$1")
         .replace(/(<a\b[^<>]*?\s)(href="https:\/\/[^"<>\s]+")/giu, "$1\n$2\n")
         .replace(/<video\b[^<>]*>/giu, tag =>
         tag.replace(/\s(?:src|data-canonical-src)="https:\/\/private-user-images\.githubusercontent\.com\/[\da-f/-]+\.mp4\?jwt=[^"<>\s]+"/giu, ""))

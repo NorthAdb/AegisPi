@@ -101,13 +101,13 @@ export function createWikiCompiler(options: {
           now.content_sha256 !== source.contentSha256 || policy !== vaultPolicyRevision(db, owner)) stale();
     };
     check();
-    function persist(raw: string, finishRequest: boolean) {
+    function persist(raw: string, finishRequest: boolean, extract = false) {
       check();
       const verified = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
       // Reformat grounded statements only. A missing or contradicted claim
       // must stay visible as a blocked draft, even for a brand-new topic.
       const document = !input.pasted && /\r?\n[ \t]*\r?\n/u.test(source.content.trim());
-      const card = !verified.approved && !uncertain && verified.gaps.every(g =>
+      const card = extract ? sourceCard(input, rename?.title) : !verified.approved && !uncertain && verified.gaps.every(g =>
         ["heading_unbound", "heading_mismatch", "compound_claim"].includes(g) ||
         document && ["qualifier_omitted", "missing_version"].includes(g))
         ? sourceCard(input, rename?.title) : undefined;
@@ -129,9 +129,12 @@ export function createWikiCompiler(options: {
     }
     return {
       target, newPage: !previous,
+      // A complete, independently verified extract needs no worker round trip.
+      excerpt: !uncertain && !previous && (!input.pasted || item.title.endsWith("…"))
+        ? sourceCard(input, rename?.title) : undefined,
       material: compileMaterial(input),
       propose: (raw: string) => persist(raw, false),
-      complete: (raw: string) => persist(raw, true),
+      complete: (raw: string, extract = false) => persist(raw, true, extract),
     };
   }
   return { prepare };

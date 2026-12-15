@@ -194,7 +194,12 @@ export function createResearchEvidence(host: AegisHostRuntime, owner: CognitiveO
       if (saved) checked.push(saved);
       else unchecked.push(url);
     }
-    return researchClaims(db, owner, checked, current.request.question, unchecked, assessmentTime(current));
+    const hits = researchSteps(db, current).flatMap(step => {
+      if (step.kind !== "tool" || step.status !== "succeeded") return [];
+      const result = step.result as { hits?: { excerpt: string }[]; excerpt?: string };
+      return result.hits?.map(hit => hit.excerpt) ?? (result.excerpt ? [result.excerpt] : []);
+    });
+    return researchClaims(db, owner, checked, current.request.question, unchecked, assessmentTime(current), hits);
   }
   function locate(task: ResearchTask, claimId: string, index: number) {
     const { current, local, web } = resolve(task);

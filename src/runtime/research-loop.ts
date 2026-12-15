@@ -182,7 +182,16 @@ export function createResearchLoop(options: ResearchServices) {
       if (rounds.length >= 2 && rounds.slice(-2).every(r => !r.useful && r.action !== "duplicate" && r.action !== "decide")) {
         return stop(active, "partial", "no_progress");
       }
-      const next = activeChoice(steps);
+      let next = activeChoice(steps);
+      if (!steps.length && request.maxTools > 0 && request.materials.length) {
+        const long = evidence.modelInput(active).materials.find(m => "excerptTruncated" in m && m.excerptTruncated);
+        if (long) {
+          const terms = request.question.match(/[a-z][a-z0-9.+_-]*|中断|恢复|安装|依赖|运行环境|限制|兼容|试跑/giu) ?? [];
+          if (request.tools.includes("search")) next = { tool: "search",
+            query: [...new Set(terms)].join(" ").slice(0, 240) || Array.from(request.question).slice(0, 60).join("") };
+          else if (request.tools.includes("locate")) next = { tool: "locate", index: long.index };
+        }
+      }
       if (next?.tool === "finish") {
         const missing = next.gap || steps.some(s => s.kind === "tool" && !observed(s)?.found);
         return stop(active, missing ? "partial" : "completed", missing ? "missing_source" : "scope_complete");
@@ -206,8 +215,8 @@ export function createResearchLoop(options: ResearchServices) {
       // their coverage must remain unchecked in the published report.
       const inputs = next ? undefined : evidence.modelInput(active);
       const pool = body && inputs?.materials.every(s => !s.supplementary || "excerpt" in s)
-        ? evidencePool(body.claims) : [];
-      const synthesize = pool.length > 0 && /选型|试跑|是否值得|是否适合|综合|评估|建议|对比|比较|recommend|evaluate/iu.test(request.question);
+        ? evidencePool(body.claims, request.question) : [];
+      const synthesize = pool.length > 0 && /选型|试跑|引入|可行性|是否值得|是否适合|综合|评估|建议|对比|比较|recommend|evaluate/iu.test(request.question);
       const payload = next ? "" : synthesize
         ? researchPayload({ question: request.question, evidence: pool.map(({id, quote}) => ({id, quote})) }, guard)
         : researchPayload({ question: request.question, ...inputs,

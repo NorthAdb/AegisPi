@@ -1,4 +1,6 @@
 export const auditEventLabels: Record<string, string> = {
+  model_disclosure_denied: "已拦截未授权的模型发送", disclosure_denial: "资料发送限制",
+  budget_denial: "预算拦截", disclosure_denied: "资料未获发送授权",
   source_read_granted: "已授予来源读取权限", source_read_revoked: "已撤销来源读取权限",
   budget_reserved: "预算已预留", budget_settled: "预算已结算", budget_denied: "预算请求已拦截",
   budget_charged_bound: "已按上限计费", budget_released: "预算预留已释放",

@@ -441,6 +441,7 @@ export function recallMemory(
     domain?: string;
     query: string;
     maxHops?: number;
+    canDisclose?: (note: MemoryNoteRow) => boolean;
     limit?: number;
     now: number;
   },
@@ -498,8 +499,9 @@ export function recallMemory(
           params.scopeId,
           JSON.stringify(authorizedDomains),
           params.now,
-          limit,
+          params.canDisclose ? -1 : limit,
         ) as unknown as MemoryNoteRow[];
+      if (params.canDisclose) seedRows = seedRows.filter(params.canDisclose).slice(0, limit);
     } catch {
       seedRows = [];
     }
@@ -530,6 +532,7 @@ export function recallMemory(
     const terms = qLower.split(/[\s,，。？?！!]+/).filter(Boolean);
     seedRows = allEligible
       .filter((n) => {
+        if (params.canDisclose && !params.canDisclose(n)) return false;
         const hay = `${n.title} ${n.body}`.toLowerCase();
         if (terms.length === 0) return true;
         return terms.some((t) => hay.includes(t)) || hay.includes(qLower);
@@ -595,6 +598,7 @@ export function recallMemory(
           filteredCounts.principalOrScopeExcluded++;
           continue;
         }
+        if (params.canDisclose && !params.canDisclose(target)) continue;
         const hopDomainAuth = checkSourceReadAuthorized(db, {
           principalId: params.principalId,
           scopeId: params.scopeId,

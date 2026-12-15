@@ -150,7 +150,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMeta, setAttachmentMeta] = useState<Record<string, AttachmentNormalizationMeta>>({});
   const [references, setReferences] = useState<string[]>([]);
-  useEffect(() => { setReferences([]); setWorkspaceRefOpen(false); }, [selectedConversationId, activeRuntimeEpoch]);
+  const retryFiles = useRef<{ source: string; paths: string[] } | null>(null);
+  useEffect(() => {
+    setReferences(retryFiles.current?.source === chatInput ? retryFiles.current.paths : []);
+    retryFiles.current = null;
+    setWorkspaceRefOpen(false);
+  }, [selectedConversationId, activeRuntimeEpoch]);
   const [workspaceRefOpen, setWorkspaceRefOpen] = useState(false);
   const [saveToWorkspaceText, setSaveToWorkspaceText] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
@@ -1141,7 +1146,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {onOpenConnectors && ["imap", "github_mcp"].includes(lastDenial.sourceType ?? "") &&
                     <button type="button" className="font-semibold underline" onClick={onOpenConnectors}>管理连接器授权</button>}
                   {lastUser && <button type="button" className="font-semibold underline"
-                    onClick={() => void onCreateConversation(extractPlainMessageText(lastUser.content))}>在新对话重试这条消息</button>}
+                    onClick={() => {
+                      const text = extractPlainMessageText(lastUser.content);
+                      const paths: string[] = [];
+                      const draft = text.replace(/^(?:请先读取(?: Vault |工作区)文件 \x60[^\x60\r\n]+\x60(?:\r?\n|$))+/u, prefix => {
+                        for (const match of prefix.matchAll(/\x60([^\x60]+)\x60/gu)) paths.push(match[1]!);
+                        return "";
+                      });
+                      retryFiles.current = { source: draft, paths };
+                      void onCreateConversation(draft);
+                    }}>在新对话重试这条消息</button>}
                 </div>
               </div>
             )}

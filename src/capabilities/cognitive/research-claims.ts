@@ -144,7 +144,7 @@ function relation(a: Row, b: Row): Relation {
 // No model-generated summary, search snippet or prior report enters this
 // function. A conclusion must be reproducible solely from frozen evidence.
 export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshots: ResearchSnapshot[],
-  question: string, unchecked: string[], now: number) {
+  question: string, unchecked: string[], now: number, hits: string[] = []) {
   const rows: Row[] = [];
   const differences: Difference[] = [];
   const leads: ResearchClaim[] = [];
@@ -172,8 +172,12 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
       // Keep the source unchecked. These leads cannot enter comparisons or watches.
       if (snapshot.source.kind === "item" && snapshot.coverage === "extracted") {
         const terms = [...new Set(question.toLowerCase().match(/[a-z0-9][a-z0-9.+_-]*|[\p{Script=Han}]{2}/gu) ?? [])].slice(0, 32);
-        const candidates = facts.filter(f => !f.record && f.unit.text.length <= 600).map(f => ({
-          f, score: terms.filter(t => f.unit.text.toLowerCase().includes(t)).length,
+        const candidates = facts.filter(f => !f.record && f.unit.text.length >= 14 && f.unit.text.length <= 600 &&
+          !/见.{0,20}指南|^挂接式 .*Quota|参与贡献|贡献指南|版权|许可证|copyright|contributing|\.md\b|https?:|[?？]|想了解|请问/iu.test(f.unit.text) &&
+          /[。.!！]$/u.test(f.unit.text)).map(f => ({
+          f, score: (hits.some(hit => hit.includes(f.unit.text)) ? 3 : 0) +
+            (/需要 |暂不支持|中断后|恢复执行|requires? |under \d/iu.test(f.unit.text) ? 4 : 0) +
+            (/(?:windows|linux|macos|python|node\.js|attached|中断|恢复|依赖)/iu.test(f.unit.text) ? 2 : 0) + terms.filter(t => f.unit.text.toLowerCase().includes(t)).length,
         })).filter(r => r.score).sort((a, b) => b.score - a.score);
         for (const { f } of candidates.slice(0, Math.max(0, 8 - leads.length))) {
           const { claim } = rowOf(snapshot, f, [], now);
@@ -189,6 +193,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
     }
     checked.push({ kind: snapshot.source.kind, id: snapshot.source.id, versionId: snapshot.versionId, coverage: snapshot.coverage });
     for (const fact of facts) {
+      if (!fact.record && /^(?:我?想了解|我?想知道|请问|请帮我)|[?？]$/u.test(fact.unit.text)) continue;
       const row = rowOf(snapshot, fact, caveats, now);
       if (row.claim.gaps.some(gap => gap === "incomplete_record" || gap === "record_origin_unverified")) {
         gaps.add("本地记录字段不全或原始出处不可核验。");

@@ -233,6 +233,13 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     const n = decimal(threshold.trim());
     if (n === undefined) return setMessage("请输入可精确记录的非负阈值，最多六位小数。");
     if (!metric.trim() || !unit.trim()) return setMessage("请填写指标和单位。");
+    const label = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*(?: [\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*)*$/u;
+    if (!metric.trim().split("/").every(part => label.test(part))) {
+      document.querySelector<HTMLInputElement>("[data-watch-metric]")?.focus();
+      return setMessage("指标须以文字或数字开头，可用空格、点、加号、短横线、下划线和单个斜杠分隔。");
+    }
+    if (scope.trim() && !label.test(scope.trim())) return setMessage("适用范围须以文字或数字开头，不能含斜杠或连续空格。");
+    if (!/^[\p{L}%°][\p{L}\p{N}°%/²³]{0,15}$/u.test(unit.trim())) return setMessage("单位须以文字、% 或 ° 开头，最多 16 个字符。");
     if (metric.trim() === "主版本" && (!Number.isInteger(n) || !scope.trim() || unit.trim() !== "版")) {
       return setMessage("主版本须指定平台，使用整数阈值和单位「版」。");
     }

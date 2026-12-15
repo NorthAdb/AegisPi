@@ -72,7 +72,8 @@ export async function readResearchPage(approved: string, options: {
     const doc = documentScan(approved, response.body, extracted.title, extracted.text);
     if (doc.warnings.length) throw new Error("watch_document_unsafe");
     if (Buffer.byteLength(doc.body) > 65536) throw new Error("watch_document_incomplete");
-    options.observeHtml?.(response.body);
+    options.observeHtml?.(response.body.match(/<article\b[^>]*>[\s\S]*?<\/article>/iu)![0]
+      .replace(/<code>([\w.-]+\/[\w.-]+)<\/code>/gu, "$1"));
     response = { ...response, body: doc.body };
   }
   const content = html && !article ? cleanWebText(response.body).text : response.body;

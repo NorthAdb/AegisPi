@@ -148,8 +148,8 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
                         <span className="px-1.5 py-0.5 rounded bg-canvas border border-line font-mono text-[10px]">
                           {CATEGORIES.find(({ id }) => id === ev.category)?.label ?? ev.category}
                         </span>
-                        <span className="font-mono text-[10px] truncate max-w-[200px]">{ev.entityId.startsWith("mdg_") ? "模型送模授权" : ev.entityId.startsWith("srg_") ? "资料读取授权" : ev.entityType}</span>
-                        {ev.reason && <span className="text-ink">原因: {ev.reason}</span>}
+                        <span className="font-mono text-[10px] truncate max-w-[200px]">{ev.entityId.startsWith("mdg_") ? "模型送模授权" : ev.entityId.startsWith("srg_") ? "资料读取授权" : auditEventLabels[ev.entityType] ?? ev.entityType}</span>
+                        {ev.reason && <span className="text-ink">原因 · {auditEventLabels[ev.reason] ?? ev.reason}</span>}
                         {ev.deltaMu !== null && (
                           <span className="font-mono text-ink"><Money mu={ev.deltaMu} /></span>
                         )}

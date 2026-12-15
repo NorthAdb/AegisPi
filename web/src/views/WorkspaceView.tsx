@@ -752,7 +752,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
       </div>
       {notice && <p role="status" className="text-xs text-ink">{notice}</p>}
       {data?.ok && <>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="replay-selectors flex flex-wrap items-end gap-2">
           <label className="min-w-0 max-w-full text-xs">来源运行
             <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={runId} onChange={(e) => setRunId(e.target.value)}>
               <option value="">选择已结束运行</option>

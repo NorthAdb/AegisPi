@@ -44,7 +44,7 @@ type ItemResult = {
   notRunReason?: string;
 };
 
-// ADR-0011 leaves both dependency pins and the two frozen paths intact.
+// ADR-0014 refreshes the Standard document and history policy hashes. ADR-0011 leaves both dependency pins and the two frozen paths intact.
 function integrityRecordsMatch() {
   const root = JSON.parse(readFileSync("docs/v2/dependency-integrity.json", "utf8"));
   const web = JSON.parse(readFileSync("docs/v2/web-dependency-integrity.json", "utf8"));

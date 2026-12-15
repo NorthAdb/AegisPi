@@ -1042,7 +1042,7 @@ button[data-hierarchy="tertiary"]:is(.border, .btn-framed, [data-action="add-att
 .settings-sections [data-settings-section="advanced"] { margin-top: 10px; border-top: 1px solid var(--line); }
 .workspace-save {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  position: sticky; bottom: 0; z-index: 1; padding-block: 8px;
+  padding-block: 8px;
   background: var(--canvas); border-top: 1px solid var(--line); color: var(--muted);
 }
 form:has(.workspace-save) textarea { scroll-margin-bottom: 72px; }
@@ -1050,3 +1050,14 @@ form:has(.workspace-save) textarea { scroll-margin-bottom: 72px; }
 .chat-turn-response > .chat-answer + .chat-answer { margin-top: 0.75rem; }
 .wiki-source-line::before { content: attr(data-line); display: inline-block; min-width: 4ch; color: var(--muted); user-select: none; }
 .wiki-source-line mark { background: var(--accent-surface); color: var(--accent); }
+
+.workspace-file-dialog .workspace-directory-list { grid-template-columns: minmax(0, 1fr); }
+.workspace-file-dialog [data-workspace-ref-item] { display: flex; min-width: 0; overflow: hidden; }
+.workspace-file-dialog [data-workspace-ref-item] span[title] {
+  min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.workspace-file-dialog [data-workspace-ref-item] small { flex: none; white-space: nowrap; }
+.login-card select:not([multiple]):not([size]) { height: 44px; padding-block: 0; line-height: normal; }
+.login-card details { margin-bottom: 14px; }
+.replay-selectors label { flex: 0 1 13rem; min-width: min(100%, 12rem); }
+.replay-selectors select:not([multiple]):not([size]) { width: 100%; padding-right: 2rem; }

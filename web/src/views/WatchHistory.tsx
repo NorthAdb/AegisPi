@@ -25,7 +25,8 @@ function observation(check: WatchCheck) {
   if (check.status === "running") return "正在核对获准的来源。";
   const result = check.assessment;
   if (result && result.status !== "unknown" && result.value !== null) {
-    return check.rule.metric + " " + result.value + " " + check.rule.unit + " · " +
+    const bound = result.quote?.includes(" is under ") ? " < " : result.quote?.startsWith("需要 ") ? " ≥ " : " ";
+    return check.rule.metric + bound + result.value + " " + check.rule.unit + " · " +
       (result.status === "met" ? "满足" : "不满足") + "该次条件";
   }
   return reasons[check.reason ?? ""] ?? reasons[result?.reason ?? ""] ??

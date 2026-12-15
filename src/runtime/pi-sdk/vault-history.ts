@@ -11,12 +11,19 @@ type Auth = VaultDestination & {
 // provenance. A current file at the same path cannot authorize such history.
 export function prepareVaultHistory(db: DatabaseSync, auth: Auth, context: Context): Context | null {
   if (workspacePaused(db, auth)) {
-    // Pi can replay tools through incremental system messages as well as
-    // the top-level shorthand, including after a conversation is restored.
-    const keep = (t: { name: string }) => !["workspace_list_files", "workspace_read_file"].includes(t.name);
-    context = { ...context, tools: context.tools?.filter(keep),
-      messages: context.messages.map(m => m.role === "system" && m.toolsAdded
-        ? { ...m, toolsAdded: m.toolsAdded.filter(keep) } : m) };
+    // Keep system policy but omit tool turns, including restored tool_search results.
+    const plain = (s: string) => s.replace(/\b(?:workspace_|vault_|tool_search\b)\w*/giu, "[disabled]");
+    context = { systemPrompt: context.systemPrompt && plain(context.systemPrompt),
+      messages: context.messages.filter(m => m.role === "system" || m.role === "user" ||
+        m.role === "assistant" && m.content.every(part => part.type === "text")).map(m => {
+        if (m.role !== "system") return m;
+        const { toolsAdded, toolsRemoved, ...base } = m;
+        return { ...base, content: typeof m.content === "string" ? plain(m.content) :
+          m.content.map(b => ({ ...b, text: plain(b.text) })),
+          sections: Object.fromEntries(Object.entries(m.sections ?? {}).map(([k, v]) => [k, v && plain(v)])),
+        };
+      }) };
+    context.messages.push({ role: "system", timestamp: auth.now, content: "本轮仅用文字回答。所有工具均已暂停，不得调用或模拟调用。" });
   }
   const paths = new Set(listConversationSources(db, auth.runtimeEpoch, auth.conversationId)
     .filter(source => source.source_type === "vault_read").map(source => source.source_id));

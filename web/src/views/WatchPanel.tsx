@@ -169,8 +169,8 @@ export function WatchPanel({ navigation, settingsOpen }: { navigation: WatchNavi
       </header>
       {!selected && <details><summary>新建关注</summary>
         <p>先选择可复查的结论或待复验项，再指定网页、条件与费用。</p>
-        <Button onClick={() => navigation.onStart("wiki")}>去收件箱选择已落盘提案</Button>
-        <Button onClick={() => navigation.onStart("research")}>从研究报告选择</Button>
+        <div className="flex flex-wrap gap-2"><Button onClick={() => navigation.onStart("wiki")}>去收件箱选择已落盘提案</Button>
+        <Button onClick={() => navigation.onStart("research")}>从研究报告选择</Button></div>
       </details>}
       {issue ? <p className="research-caution" role="alert">{issue}</p> :
         !snapshot && <p role="status">核对本机记录…</p>}

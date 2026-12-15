@@ -56,7 +56,7 @@ import {
   type BusinessDecisionOption,
 } from "../../governance/decisions.ts";
 import { verifyLiveMcpToolPin } from "../../governance/mcp-pin.ts";
-import { checkSourceReadAuthorized, listDestinationDisclosureGrants, matchesWorkspaceDisclosureGrant, recordConversationSource, workspacePathMatchesRule } from "../../governance/policy.ts";
+import { checkSourceReadAuthorized, listDestinationDisclosureGrants, matchesWorkspaceDisclosureGrant, matchesMemoryDisclosureGrant, recordConversationSource, workspacePathMatchesRule } from "../../governance/policy.ts";
 import {
   evaluateGithubWritePolicy,
   isStrictPlainTextEmailRequired,
@@ -493,13 +493,18 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const conversationId = String(api.conversationId);
       const auth = resolveAuth(conversationId);
       const now = nowFn();
+      const destination = options.resolveWorkspaceDestination?.(conversationId);
+      const grants = options.egressPolicy?.stage !== 3 ? undefined : destination?.outboundAuthorized
+        ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];
       const res = recallMemory(options.govDb, {
+        canDisclose: grants && (note => grants.some(grant =>
+          matchesMemoryDisclosureGrant(grant, "memory:" + note.note_id, "v" + note.version))),
         principalId: auth.principalId,
         scopeId: auth.scopeId,
         // The chat UI selects the operator's default memory domain.
         // Background workers retain their explicit cross-domain policy.
         domain: typed.domain ?? (options.egressPolicy?.stage === 3 &&
-          options.resolveWorkspaceDestination?.(conversationId)?.slotName === "router"
+          destination?.slotName === "router"
           ? options.defaultMemoryDomain ?? "default" : undefined),
         query: typed.query,
         maxHops: typed.maxHops ?? 2,
@@ -1631,6 +1636,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           const id = String(api.conversationId);
           if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
               !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
+          if (options.egressPolicy?.stage === 3 && workspacePaused(options.govDb, {
+            ...resolveAuth(id), runtimeEpoch: options.getRuntimeEpoch(), conversationId: id,
+          })) return { block: "This conversation is text-only." };
           if (call.name === CODEMODE_TOOL_NAME) return !call.parent && options.codeModeEnabled && stageThreeAuthority(id, call.name) ?
             undefined : { block: "Code Mode is unavailable for this scope." };
           if (call.parent && options.codeModeEnabled && (!stageThreeAuthority(id, CODEMODE_TOOL_NAME) ||

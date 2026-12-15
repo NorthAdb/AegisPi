@@ -964,7 +964,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   <h2 className="inbox-detail-title">{activeItem.title}</h2>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                    <span>状态：{PROGRESS_LABELS[activeItem.status]}</span>
+                    <span>状态：{activeItem.errorCode === "cognitive_injection_quarantined" ? "已隔离" : PROGRESS_LABELS[activeItem.status]}</span>
                     {activeItem.triage && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -974,7 +974,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </div>
                 </header>
 
-                {(activeItem.injectionWarnings.length > 0 || activeItem.errorCode) && (
+                {activeItem.errorCode === "cognitive_link_unavailable" && !activeItem.injectionWarnings.length ?
+                  <p role="status" className="text-xs text-muted">{ITEM_ERROR_LABELS.cognitive_link_unavailable}</p> :
+                  (activeItem.injectionWarnings.length > 0 || activeItem.errorCode) && (
                   <div role="alert" className="rounded-xl border border-line bg-critical-surface p-4 space-y-1.5 text-xs">
                     <div className="font-semibold text-critical">
                       ⚠ {!activeItem.errorCode ? "资料覆盖范围" : activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : "处理受限或失败"}

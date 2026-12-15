@@ -36,6 +36,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
   useEffect(() => {
     editorRef.current?.scrollIntoView({ block: "nearest" });
   }, [editor?.noteId, Boolean(editor)]);
+  const [showAccounts, setShowAccounts] = useState(false);
   const [busy, setBusy] = useState(false);
   const activeQuery = useRef("");
   const loadVersion = useRef(0);
@@ -512,7 +513,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
 
               <div className="pt-2 border-t border-line space-y-1.5">
                 <div className="font-semibold text-ink">任务级账户 ({budget?.taskAccounts.length ?? 0})</div>
-                {(budget?.taskAccounts ?? []).slice(0, 6).map((a, i) => (
+                {(budget?.taskAccounts.length ?? 0) > 6 && <button type="button" className="text-accent"
+                  aria-expanded={showAccounts} onClick={() => setShowAccounts(value => !value)}>
+                  {showAccounts ? "收起" : "展开全部"}</button>}
+                {(budget?.taskAccounts ?? []).slice(0, showAccounts ? undefined : 6).map((a, i) => (
                   <div key={a.accountId} className="font-mono text-xs text-muted flex justify-between gap-2">
                     <details className="min-w-0 break-all"><summary className="font-sans text-ink">{a.label ?? "任务 " + (i + 1)}</summary>{a.accountId}</details>
                     <span>

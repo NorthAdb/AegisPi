@@ -28,7 +28,7 @@ export function parseGrokBriefing(input: string, normalizeUrl: (value: string) =
   const append = () => {
     if (!current) return;
     const material = [current.title, ...current.lines].join("\n").trim();
-    const link = /https?:\/\/[^\s<>()\[\]]{1,2048}/iu.exec(material)?.[0]?.replace(/[.,;，。]+$/u, "");
+    const link = /https?:\/\/[^\s<>()\[\]”’，。）】》；：！？]{1,2048}/iu.exec(material)?.[0]?.replace(/[.,;，。]+$/u, "");
     let url: string | null = null;
     if (link) try { url = normalizeUrl(link); } catch { /* Keep the original text available for quarantine. */ }
     if (!url && !material.trim()) return;

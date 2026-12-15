@@ -15,6 +15,13 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
   onSelect: (relPath: string) => void;
   onOpenSettings?: () => void;
 }) {
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing) { event.stopPropagation(); onClose(); }
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [onClose]);
   const [disclosure, setDisclosure] = useState<WorkspaceDisclosure>();
   const [inventory, setInventory] = useState<WorkspaceFilesResponse>();
   const [loading, setLoading] = useState(true);
@@ -60,7 +67,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
                         if (shared) onSelect(file.relPath);
                         else { onClose(); onOpenSettings?.(); }
                       }}>
-                      <span className="min-w-0 flex-1 break-all text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath}</span>
+                      <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
                     </Button>
                   ); })}
@@ -68,7 +75,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
                     <Button key={file.relPath} type="button" hierarchy="tertiary"
                       className="workspace-touch workspace-directory-item gap-2" aria-pressed={selected.includes(file.relPath)} data-workspace-ref-item={file.relPath}
                       onClick={() => onSelect(file.relPath)}>
-                      <span className="min-w-0 flex-1 break-all text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath}</span>
+                      <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">Vault · 已授权可发送</small>
                     </Button>)}
                   {!legacyFiles.length && !vaultFiles.length && !issue && <p className="p-3 text-xs text-muted">暂无可引用的工作区文件。

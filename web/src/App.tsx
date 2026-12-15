@@ -54,6 +54,7 @@ export const App: React.FC = () => {
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
   // Only transient host identities cross views. Reports and drafts never enter navigation storage.
+  const [canCapture, setCanCapture] = useState(false);
   const [canResearch, setCanResearch] = useState(false);
   const [researchDraft, setResearchDraft] = useState<ResearchOrigin>();
   const [researchTarget, setResearchTarget] = useState<TaskRef | "list">();
@@ -101,13 +102,13 @@ export const App: React.FC = () => {
   }, [principalId, activeRuntimeEpoch, activeView, researchTarget, watchTarget, canResearch, settingsSection]);
 
   useEffect(() => {
-    if (!principalId || settingsSection) return;
+    if (!principalId || settingsSection || !canCapture) { setCanResearch(false); return; }
     const controller = new AbortController();
     void researchApi.options(controller.signal).then(({ data }) => {
       if (!controller.signal.aborted) setCanResearch(Boolean(data.ok));
     }).catch(() => {});
     return () => controller.abort();
-  }, [principalId, activeRuntimeEpoch, settingsSection]);
+  }, [principalId, activeRuntimeEpoch, settingsSection, canCapture]);
 
   const refreshSeqRef = useRef(0);
   const selectionSeqRef = useRef(0);
@@ -204,14 +205,17 @@ export const App: React.FC = () => {
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
     const myRefreshSeq = ++refreshSeqRef.current;
     const selSeqAtStart = selectionSeqRef.current;
-    const [cRes, aRes, dRes, wiki] = await Promise.all([
+    const [cRes, aRes, dRes] = await Promise.all([
       api.listConversations(),
       api.listApprovals(),
       api.listDecisions({ onlyPending: true }),
-      cognitiveApi.proposals().catch(() => null),
+
       refreshBudget(),
     ]);
+    const access = cRes.data.cognitiveAccess;
+    const wiki = access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
     if (myRefreshSeq !== refreshSeqRef.current) return;
+    setCanCapture(access !== "none" && access !== "read");
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
       setConversationManagement(Boolean(cRes.data.conversationManagement));
@@ -439,6 +443,7 @@ export const App: React.FC = () => {
     setCaptureRequest(0);
     setCanManageSettings(false);
     setCanManageWorkspace(false);
+    setCanCapture(false);
     setCanResearch(false);
     setConversationManagement(false);
     setConversationDialog(undefined);
@@ -548,7 +553,7 @@ export const App: React.FC = () => {
             placeholder="输入本机口令…"
             value={tokenInput} onChange={(event) => setTokenInput(event.target.value)} />
           {loginError && <div role="alert">{loginError}</div>}
-          <Button type="submit" data-action="login" hierarchy="primary">登录控制台</Button>
+          <Button type="submit" data-action="login" disabled={!tokenInput.trim()} hierarchy="primary">登录控制台</Button>
         </form>
       </Card>
     </div>
@@ -640,7 +645,7 @@ export const App: React.FC = () => {
             onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
             onOpenMemory={() => changeView("memory")}
             onResearch={canResearch ? () => setResearchDraft({}) : undefined}
-            onOpenCapture={() => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); }}
+            onOpenCapture={canCapture ? () => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); } : undefined}
             onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
             onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
             onThinking={setChatThinking}

@@ -1008,7 +1008,7 @@ export const api = {
     }),
   logout: () => reqJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   listConversations: () =>
-    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; conversationManagement?: boolean }>(
+    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "standard" | "read" | "none"; conversationManagement?: boolean }>(
       "/api/conversations",
     ),
   searchConversations: (query: string, signal: AbortSignal) =>

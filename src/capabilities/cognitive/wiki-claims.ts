@@ -335,11 +335,14 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   } else {
     if (/有误|更正|勘误|撤回|\b(?:correction|erratum|retracted|confined to)\b/iu.test(source.content)) return;
     const byText = new Map(eligible.map(fact => [fact.unit.text, fact]));
-    for (const block of source.content.split(/\r?\n[ \t]*\r?\n/u)) {
+    const blocks = source.content.split(/\r?\n[ \t]*\r?\n/u);
+    const priority = (s: string) => /需要 |运行环境|依赖|支持|限制|requires?|dependencies|runtime|preset/iu.test(s) ? 1 : 0;
+    for (const block of blocks.sort((a, b) => priority(b) - priority(a))) {
       const paragraph = sentences(block).map(unit => byText.get(unit.text));
       if (paragraph.every((row): row is Fact => !!row) && rows.length + paragraph.length <= 8) rows.push(...paragraph);
     }
   }
+  rows.sort((a, b) => a.unit.start - b.unit.start);
   if (!rows.length) return;
   const first = rows[0]!.unit.text;
   const label = source.content.split(/\r?\n/u, 1)[0]?.trim().replace(/^#\s+/u, "");
@@ -350,7 +353,7 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   const claims = rows.map((row, i) => claim(row.unit.text, { ...row, origin: "external_claim" },
     anchors(source, row), { location: "located", relation: null, support: "supported",
       applicability: "needs_recheck", by: "deterministic" }, [], i));
-  const content = render(input, heading, claims.map(c => "> " + c.text));
+  const content = render(input, heading, claims.map((c, i) => (i ? "\n" : "") + "> " + c.text));
   if (!content) return;
   return { approved: true, content: content.replace("# " + heading + "\n",
     "# " + heading + "\n\n资料摘录，未作项目验证。请结合原文核对适用范围和例外。\n\n"),

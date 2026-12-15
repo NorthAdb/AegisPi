@@ -64,8 +64,14 @@ export function approvedPremises(db: DatabaseSync, owner: CognitiveOwner, target
     let reason: string | null = null, reviewAt: number | null = null, arch: string | null = null;
     if (claim.origin === "external_claim") {
       const scope = externalScope(claim, quotes[0]!, platform);
-      if (!scope) return;
-      arch = scope.arch;
+      if (scope) arch = scope.arch;
+      else {
+        // Keep the entire alternative, never silently choose the first OS.
+        const pair = /命令需要 ((?:macOS|Linux|Windows) 或 (?:macOS|Linux|Windows))。$/u.exec(quotes[0]!);
+        if (!pair || !version || !quotes[0]!.startsWith(claim.subject + " " + version + " ") ||
+            !/^的运行环境要求包括 [\w.]+ [\d.]+\+，其中 [\w -]+命令需要 /u.test(quotes[0]!.slice(claim.subject.length + version.length + 2))) return;
+        arch = pair[1]!.slice((platform ?? "").length).trim();
+      }
     } else if (claim.origin === "personal_judgment" || claim.origin === "project_verified") {
       // Re-open the original structured fact, including local provenance.
       // An approved page or line in an externally supplied document is not

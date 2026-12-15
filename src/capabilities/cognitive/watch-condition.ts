@@ -17,7 +17,7 @@ export function parseWatchRule(input: unknown): WatchRule {
   const { subject, scope, metric, operator, threshold, unit } = input as WatchRule;
   if (typeof subject !== "string" || subject.length > 96 || !label.test(subject) ||
       typeof scope !== "string" || scope.length > 128 || scope && !label.test(scope) ||
-      typeof metric !== "string" || metric.length > 48 || !label.test(metric) ||
+      typeof metric !== "string" || metric.length > 48 || !metric.split("/").every(part => label.test(part)) ||
       typeof operator !== "string" || !["gte", "gt", "lte", "lt", "eq"].includes(operator) ||
       typeof threshold !== "number" || !decimal.test(String(threshold)) || threshold > Number.MAX_SAFE_INTEGER ||
       typeof unit !== "string" || !unitLabel.test(unit)) return invalid();
@@ -256,6 +256,44 @@ export function watchHtmlWitness(html: string): (quote: string) => boolean {
   return quote => phrases.includes(quote) && phrases.indexOf(quote) === phrases.lastIndexOf(quote);
 }
 
+// Requirements and upper bounds are statements about a limit, never measurements.
+// Require an exact document subject and an independent HTML witness. Retain
+// the original sentence and reject conflicting values or local qualifications.
+function documentedLimit(rule: WatchRule, content: string): Observation | undefined {
+  const subject = rule.subject.toLowerCase();
+  const title = content.split("\n", 1)[0]!.toLowerCase();
+  if (rule.scope || !(title === subject || title.startsWith(subject + " - ") ||
+      title.startsWith(subject + " ") && /^\d+(?:\.\d+)+$/u.test(title.slice(subject.length + 1)))) return;
+  const metric = rule.metric.replaceAll(" ", "/").toLowerCase();
+  const rows = sentences(content);
+  let result: Observation | undefined;
+  for (const row of rows) {
+    const text = row.text;
+    if (/更正|勘误|撤回|\b(?:erratum|correction|retracted)\b/iu.test(text)) return;
+    const requirement = /^需要 ([\w.-]+) (\d+\.\d+)\+(?: 和 [\w.-]+ [\d.]+\+(?:（[\w. ]+）)?)?。?$/u.exec(text);
+    const bound = /^(?:Lightweight \p{Extended_Pictographic} - )?The ([\w./-]+) preset is under (\d+(?:\.\d+)?)([a-zA-Z]+)\.$/iu.exec(text);
+    const match = requirement ?? bound;
+    if (match?.[1]?.toLowerCase() !== metric) {
+      if (text.toLowerCase().includes(metric) && !/^（?[\w.-]+\s+(?:-m\s|examples\/)/iu.test(text) &&
+          (caveats.some(re => re.test(text)) ||
+          /preview|beta|不需要|无需/iu.test(text) || /\d/u.test(text) &&
+          !(result && text.endsWith("需要 " + rule.metric + " " + result.value + "+，")))) return;
+      continue;
+    }
+    const before = content.slice(0, row.start).split(/\n\s*\n/u).at(-1)?.trim() ?? "";
+    const after = content.slice(row.end).split(/\n\s*\n/u)[0]?.trim() ?? "";
+    if (/^(?:however|but|unless|only|except|not|if|this\b|但|除非|仅|不|如果)|preview|beta/iu.test(after)) return;
+    if (result || caveats.some(re => re.test(before)) || /preview|beta/iu.test(before)) return;
+    const value = Number(match[2]);
+    if (!Number.isFinite(value) || String(value) !== match[2]) return;
+    if (requirement) {
+      if (rule.unit !== "版" || rule.operator !== "gte" || value !== rule.threshold) return;
+    } else if (rule.unit !== match[3] || rule.operator !== "lt" || value > rule.threshold) return;
+    result = { row, value };
+  }
+  return result;
+}
+
 export function judgeWatch(input: WatchRule, content: string, candidate?: unknown,
   witness?: (quote: string) => boolean): WatchJudgment {
   const rule = parseWatchRule(input);
@@ -264,8 +302,9 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
   const proposed = candidate === undefined ? undefined : suggestion(candidate, content);
   if (proposed === null) return unknown("ambiguous_candidate");
   const denials: Release[] = [];
-  let found: Observation | undefined;
-  for (const row of sentences(content)) {
+  const limit = witness && documentedLimit(rule, content);
+  let found: Observation | undefined = limit;
+  for (const row of limit ? [] : sentences(content)) {
     const parsed = releaseFact(row);
     if (parsed.fact.polarity === "no") {
       if (!directDenial(parsed)) return unknown("qualified_source");
@@ -293,7 +332,7 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
   }
   const startByte = Buffer.byteLength(content.slice(0, row.start));
   const endByte = startByte + Buffer.byteLength(quote);
-  const met = compare(rule, value);
+  const met = !!limit || compare(rule, value);
   return { status: met ? "met" : "unmet", value, quote, startByte, endByte,
     reason: met ? "condition_met" : "condition_unmet" };
 }

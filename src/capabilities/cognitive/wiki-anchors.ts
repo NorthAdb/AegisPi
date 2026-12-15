@@ -63,6 +63,12 @@ function material(snapshot: WikiSnapshot, quote?: string, budget = 28 * 1024) {
     windows: [{ text: content, span: { startByte: 0, endByte: Buffer.byteLength(content) } }] };
   const tail = content.length - (content.codePointAt(content.length - 2)! > 0xffff ? 2 : 1);
   const refs = new Set([0, tail]);
+  if (budget === 16 * 1024) {
+    for (const match of content.matchAll(/^.*(?:requirements?|installation|支持|安装|依赖|运行环境|兼容|限制|注意事项).*$/gimu)) {
+      if ([...refs].every(pos => Math.abs(pos - match.index) > 900)) refs.add(match.index);
+      if (refs.size >= 7) break;
+    }
+  }
   if (quote && quote.length <= 600 && content.includes(quote)) refs.add(content.indexOf(quote));
   const windows = [...refs].sort((a, b) => a - b).map(offset => {
     const width = content.codePointAt(offset)! > 0xffff ? 2 : 1;
@@ -75,5 +81,5 @@ function material(snapshot: WikiSnapshot, quote?: string, budget = 28 * 1024) {
 export function compileMaterial(input: WikiDraftInput) {
   const { source, previous, title, target, quote } = input;
   if (source.basis !== "archived_body" || previous && previous.basis !== "wiki_file") throw new Error("wiki_source_stale");
-  return { title, target, source: material(source, quote, !previous && source.coverage === "extracted" ? 64 * 1024 : undefined), previous: previous ? material(previous) : null };
+  return { title, target, source: material(source, quote, !previous && source.coverage === "extracted" ? 16 * 1024 : undefined), previous: previous ? material(previous) : null };
 }

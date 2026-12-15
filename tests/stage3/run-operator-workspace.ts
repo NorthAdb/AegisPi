@@ -199,6 +199,18 @@ try {
       const last = stats.records.at(-1)!;
       assert.equal(Boolean(last.markerHits?.[tool]), !paused, "tool availability");
       assert.equal(Boolean(last.markerHits?.[marker]), !paused, "authorized bytes");
+      if (!paused) {
+        await fake.queue({ watchMarkers: [marker, tool, "workspace_write_managed", "tool_search"],
+          scripts: [{ kind: "text", modelId: "fake-router-1", text: "Paused after reading." }] });
+        assert.ok((await call(route + "/workspace-access", "POST", { runtimeEpoch, paused: true }, cookie)).ok);
+        assert.ok((await call(route + "/chat", "POST", { runtimeEpoch, chatKey: crypto.randomUUID(),
+          content: "Repeat the previous operation." }, cookie)).ok);
+        await until(async () => activeDb.prepare("SELECT 1 FROM conversation_runs WHERE conversation_id=? AND status='DONE' GROUP BY conversation_id HAVING count(*)=2").get(id) ?? null);
+        const after = (await fake.stats()).records.at(-1)!;
+        for (const key of [marker, tool, "workspace_write_managed", "tool_search"]) {
+          assert.equal(Boolean(after.markerHits?.[key]), false, key);
+        }
+      }
     }
   } finally { activeDb.close(); }
 

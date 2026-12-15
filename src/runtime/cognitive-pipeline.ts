@@ -296,8 +296,11 @@ export function createCognitivePipeline(options: {
           const body = archiveBody(owner, item, disclosure);
           const compiler = createWikiCompiler({ db: host().govDb, owner, knowledge, disclosure });
           const draft = compiler.prepare(item, body);
-          const answer = object(await ask(disclosure, execution, "worker",
-            'Return {"content":"Markdown","summary":"one line index summary"}. Select complete statements verbatim from the source. ' +
+          const answer = draft.excerpt ? {
+            content: "# " + draft.excerpt.heading + "\n" + draft.excerpt.claims.map(c => c.text).join("\n"),
+            summary: draft.excerpt.heading,
+          } : object(await ask(disclosure, execution, "worker",
+            'Return {"content":"Markdown","summary":"one line index summary"}. Select at most 4 short complete statements verbatim from the source. ' +
             "Keep versions, qualifiers, units, conditions and exceptions. For a new page start with one # heading found in the body. " +
             "For an existing page preserve every previous byte and only append. Do not add frontmatter or citations; the host adds them.",
             draft.material));
@@ -305,7 +308,7 @@ export function createCognitivePipeline(options: {
           textField(answer.summary, 240);
           // Revision, disclosure lineage and queue completion share a commit.
           // A lagging SDK checkpoint cannot schedule this item again.
-          const proposal = draft.complete(textField(answer.content, 24_000));
+          const proposal = draft.complete(textField(answer.content, 24_000), !!draft.excerpt);
           notifyCreation(owner, proposal.proposal_id);
           emit(owner, "cognitive_item_updated", item.item_id);
           return;

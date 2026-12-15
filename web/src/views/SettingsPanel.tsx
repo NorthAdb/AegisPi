@@ -127,6 +127,10 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   }, []);
 
   const settings = state?.settings;
+  const savedWorkspace = settings?.saved.workspace;
+  const workspaceDirty = workspace.root.trim() !== (savedWorkspace?.root ?? "") ||
+    lines(workspace.read).join("\n") !== (savedWorkspace?.readPaths ?? []).join("\n") ||
+    lines(workspace.write).join("\n") !== (savedWorkspace?.writePaths ?? []).join("\n");
   const credentials = state?.credentials;
   const accounts = state?.connections;
   const pending = settings?.pendingRestart || accounts?.pendingRestart;
@@ -295,6 +299,11 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         return;
       }
       setState(data);
+      if ("workspace" in patch) {
+        const current = data.settings.saved.workspace;
+        setWorkspace(prev => ({ ...prev, root: current?.root ?? "", read: current?.readPaths.join("\n") ?? "",
+          write: current?.writePaths.join("\n") ?? "" }));
+      }
       if ("vaultRoot" in patch) setVaultRoot(data.settings.active.vaultRoot ?? "");
       const workspaceChanged = "workspace" in patch || "vaultRoot" in patch || "trustProfile" in patch;
       if (workspaceChanged) await refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
@@ -515,7 +524,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   </label>
                   <div className="workspace-save">
                     <span>{workspace.read.trim() ? "读取范围 · " + lines(workspace.read).length + " 项" : "未允许读取"}</span>
-                    <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
+                    <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy || !workspaceDirty}>保存工作区</Button>
                   </div>
                 </form>
                 <section className={card + " space-y-3"}>
@@ -644,7 +653,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               }}>
                 <div>
                   <h3 className="text-lg font-semibold">模型</h3>
-                  <p className="mt-1 text-xs text-muted">配置默认对话模型和后台助手模型，以及两者的输出上限。</p>
+                  <p className="mt-1 text-xs text-muted">配置默认对话模型和后台助手模型，以及两者的输出上限。知识编译单次最多输出 4096 token，推理关闭。可直接核对的资料摘录无需调用模型。</p>
                 </div>
                 {(["router", "worker"] as const).map((role) => {
                   const levels = settings.thinkingLevels[models[role]] ?? ["off"];

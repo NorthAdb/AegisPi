@@ -120,10 +120,11 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
               return <p key={id}>{label(claims[i]!)} · {primary[i]} {reference(i)}</p>;
             })}
           </div>)}
-        <p>下一步 · {({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
+        {answer.lines?.map(({text, claimId}, index) => <p key={index}>{text} {reference(order.get(claimId)! - 1)}</p>)}
+        {!answer.lines?.some(line => line.text.startsWith("需核对")) && <p>下一步 · {({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
           installation: "在隔离目录按文档核对依赖和安装步骤，记录版本和首个失败步骤。",
           cost: "用同一小任务记录实际用量与耗时，对比现有方案。",
-          reproduction: "选一条关键能力，用最小样例对照预期输出并保存结果。" })[answer.next]}</p>
+          reproduction: "选一条关键能力，用最小样例对照预期输出并保存结果。" })[answer.next]}</p>}
       </> : primary.flatMap((text, i) => common.has(text) || !claims[i]?.anchors.length || /备忘录[。.]?$/u.test(text)
         ? [] : [<p key={i}>{label(claims[i]!)} · {citationNote(i)}　{text} {reference(i)}</p>]).slice(0, 3)}
       {shared.length > 0 && <><h3>共同前提与限制</h3>
@@ -179,7 +180,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
               .slice(0, 3).map(({text, i}) => <span className="block" key={i}>{/要求|最低|版本|node\b/iu.test(text!) ? "核对实际安装版本与要求" : "核对平台兼容性"} {reference(i)}</span>)}
           </> : value}</span>
         {gaps.length > 0 && onWatch && !report.watchable?.[index] &&
-          <p className="research-note">这项建议缺少唯一可核对的对象和范围。请在新委托中指定一个产品、版本和平台，例如 Quartz 2.0 在 Linux 上是否已验证。</p>}
+          <p className="research-note">这项建议缺少唯一可核对的对象和范围。请在新委托中指定一个产品、版本和平台。</p>}
         {gaps.length > 0 && onWatch && report.watchable?.[index] && <Button hierarchy="tertiary" type="button" className="btn-framed"
           data-watch-gap={index} aria-label={"关注第 " + (index + 1) + " 项待复验建议"}
           onClick={() => onWatch(index)}>关注此项</Button>}
