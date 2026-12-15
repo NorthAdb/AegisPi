@@ -15,6 +15,7 @@ import { CustomMcpSettings } from "./CustomMcpSettings";
 
 const action = "rounded-lg border border-line bg-canvas px-3 py-2 text-xs font-medium text-ink hover:border-muted disabled:opacity-50";
 const primary = "rounded-lg bg-solid px-4 py-2 text-xs font-semibold text-on-solid hover:bg-solid-hover disabled:opacity-40";
+const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 const field = "font-normal w-full min-w-0 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none";
 const card = "rounded-xl border border-line bg-canvas p-4";
 const detail = "rounded-lg bg-surface px-3 py-2.5";
@@ -401,7 +402,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 <h3 tabIndex={-1} id="workspace-section-0" className="text-sm font-semibold">知识库与工作区</h3>
                 <p>Obsidian 知识库保存原典、Wiki 和简报。本机工作区用于对话中读写你指定的项目文件。</p>
                 <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void save({ vaultRoot: vaultRoot.trim() || null }); }}>
-                  <label className="block font-semibold">Obsidian Vault 目录
+                  <label className="block">Obsidian Vault 目录
                     <input className={field} value={vaultRoot} placeholder="AegisWiki" onChange={(event) => setVaultRoot(event.target.value)} />
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
@@ -489,7 +490,6 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               <div className="space-y-5 text-xs">
                 <form className={card + " space-y-3"} onSubmit={(event) => {
                   event.preventDefault();
-                  const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
                   if (window.confirm("保存工作区路径和白名单？点击应用配置后，宿主将在同一端口重启。")) {
                     void save({ workspace: workspace.root.trim() ? { root: workspace.root.trim(), readPaths: lines(workspace.read), writePaths: lines(workspace.write) } : null });
                   }
@@ -513,7 +513,10 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                   <label className="block">写入白名单（每行一项，网页上传目录以 / 结尾）
                     <textarea className={field} rows={3} placeholder="示例：uploads/" value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
-                  <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
+                  <div className="workspace-save">
+                    <span>{workspace.read.trim() ? "读取范围 · " + lines(workspace.read).length + " 项" : "未允许读取"}</span>
+                    <Button hierarchy="tertiary" type="submit" className={primary} disabled={busy}>保存工作区</Button>
+                  </div>
                 </form>
                 <section className={card + " space-y-3"}>
                 <h3 tabIndex={-1} id="workspace-section-1" className="text-sm font-semibold">隐私与送模授权</h3>

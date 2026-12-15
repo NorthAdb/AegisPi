@@ -317,17 +317,21 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   if (previous || input.quote || !["complete", "extracted"].includes(source.coverage) ||
       !["url", "text", "batch_paste"].includes(source.kind) ||
       (input.pasted && !/\b[A-Za-z][\w-]+[ \t]+v?\d+\.\d+/u.test(source.content)) ||
-      /project-test:|personal-decision:|实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(source.content)) return;
+      /project-test:|personal-decision:/iu.test(source.content)) return;
   const rows = factsOf(source).filter(fact => {
     const text = fact.unit.text;
-    return !fact.record && !fact.context && text.length >= 14 && text.length <= 420 &&
+    return !/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(text) &&
+      !fact.record && !fact.context && text.length >= 14 && text.length <= 420 &&
       /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(text) &&
       !/https?:|[#*_]{2}/iu.test(text) &&
       source.content.indexOf(text) === source.content.lastIndexOf(text);
   }).slice(0, 8);
   if (!rows.length) return;
   const first = rows[0]!.unit.text;
-  const heading = title ?? (/^[\p{L}\p{N}][\p{L}\p{N}_+-]*(?: v?\d+(?:\.\d+)+)?/u.exec(first)?.[0] ?? "").slice(0, 40);
+  const label = source.content.split(/\r?\n/u, 1)[0]?.trim().replace(/^#\s+/u, "");
+  const subject = /^[\p{L}\p{N}][\p{L}\p{N}_+-]*(?: v?\d+(?:\.\d+)+)?/u.exec(first)?.[0] ?? "";
+  const heading = title ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
+  if (/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(heading)) return;
   if (!/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) || !source.content.includes(heading)) return;
   const claims = rows.map((row, i) => claim(row.unit.text, { ...row, origin: "external_claim" },
     anchors(source, row), { location: "located", relation: null, support: "supported",

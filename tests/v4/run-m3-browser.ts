@@ -531,7 +531,6 @@ async function historyPage() {
   assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-action=research-next]'))"), false);
   await click("[data-research-row]");
   await see("[data-research-report]");
-  await click("[data-research-status] details[data-question] > summary");
   assert.ok((await content("[data-research-status]")).includes(samples[0].question));
   await act("research-back");
   await cdp.waitFor("document.activeElement.matches('[data-research-row]')");

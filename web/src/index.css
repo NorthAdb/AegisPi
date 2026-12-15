@@ -1040,6 +1040,13 @@ button[data-hierarchy="tertiary"]:is(.border, .btn-framed, [data-action="add-att
 .wiki-source-line > span { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-wiki-located-text] { overflow-y: auto; }
 .settings-sections [data-settings-section="advanced"] { margin-top: 10px; border-top: 1px solid var(--line); }
-form:has(textarea[placeholder^="示例：notes"]) button[type="submit"] { position: sticky; bottom: 0; z-index: 1; }
+.workspace-save {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  position: sticky; bottom: 0; z-index: 1; padding-block: 8px;
+  background: var(--canvas); border-top: 1px solid var(--line); color: var(--muted);
+}
+form:has(.workspace-save) textarea { scroll-margin-bottom: 72px; }
+.research-task > div > .research-actions[role=status] > span { border-radius: 999px; background: var(--filled); padding: 4px 9px; }
+.chat-turn-response > .chat-answer + .chat-answer { margin-top: 0.75rem; }
 .wiki-source-line::before { content: attr(data-line); display: inline-block; min-width: 4ch; color: var(--muted); user-select: none; }
 .wiki-source-line mark { background: var(--accent-surface); color: var(--accent); }

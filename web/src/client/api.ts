@@ -735,6 +735,7 @@ export interface BudgetSummary {
     frozen: boolean;
   };
   taskAccounts: Array<{
+    label?: string;
     accountId: string;
     limitMu: number;
     heldMu: number;

@@ -9,7 +9,8 @@ function defaultMarkdownFilename(): string {
   return `reply-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.md`;
 }
 
-export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
+export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, selected = [] }: {
+  selected?: string[];
   onClose: () => void;
   onSelect: (relPath: string) => void;
   onOpenSettings?: () => void;
@@ -35,7 +36,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
         <Modal.Viewport className="settings-viewport">
           <Modal.Popup className="workspace-file-dialog" data-workspace-reference-dialog>
             <header className="panel-heading">
-              <Modal.Title>引用工作区文件</Modal.Title>
+              <Modal.Title>引用工作区文件 · 已选 {selected.length} 项</Modal.Title>
               <Modal.Close className="panel-close workspace-touch" aria-label="关闭文件引用"><CloseIcon /></Modal.Close>
             </header>
             <div className="workspace-file-body">
@@ -53,21 +54,21 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings }: {
                     return (
                     <Button key={file.relPath} type="button" hierarchy="tertiary"
                       className="workspace-touch workspace-directory-item gap-2"
-                      data-workspace-ref-item={file.relPath}
+                      aria-pressed={selected.includes(file.relPath)} data-workspace-ref-item={file.relPath}
                       disabled={!shared && !onOpenSettings}
                       onClick={() => {
                         if (shared) onSelect(file.relPath);
                         else { onClose(); onOpenSettings?.(); }
                       }}>
-                      <span className="min-w-0 flex-1 break-all text-left">{file.relPath}</span>
+                      <span className="min-w-0 flex-1 break-all text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
                     </Button>
                   ); })}
                   {vaultFiles.map((file) =>
                     <Button key={file.relPath} type="button" hierarchy="tertiary"
-                      className="workspace-touch workspace-directory-item gap-2" data-workspace-ref-item={file.relPath}
+                      className="workspace-touch workspace-directory-item gap-2" aria-pressed={selected.includes(file.relPath)} data-workspace-ref-item={file.relPath}
                       onClick={() => onSelect(file.relPath)}>
-                      <span className="min-w-0 flex-1 break-all text-left">{file.relPath}</span>
+                      <span className="min-w-0 flex-1 break-all text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">Vault · 已授权可发送</small>
                     </Button>)}
                   {!legacyFiles.length && !vaultFiles.length && !issue && <p className="p-3 text-xs text-muted">暂无可引用的工作区文件。

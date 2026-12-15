@@ -514,8 +514,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
                 <div className="font-semibold text-ink">任务级账户 ({budget?.taskAccounts.length ?? 0})</div>
                 {(budget?.taskAccounts ?? []).slice(0, 6).map((a, i) => (
                   <div key={a.accountId} className="font-mono text-xs text-muted flex justify-between gap-2">
-                    <details className="min-w-0 break-all"><summary className="font-sans text-ink">{a.accountId.includes("research:") ? "委托研究" : a.accountId.includes("cognitive:radar:") ?
-                      "网页复查" : a.accountId.includes("cognitive:") ? "资料整理" : a.accountId.includes("worker") ? "后台任务" : "对话任务"} · {i + 1}</summary>{a.accountId}</details>
+                    <details className="min-w-0 break-all"><summary className="font-sans text-ink">{a.label ?? "任务 " + (i + 1)}</summary>{a.accountId}</details>
                     <span>
                       <Money mu={a.chargedMu} /> / <Money mu={a.limitMu} />
                     </span>

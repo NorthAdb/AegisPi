@@ -4282,7 +4282,16 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
     const canViewSharedAccount = !stageThree || principalId === defaultPrincipalId;
     const dayAccount = canViewSharedAccount ? accounts.find((a) => a.account_id === dayAccountId) ?? null : null;
-    const ownTaskAccounts = new Set(reservations.map((r) => r.task_account));
+    const ownTaskAccounts = new Map(reservations.map(r => [r.task_account, r]));
+    function taskLabel(account: string) {
+      const row = ownTaskAccounts.get(account);
+      if (!row) return "历史任务";
+      const owner = row.owner_task_id;
+      const kind = owner.startsWith("research:") ? "委托研究" : owner.startsWith("cognitive:radar:") ? "网页复查" :
+        owner.startsWith("cognitive:") ? "资料整理" : row.purpose === "worker" ? "后台任务" :
+        row.purpose === "compaction" ? "上下文压缩" : "对话";
+      return kind + (/^\d+$/u.test(row.conversation_id) ? " #" + row.conversation_id : "") + " · " + row.charge_day;
+    }
     const taskAccounts = accounts.filter((a) => a.kind === "TASK" && (!stageThree || ownTaskAccounts.has(a.account_id)));
 
     let settledMu = 0;
@@ -4354,7 +4363,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
             frozen: false,
           },
       taskAccounts: taskAccounts.map((a) => ({
-        accountId: a.account_id,
+        accountId: a.account_id, label: taskLabel(a.account_id),
         limitMu: a.limit_mu,
         heldMu: a.held_mu,
         chargedMu: a.charged_mu,

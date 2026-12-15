@@ -928,7 +928,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   setMobileInspectorOpen(false);
                   setActivityTurn((current) => current === turn.id ? undefined : turn.id);
                 }} />}
-              {turn.answers.map((message, index) => {
+              {!!turn.answers.length && <div className="chat-turn-response">{turn.answers.map((message, index) => {
                 if (message.failed && blocked) return null;
                 const content = Array.isArray(message.content)
                   ? message.content.filter((part) => part?.type === "text").map((part) => String(part.text ?? "")).join("")
@@ -967,7 +967,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         onClick={() => void branch(turn.user!.entryId!)}>重新生成</Button>}
                   </div>}
                 </div>;
-              })}
+              })}</div>}
             </div>
           );})}
           {snapshot?.livePartial && (
@@ -1300,11 +1300,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div key={worker.taskId} className="px-3 py-2 text-xs">Worker #{worker.taskId}{renderWorkerActivity(worker)}</div>)} />
 
       {workspaceRefOpen && (
-        <WorkspaceReferenceModal
+        <WorkspaceReferenceModal selected={references}
           onOpenSettings={onOpenWorkspaceSettings}
           onClose={() => setWorkspaceRefOpen(false)}
           onSelect={(relPath) => {
-            setReferences(list => list.includes(relPath) ? list : [...list, relPath]);
+            setReferences(list => list.includes(relPath) ? list.filter(path => path !== relPath) : [...list, relPath]);
           }}
         />
       )}

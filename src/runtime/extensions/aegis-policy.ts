@@ -496,7 +496,11 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       const res = recallMemory(options.govDb, {
         principalId: auth.principalId,
         scopeId: auth.scopeId,
-        domain: typed.domain ?? (options.egressPolicy?.stage === 3 ? options.defaultMemoryDomain ?? "default" : undefined),
+        // The chat UI selects the operator's default memory domain.
+        // Background workers retain their explicit cross-domain policy.
+        domain: typed.domain ?? (options.egressPolicy?.stage === 3 &&
+          options.resolveWorkspaceDestination?.(conversationId)?.slotName === "router"
+          ? options.defaultMemoryDomain ?? "default" : undefined),
         query: typed.query,
         maxHops: typed.maxHops ?? 2,
         now,
