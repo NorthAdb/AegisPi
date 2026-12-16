@@ -40,6 +40,11 @@ function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string, linked
   const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
   const { hits, coverage } = knowledge.search(query, 5, "related");
   if (coverage.indexLag) return stale();
+  // Legacy text records can be ordinary single-statement revisions.
+  // Keep a multi-paragraph note separate from the tools it mentions.
+  if (item.source_kind === "text" && !item.canonical_url && /\r?\n[ \t]*\r?\n/u.test(body)) {
+    return { target: topicPath("笔记-" + item.item_id, item.item_id), ambiguous: false };
+  }
   const matches = matchingTargets(knowledge, body, undefined, !linked && item.canonical_url ? item.title : undefined);
   // A multi-topic source may still be useful to the operator. Keep one
   // deterministic comparison, but no writable proposal until disambiguated.
@@ -81,10 +86,7 @@ export function createWikiCompiler(options: {
       JSON.parse(item.injection_warnings_json).includes("capacity_overflow") ? "truncated" :
         item.canonical_url ? "extracted" : "complete", item.source_kind);
     const links = JSON.parse(item.connections_json ?? "[]") as { path: string; evidence: string }[];
-    // Explicit single notes stay separate even when the body mentions an existing topic.
-    const selectedTarget = item.source_kind === "text" && !item.canonical_url
-      ? { target: topicPath("笔记-" + item.item_id, item.item_id), ambiguous: false }
-      : selectTarget(knowledge, item, body, links.length > 0);
+    const selectedTarget = selectTarget(knowledge, item, body, links.length > 0);
     const { ambiguous } = selectedTarget;
     const target = rename ? topicPath(rename.title, item.item_id) : selectedTarget.target;
     const repository = createCognitiveStore(db);
