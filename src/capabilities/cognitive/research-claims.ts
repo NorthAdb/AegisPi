@@ -216,7 +216,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
     const left = rows[i]!;
     for (const right of rows.slice(i + 1)) {
       const rel = relation(left, right);
-      if (rel === "unrelated" || rel === "unclear") continue;
+      if (rel === "unrelated") continue;
       differences.push({ left: left.claim.claimId, right: right.claim.claimId, relation: rel });
       if (rel !== "contradicts") continue;
       for (const side of [left, right]) {
@@ -238,11 +238,12 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
   }
   let uncovered = !targets.length || requested.ambiguous;
   for (const { subject, version } of targets) {
-    if (/^(?:windows|macos|linux|android|ios|node(?:\.js)?|python|jre|jdk|java|deno|bun)$/iu.test(subject ?? "")) continue;
+
     for (const env of environments) {
       if (subject && scopedMeasurements.some(({ fact }) => fact.subject === subject && fact.version === version &&
           coversEnvironment(fact, env))) continue;
       uncovered = true;
+      if (/^(?:windows|macos|linux|android|ios|node(?:\.js)?|python|jre|jdk|java|deno|bun)$/iu.test(subject ?? "")) continue;
       nextChecks.add("待复验：" + [subject, version, env.platform, env.arch, ...labels].filter(Boolean).join(" "));
     }
   }

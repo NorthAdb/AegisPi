@@ -215,7 +215,7 @@ export const App: React.FC = () => {
     const access = cRes.data.cognitiveAccess;
     const wiki = access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
     if (myRefreshSeq !== refreshSeqRef.current) return;
-    setCanCapture(access !== "none" && access !== "read");
+    setCanCapture(access === "standard" && !!wiki?.data.ok);
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
       setConversationManagement(Boolean(cRes.data.conversationManagement));

@@ -13,11 +13,14 @@ export function documentScan(url: string, html: string, title: string, text: str
   const github = link.origin === "https://github.com";
   const root = github && capture && /^\/[^/]+\/[^/]+\/?$/u.test(link.pathname);
   if (capture && !github) {
-    const page = html.replace(/<(script|style|template)\b[^<>]*>[\s\S]*?<\/\1>/giu, "");
+    // Locate the region before cleaning. Scripts embedded in a document
+    // remain in its markup scan, even though text extraction omits them.
+    const page = html;
     for (const tag of ["main", "article"]) {
       const open = new RegExp("<" + tag + "\\b", "giu");
       const close = new RegExp("</" + tag + ">", "giu");
       if (page.match(open)?.length !== 1 || page.match(close)?.length !== 1) continue;
+      if (page.search(close) <= page.search(open)) continue;
       const region = page.slice(page.search(open), page.search(close) + tag.length + 3);
       if (!region.startsWith("<") || !region.endsWith(">")) continue;
       const markup = region.replace(/<(nav|aside|footer)\b[^<>]*>[\s\S]*?<\/\1>/giu, "")
@@ -28,7 +31,7 @@ export function documentScan(url: string, html: string, title: string, text: str
         example => example.replaceAll("&lt;", "&amp;lt;").replaceAll("&gt;", "&amp;gt;"));
       const body = cleanWebText(literal, false, true).text;
       if (!body) continue;
-      source = markup;
+      source = region.replace(/<a\b[^<>]*class="[^"]*\bheader-anchor\b[^"]*"[^<>]*>[\s#\u200B]*<\/a>/giu, "");
       text = body;
       break;
     }

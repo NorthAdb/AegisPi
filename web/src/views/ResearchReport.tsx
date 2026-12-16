@@ -170,9 +170,9 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
           task={task} claimId={claim.claimId} index={i} onDenied={onDenied} />)}
       </section>;
     })}
-    {differences.length > 0 && <section>
+    {differences.some(d => d.relation !== "unclear") && <section>
       <h3>差异与反证</h3>
-      <ul>{differences.map(({ left, right, relation }, i) =>
+      <ul>{differences.filter(d => d.relation !== "unclear").map(({ left, right, relation }, i) =>
         <li key={i}>{relations[relation] ?? "请核对范围"}　{primary[(order.get(left) ?? 1)-1]} [{order.get(left)}] 与 {primary[(order.get(right) ?? 1)-1]} [{order.get(right)}]</li>)}</ul>
     </section>}
     {nextChecks.length > 0 && <section>
