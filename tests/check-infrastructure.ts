@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { checks } from "./check.ts";
 import assert from "node:assert/strict";
-import { firstTokenMs, performanceVerdict } from "./stage3/perf-verdict.ts";
+import { firstTokenMs, performanceVerdict, performanceExitCode } from "./stage3/perf-verdict.ts";
 import { commandSummary } from "./v4/ci-summary.ts";
 import { watchdogRow } from "./watchdog-summary.ts";
 
@@ -18,10 +18,15 @@ const complete = {
 assert.equal(performanceVerdict(complete).status, "PASS");
 for (const key of Object.keys(complete)) {
   const missing = { ...complete, [key]: {} };
-  assert.deepEqual(performanceVerdict(missing), { status: "INCOMPLETE", incomplete: [key], failed: [] });
+  assert.deepEqual(performanceVerdict(missing), { status: "INCOMPLETE", incomplete: [key], failed: [], missedTargets: [] });
   assert.equal(performanceVerdict({ ...complete, [key]: { passed: false } }).status, "FAIL");
 }
 assert.equal(performanceVerdict({ browserCore: { passed: false } }).status, "FAIL");
+const slow = { ...complete, sandboxWarmTwoPhase: { passed: true, targetMet: false } };
+assert.equal(performanceVerdict(slow).status, "TARGET_MISSED");
+assert.equal(performanceVerdict({ ...slow, browserCore: {} }).status, "INCOMPLETE");
+assert.equal(performanceVerdict({ ...slow, sandboxWarmTwoPhase: { passed: false, targetMet: false } }).status, "FAIL");
+assert.deepEqual((["PASS", "FAIL", "INCOMPLETE", "TARGET_MISSED"] as const).map(performanceExitCode), [0, 1, 2, 3]);
 assert.equal(firstTokenMs("首 Token 123 ms"), 123);
 assert.equal(firstTokenMs(" 12.5 ms "), 12.5);
 for (const bad of ["-", "", "100 s", "1 ms 2 ms", "-5 ms"]) assert.equal(firstTokenMs(bad), undefined);

@@ -269,7 +269,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { performanceVerdict, firstTokenMs } = await import("./perf-verdict.ts");
+  const { performanceVerdict, performanceExitCode, firstTokenMs } = await import("./perf-verdict.ts");
   const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
@@ -502,7 +502,7 @@ async function main(): Promise<void> {
           p95Ms: Math.round(percentile(warmElapsed, 0.95)),
           maxMs: Math.max(...warmElapsed),
           targetFirstRoundMs: 15_000,
-          targetMet: Math.max(...warmElapsed) <= 15_000 && clean,
+          targetMet: Math.max(...warmElapsed) <= 15_000,
           residualResources: resources, residualZeroAssert: clean,
         };
       } finally { db.close(); }
@@ -647,7 +647,11 @@ async function main(): Promise<void> {
     verdicts["firstTokenUnderLoad"] = { rule: firstToken["rule"], passed: firstToken["rulePassed"] === true, ...firstToken };
   }
   if (sandboxWarm) {
-    verdicts["sandboxWarmTwoPhase"] = { rule: "each repeat <= 15s, residual zero", passed: sandboxWarm["targetMet"] === true };
+    verdicts["sandboxWarmTwoPhase"] = {
+      rule: "all five runs completed and cleaned, residual zero",
+      passed: sandboxWarm["residualZeroAssert"] === true,
+      target: "each repeat <= 15s (ADR-0004)", targetMet: sandboxWarm["targetMet"] === true,
+    };
   }
   if (typeof report["browserCoreRule"] === "object" && report["browserCoreRule"] !== null) {
     verdicts["browserCore"] = report["browserCoreRule"] as Record<string, unknown>;
@@ -659,7 +663,7 @@ async function main(): Promise<void> {
   writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
   if (!cli.dataDir && !cli.keepData && !evidenceDir.startsWith(root)) await rmDirWithRetry(root);
   console.log(JSON.stringify({ ...result, outPath, verdicts }, null, 2));
-  process.exitCode = result.status === "PASS" ? 0 : result.status === "FAIL" ? 1 : 2;
+  process.exitCode = performanceExitCode(result.status);
 }
 
 main().catch((err) => {
