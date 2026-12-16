@@ -319,7 +319,7 @@ npm run eval:cognitive-bench:ci
 # 3. Week 2 Docker 生命周期回收验证（ADR-0009）
 & $NODE tests/week2/run-docker-lifecycle.ts
 
-# 4. 全量阶段三统一验收（8 静态门 + 46 阶段三套件 + 十分钟演示 + 8 历史回归）
+# 4. 全量阶段三统一验收（8 静态门 + 49 阶段三套件 + 十分钟演示 + 8 历史回归）
 & $NODE tests/stage3/run-all.ts --evidence-dir "$env:TEMP\aegis-stage3-evidence"
 ```
 
