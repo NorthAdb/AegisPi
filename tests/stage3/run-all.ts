@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // S3-PR7 unified acceptance entry (TASKBOOK-3-STAGE3 §九).
 // Chains static gates (lock digests, both tsc's, web build, layer/SDK-import guard,
-// frozen-path diffs), all eight stage-three suites, the ten-minute Edge demo, and every
+// frozen-path diffs), the stage-three suites, the ten-minute Edge demo, and every
 // historical regression suite. Each child runs under the locked Node with the locked tool
 // directory first on PATH and a scrubbed AEGISPI_* environment. Any core failure exits
 // non-zero while keeping the evidence collected so far.
@@ -42,6 +42,7 @@ type ItemResult = {
   stdoutTail?: string;
   stderrTail?: string;
   notRunReason?: string;
+  dockerFallback?: "PASS" | "FAIL";
 };
 
 // ADR-0015 refreshes the Standard document and history policy hashes. ADR-0011 leaves both dependency pins and the two frozen paths intact.
@@ -120,20 +121,27 @@ function allJsonLines(stdout: string): unknown[] {
   return out;
 }
 
-function runChildItem(command: string, args: string[], opts: { timeoutMs: number; week2RunId?: string }): ItemResult {
+function runChildItem(command: string, args: string[], opts: { timeoutMs: number; week2RunId?: string; docker?: { receipt?: string } }): ItemResult {
   const startedAt = performance.now();
   const env = childEnv();
   if (opts.week2RunId) env[WEEK2_DOCKER_RUN_ENV] = opts.week2RunId;
-  const run = spawnSync(command, args, {
+  const run = spawnSync(command, opts.docker ? [...args, "--report-docker-owner"] : args, {
+    stdio: opts.docker ? ["ignore", "pipe", "pipe", "pipe"] : "pipe",
     encoding: "utf8",
     env,
     cwd: process.cwd(),
     timeout: opts.timeoutMs,
     maxBuffer: 64 * 1024 * 1024,
   });
+  if (opts.docker) opts.docker.receipt = run.output?.[3] ?? undefined;
   const durationMs = Math.round(performance.now() - startedAt);
-  const status: ItemStatus = run.status === 0 ? "PASS" : "FAIL";
+  const status: ItemStatus = run.status === 0 && !run.error && !run.signal ? "PASS" : "FAIL";
   const stdoutTail = (run.stdout ?? "").trim().split(/\r?\n/).slice(-6).join(" | ").slice(-1200);
+  const failure = [
+    run.error && `spawn: ${(run.error as NodeJS.ErrnoException).code ?? "unknown"} (timeoutMs=${opts.timeoutMs})`,
+    run.signal && "signal: " + run.signal,
+    (run.stderr ?? "").trim().split(/\r?\n/).slice(-18).join("\n").slice(-2400),
+  ].filter(Boolean).join("\n");
   return {
     status,
     command: [path.basename(command), ...args].join(" "),
@@ -142,7 +150,7 @@ function runChildItem(command: string, args: string[], opts: { timeoutMs: number
     parsed: lastJsonLine(run.stdout ?? ""),
     jsonLines: allJsonLines(run.stdout ?? ""),
     stdoutTail,
-    ...(status === "FAIL" ? { stderrTail: (run.stderr ?? "").trim().split(/\r?\n/).slice(-18).join("\n").slice(-2400) } : {}),
+    ...(status === "FAIL" ? { stderrTail: failure } : {}),
   };
 }
 
@@ -243,7 +251,7 @@ setStatic("frozenPaths", {
 const whitespaceCheck = spawnSync("git", ["diff", "--check"], { encoding: "utf8", env: childEnv() });
 const whitespaceStagedCheck = spawnSync("git", ["diff", "--cached", "--check"], { encoding: "utf8", env: childEnv() });
 setStatic("whitespaceCheck", {
-  status: whitespaceCheck.status === 0 && whitespaceCheck.stdout.trim() === "" &&
+  status: whitespaceCheck.status === 0 && whitespaceStagedCheck.status === 0 && whitespaceCheck.stdout.trim() === "" &&
       whitespaceStagedCheck.stdout.trim() === ""
     ? "PASS"
     : "FAIL",
@@ -270,7 +278,6 @@ const stage3Suites: SuiteSpec[] = [
   { key: "r14c", script: "tests/stage3/run-r14c.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "r14cToolImages", script: "tests/stage3/run-r14c-tool-images.ts", timeoutMs: 120_000 },
   { key: "sdkS3Probes", script: "tests/stage3/run-sdk-s3-probes.ts", timeoutMs: 20 * 60_000 },
-  // Sample watchdog latency before the Docker and browser integration suites.
   { key: "post-stage3-migration", script: "tests/stage3/run-post-stage3-migration.ts", timeoutMs: 5 * 60_000 },
   { key: "r08cMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["24", "14"], timeoutMs: 5 * 60_000 },
   { key: "r08dMigration", script: "tests/stage3/run-post-stage3-migration.ts", args: ["24", "15"], timeoutMs: 5 * 60_000 },
@@ -386,11 +393,26 @@ try {
     // Suites serialize: shared Docker daemon, shared Edge binary, wall-clock ready budgets.
     for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
       const week2RunId = spec.key === "week2" ? randomUUID() : undefined;
+      const docker: { receipt?: string } | undefined =
+        ["sandboxPipeline", "bgWorker", "demo10min"].includes(spec.key) ? {} : undefined;
       const item = runChildItem(
         path.resolve(LOCKED_NODE_EXE),
         [path.resolve(spec.script), ...(spec.args ?? [])],
-        { timeoutMs: spec.timeoutMs, week2RunId },
+        { timeoutMs: spec.timeoutMs, week2RunId, docker },
       );
+      if (docker && item.status === "FAIL" && docker.receipt) {
+        // spawnSync has reaped the controller. Never trust child-supplied installation hashes.
+        try {
+          const { cleanupStage3Installations, controllerOwner } = await import("./docker-test-cleanup.ts");
+          const owner = controllerOwner(spec.key, docker.receipt, path.join(dataDir, "demo"));
+          await cleanupStage3Installations([owner.installation], owner.label);
+          item.dockerFallback = "PASS";
+        } catch {
+          item.dockerFallback = "FAIL";
+          item.stderrTail = (item.stderrTail ?? "") + "\nParent Docker cleanup failed; inspect this run's resources.";
+        }
+        console.log(`[run-all] ${spec.key} Docker fallback ${item.dockerFallback}`);
+      }
       const cleanup = (item.parsed as { dockerCleanup?: { runId: string; status: string } } | undefined)?.dockerCleanup;
       if (week2RunId && (cleanup?.runId !== week2RunId || cleanup.status !== "PASS")) {
         week2DockerFallback = await cleanupWeek2DockerRun(week2RunId);

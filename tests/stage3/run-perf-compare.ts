@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { killProcessForce } from "../fakes/platform-helpers.ts";
+import type { TestHost } from "./test-host.ts";
 // S3-PR7 performance comparison (TASKBOOK-3-STAGE3 §九, lines 227-239).
 // Same machine, same images, same fake model, same cache state, candidate HEAD versus
 // the perf baseline d159900 (checked out at --baseline-dir with this script copied to
@@ -9,7 +9,7 @@ import { killProcessForce } from "../fakes/platform-helpers.ts";
 // orchestration/watchdog/dreaming/demo are harvested from this round's suite evidence),
 // then writes the §九 comparison matrix with verdicts.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -125,87 +125,6 @@ async function benchFork(root: string): Promise<{ forkMs: number[]; historyEntri
 
 // ---------- Candidate-only scenario host (real Docker sandbox load) ----------
 
-interface LauncherHandle {
-  pid: number;
-  baseUrl: string;
-  runtimeEpoch: string;
-  stop: () => Promise<void>;
-  forceStop: () => Promise<void>;
-}
-
-function spawnPerfLauncher(configPath: string): Promise<LauncherHandle> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("AEGISPI_")) continue;
-    env[k] = v ?? "";
-  }
-  const child = spawn(LOCKED_NODE_EXE, [path.resolve("tests/stage3/demo-host-launcher.ts"), "--config", configPath], {
-    stdio: ["pipe", "pipe", "pipe"],
-    env,
-    windowsHide: true,
-  });
-  let stdout = "";
-  let stderr = "";
-  return new Promise<LauncherHandle>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Perf launcher start timeout. stderr=${stderr}`)), 30_000);
-    child.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString("utf8");
-    });
-    const onOut = (d: Buffer): void => {
-      stdout += d.toString("utf8");
-      for (const line of stdout.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("{")) continue;
-        try {
-          const parsed = JSON.parse(trimmed) as { ready?: boolean; pid?: number; baseUrl?: string; runtimeEpoch?: string };
-          if (parsed.ready && parsed.pid && parsed.baseUrl && parsed.runtimeEpoch) {
-            clearTimeout(timer);
-            child.stdout.off("data", onOut);
-            resolve({
-              pid: parsed.pid,
-              baseUrl: parsed.baseUrl,
-              runtimeEpoch: parsed.runtimeEpoch,
-              stop: async () => {
-                if (child.exitCode !== null) return;
-                child.kill("SIGTERM");
-                await new Promise<void>((done) => {
-                  const t = setTimeout(() => {
-                    killProcessForce(parsed.pid!, { tree: true });
-                    done();
-                  }, 4000);
-                  child.once("exit", () => {
-                    clearTimeout(t);
-                    done();
-                  });
-                });
-              },
-              forceStop: async () => {
-                if (child.exitCode === null) child.kill("SIGKILL");
-                await new Promise<void>((done) => {
-                  if (child.exitCode !== null) return done();
-                  const t = setTimeout(() => done(), 3000);
-                  child.once("exit", () => {
-                    clearTimeout(t);
-                    done();
-                  });
-                });
-              },
-            });
-            return;
-          }
-        } catch {
-          // keep scanning
-        }
-      }
-    };
-    child.stdout.on("data", onOut);
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Perf launcher exited early (${String(code)}). stderr=${stderr}`));
-    });
-  });
-}
-
 interface SseBlock {
   t: number;
   event: string;
@@ -241,7 +160,7 @@ async function openSseCollector(url: string, cookie: string): Promise<{
             if (line.startsWith("event:")) event = line.slice(6).trim();
             else if (line.startsWith("data:")) data += line.slice(5).trim();
           }
-          blocks.push({ t: Date.now(), event, data });
+          blocks.push({ t: performance.now(), event, data });
           if (blocks.length > 600) blocks.splice(0, 300);
           index = buffer.indexOf("\n\n");
         }
@@ -274,7 +193,7 @@ function sampleWorkingSetKb(pid: number): number {
 }
 
 async function firstTokenSamples(opts: {
-  host: LauncherHandle;
+  host: TestHost;
   fakeModel: Awaited<ReturnType<typeof startFakeModelServer>>;
   cookie: string;
   conversationId: string;
@@ -289,12 +208,13 @@ async function firstTokenSamples(opts: {
   try {
     await new Promise((resolve) => setTimeout(resolve, 300));
     const samples: number[] = [];
+    const batch = randomUUID();
     for (let i = 0; i < count; i++) {
-      const text = `${perfToken}_${i}`;
+      const text = `${perfToken}_${batch}_${i}`;
       await fakeModel.queue({
         scripts: [{ kind: "text", modelId: routerId, text } as ScriptedResponse],
       });
-      const wallStart = Date.now();
+      const sampleStart = performance.now();
       const res = await fetch(`${host.baseUrl}/api/conversations/${conversationId}/chat`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: host.baseUrl, cookie },
@@ -302,17 +222,17 @@ async function firstTokenSamples(opts: {
       });
       assert.equal(res.status, 200, await res.clone().text());
       const hit = await new Promise<SseBlock | undefined>((resolve) => {
-        const deadline = Date.now() + 15_000;
+        const deadline = performance.now() + 15_000;
         const tick = () => {
-          const found = sse.blocks.find((b) => b.t >= wallStart && b.data.includes(text));
+          const found = sse.blocks.find((b) => b.t >= sampleStart && b.data.includes(text));
           if (found) return resolve(found);
-          if (Date.now() > deadline) return resolve(undefined);
+          if (performance.now() > deadline) return resolve(undefined);
           setTimeout(tick, 30);
         };
         tick();
       });
       assert.ok(hit, `first token event missing for sample ${i}`);
-      samples.push(hit.t - wallStart);
+      samples.push(hit.t - sampleStart);
       const currentKb = sampleWorkingSetKb(host.pid);
       if (currentKb > peakKbRef.value) peakKbRef.value = currentKb;
       await new Promise((resolve) => setTimeout(resolve, 60));
@@ -349,6 +269,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  const { performanceVerdict, firstTokenMs } = await import("./perf-verdict.ts");
   const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
@@ -356,7 +277,7 @@ async function main(): Promise<void> {
   const baselineDir = extra["baseline-dir"] ? path.resolve(extra["baseline-dir"]) : undefined;
   const skipBrowser = extra["skip-browser"] === "true";
   const skipLoad = extra["skip-load"] === "true";
-  const harvestDir = path.resolve(extra["harvest-dir"] ?? path.join("docs", "v2", "stage3-audit", "evidence"));
+  const harvestDir = extra["harvest-dir"] ? path.resolve(extra["harvest-dir"]) : undefined;
 
   const report: Record<string, unknown> = {
     suite: "stage3-perf-compare",
@@ -377,8 +298,13 @@ async function main(): Promise<void> {
   // 2. Baseline benches via the copied script (must exist; blocked otherwise).
   let baselineBenches: Record<string, unknown> | undefined;
   if (baselineDir) {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: baselineDir, encoding: "utf8" }).trim();
+    assert.equal(git("rev-parse", "HEAD"), PERF_BASELINE_SHA, "Unexpected performance reference");
+    git("diff", "--exit-code", "--quiet", "HEAD");
     const baselineScript = path.join(baselineDir, "tests", "stage3", "run-perf-compare.ts");
     if (existsSync(baselineScript)) {
+      assert.equal(readFileSync(baselineScript, "utf8").replaceAll("\r\n", "\n"),
+        readFileSync(import.meta.filename, "utf8").replaceAll("\r\n", "\n"), "Different benchmark script");
       const baselineOut = path.join(root, "baseline-bench.json");
       const run = spawnSync(LOCKED_NODE_EXE, [baselineScript, "--bench-only", baselineOut], {
         encoding: "utf8", cwd: baselineDir, timeout: 300_000, maxBuffer: 32 * 1024 * 1024,
@@ -403,15 +329,14 @@ async function main(): Promise<void> {
   } else {
     const { docker } = await import("../../src/capabilities/sandbox/resources.ts");
     const { sandboxInstallationId, SandboxJobService } = await import("../../src/capabilities/sandbox/index.ts");
-    const { cleanupStage3Installations } = await import("./docker-test-cleanup.ts");
+    const { cleanupStage3Installations, fixtureLabel } = await import("./docker-test-cleanup.ts");
     const executionImageId = await docker(["image", "inspect", "aegispi-stage3-execution:local", "--format", "{{.Id}}"]);
     const acquisitionImageId = await docker(["image", "inspect", "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]);
     const fixtureNetwork = "aegispi-s3-perf-fixture-" + randomUUID().slice(0, 8);
     const fixtureServer = fixtureNetwork + "-server";
     const fixtureLog = path.join(root, "fixture-access.jsonl");
     writeFileSync(fixtureLog, "");
-    let networkCreated = false;
-    let containerCreated = false;
+    const owner = fixtureLabel();
     const loadTemplate: SandboxTemplate = {
       id: "perf-load",
       principalId: "owner",
@@ -435,23 +360,6 @@ async function main(): Promise<void> {
         assertions: [{ id: "stdout", description: "Exit and stdout hash", expectedExitCode: 0, requiredOutputHash: "sha256:" + sha256Hex(fixtureText.toUpperCase()) }] },
     };
 
-    await docker(["network", "create", "--internal", "--subnet", "11.254.253.0/28", fixtureNetwork]);
-    networkCreated = true;
-    try {
-      await docker(["run", "-d", "--pull", "never", "--name", fixtureServer, "--network", fixtureNetwork,
-        "--network-alias", fixtureHost, "--mount", `type=bind,source=${root},target=/fixture-log`, baseImage, "node", "-e", `
-          const {createServer} = require("node:http");
-          const {appendFileSync} = require("node:fs");
-          createServer((req, res) => {
-            appendFileSync("/fixture-log/fixture-access.jsonl", "GET\\n");
-            res.end(${JSON.stringify(fixtureText)});
-          }).listen(80);
-        `]);
-      containerCreated = true;
-    } catch (err) {
-      await docker(["network", "rm", fixtureNetwork]).catch(() => {});
-      throw err;
-    }
 
     const fakeModel = await startFakeModelServer(path.join(root, "fake-model"));
     const perfDataDir = path.join(root, "perf-host");
@@ -467,9 +375,19 @@ async function main(): Promise<void> {
       consoleTokens: { owner: "SYNTHETIC_PERF_OWNER_TOKEN" },
     }, null, 2), "utf8");
 
-    let host: LauncherHandle | undefined;
+    let host: TestHost | undefined;
     try {
-      host = await spawnPerfLauncher(launcherConfigPath);
+      await docker(["network", "create", "--label", owner, "--internal", "--subnet", "11.254.253.0/28", fixtureNetwork]);
+      await docker(["run", "-d", "--label", owner, "--pull", "never", "--name", fixtureServer, "--network", fixtureNetwork,
+        "--network-alias", fixtureHost, "--mount", `type=bind,source=${root},target=/fixture-log`, baseImage, "node", "-e", `
+          const {createServer} = require("node:http");
+          const {appendFileSync} = require("node:fs");
+          createServer((req, res) => {
+            appendFileSync("/fixture-log/fixture-access.jsonl", "GET\\n");
+            res.end(${JSON.stringify(fixtureText)});
+          }).listen(80);
+        `]);
+      host = await (await import("./test-host.ts")).startTestHost(launcherConfigPath);
       const login = await fetch(`${host.baseUrl}/api/auth/login`, {
         method: "POST", headers: { "content-type": "application/json", origin: host.baseUrl },
         body: JSON.stringify({ token: "SYNTHETIC_PERF_OWNER_TOKEN" }),
@@ -512,12 +430,13 @@ async function main(): Promise<void> {
           db.close();
         }
       };
-      const loadDeadline = Date.now() + 120_000;
-      while (!(await loadJobRunning()) && Date.now() < loadDeadline) {
+      const loadDeadline = performance.now() + 120_000;
+      while (!(await loadJobRunning()) && performance.now() < loadDeadline) {
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
       assert.ok(await loadJobRunning(), "sandbox load job never reached RUNNING");
       const loadSamples = await firstTokenSamples({ host, fakeModel, cookie, conversationId, count: 30, peakKbRef: peakKb });
+      assert.ok(await loadJobRunning(), "load job ended before all 30 samples were collected");
       const snapRes = await fetch(`${host.baseUrl}/api/conversations/${conversationId}/snapshot`, { headers: { cookie } });
       const snap = (await snapRes.json()) as { backgroundWorkers?: Array<{ taskId: string }> };
       const worker = snap.backgroundWorkers?.at(-1);
@@ -529,20 +448,24 @@ async function main(): Promise<void> {
       assert.equal(cancel.status, 200);
       const { sandboxInstallationId } = await import("../../src/capabilities/sandbox/index.ts");
       const installationId = sandboxInstallationId(perfDataDir);
-      const residual: Array<[string, number]> = [];
-      for (const kind of ["container", "network", "volume"] as const) {
-        const listed = await docker([kind, "ls", ...(kind === "container" ? ["--all"] : []),
-          "--filter", `label=io.aegispi.stage3.installation=${installationId}`, "--quiet"]);
-        residual.push([kind, listed.split(/\r?\n/).filter(Boolean).length]);
-      }
+      const resourceCounts = async (installation: string) => {
+        const counts: Record<string, number> = {};
+        for (const kind of ["container", "network", "volume"] as const) {
+          const listed = await docker([kind, "ls", ...(kind === "container" ? ["--all"] : []),
+            "--filter", "label=io.aegispi.stage3.installation=" + installation, "--quiet"]);
+          counts[kind] = listed.split(/\r?\n/).filter(Boolean).length;
+        }
+        return counts;
+      };
+      const residual = await resourceCounts(installationId);
       firstToken = {
         idle: statsOf(idleSamples),
         underLoad: statsOf(loadSamples),
-        rule: "underLoad.p95 <= idle.p95 * 2 + 50ms",
-        rulePassed: percentile(loadSamples, 0.95) <= percentile(idleSamples, 0.95) * 2 + 50,
+        rule: "underLoad.p95 <= idle.p95 * 2 + 50ms, residual zero",
+        rulePassed: Object.values(residual).every(count => count === 0) && percentile(loadSamples, 0.95) <= percentile(idleSamples, 0.95) * 2 + 50,
         peakWorkingSetKb: peakKb.value,
         loadWorkerCancelled: true,
-        residualResources: Object.fromEntries(residual),
+        residualResources: residual,
       };
 
       // 4. Sandbox warm two-phase loop, 5 repeats against the same fixture.
@@ -552,43 +475,44 @@ async function main(): Promise<void> {
       ensureScope(db, { scopeId: "scope:default", allowedPrincipals: ["owner"], allowedTools: ["worker_run_sandbox_job"], allowedTargets: ["*"] });
       const service = new SandboxJobService({ db, dataDir: warmDataDir, templates: [warmTemplate],
         managedAcquisition: true, fixture: { network: fixtureNetwork } });
-      const warmRuns: Array<{ repeat: number; totalMs: number; state: string; cleanup: string }> = [];
-      for (let repeat = 0; repeat < 5; repeat++) {
-        const request = {
-          templateId: "perf-warm", runtimeEpoch: epoch.runtime_epoch, principalId: "owner", scopeId: "scope:default",
-          workerTaskId: `perf-warm-worker-${repeat}`, callId: `perf-warm-call-${repeat}`,
-          signal: new AbortController().signal, isAuthorized: () => true,
+      try {
+        const warmRuns: Array<{ repeat: number; totalMs: number; state: string; cleanup: string }> = [];
+        for (let repeat = 0; repeat < 5; repeat++) {
+          const request = {
+            templateId: "perf-warm", runtimeEpoch: epoch.runtime_epoch, principalId: "owner", scopeId: "scope:default",
+            workerTaskId: `perf-warm-worker-${repeat}`, callId: `perf-warm-call-${repeat}`,
+            signal: new AbortController().signal, isAuthorized: () => true,
+          };
+          const started = performance.now();
+          const receipt = await service.run(request);
+          const totalMs = Math.round(performance.now() - started);
+          const rows = db.prepare("SELECT phase, state, cleanup_state FROM sandbox_jobs WHERE job_id = ?").all(receipt.jobId) as Array<
+            { phase: string; state: string; cleanup_state: string }
+          >;
+          assert.equal(receipt.state, "COMPLETED", JSON.stringify(receipt));
+          assert.ok(rows.length === 2 && rows.every((row) => row.state === "COMPLETED" && row.cleanup_state === "CLEANED"));
+          warmRuns.push({ repeat, totalMs, state: receipt.state, cleanup: "CLEANED" });
+        }
+        const warmElapsed = warmRuns.map((run) => run.totalMs);
+        const resources = await resourceCounts(sandboxInstallationId(warmDataDir));
+        const clean = Object.values(resources).every(count => count === 0);
+        sandboxWarm = {
+          repeats: warmRuns,
+          p50Ms: Math.round(percentile(warmElapsed, 0.5)),
+          p95Ms: Math.round(percentile(warmElapsed, 0.95)),
+          maxMs: Math.max(...warmElapsed),
+          targetFirstRoundMs: 15_000,
+          targetMet: Math.max(...warmElapsed) <= 15_000 && clean,
+          residualResources: resources, residualZeroAssert: clean,
         };
-        const started = performance.now();
-        const receipt = await service.run(request);
-        const totalMs = Math.round(performance.now() - started);
-        const rows = db.prepare("SELECT phase, state, cleanup_state FROM sandbox_jobs WHERE job_id = ?").all(receipt.jobId) as Array<
-          { phase: string; state: string; cleanup_state: string }
-        >;
-        assert.equal(receipt.state, "COMPLETED", JSON.stringify(receipt));
-        assert.ok(rows.length === 2 && rows.every((row) => row.state === "COMPLETED" && row.cleanup_state === "CLEANED"));
-        warmRuns.push({ repeat, totalMs, state: receipt.state, cleanup: "CLEANED" });
-      }
-      const warmElapsed = warmRuns.map((run) => run.totalMs);
-      sandboxWarm = {
-        repeats: warmRuns,
-        p50Ms: Math.round(percentile(warmElapsed, 0.5)),
-        p95Ms: Math.round(percentile(warmElapsed, 0.95)),
-        maxMs: Math.max(...warmElapsed),
-        targetFirstRoundMs: 15_000,
-        targetMet: Math.max(...warmElapsed) <= 15_000,
-        residualZeroAssert: true,
-      };
-      db.close();
+      } finally { db.close(); }
     } finally {
-      await host?.stop().catch(() => {});
-      await fakeModel.stop().catch(() => {});
+      const stopped = await Promise.allSettled([host?.stop(), fakeModel.stop()]);
       await cleanupStage3Installations([
         sandboxInstallationId(perfDataDir),
         sandboxInstallationId(path.join(root, "warm-service")),
-      ]);
-      if (containerCreated) await docker(["rm", "-f", fixtureServer]).catch(() => {});
-      if (networkCreated) await docker(["network", "rm", fixtureNetwork]).catch(() => {});
+      ], owner);
+      for (const result of stopped) if (result.status === "rejected") throw result.reason;
     }
   }
   report["firstToken"] = firstToken;
@@ -613,10 +537,11 @@ async function main(): Promise<void> {
     report["candidateBrowserE2e"] = candidateBrowser;
     if (baselineDir && existsSync(path.join(baselineDir, "tests", "stage2", "run-browser-e2e.ts"))) {
       const baselineBrowser = runBrowserE2e(baselineDir, path.join(root, "browser-baseline"));
-      const candidateMs = Number(candidateBrowser.firstTokenUiMetric.replace(/[^\d]/g, ""));
-      const baselineMs = Number(baselineBrowser.firstTokenUiMetric.replace(/[^\d]/g, ""));
+      const candidateMs = firstTokenMs(candidateBrowser.firstTokenUiMetric);
+      const baselineMs = firstTokenMs(baselineBrowser.firstTokenUiMetric);
       report["baselineBrowserE2e"] = baselineBrowser;
-      report["browserCoreRule"] = {
+      report["browserCoreRule"] = candidateMs === undefined || baselineMs === undefined || baselineMs <= 0
+        ? { blocked: "invalid first-token metric" } : {
         rule: "candidate firstTokenUiMetric <= 2x baseline",
         candidateMs, baselineMs,
         ratio: Number((candidateMs / baselineMs).toFixed(2)),
@@ -629,6 +554,7 @@ async function main(): Promise<void> {
 
   // 6. Harvest this round's suite evidence for the candidate-only rows.
   const readJson = (name: string): Record<string, unknown> | undefined => {
+    if (!harvestDir) return undefined;
     const file = path.join(harvestDir, name);
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : undefined;
   };
@@ -696,7 +622,7 @@ async function main(): Promise<void> {
   report["harvestDir"] = harvestDir;
 
   // 7. Verdicts against the §九 thresholds.
-  const verdicts: Record<string, unknown> = {};
+  const verdicts: Record<string, Record<string, unknown> & { passed?: boolean }> = {};
   const candidateWarmP95 = statsOf(candidateGov.warmMs).p95Ms;
   const baselineWarmP95 = baselineBenches
     ? ((baselineBenches["govOpen"] as { warm: { p95Ms: number } }).warm.p95Ms)
@@ -718,22 +644,22 @@ async function main(): Promise<void> {
     passed: candidateForkP95 <= 50,
   };
   if (firstToken && firstToken["rulePassed"] !== undefined) {
-    verdicts["firstTokenUnderLoad"] = { rule: firstToken["rule"], passed: firstToken["rulePassed"], ...firstToken };
+    verdicts["firstTokenUnderLoad"] = { rule: firstToken["rule"], passed: firstToken["rulePassed"] === true, ...firstToken };
   }
   if (sandboxWarm) {
-    verdicts["sandboxWarmTwoPhase"] = { rule: "each repeat <= 15s, residual zero", passed: sandboxWarm["targetMet"] };
+    verdicts["sandboxWarmTwoPhase"] = { rule: "each repeat <= 15s, residual zero", passed: sandboxWarm["targetMet"] === true };
   }
   if (typeof report["browserCoreRule"] === "object" && report["browserCoreRule"] !== null) {
-    verdicts["browserCore"] = report["browserCoreRule"];
+    verdicts["browserCore"] = report["browserCoreRule"] as Record<string, unknown>;
   }
-  report["verdicts"] = verdicts;
+  const result = performanceVerdict(verdicts);
+  Object.assign(report, result, { verdicts });
 
   const outPath = path.join(evidenceDir, "stage3-perf-comparison.json");
   writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
-  console.log(JSON.stringify({ status: "PASS", outPath, verdicts }, null, 2));
-  if (!cli.keepData && !evidenceDir.startsWith(root)) {
-    await rmDirWithRetry(root).catch(() => {});
-  }
+  if (!cli.dataDir && !cli.keepData && !evidenceDir.startsWith(root)) await rmDirWithRetry(root);
+  console.log(JSON.stringify({ ...result, outPath, verdicts }, null, 2));
+  process.exitCode = result.status === "PASS" ? 0 : result.status === "FAIL" ? 1 : 2;
 }
 
 main().catch((err) => {

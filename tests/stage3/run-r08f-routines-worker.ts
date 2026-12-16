@@ -49,11 +49,11 @@ let now = Date.parse("2026-12-01T12:00:00Z");
 const day = 86_400_000;
 
 async function until<T>(read: () => T | undefined | Promise<T | undefined>, label: string): Promise<T> {
-  const deadline = Date.now() + 12_000;
+  const deadline = performance.now() + 12_000;
   for (;;) {
     const value = await read();
     if (value !== undefined) return value;
-    assert.ok(Date.now() < deadline, label);
+    assert.ok(performance.now() < deadline, label);
     await delay(35);
   }
 }

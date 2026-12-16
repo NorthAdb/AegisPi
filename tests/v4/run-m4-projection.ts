@@ -49,8 +49,8 @@ const latch = () => {
 const slowWatch = latch(), slowFeed = latch();
 let watchTurns = 0, feedTurns = 0;
 const observed = async (predicate: () => boolean) => {
-  const end = Date.now() + 8_000;
-  while (!predicate() && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+  const end = performance.now() + 8_000;
+  while (!predicate() && performance.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
   return predicate();
 };
 const server = createServer(async (req, res) => {

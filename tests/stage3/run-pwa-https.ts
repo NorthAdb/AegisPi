@@ -14,7 +14,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import { generateSelfSignedTlsCert } from "../fakes/tls-cert.ts";
-import { findFreeLoopbackPort, findLocalBrowserExe, MinimalCdpClient, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
+import { waitForDevToolsTargets, findLocalBrowserExe, MinimalCdpClient, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
 import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
@@ -66,14 +66,13 @@ const proxy = createServer({ key: tls.keyPem, cert: tls.certPem }, (req, res) =>
 });
 
 async function launchPinnedBrowser() {
-  const debugPort = await findFreeLoopbackPort();
   const profile = path.join(root, "edge");
   mkdirSync(profile);
   const child = spawn(findLocalBrowserExe(), [
     "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     "--disable-background-networking", "--disable-component-update", "--disable-extensions", "--disable-sync",
     "--disable-features=msEdgeStartupBoost", "--no-proxy-server",
-    "--remote-allow-origins=*", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=" + debugPort,
+    "--remote-allow-origins=*", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
     "--user-data-dir=" + profile,
     "--enable-logging=stderr", "--v=0",
     "--ignore-certificate-errors-spki-list=" + spkiPin,
@@ -85,34 +84,23 @@ async function launchPinnedBrowser() {
   let cdp: MinimalCdpClient | undefined;
   const close = async () => {
     if (cdp) {
-      await Promise.race([cdp.send("Browser.close").catch(() => {}), delay(1500)]);
+      await Promise.race([cdp.send("Browser.close").catch(() => {}), delay(1500, undefined, { ref: false })]);
       cdp.close();
     }
     if (child.exitCode === null && child.signalCode === null && child.pid) {
       const exited = once(child, "exit");
-      if (!await Promise.race([exited.then(() => true), delay(1500, false)])) {
+      if (!await Promise.race([exited.then(() => true), delay(1500, false, { ref: false })])) {
         killProcessForce(child.pid, { tree: true });
-        await Promise.race([exited, delay(2000)]);
+        await Promise.race([exited, delay(2000, undefined, { ref: false })]);
       }
     }
   };
   try {
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      const endpoint = await fetch("http://127.0.0.1:" + debugPort + "/json/list", {
-        signal: AbortSignal.timeout(500),
-      }).catch(() => null);
-      const targets = await endpoint?.json() as Array<{ type: string; webSocketDebuggerUrl?: string }> | undefined;
-      const ws = targets?.find((target) => target.type === "page")?.webSocketDebuggerUrl;
-      if (ws) {
-        cdp = await MinimalCdpClient.connect(ws);
-        await cdp.send("Page.enable");
-        await cdp.send("Runtime.enable");
-        return { cdp, close };
-      }
-      await delay(100);
-    }
-    throw new Error("Pinned Edge could not open its DevTools endpoint. Exit code " + child.exitCode + ": " + stderr);
+    const { pageWsUrl } = await waitForDevToolsTargets(profile, child, () => stderr);
+    cdp = await MinimalCdpClient.connect(pageWsUrl);
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    return { cdp, close };
   } catch (error) {
     await close();
     throw error;

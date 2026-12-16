@@ -80,9 +80,9 @@ const token = "SYNTHETIC_OPERATOR_THINKING_TOKEN";
 const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
 let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 async function until(check: () => boolean | Promise<boolean>) {
-  const deadline = Date.now() + 10_000;
+  const deadline = performance.now() + 10_000;
   while (!await check()) {
-    assert.ok(Date.now() < deadline, "timed out waiting for fixture condition");
+    assert.ok(performance.now() < deadline, "timed out waiting for fixture condition");
     await delay(30);
   }
 }

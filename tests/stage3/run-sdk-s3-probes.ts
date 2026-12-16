@@ -1,3 +1,4 @@
+import { removeTestScratch } from "./scratch.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -81,8 +82,8 @@ async function openTrace() {
 }
 
 async function until<T>(read: () => T | undefined | Promise<T | undefined>): Promise<T> {
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + 20_000;
+  while (performance.now() < deadline) {
     const result = await read();
     if (result !== undefined) return result;
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -209,4 +210,5 @@ if (childDirectory) {
   } finally {
     await harness.close(context);
   }
+  removeTestScratch(directory, "aegis-stage3-sdk-");
 }

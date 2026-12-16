@@ -8,10 +8,11 @@ import { answer, benchEnvironment, report, withScratch } from "./support.ts";
 
 function evidence(script: string, args: string[] = []) {
   const result = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", timeout: 120_000 });
-  if (result.status !== 0) {
+  if (result.error || result.signal || result.status !== 0) {
     const detail = (result.stderr || "").match(/(?:AssertionError|TypeError|Error)[^\r\n]*/)?.[0]
       ?.replace(/(?:[A-Za-z]:[\\/]|\/(?:tmp|home|mnt|Users|var)\/)[^\s'"]+/g, "<scratch>");
-    throw new Error(script + " failed (exit " + result.status + ") " + (detail ?? ""));
+    const reason = (result.error as NodeJS.ErrnoException | undefined)?.code ?? result.signal ?? "exit " + result.status;
+    throw new Error(script + " failed (" + reason + ") " + (detail ?? ""));
   }
   return JSON.parse(result.stdout.trim().split(/\r?\n/).at(-1)!);
 }

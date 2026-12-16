@@ -35,8 +35,8 @@ child.stdout.on("data", (chunk) => { output += chunk.toString(); });
 child.stderr.on("data", (chunk) => { errors += chunk.toString(); });
 const closed = once(child, "close");
 async function until<T>(check: () => T | null | Promise<T | null>): Promise<T> {
-  const end = Date.now() + 25_000;
-  while (Date.now() < end) {
+  const end = performance.now() + 25_000;
+  while (performance.now() < end) {
     const result = await check();
     if (result !== null) return result;
     assert.equal(child.exitCode, null, errors);

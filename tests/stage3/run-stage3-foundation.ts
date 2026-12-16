@@ -1,3 +1,4 @@
+import { removeTestScratch } from "./scratch.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
@@ -228,11 +229,11 @@ try {
     if (reason === "revoked") revokeSourceReadGrant(host.govDb, { grantId: grant.grant_id, reason: "fixture", now });
     assert.equal(sourceCheck().ok, false, reason);
     await host.submitChatCommand({ runtimeEpoch, conversationId: id, principalId, chatKey: "blocked-" + reason, content: "Synthetic source authorization check" });
-    const deadline = Date.now() + 8_000;
+    const deadline = performance.now() + 8_000;
     const denied = host.govDb.prepare(`SELECT 1 FROM audit_events WHERE event_type = 'budget_denied'
       AND json_extract(details_json, '$.conversationId') = ? AND details_json LIKE '%source_read_revoked%'`);
     while (!denied.get(id)) {
-      assert.ok(Date.now() < deadline, "Expected a physical-send denial for " + reason);
+      assert.ok(performance.now() < deadline, "Expected a physical-send denial for " + reason);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     const snapshot = await fetch(snapshotUrl, { headers: { cookie: recoveryCookie } });
@@ -395,3 +396,4 @@ try {
     try { await host?.close(); } finally { await model.stop(); }
   }
 }
+removeTestScratch(directory, "aegis-stage3-foundation-");

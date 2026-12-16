@@ -53,9 +53,9 @@ function schema(db: DatabaseSync): number {
 }
 
 async function until(check: () => boolean | Promise<boolean>): Promise<void> {
-  const end = Date.now() + 10_000;
+  const end = performance.now() + 10_000;
   while (!await check()) {
-    assert.ok(Date.now() < end, "fixture condition timed out");
+    assert.ok(performance.now() < end, "fixture condition timed out");
     await delay(25);
   }
 }

@@ -1,4 +1,5 @@
 // Hosted evidence index, not a grader. A zero command exit never substitutes for an R01–R06 audit.
+import { publishCommandSummary } from "./ci-summary.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -230,7 +231,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   }
   const [entry, ...args] = command.split(" ");
   assert(entry);
-  const started = Date.now();
+  const started = performance.now();
   console.log("::group::node " + command);
   const program = scriptRoot ? join(scriptRoot, entry) : entry;
   const notRunReason = browserUnavailable ? "Chromium or Edge unavailable" :
@@ -247,7 +248,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
       [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",
     receipt, browser,
-    exitCode: child?.status ?? null, signal: child?.signal ?? null, durationMs: Date.now() - started, notRunReason,
+    exitCode: child?.status ?? null, signal: child?.signal ?? null, durationMs: Math.round(performance.now() - started), notRunReason,
   };
   if (compareSigned && row.status !== "PASS") {
     // Preserve only the failure classification. Other failures, setup
@@ -402,6 +403,8 @@ try {
       ({ command, browser, status, exitCode })), visual }));
   if (failed || visual.some(v => !v.verified)) process.exitCode = 1;
 } finally {
-  save();
-  rmSync(scratch, { recursive: true, force: true });
+  try {
+    save();
+    publishCommandSummary(commands);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
 }

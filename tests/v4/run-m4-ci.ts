@@ -1,5 +1,6 @@
 // M4 hosted receipts. Mandatory commands fail closed; record every independent
 // outcome, never replace a failed command with its comparison or an old score.
+import { publishCommandSummary } from "./ci-summary.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -271,14 +272,14 @@ function run(command: string, cwd = candidate, browser?: Engine, enabled = true,
     browser, status: "NOT_RUN", exitCode: null, signal: null, durationMs: 0,
   };
   console.log("Starting " + row.checkout + " " + (browser ?? "") + " " + row.command);
-  const start = Date.now();
+  const start = performance.now();
   if (!enabled) row.issue = "HOSTED_BROWSER_MISSING";
   else if (!existsSync(join(cwd, entry))) row.issue = "REQUIRED_ENTRY_MISSING";
   else {
     const child = spawnSync(process.execPath, [entry, ...rest, ...args], {
       cwd, encoding: "utf8", windowsHide: true, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
     });
-    row.durationMs = Date.now() - start;
+    row.durationMs = Math.round(performance.now() - start);
     row.exitCode = child.status;
     row.signal = child.signal;
     row.status = "FAIL";
@@ -425,6 +426,8 @@ try {
     if (engine !== "default") assert(products[0]?.startsWith(engine === "edge" ? "Edg/" : "Chrome/"));
   }
 } finally {
-  save();
-  rmSync(scratch, { recursive: true, force: true });
+  try {
+    save();
+    publishCommandSummary(commands);
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
 }

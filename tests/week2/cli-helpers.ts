@@ -152,8 +152,8 @@ export class MinimalCdpClient {
   }
 
   async waitFor<T>(fnExpr: string, timeoutMs = 20_000): Promise<T> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
+    const deadline = performance.now() + timeoutMs;
+    while (performance.now() < deadline) {
       const val = await this.evalJs<T>(fnExpr);
       if (val) return val;
       await new Promise((r) => setTimeout(r, 80));
@@ -179,86 +179,50 @@ export interface HeadlessBrowserHandle {
   close: () => Promise<void>;
 }
 
-async function waitForDevToolsTargets(
-  debugPort: number,
+export async function waitForDevToolsTargets(
   profileDir: string,
   child: ChildProcessWithoutNullStreams,
   getStderr: () => string,
-  timeoutMs = 15_000,
-): Promise<{ pageWsUrl: string; browserWsUrl?: string }> {
-  const deadline = Date.now() + timeoutMs;
-  let exitObservedAt: number | null = null;
-  let exitCodeObserved: number | null = null;
-
-  const onExit = (code: number | null): void => {
-    exitObservedAt = Date.now();
-    exitCodeObserved = code;
-  };
-  child.once("exit", onExit);
-
-  try {
-    while (Date.now() < deadline) {
-      // Check DevToolsActivePort file or explicit HTTP /json/list on debugPort
-      let effectivePort = debugPort;
-      const activePortFile = path.join(profileDir, "DevToolsActivePort");
-      if (existsSync(activePortFile)) {
-        try {
-          const lines = readFileSync(activePortFile, "utf8").trim().split(/\r?\n/);
-          const parsedPort = Number(lines[0]);
-          if (Number.isInteger(parsedPort) && parsedPort > 0) {
-            effectivePort = parsedPort;
-          }
-        } catch {
-          // ignore race while writing file
-        }
+): Promise<{ pageWsUrl: string; debugPort: number }> {
+  const started = performance.now();
+  const timeoutMs = 30_000;
+  const activePortFile = path.join(profileDir, "DevToolsActivePort");
+  let exitObservedAt: number | undefined;
+  let stage = "waiting for DevToolsActivePort";
+  while (performance.now() - started < timeoutMs) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      exitObservedAt ??= performance.now();
+      if (performance.now() - exitObservedAt > 1500) {
+        throw new Error(`Browser exited early (${child.exitCode ?? child.signalCode}), ${stage}. stderr=${getStderr().slice(0, 400)}`);
       }
-
-      try {
-        const listRes = await fetch(`http://127.0.0.1:${effectivePort}/json/list`, {
+    }
+    try {
+      const [port, endpoint] = readFileSync(activePortFile, "utf8").split(/\r?\n/);
+      const debugPort = Number(port);
+      if (endpoint?.startsWith("/devtools/browser/") && Number.isInteger(debugPort) && debugPort > 0 && debugPort <= 65535) {
+        stage = "waiting for CDP HTTP";
+        const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`, {
           signal: AbortSignal.timeout(1000),
         });
-        if (listRes.ok) {
-          const targets = (await listRes.json()) as Array<{ type: string; webSocketDebuggerUrl?: string }>;
-          const pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-          if (pageTarget?.webSocketDebuggerUrl) {
-            let browserWsUrl: string | undefined;
-            try {
-              const verRes = await fetch(`http://127.0.0.1:${effectivePort}/json/version`, {
-                signal: AbortSignal.timeout(1000),
-              });
-              if (verRes.ok) {
-                const ver = (await verRes.json()) as { webSocketDebuggerUrl?: string };
-                browserWsUrl = ver.webSocketDebuggerUrl;
-              }
-            } catch {
-              // optional
-            }
-            return { pageWsUrl: pageTarget.webSocketDebuggerUrl, browserWsUrl };
-          }
+        if (response.ok) {
+          stage = "waiting for page target";
+          const targets = await response.json() as Array<{ type: string; webSocketDebuggerUrl?: string }>;
+          const pageWsUrl = targets.find(t => t.type === "page" && t.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
+          if (pageWsUrl) return { pageWsUrl, debugPort };
         }
-      } catch {
-        // not listening yet
       }
-
-      // If parent process exited AND HTTP endpoint still not reachable after 1.5s grace, bail cleanly
-      if (exitObservedAt !== null && Date.now() - exitObservedAt > 1500) {
-        throw new Error(
-          `Browser exited early (${String(exitCodeObserved)}) before CDP ready on port ${effectivePort}. stderr=${getStderr().slice(0, 400)}`,
-        );
-      }
-
-      await new Promise((r) => setTimeout(r, 120));
+    } catch {
+      // The port file and the HTTP listener can become ready at different times.
     }
-    throw new Error(`Browser CDP start timeout on port ${debugPort}. stderr=${getStderr().slice(0, 400)}`);
-  } finally {
-    child.off("exit", onExit);
+    await new Promise(resolve => setTimeout(resolve, 120));
   }
+  throw new Error(`Browser CDP start timeout (${timeoutMs}ms, ${stage}). stderr=${getStderr().slice(0, 400)}`);
 }
 
 /**
  * Reliable Windows Edge/Chrome headless launcher:
  * - Always uses a fresh short ASCII temp user-data-dir under os.tmpdir() (avoids long paths / junctions).
- * - Allocates an explicit free loopback debug port and polls HTTP /json/list + DevToolsActivePort (not only stderr).
+ * - Chromium binds its own loopback port atomically and publishes it in the fresh profile.
  * - Retries across headless modes ("--headless=new", "--headless") if Edge exits early.
  * - Gracefully closes via CDP Browser.close, then taskkill /T /F, then retryable rmSync to avoid Windows EBUSY!
  */
@@ -270,7 +234,6 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
   for (const headlessFlag of modes) {
     const profileDir = path.join(os.tmpdir(), `agp-edge-${randomUUID().slice(0, 8)}`);
     mkdirSync(profileDir, { recursive: true });
-    const debugPort = await findFreeLoopbackPort();
     const child = spawn(
       exe,
       [
@@ -285,7 +248,7 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
         "--disable-component-update",
         "--disable-features=msEdgeStartupBoost",
         "--remote-allow-origins=*",
-        `--remote-debugging-port=${debugPort}`,
+        "--remote-debugging-port=0",
         `--user-data-dir=${profileDir}`,
         "--enable-logging=stderr",
         "--v=0",
@@ -300,13 +263,7 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
     });
 
     try {
-      const { pageWsUrl } = await waitForDevToolsTargets(
-        debugPort,
-        profileDir,
-        child,
-        () => stderr,
-        12_000,
-      );
+      const { pageWsUrl, debugPort } = await waitForDevToolsTargets(profileDir, child, () => stderr);
       const cdp = await MinimalCdpClient.connect(pageWsUrl);
       await cdp.send("Page.enable");
       await cdp.send("Runtime.enable");
@@ -322,7 +279,7 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
           try {
             await Promise.race([
               cdp.send("Browser.close").catch(() => {}),
-              new Promise((r) => setTimeout(r, 1500)),
+              new Promise((r) => setTimeout(r, 1500).unref()),
             ]);
           } catch {
             // ignore
@@ -331,13 +288,13 @@ export async function launchReliableHeadlessBrowser(): Promise<HeadlessBrowserHa
           if (child.exitCode === null && child.signalCode === null && child.pid) {
             await Promise.race([
               new Promise<void>((r) => child.once("exit", () => r())),
-              new Promise<void>((r) => setTimeout(r, 1500)),
+              new Promise<void>((r) => setTimeout(r, 1500).unref()),
             ]);
             if (child.exitCode === null && child.signalCode === null) {
               killProcessForce(child.pid, { tree: true });
               await Promise.race([
                 new Promise<void>((r) => child.once("exit", () => r())),
-                new Promise<void>((r) => setTimeout(r, 2000)),
+                new Promise<void>((r) => setTimeout(r, 2000).unref()),
               ]);
             }
           }

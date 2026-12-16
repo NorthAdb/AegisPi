@@ -389,8 +389,8 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
 
     // Observe >= 2 distinct progressive partial renders in DOM before completion!
     const seenPartials = new Set<string>();
-    const streamPollStart = Date.now();
-    while (Date.now() - streamPollStart < 10_000) {
+    const streamPollStart = performance.now();
+    while (performance.now() - streamPollStart < 10_000) {
       const state = await cdp.evalJs<{ partial: string; finalText: string }>(`(() => ({
         partial: document.querySelector('[data-live-partial-text]')?.textContent || '',
         finalText: Array.from(document.querySelectorAll('[data-message-role="assistant"]')).map(e => e.textContent || '').join('\\n')
@@ -664,9 +664,9 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
       await submitCapCheck(conversationId, runtimeEpoch);
     }
     await submitCapCheck(existing.conversations[0]!.conversationId, existing.activeRuntimeEpoch);
-    const capDeadline = Date.now() + 15_000;
+    const capDeadline = performance.now() + 15_000;
     let sentCaps: string[] = [];
-    while (Date.now() < capDeadline) {
+    while (performance.now() < capDeadline) {
       const arrivals = (await fakeModel.stats()).records.slice(modelRequestsBefore);
       sentCaps = arrivals.map((request) => `${request.model}:${request.maxTokens ?? request.maxCompletionTokens}`);
       if (sentCaps.length >= 3) break;
@@ -838,9 +838,9 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     await setDisclosure(false);
     const priorPhysicalRequests = (await fakeModel.stats()).totalPhysicalRequests;
     await submitCapCheck(existing.conversations[0]!.conversationId, existing.activeRuntimeEpoch);
-    const oldModelDeadline = Date.now() + 10_000;
+    const oldModelDeadline = performance.now() + 10_000;
     let resumed = false;
-    while (!resumed && Date.now() < oldModelDeadline) {
+    while (!resumed && performance.now() < oldModelDeadline) {
       resumed = (await fakeModel.stats()).totalPhysicalRequests > priorPhysicalRequests;
       if (!resumed) await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -868,8 +868,8 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     let budgetDenials = 0;
     let reservations = 0;
     try {
-      const timeout = Date.now() + 15_000;
-      while (Date.now() < timeout && budgetDenials === 0) {
+      const timeout = performance.now() + 15_000;
+      while (performance.now() < timeout && budgetDenials === 0) {
         budgetDenials = Number(readDb.prepare(`SELECT count(*) AS n FROM audit_events
           WHERE event_type = 'budget_denied' AND json_extract(details_json, '$.code') = 'task_budget_exceeded'`).get()?.["n"]);
         if (budgetDenials === 0) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -913,9 +913,9 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
           }).then(r => r.status)
         `);
         assert.ok(status === 202 || status === 200, `Synthetic message was not queued: ${status}`);
-        const deadline = Date.now() + 15_000;
+        const deadline = performance.now() + 15_000;
         let denied = false;
-        while (Date.now() < deadline && !denied) {
+        while (performance.now() < deadline && !denied) {
           denied = Boolean(memoryFixtureDb.prepare(`
             SELECT 1 FROM audit_events WHERE seq > ? AND event_type = 'budget_denied'
               AND json_extract(details_json, '$.conversationId') = ?

@@ -173,6 +173,11 @@ try {
   const tabsToSearchInput = await tabUntilFocused('[data-wiki-search-input]');
   keyboardSteps.push(`Tab x${tabsToSearchInput} -> focus [data-wiki-search-input]`);
   await cdp.send("Input.insertText", { text: "微信检索 22.23.5" });
+  // Wait for the controlled form to accept the query before dispatching Enter.
+  // Do not refocus or retry a submission: lost focus and duplicate events are failures.
+  await cdp.waitFor(`document.querySelector('[data-wiki-search-input]')?.value === '微信检索 22.23.5' &&
+    document.querySelector('[data-action="wiki-search-submit"]')?.disabled === false`);
+  assert.equal(await cdp.evalJs("document.activeElement === document.querySelector('[data-wiki-search-input]')"), true);
   await pressKey("Enter", "Enter", 13);
   keyboardSteps.push("Enter -> submit C2 search");
 

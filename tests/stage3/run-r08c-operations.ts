@@ -45,9 +45,9 @@ const pidRecord = () => JSON.parse(readFileSync(path.join(dataDir, "managed-host
 const wals = () => ["aegis-gov", "pi-durable"].map((file) =>
   statSync(path.join(dataDir, file + ".sqlite-wal"), { throwIfNoEntry: false })?.size ?? 0);
 async function until(check: () => boolean | Promise<boolean>) {
-  const end = Date.now() + 10_000;
+  const end = performance.now() + 10_000;
   while (!await check()) {
-    assert.ok(Date.now() < end, "Fixture condition did not settle.");
+    assert.ok(performance.now() < end, "Fixture condition did not settle.");
     await delay(80);
   }
 }

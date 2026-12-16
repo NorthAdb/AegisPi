@@ -1,3 +1,4 @@
+import { removeTestScratch } from "./scratch.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -378,9 +379,9 @@ if (process.argv[2] === "--crash-child") {
       const barrier = path.join(interruption.dir, "barrier");
       try {
         // The deadline covers host startup and replay setup before the exact kill point.
-        const deadline = Date.now() + 45_000;
+        const deadline = performance.now() + 45_000;
         while (!existsSync(barrier)) {
-          assert.ok(Date.now() < deadline && child.exitCode === null, "missing crash barrier " + phase);
+          assert.ok(performance.now() < deadline && child.exitCode === null, "missing crash barrier " + phase);
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         assert.ok(child.pid);
@@ -428,4 +429,5 @@ if (process.argv[2] === "--crash-child") {
       else process.env[key] = value;
     }
   }
+  removeTestScratch(root, "aegis-shadow-");
 }

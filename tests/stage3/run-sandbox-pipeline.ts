@@ -1,3 +1,4 @@
+import { removeTestScratch } from "./scratch.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -18,7 +19,7 @@ import { sandboxInstallationId, SandboxJobService, type SandboxTemplate } from "
 import { evaluateJobOracle } from "../../src/capabilities/sandbox/oracle.ts";
 import { docker, dockerIdentity, stageThreeResources } from "../../src/capabilities/sandbox/resources.ts";
 import { listWorkspaceFiles, readWorkspaceFile } from "../../src/capabilities/workspace/reader.ts";
-import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
+import { cleanupStage3Installations, fixtureLabel } from "./docker-test-cleanup.ts";
 
 if (process.argv[2] === "--crash-fixture") {
   await stageCrashFixture(process.argv[3]!);
@@ -122,7 +123,16 @@ const acquisitionImageId = await docker(["image", "inspect", process.env["AEGISP
   "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]);
 const executionImageId = await docker(["image", "inspect", process.env["AEGISPI_S3_TEST_EXECUTION_IMAGE"] ??
   "aegispi-stage3-execution:local", "--format", "{{.Id}}"]);
-const gateway = await docker(["run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "node", acquisitionImageId,
+const owner = fixtureLabel(directory);
+async function offlineProbe(args: string[]) {
+  try {
+    return await docker(["run", "--rm", "--label", owner, "--pull", "never", "--network", "none", ...args], 60_000);
+  } catch (error) {
+    await cleanupStage3Installations([], owner);
+    throw error;
+  }
+}
+const gateway = await offlineProbe(["--entrypoint", "node", acquisitionImageId,
   "--input-type=module", "-e", `
     import {parsePlan} from "/app/downloader.mjs";
     const denied = ["host.docker.internal", "127.0.0.1", "10.0.0.2", "localhost", "fixture.host-gateway.local"]
@@ -130,9 +140,9 @@ const gateway = await docker(["run", "--rm", "--pull", "never", "--network", "no
         {url: "http://" + host + "/fixture", destRelPath: "fixture", sha256: "0".repeat(64), maxSizeBytes: 64, mode: "file"}
       ]})).ok);
     console.log(denied ? "all_denied" : "unexpected_allow");
-  `], 60_000);
+  `]);
 assert.equal(gateway, "all_denied");
-const archiveChecks = await docker(["run", "--rm", "--pull", "never", "--network", "none", "--read-only",
+const archiveChecks = await offlineProbe(["--read-only",
   "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=2m", "--entrypoint", "node", acquisitionImageId, "--input-type=module", "-e", `
     import {extractTar} from "/app/downloader.mjs";
     import {writeFileSync} from "node:fs";
@@ -162,7 +172,7 @@ const archiveChecks = await docker(["run", "--rm", "--pull", "never", "--network
       passed++;
     }
     console.log(passed);
-  `], 60_000);
+  `]);
 assert.equal(archiveChecks, "6");
 
 const dataDir = path.join(directory, "host");
@@ -202,8 +212,6 @@ const request = {
   signal: new AbortController().signal, isAuthorized: () => true,
 };
 
-let networkCreated = false;
-let containerCreated = false;
 try {
   const disabled = new SandboxJobService({ db, dataDir, templates: [template], managedAcquisition: false });
   assert.equal((await disabled.run(request)).reason, "sandbox_managed_acquisition_disabled_or_template_missing");
@@ -218,9 +226,8 @@ try {
 
   // Only this private fixture network uses a synthetic IPv4 in the public range.
   // Both fixture and acquisition proxy are attached to internal networks.
-  await docker(["network", "create", "--internal", "--subnet", "11.254.249.0/28", fixtureNetwork]);
-  networkCreated = true;
-  await docker(["run", "-d", "--pull", "never", "--name", fixtureContainer, "--network", fixtureNetwork,
+  await docker(["network", "create", "--label", owner, "--internal", "--subnet", "11.254.249.0/28", fixtureNetwork]);
+  await docker(["run", "-d", "--label", owner, "--pull", "never", "--name", fixtureContainer, "--network", fixtureNetwork,
     "--network-alias", fixtureHost, "--mount", `type=bind,source=${directory},target=/fixture-log`, baseImage, "node", "-e", `
       const {createServer} = require("node:http");
       const {appendFileSync} = require("node:fs");
@@ -230,7 +237,6 @@ try {
         else res.writeHead(404).end();
       }).listen(80);
     `]);
-  containerCreated = true;
   // The real egress topology uses a local Docker DNS answer on a private IPv4 bridge.
   let checkedFormalTopology = false;
   const formal = new SandboxJobService({ db, dataDir, templates: [template], managedAcquisition: true, fixture: {
@@ -290,10 +296,10 @@ try {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--crash-fixture", config],
       { windowsHide: true, stdio: ["ignore", "inherit", "inherit"] });
     const exited = once(child, "exit");
-    const limit = Date.now() + 150_000;
+    const limit = performance.now() + 150_000;
     try {
       while (!existsSync(barrier)) {
-        assert.ok(child.exitCode === null && Date.now() < limit, "Missing Docker crash barrier for " + phase);
+        assert.ok(child.exitCode === null && performance.now() < limit, "Missing Docker crash barrier for " + phase);
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       assert.ok(child.pid);
@@ -362,11 +368,7 @@ try {
     cleanupCounts, recovery, forceKills, negativeChecks, archiveChecks: Number(archiveChecks), formalGatewayRejected: true, formalPrivateAddressBlocked: checkedFormalTopology, noNetworkInExecution: true }));
 } finally {
   try {
-    await cleanupStage3Installations([sandboxInstallationId(dataDir)]);
-    if (containerCreated) await docker(["container", "rm", "-f", fixtureContainer]);
-  } finally {
-    try {
-      if (networkCreated) await docker(["network", "rm", fixtureNetwork]);
-    } finally { db.close(); }
-  }
+    await cleanupStage3Installations([sandboxInstallationId(dataDir)], owner);
+  } finally { db.close(); }
 }
+removeTestScratch(directory, "aegis-stage3-sandbox-");

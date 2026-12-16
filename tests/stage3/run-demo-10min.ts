@@ -13,7 +13,7 @@ import { killProcessForce } from "../fakes/platform-helpers.ts";
 // Docker `--network none` job with a Host Oracle verdict. Hard cap 600 s; the 120 s
 // first-round target is reported, not asserted.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { startTestHost, type TestHost } from "./test-host.ts";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,14 +28,13 @@ import { grantModelDisclosure, grantSourceRead } from "../../src/governance/poli
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { WATCHDOG_STEER } from "../../src/runtime/watchdog.ts";
 import {
-  LOCKED_NODE_EXE,
   startFakeImapServer,
   startFakeModelServer,
   startFakeSmtpServer,
 } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
 import { findFreeLoopbackPort, launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../week2/cli-helpers.ts";
-import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
+import { cleanupStage3Installations, fixtureLabel } from "./docker-test-cleanup.ts";
 import { reviewConsoleThemes, watchConsole } from "./elanor-browser-evidence.ts";
 
 const DEMO_HARD_CAP_MS = 600_000;
@@ -61,94 +60,15 @@ const scripts = {
     ({ kind: "hold_then_text", ...(modelId ? { modelId } : {}), holdBarrierKey: key, text }),
 };
 
-interface SpawnedHost {
-  pid: number;
-  baseUrl: string;
-  port: number;
-  runtimeEpoch: string;
-  stop: () => Promise<void>;
-}
-
 let hostStderrTrail = "";
-
-function spawnDemoHost(opts: { configPath: string }): Promise<SpawnedHost> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.startsWith("AEGISPI_")) continue;
-    env[k] = v ?? "";
-  }
-  const child = spawn(
-    LOCKED_NODE_EXE,
-    [
-      path.resolve("tests/stage3/demo-host-launcher.ts"),
-      "--config", opts.configPath,
-    ],
-    {
-      stdio: ["pipe", "pipe", "pipe"],
-      env,
-      windowsHide: true,
-    },
-  );
-  let stdout = "";
-  let stderr = "";
-  return new Promise<SpawnedHost>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Demo host start timeout. stderr=${stderr}`)), 30_000);
-    child.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString("utf8");
-    });
-    const onOut = (d: Buffer): void => {
-      stdout += d.toString("utf8");
-      for (const line of stdout.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("{")) continue;
-        try {
-          const parsed = JSON.parse(trimmed) as { ready?: boolean; pid?: number; baseUrl?: string; port?: number; runtimeEpoch?: string };
-          if (parsed.ready && parsed.pid && parsed.baseUrl && parsed.runtimeEpoch) {
-            clearTimeout(timer);
-            child.stdout.off("data", onOut);
-            child.stderr.on("data", (d: Buffer) => {
-              hostStderrTrail += d.toString("utf8");
-              if (hostStderrTrail.length > 8000) hostStderrTrail = hostStderrTrail.slice(-8000);
-            });
-            resolve({
-              pid: parsed.pid,
-              baseUrl: parsed.baseUrl,
-              port: parsed.port ?? 0,
-              runtimeEpoch: parsed.runtimeEpoch,
-              stop: async () => {
-                if (child.exitCode !== null) return;
-                child.kill("SIGTERM");
-                await new Promise<void>((done) => {
-                  const t = setTimeout(() => {
-                    killProcessForce(parsed.pid!, { tree: true });
-                    done();
-                  }, 4000);
-                  child.once("exit", () => {
-                    clearTimeout(t);
-                    done();
-                  });
-                });
-              },
-            });
-            return;
-          }
-        } catch {
-          // keep scanning
-        }
-      }
-    };
-    child.stdout.on("data", onOut);
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Demo host exited early (${String(code)}). stderr=${stderr}`));
-    });
-  });
+function recordHostError(chunk: string) {
+  hostStderrTrail = (hostStderrTrail + chunk).slice(-8000);
 }
 
 async function until<T>(read: () => T | undefined | Promise<T | undefined>, label: string, timeoutMs = 15_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   let lastError = "";
-  while (Date.now() < deadline) {
+  while (performance.now() < deadline) {
     try {
       const value = await read();
       if (value !== undefined && value !== null) return value;
@@ -161,7 +81,7 @@ async function until<T>(read: () => T | undefined | Promise<T | undefined>, labe
 }
 
 async function main(): Promise<void> {
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   const args = parseWeek2CliArgs(process.argv.slice(2));
   const root = args.dataDir ? path.resolve(args.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-demo-"));
   const evidenceDir = args.evidenceDir ? path.resolve(args.evidenceDir) : root;
@@ -199,21 +119,6 @@ async function main(): Promise<void> {
   const fixtureServer = fixtureNetwork + "-server";
   const fixtureLog = path.join(root, "docker-fixture.log");
   writeFileSync(fixtureLog, "");
-  await docker(["network", "create", "--internal", "--subnet", "11.254.251.0/28", fixtureNetwork]);
-  let fixtureCreated = false;
-  try {
-    await docker(["run", "-d", "--pull", "never", "--name", fixtureServer, "--network", fixtureNetwork,
-      "--network-alias", fixtureHost, "--mount", `type=bind,source=${root},target=/fixture`, baseImage, "node", "-e", `
-        require("node:http").createServer((_req, res) => {
-          require("node:fs").appendFileSync("/fixture/docker-fixture.log", "GET\\n", { flush: true });
-          res.end(${JSON.stringify(fixtureContent)});
-        }).listen(80);
-      `]);
-    fixtureCreated = true;
-  } catch (err) {
-    await docker(["network", "rm", fixtureNetwork]).catch(() => {});
-    throw err;
-  }
   const sandboxTemplate: SandboxTemplate = {
     id: "demo-fixture",
     principalId,
@@ -249,9 +154,18 @@ async function main(): Promise<void> {
   const dreamingDomainSeeds = ["demo-dup", "demo-alt", "demo-revoke"];
   let revokeGrantId = "";
   const installationId = sandboxInstallationId(hostDataDir);
-  let host: SpawnedHost | undefined;
+  let host: TestHost | undefined;
   let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
+  const owner = fixtureLabel(root);
   try {
+    await docker(["network", "create", "--label", owner, "--internal", "--subnet", "11.254.251.0/28", fixtureNetwork]);
+    await docker(["run", "-d", "--label", owner, "--pull", "never", "--name", fixtureServer, "--network", fixtureNetwork,
+      "--network-alias", fixtureHost, "--mount", `type=bind,source=${root},target=/fixture`, baseImage, "node", "-e", `
+        require("node:http").createServer((_req, res) => {
+          require("node:fs").appendFileSync("/fixture/docker-fixture.log", "GET\\n", { flush: true });
+          res.end(${JSON.stringify(fixtureContent)});
+        }).listen(80);
+      `]);
     const seed = openGovernanceDb(path.join(hostDataDir, "aegis-gov.sqlite"));
     const seedNow = Date.now();
     ensureScope(seed.db, {
@@ -309,7 +223,7 @@ async function main(): Promise<void> {
       consoleTokens: { owner: consoleToken },
     }, null, 2), "utf8");
 
-    host = await spawnDemoHost({ configPath: launcherConfigPath });
+    host = await startTestHost(launcherConfigPath, recordHostError);
     browser = await launchReliableHeadlessBrowser();
     const cdp = browser.cdp as unknown as {
       send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -442,7 +356,7 @@ async function main(): Promise<void> {
 
     const timings: Record<string, number> = {};
     const mark = (label: string) => {
-      timings[label] = Date.now() - startedAt;
+      timings[label] = Math.ceil(performance.now() - startedAt);
     };
 
     // ---------- Segment A: foreground streaming, stop, steer, continue ----------
@@ -554,7 +468,7 @@ async function main(): Promise<void> {
       const outputVols = diagSpawn("docker", ["volume", "ls", "--filter", `label=io.aegispi.stage3.installation=${installationId}`, "--quiet"], { encoding: "utf8" }).stdout.trim().split(/\r?\n/).filter(Boolean);
       let reportJson = "";
       if (outputVols[0]) {
-        const catRes = diagSpawn("docker", ["run", "--rm", "--pull", "never", "--network", "none",
+        const catRes = diagSpawn("docker", ["run", "--rm", "--label", owner, "--pull", "never", "--network", "none",
           "--mount", `type=volume,source=${outputVols[0]},target=/downloads,readonly`, baseImage,
           "node", "-e", "try { process.stdout.write(require('node:fs').readFileSync('/downloads/report.json','utf8')); } catch (e) { process.stderr.write(String(e)); }"], { encoding: "utf8" });
         reportJson = `${catRes.stdout}${catRes.stderr}`.trim();
@@ -677,7 +591,7 @@ async function main(): Promise<void> {
     const preKillEpoch = host.runtimeEpoch;
     const killed = killProcessForce(host.pid!);
     assert.equal(killed.status, 0, killed.stderr);
-    host = await spawnDemoHost({ configPath: launcherConfigPath });
+    host = await startTestHost(launcherConfigPath, recordHostError);
     assert.equal(host.runtimeEpoch, preKillEpoch);
     cookie = await login();
     await cdp.send("Page.navigate", { url: host.baseUrl });
@@ -867,7 +781,7 @@ async function main(): Promise<void> {
     mark("F.end");
 
     // ---------- Evidence ----------
-    const totalMs = Date.now() - startedAt;
+    const totalMs = Math.ceil(performance.now() - startedAt);
     assert.ok(totalMs <= DEMO_HARD_CAP_MS, `demo exceeded hard cap: ${totalMs}ms`);
     const finalSmtp = await fakeSmtp.stats();
     const finalModel = await fakeModel.stats();
@@ -903,18 +817,11 @@ async function main(): Promise<void> {
     writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
     console.log(JSON.stringify({ status: "PASS", outPath, totalMs, segmentElapsedMs: timings }, null, 2));
   } finally {
-    await host?.stop().catch(() => {});
-    await cleanupStage3Installations([installationId]);
-    if (fixtureCreated) {
-      await docker(["rm", "-f", fixtureServer]).catch(() => {});
-    }
-    await docker(["network", "rm", fixtureNetwork]).catch(() => {});
-    await browser?.close().catch(() => {});
-    await fakeImap.stop().catch(() => {});
-    await fakeSmtp.stop().catch(() => {});
-    await fakeModel.stop().catch(() => {});
-    if (!args.dataDir) {
-      await rmDirWithRetry(root).catch(() => {});
+    const stopped = await Promise.allSettled([host?.stop(), browser?.close(), fakeImap.stop(), fakeSmtp.stop(), fakeModel.stop()]);
+    await cleanupStage3Installations([installationId], owner);
+    for (const result of stopped) if (result.status === "rejected") throw result.reason;
+    if (!args.dataDir && !args.keepData && !evidenceDir.startsWith(root)) {
+      await rmDirWithRetry(root);
     }
   }
 }

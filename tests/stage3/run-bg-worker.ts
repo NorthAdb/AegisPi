@@ -1,3 +1,4 @@
+import { removeTestScratch } from "./scratch.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -24,7 +25,7 @@ import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harnes
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeImapServer, startFakeModelServer } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
-import { cleanupStage3Installations } from "./docker-test-cleanup.ts";
+import { cleanupStage3Installations, fixtureLabel } from "./docker-test-cleanup.ts";
 
 if (process.argv[2] === "--worker-crash-child") {
   await runWorkerCrashChild(process.argv[3]!);
@@ -97,8 +98,8 @@ const scripts = {
 };
 
 async function until<T>(read: () => T | undefined | Promise<T | undefined>, label: string, timeoutMs = 12_000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
     const value = await read();
     if (value !== undefined) return value;
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -476,6 +477,7 @@ try {
     try { await host?.close(); } finally { await Promise.all([model.stop(), mail.stop()]); }
   }
 }
+removeTestScratch(root, "aegis-stage3-worker-");
 
 async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
   const network = "aegispi-s3-worker-fixture-" + randomUUID().slice(0, 8);
@@ -499,21 +501,20 @@ async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
     oracle: { schemaVersion: 1, oracleId: "worker-fixture", proposition: "Compute exact fixture output",
       assertions: [{ id: "stdout", description: "Exit and stdout hash", expectedExitCode: 0, requiredOutputHash: "sha256:" + sha256Hex(stdout) }] },
   };
-  let fixtureCreated = false;
+  const owner = fixtureLabel(root);
   const longRunning: SandboxTemplate = {
     ...sandbox, id: "worker-cancel", execution: { deadlineMs: 45_000, args: ["-e", "setInterval(() => {}, 1000);"] },
   };
   const elapsed = performance.now();
-  await docker(["network", "create", "--internal", "--subnet", "11.254.250.0/28", network]);
   try {
-    await docker(["run", "-d", "--pull", "never", "--name", server, "--network", network, "--network-alias", fixtureHost,
+    await docker(["network", "create", "--label", owner, "--internal", "--subnet", "11.254.250.0/28", network]);
+    await docker(["run", "-d", "--label", owner, "--pull", "never", "--name", server, "--network", network, "--network-alias", fixtureHost,
       "--mount", `type=bind,source=${root},target=/fixture`, baseImage, "node", "-e", `
         require("node:http").createServer((_req, res) => {
           require("node:fs").appendFileSync("/fixture/docker-fixture.log", "GET\\n", { flush: true });
           res.end(${JSON.stringify(content)});
         }).listen(80);
       `]);
-    fixtureCreated = true;
     host = await AegisHostRuntime.start({ ...config,
       stageThreeSandbox: { managedAcquisition: true, templates: [sandbox, longRunning] },
       stageThreeSandboxFixture: { network },
@@ -572,9 +573,7 @@ async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
       await host?.close();
       host = undefined;
     } finally {
-      await cleanupStage3Installations([sandboxInstallationId(config.dataDir)]);
-      try { if (fixtureCreated) await docker(["container", "rm", "-f", server]); }
-      finally { await docker(["network", "rm", network]); }
+      await cleanupStage3Installations([sandboxInstallationId(config.dataDir)], owner);
     }
   }
 }

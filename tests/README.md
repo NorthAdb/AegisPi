@@ -1,5 +1,43 @@
 # AegisPi 测试与评测目录说明（`tests/` & `evals/`）
 
+## 日常运行
+
+从仓库根使用锁定工具链。下列命令只使用合成数据和本地替身。最后一行会执行所选分组，首个失败后停止，终端保留原始命令、耗时和退出状态。
+
+```powershell
+$env:Path = 'D:\AegisPi\tools\node-v22.23.5;' + $env:Path
+node tests/check.ts
+node tests/check.ts search
+node tests/check.ts quick --run
+```
+
+| 使用场景 | 可选组名 | 前置条件 |
+| --- | --- | --- |
+| 快速定位 | `quick`、`search`、`review` | 根与 web 的锁定依赖、完整 Git 历史。quick 经 G04 执行基础检查 |
+| 功能回归 | `access`、`inbox`、`wiki`、`research`、`follow` | 涉及宿主页面时先运行 `npm run build --prefix web` |
+| 独立环境 | `browser`、`docker`、`watchdog` | 分别需要浏览器与生产构建、Docker 与基础镜像、空闲主机。不要并发跑重负载 |
+
+完整 Stage 3、双检出、历史重放、独立性能对照和真实模型评测都有额外要求，未纳入快捷组。完整性和 CI 入口在[盘点报告](CI-AUDIT.md)中列出。加新测试时按行为命名，历史编号仅用于回查。CI 步骤名应写明被验证的行为。若属于日常回归，在 [check.ts](check.ts) 登记对应分组，并执行 `node tests/check-infrastructure.ts` 检查路径和报告。
+
+## 按改动选测试
+
+先看 [测试与 CI 盘点](CI-AUDIT.md)，其中列出了作业覆盖、时间门禁与 Docker 清理规则。以下是定位问题的入口，正式验收仍按各阶段手册执行。
+
+在仓库根使用 Node 22.23.5、npm 10.9.9，首次运行安装根与 web 两套锁定依赖。Windows 可先执行 `$env:Path = 'D:\AegisPi\tools\node-v22.23.5;' + $env:Path`。浏览器用例先执行 `npm run build --prefix web`，使用独立临时目录与合成数据。
+
+| 要查什么 | 先运行 | 进一步核对 |
+| --- | --- | --- |
+| 导入方向、冻结文件、依赖完整性 | `node tests/stage3/run-all.ts --check-foundation` | `npm run typecheck` 和 `npm run build --prefix web` |
+| 权限、预算与 SDK | `npm run test:sdk-compat` | `npm run test:week1`、`node tests/stage2/run-p0-core.ts` |
+| 模型循环与额外调用 | `node tests/stage3/run-watchdog.ts --loop-evidence` | 去掉参数测完整熔断与性能 |
+| 投递、归档与恢复 | `node evals/v4-m2/run-e01-intake.ts` | `npm run eval:cognitive-bench:ci` 只跑离线流程 |
+| Wiki 检索、授权与修订 | `node tests/v4/run-wiki-terms.ts` | `run-vault-privacy.ts`、`run-wiki-revisions.ts --paired`、`run-m2-decisions.ts` 均在 tests/v4 |
+| 研究与引用 | `node tests/v4/run-m3-evidence.ts` | `node tests/v4/run-m3-recovery.ts` |
+| 关注与定时复查 | `node tests/v4/run-m4-evidence.ts` | `node tests/v4/run-m4-runtime.ts` |
+| 终审修复 | `node tests/v4/run-pilot.ts` | 同目录的 run-rc3 至 run-rc6 分别覆盖重试、采集、多源引用和派发前预算 |
+| 浏览器交互 | `node tests/v4/run-g05-browser-e2e.ts` | `node tests/v4/run-v4-integration.ts --views` |
+| Docker 回收 | `node tests/week2/run-docker-lifecycle.ts` | `node tests/stage3/run-docker-cleanup.ts`、`node tests/stage3/run-sandbox-pipeline.ts` |
+
 ## v4 候选版复验
 
 [终审记录](../docs/v4/FINAL-REVIEW.md)分列历史与当前检出。以下检查在仓库根运行，先按[快速启动](../README.md#双端快速启动)安装两套依赖并构建 Web。浏览器检查使用隔离数据与合成资料。
@@ -196,7 +234,7 @@ evals/
 | `run-demo-10min.ts` | **十分钟全链路演示**（真实 Edge `1280×800` + `390×844` + 真实 Docker）：A 前台流式/停止/纠偏/续跑 → B 后台沙箱 Worker + 工作区 + 邮件 → C 改稿保存 409 + 批准后 `Stop-Process -Force` 强杀重启展示 `结果待核对` → D 影子回放晋升/回滚 → E Watchdog → F 视图④记忆与失效刷新 |
 | `demo-host-launcher.ts` | 演示与性能脚本共用的正式宿主子进程启动器（`AegisHostRuntime` + `startWebServer`） |
 | `run-perf-compare.ts` | 同机性能对照脚本（对比基线 `d159900` 与当前候选：SQLite 冷暖打开、50 条历史裸 `fork`、后台负载首 token、两阶段沙箱暖启动 5 轮、Stage 2 浏览器核心指标） |
-| `docker-test-cleanup.ts` | 按 `io.aegispi.stage3.installation` 标签清理阶段三残留资源 |
+| `docker-test-cleanup.ts` | 按测试 UUID 和独立宿主身份回收。用 `run-docker-cleanup.ts` 核验强杀回执与并行隔离 |
 
 ### 3. `tests/stage2/`（阶段二回归）
 
@@ -225,7 +263,7 @@ evals/
 
 ## 三、Docker 镜像与临时容器机制
 
-### 1. 依赖的 3 个本机镜像（均按 SHA-256 钉死，运行期 `--pull never`）
+### 1. 依赖的 3 个本机镜像（Stage 3 固定基础摘要，Week 2 使用版本标签）
 
 | 镜像 | 来源 | 用途 |
 | --- | --- | --- |
@@ -233,7 +271,7 @@ evals/
 | `aegispi-stage3-acquisition:local` | [docker/acquisition/Dockerfile](../docker/acquisition/Dockerfile) | 受限获取镜像（低权限 `uid 999`，含 `downloader.mjs` 与 `proxy.mjs`，只下不执行） |
 | `aegispi-stage3-execution:local` | [docker/execution/Dockerfile](../docker/execution/Dockerfile) | 无网执行镜像（低权限 `uid 999`，含 `runner.mjs`，`--network none` 运行） |
 
-### 2. 两阶段沙箱容器生命周期（零常驻、零残留）
+### 2. 两阶段沙箱容器生命周期与残留检查
 
 每次阶段三沙箱作业均按「**能联网的不能跑代码，能跑代码的不能联网**」拆为两个隔离阶段：
 1. **Acquisition（获取阶段）**：创建内部隔离网 `internal` + 出口网 + `16 MB` `tmpfs` 内存卷 `output` → 启动保活容器 `holder`（`sleep 300`，防止 `tmpfs` 在写者退出瞬间被内核卸载）→ 启动唯一跨网白名单代理 `proxy` → 启动内网下载器 `worker` → 写者退出后用 `exporter` 只读导出并验签 → 立即销毁本阶段所有容器、卷与网络。
@@ -249,9 +287,9 @@ evals/
 
 ## 四、临时数据目录与磁盘介质约定
 
-- **默认落盘位置**：阶段二/三全部非冻结测试入口在不传 `--data-dir` 时，默认通过 `mkdtempSync(path.join(tmpdir(), ...))` 在系统临时目录创建一次性沙箱数据目录，运行结束后自动清理，**不在仓库根目录留存 `.tmp-*` 文件**。
-- **自定义目录**：所有 `run-*.ts` 入口均支持显式 `--data-dir <路径>`（例如指定到 `D:` 盘验证慢盘兼容性）与 `--evidence-dir <路径>`；传 `--keep-data` 可在结束后保留现场数据目录用于排障。
-- **性能差异提示**：治理库 `aegis-gov.sqlite` 强制启用 `WAL + PRAGMA synchronous = FULL`。在 NVMe SSD 上单事务刷盘约 `0.5–1 ms`，在机械硬盘（HDD）上约 `40 ms`；测试默认使用系统盘临时目录可显著缩短全量回归耗时，而真实自用通过 `src/index.ts --data-dir` 可自由放置于任意盘符。
+- 大部分脚本在系统临时目录下创建合成数据。仅对明确解析参数的脚本使用 `--data-dir`、`--evidence-dir`、`--keep-data`。始终传入全新隔离目录，禁止使用正式 Vault 或日常宿主目录。
+- 总审建议显式传入本轮独立证据目录。默认目录可能含截图、数据库和临时配置。异常退出或证据位于数据目录内时可能保留现场。不要按临时目录前缀批量删除。
+- 记录性能时注明介质和并发负载。治理库同步写入对磁盘等待敏感。计时用 `performance.now()`，业务到期时间使用产品时钟或显式注入时间。
 
 ---
 
@@ -289,7 +327,6 @@ Linux / WSL 对应命令（同版本 Node `22.23.5`）：
 
 ```sh
 npm run typecheck
-npx --prefix web tsc -p web/tsconfig.json --noEmit
 npm run build --prefix web
 node tests/stage3/run-all.ts --check-foundation
 npm run test:sdk-compat

@@ -184,8 +184,8 @@ try {
   const queryApproval = db.prepare("SELECT a.approval_id, p.proposal_id FROM approvals a JOIN proposals p USING(proposal_id) " +
     "WHERE p.tool_name=? AND p.conversation_id=? AND a.state='PENDING'");
   let writeApproval: ReturnType<typeof queryApproval.get>;
-  const deadline = Date.now() + 10_000;
-  while (!(writeApproval = queryApproval.get(writeName, String(writing.session.id))) && Date.now() < deadline) await delay(25);
+  const deadline = performance.now() + 10_000;
+  while (!(writeApproval = queryApproval.get(writeName, String(writing.session.id))) && performance.now() < deadline) await delay(25);
   assert.ok(writeApproval, (await records(writing.session)).slice(-4500));
   assert.equal(callCount(), 2);
   const conversationId = String(writing.session.id);
