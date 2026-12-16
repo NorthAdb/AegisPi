@@ -81,12 +81,14 @@ try {
         assert.equal(first.queuedScripts, 0);
         assert.deepEqual(first.records.map(r => r.model), auto ? [router, worker] : [router]);
         const firstRows = await proposals();
+        // The archived article compiles locally. Explicitly exercise the worker on pasted text too.
+        const manualWorker = verdict === "summary_only";
         let explicit = false;
         if (!auto) {
           assert.deepEqual(firstRows, [], "a lower verdict must not force a draft");
-          if (verdict === "skim") {
+          if (verdict === "skim" || manualWorker) {
             explicit = true;
-            await fake.queue({ scripts: [compile] });
+            if (manualWorker) await fake.queue({ scripts: [compile] });
             const triggered = await api.call(detail + received.id + "/compile-wiki", {});
             assert.equal(triggered.status, 202);
             await triggered.json();
@@ -96,13 +98,14 @@ try {
         const final = await fake.stats();
         assert.equal(final.queuedScripts, 0);
         const calls = final.records.map(r => r.model);
-        assert.deepEqual(calls, auto || explicit ? [router, worker] : [router]);
+        assert.deepEqual(calls, auto || manualWorker ? [router, worker] : [router]);
         const rows = await proposals();
         if (auto || explicit) {
           assert.equal(rows.length, 1, "grounded positive should reach review");
           assert.equal(rows[0].status, "PENDING");
           assert.equal(rows[0].originId, received.id);
-          assert.ok(final.records[1]!.markerHits?.[source]);
+          if (auto || manualWorker) assert.ok(final.records[1]!.markerHits?.[source]);
+          else assert.ok(rows[0].diff.includes(source), "local draft must retain the archived claim");
         } else {
           assert.deepEqual(rows, []);
         }
@@ -116,7 +119,7 @@ try {
     }
     return results;
   });
-  assert.deepEqual(requests, ["/failed", "/title-only", "/article"]);
+  assert.deepEqual(requests, ["/failed", "/failed", "/title-only", "/article"]);
   console.log(JSON.stringify({ id: "E01", status: "PASS", environment: benchEnvironment(),
     fetchFailures: 2, publisherRequests: requests.length, outcomes }));
 } finally {

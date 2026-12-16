@@ -87,7 +87,8 @@ export async function checkArchive() {
         assert.deepEqual(store.listProposals(owner, null, 10, 0), []);
       } finally { db.close(); }
     });
-    assert.deepEqual(requests, ["/failed", "/title-only", "/article"]);
+    // A 503 gets exactly one retry. An empty 200 and a duplicate get none.
+    assert.deepEqual(requests, ["/failed", "/failed", "/title-only", "/article"]);
     console.log(JSON.stringify({ id: "E01-archive", status: "PASS", environment: benchEnvironment(),
       unavailable: 2, archived: 1, duplicates: 1, publisherRequests: requests.length, immutable: true }));
   } finally { publisher.close(); }
