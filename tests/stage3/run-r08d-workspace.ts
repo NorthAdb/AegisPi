@@ -155,7 +155,7 @@ try {
   await has("[data-workspace-conflict]");
   const conflictScreens = await reviewConsoleThemes(cdp, out, "workspace-overwrite");
   await click("[data-workspace-overwrite]");
-  await cdp.waitFor("!document.querySelector('[data-workspace-conflict]') && Boolean(document.querySelector('[data-workspace-drop] select:not(:disabled)'))");
+  await cdp.waitFor("!document.querySelector('[data-workspace-conflict]') && Boolean(document.querySelector('[data-workspace-drop] [role=combobox]:not(:disabled)'))");
   assert.equal(readFileSync(path.join(inbox, "new.txt"), "utf8"), "Edge drop with confirmation");
   await drop("drop.txt", "Edge new file");
   await has('[data-workspace-preview="inbox/drop.txt"]');

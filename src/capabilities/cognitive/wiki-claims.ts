@@ -320,10 +320,16 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
       /project-test:|personal-decision:/iu.test(source.content)) return;
   const eligible = factsOf(source).filter(fact => {
     const text = fact.unit.text;
+    // Check markup on a projection only. Keep the archived quote and its
+    // offsets intact. Neither a version comparison nor a quoted package
+    // extra can open an HTML tag, a Markdown link or a Wiki link here.
+    const prose = input.pasted ? text : text
+      .replace(/>=(?=\d)/gu, "")
+      .replace(/\b(uv add|pip install) "([\w.-]+)\[[\w.,-]+\]"/gu, '$1 "$2"');
     return !/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(text) &&
       !/^(?:read|see|visit|view|check out|learn more|click|follow|join|sponsor)\b|contributing guide|sponsored|sign up|advertis|observability (?:and [a-z]+ )?platform|(?:documentation|guide) is available|^explore\b|we.ve (?:built|created|released)|推广|赞助/iu.test(text) &&
       !fact.record && !fact.context && text.length >= 14 && text.length <= 420 &&
-      /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(text) &&
+      /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(prose) &&
       !/https?:|[#*_]{2}/iu.test(text) &&
       source.content.indexOf(text) === source.content.lastIndexOf(text);
   });
@@ -341,10 +347,11 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     const hints = new Set((input.takeaways ?? []).flatMap(t => t.match(/\d+(?:\.\d+)+|(?:pip install|uv add|npm install) [\w.-]+/giu) ?? []));
     const priority = (s: string) => [...hints].some(hint => s.includes(hint)) ? 4 : /(?:需要|requires?) .{0,48}\d+\.\d+|预览版|暂不支持|仅支持|preset is under|(?:pip|npm) install|uv add|runtime|\d+\.\d+\+|\w+\.v\d/iu.test(s) ? 3 :
       /运行环境|依赖|限制|requires?|dependencies|runtime|framework|validation/iu.test(s) ? 2 : 0;
+    const prerequisite = /\bmust have [\w.-]+ .{0,80}\d+\.\d+|\binstall with (?:uv add|pip install|npm install)\b/iu;
     // A complete standalone prerequisite may sit next to navigation or a numbered step.
     for (const fact of eligible) {
       if (rows.length === 4) break;
-      if (/^(?:需要 [\w.-]+ [\d.]+\+|[\w.-]+ 预览版需|install using |(?:pip install|uv add|npm install) |[\w.-]+ requires? [\w.-]+ [\d.]+)/iu.test(fact.unit.text) &&
+      if ((prerequisite.test(fact.unit.text) || /^(?:需要 [\w.-]+ [\d.]+\+|[\w.-]+ 预览版需|install using |(?:pip install|uv add|npm install) |[\w.-]+ requires? [\w.-]+ [\d.]+)/iu.test(fact.unit.text)) &&
           !/例外|除非|更正|\b(?:except|unless|however)\b/iu.test(source.content.slice(fact.unit.end, fact.unit.end + 90))) rows.push(fact);
     }
     for (const block of blocks.sort((a, b) => priority(b) - priority(a))) {
@@ -364,7 +371,7 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   const claims = rows.map((row, i) => claim(row.unit.text, { ...row, origin: "external_claim" },
     anchors(source, row), { location: "located", relation: null, support: "supported",
       applicability: "needs_recheck", by: "deterministic" }, [], i));
-  const condition = (text: string) => /需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d|install|uv add|\d+\.\d+\+/iu.test(text);
+  const condition = (text: string) => /需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d|must have|install|uv add|\d+\.\d+\+/iu.test(text);
   claims.sort((a, b) => Number(condition(a.text)) - Number(condition(b.text)));
   let section = "";
   const content = render(input, heading, claims.map((c, i) => {

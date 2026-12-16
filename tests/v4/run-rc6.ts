@@ -36,6 +36,15 @@ const card = sourceCard({ title: "Atlas", target: "wiki/topics/Atlas.md", previo
     capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } });
 assert.ok(card);
 for (const section of ["要点", "运行条件与限制"]) assert.equal(card.content.split("## " + section).length, 2);
+const conditions = [
+  "To use Atlas, you must have Engine (^2.4.0 or >=3) installed.",
+  'If you need extra support, you can install with uv add "atlas[standard]".',
+];
+const technical = [...conditions, "Do not use [links](javascript:alert)."].join("\n\n");
+const prerequisites = sourceCard({ title: "Atlas", target: "wiki/topics/Atlas.md", previous: null,
+  source: { sourceId: "doc", versionId: "v2", basis: "archived_body", contentSha256: sha256Hex(technical), content: technical,
+    capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } }, "Atlas");
+assert.deepEqual(prerequisites?.claims.map(c => c.text), conditions);
 console.log("PASS version comparisons, scope, grouped Wiki sections and capture");
 const lab = await startLab();
 mkdirSync(join(lab.vault, "wiki/topics"), { recursive: true });
