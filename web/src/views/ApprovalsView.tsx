@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { ArchiveDrawer, warningName } from "./ArchiveDrawer";
 import { WikiEvidence } from "./WikiEvidence";
 import { usePersonalTodos } from "./usePersonalTodos";
@@ -712,19 +713,20 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <>
             <div className="px-3 pt-2 pb-1 flex flex-wrap items-center justify-between gap-2 text-xs text-muted border-b border-line">
               <div className="flex items-center gap-2">
-                <select
+                <SelectField
                   aria-label="筛选消化条目"
                   className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-ink"
                   value={cogView}
                   onChange={(e) => {
                     setItemPage(0);
+                    setItems([]);
                     setCogView(e.target.value as CognitiveView);
                   }}
                 >
                   {Object.entries(COGNITIVE_VIEW_LABELS).map(([id, label]) => (
                     <option key={id} value={id}>{label}</option>
                   ))}
-                </select>
+                </SelectField>
                 <label className="inline-flex items-center gap-1 text-xs cursor-pointer">
                   <input type="checkbox" checked={hideSkipped} onChange={(e) => { setItemPage(0); setHideSkipped(e.target.checked); }} />
                   隐藏跳过
@@ -982,7 +984,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     <div className="font-semibold text-critical">
                       ⚠ {!activeItem.errorCode ? "资料覆盖范围" : activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : "处理受限或失败"}
                     </div>
-                    {activeItem.errorCode && <details><summary>技术详情</summary><code>{activeItem.errorCode}</code></details>}
+                    <details><summary>技术详情</summary><code>{[activeItem.errorCode, ...activeItem.injectionWarnings].filter(Boolean).join("、")}</code></details>
                     {activeItem.errorCode && (
                       <p className="text-ink">{ITEM_ERROR_LABELS[activeItem.errorCode] ?? "处理未完成，请检查来源后重试。"}</p>
                     )}
@@ -998,8 +1000,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                       }}>确认只读摘要</Button>
                     </div>}
                     {activeItem.injectionWarnings.length > 0 && (
-                      <div className="text-muted">{activeItem.injectionWarnings.map(warningName).join("、")}
-                        <details><summary>技术详情</summary>{activeItem.injectionWarnings.join("、")}</details></div>
+                      <div className="text-muted">{activeItem.injectionWarnings.map(warningName).join("、")}</div>
                     )}
                     <p className="text-muted">
                       {activeItem.errorCode === "cognitive_injection_quarantined"

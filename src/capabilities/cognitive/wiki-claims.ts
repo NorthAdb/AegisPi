@@ -337,12 +337,14 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     if (/有误|更正|勘误|撤回|\b(?:correction|erratum|retracted|confined to)\b/iu.test(source.content)) return;
     const byText = new Map(eligible.map(fact => [fact.unit.text, fact]));
     const blocks = source.content.split(/\r?\n[ \t]*\r?\n/u);
-    const priority = (s: string) => /(?:需要|requires?) .{0,48}\d+\.\d+|预览版|暂不支持|仅支持|preset is under|pip install|\w+\.v\d/iu.test(s) ? 3 :
+    // Triage may rank complete archived paragraphs, never supply their text.
+    const hints = new Set((input.takeaways ?? []).flatMap(t => t.match(/\d+(?:\.\d+)+|(?:pip install|uv add|npm install) [\w.-]+/giu) ?? []));
+    const priority = (s: string) => [...hints].some(hint => s.includes(hint)) ? 4 : /(?:需要|requires?) .{0,48}\d+\.\d+|预览版|暂不支持|仅支持|preset is under|(?:pip|npm) install|uv add|runtime|\d+\.\d+\+|\w+\.v\d/iu.test(s) ? 3 :
       /运行环境|依赖|限制|requires?|dependencies|runtime|framework|validation/iu.test(s) ? 2 : 0;
     // A complete standalone prerequisite may sit next to navigation or a numbered step.
     for (const fact of eligible) {
       if (rows.length === 4) break;
-      if (/^(?:需要 [\w.-]+ [\d.]+\+|[\w.-]+ 预览版需|install using |[\w.-]+ requires? [\w.-]+ [\d.]+)/iu.test(fact.unit.text) &&
+      if (/^(?:需要 [\w.-]+ [\d.]+\+|[\w.-]+ 预览版需|install using |(?:pip install|uv add|npm install) |[\w.-]+ requires? [\w.-]+ [\d.]+)/iu.test(fact.unit.text) &&
           !/例外|除非|更正|\b(?:except|unless|however)\b/iu.test(source.content.slice(fact.unit.end, fact.unit.end + 90))) rows.push(fact);
     }
     for (const block of blocks.sort((a, b) => priority(b) - priority(a))) {
@@ -355,15 +357,18 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   const first = rows[0]!.unit.text;
   const label = source.content.split(/\r?\n/u, 1)[0]?.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}+.]+$/gu, "");
   const subject = /^[\p{L}\p{N}][\p{L}\p{N}_+-]*(?: v?\d+(?:\.\d+)+)?/u.exec(first)?.[0] ?? "";
-  const heading = title ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
+  const repository = label?.match(/(?:^|\s)[\w.-]+\/([\w.-]+)(?=\s|:|$)/u)?.[1];
+  const heading = title ?? repository ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
   if (/^(?:a|an|the)$/iu.test(heading) || /实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(heading)) return;
   if (!/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) || !source.content.includes(heading)) return;
   const claims = rows.map((row, i) => claim(row.unit.text, { ...row, origin: "external_claim" },
     anchors(source, row), { location: "located", relation: null, support: "supported",
       applicability: "needs_recheck", by: "deterministic" }, [], i));
+  const condition = (text: string) => /需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d|install|uv add|\d+\.\d+\+/iu.test(text);
+  claims.sort((a, b) => Number(condition(a.text)) - Number(condition(b.text)));
   let section = "";
   const content = render(input, heading, claims.map((c, i) => {
-    const next = /需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d/iu.test(c.text) ? "运行条件与限制" : "要点";
+    const next = condition(c.text) ? "运行条件与限制" : "要点";
     const header = section === next ? "" : "## " + next + "\n\n";
     section = next;
     return (i ? "\n" : "") + header + "> " + c.text;

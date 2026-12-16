@@ -1,4 +1,6 @@
 export const auditEventLabels: Record<string, string> = {
+  business_decision_created: "已创建业务决策", business_decision_answered: "已回答业务决策",
+  business_decision_resumed: "已恢复业务流程", business_decision: "业务决策", answered: "已回答", resumed: "已恢复",
   model_disclosure_denied: "已拦截未授权的模型发送", disclosure_denial: "资料发送限制",
   budget_denial: "预算拦截", disclosure_denied: "资料未获发送授权",
   source_read_granted: "已授予来源读取权限", source_read_revoked: "已撤销来源读取权限",

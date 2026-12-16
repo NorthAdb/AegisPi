@@ -868,7 +868,7 @@ export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ sta
 }
 
 export type CognitiveView = "active" | "dismissed" | "failed" | "all";
-export type CaptureMode = "auto" | "briefing" | "batch";
+export type CaptureMode = "auto" | "briefing" | "batch" | "note";
 
 export interface CognitiveItemView {
   canonicalUrl?: string | null;

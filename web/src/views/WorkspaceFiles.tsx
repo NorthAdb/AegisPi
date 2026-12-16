@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button, CopyButton, Modal, Section } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 import { useRef, useState } from "react";
@@ -85,10 +86,10 @@ export function WorkspaceFiles({ inventory, disclosure, openSettings, refresh, t
         choose(event.dataTransfer.files[0]);
       }}>
       <label className="block text-xs">上传位置
-        <select aria-label="上传位置" value={selected} onChange={(event) => { setRule(event.target.value); setConflict(undefined); }}
+        <SelectField aria-label="上传位置" value={selected} onChange={(event) => { setRule(event.target.value); setConflict(undefined); }}
           className="workspace-touch mt-1 block w-full rounded-lg border border-line bg-canvas px-2" disabled={uploading}>
           {writePaths.map((option) => <option key={option}>{option}</option>)}
-        </select>
+        </SelectField>
       </label>
       <div className="flex flex-wrap items-center gap-2">
         <input type="file" hidden ref={input} onChange={(event) => { choose(event.target.files?.[0]); event.target.value = ""; }} />

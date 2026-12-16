@@ -182,7 +182,7 @@ export const InlineDecisionCard: React.FC<InlineDecisionCardProps> = ({
           {decision.selectedOption && (
             <div>
               <span className="text-muted">已选方案：</span>
-              <span className="font-medium text-ink">{decision.selectedOption}</span>
+              <span className="font-medium text-ink">{decision.options.find(option => option.id === decision.selectedOption)?.label ?? (decision.selectedOption === "decline" ? "拒绝" : decision.selectedOption)}</span>
             </div>
           )}
           {decision.answerText && (

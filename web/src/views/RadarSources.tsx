@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
 import { radarApi, type RadarKind, type RadarSourceForm, type RadarSourceView } from "../client/api";
@@ -56,9 +57,9 @@ export function RadarSources({ onToast }: { onToast: (message: string) => void }
           return "雷达源已保存。";
         });
       }}>
-        <label className="text-xs">类型<select className={fieldClass} value={form.kind} onChange={(event) =>
+        <label className="text-xs">类型<SelectField className={fieldClass} value={form.kind} onChange={(event) =>
           setForm({ ...form, kind: event.target.value as RadarKind })}>{Object.entries(kindLabels).map(([kind, label]) =>
-          <option value={kind} key={kind}>{label}</option>)}</select></label>
+          <option value={kind} key={kind}>{label}</option>)}</SelectField></label>
         <label className="text-xs">名称<input className={fieldClass} required maxLength={100} value={form.name}
           onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
         {form.kind !== "grok_imap" && <label className="text-xs">{form.kind === "search_query" ? "搜索词" : "源网址"}

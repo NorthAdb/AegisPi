@@ -31,7 +31,7 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-type RadarFixture = { now: number; strict?: boolean; imap?: ImapEndpointConfig };
+type RadarFixture = { onReservationRecorded?: (info: { purpose: string }) => void; now: number; strict?: boolean; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
 export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
@@ -64,7 +64,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   });
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
-    dataDir, vault, egressPolicy,
+    dataDir, vault, egressPolicy, onReservationRecorded: radar?.onReservationRecorded,
     durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
     webFetchFixture: webOrigin ? { loopbackOrigins: [webOrigin] } : undefined,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },

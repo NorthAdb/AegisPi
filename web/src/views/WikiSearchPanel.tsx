@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button } from "@earendil-works/elanor-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -285,7 +286,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
         />
         <label className="inline-flex items-center gap-1.5 text-xs text-muted shrink-0">
           <span>条数</span>
-          <select
+          <SelectField
             aria-label="检索返回条数"
             data-wiki-search-limit
             value={limit}
@@ -295,7 +296,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
             {[1, 2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>{n} 页</option>
             ))}
-          </select>
+          </SelectField>
         </label>
         <Button
           type="submit"
@@ -472,7 +473,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                     const header = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/u.exec(located.text)?.[0] ?? "";
                     const offset = header.split("\n").length - 1;
                     return <>
-                      {header && <details><summary>文档属性 · {offset} 行</summary><pre>{header}</pre></details>}
+                      {header && <details><summary>文档属性 · {offset} 行{/^type: concept\s*$/mu.test(header) && " · 类型：概念页"}</summary><pre>{header}</pre></details>}
                       {located.text.slice(header.length).split(/(?<=\n)/u).map((line, index) =>
                         <span key={index} className="wiki-source-line" data-line={(selectedHit?.startLine ?? 1) + index + offset}>
                           <span><HitPreview text={line} term={lastQueryRef.current?.query.trim() ?? ""} full /></span>

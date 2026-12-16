@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 import { subscribeAppEvents } from "../client/events";
 import { Money, useMoney } from "../client/money";
@@ -180,10 +181,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
             <h3 className="font-bold text-ink">{editor.noteId ? "编辑记忆" : "新建记忆"}</h3>
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="grid gap-1">层级
-                <select value={editor.tier} disabled={Boolean(editor.noteId)} className="rounded-lg border border-line p-2"
+                <SelectField value={editor.tier} disabled={Boolean(editor.noteId)} className="rounded-lg border border-line p-2"
                   onChange={(event) => setEditor({ ...editor, tier: event.target.value as MemoryTier })}>
                   <option value="L0">L0</option><option value="L1">L1</option><option value="L2">L2</option>
-                </select>
+                </SelectField>
               </label>
               <label className="grid gap-1">域
                 <input required maxLength={80} value={editor.domain} disabled={Boolean(editor.noteId)} className="rounded-lg border border-line p-2"

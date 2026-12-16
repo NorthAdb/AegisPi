@@ -81,7 +81,10 @@ export function createWikiCompiler(options: {
       JSON.parse(item.injection_warnings_json).includes("capacity_overflow") ? "truncated" :
         item.canonical_url ? "extracted" : "complete", item.source_kind);
     const links = JSON.parse(item.connections_json ?? "[]") as { path: string; evidence: string }[];
-    const selectedTarget = selectTarget(knowledge, item, body, links.length > 0);
+    // Explicit single notes stay separate even when the body mentions an existing topic.
+    const selectedTarget = item.source_kind === "text" && !item.canonical_url
+      ? { target: topicPath("笔记-" + item.item_id, item.item_id), ambiguous: false }
+      : selectTarget(knowledge, item, body, links.length > 0);
     const { ambiguous } = selectedTarget;
     const target = rename ? topicPath(rename.title, item.item_id) : selectedTarget.target;
     const repository = createCognitiveStore(db);
@@ -100,7 +103,8 @@ export function createWikiCompiler(options: {
     const previous = base && snapshot(target, "wiki_file",
       base.sizeBytes === Buffer.byteLength(base.content) ? base.content : "\ufeff" + base.content,
       base.contentDigest, "complete", "wiki");
-    const input = { title: item.title, target, source, previous, quote, pasted: !item.canonical_url };
+    const input = { title: item.title, target, source, previous, quote, pasted: !item.canonical_url,
+      takeaways: JSON.parse(item.triage_json ?? "{}")?.takeaways as string[] | undefined };
     const check = () => {
       disclosure.check();
       const now = repository.getItem(owner, item.item_id);

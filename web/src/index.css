@@ -155,8 +155,8 @@ body {
   font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
 }
-button, a, input, select, textarea { outline-offset: 2px; }
-:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+button, a, input, .select-field, textarea { outline-offset: 2px; }
+:is(button, a, input, .select-field, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -194,7 +194,7 @@ button, a, input, select, textarea { outline-offset: 2px; }
   display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px;
   color: var(--ink);
 }
-.console-sidebar button, .console-sidebar a, .console-sidebar select, .mobile-header button { min-height: 44px; }
+.console-sidebar button, .console-sidebar a, .console-sidebar .select-field, .mobile-header button { min-height: 44px; }
 .console-sidebar :is(.desktop-collapse, .mobile-close) { min-width: 44px; margin: 0; color: var(--muted); }
 .console-sidebar svg, .mobile-header svg { width: 18px; height: 18px; flex: none; }
 .console-sidebar .brand-mark-svg { width: 24px; height: 24px; }
@@ -317,7 +317,7 @@ button, a, input, select, textarea { outline-offset: 2px; }
   padding: 0 4px; font-size: 12px; color: var(--muted);
 }
 .theme-row-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-select[aria-label="颜色主题"] {
+.select-field[aria-label="颜色主题"] {
   min-height: 44px; min-width: 0; padding: 0 8px; border: 1px solid var(--line);
   border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 12px;
 }
@@ -332,7 +332,7 @@ select[aria-label="颜色主题"] {
 .console-body .mobile-header, .console-sidebar .mobile-close, .nav-scrim { display: none; }
 .chat-heading button { min-height: 44px; white-space: nowrap; }
 .console-toast {
-  position: fixed; z-index: 80; inset: 12px 16px auto auto; max-width: min(380px, calc(100vw - 24px));
+  position: fixed; z-index: 80; inset: auto 16px 16px auto; pointer-events: none; max-width: min(380px, calc(100vw - 24px));
   background: var(--surface); color: var(--ink); border: 1px solid var(--line);
   border-inline-start: 3px solid var(--accent);
   border-radius: 10px; padding: 10px 14px; font-size: 13px;
@@ -366,7 +366,7 @@ select[aria-label="颜色主题"] {
 @media (min-width: 1024px) {
   .console-sidebar { padding: 10px 10px 8px; gap: 6px; }
   .console-brand { min-height: 36px; }
-  .console-sidebar button, .console-sidebar a, .console-sidebar select { min-height: 34px; }
+  .console-sidebar button, .console-sidebar a, .console-sidebar .select-field { min-height: 34px; }
   .console-threads { padding-top: 8px; }
   .console-threads .thread-link, .console-threads .thread-list-heading button { min-height: 34px; }
   .console-threads .thread-more { flex: 0 0 32px; width: 32px; height: 32px; }
@@ -380,12 +380,12 @@ select[aria-label="颜色主题"] {
   .console-rail:not([data-compact]) .console-footer-actions button span {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  select[aria-label="颜色主题"] { min-height: 32px; height: 32px; }
+  .select-field[aria-label="颜色主题"] { min-height: 32px; height: 32px; }
   .console-body > .console-rail[data-compact] { width: 64px !important; }
   .console-rail[data-compact] .console-sidebar { padding-inline: 8px; }
   .console-rail[data-compact] :is(.console-mark, .console-brand strong, .new-conversation span, .nav-label,
     .console-threads, .console-budget, .theme-row-label, .console-footer button:not(.theme-toggle) span) { display: none; }
-  .console-rail[data-compact] .console-footer select { font-size: 10px; padding-inline: 0; }
+  .console-rail[data-compact] .console-footer .select-field { font-size: 10px; padding-inline: 0; }
   .console-rail[data-compact] .inbox-count { min-width: 8px; width: 8px; height: 8px; font-size: 0; padding: 0; }
   .console-rail[data-compact] .console-nav-link { gap: 2px; padding-inline: 7px; }
   .console-rail[data-compact] .command-trigger kbd,
@@ -410,7 +410,7 @@ select[aria-label="颜色主题"] {
   .mobile-header .mobile-search { margin-inline-start: auto; }
   .nav-scrim { display: block; position: fixed; inset: 0; z-index: 41; background: var(--overlay); }
   .console-toast { inset: 4px 56px auto 56px; margin-inline: auto; width: fit-content; max-width: calc(100vw - 112px); padding: 8px 12px; font-size: 13px; }
-  .thinking-control select { min-height: 44px; height: 44px; }
+  .thinking-control .select-field { min-height: 44px; height: 44px; }
   .chat-heading h1 { font-size: 13px; }
   .console-rail[data-compact] .command-trigger kbd,
   .console-rail[data-compact] .command-trigger span:not(:has(svg)) { display: initial; }
@@ -795,7 +795,7 @@ select[aria-label="颜色主题"] {
   overflow: hidden; white-space: nowrap; border-radius: 16px; color: var(--muted);
 }
 .thinking-control { flex: none; line-height: 1; }
-.thinking-control select { min-height: 34px; height: 34px; padding: 0 4px; max-width: 78px; color: var(--ink); background: transparent; vertical-align: middle; }
+.thinking-control .select-field { min-height: 34px; height: 34px; padding: 0 4px; max-width: 78px; color: var(--ink); background: transparent; vertical-align: middle; }
 .composer-model span { overflow: hidden; text-overflow: ellipsis; }
 .composer-model small { flex: none; font-family: var(--mono); }
 .composer-status { min-height: 18px; overflow-wrap: anywhere; }
@@ -806,7 +806,7 @@ select[aria-label="颜色主题"] {
   border-radius: 12px; box-shadow: none; overflow-wrap: anywhere;
 }
 .inline-governance button { min-height: 44px; }
-.inline-governance :is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
+.inline-governance :is(input:not([type="radio"], [type="checkbox"]), textarea, .select-field) {
   background: var(--canvas); border-color: var(--line); color: var(--ink);
 }
 
@@ -876,12 +876,12 @@ select[aria-label="颜色主题"] {
 .chat-prose blockquote { border-inline-start: 3px solid var(--solid); padding-inline: 16px; color: var(--muted); }
 .memory-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .governance-section { padding: 0; }
-.governance-page :is(button, input:not([type="checkbox"], [type="radio"]), select, summary, a[data-action]),
-.settings-layout :is(button, input:not([type="checkbox"], [type="radio"]), select, summary),
+.governance-page :is(button, input:not([type="checkbox"], [type="radio"]), .select-field, summary, a[data-action]),
+.settings-layout :is(button, input:not([type="checkbox"], [type="radio"]), .select-field, summary),
 .audit-content :is(button, input:not([type="checkbox"])) { min-height: 44px; }
-.governance-page :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
-.settings-layout :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
-.audit-content :is(input:not([type="checkbox"]), select) {
+.governance-page :is(input:not([type="checkbox"], [type="radio"]), .select-field, textarea),
+.settings-layout :is(input:not([type="checkbox"], [type="radio"]), .select-field, textarea),
+.audit-content :is(input:not([type="checkbox"]), .select-field) {
   max-width: 100%; background-color: var(--canvas); color: var(--ink);
 }
 .governance-page summary { align-content: center; }
@@ -981,7 +981,7 @@ select[aria-label="颜色主题"] {
 .code-token-number { color: var(--caution); }
 
 
-.governance-page select, .settings-layout select, .audit-content select { height: 44px; }
+.governance-page .select-field, .settings-layout .select-field, .audit-content .select-field { height: 44px; }
 .console-shell :is(button, a)[data-action="preview-memory-md"], .console-shell [data-workspace-browse] { border: 1px solid var(--line); }
 .memory-notes-table .chat-table-scroll table { min-width: 0; table-layout: fixed; }
 
@@ -989,7 +989,7 @@ select[aria-label="颜色主题"] {
 [data-view-panel="workspace"] button[data-hierarchy="tertiary"]:not([class*="border"]):not([data-vault-toggle]) { border: 1px solid var(--line); border-radius: 8px; }
 [data-view-panel="workspace"] button[data-hierarchy="tertiary"]:hover:not(:disabled) { background-color: var(--filled); }
 
-select:not([multiple]):not([size]) {
+.select-field {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
@@ -1001,7 +1001,7 @@ select:not([multiple]):not([size]) {
   overflow-wrap: normal;
   word-break: normal;
   text-overflow: ellipsis;
-  appearance: none !important;
+  display: inline-flex; align-items: center; text-align: left; justify-content: flex-start;
   padding: 0 28px 0 9px !important;
   line-height: 1.4 !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%2378879b' stroke-width='2'/%3E%3C/svg%3E") !important;
@@ -1032,7 +1032,7 @@ button[data-hierarchy="tertiary"]:is(.border, .btn-framed, [data-action="add-att
 .composer-frame .composer-prompt { flex: 1 0 100%; width: 100%; order: -2; }
 .composer-frame .composer-send { margin-inline-start: auto; }
 .composer-frame .thinking-control { min-width: 0; font-size: 12px; }
-.composer-frame .thinking-control select { width: 82px; padding-inline: 4px; }
+.composer-frame .thinking-control .select-field { width: 82px; padding-inline: 4px; }
 .composer-files { order: -1; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; }
 .composer-files button { max-width: 100%; overflow-wrap: anywhere; border-radius: 12px; background: var(--filled); padding: 4px 8px; font-size: 12px; }
 @media (max-width: 470px) {
@@ -1062,7 +1062,17 @@ form:has(.workspace-save) textarea { scroll-margin-bottom: 72px; }
   min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .workspace-file-dialog [data-workspace-ref-item] small { flex: none; white-space: nowrap; }
-.login-card select:not([multiple]):not([size]) { height: 44px; padding-block: 0; line-height: normal; }
+.login-card .select-field { height: 44px; padding-block: 0; line-height: normal; }
 .login-card details { margin-bottom: 14px; }
 .replay-selectors label { flex: 0 1 13rem; min-width: min(100%, 12rem); }
-.replay-selectors select:not([multiple]):not([size]) { width: 100%; }
+.replay-selectors .select-field { width: 100%; }
+
+.select-field > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.field-options {
+  position: fixed; inset: auto; margin: 0; padding: 4px; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink);
+  font-size: 14px; box-shadow: var(--semantic-shadow-popup);
+}
+.field-options [role=option] { cursor: pointer; padding: 10px; overflow-wrap: anywhere; border-radius: 5px; }
+.field-options [aria-selected=true] { font-weight: 650; }
+.field-options [data-active=true], .field-options [role=option]:hover { background: var(--filled); color: var(--accent); }

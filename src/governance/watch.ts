@@ -107,7 +107,7 @@ function putRule(db: DatabaseSync, watchId: string, version: number, input: Rule
   const { rule, intervalMinutes, reviewAt, now } = input;
   if (!time(now) || (reviewAt !== null && !time(reviewAt)) ||
       !Number.isSafeInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 1440 ||
-      !rule.subject.trim() || !rule.metric.trim() || !rule.unit.trim() || !(Number.isFinite(rule.threshold) || rule.unit === "版" && typeof rule.threshold === "string" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/u.test(rule.threshold)) ||
+      !rule.subject.trim() || !rule.metric.trim() || !rule.unit.trim() || !(Number.isFinite(rule.threshold) || rule.unit === "版" && typeof rule.threshold === "string" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2}$/u.test(rule.threshold)) ||
       !["gte", "gt", "lte", "lt", "eq"].includes(rule.operator)) invalid();
   const json = canonicalJson(rule);
   db.prepare(`INSERT INTO watch_rules(watch_id,rule_version,rule_json,rule_hash,interval_minutes,review_at,created_at)

@@ -3148,7 +3148,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const body = await c.req.json().catch(() => null) as { text?: unknown; preview?: unknown; mode?: unknown } | null;
     if (typeof body?.text !== "string") return c.json({ ok: false, error: "capture_size_invalid" }, 400);
     const mode = body.mode ?? "auto";
-    if (mode !== "auto" && mode !== "briefing" && mode !== "batch") throw new Error("cognitive_filter_invalid");
+    if (mode !== "auto" && mode !== "briefing" && mode !== "batch" && mode !== "note") throw new Error("cognitive_filter_invalid");
     if (body.preview === true) return c.json({ ok: true, count: service.preview(body.text, mode) });
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
     return c.json({ ok: true, items: service.capture(body.text, mode) }, 202);

@@ -93,6 +93,8 @@ export function createCognitiveStore(db: DatabaseSync) {
           if (!input.recapture || existing.status !== "FAILED" || !existing.canonical_url ||
               !["batch_paste","url"].includes(existing.source_kind)) return { item: existing, duplicate: true };
           remember(existing);
+          const priorNote = db.prepare("SELECT note FROM cognitive_capture_history WHERE item_id=?").get(existing.item_id)?.note;
+          if (!input.note && typeof priorNote === "string") input = { ...input, note: priorNote };
           db.prepare("UPDATE cognitive_items SET canonical_url=NULL WHERE item_id=?").run(existing.item_id);
         }
         const id = randomUUID();

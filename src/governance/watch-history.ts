@@ -1,3 +1,4 @@
+import { minimumVersion, versionMeets } from "./watch-version.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalJson, sha256BytesHex, sha256Hex } from "./canonical.ts";
@@ -37,12 +38,12 @@ function verify(w: Watch, { text, coverage, assessment: a }: WatchObservation) {
     if (!a.quote || coverage !== "extracted" || a.value === null) return invalid();
     const { operator, threshold } = w.rule;
     if (typeof threshold === "string" || typeof a.value === "string") {
-      if (operator !== "gte" || w.rule.unit !== "版" || a.value !== threshold || a.status !== "met" ||
-          !a.quote.includes(w.rule.metric + " " + threshold + "+")) invalid();
+      if (typeof a.value !== "string" || minimumVersion(w.rule, a.quote) !== a.value ||
+          versionMeets(w.rule, a.value) !== (a.status === "met")) invalid();
       return bytes;
     }
     if (!Number.isFinite(a.value)) invalid();
-    const bound = /^(?:Lightweight \p{Extended_Pictographic} - )?The ([\w./-]+) preset is under (\d+(?:\.\d+)?)([a-zA-Z]+)\.$/iu.exec(a.quote);
+    const bound = /^(?:[^.!?]{1,64} - )?The ([\w./-]+) preset is under (\d+(?:\.\d+)?)([a-zA-Z]+)\.$/iu.exec(a.quote);
     const strictUpper = operator === "lt" && bound?.[1]?.toLowerCase() === w.rule.metric.replaceAll(" ", "/").toLowerCase() &&
       bound?.[2] === String(a.value) && bound?.[3] === w.rule.unit && a.value === threshold;
     const met = strictUpper || { gte: a.value >= threshold, gt: a.value > threshold, lte: a.value <= threshold,

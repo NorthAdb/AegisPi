@@ -17,6 +17,7 @@ export type WikiDraftInput = {
   target: string;
   quote?: string;
   pasted?: boolean;
+  takeaways?: string[];
   recordOrigins?: WikiRecordOrigins;
 };
 

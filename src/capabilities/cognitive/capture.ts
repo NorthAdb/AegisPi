@@ -29,7 +29,7 @@ export function canonicalCaptureUrl(value: string): string {
   return url.href;
 }
 
-export type CaptureMode = "auto" | "briefing" | "batch";
+export type CaptureMode = "auto" | "briefing" | "batch" | "note";
 
 function sourceLabel(url: URL) {
   const repo = /^\/([\w.-]+\/[\w.-]+)(?:\/|$)/u.exec(url.pathname);
@@ -53,10 +53,10 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
   if (typeof input !== "string" || Buffer.byteLength(input) > CAPTURE_LIMIT * CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
   // A malformed or restricted document must not be split into independent
   // captures (including URLs) before evaluating its properties.
-  if (classifyVaultPrivacy(input) !== "normal") {
+  if (mode === "note" || classifyVaultPrivacy(input) !== "normal") {
     const text = input.replace(/\r\n?/g, "\n").normalize("NFC").trim();
     if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
-    return [{ text, title: captureTitle(text), url: null, hash: sha256Hex(text) }];
+    return [{ text, title: captureTitle(text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
   }
   if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
   const entries: CaptureEntry[] = [];
@@ -105,7 +105,7 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
     const markdown = /^\[([^\]\n]{1,512})\]\((https?:\/\/\S+)\)$/i.exec(value);
     const bare = /^(?:(.{1,512}?)\s+)?<?(https?:\/\/[^\s<>]+)>?$/i.exec(value);
     const quoted = /^(?:[\p{Script=Han}\s：:]{1,24})?[“‘《【（]?(https?:\/\/[^\s<>”’，。）】》；：！？]+)[”’，。）】》；：！？]/iu.exec(value);
-    if (quoted && /^[\p{Script=Han}\p{P}\s\d]{0,48}$/u.test(value.slice(quoted[0].length)) && !group.length && !pending.length && !/https?:/iu.test(value.slice(quoted[0].length))) {
+    if (quoted && /^[\p{L}\p{M}\p{P}\s\d]{0,96}$/u.test(value.slice(quoted[0].length)) && !group.length && !pending.length && !/https?:/iu.test(value.slice(quoted[0].length))) {
       const url = canonicalCaptureUrl(quoted[1]!);
       add(sourceLabel(new URL(url)), url, null);
       if (value.slice(quoted[0].length).trim() || !/^参考链接|^[“‘《【（]/u.test(value)) entries.at(-1)!.note = value;

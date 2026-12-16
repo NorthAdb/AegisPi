@@ -85,7 +85,7 @@ export function createCognitiveJobAdapter(options: {
           pending.set(attempt, check);
           const result = await models.completeSimple(model, {
             systemPrompt: prompt, messages: [{ role: "user", content: payload, timestamp: Date.now() }],
-          }, { telemetry: context.telemetry, maxTokens: 4096, signal: attempt }).finally(() => pending.delete(attempt));
+          }, { telemetry: context.telemetry, maxTokens: phase === "link" ? 1024 : 4096, signal: attempt }).finally(() => pending.delete(attempt));
           attempt.throwIfAborted();
           check(slot);
           if (result.stopReason !== "stop") throw new Error("cognitive_model_incomplete");

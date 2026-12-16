@@ -1,3 +1,4 @@
+import { minimumVersion, versionMeets } from "../../governance/watch-version.ts";
 import type { WatchJudgment, WatchRule } from "../../governance/watch.ts";
 import { cleanWebText } from "../web/reader.ts";
 import { architecture } from "./research-scope.ts";
@@ -20,7 +21,7 @@ export function parseWatchRule(input: unknown): WatchRule {
       typeof metric !== "string" || metric.length > 48 || !metric.split("/").every(part => label.test(part)) ||
       typeof operator !== "string" || !["gte", "gt", "lte", "lt", "eq"].includes(operator) ||
       !(typeof threshold === "number" && decimal.test(String(threshold)) && threshold <= Number.MAX_SAFE_INTEGER ||
-        typeof threshold === "string" && unit === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/u.test(threshold)) ||
+        typeof threshold === "string" && unit === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2}$/u.test(threshold)) ||
       typeof unit !== "string" || !unitLabel.test(unit)) return invalid();
   if (metric === "主版本" && (unit !== "版" || !release.test(subject) || !scope || !Number.isInteger(threshold))) {
     return invalid();
@@ -228,7 +229,7 @@ const empty = new Set(["", "area", "base", "br", "col", "embed", "hr", "img", "i
   "param", "source", "track", "wbr"]);
 const nonBody = /\s(?:hidden\b|aria-hidden\s*=\s*["']?true\b|role\s*=\s*["']?(?:heading|navigation|banner|note|code)\b)|(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu;
 
-export function watchHtmlWitness(html: string): (quote: string) => boolean {
+export function watchHtmlWitness(html: string): (quote: string, repeated?: boolean) => boolean {
   const phrases: string[] = [];
   let start = 0, excluded = "", depth = 0;
   function block(end: number) {
@@ -255,7 +256,7 @@ export function watchHtmlWitness(html: string): (quote: string) => boolean {
   }
   if (excluded) return () => false;
   block(html.length);
-  return quote => phrases.includes(quote) && phrases.indexOf(quote) === phrases.lastIndexOf(quote);
+  return (quote, repeated) => phrases.includes(quote) && (repeated || phrases.indexOf(quote) === phrases.lastIndexOf(quote));
 }
 
 // Requirements and upper bounds are statements about a limit, never measurements.
@@ -264,29 +265,43 @@ export function watchHtmlWitness(html: string): (quote: string) => boolean {
 function documentedLimit(rule: WatchRule, content: string): Observation | undefined {
   const subject = rule.subject.toLowerCase();
   const title = content.split("\n", 1)[0]!.toLowerCase();
-  if (rule.scope || !(title === subject || title.startsWith(subject + " - ") ||
+  if (!(title === subject || title.startsWith(subject + " - ") ||
       title.startsWith(subject + " ") && /^\d+(?:\.\d+)+$/u.test(title.slice(subject.length + 1)))) return;
   const metric = rule.metric.replaceAll(" ", "/").toLowerCase();
   const rows = sentences(content);
-  if (typeof rule.threshold === "string") {
-    const matches = rows.filter(({text}) => text.toLowerCase().includes(metric) && /\d+\.\d+\.\d+/u.test(text));
-    if (rule.operator !== "gte" || matches.length !== 1 || /更正|勘误|撤回|correction|erratum/iu.test(content)) return;
-    const row = matches[0]!;
-    const requirement = /^(?:需要|requires?) ([\w.-]+) (\d+\.\d+\.\d+)\+[。.]?$/iu.exec(row.text);
-    return requirement?.[1]?.toLowerCase() === metric && requirement?.[2] === rule.threshold ? { row, value: rule.threshold } : undefined;
+  if (rule.unit === "版") {
+    let best: Observation | undefined;
+    for (const row of rows) {
+      if (/更正|撤回|勘误|\b(?:erratum|correction|retracted)\b/iu.test(row.text)) return;
+      if (!row.text.toLowerCase().includes(metric)) continue;
+      const plain = row.text.replace(/\brequires?\b/giu, "");
+      if (caveats.some(re => re.test(plain)) || /不需要|无需|preview|beta/iu.test(plain)) return;
+      const value = minimumVersion(rule, row.text);
+      if (!value) {
+        if (rule.scope && !plain.includes(rule.scope)) continue;
+        // Independently scoped requirements do not establish a global floor.
+        if (!rule.scope && /^.+(?:命令|command)\s*(?:需要|requires?)\s/iu.test(row.text)) continue;
+        if (/\d+\.\d+/u.test(row.text) && /需要|requires?|\+|>=/iu.test(row.text)) return;
+        continue;
+      }
+      const before = content.slice(0, row.start).split(/\n\s*\n/u).at(-1)?.trim() ?? "";
+      if (caveats.some(re => re.test(before.replace(/\brequires?\b/giu, ""))) || /preview|beta/iu.test(before)) return;
+      const after = content.slice(row.end).split(/\n\s*\n/u)[0]?.trim() ?? "";
+      if (/^(?:however|but|unless|only|except|not|if|但|除非|仅|不|如果)/iu.test(after)) return;
+      if (best && best.value !== value) return;
+      best ??= { row, value };
+    }
+    return best;
   }
+  if (rule.scope || typeof rule.threshold === "string") return;
   let result: Observation | undefined;
   for (const row of rows) {
     const text = row.text;
     if (/更正|勘误|撤回|\b(?:erratum|correction|retracted)\b/iu.test(text)) return;
-    const requirement = /^需要 ([\w.-]+) (\d+\.\d+)\+(?: 和 [\w.-]+ [\d.]+\+(?:（[\w. ]+）)?)?。?$/u.exec(text);
-    const bound = /^(?:Lightweight \p{Extended_Pictographic} - )?The ([\w./-]+) preset is under (\d+(?:\.\d+)?)([a-zA-Z]+)\.$/iu.exec(text);
-    const match = requirement ?? bound;
+    const match = /^(?:[^.!?]{1,64} - )?The ([\w./-]+) preset is under (\d+(?:\.\d+)?)([a-zA-Z]+)\.$/iu.exec(text);
     if (match?.[1]?.toLowerCase() !== metric) {
-      if (text.toLowerCase().includes(metric) && !/^（?[\w.-]+\s+(?:-m\s|examples\/)/iu.test(text) &&
-          (caveats.some(re => re.test(text)) ||
-          /preview|beta|不需要|无需/iu.test(text) || /\d/u.test(text) &&
-          !(result && text.endsWith("需要 " + rule.metric + " " + result.value + "+，")))) return;
+      if (text.toLowerCase().includes(metric) &&
+          (caveats.some(re => re.test(text)) || /preview|beta|不需要|无需|\d/iu.test(text))) return;
       continue;
     }
     const before = content.slice(0, row.start).split(/\n\s*\n/u).at(-1)?.trim() ?? "";
@@ -295,16 +310,14 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
     if (result || caveats.some(re => re.test(before)) || /preview|beta/iu.test(before)) return;
     const value = Number(match[2]);
     if (!Number.isFinite(value) || String(value) !== match[2]) return;
-    if (requirement) {
-      if (rule.unit !== "版" || rule.operator !== "gte" || value !== rule.threshold) return;
-    } else if (rule.unit !== match[3] || rule.operator !== "lt" || value > rule.threshold) return;
+    if (rule.unit !== match[3] || rule.operator !== "lt" || value > rule.threshold) return;
     result = { row, value };
   }
   return result;
 }
 
 export function judgeWatch(input: WatchRule, content: string, candidate?: unknown,
-  witness?: (quote: string) => boolean): WatchJudgment {
+  witness?: (quote: string, repeated?: boolean) => boolean): WatchJudgment {
   const rule = parseWatchRule(input);
   if (typeof content !== "string" || !content.trim() || content.length > 64 * 1024 ||
       /[\u0000\uFFFD\uD800-\uDFFF\u202A-\u202E\u2066-\u2069]|\x60{3}|~{3}/u.test(content)) return unknown("invalid_source");
@@ -336,13 +349,13 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
   if (denials.some(({ fact, scope }) => fold(fact.subject) === fold(target?.[1] ?? rule.subject) &&
       (!version || fact.version === version) && (!scope || overlap(scope, rule.scope)))) return unknown("ambiguous_source");
   const quote = row.text;
-  if (witness && !witness(quote)) return unknown("qualified_source");
+  if (witness && !witness(quote, typeof value === "string")) return unknown("qualified_source");
   if (proposed !== undefined && proposed !== quote && proposed !== quote.replace(/[。.]$/u, "")) {
     return unknown("quote_mismatch");
   }
   const startByte = Buffer.byteLength(content.slice(0, row.start));
   const endByte = startByte + Buffer.byteLength(quote);
-  const met = !!limit || compare(rule, value);
+  const met = typeof value === "string" ? versionMeets(rule, value) : !!limit || compare(rule, value);
   return { status: met ? "met" : "unmet", value, quote, startByte, endByte,
     reason: met ? "condition_met" : "condition_unmet" };
 }

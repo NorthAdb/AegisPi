@@ -1270,8 +1270,22 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
         slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, beforeSend) : globalThis.fetch);
     let dispatched = false;
+    let closedBeforeSend = false;
+    // Seal the fetch gate before releasing. A deferred SDK fetch must never
+    // be able to spend a reservation after its terminal callback.
+    const releaseUnsent = () => {
+      if (!cognitive || dispatched || closedBeforeSend) return;
+      closedBeforeSend = true;
+      try {
+        releaseBudgetReservation(config.govDb, {
+          requestId, reason: "cognitive_not_dispatched",
+          evidenceRef: "pre_transport_abort:" + requestId, now: nowFn(),
+        });
+      } catch { /* closed database retains the conservative hold */ }
+    };
     const guardedFetch = createGuardedModelFetch(
       (input, init) => {
+        if (closedBeforeSend || (cognitive && options?.signal?.aborted)) throw new Error("cognitive_send_cancelled");
         beforeSend();
         if (research && dispatched) throw new Error("research_duplicate_transport");
         dispatched = true;
@@ -1307,7 +1321,10 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       fetch: guardedFetch,
     };
     const streamStartedAt = performance.now();
-    const underlyingStream = modelsForRequest.streamSimple(model, ctx, enforcedOptions);
+    const underlyingStream = (() => {
+      try { return modelsForRequest.streamSimple(model, ctx, enforcedOptions); }
+      catch (error) { releaseUnsent(); throw error; }
+    })();
 
     // Non-invasive streaming delta tap + S2-P0-4 authoritative host-side error reducer
     // Reduces any remote error event/result strictly from host fetch outcome + closed enums (NEVER remote text!)
@@ -1373,6 +1390,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         const reducedErrCode = isTerminalError
           ? reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
           : null;
+        if (isTerminalError && fetchBoundaryOutcome?.kind !== "wire_contract_violation") releaseUnsent();
         if (owner.purpose !== "compaction") config.onStreamFinished?.({
           conversationId: owner.conversationId,
           ownerTaskId: owner.ownerTaskId,
@@ -1419,7 +1437,8 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         }
       },
       () => {
-        // Transport rejection: leave HELD conservatively
+        // A dispatched rejection remains HELD conservatively.
+        releaseUnsent();
       },
     );
 

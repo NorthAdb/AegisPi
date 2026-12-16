@@ -67,7 +67,7 @@ export async function startLab() {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "m4-")));
   const data = join(root, "data"), vault = join(root, "Vault");
   mkdirSync(vault);
-  const state = { now: new Date().setUTCHours(6, 0, 0, 0), body: pageA, html: false, strict: false, requests: 0, status: 200, blocked: 0,
+  const state = { onReservationRecorded: undefined as ((info: { purpose: string }) => void) | undefined, now: new Date().setUTCHours(6, 0, 0, 0), body: pageA, html: false, strict: false, requests: 0, status: 200, blocked: 0,
     waiting: undefined as Promise<void> | undefined };
   let unlock: (() => void) | undefined;
   const web = createServer(async (req, res) => {

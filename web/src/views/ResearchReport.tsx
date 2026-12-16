@@ -99,6 +99,9 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
     rows.push(i);
     sourceRows.set(version, rows);
   }
+  const complete = (i: number) => !!primary[i] && primary[i]!.length >= 14 && /[。.!！]$/u.test(primary[i]!) &&
+    !/sponsor|contributing|advertis|sign up|read the docs|备忘录[。.]?$/iu.test(primary[i]!);
+  const capabilities = answer?.capabilities.filter(id => complete(order.get(id)! - 1)) ?? [];
   const platforms = new Set(question.match(/\b(?:windows|linux|macos|android|ios)\b/giu) ?? []);
   const relevantPlatform = primary.findIndex(text => [...platforms].some(p => text.toLowerCase().includes(p.toLowerCase())));
   const trial = /试跑|试用|是否值得|是否适合|选型/u.test(question);
@@ -117,14 +120,14 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
         "现有依据不足以确认项目已验证，相关判断仍需复验。"}本次未执行项目命令。</p>
       {comparison && sourceRows.size > 1 && <section>
         <h4>按来源对照</h4>
+        {capabilities.length < 2 && <p>建议验证顺序　先核对各来源的运行条件，再用相同输入逐项验证能力。证据不足时暂不排序。</p>}
         {[...sourceRows.values()].map((rows, index) => {
-          const eligible = rows.filter(i => primary[i]!.length >= 14 && /[。.!！]$/u.test(primary[i]!) &&
-            !/sponsor|contributing|advertis|sign up|read the docs|备忘录[。.]?$/iu.test(primary[i]!));
+          const eligible = rows.filter(complete);
           const requirement = eligible.find(i => /requires?|under \d|dependencies|runtime|依赖|需要|限制|环境|不支持/iu.test(primary[i]!));
           const main = eligible.find(i => answer?.capabilities.includes(claims[i]!.claimId)) ??
             eligible.find(i => i !== requirement && /framework|validation|format|linter|支持|用于|能力/iu.test(primary[i]!)) ?? eligible[0];
           return <div key={index}><strong>来源 {index + 1}</strong>
-            {main === undefined ? <p>未找到可独立引用的完整陈述。</p> : <p>{label(claims[main]!)} · {primary[main]} {reference(main)}</p>}
+            {main === undefined ? <p>未找到可独立引用的完整陈述。</p> : <p>能力依据　{label(claims[main]!)} · {primary[main]} {reference(main)}</p>}
             {requirement === undefined ? <p>运行条件待核对。</p> :
               requirement !== main && <p>前提与限制　{primary[requirement]} {reference(requirement)}</p>}
           </div>;
@@ -137,11 +140,11 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
       {answer ? <>
         <p><strong>{answer.verdict === "trial" ? "建议先做隔离试跑" : "建议暂缓采用，先核对限制"}</strong>{" "}
           {[...answer.capabilities, ...answer.limitations].map(id => reference(order.get(id)! - 1))}</p>
-        {answer.capabilities.length > 1 && comparison && <p>建议验证顺序　{answer.capabilities.map((id,i) => {
+        {capabilities.length > 1 && comparison && <p>建议验证顺序　{capabilities.map((id,i) => {
           const k = order.get(id)! - 1;
           return <span key={id}>{i ? " → " : ""}{primary[k]} {reference(k)}</span>;
         })}。逐项核对依赖和限制，前一项通过最小样例后再试下一项。</p>}
-        {([["能力依据", answer.capabilities], ["限制与缺口", answer.limitations]] as const).map(([title, ids]) =>
+        {([["能力依据", capabilities], ["限制与缺口", answer.limitations]] as const).map(([title, ids]) =>
           <div key={title}><strong>{title}</strong>
             {!ids.length && <p>还缺少可核对的资料。</p>}
             {ids.map(id => {
@@ -154,10 +157,10 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
           installation: "在隔离目录按文档核对依赖和安装步骤，记录版本和首个失败步骤。",
           cost: "用同一小任务记录实际用量与耗时，对比现有方案。",
           reproduction: "选一条关键能力，用最小样例对照预期输出并保存结果。" })[answer.next]}</p>}
-      </> : primary.flatMap((text, i) => common.has(text) || !claims[i]?.anchors.length || /备忘录[。.]?$/u.test(text)
+      </> : primary.flatMap((text, i) => comparison && !complete(i) || common.has(text) || !claims[i]?.anchors.length || /备忘录[。.]?$/u.test(text)
         ? [] : [<p key={i}>{label(claims[i]!)} · {citationNote(i)}　{text} {reference(i)}</p>]).slice(0, 3)}
-      {shared.length > 0 && <><h3>共同前提与限制</h3>
-        {shared.map(([quote, ids], j) => <p key={quote}>{j + 1}. {quote} {ids.slice(0, 3).map(reference)}</p>)}</>}
+      {shared.length > 0 && <details open={shared.length <= 4}><summary>共同前提与限制（{shared.length}）</summary>
+        {shared.map(([quote, ids], j) => <p key={quote}>{j + 1}. {quote} {ids.slice(0, 3).map(reference)}</p>)}</details>}
     </section>
     {gaps.length > 0 && <ul className="research-caution">{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>}
     {!claims.length && <p>暂无可定位的结论。缺少证据不代表已证伪。</p>}
@@ -180,7 +183,9 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
         {claim.quotes?.some(q => common.has(q)) && <p className="research-warning">
           同时适用上方共同限制 {shared.flatMap(([q], j) => claim.quotes.includes(q) ? [j + 1] : []).join("、")}
         </p>}
-        {claim.quotes?.slice(1).map((q, i) => common.has(q) ? null : <p key={i}>{q}</p>)}
+        {(claim.quotes?.length ?? 0) > 5
+          ? <details><summary>展开上下文与限定条件</summary>{claim.quotes.slice(1).filter(q => !common.has(q)).map((q, i) => <p key={i}>{q}</p>)}</details>
+          : claim.quotes?.slice(1).map((q, i) => common.has(q) ? null : <p key={i}>{q}</p>)}
         {claim.gaps.length > 0 && <p className="research-warning">{claim.gaps.map((gap) => caveats[gap] ?? "缺少可核对的依据").join(" · ")}</p>}
         {claim.origin === "project_verified" && (
           <details>

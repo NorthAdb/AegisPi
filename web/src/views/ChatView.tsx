@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Money, useMoney, exactMoney } from "../client/money";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -657,10 +658,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div className="p-3 rounded-lg bg-surface border border-line space-y-2" data-inspected-run={inspectedRun.runId}>
             <label className="flex flex-wrap gap-2 items-center">
               本轮运行
-              <select className="max-w-full rounded border border-line bg-canvas" value={inspectedRun.runId}
+              <SelectField className="max-w-full rounded border border-line bg-canvas" value={inspectedRun.runId}
                 onChange={(event) => setInspectorRunId(event.target.value)}>
                 {runs.map((run) => <option key={run.runId} value={run.runId}>{new Date(run.startedAt).toLocaleString()} · {RUN_STATUS_LABELS[run.status] ?? run.status}</option>)}
-              </select>
+              </SelectField>
             </label>
             {renderRunDetails(inspectedRun)}
           </div>
@@ -1230,7 +1231,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <button key={path} type="button" disabled={sending} aria-label={"移除 " + path}
                   onClick={() => setReferences(list => list.filter(p => p !== path))}>{path} ×</button>)}</div>}
               {snapshot?.thinking && snapshot.thinking.supported.length > 1 && <label className="thinking-control">
-                思考 <select aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
+                思考 <SelectField aria-label="思考档位" value={snapshot.thinking.level} disabled={savingThinking}
                   onChange={async (event) => {
                     const id = snapshot.conversationId;
                     setSavingThinking(true);
@@ -1243,7 +1244,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     } finally { setSavingThinking(false); }
                   }}>
                   {snapshot.thinking.supported.map((level) => <option key={level} value={level}>{level}</option>)}
-                </select>
+                </SelectField>
               </label>}
               <TextArea
                 data-chat-input

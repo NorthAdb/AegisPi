@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Money } from "../client/money";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
 import { RadarSources } from "./RadarSources";
@@ -754,16 +755,16 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
       {data?.ok && <>
         <div className="replay-selectors flex flex-wrap items-end gap-2">
           <label className="min-w-0 max-w-full text-xs">来源运行
-            <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={runId} onChange={(e) => setRunId(e.target.value)}>
+            <SelectField className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={runId} onChange={(e) => setRunId(e.target.value)}>
               <option value="">选择已结束运行</option>
               {data.runs.map((run, i) => <option key={run.runId} value={run.runId}>第 {i + 1} 次 · {run.status === "DONE" ? "完成" : "失败"}</option>)}
-            </select>
+            </SelectField>
           </label>
           <label className="min-w-0 max-w-full text-xs">目标技能
-            <select className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
+            <SelectField className="mt-1 block w-full min-w-44 max-w-full rounded border border-line px-2 py-2 pr-8" value={skillId} onChange={(e) => setSkillId(e.target.value)}>
               <option value="">选择技能</option>
               {skills.filter((skill) => skill.state === "ACTIVE").map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.skillId === "weekly-brief-helper" ? "周报与里程碑核对" : skill.name}</option>)}
-            </select>
+            </SelectField>
           </label>
           <Button hierarchy="tertiary" type="button" className={button} disabled={busy || !runId || !skillId}
             onClick={() => void operate("create", { runId, skillId })}>生成草稿</Button>

@@ -257,7 +257,7 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
           </li>)}</ol>}
       </details>
       <details data-research-scope>
-        <summary>范围与费用 · 上限 {mu(task.maxCostMu)}</summary>
+        <summary>范围与费用 · 上限 {mu(task.maxCostMu, true)}</summary>
         <dl className="research-summary">
           <div><dt>模型</dt><dd>{task.slotName} · {task.provider} / {task.modelId}</dd></div>
           <div><dt>工具</dt><dd>{task.tools.map((tool) => toolNames[tool]).join("、") || "关闭"}</dd></div>

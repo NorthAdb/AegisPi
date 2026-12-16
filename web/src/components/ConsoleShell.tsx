@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Money, useMoney } from "../client/money";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Layout, Menu, Sidebar, SideNavigation } from "@earendil-works/elanor-react";
@@ -30,9 +31,9 @@ export function ThemeSelect({ compact = false }: { compact?: boolean }) {
   return (
     <div className="theme-row">
       <span className="theme-row-label" aria-hidden="true">◐ 主题</span>
-      <select aria-label="颜色主题" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+      <SelectField aria-label="颜色主题" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
         {Object.entries(themes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>
+      </SelectField>
     </div>
   );
 }

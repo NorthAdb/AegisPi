@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 import { currencyInput, Money, useMoney } from "../client/money";
 import { Button, Card, Modal } from "@earendil-works/elanor-react";
@@ -541,16 +542,16 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 <p>Standard 支持知识归档和按目录授权。Strict 仅使用核准模型与受管沙箱。切换后立即生效。</p>
                 <p>知识库文件单独受保护，不计入工作区。对话和后台分析分别授权。</p>
                 <div className="flex flex-wrap gap-3">
-                  <label>送模用途<select className={field} value={purpose} disabled={busy}
+                  <label>送模用途<SelectField className={field} value={purpose} disabled={busy}
                     onChange={(e) => setPurpose(e.target.value === "conversation" ? "conversation" : "cognitive")}>
                     <option value="conversation">对话与只读工具</option>
                     <option value="cognitive">资料分析、关联、编译与雷达</option>
-                  </select></label>
-                  <details><summary>高级 · 选择处理模型</summary><label>模型槽位<select className={field} value={slotName} disabled={busy}
+                  </SelectField></label>
+                  <details><summary>高级 · 选择处理模型</summary><label>模型槽位<SelectField className={field} value={slotName} disabled={busy}
                     onChange={(e) => setSlotName(e.target.value === "router" ? "router" : "worker")}>
                     <option value="router">Router</option>
                     <option value="worker">Worker</option>
-                  </select></label></details>
+                  </SelectField></label></details>
                 </div>
                 {workspaceDisclosure && !workspaceDisclosure.target && <p>此槽位没有可用的送模目标。</p>}
                 {workspaceDisclosure?.target && files.length === 0 && <p>此用途下暂无可用文件。</p>}
@@ -581,13 +582,13 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                 <h3 tabIndex={-1} id="workspace-section-2" className="text-sm font-semibold">模型与预算</h3>
                 <div className="flex flex-wrap items-end gap-3">
                   <label>显示币种
-                    <select aria-label="显示币种" data-setting="display-currency" className={field} value={money.currency} onChange={(event) => {
+                    <SelectField aria-label="显示币种" data-setting="display-currency" className={field} value={money.currency} onChange={(event) => {
                       const currency = event.target.value === "USD" ? "USD" : "CNY";
                       money.save({ currency, rate: money.rate });
                       const factor = currency === "CNY" ? money.rate : 1;
                       setWorkspace({ ...workspace, task: currencyInput(money.toMu(workspace.task), factor),
                         day: currencyInput(money.toMu(workspace.day), factor) });
-                    }}><option value="CNY">CNY ¥</option><option value="USD">USD $</option></select>
+                    }}><option value="CNY">CNY ¥</option><option value="USD">USD $</option></SelectField>
                   </label>
                   <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
                     event.preventDefault();
@@ -668,23 +669,23 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                       </div>
                       <dl className="my-3 grid gap-2 text-xs sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
                         <div className={detail}><dt className="text-muted">API 地址</dt><dd className="mt-1 break-all font-mono">{model?.baseUrl ?? "—"}</dd></div>
-                        <div className={detail}><dt className="text-muted">价格版本</dt><dd className="mt-1 break-all font-mono">{model?.priceVersion ?? "—"}</dd></div>
+                        <div className={detail}><dt className="text-muted whitespace-nowrap">价格版本</dt><dd className="mt-1 break-all font-mono">{model?.priceVersion ?? "—"}</dd></div>
                       </dl>
                       {settings.modelChoices.length > 1 && (
                         <label className="mb-3 block text-xs font-medium text-ink">
                           模型
-                          <select data-setting={`${role}-model`} className={`${field} mt-1.5`} value={models[role]}
+                          <SelectField data-setting={`${role}-model`} className={`${field} mt-1.5`} value={models[role]}
                             onChange={(event) => setModels({ ...models, [role]: event.target.value })}>
                             {settings.modelChoices.map((id) => <option key={id} value={id}>{id}</option>)}
-                          </select>
+                          </SelectField>
                         </label>
                       )}
                       {settings.saved.routerThinkingLevel !== undefined && <label className="block text-xs font-medium text-ink">
                         默认思考档位
-                        <select className={field} value={levels.includes(thinking[role] ?? "off") ? thinking[role] ?? "off" : "off"}
+                        <SelectField className={field} value={levels.includes(thinking[role] ?? "off") ? thinking[role] ?? "off" : "off"}
                           onChange={(event) => setThinking({ ...thinking, [role]: event.target.value as ModelThinkingLevel })}>
                           {levels.map((level) => <option key={level} value={level}>{level}</option>)}
-                        </select>
+                        </SelectField>
                       </label>}
                       <label className="block text-xs font-medium text-ink" htmlFor={`settings-${role}-max`}>输出上限（token）</label>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -752,9 +753,9 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                           {settings.gmailMailboxes.length > 0 && (
                             <div className="space-y-2">
                               <label htmlFor="settings-gmail-mailbox" className="text-xs font-medium">默认读取邮箱文件夹</label>
-                              <select id="settings-gmail-mailbox" data-setting="gmail-mailbox" className={field} value={mailbox} onChange={(event) => setMailbox(event.target.value)}>
+                              <SelectField id="settings-gmail-mailbox" data-setting="gmail-mailbox" className={field} value={mailbox} onChange={(event) => setMailbox(event.target.value)}>
                                 {settings.gmailMailboxes.map((name) => <option key={name} value={name}>{name}</option>)}
-                              </select>
+                              </SelectField>
                               <p className="text-xs text-muted">当前读取 {settings.active.gmailMailbox ?? "—"}。实际读取仍使用宿主授权。</p>
                               <Button hierarchy="tertiary" type="button" disabled={busy || !mailbox || mailbox === settings.saved.gmailMailbox} onClick={() => void save({ gmailMailbox: mailbox })} className={primary}>保存邮箱设置</Button>
                             </div>

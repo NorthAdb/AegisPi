@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
 import { api, type CatalogProvider, type OperatorSettingsResponse } from "../client/api";
@@ -100,7 +101,7 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
             }} /> 查看 SDK 目录（含暂不可启用的模型）
           </label>}
           <label className={label}>供应商
-            <select name="provider" className={field} value={provider} disabled={!providers.length} onChange={(event) => {
+            <SelectField name="provider" className={field} value={provider} disabled={!providers.length} onChange={(event) => {
               const id = event.target.value;
               const models = providers.find((item) => item.id === id)?.models ?? [];
               const first = models.find(canSelect) ?? models[0];
@@ -110,7 +111,7 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
             }}>
               {providerChoices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               {standard && <option value="custom-openai">自定义 OpenAI 兼容</option>}
-            </select>
+            </SelectField>
           </label>
           {custom ? <>
             <label className={label}>供应商名称<input name="customDisplayName" className={field} maxLength={80}
@@ -130,13 +131,13 @@ export function AccountConnectionForm({ kind, saved, busy, onSave, standard = fa
             <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={allowLoopback}
               onChange={(event) => setAllowLoopback(event.target.checked)} /> 允许本机环回端点</label>
           </> : <label className={label}>Router 和 Worker 共用模型
-            <select name="modelId" className={field} value={model} disabled={!choices.length} onChange={(event) => {
+            <SelectField name="modelId" className={field} value={model} disabled={!choices.length} onChange={(event) => {
               setModel(event.target.value);
               const choice = choices.find((item) => item.id === event.target.value);
               setUrl((standard ? choice?.defaultBaseUrl : choice?.verifiedEndpoints[0]) ?? "");
             }}>
               {modelChoices.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.verified ? "已核验" : item.apiKeySupported && standard ? "可接入" : "仅 SDK 目录"}</option>)}
-            </select>
+            </SelectField>
           </label>}
           <label className={label}>API 地址
             <input name="baseUrl" type="url" className={field} value={url} maxLength={256} required onChange={(event) => setUrl(event.target.value)} />

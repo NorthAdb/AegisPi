@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button, Modal } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 import { useEffect, useState } from "react";
@@ -173,11 +174,11 @@ export function SaveAnswerToWorkspaceModal({ content, onClose, onSaved, onOpenSe
             {!loading && writePaths.length > 0 && (
               <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
                 <label>写入位置
-                  <select aria-label="写入位置" value={prefix} disabled={saving}
+                  <SelectField aria-label="写入位置" value={prefix} disabled={saving}
                     className="workspace-touch rounded-lg border border-line bg-canvas px-2 text-xs text-ink"
                     onChange={(event) => { setPrefix(event.target.value); setConflict(undefined); }}>
                     {writePaths.map((option) => <option key={option} value={option}>{option}</option>)}
-                  </select>
+                  </SelectField>
                 </label>
                 {prefix.endsWith("/") && (
                   <label>文件名（.md / .txt）

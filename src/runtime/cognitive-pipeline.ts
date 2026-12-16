@@ -245,8 +245,7 @@ export function createCognitivePipeline(options: {
         createArchiveFile(active.root, writer, path, item.critique_json! + "\n");
         update(owner, item, "LINKING");
       }
-      if (phase === "link" && ((item.status === "LINKING" && !item.connections_json) ||
-          (item.status === "READY" && item.compile_requested && item.error_code === "cognitive_link_unavailable"))) {
+      if (phase === "link" && item.status === "LINKING" && !item.connections_json) {
         let error: string | null = null;
         let connections: { path: string; relation: string; evidence: string }[] = [];
         try {
@@ -260,8 +259,8 @@ export function createCognitivePipeline(options: {
             const { text: excerpt, basis, span, coverage } = archiveWindow(body, pages, query);
             const answer = object(await ask(disclosure, execution, "router",
               'Return {"connections":[{"path":"exact supplied page path","relation":"contradicts","evidence":"verbatim excerpt from source"}]}. ' +
-              "Choose one relation per entry from supports, repeats, contradicts. Evidence must be an exact contiguous substring of source. Use an empty array when no claim is supported.",
-              { source: excerpt, sourceWindow: { basis, span, coverage }, index: knowledge.indexText(), pages }, AbortSignal.timeout(25_000)));
+              "Return at most three connections with evidence under 160 characters each. Choose one relation per entry from supports, repeats, contradicts. Evidence must be an exact contiguous substring of source. Use an empty array when no claim is supported.",
+              { source: excerpt, sourceWindow: { basis, span, coverage }, index: knowledge.indexText(), pages }, AbortSignal.timeout(60_000)));
             if (!Array.isArray(answer.connections) || answer.connections.length > pages.length) throw new Error("cognitive_model_output_invalid");
             connections = answer.connections.map((value) => {
               const row = object(value);
@@ -290,7 +289,7 @@ export function createCognitivePipeline(options: {
       if (phase === "compile" && (item.status === "LINKING" || item.status === "READY")) {
         const automatic = item.verdict === "must_read" || item.verdict === "worth_reading";
         const linked = item.error_code !== "cognitive_link_unavailable";
-        if ((automatic || item.compile_requested) && linked) {
+        if (item.compile_requested || (automatic && linked)) {
           const disclosure = permission(owner, "worker");
           const knowledge = wiki(owner, true, disclosure);
           const body = archiveBody(owner, item, disclosure);

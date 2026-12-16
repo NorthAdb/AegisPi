@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { useMoney } from "../client/money";
 import { localInput, localTime } from "./workbenchFormat";
 import { Button, Modal } from "@earendil-works/elanor-react";
@@ -230,7 +231,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
   const check = () => {
     const source = checkedUrl(url.trim());
     if (!source) return setMessage("请指定一个不含登录信息、签名参数或片段的 HTTP(S) 网页，最多 2048 字节。");
-    const n = unit.trim() === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/u.test(threshold.trim()) ? threshold.trim() : decimal(threshold.trim());
+    const n = unit.trim() === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2}$/u.test(threshold.trim()) ? threshold.trim() : decimal(threshold.trim());
     if (n === undefined) return setMessage("请输入可精确记录的非负阈值，最多六位小数。");
     if (!metric.trim() || !unit.trim()) return setMessage("请填写指标和单位。");
     const label = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*(?: [\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*)*$/u;
@@ -335,10 +336,10 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <div className="research-grid">
             <label>指标<input ref={previous ? initial : undefined} data-watch-metric required maxLength={48}
               value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="CPU" /></label>
-            <label>比较方式<select data-watch-operator value={operator}
+            <label>比较方式<SelectField data-watch-operator value={operator}
               onChange={(e) => setOperator(e.target.value as Rule["operator"])}>
               {Object.entries(operators).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label>
+            </SelectField></label>
             <label>阈值<input data-watch-threshold required inputMode="decimal" maxLength={23}
               value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="4" /></label>
             <label>单位<input data-watch-unit required maxLength={16} value={unit}

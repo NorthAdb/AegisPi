@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button } from "@earendil-works/elanor-react";
 import { useState } from "react";
 import { api, type OperatorSettingsResponse } from "../client/api";
@@ -50,9 +51,9 @@ export function WebSearchSettings({ initial }: { initial: Status }) {
         <span className="text-xs text-muted">{labels[active.provider ?? ""]}</span>
       </div>
       <label className="block text-xs font-medium">搜索提供方
-        <select className={field} value={provider} disabled={busy} onChange={(event) => setProvider(event.target.value as keyof typeof labels)}>
+        <SelectField className={field} value={provider} disabled={busy} onChange={(event) => setProvider(event.target.value as keyof typeof labels)}>
           {Object.entries(labels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
+        </SelectField>
       </label>
       {provider === "searxng" && <>
         <label className="block text-xs font-medium">SearXNG JSON 搜索端点

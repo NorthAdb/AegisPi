@@ -93,7 +93,7 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
       </div>
       {picker && (
         <div className="research-picker">
-          {picker === "page" && <input type="search" placeholder="筛选可见标题或路径" aria-label="筛选 Wiki 页"
+          {picker && <input type="search" placeholder="筛选本页标题或路径" aria-label={picker === "page" ? "筛选 Wiki 页" : "筛选归档资料标题"}
             value={filter} onChange={(event) => setFilter(event.target.value)} />}
           {issue ? <p role="alert">无法加载材料，请核对权限后再试。</p> :
             !filtered ? <p role="status">读取可选资料…</p> :

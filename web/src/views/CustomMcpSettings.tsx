@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
 import { api, type CustomMcpServer } from "../client/api";
@@ -83,10 +84,10 @@ export function CustomMcpSettings({ onOpenPins }: { onOpenPins: () => void }) {
         </label>
       </>}
       <label className="block">运行模式
-        <select className={field} value={form.riskMode} onChange={(event) => setForm({ ...form, riskMode: event.target.value as typeof form.riskMode })}>
+        <SelectField className={field} value={form.riskMode} onChange={(event) => setForm({ ...form, riskMode: event.target.value as typeof form.riskMode })}>
           <option value="read_only">只读</option>
           <option value="approved_write">写入需审批</option>
-        </select>
+        </SelectField>
       </label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block min-w-0">凭据环境变量名（可选）

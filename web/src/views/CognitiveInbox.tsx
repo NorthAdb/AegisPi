@@ -1,3 +1,4 @@
+import { SelectField } from "../components/SelectField";
 import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
 import { cognitiveApi, type CaptureMode, type CognitiveView } from "../client/api";
@@ -153,7 +154,7 @@ export function CaptureComposer({
           value={text}
           onChange={(event) => { setFeedback(""); setText(event.target.value); }}
           disabled={!canCapture}
-          placeholder="粘贴微信链接、文字摘录或早报。用空行分隔多条内容。"
+          placeholder={mode === "note" ? "粘贴一篇笔记，保留段落和文内链接。" : "粘贴微信链接、文字摘录或早报。用空行分隔多条内容。"}
           className="w-full rounded-lg border border-line bg-surface p-2.5 text-xs text-ink focus:border-accent focus:outline-none"
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -166,7 +167,7 @@ export function CaptureComposer({
           >
             {submitting ? "投递中…" : "投递"}
           </Button>
-          <select
+          <SelectField
             aria-label="导入模式"
             className="rounded-lg border border-line bg-surface px-2 py-1 text-xs text-ink"
             value={mode}
@@ -174,8 +175,9 @@ export function CaptureComposer({
           >
             <option value="auto">自动识别</option>
             <option value="briefing">作为早报导入</option>
+            <option value="note">作为单篇笔记投递</option>
             <option value="batch">普通批量投递</option>
-          </select>
+          </SelectField>
           <span role="status" className="text-xs text-muted">
             {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || (count !== undefined ? `已识别 ${count} 条内容` : "")}
           </span>
