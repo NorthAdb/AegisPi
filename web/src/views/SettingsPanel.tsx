@@ -653,7 +653,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               }}>
                 <div>
                   <h3 className="text-lg font-semibold">模型</h3>
-                  <p className="mt-1 text-xs text-muted">配置默认对话模型和后台助手模型，以及两者的输出上限。知识编译单次最多输出 4096 token，推理关闭。可直接核对的资料摘录无需调用模型。</p>
+                  <p className="mt-1 text-xs text-muted">配置默认对话模型和后台助手模型，以及两者的输出上限。此处为模型配置上限。研究另受任务的模型轮次、工具和费用上限约束。知识编译单次最多输出 4096 token，推理关闭。可直接核对的资料摘录无需调用模型。</p>
                 </div>
                 {(["router", "worker"] as const).map((role) => {
                   const levels = settings.thinkingLevels[models[role]] ?? ["off"];

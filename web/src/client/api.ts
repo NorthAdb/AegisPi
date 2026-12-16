@@ -871,6 +871,8 @@ export type CognitiveView = "active" | "dismissed" | "failed" | "all";
 export type CaptureMode = "auto" | "briefing" | "batch";
 
 export interface CognitiveItemView {
+  canonicalUrl?: string | null;
+  note?: string;
   id: string;
   title: string;
   status: "QUEUED" | "FETCHING" | "TRIAGING" | "LINKING" | "READY" | "FAILED";

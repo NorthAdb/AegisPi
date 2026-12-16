@@ -779,7 +779,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <strong className="text-[13px] font-semibold text-ink line-clamp-2 break-words">{item.title}</strong>
-                        <span className="shrink-0 text-xs text-muted">{PROGRESS_LABELS[item.status]}</span>
+                        <span className="shrink-0 text-xs text-muted">{isQuarantined ? "已隔离" : PROGRESS_LABELS[item.status]}</span>
                       </div>
                       {summaryText && (
                         <p className="text-xs text-muted line-clamp-1 break-words">{summaryText}</p>
@@ -950,7 +950,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                           ? "critical" : activeItem.verdict ? VERDICT_TONES[activeItem.verdict] ?? "muted" : "muted"}
                         aria-hidden="true"
                       />
-                      {activeItem.verdict ? VERDICT_LABELS[activeItem.verdict] ?? activeItem.verdict : PROGRESS_LABELS[activeItem.status]}
+                      {activeItem.errorCode === "cognitive_injection_quarantined" ? "已隔离" : activeItem.verdict ? VERDICT_LABELS[activeItem.verdict] ?? activeItem.verdict : PROGRESS_LABELS[activeItem.status]}
                     </span>
                     <span className="text-muted" aria-hidden="true">|</span>
                     <span className="text-muted">
@@ -974,6 +974,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </div>
                 </header>
 
+                {activeItem.note && <p>投递备注　{activeItem.note}</p>}
                 {activeItem.errorCode === "cognitive_link_unavailable" && !activeItem.injectionWarnings.length ?
                   <p role="status" className="text-xs text-muted">{ITEM_ERROR_LABELS.cognitive_link_unavailable}</p> :
                   (activeItem.injectionWarnings.length > 0 || activeItem.errorCode) && (
@@ -981,8 +982,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     <div className="font-semibold text-critical">
                       ⚠ {!activeItem.errorCode ? "资料覆盖范围" : activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : "处理受限或失败"}
                     </div>
+                    {activeItem.errorCode && <details><summary>技术详情</summary><code>{activeItem.errorCode}</code></details>}
                     {activeItem.errorCode && (
-                      <p className="text-ink">{ITEM_ERROR_LABELS[activeItem.errorCode] ?? `错误码：${activeItem.errorCode}`}</p>
+                      <p className="text-ink">{ITEM_ERROR_LABELS[activeItem.errorCode] ?? "处理未完成，请检查来源后重试。"}</p>
                     )}
                     {canCapture && activeItem.summarySourceSha256 && <div>
                       <p>{activeItem.injectionWarnings.includes("removed_uv_installer")
@@ -1014,7 +1016,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     <h3 className="text-sm font-semibold text-ink">阅读要点 <span className="text-xs font-normal text-muted">模型整理</span></h3>
                     <ul className="reading-points space-y-1.5 text-ink">
                       {activeItem.triage.takeaways.map((point, idx) => (
-                        <li key={idx}>{point}</li>
+                        <li key={idx}>{point.split(/(`[^`\n]+`)/gu).map((part, i) => i % 2 ? <code key={i} className="rounded bg-canvas px-1">{part.slice(1,-1)}</code> : part)}</li>
                       ))}
                     </ul>
                   </section>
@@ -1287,7 +1289,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     if (!(await cognitiveApi.compile(activeItem.id)).data.ok) throw new Error("compile_failed");
                   })}
                 >
-                  {activeItem.compileRequested ? "编译中…" : "编译进 Wiki"}
+                  {activeItem.compileRequested ? "编译中…" : activeItem.errorCode ? "重新编译进 Wiki" : "编译进 Wiki"}
                 </Button>
               )}
               <Button
@@ -1301,7 +1303,15 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               >
                 {activeItem.dismissedAt ? "恢复此条" : "忽略此条"}
               </Button>
-              {canCapture && activeItem.status === "FAILED" && activeItem.errorCode !== "cognitive_injection_quarantined" && (
+              {canCapture && activeItem.status === "FAILED" && activeItem.canonicalUrl && (
+                <Button hierarchy="tertiary" type="button" disabled={busyIds.has(activeItem.id)}
+                  onClick={() => void performCognitive(activeItem.id, async () => {
+                    const { data } = await cognitiveApi.capture(activeItem.canonicalUrl!);
+                    if (!data.ok || !data.items?.length) throw new Error("retry_failed");
+                    onToast(data.items[0]?.duplicate ? "该网页已有处理记录" : "已重新投递，请在收件箱查看新记录");
+                  })}>按当前规则重新抓取并扫描</Button>
+              )}
+              {canCapture && activeItem.status === "FAILED" && !activeItem.canonicalUrl && activeItem.errorCode !== "cognitive_injection_quarantined" && (
                 <Button
                   hierarchy="tertiary"
                   type="button"

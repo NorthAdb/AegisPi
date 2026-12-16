@@ -1,3 +1,4 @@
+import { cleanWebText } from "./reader.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
 
 // Keep every word of a reported duration. Do not rewrite references to approvals.
@@ -5,14 +6,38 @@ function prose(value: string) {
   return value.replace(/(连续(?:[一二三四五六七八九十]+|\d+)天)无需人工(\s*干预(?:运行|，))/gu, "$1无需 人工$2");
 }
 
-export function documentScan(url: string, html: string, title: string, text: string) {
+export function documentScan(url: string, html: string, title: string, text: string, capture = false) {
   const link = new URL(url);
   let source = html;
   let extracted = false;
-  if (link.origin === "https://github.com" && /^\/[^/]+\/[^/]+\/blob\//u.test(link.pathname)) {
+  const github = link.origin === "https://github.com";
+  const root = github && capture && /^\/[^/]+\/[^/]+\/?$/u.test(link.pathname);
+  if (capture && !github) {
+    const page = html.replace(/<(script|style|template)\b[^<>]*>[\s\S]*?<\/\1>/giu, "");
+    for (const tag of ["main", "article"]) {
+      const open = new RegExp("<" + tag + "\\b", "giu");
+      const close = new RegExp("</" + tag + ">", "giu");
+      if (page.match(open)?.length !== 1 || page.match(close)?.length !== 1) continue;
+      const region = page.slice(page.search(open), page.search(close) + tag.length + 3);
+      if (!region.startsWith("<") || !region.endsWith(">")) continue;
+      const markup = region.replace(/<(nav|aside|footer)\b[^<>]*>[\s\S]*?<\/\1>/giu, "")
+        .replace(/<a\b[^<>]*class="[^"]*\bheader-anchor\b[^"]*"[^<>]*>[\s#\u200B]*<\/a>/giu, "");
+      // Keep inert, escaped module-tag syntax literal in the archive. A
+      // real URL, arbitrary attribute, tag body or actual script cannot match.
+      const literal = markup.replace(/<code>&lt;script type=&quot;module&quot;(?: src=&quot;\.\.\.&quot;)?&gt;<\/code>/gu,
+        example => example.replaceAll("&lt;", "&amp;lt;").replaceAll("&gt;", "&amp;gt;"));
+      const body = cleanWebText(literal, false, true).text;
+      if (!body) continue;
+      source = markup;
+      text = body;
+      break;
+    }
+  }
+  if (root || github && /^\/[^/]+\/[^/]+\/blob\//u.test(link.pathname)) {
     const article = /<article\b[^>]*>[\s\S]*?<\/article>/iu.exec(html);
     if (article && html.match(/<article\b/giu)?.length === 1) {
-      extracted = true;
+      if (root) text = cleanWebText(article[0], true, true).text;
+      extracted = !root;
       // A Camo URL embeds the original image URL as a long hex path.
       // Discard only image transport attributes, never alt text or surrounding markup.
       source = article[0]

@@ -19,7 +19,8 @@ export function parseWatchRule(input: unknown): WatchRule {
       typeof scope !== "string" || scope.length > 128 || scope && !label.test(scope) ||
       typeof metric !== "string" || metric.length > 48 || !metric.split("/").every(part => label.test(part)) ||
       typeof operator !== "string" || !["gte", "gt", "lte", "lt", "eq"].includes(operator) ||
-      typeof threshold !== "number" || !decimal.test(String(threshold)) || threshold > Number.MAX_SAFE_INTEGER ||
+      !(typeof threshold === "number" && decimal.test(String(threshold)) && threshold <= Number.MAX_SAFE_INTEGER ||
+        typeof threshold === "string" && unit === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/u.test(threshold)) ||
       typeof unit !== "string" || !unitLabel.test(unit)) return invalid();
   if (metric === "主版本" && (unit !== "版" || !release.test(subject) || !scope || !Number.isInteger(threshold))) {
     return invalid();
@@ -50,7 +51,8 @@ function suggestion(raw: unknown, content: string) {
   } catch { return null; }
 }
 
-function compare(rule: WatchRule, value: number) {
+function compare(rule: WatchRule, value: number | string) {
+  if (typeof rule.threshold !== "number" || typeof value !== "number") return false;
   switch (rule.operator) {
     case "gte": return value >= rule.threshold;
     case "gt": return value > rule.threshold;
@@ -73,7 +75,7 @@ const caveats = [
   /更正|纠正|勘误|修正|撤回|撤销|作废|失效|误报|错误|未确认|可能|据称|据说|传闻|推测|推断|估计|示例|假设|以下为例|待核实|暂不|转述|不要采用|不可用|不成立|勿信|不准确|有误|历史记录|旧数据/u,
 ];
 const numberUnit = /^(?: *[:：=] *| +(?:is )?| *为 *)(\d{1,16}(?:\.\d{1,6})?) *([^\s]+)$/u;
-type Observation = { row: Unit; value: number };
+type Observation = { row: Unit; value: number | string };
 
 // A missing qualifier cannot be established by a longer blacklist.
 // Permit structurally independent observations, short navigation labels,
@@ -266,6 +268,13 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
       title.startsWith(subject + " ") && /^\d+(?:\.\d+)+$/u.test(title.slice(subject.length + 1)))) return;
   const metric = rule.metric.replaceAll(" ", "/").toLowerCase();
   const rows = sentences(content);
+  if (typeof rule.threshold === "string") {
+    const matches = rows.filter(({text}) => text.toLowerCase().includes(metric) && /\d+\.\d+\.\d+/u.test(text));
+    if (rule.operator !== "gte" || matches.length !== 1 || /更正|勘误|撤回|correction|erratum/iu.test(content)) return;
+    const row = matches[0]!;
+    const requirement = /^(?:需要|requires?) ([\w.-]+) (\d+\.\d+\.\d+)\+[。.]?$/iu.exec(row.text);
+    return requirement?.[1]?.toLowerCase() === metric && requirement?.[2] === rule.threshold ? { row, value: rule.threshold } : undefined;
+  }
   let result: Observation | undefined;
   for (const row of rows) {
     const text = row.text;
@@ -303,6 +312,7 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
   if (proposed === null) return unknown("ambiguous_candidate");
   const denials: Release[] = [];
   const limit = witness && documentedLimit(rule, content);
+  if (!limit && typeof rule.threshold === "string") return unknown("no_scoped_observation");
   let found: Observation | undefined = limit;
   for (const row of limit ? [] : sentences(content)) {
     const parsed = releaseFact(row);

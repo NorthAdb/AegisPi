@@ -486,7 +486,8 @@ export const App: React.FC = () => {
     broadcastAuthEnded();
   };
 
-  const handleCreateConversation = async (draft?: string, title?: string) => {
+  const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
+  const handleCreateConversation = async (draft?: string, title?: string, paths?: string[]) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     try {
@@ -494,6 +495,7 @@ export const App: React.FC = () => {
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
+        setRetry(paths && principalId ? { key: draftKey(principalId, epoch, id, "chat"), paths } : undefined);
         if (draft && principalId) changeDraft(draftKey(principalId, epoch, id, "chat"), draft);
         setConversations((current) =>
           current.some((item) => item.conversationId === id && item.runtimeEpoch === epoch)
@@ -629,7 +631,7 @@ export const App: React.FC = () => {
         onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
           <ChatView settingsOpen={!!settingsSection}
-            key={chatDraftKey}
+            key={chatDraftKey} initialPaths={retry?.key === chatDraftKey ? retry.paths : undefined} onConsumePaths={() => setRetry(undefined)}
             principalId={principalId}
             activeRuntimeEpoch={activeRuntimeEpoch}
             conversations={conversations}

@@ -164,7 +164,7 @@ export function WatchComposer({ draft, onClose, onOpened }: Props) {
                         aria-label={"选择第 " + (index + 1) + " 项 · " + scopeOf(decision)}
                         onClick={() => setPicked(origin)}>选择第 {index + 1} 项</Button>
                     </section>)}
-                </> : <p>已落盘不代表能自动复查。此页没有可单独绑定的明确结论。请用产品、版本和平台发起研究，再从待复验项指定检查网页。</p>}
+                </> : <p>已落盘不代表能自动复查。此页没有可单独绑定的明确结论。请用产品和版本发起研究，仅在原文限定平台时填写平台，再从待复验项指定检查网页。</p>}
               </div>
             ) : (
               <RuleForm setup={ready} busy={busy} setBusy={(value) => { committing.current = value; setBusy(value); }} onDenied={deny}
@@ -230,7 +230,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
   const check = () => {
     const source = checkedUrl(url.trim());
     if (!source) return setMessage("请指定一个不含登录信息、签名参数或片段的 HTTP(S) 网页，最多 2048 字节。");
-    const n = decimal(threshold.trim());
+    const n = unit.trim() === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}$/u.test(threshold.trim()) ? threshold.trim() : decimal(threshold.trim());
     if (n === undefined) return setMessage("请输入可精确记录的非负阈值，最多六位小数。");
     if (!metric.trim() || !unit.trim()) return setMessage("请填写指标和单位。");
     const label = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*(?: [\p{L}\p{N}][\p{L}\p{M}\p{N}_+.-]*)*$/u;

@@ -34,6 +34,9 @@ export const PROGRESS_LABELS = {
 } as const;
 
 export const ITEM_ERROR_LABELS: Record<string, string> = {
+  cognitive_compile_failed: "未生成 Wiki 提案。请核对原文是否有明确结论、完整条件及可用标题，再重新编译。",
+  cognitive_scheduling_failed: "后台任务中断，未能完成处理，请检查运行状态。",
+  cognitive_cancelled: "整理已取消，未生成新提案。",
   cognitive_link_unavailable: "跨库关联暂时跳过（未影响主消化结果）",
   cognitive_model_json_invalid: "模型返回的 JSON 无法解析，自动重试后仍未成功。",
   cognitive_model_output_invalid: "摘要字段、长度或评分不符合要求。可直接选择已安全归档的原文进行研究。",
@@ -41,6 +44,9 @@ export const ITEM_ERROR_LABELS: Record<string, string> = {
   cognitive_model_incomplete: "模型回复不完整，请检查输出上限。",
   cognitive_injection_quarantined: "资料已隔离，禁止自动处理。",
   cognitive_disclosure_required: "该原典限制发送给模型（仅限本地阅读）。",
+  web_timeout: "网页响应超时，请稍后重试。",
+  web_request_failed: "无法连接网页，请检查网络和网址。",
+  duplicate_content: "已收录相同的正文，请查看已有资料。",
   capture_web_unavailable: "暂时无法获取原文网页，可手动粘贴正文。",
 };
 

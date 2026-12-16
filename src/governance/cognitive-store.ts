@@ -50,6 +50,12 @@ type ItemChanges = Partial<Pick<CognitiveItem, typeof itemFields[number]>>;
 const ownerArgs = (owner: CognitiveOwner) => [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
 
 export function createCognitiveStore(db: DatabaseSync) {
+  // Preserve both deduplication keys when a new network capture supersedes a failed one.
+  function remember(item: CognitiveItem, note?: string) {
+    db.exec("CREATE TABLE IF NOT EXISTS cognitive_capture_history(item_id TEXT PRIMARY KEY REFERENCES cognitive_items(item_id) ON DELETE CASCADE, url TEXT, digest TEXT, note TEXT)");
+    db.prepare("INSERT OR IGNORE INTO cognitive_capture_history VALUES(?,?,?,?)")
+      .run(item.item_id, item.canonical_url, item.content_sha256, note ?? null);
+  }
   const getItem = (owner: CognitiveOwner, id: string) => db.prepare(
     "SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND item_id = ?",
   ).get(...ownerArgs(owner), id) as CognitiveItem | undefined;
@@ -62,6 +68,10 @@ export function createCognitiveStore(db: DatabaseSync) {
   ).get(...ownerArgs(owner), id) as WikiProposal | undefined;
   return {
     getItem, getProposal,
+    note(item: CognitiveItem) {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='cognitive_capture_history'").get()) return;
+      return db.prepare("SELECT note FROM cognitive_capture_history WHERE item_id=?").get(item.item_id)?.note;
+    },
     getRadarSource(owner: Pick<CognitiveOwner, "principalId" | "scopeId">, id: string) {
       return db.prepare("SELECT * FROM radar_sources WHERE principal_id = ? AND scope_id = ? AND source_id = ?")
         .get(owner.principalId, owner.scopeId, id) as RadarSource | undefined;
@@ -73,14 +83,17 @@ export function createCognitiveStore(db: DatabaseSync) {
         ORDER BY created_at DESC, item_id LIMIT 100 OFFSET ?`)
         .all(...ownerArgs(owner), since, until, offset) as CognitiveItem[];
     },
-    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; warnings?: readonly string[]; now?: number }) {
+    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; recapture?: boolean; note?: string; warnings?: readonly string[]; now?: number }) {
       return withImmediateTx(db, () => {
         const existing = db.prepare(
           "SELECT * FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND (canonical_url = ? OR content_sha256 = ?)",
         ).get(owner.principalId, owner.scopeId, input.warnings?.length ? null : input.url, input.hash) as CognitiveItem | undefined;
         if (existing) {
           if (existing.vault_binding !== owner.vaultBinding) throw new Error("capture_vault_binding_changed");
-          return { item: existing, duplicate: true };
+          if (!input.recapture || existing.status !== "FAILED" || !existing.canonical_url ||
+              !["batch_paste","url"].includes(existing.source_kind)) return { item: existing, duplicate: true };
+          remember(existing);
+          db.prepare("UPDATE cognitive_items SET canonical_url=NULL WHERE item_id=?").run(existing.item_id);
         }
         const id = randomUUID();
         const now = input.now ?? Date.now();
@@ -90,12 +103,23 @@ export function createCognitiveStore(db: DatabaseSync) {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?)
         `).run(id, ...ownerArgs(owner), input.warnings?.length ? null : input.url, input.hash, input.title, input.text, input.kind,
           now, now, JSON.stringify(input.warnings ?? []));
-        return { item: getItem(owner, id)!, duplicate: false };
+        const item = getItem(owner, id)!;
+        if (input.note) remember(item, input.note);
+        return { item, duplicate: false };
       });
     },
     duplicateContent(owner: CognitiveOwner, hash: string, except: string) {
-      return db.prepare("SELECT item_id FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND content_sha256 = ? AND item_id <> ?")
-        .get(owner.principalId, owner.scopeId, hash, except) as { item_id: string } | undefined;
+      return withImmediateTx(db, () => {
+        const old = db.prepare("SELECT * FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND content_sha256 = ? AND item_id <> ?")
+          .get(owner.principalId, owner.scopeId, hash, except) as CognitiveItem | undefined;
+        const next = getItem(owner, except);
+        if (!old || old.status !== "FAILED" || old.vault_binding !== owner.vaultBinding ||
+            !next?.canonical_url || !["url","batch_paste"].includes(next.source_kind) ||
+            !["url","batch_paste"].includes(old.source_kind) || !old.raw_rel_path) return old;
+        remember(old);
+        db.prepare("UPDATE cognitive_items SET content_sha256=NULL WHERE item_id=?").run(old.item_id);
+        return undefined;
+      });
     },
     listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; view?: CognitiveView;
       hideSkipped?: boolean; offset: number; limit: number }) {

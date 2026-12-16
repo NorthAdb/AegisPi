@@ -49,7 +49,7 @@ export function approvedPremises(db: DatabaseSync, owner: CognitiveOwner, target
   function premise(claim: WikiClaim): Premise | undefined {
     const check = claim.assessment as { location?: string; support?: string };
     const first = claim.anchors[0];
-    if (!first || !claim.subject || claim.origin === "unclassified" || check.location !== "located" ||
+    if (!first || claim.origin === "unclassified" || check.location !== "located" ||
         check.support !== "supported" || claim.gaps.some(g => g !== "review_due")) return;
     const quotes: string[] = [];
     for (const anchor of claim.anchors) {
@@ -59,6 +59,16 @@ export function approvedPremises(db: DatabaseSync, owner: CognitiveOwner, target
       if (!quote) return;
       quotes.push(quote);
     }
+    const source = data.snapshots.find(s => s.versionId === first.versionId);
+    if (claim.origin === "external_claim" && source?.coverage === "extracted" && source.basis === "archived_body" &&
+        quotes.length === 1 && quotes[0] === claim.text) {
+      const heading = source.content.split("\n",1)[0]!.split(" - ",1)[0]!.trim();
+      const limit = /^(?:需要 [\w.-]+ \d+\.\d+\+(?: 和 [\w.-]+ [\d.]+\+(?:（[\w. ]+）)?)?。?|(?:Lightweight \p{Extended_Pictographic} - )?The [\w./-]+ preset is under [\d.]+[A-Za-z]+\.)$/iu;
+      if (/^[\p{L}][\p{L}\d.-]*(?: v?\d+(?:\.\d+)*)?$/u.test(heading) && limit.test(claim.text))
+        return { text: claim.text, reason: null, condition: null, subject: heading, scope: "",
+          quotes, anchors: claim.anchors, checkedAt: claim.checkedAt, reviewAt: null };
+    }
+    if (!claim.subject) return;
     const version = string(claim.appliesTo.version);
     const platform = string(claim.appliesTo.platform);
     let reason: string | null = null, reviewAt: number | null = null, arch: string | null = null;

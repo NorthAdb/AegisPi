@@ -13,9 +13,14 @@ function markdownParts(content: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content);
   const properties = match?.[1]?.split(/\r?\n/u).flatMap((line) => {
     const field = /^([^:#][^:]{0,79}):\s*(.*)$/u.exec(line);
-    return field ? [[field[1]!, field[2]!]] : [];
+    return field && field[2] ? [[field[1]!.trim().replace(/^- id$/u, "来源编号").replace(/^resource$/u, "来源地址"), field[2]]] : [];
   }) ?? [];
-  return { properties, body: match ? content.slice(match[0].length).trimStart() : content };
+  const body = match ? content.slice(match[0].length).trimStart() : content;
+  const ids = [...body.matchAll(/^\[\^(src-[a-f0-9]+)\]:/gmu)].map(m => m[1]);
+  return { properties, body: body.replace(/\[\^(src-[a-f0-9]+)\](:)?/gu, (raw, id, definition) => {
+    const index = ids.indexOf(id);
+    return index < 0 ? raw : definition ? "**来源 " + (index + 1) + "**　" : "〔" + (index + 1) + "〕";
+  }) };
 }
 
 export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {

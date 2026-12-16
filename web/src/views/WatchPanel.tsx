@@ -125,7 +125,7 @@ export function WatchPanel({ navigation, settingsOpen }: { navigation: WatchNavi
   const after = selected ? undefined : listCursors.at(-1);
   const before = selected ? historyCursors.at(-1) : undefined;
   const read = useCallback((signal: AbortSignal) => selected === undefined
-    ? watchApi.list(after, signal) : watchApi.detail(selected, before, signal), [selected, after, before]);
+    ? watchApi.list(after, signal) : watchApi.detail(selected, before, signal), [selected, after, before, target]);
   const { error: issue, snapshot, disconnected, deny, refresh } =
     useHostSnapshot<WatchPage | WatchList>(watchSource, settingsOpen ? null : read);
   const detail = snapshot && "watch" in snapshot && snapshot.watch.watchId === selected ? snapshot : undefined;

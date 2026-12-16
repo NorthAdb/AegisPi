@@ -34,9 +34,18 @@ function verify(w: Watch, { text, coverage, assessment: a }: WatchObservation) {
         !bytes.subarray(a.startByte, a.endByte).equals(Buffer.from(a.quote, "utf8"))) invalid();
   }
   if (a.status !== "unknown") {
-    if (!a.quote || coverage !== "extracted" || a.value === null || !Number.isFinite(a.value)) return invalid();
+    if (!a.quote || coverage !== "extracted" || a.value === null) return invalid();
     const { operator, threshold } = w.rule;
-    const met = { gte: a.value >= threshold, gt: a.value > threshold, lte: a.value <= threshold,
+    if (typeof threshold === "string" || typeof a.value === "string") {
+      if (operator !== "gte" || w.rule.unit !== "版" || a.value !== threshold || a.status !== "met" ||
+          !a.quote.includes(w.rule.metric + " " + threshold + "+")) invalid();
+      return bytes;
+    }
+    if (!Number.isFinite(a.value)) invalid();
+    const bound = /^(?:Lightweight \p{Extended_Pictographic} - )?The ([\w./-]+) preset is under (\d+(?:\.\d+)?)([a-zA-Z]+)\.$/iu.exec(a.quote);
+    const strictUpper = operator === "lt" && bound?.[1]?.toLowerCase() === w.rule.metric.replaceAll(" ", "/").toLowerCase() &&
+      bound?.[2] === String(a.value) && bound?.[3] === w.rule.unit && a.value === threshold;
+    const met = strictUpper || { gte: a.value >= threshold, gt: a.value > threshold, lte: a.value <= threshold,
       lt: a.value < threshold, eq: a.value === threshold }[operator];
     if (met !== (a.status === "met")) invalid();
   }

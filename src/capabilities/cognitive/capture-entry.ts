@@ -1,7 +1,7 @@
 import type { CognitiveSource } from "../../governance/cognitive-store.ts";
 
 export type CaptureEntry = { title: string; url: string | null; text: string | null; hash: string | null;
-  kind?: CognitiveSource; warnings?: string[] };
+  note?: string; kind?: CognitiveSource; warnings?: string[] };
 
 export function captureTitle(text: string): string {
   const cleaned = text.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")

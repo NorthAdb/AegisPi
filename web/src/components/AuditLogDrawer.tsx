@@ -105,7 +105,7 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ onClose, target,
           <div className="flex flex-wrap gap-1">
             {CATEGORIES.map((c) => (
               <Button hierarchy="tertiary"
-                key={c.id}
+                key={c.id} aria-pressed={category === c.id} style={category === c.id ? { backgroundColor: "var(--accent-surface)", color: "var(--ink)", borderColor: "var(--accent)" } : undefined}
                 type="button"
                 onClick={() => setCategory(c.id)}
                 className={`px-2 py-0.5 rounded-full text-[11px] border ${

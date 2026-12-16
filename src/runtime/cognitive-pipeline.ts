@@ -22,7 +22,7 @@ import { createWikiReview, projectProposal } from "./wiki-publication.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 
 export type CognitiveEvent = "cognitive_item_updated" | "wiki_proposal_created" | "wiki_proposal_updated" | "radar_briefing_updated" | "sentinel_alert" | "research_updated" | "watch_updated";
-const knownFailures = new Set(["capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
+const knownFailures = new Set(["web_timeout", "capture_web_unavailable", "cognitive_model_unavailable", "cognitive_model_incomplete",
   "cognitive_model_json_invalid", "cognitive_model_output_invalid", "cognitive_model_output_blocked", "cognitive_injection_quarantined",
   "cognitive_disclosure_required", "wiki_target_unavailable", "wiki_revision_stale", "wiki_revision_unresolved", "wiki_proposal_scan_blocked", "wiki_proposal_wikilink_invalid"]);
 
@@ -395,7 +395,12 @@ export function createCognitivePipeline(options: {
               const item = store().getItem(owner, queued.item_id);
               if (item) update(owner, item, item.status, { pi_conversation_id: conversationId, pi_task_id: taskId });
             });
-            if (store().getItem(owner, queued.item_id)?.compile_requested) rerun = true;
+            const finished = store().getItem(owner, queued.item_id);
+            if (finished?.compile_requested) {
+              if (queued.compile_requested && finished.status === "READY") {
+                update(owner, finished, "READY", { error_code: "cognitive_compile_failed", compile_requested: 0 });
+              } else rerun = true;
+            }
           } catch {
             if (stopping) return;
             const item = store().getItem(owner, queued.item_id);
@@ -409,10 +414,10 @@ export function createCognitivePipeline(options: {
       if (rerun && !stopping) kick();
     });
   }
-  function enqueue(owner: CognitiveOwner, entry: CaptureEntry) {
+  function enqueue(owner: CognitiveOwner, entry: CaptureEntry, proactive = false) {
     binding(owner);
     guard([entry.title, entry.url, entry.text].join("\n"));
-    const result = store().enqueue(owner, { ...entry, kind: entry.kind ?? "batch_paste", now: host().config.now?.() });
+    const result = store().enqueue(owner, { ...entry, recapture: proactive && !!entry.url && entry.text === null && !entry.warnings?.length, kind: entry.kind ?? "batch_paste", now: host().config.now?.() });
     if (!result.duplicate) emit(owner, "cognitive_item_updated", result.item.item_id);
     return result;
   }
@@ -472,7 +477,7 @@ export function createCognitivePipeline(options: {
           guard(text);
           const entries = parseCaptureBatch(text, mode);
           const result = entries.map((entry) => {
-            const { item, duplicate } = enqueue(owner, entry);
+            const { item, duplicate } = enqueue(owner, entry, true);
             return { id: item.item_id, duplicate, status: item.status };
           });
           kick();
@@ -487,7 +492,7 @@ export function createCognitivePipeline(options: {
           const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
             .replace(/https?:\/\/[^\s<>]+/giu, "");
           const clipped = clipWebText(preview, 360);
-          return { ...projectItem(item), preview: clipped === preview ? clipped :
+          return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
             (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
         }),
         item(id: string) {
@@ -495,7 +500,7 @@ export function createCognitivePipeline(options: {
           if (!item) return null;
           const source = item.raw_rel_path && item.status !== "FETCHING"
             ? knowledge.read(item.raw_rel_path + "/source.md").content : null;
-          return { ...projectItem(item), source };
+          return { ...projectItem(item), note: repository.note(item), source };
         },
         dismiss(id: string, dismissed: boolean) {
           const item = repository.dismiss(owner, id, dismissed);

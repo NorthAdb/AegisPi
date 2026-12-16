@@ -186,7 +186,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
         const constraints = candidates.filter(({ f }) =>
           /需要 |暂不支持|不支持|仅限|requires? |under \d/iu.test(f.unit.text));
         const ranked = new Set([...constraints.slice(0, 3), ...candidates]);
-        for (const { f } of [...ranked].slice(0, Math.max(0, 8 - leads.length))) {
+        for (const { f } of [...ranked].slice(0, Math.min(Math.ceil(8 / Math.max(1, snapshots.length)), Math.max(0, 8 - leads.length)))) {
           const { claim } = rowOf(snapshot, f, [], now);
           claim.origin = "unclassified";
           claim.assessment.support = "needs_review";
@@ -216,7 +216,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
     const left = rows[i]!;
     for (const right of rows.slice(i + 1)) {
       const rel = relation(left, right);
-      if (rel === "unrelated") continue;
+      if (rel === "unrelated" || rel === "unclear") continue;
       differences.push({ left: left.claim.claimId, right: right.claim.claimId, relation: rel });
       if (rel !== "contradicts") continue;
       for (const side of [left, right]) {
@@ -238,6 +238,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
   }
   let uncovered = !targets.length || requested.ambiguous;
   for (const { subject, version } of targets) {
+    if (/^(?:windows|macos|linux|android|ios|node(?:\.js)?|python|jre|jdk|java|deno|bun)$/iu.test(subject ?? "")) continue;
     for (const env of environments) {
       if (subject && scopedMeasurements.some(({ fact }) => fact.subject === subject && fact.version === version &&
           coversEnvironment(fact, env))) continue;

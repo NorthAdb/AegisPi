@@ -110,8 +110,12 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
           <>先核对 {Array.from(platforms).join("、")} 的适用条件 {reference(relevantPlatform)}，
             满足条件后再安排隔离试跑，记录成功标准与结果。</>}</p>}
       {answer ? <>
-        <p><strong>{answer.verdict === "trial" ? "建议先做隔离试跑" : "建议暂缓采用，先核对限制"}</strong>
+        <p><strong>{answer.verdict === "trial" ? "建议先做隔离试跑" : "建议暂缓采用，先核对限制"}</strong>{" "}
           {[...answer.capabilities, ...answer.limitations].map(id => reference(order.get(id)! - 1))}</p>
+        {answer.capabilities.length > 1 && /比较|对比|顺序|选型|先后/u.test(question) && <p>建议验证顺序　{answer.capabilities.map((id,i) => {
+          const k = order.get(id)! - 1;
+          return <span key={id}>{i ? " → " : ""}{primary[k]?.slice(0,36)} {reference(k)}</span>;
+        })}。逐项核对依赖和限制，前一项通过最小样例后再试下一项。</p>}
         {([["能力依据", answer.capabilities], ["限制与缺口", answer.limitations]] as const).map(([title, ids]) =>
           <div key={title}><strong>{title}</strong>
             {!ids.length && <p>还缺少可核对的资料。</p>}
@@ -128,7 +132,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
       </> : primary.flatMap((text, i) => common.has(text) || !claims[i]?.anchors.length || /备忘录[。.]?$/u.test(text)
         ? [] : [<p key={i}>{label(claims[i]!)} · {citationNote(i)}　{text} {reference(i)}</p>]).slice(0, 3)}
       {shared.length > 0 && <><h3>共同前提与限制</h3>
-        {shared.map(([quote, ids], j) => <p key={quote}>{j + 1}. {quote} {ids.map(reference)}</p>)}</>}
+        {shared.map(([quote, ids], j) => <p key={quote}>{j + 1}. {quote} {ids.slice(0, 3).map(reference)}</p>)}</>}
     </section>
     {gaps.length > 0 && <ul className="research-caution">{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>}
     {!claims.length && <p>暂无可定位的结论。缺少证据不代表已证伪。</p>}
@@ -169,7 +173,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
     {differences.length > 0 && <section>
       <h3>差异与反证</h3>
       <ul>{differences.map(({ left, right, relation }, i) =>
-        <li key={i}>第 {order.get(left)} 条与第 {order.get(right)} 条：{relations[relation] ?? "待核实"}</li>)}</ul>
+        <li key={i}>{relations[relation] ?? "请核对范围"}　{primary[(order.get(left) ?? 1)-1]} [{order.get(left)}] 与 {primary[(order.get(right) ?? 1)-1]} [{order.get(right)}]</li>)}</ul>
     </section>}
     {nextChecks.length > 0 && <section>
       <h3>建议复验 · 尚未执行</h3>

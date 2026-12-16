@@ -104,10 +104,11 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
     }
     const markdown = /^\[([^\]\n]{1,512})\]\((https?:\/\/\S+)\)$/i.exec(value);
     const bare = /^(?:(.{1,512}?)\s+)?<?(https?:\/\/[^\s<>]+)>?$/i.exec(value);
-    const quoted = /^(?:参考链接[：:]\s*)?[“‘《【（]?(https?:\/\/[^\s<>”’，。）】》；：！？]+)[”’，。）】》；：！？]/iu.exec(value);
-    if (quoted && !group.length && !pending.length && !/https?:/iu.test(value.slice(quoted[0].length))) {
+    const quoted = /^(?:[\p{Script=Han}\s：:]{1,24})?[“‘《【（]?(https?:\/\/[^\s<>”’，。）】》；：！？]+)[”’，。）】》；：！？]/iu.exec(value);
+    if (quoted && /^[\p{Script=Han}\p{P}\s\d]{0,48}$/u.test(value.slice(quoted[0].length)) && !group.length && !pending.length && !/https?:/iu.test(value.slice(quoted[0].length))) {
       const url = canonicalCaptureUrl(quoted[1]!);
       add(sourceLabel(new URL(url)), url, null);
+      if (value.slice(quoted[0].length).trim() || !/^参考链接|^[“‘《【（]/u.test(value)) entries.at(-1)!.note = value;
       continue;
     }
     if (markdown || bare) {
@@ -142,12 +143,14 @@ async function fetchSerial(url: string, options: NonNullable<Parameters<typeof f
     options.signal.throwIfAborted();
     for (let attempt = 0; ; attempt++) {
       try {
-        const page = await fetchWebPage(url, options);
+        const deadline = AbortSignal.timeout(8500);
+        const page = await fetchWebPage(url, { ...options, signal: AbortSignal.any([deadline, options.signal]) })
+          .catch(error => { if (deadline.aborted && !options.signal.aborted) throw new Error("web_timeout"); throw error; });
         if (attempt || ![429, 502, 503, 504].includes(page.status)) return page;
       } catch (error) {
         if (attempt || !(error instanceof Error) || !["web_timeout", "web_request_failed"].includes(error.message)) throw error;
       }
-      await delay(1200, undefined, { signal: options.signal });
+      await delay(450, undefined, { signal: options.signal });
     }
   } finally {
     release();
@@ -172,7 +175,7 @@ export async function fetchCaptureText(item: CognitiveItem, options: {
     let document: ReturnType<typeof documentScan> | undefined;
     const response = await fetchSerial(item.canonical_url, { ...options,
       document: (url, html, title, text) => {
-        if (item.source_kind === "url" || item.source_kind === "batch_paste") document = documentScan(url, html, title, text);
+        if (item.source_kind === "url" || item.source_kind === "batch_paste") document = documentScan(url, html, title, text, true);
       }, maxTextBytes: 65536, preferArticle: true });
     if (response.status < 200 || response.status > 299 || !response.text) throw new Error("capture_web_unavailable");
     if (response.truncated || (document && Buffer.byteLength(document.body) > CAPTURE_TEXT_BYTES)) document = undefined;

@@ -64,7 +64,9 @@ interface ChatViewProps {
   selectedConversationId: string | null;
   draft: string;
   onDraftChange: (content: string, expected?: string) => void;
-  onCreateConversation: (draft?: string) => Promise<void>;
+  initialPaths?: string[];
+  onConsumePaths: () => void;
+  onCreateConversation: (draft?: string, title?: string, paths?: string[]) => Promise<void>;
   onBranchCreated: (from: string, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
@@ -85,6 +87,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   activeRuntimeEpoch,
   conversations,
   selectedConversationId,
+  initialPaths, onConsumePaths,
   draft: chatInput,
   onDraftChange: setChatInput,
   onCreateConversation,
@@ -149,13 +152,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const inFlight = useRef(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [attachmentMeta, setAttachmentMeta] = useState<Record<string, AttachmentNormalizationMeta>>({});
-  const [references, setReferences] = useState<string[]>([]);
-  const retryFiles = useRef<{ source: string; paths: string[] } | null>(null);
+  const [references, setReferences] = useState<string[]>(initialPaths ?? []);
   useEffect(() => {
-    setReferences(retryFiles.current?.source === chatInput ? retryFiles.current.paths : []);
-    retryFiles.current = null;
-    setWorkspaceRefOpen(false);
-  }, [selectedConversationId, activeRuntimeEpoch]);
+    if (initialPaths) onConsumePaths();
+  }, [initialPaths, onConsumePaths]);
   const [workspaceRefOpen, setWorkspaceRefOpen] = useState(false);
   const [saveToWorkspaceText, setSaveToWorkspaceText] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
@@ -1082,7 +1082,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {snapshot?.budgetDenials && snapshot.budgetDenials.length > 0 && (
             <details className="bg-critical-surface border border-line rounded-xl p-3 space-y-1">
               <summary className="cursor-pointer text-xs font-bold text-critical">发送拦截记录（{snapshot.budgetDenials.length}）</summary>
-              {snapshot.budgetDenials.map((d) => <div key={d.seq} className="break-words text-xs text-critical">[{d.code}] {d.message}</div>)}
+              {snapshot.budgetDenials.map((d) => <div key={d.seq} className="break-words text-xs text-critical">{["disclosure_denied","source_read_revoked"].includes(d.code) ? "资料授权不足，请检查当前对话及历史引用，在新对话继续。" : "发送已被拦截"}<details><summary>技术详情</summary>[{d.code}] {d.message}</details></div>)}
             </details>
           )}
 
@@ -1153,8 +1153,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         for (const match of prefix.matchAll(/\x60([^\x60]+)\x60/gu)) paths.push(match[1]!);
                         return "";
                       });
-                      retryFiles.current = { source: draft, paths };
-                      void onCreateConversation(draft);
+                      void onCreateConversation(draft, undefined, paths);
                     }}>在新对话重试这条消息</button>}
                 </div>
               </div>

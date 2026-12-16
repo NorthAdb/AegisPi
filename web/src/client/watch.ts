@@ -6,7 +6,7 @@ export type WatchDraft = { kind: "proposal"; proposalId: string } | Extract<Watc
   { kind: "revision"; watchId: string; ruleVersion: number };
 export type Rule = {
   subject: string; scope: string; metric: string; operator: "gte" | "gt" | "lte" | "lt" | "eq";
-  threshold: number; unit: string;
+  threshold: number | string; unit: string;
 };
 export type Decision = {
   subject: string; scope: string; state: "current" | "edited" | "missing" | "expired";
@@ -23,7 +23,7 @@ export type WatchCheck = {
   outcome: "baseline" | "unchanged" | "met" | "unmet" | "unknown" | "interrupted" | null;
   versionId: string | null; previousVersionId: string | null;
   reason: string | null;
-  assessment: { status: "met" | "unmet" | "unknown"; value: number | null; quote: string | null;
+  assessment: { status: "met" | "unmet" | "unknown"; value: number | string | null; quote: string | null;
     startByte: number | null; endByte: number | null; reason: string } | null;
   changed: boolean; notified: boolean; delivered: boolean; todoId: string | null;
   startedAt: number; finishedAt: number | null; coverage: "extracted" | "truncated" | null; missing: boolean;
