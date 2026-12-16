@@ -1,8 +1,8 @@
 # AegisPi v4 · 使用与开发
 
-[快速启动](../../README.md#双端快速启动) · [使用与升级](GUIDE.md) · [系统设计与代码入口](ARCHITECTURE.md) · [终审与候选版本](FINAL-REVIEW.md) · [开发手册](DEVELOPMENT.md)
+[快速启动](../../README.md#双端快速启动) · [使用与升级](GUIDE.md) · [系统设计与代码入口](ARCHITECTURE.md) · [终审记录](FINAL-REVIEW.md) · [开发手册](DEVELOPMENT.md)
 
-**M0 至 M4 已完成技术签收。** [PR #3](https://github.com/NorthAdb/AegisPi/pull/3) 合并于 `c90fd9f`，治理库 v24。查看[签收范围、复验结果和回退步骤](M3-M4-FINAL-REPORT.md)。真实个人收益尚无证据，v4 尚未发布。
+**M0 至 M4 已完成技术签收。** [PR #3](https://github.com/NorthAdb/AegisPi/pull/3) 合并于 `c90fd9f`，治理库 v24。查看[签收范围、复验结果和回退步骤](M3-M4-FINAL-REPORT.md)。R06 独立终审通过，见 [v4.0.0 发布说明与已知边界](RELEASE-NOTES.md)。长期个人收益仍需自然任务对照。
 
 <a id="next"></a>
 
@@ -33,7 +33,7 @@
 
 ## 开工前确认
 
-以 `codex/v4` 为目标分支，在独立开发分支工作。`v3.1.1`（`ac333f0`）固定可回查的实现基线。`1.0` 是规划版本，v4 尚未发布。根目录和 Web 的私有包版本由完整性检查锁定，产品版本以 Git 标签为准。
+以 `v4` 为目标分支，在独立开发分支工作。`v3.1.1`（`ac333f0`）固定可回查的实现基线。`1.0` 是规划版本。根目录和 Web 的私有包版本由完整性检查锁定，产品版本以 Git 标签为准。
 
 使用 Node `22.23.5`、npm `10.9.9`、SQLite `3.54.1`。本机 Windows 在新 PowerShell 终端先运行下方命令，作用域仅限当前终端。Linux 使用相同版本。首次检出按[安装说明](../../README.md#双端快速启动)准备两套依赖。
 

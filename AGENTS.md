@@ -1,6 +1,6 @@
 # AGENTS · AegisPi v4 开发与仓库工程约束
 
-`codex/v4` 从 `v3.1.1`（`ac333f0`）开始。先看[当前任务](docs/v4/README.md)，按[开发与验收手册](docs/v4/DEVELOPMENT.md)对应阶段实施，提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。产品范围与顺序以[总蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)为准。M0 仅固化基线、反例和分层检查，保持生产行为不变。规划、评审和样机不能代替实现或验收。
+`v4`（原 `codex/v4`）从 `v3.1.1`（`ac333f0`）开始。先看[当前任务](docs/v4/README.md)，按[开发与验收手册](docs/v4/DEVELOPMENT.md)对应阶段实施，提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。产品范围与顺序以[总蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)为准。M0 仅固化基线、反例和分层检查，保持生产行为不变。规划、评审和样机不能代替实现或验收。
 
 以下 v3 工程约束在 v4 继续生效，适用于新增数据和运行路径。架构决策沿用 [ADR-0001 至 ADR-0010](docs/README.md)。[v3 蓝图](docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md)、[方向调研](docs/v3/DIRECTION-RESEARCH-REPORT.md)与[历史标签](README.md#历史安全基线与封存-tag)用于追溯。
 

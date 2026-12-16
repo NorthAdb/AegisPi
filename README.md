@@ -9,7 +9,7 @@
 
 [快速启动](#双端快速启动) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [文档](docs/README.md)
 
-<a href="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Acodex%2Fv4"><img alt="codex/v4 CI" src="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=codex%2Fv4"></a> <img alt="Node.js 22.23.5" src="https://img.shields.io/badge/Node.js-22.23.5-276749"> <img alt="Windows 和 Linux" src="https://img.shields.io/badge/Windows_%C2%B7_Linux-3154AB">
+<a href="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4"><img alt="v4 CI" src="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=v4"></a> <img alt="Node.js 22.23.5" src="https://img.shields.io/badge/Node.js-22.23.5-276749"> <img alt="Windows 和 Linux" src="https://img.shields.io/badge/Windows_%C2%B7_Linux-3154AB">
 
 </div>
 
@@ -28,7 +28,7 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
 <sub>工作台 · 研究详情。本文界面截图来自生产构建，使用合成资料和替身模型。Quartz 与 Cobalt 是两个独立示例。</sub>
 
 > [!IMPORTANT]
-> **v4.0.0-rc.1** 在 `codex/v4` 分支供隔离试用，尚未发布正式标签。已有数据请先看[升级与恢复](docs/v4/GUIDE.md#升级与恢复)。使用远程模型时，符合披露条件的资料可能发往供应商并产生费用。
+> **[v4.0.0 发布说明](docs/v4/RELEASE-NOTES.md)** · R06 独立终审通过。正式版本以 Git 标签为准。已有数据请先看[升级与恢复](docs/v4/GUIDE.md#升级与恢复)。使用远程模型时，符合披露条件的资料可能发往供应商并产生费用。
 
 ## 从收藏到复查
 
@@ -111,7 +111,7 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 准备 Git、Node.js **22.23.5**（内置 SQLite **3.54.1**）与 npm **10.9.9**。首次体验建议用独立数据目录和空的 `AegisWiki` 文件夹。完整沙箱与浏览器测试另需 Docker 和 Edge 或 Chromium。
 
 ```sh
-git clone --branch codex/v4 https://github.com/NorthAdb/AegisPi.git
+git clone --branch v4 https://github.com/NorthAdb/AegisPi.git
 cd AegisPi
 node -p "process.versions.node + ' / SQLite ' + process.versions.sqlite"
 npm --version
@@ -188,7 +188,7 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 相关页排在首位，返回的片段仍可能缺少关键限定语。例如有一问找到了中文背景页，却漏掉了没有查询原词的英文直接证据。无答案问题误报 **0 / 6**。这些结果衡量检索表现，个人长期使用收益仍待[自然任务对照](evals/v4-m4/README.md)。
 
-[冻结快照](evals/v4-m0/b02-v3-baseline.json) · [逐阶段对照与例外](docs/v4/history/m1/M1-RESULTS.md#k06-首次冻结与逐题复核) · [候选版终审与未覆盖项](docs/v4/FINAL-REVIEW.md)
+[冻结快照](evals/v4-m0/b02-v3-baseline.json) · [逐阶段对照与例外](docs/v4/history/m1/M1-RESULTS.md#k06-首次冻结与逐题复核) · [终审记录与未覆盖项](docs/v4/FINAL-REVIEW.md)
 
 ### 继续探索
 

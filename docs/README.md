@@ -1,6 +1,6 @@
 # AegisPi 文档中心
 
-**[v4 候选版](../README.md)**　[快速启动](../README.md#双端快速启动) · [版本与终审结论](v4/FINAL-REVIEW.md) · [开发入口](v4/README.md)
+**[v4.0.0](../README.md)**　[快速启动](../README.md#双端快速启动) · [发布说明](v4/RELEASE-NOTES.md) · [终审记录](v4/FINAL-REVIEW.md) · [开发入口](v4/README.md)
 
 ## 一、按任务查找
 
