@@ -67,7 +67,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
                         if (shared) onSelect(file.relPath);
                         else { onClose(); onOpenSettings?.(); }
                       }}>
-                      <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath.length > 26 ? file.relPath.slice(-21).replace(/^.*?\//u, "…/") : file.relPath}</span>
+                      <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath.length > 26 ? "…" + file.relPath.slice(-16) : file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
                     </Button>
                   ); })}
@@ -75,7 +75,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
                     <Button key={file.relPath} type="button" hierarchy="tertiary"
                       className="workspace-touch workspace-directory-item gap-2" aria-pressed={selected.includes(file.relPath)} data-workspace-ref-item={file.relPath}
                       onClick={() => onSelect(file.relPath)}>
-                      <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath.length > 26 ? file.relPath.slice(-21).replace(/^.*?\//u, "…/") : file.relPath}</span>
+                      <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath.length > 26 ? "…" + file.relPath.slice(-16) : file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">Vault · 已授权可发送</small>
                     </Button>)}
                   {!legacyFiles.length && !vaultFiles.length && !issue && <p className="p-3 text-xs text-muted">暂无可引用的工作区文件。

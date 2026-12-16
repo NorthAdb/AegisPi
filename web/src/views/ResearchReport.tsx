@@ -84,11 +84,21 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
     if (!ids.includes(i)) ids.push(i);
     uses.set(quote, ids);
   }));
-  const shared = [...uses].filter(([, ids]) => ids.length > 1);
+  const shared = [...uses].filter(([quote, ids]) => ids.length > 1 && !/\b(?:the|a|of|at|for|or|and|to)$/iu.test(quote)
+    && !/sign up|sponsor|advertis|read the docs|推广|赞助/iu.test(quote));
   const common = new Set(shared.map(([quote]) => quote));
   const verified = claims.filter(c => c.origin === "project_verified" && c.assessment.support === "supported" && !c.gaps.length);
   const answer = report.answer;
   const primary = claims.map(c => c.quotes?.length > 1 ? c.quotes[0]! : c.text);
+  const comparison = /比较|对比|顺序|选型|先后|权衡/u.test(question);
+  const sourceRows = new Map<string, number[]>();
+  for (const [i, claim] of claims.entries()) {
+    const version = claim.anchors[0]?.versionId;
+    if (!version) continue;
+    const rows = sourceRows.get(version) ?? [];
+    rows.push(i);
+    sourceRows.set(version, rows);
+  }
   const platforms = new Set(question.match(/\b(?:windows|linux|macos|android|ios)\b/giu) ?? []);
   const relevantPlatform = primary.findIndex(text => [...platforms].some(p => text.toLowerCase().includes(p.toLowerCase())));
   const trial = /试跑|试用|是否值得|是否适合|选型/u.test(question);
@@ -105,6 +115,21 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
       <p>{pending.length ? "以下范围仍缺少对应的项目实测依据：" + pending.join("、") + "。" :
         verified.length ? "有项目记录可核对，结论仅适用于记录中的版本与环境。" :
         "现有依据不足以确认项目已验证，相关判断仍需复验。"}本次未执行项目命令。</p>
+      {comparison && sourceRows.size > 1 && <section>
+        <h4>按来源对照</h4>
+        {[...sourceRows.values()].map((rows, index) => {
+          const eligible = rows.filter(i => primary[i]!.length >= 14 && /[。.!！]$/u.test(primary[i]!) &&
+            !/sponsor|contributing|advertis|sign up|read the docs|备忘录[。.]?$/iu.test(primary[i]!));
+          const requirement = eligible.find(i => /requires?|under \d|dependencies|runtime|依赖|需要|限制|环境|不支持/iu.test(primary[i]!));
+          const main = eligible.find(i => answer?.capabilities.includes(claims[i]!.claimId)) ??
+            eligible.find(i => i !== requirement && /framework|validation|format|linter|支持|用于|能力/iu.test(primary[i]!)) ?? eligible[0];
+          return <div key={index}><strong>来源 {index + 1}</strong>
+            {main === undefined ? <p>未找到可独立引用的完整陈述。</p> : <p>{label(claims[main]!)} · {primary[main]} {reference(main)}</p>}
+            {requirement === undefined ? <p>运行条件待核对。</p> :
+              requirement !== main && <p>前提与限制　{primary[requirement]} {reference(requirement)}</p>}
+          </div>;
+        })}
+      </section>}
       {!answer && trial && gaps.length > 0 && <p>选型建议：暂缓正式采用。
         {relevantPlatform < 0 ? "先补齐目标环境的兼容性说明，再决定是否试跑。" :
           <>先核对 {Array.from(platforms).join("、")} 的适用条件 {reference(relevantPlatform)}，
@@ -112,9 +137,9 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
       {answer ? <>
         <p><strong>{answer.verdict === "trial" ? "建议先做隔离试跑" : "建议暂缓采用，先核对限制"}</strong>{" "}
           {[...answer.capabilities, ...answer.limitations].map(id => reference(order.get(id)! - 1))}</p>
-        {answer.capabilities.length > 1 && /比较|对比|顺序|选型|先后/u.test(question) && <p>建议验证顺序　{answer.capabilities.map((id,i) => {
+        {answer.capabilities.length > 1 && comparison && <p>建议验证顺序　{answer.capabilities.map((id,i) => {
           const k = order.get(id)! - 1;
-          return <span key={id}>{i ? " → " : ""}{primary[k]?.slice(0,36)} {reference(k)}</span>;
+          return <span key={id}>{i ? " → " : ""}{primary[k]} {reference(k)}</span>;
         })}。逐项核对依赖和限制，前一项通过最小样例后再试下一项。</p>}
         {([["能力依据", answer.capabilities], ["限制与缺口", answer.limitations]] as const).map(([title, ids]) =>
           <div key={title}><strong>{title}</strong>
@@ -125,7 +150,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
             })}
           </div>)}
         {answer.lines?.filter(line => /^(需核对|建议)/u.test(line.text)).map(({text, claimId}, index) => <p key={index}>{text} {reference(order.get(claimId)! - 1)}</p>)}
-        {!answer.lines?.some(line => /^(需核对|建议)/u.test(line.text)) && <p>下一步 · {({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
+        {!answer.lines?.some(line => /^(需核对|建议)/u.test(line.text)) && <p>下一步 · {relevantPlatform >= 0 && <>先核对 {primary[relevantPlatform]} {reference(relevantPlatform)}。</>}{({ compatibility: "将目标系统和运行时版本逐项对照原文的兼容条件，记录不符合项。",
           installation: "在隔离目录按文档核对依赖和安装步骤，记录版本和首个失败步骤。",
           cost: "用同一小任务记录实际用量与耗时，对比现有方案。",
           reproduction: "选一条关键能力，用最小样例对照预期输出并保存结果。" })[answer.next]}</p>}

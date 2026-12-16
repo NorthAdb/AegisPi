@@ -55,6 +55,7 @@ export const App: React.FC = () => {
   const [captureRequest, setCaptureRequest] = useState(0);
   // Only transient host identities cross views. Reports and drafts never enter navigation storage.
   const [canCapture, setCanCapture] = useState(false);
+  const [probeResearch, setProbeResearch] = useState(false);
   const [canResearch, setCanResearch] = useState(false);
   const [researchDraft, setResearchDraft] = useState<ResearchOrigin>();
   const [researchTarget, setResearchTarget] = useState<TaskRef | "list">();
@@ -102,13 +103,13 @@ export const App: React.FC = () => {
   }, [principalId, activeRuntimeEpoch, activeView, researchTarget, watchTarget, canResearch, settingsSection]);
 
   useEffect(() => {
-    if (!principalId || settingsSection || !canCapture) { setCanResearch(false); return; }
+    if (!principalId || settingsSection || !probeResearch) { setCanResearch(false); return; }
     const controller = new AbortController();
     void researchApi.options(controller.signal).then(({ data }) => {
       if (!controller.signal.aborted) setCanResearch(Boolean(data.ok));
     }).catch(() => {});
     return () => controller.abort();
-  }, [principalId, activeRuntimeEpoch, settingsSection, canCapture]);
+  }, [principalId, activeRuntimeEpoch, settingsSection, probeResearch]);
 
   const refreshSeqRef = useRef(0);
   const selectionSeqRef = useRef(0);
@@ -215,6 +216,9 @@ export const App: React.FC = () => {
     const access = cRes.data.cognitiveAccess;
     const wiki = access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
     if (myRefreshSeq !== refreshSeqRef.current) return;
+    // Older consoles omit cognitiveAccess. Let the research endpoint
+    // advertise its own capability, without exposing an unbound capture form.
+    setProbeResearch(cRes.status === 200 && (access === undefined || access === "standard"));
     setCanCapture(access === "standard" && !!wiki?.data.ok);
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
@@ -444,6 +448,7 @@ export const App: React.FC = () => {
     setCanManageSettings(false);
     setCanManageWorkspace(false);
     setCanCapture(false);
+    setProbeResearch(false);
     setCanResearch(false);
     setConversationManagement(false);
     setConversationDialog(undefined);

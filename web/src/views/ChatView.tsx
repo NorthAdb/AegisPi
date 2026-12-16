@@ -1138,6 +1138,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {disclosureBlocked && (
               <div role="status" className="mb-2 space-y-1 rounded-lg bg-caution-surface p-2 text-xs text-caution">
                 <p>这次请求包含未获准发送给当前模型的资料，已在本机拦截。</p>
+                {["workspace_read", "workspace"].includes(lastDenial.sourceType ?? "") &&
+                  <p>请检查当前对话历史中的文件引用。已撤权的文件不能随历史发送，请在新对话继续。</p>}
                 <div className="flex flex-wrap gap-3">
                   {lastDenial.sourceType === "memory" &&
                     <button type="button" className="font-semibold underline" onClick={onOpenMemory}>管理记忆授权</button>}
