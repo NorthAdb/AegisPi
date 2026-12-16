@@ -364,7 +364,12 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   const first = rows[0]!.unit.text;
   const label = source.content.split(/\r?\n/u, 1)[0]?.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}+.]+$/gu, "");
   const subject = /^[\p{L}\p{N}][\p{L}\p{N}_+-]*(?: v?\d+(?:\.\d+)+)?/u.exec(first)?.[0] ?? "";
-  const repository = label?.match(/(?:^|\s)[\w.-]+\/([\w.-]+)(?=\s|:|$)/u)?.[1];
+  // Metadata only nominates a name. Require a complete token in the
+  // archived body and retain the spelling found there, including case.
+  const candidate = [label, input.pasted ? undefined : input.title].map(value =>
+    value?.match(/(?:^|\s)[\w.-]+\/([\w.-]{2,64})(?=\s|:|$)/u)?.[1]).find(Boolean);
+  const repository = candidate && source.content.match(/[\p{L}\p{N}_+-]+(?:\.[\p{L}\p{N}_+-]+)*/gu)
+    ?.find(word => word.toLowerCase() === candidate.toLowerCase());
   const heading = title ?? repository ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
   if (/^(?:a|an|the)$/iu.test(heading) || /实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(heading)) return;
   if (!/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) || !source.content.includes(heading)) return;

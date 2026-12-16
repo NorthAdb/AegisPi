@@ -45,6 +45,11 @@ const prerequisites = sourceCard({ title: "Atlas", target: "wiki/topics/Atlas.md
   source: { sourceId: "doc", versionId: "v2", basis: "archived_body", contentSha256: sha256Hex(technical), content: technical,
     capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } }, "Atlas");
 assert.deepEqual(prerequisites?.claims.map(c => c.text), conditions);
+const project = "Website • Docs\n\nTry Atlas in your browser.\n\nAtlas supports multiple runtimes.";
+const projectCard = sourceCard({ title: "Repository - team/atlas: Overview", target: "wiki/topics/Atlas.md", previous: null,
+  source: { sourceId: "doc", versionId: "v3", basis: "archived_body", contentSha256: sha256Hex(project), content: project,
+    capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } });
+assert.equal(projectCard?.heading, "Atlas");
 console.log("PASS version comparisons, scope, grouped Wiki sections and capture");
 const lab = await startLab();
 mkdirSync(join(lab.vault, "wiki/topics"), { recursive: true });
