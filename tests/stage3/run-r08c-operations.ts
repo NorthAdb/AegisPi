@@ -1,3 +1,4 @@
+import { chooseField } from "../week2/select-field.ts";
 import { killProcessForce, windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -126,11 +127,7 @@ try {
   await until(() => edge!.cdp.evalJs("Boolean(document.querySelector('[data-web-search-settings] input[type=password]'))"));
   const searchScreens = await reviewConsoleThemes(edge.cdp, evidenceDir && path.join(evidenceDir, "r08c"),
     "web-search-settings", "[data-web-search-settings]");
-  await edge.cdp.evalJs(`(() => {
-    const select = document.querySelector('[data-web-search-settings] select');
-    select.value = '';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await chooseField(edge.cdp, '[data-web-search-settings] [role=combobox]', "");
   await clickConsole(edge.cdp, '[data-web-search-settings] button[type="submit"]');
   await until(() => edge!.cdp.evalJs("document.querySelector('[data-web-search-settings] [role=status]')?.textContent.includes('已保存')"));
   assert.deepEqual((await (await fetch(api, { headers })).json()).webSearch, { provider: null, credentialConfigured: false });

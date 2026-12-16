@@ -230,6 +230,9 @@ const empty = new Set(["", "area", "base", "br", "col", "embed", "hr", "img", "i
 const nonBody = /\s(?:hidden\b|aria-hidden\s*=\s*["']?true\b|role\s*=\s*["']?(?:heading|navigation|banner|note|code)\b)|(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu;
 
 export function watchHtmlWitness(html: string): (quote: string, repeated?: boolean) => boolean {
+  // Preserve a short inline command name when prose outside the code
+  // supplies the requirement. Code blocks and code-only assertions stay excluded.
+  html = html.replace(/<code>([\w.-]+(?: [\w.-]+){0,4})<\/code>(?=\s*(?:命令需要|command requires?)\s)/giu, "$1");
   const phrases: string[] = [];
   let start = 0, excluded = "", depth = 0;
   function block(end: number) {
@@ -271,6 +274,7 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
   const rows = sentences(content);
   if (rule.unit === "版") {
     let best: Observation | undefined;
+    const fragments = new Set<string>();
     for (const row of rows) {
       if (/更正|撤回|勘误|\b(?:erratum|correction|retracted)\b/iu.test(row.text)) return;
       if (!row.text.toLowerCase().includes(metric)) continue;
@@ -281,7 +285,12 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
         if (rule.scope && !plain.includes(rule.scope)) continue;
         // Independently scoped requirements do not establish a global floor.
         if (!rule.scope && /^.+(?:命令|command)\s*(?:需要|requires?)\s/iu.test(row.text)) continue;
-        if (/\d+\.\d+/u.test(row.text) && /需要|requires?|\+|>=/iu.test(row.text)) return;
+        // A clipped subordinate clause can contradict a full statement,
+        // but cannot supply a positive observation on its own.
+        const tail = row.text.split(/[;；]/u).at(-1)!.trim().replace(/[,，]$/u, "");
+        const repeated = minimumVersion(rule, tail);
+        if (repeated) fragments.add(repeated);
+        else if (/\d+\.\d+/u.test(row.text) && /需要|requires?|\+|>=/iu.test(row.text)) return;
         continue;
       }
       const before = content.slice(0, row.start).split(/\n\s*\n/u).at(-1)?.trim() ?? "";
@@ -291,6 +300,7 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
       if (best && best.value !== value) return;
       best ??= { row, value };
     }
+    if ([...fragments].some(value => value !== best?.value)) return;
     return best;
   }
   if (rule.scope || typeof rule.threshold === "string") return;

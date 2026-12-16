@@ -1,3 +1,4 @@
+import { chooseField } from "../week2/select-field.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,11 +127,7 @@ try {
   await click('[data-settings-section="workspace"]');
   await wait('[data-settings-dialog] [data-setting="display-currency"]');
   const currency = '[data-settings-dialog] [data-setting="display-currency"]';
-  await cdp.evalJs(`(() => {
-    const select = ${query(currency)};
-    select.value = 'USD';
-    select.dispatchEvent(new Event('change', { bubbles:true }));
-  })()`);
+  await chooseField(cdp, currency, "USD");
   assert.match(await cdp.evalJs<string>("document.querySelector('.console-budget').textContent"), /\$/);
   assert.equal(await cdp.evalJs(`[...document.querySelectorAll('[data-settings-dialog] input[type="number"]')].at(-1).value`), "1");
   await cdp.evalJs(`(() => {

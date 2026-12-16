@@ -1,3 +1,4 @@
+import { chooseField } from "../week2/select-field.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -579,11 +580,7 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     })()`);
     assert.ok(settingsBounds.modal === "true" && settingsBounds.width > 200 && settingsBounds.left >= 0 &&
       settingsBounds.right <= settingsBounds.viewportWidth, `Settings must fit the narrow viewport: ${JSON.stringify(settingsBounds)}`);
-    await cdp.evalJs(`(() => {
-      const select = document.querySelector('[data-setting="router-model"]');
-      select.value = 'fake-worker-1';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await chooseField(cdp, '[data-setting="router-model"]', "fake-worker-1");
     await cdp.evalJs(`(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       for (const [role, value] of [['router', '768'], ['worker', '1536']]) {
@@ -607,11 +604,7 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
     await cdp.evalJs(`document.querySelector('[data-settings-connector="gmail"]').click()`);
     await cdp.evalJs(`document.querySelector('[data-action="test-settings-connector"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-settings-probe]')?.textContent.includes('IMAP 连通')`, 10_000);
-    await cdp.evalJs(`(() => {
-      const mailbox = document.querySelector('[data-setting="gmail-mailbox"]');
-      mailbox.value = 'Archive';
-      mailbox.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await chooseField(cdp, '[data-setting="gmail-mailbox"]', "Archive");
     await cdp.evalJs(`Array.from(document.querySelectorAll('[data-settings-dialog] button')).find(b => b.textContent === '保存邮箱设置').click()`);
     await cdp.waitFor(`fetch('/api/operator-settings').then(r => r.json()).then(r =>
       r.settings.active.gmailMailbox === 'INBOX' && r.settings.saved.gmailMailbox === 'Archive'

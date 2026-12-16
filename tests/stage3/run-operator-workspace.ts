@@ -157,7 +157,7 @@ try {
     await until(async () => (await evaluate("!!document.querySelector('[data-workspace-disclosure]')")) ? true : null);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     assert.equal(await evaluate("document.querySelectorAll('[id^=workspace-section-]').length"), 3);
-    assert.equal(await evaluate("Array.from(document.querySelectorAll('.settings-layout select')).filter(s => s.offsetWidth).every(s => s.offsetHeight <= 44 && getComputedStyle(s).whiteSpace === 'nowrap')"), true);
+    assert.equal(await evaluate("((fields) => fields.length > 0 && fields.every(s => s.offsetHeight <= 44 && getComputedStyle(s).whiteSpace === 'nowrap'))(Array.from(document.querySelectorAll('.settings-layout [role=combobox]')).filter(s => s.offsetWidth))"), true);
     await evaluate(`window.confirm = (message) => { window.reviewedDisclosure = message; return true; };
       document.querySelector("[data-workspace-disclosure]").click()`);
     await until(async () => (await getWorkspace()).granted ? true : null);

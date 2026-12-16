@@ -12,8 +12,8 @@ const note = "备忘参考：“https://example.org/guide”，用于 TypeScript
 assert.equal(parseCaptureBatch(note)[0]?.note, note);
 assert.equal(parseCaptureBatch(note + "\n\n第二段", "note")[0]?.text, note + "\n\n第二段");
 const rows = ["需要 Python 3.11+ 和 Node.js 24.21.0+（Node.js 24 LTS）。",
-  "工具命令需要 macOS 或 Linux 和 Node.js 24.21.0+。"];
-const witness = watchHtmlWitness(rows.map(row => "<p>" + row + "</p>").join(""));
+  "tool run 命令需要 macOS 或 Linux 和 Node.js 24.21.0+。"];
+const witness = watchHtmlWitness(rows.map(row => "<p>" + row.replace("tool run 命令", "<code>tool run</code> 命令") + "</p>").join(""));
 const content = "Atlas 2.0\n\n" + rows.join("\n\n");
 const rule = { subject: "Atlas 2.0", metric: "Python", threshold: "3.10", scope: "", operator: "gte" as const, unit: "版" };
 for (const operator of ["gte", "gt", "eq", "lt", "lte"] as const) {
@@ -25,6 +25,10 @@ for (const scope of ["", "macOS 或 Linux", "Windows 11 ARM64"]) {
   assert.equal(check.status, scope.startsWith("Windows") ? "unknown" : "met");
 }
 assert.equal(judgeWatch({ ...rule, subject: "Hono 4" }, content, undefined, witness).status, "unknown");
+for (const version of ["3.11", "3.9"]) {
+  const page = content + "\n\n提供恢复入口；需要 Python " + version + "+，";
+  assert.equal(judgeWatch(rule, page, undefined, witness).status, version === "3.11" ? "met" : "unknown");
+}
 const body = ["Atlas", "Atlas formats local documents.", "Atlas requires Engine 2.0 or later.",
   "Atlas exports complete documents.", "Atlas requires additional storage."].join("\n\n");
 const card = sourceCard({ title: "Atlas", target: "wiki/topics/Atlas.md", previous: null,

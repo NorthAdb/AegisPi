@@ -1,3 +1,4 @@
+import { chooseField } from "../week2/select-field.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -249,12 +250,10 @@ try {
   await cdp.evalJs("Promise.all([caches.open('aegispi-static-v1'), caches.open('aegispi-static-v2'), caches.open('aegispi-static-fixture-old'), caches.open('fixture-unrelated')]).then(() => true)");
   await navigate("/");
   await cdp.waitFor("!!document.querySelector('[data-login-token]') && !!navigator.serviceWorker.controller", 20_000);
-  const setTheme = (theme: string) => cdp.evalJs(`(() => {
-    const select = document.querySelector('select[aria-label="颜色主题"]');
-    select.value = ${JSON.stringify(theme)};
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return document.documentElement.dataset.theme;
-  })()`);
+  const setTheme = async (theme: string) => {
+    await chooseField(cdp, '[aria-label="颜色主题"]', theme);
+    return cdp.evalJs("document.documentElement.dataset.theme");
+  };
   assert.equal(await setTheme("dark"), "dark");
   await navigate("/");
   await cdp.waitFor("!!document.querySelector('[data-login-token]')");

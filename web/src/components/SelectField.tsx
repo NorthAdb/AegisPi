@@ -70,7 +70,7 @@ export function SelectField({ children, className, value, name, onChange, disabl
       }}><span>{choices[selected]?.label}</span></button>
     <div id={id} ref={menu} role="listbox" popover="manual" className="field-options"
       onMouseDown={event => event.preventDefault()} onClick={event => event.preventDefault()}>
-      {open && choices.map((option, i) => <div role="option" key={option.value} id={id + i}
+      {open && choices.map((option, i) => <div role="option" data-value={option.value} key={option.value} id={id + i}
         data-active={i === active} aria-selected={selected === i} onClick={() => choose(i)}>{option.label}</div>)}
     </div>
   </>;
