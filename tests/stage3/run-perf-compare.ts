@@ -419,34 +419,50 @@ async function main(): Promise<void> {
       });
       assert.equal(loadChat.status, 200, await loadChat.clone().text());
       const { DatabaseSync } = await import("node:sqlite");
-      const loadJobRunning = async (): Promise<boolean> => {
+      const loadJob = () => {
         const db = new DatabaseSync(path.join(perfDataDir, "aegis-gov.sqlite"), { readOnly: true });
         try {
-          const row = db.prepare("SELECT state FROM sandbox_jobs WHERE phase = 'execution' ORDER BY rowid DESC LIMIT 1").get() as
-            | { state?: string }
-            | undefined;
-          return row?.state === "RUNNING";
-        } finally {
-          db.close();
-        }
+          return db.prepare(`
+            SELECT worker_task_id, state, cleanup_state, docker_ids_json FROM sandbox_jobs
+            WHERE phase = 'execution' ORDER BY rowid DESC LIMIT 1
+          `).get() as { worker_task_id: string; state: string; cleanup_state: string; docker_ids_json: string | null } | undefined;
+        } finally { db.close(); }
+      };
+      const executing = async () => {
+        const row = loadJob();
+        if (row?.state !== "RUNNING" || !row.docker_ids_json) return false;
+        const id = JSON.parse(row.docker_ids_json).worker;
+        return !!id && await docker(["container", "inspect", id, "--format", "{{.State.Running}}"]) === "true";
       };
       const loadDeadline = performance.now() + 120_000;
-      while (!(await loadJobRunning()) && performance.now() < loadDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
+      while (!(await executing())) {
+        assert.ok(performance.now() < loadDeadline, "sandbox execution container did not start");
+        await new Promise(resolve => setTimeout(resolve, 200));
       }
-      assert.ok(await loadJobRunning(), "sandbox load job never reached RUNNING");
       const loadSamples = await firstTokenSamples({ host, fakeModel, cookie, conversationId, count: 30, peakKbRef: peakKb });
-      assert.ok(await loadJobRunning(), "load job ended before all 30 samples were collected");
+      assert.ok(await executing(), "load job ended before all 30 samples were collected");
       const snapRes = await fetch(`${host.baseUrl}/api/conversations/${conversationId}/snapshot`, { headers: { cookie } });
       const snap = (await snapRes.json()) as { backgroundWorkers?: Array<{ taskId: string }> };
-      const worker = snap.backgroundWorkers?.at(-1);
+      const taskId = loadJob()?.worker_task_id;
+      const worker = snap.backgroundWorkers?.find(row => row.taskId === taskId);
       assert.ok(worker, "load worker visible before cancel");
       const cancel = await fetch(`${host.baseUrl}/api/workers/${worker.taskId}/cancel`, {
         method: "POST", headers: { "content-type": "application/json", origin: host.baseUrl, cookie },
         body: JSON.stringify({ runtimeEpoch: host.runtimeEpoch }),
       });
       assert.equal(cancel.status, 200);
-      const { sandboxInstallationId } = await import("../../src/capabilities/sandbox/index.ts");
+      // HTTP 200 acknowledges cancellation, not asynchronous Docker teardown.
+      // Use the same terminal-state barrier as run-bg-worker before counting resources.
+      const cleanupStarted = performance.now();
+      for (;;) {
+        const row = loadJob();
+        assert.equal(row?.worker_task_id, worker.taskId);
+        if (row?.state === "CANCELLED" && row.cleanup_state === "CLEANED") break;
+        assert.ok(performance.now() - cleanupStarted < 120_000,
+          "sandbox cancellation did not finish: " + row?.state + "/" + row?.cleanup_state);
+        await new Promise(resolve => setTimeout(resolve, 200));
+      }
+      const cleanupMs = Math.round(performance.now() - cleanupStarted);
       const installationId = sandboxInstallationId(perfDataDir);
       const resourceCounts = async (installation: string) => {
         const counts: Record<string, number> = {};
@@ -464,7 +480,7 @@ async function main(): Promise<void> {
         rule: "underLoad.p95 <= idle.p95 * 2 + 50ms, residual zero",
         rulePassed: Object.values(residual).every(count => count === 0) && percentile(loadSamples, 0.95) <= percentile(idleSamples, 0.95) * 2 + 50,
         peakWorkingSetKb: peakKb.value,
-        loadWorkerCancelled: true,
+        loadWorkerCancelled: true, cleanupMs,
         residualResources: residual,
       };
 
