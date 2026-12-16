@@ -208,8 +208,8 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
           <span className="research-note">修订 {task.revision} · {task.entry === "selection" ? "选中资料" : "对话委托"}</span>
         </div>
         <h2 className="research-question">{task.question.length <= 60 ? task.question :
-          (task.question.slice(0, 46) + (task.question.length > 46 ? "…" : "")) || "研究报告"}</h2>
-        {task.question.length > 46 && <details data-question><summary>完整问题</summary>{task.question}</details>}
+          Array.from(task.question).slice(0, 46).join("") + "…"}</h2>
+        {task.question.length > 60 && <details data-question><summary>完整问题</summary>{task.question}</details>}
         {reason && <p className={status === "completed" ? "research-note" : "research-warning"} data-research-reason>
           {reasons[reason] ?? "本轮已停止，请核对执行记录。"}
         </p>}
