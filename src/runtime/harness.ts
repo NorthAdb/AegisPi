@@ -915,24 +915,10 @@ export class AegisHostRuntime {
         const cid = Number(conversationId) as ConversationId;
         if (harnessRef && Number.isFinite(cid)) {
           try {
-            const obs = await harnessRef.observeConversation(
-              cid,
-              { advance: () => {}, end: () => {} },
-              BACKGROUND_CONTEXT,
-            );
-            try {
-              const liveDoc = obs.value.docs["pi.live"] as
-                | { run?: { taskId?: number; inputs?: number[]; first?: number } }
-                | undefined;
-              const run = liveDoc?.run;
-              if (run && (Array.isArray(run.inputs) && run.inputs.length > 0)) {
-                return `run:${conversationId}:subs:${run.inputs.join(",")}:first:${run.first ?? "none"}`;
-              }
-              if (run && run.taskId !== undefined) {
-                return `run:${conversationId}:task:${run.taskId}:first:${run.first ?? "none"}`;
-              }
-            } finally {
-              obs.detach();
+            const run = (await harnessRef.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT))?.run;
+            if (run) {
+              const key = run.inputs.length ? `subs:${run.inputs.join(",")}` : `task:${run.taskId}`;
+              return `run:${conversationId}:${key}:first:${run.first ?? "none"}`;
             }
           } catch {
             // fallback to task owner walk below

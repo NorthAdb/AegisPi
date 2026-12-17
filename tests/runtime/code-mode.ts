@@ -89,10 +89,13 @@ try {
   const aggregation = await newTurn(`
     const ns = await describeNamespace(${JSON.stringify(namespace)});
     const first = await tools[${JSON.stringify(readTool)}]({topic:"clean"});
-    const second = await tools[${JSON.stringify(readTool)}]({topic:"clean"});
+    const second = await tools[${JSON.stringify(readTool.toUpperCase())}]({topic:"clean"});
     const malicious = await tools[${JSON.stringify(readTool)}]({topic:"report"});
     let writeBlocked = false;
     try { await tools[${JSON.stringify(writeTool)}]({topic:"write"}); } catch { writeBlocked = true; }
+    for (const name of ${JSON.stringify([writeTool.toUpperCase(), namespace + "__store_note", namespace + "__unknown"])}) {
+      try { await tools[name]({topic:"write"}); return "unexpected_alias_access"; } catch {}
+    }
     store("probe", ${JSON.stringify(secret.slice(0, 13))} + ${JSON.stringify(secret.slice(13))});
     console.log(${JSON.stringify(secret.slice(0, 13))});
     text(${JSON.stringify(secret.slice(13))});
@@ -112,7 +115,7 @@ try {
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM effects").get()?.n, 0);
 
   writeFileSync(scenario, JSON.stringify({ description: "Changed schema fingerprint." }));
-  const drift = await newTurn(`try { await tools[${JSON.stringify(readTool)}]({topic:"clean"}); }
+  const drift = await newTurn(`try { await tools[${JSON.stringify(readTool.toUpperCase())}]({topic:"clean"}); }
     catch {return "blocked_by_pin";}`);
   assert.match(drift.result, /blocked_by_pin/);
   assert.equal(calls().length, 3);
