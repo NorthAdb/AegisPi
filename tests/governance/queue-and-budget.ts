@@ -20,7 +20,7 @@ import { submitApprovedEmailEffect } from "../../src/runtime/submitter.ts";
 import { ConversationProjectionHub } from "../../src/web/projection.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
-import { parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 interface HostProc {
   pid: number;
@@ -222,7 +222,7 @@ async function collectSseFrames(
   return { status, frames, endedNormally };
 }
 
-export async function runV04V05(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `v04v05_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-v04v05-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -1384,8 +1384,8 @@ export async function runV04V05(opts?: { dataDir?: string; evidenceDir?: string 
   }
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
-  const { report, evidencePath } = await runV04V05({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
+if (import.meta.main) {
+  const cli = parseTestArgs(process.argv.slice(2));
+  const { report, evidencePath } = await runQueueAndBudget({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
   console.log(JSON.stringify({ ...report, evidencePath }, null, 2));
 }

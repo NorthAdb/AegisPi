@@ -33,7 +33,7 @@ import {
   startFakeImapServer,
   startFakeModelServer,
 } from "../fakes/client.ts";
-import { parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 function readJsonl<T>(filePath: string): T[] {
   if (!existsSync(filePath)) return [];
@@ -43,7 +43,7 @@ function readJsonl<T>(filePath: string): T[] {
     .map((l) => JSON.parse(l) as T);
 }
 
-export async function runV02(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `v02_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-v02-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -1157,8 +1157,8 @@ export async function runV02(opts?: { dataDir?: string; evidenceDir?: string }) 
   }
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
-  const { report, evidencePath } = await runV02({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
+if (import.meta.main) {
+  const cli = parseTestArgs(process.argv.slice(2));
+  const { report, evidencePath } = await runConnectorRedaction({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
   console.log(JSON.stringify({ ...report, evidencePath }, null, 2));
 }

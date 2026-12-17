@@ -7,11 +7,11 @@ import { HostCredentialVault, synchronizeConsoleTokenFingerprints } from "../../
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegis-r09b-"));
-const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
 const model = await startFakeModelServer(path.join(root, "model"));
 const token = "SYNTHETIC_R09B_OWNER";
 const id = "r09b-fixture";

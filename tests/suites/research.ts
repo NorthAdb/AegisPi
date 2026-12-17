@@ -349,16 +349,6 @@ try {
     // system subprocess, then compare the unmodified signed implementation.
     m3("tests/browser/windows-process-diagnostic.ts");
     run("tests/runtime/web-settings.ts", baseline, [], false, undefined, true);
-    // The original Linux gates remain separate and unchanged.
-    for (const entry of [
-      "tests/architecture/cli-boundary.ts", "tests/runtime/sdk-compat.ts",
-      "tests/migration/governance-v19.ts", "tests/vault/ledger.ts", "tests/migration/wiki-index.ts",
-      "tests/wiki/revisions.ts", "tests/wiki/revisions.ts --paired", "tests/vault/cognitive-disclosure.ts",
-      "tests/inbox/capture-batch.ts", "tests/follow/radar-grok-sentinel.ts", "tests/suites/permissions.ts", "evals/retrieval/full.ts --full",
-      "evals/wiki/proposal-review.ts", "tests/wiki/evidence.ts", "tests/wiki/proposal-http.ts",
-      "tests/wiki/approval.ts", "tests/wiki/publish-recovery.ts", "tests/wiki/compile-recovery.ts",
-      "tests/wiki/provenance.ts", "tests/wiki/lint-pagination.ts",
-    ]) run(entry);
   }
   selectBrowser(process.platform === "win32" ? "edge" : "default");
   if (process.platform === "win32") {

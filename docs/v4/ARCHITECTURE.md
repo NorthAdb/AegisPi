@@ -53,7 +53,7 @@ sequenceDiagram
 2. **再回文件核对。** 排在最前面的页面也可能只命中标题。检查返回的覆盖信息和前后文。每页最多返回一个 3,600 字节的 UTF-8 片段，字节数与字符数不同。增量对账负责更新索引，普通查询不重写全文索引。
 3. **点击时重新判定。** [运行时](../../src/runtime/wiki-http.ts)把定位信息保存在服务端，给浏览器一个绑定会话的随机引用。有效期上限 15 分钟，容量淘汰、注销、策略变化或宿主重启都可能让它提前失效。[客户端](../../web/src/client/wiki-search.ts)凭引用定位，不能拿旧路径绕过复核。
 
-可验证的反例见[引用失效](../../tests/v4/run-wiki-references.ts)、[手改与对账](../../tests/v4/run-wiki-refresh.ts)和[真实同源请求](../../tests/v4/run-wiki-http.ts)。
+可验证的反例见[引用失效](../../tests/search/wiki-references.ts)、[手改与对账](../../tests/search/wiki-refresh.ts)和[真实同源请求](../../tests/search/wiki-http.ts)。
 
 ## 内容怎样变成依据
 
@@ -79,7 +79,7 @@ sequenceDiagram
 | 来源失效、权限改变或目标缺失等使复核失败 | 旧批准不能继续执行，需要重新检查 |
 | 操作中断，写入结果尚不确定 | 先核对回执和目标文件，不要再次提交来猜测结果 |
 
-外部编辑器与 AegisPi 没有共用一把写锁。检查和替换之间仍有短暂竞争窗口，确认落盘时避免同时保存。参见[修订恢复测试](../../tests/v4/run-m2-recovery.ts)和[决策测试](../../tests/v4/run-m2-decisions.ts)。
+外部编辑器与 AegisPi 没有共用一把写锁。检查和替换之间仍有短暂竞争窗口，确认落盘时避免同时保存。参见[修订恢复测试](../../tests/wiki/publish-recovery.ts)和[决策测试](../../tests/wiki/approval.ts)。
 
 ## 模型请求如何计费
 

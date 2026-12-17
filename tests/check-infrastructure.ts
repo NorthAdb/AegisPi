@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { withSuiteDirectories } from "./support/cli-helpers.ts";
+import { existsSync, readFileSync } from "node:fs";
 import { checks } from "./check.ts";
 import assert from "node:assert/strict";
 import { firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
@@ -9,6 +11,40 @@ for (const [, ...commands] of Object.values(checks)) {
   assert.equal(commands.length, new Set(commands).size);
   for (const command of commands) assert(existsSync(command.split(" ")[0]!), command);
 }
+
+// Check actual command paths, including npm scripts and CI. Historical
+// commands run only in pinned checkouts and are verified against those trees.
+const historical = new Map([
+  ["evals/v4-m0/run-all.ts", "c8c26684e178a10e90abd453521ff57b58657f19"],
+  ["tests/v3/run-trust-profile-and-vault-writer.ts", "c8c26684e178a10e90abd453521ff57b58657f19"],
+  ["evals/v4-m0/run-b03-proposal-baseline.ts", "137764e9387b47b40bba2c0505a24d3aff4abc30"],
+  ["tests/stage3/run-watchdog.ts", "fe8f8232d09785f55d68a9df51518ed5129d9c50"],
+]);
+const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+for (const text of [workflow, ...Object.values(manifest.scripts)]) {
+  for (const [, file] of text.matchAll(/\bnode ((?:tests|evals)\/[\w/-]+\.ts)\b/g)) {
+    assert(file);
+    const ref = text === workflow && historical.get(file);
+    if (ref) execFileSync("git", ["cat-file", "-e", ref + ":" + file]);
+    else assert(existsSync(file), file);
+  }
+  for (const [, task] of text.matchAll(/\bnpm run ((?:test|eval):[\w:-]+)/g)) {
+    assert(task && Object.hasOwn(manifest.scripts, task), task);
+  }
+}
+const scratch: string[] = [];
+for (const fail of [false, true]) {
+  const run = withSuiteDirectories("permissions", async (dir, evidence, retain) => {
+    scratch.push(dir);
+    assert(existsSync(evidence) && !retain);
+    if (fail) throw new Error("fixture interrupted");
+  }, { keepData: false });
+  if (fail) await assert.rejects(run, /fixture interrupted/);
+  else await run;
+}
+assert.equal(new Set(scratch).size, 2);
+for (const dir of scratch) assert(!existsSync(dir));
 
 const pass = { passed: true };
 const complete = {
@@ -45,7 +81,9 @@ const summary = commandSummary([
   { command: "node tests/example/run-a.ts --paired", status: "FAIL", checkout: "PRIVATE", browser: "PRIVATE", durationMs: 42 },
   { command: "node tests/example/run-b.ts", status: "NOT_RUN", checkout: "candidate", durationMs: 0 },
 ]);
-assert.match(summary, /run-a\.ts \(paired\)/);
+assert.match(summary, /tests\/example\/run-a\.ts \(paired\)/);
 assert.doesNotMatch(summary, /PRIVATE|run-case-0/);
+assert.doesNotMatch(commandSummary([{ command: "node private/account/file.ts", status: "FAIL",
+  checkout: "candidate", durationMs: 0 }]), /private|account|file\.ts/);
 assert.match(summary, /FAIL.*run-a\.ts[\s\S]*NOT_RUN.*run-b\.ts[\s\S]*run-case-5[\s\S]*run-case-1/);
-console.log("PASS: performance verdicts, measurement errors, summary ordering and redaction");
+console.log("PASS: commands, scratch cleanup, performance verdicts, measurement errors, summary ordering and redaction");

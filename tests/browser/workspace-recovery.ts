@@ -5,7 +5,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { runWeek2DockerCli } from "../sandbox/resources.ts";
 import {
   addMemoryReference,
@@ -32,10 +31,10 @@ import {
   startFakeModelServer,
   startFakeSmtpServer,
 } from "../fakes/client.ts";
-import { runW1B } from "../governance/external-effect-recovery.ts";
+import { runEffectRecovery } from "../governance/external-effect-recovery.ts";
 import {
   launchReliableHeadlessBrowser,
-  parseWeek2CliArgs,
+  parseTestArgs,
   rmDirWithRetry,
   type HeadlessBrowserHandle,
 } from "../support/cli-helpers.ts";
@@ -162,7 +161,7 @@ async function spawnFormalHost(opts: {
   };
 }
 
-export async function runV01V06Browser(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `v01v06_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-browser-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -1751,7 +1750,7 @@ export async function runV01V06Browser(opts?: { dataDir?: string; evidenceDir?: 
     // =========================================================================
     const w1bDataDir = path.join(rootDir, "w1b-real-recovery");
     const w1bEvDir = path.join(w1bDataDir, "evidence");
-    const w1bRes = await runW1B({ dataDir: w1bDataDir, evidenceDir: w1bEvDir });
+    const w1bRes = await runEffectRecovery({ dataDir: w1bDataDir, evidenceDir: w1bEvDir });
     assert.equal(w1bRes.report.status, "PASS");
     const w1bEffectId = w1bRes.report.identifiers.effectId;
     const w1bConvId = w1bRes.report.identifiers.conversationId;
@@ -1906,10 +1905,10 @@ export async function runV01V06Browser(opts?: { dataDir?: string; evidenceDir?: 
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
+if (import.meta.main) {
+  const cli = parseTestArgs(process.argv.slice(2));
   await runWeek2DockerCli(async () => {
-    const { report, evidencePath } = await runV01V06Browser({
+    const { report, evidencePath } = await runWorkspaceRecovery({
       dataDir: cli.dataDir,
       evidenceDir: cli.evidenceDir,
     });

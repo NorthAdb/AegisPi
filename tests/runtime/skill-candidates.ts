@@ -15,10 +15,10 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { ShadowReplay } from "../../src/runtime/shadow-replay.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
-const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 const dir = mkdtempSync(path.join(tmpdir(), "aegis-candidate-"));
 const fake = await startFakeModelServer(path.join(dir, "model"));
 const principalId = "owner";

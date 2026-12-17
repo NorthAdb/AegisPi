@@ -5,7 +5,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 async function spawnStage2Formal(opts: {
   dataDir: string;
@@ -112,7 +112,7 @@ async function waitForExpr(
 }
 
 async function main(): Promise<void> {
-  const args = parseWeek2CliArgs(process.argv.slice(2));
+  const args = parseTestArgs(process.argv.slice(2));
   const workDir = args.dataDir
     ? path.resolve(args.dataDir)
     : path.join(os.tmpdir(), `aegispi-ux-browser-${Date.now()}`);

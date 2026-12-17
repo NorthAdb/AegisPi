@@ -40,7 +40,7 @@ node docs/v4/examples/verify-axis-a.mjs
 node docs/v4/examples/replay-v3.mjs
 ~~~
 
-[历史统一入口](https://github.com/NorthAdb/AegisPi/blob/c8c26684e178a10e90abd453521ff57b58657f19/evals/v4-m0/run-all.ts)依次运行 B01、G04、B02、B03、B04。检查退出码和末行 JSON 中各套件的 `status`。需要逐项结果时，按[测试目录](../../tests/README.md#v4-m0)单独运行对应脚本。B02 默认与冻结快照做深比较，`--write-baseline` 会覆盖快照，仅用于显式重建，日常验证和后续 K06 对比均保留原快照。
+[历史统一入口](https://github.com/NorthAdb/AegisPi/blob/c8c26684e178a10e90abd453521ff57b58657f19/evals/v4-m0/run-all.ts)依次运行 B01、G04、B02、B03、B04。检查退出码和末行 JSON 中各套件的 `status`。需要逐项结果时，在同一历史检出查看当时的 tests/README.md 并单独运行对应脚本。B02 默认与冻结快照做深比较，`--write-baseline` 会覆盖快照，仅用于显式重建，日常验证和后续 K06 对比均保留原快照。
 
 最后两条命令只作历史复算和现象观察。复算器读取历史 JSON 和标签。观察脚本调用当前工作区源码，使用临时目录、回环宿主和替身模型，正常退出清理临时数据。无需真实账号或个人 Vault。
 

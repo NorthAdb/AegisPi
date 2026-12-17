@@ -8,10 +8,10 @@ import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { createHostModelsEgress, resolveOperatorModel, validateOutgoingWireRequestForContract, type ModelSlotConfig } from "../../src/runtime/models.ts";
 import { HostPhaseTelemetry } from "../../src/runtime/telemetry.ts";
 import { startWebServer } from "../../src/web/server.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { captureConsole, watchConsole } from "../support/browser-evidence.ts";
 
-const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 
 const baseUrl = "https://api.deepseek.com";
 const contract = getVerifiedModelBoundContract("deepseek", "deepseek-flash")!;

@@ -11,7 +11,7 @@ import { listAuthorizedAuditLog } from "../../src/governance/runs.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r14a-"));
@@ -151,7 +151,7 @@ try {
   const geometry = positioned as { scroll: number; viewport: number; fixed: Array<{ top: number; before: number; bottom: number }> };
   assert.ok(geometry.scroll > 0 && geometry.fixed.every((item) =>
     item.before === item.top && item.bottom <= geometry.viewport), JSON.stringify(geometry));
-  const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+  const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidenceDir && path.join(evidenceDir, "r14a");
   const shots = await reviewConsoleThemes(cdp, out, "sidebar");
   await clickConsole(cdp, '[data-nav-view="workspace"]');

@@ -10,7 +10,7 @@ import { openOperatorSettings } from "../../src/governance/operator-settings.ts"
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-mcp-"));
@@ -127,7 +127,7 @@ try {
   await has('[data-settings-section="connectors"]');
   await click('[data-settings-section="connectors"]');
   await has('[data-custom-mcp-server="custom-fixture"]');
-  const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+  const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidence && path.join(evidence, "r08d");
   const settingsShots = await reviewConsoleThemes(cdp, out, "mcp-settings", "[data-custom-mcp-settings]");
   await click('[data-custom-mcp-add]');

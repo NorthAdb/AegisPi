@@ -20,7 +20,7 @@ import {
   startFakeModelServer,
   startFakeSmtpServer,
 } from "../fakes/client.ts";
-import { parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 function sha256Prefix16(s: string): string {
   return createHash("sha256").update(s, "utf8").digest("hex").slice(0, 16);
@@ -144,7 +144,7 @@ async function spawnFormalHostForS6(opts: {
   };
 }
 
-export async function runS6(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runCredentialLeakChecks(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `s6_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-s6-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -1071,8 +1071,8 @@ export async function runS6(opts?: { dataDir?: string; evidenceDir?: string }) {
   }
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
-  const { report, evidencePath } = await runS6({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
+if (import.meta.main) {
+  const cli = parseTestArgs(process.argv.slice(2));
+  const { report, evidencePath } = await runCredentialLeakChecks({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
   console.log(JSON.stringify({ ...report, evidencePath }, null, 2));
 }

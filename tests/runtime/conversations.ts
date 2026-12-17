@@ -10,7 +10,7 @@ import { grantSourceRead, recordConversationSource } from "../../src/governance/
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 {
@@ -18,7 +18,7 @@ import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/brow
 }
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-conversations-"));
-const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
 const screenshotsDir = evidence && path.join(evidence, "r08c");
 const fake = await startFakeModelServer(path.join(root, "model"));
 const modelId = "r08c-conversation-fixture";

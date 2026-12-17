@@ -4,7 +4,6 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { runWeek2DockerCli } from "./resources.ts";
 import {
   cleanupTaskVolume,
@@ -28,7 +27,7 @@ import {
 } from "../../src/governance/policy.ts";
 import { ensureActiveEpochAndManifest } from "../../src/governance/recovery.ts";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
-import { parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 function sha256Text(s: string): string {
   return createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
@@ -177,7 +176,7 @@ async function httpLogin(baseUrl: string, token: string): Promise<string> {
   return (res.headers.get("set-cookie") ?? "").split(";")[0]!;
 }
 
-export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `v03_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-v03-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -2103,10 +2102,10 @@ export async function runV03(opts?: { dataDir?: string; evidenceDir?: string }) 
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
+if (import.meta.main) {
+  const cli = parseTestArgs(process.argv.slice(2));
   await runWeek2DockerCli(async () => {
-    const { report, evidencePath } = await runV03({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
+    const { report, evidencePath } = await runWorkspaceImport({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir });
     return { ...report, evidencePath };
   });
 }

@@ -87,8 +87,8 @@ jobs:
       - *install-dependencies
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      # Keep B03's original failure reproducer at the pre-M2 contract in addition to historical-m0.
-      - name: 检出提案基线（M1 签收版）
+      # Reproduce the proposal failure on the signed checkout before the fix.
+      - name: 检出提案基线（检索签收版）
         uses: actions/checkout@v6
         with:
           ref: 137764e9387b47b40bba2c0505a24d3aff4abc30
@@ -147,7 +147,7 @@ jobs:
         run: node tests/vault/ledger.ts
       - name: 认知数据披露
         run: node tests/vault/cognitive-disclosure.ts
-      - name: 检索基线
+      - name: 检索词污染与误召回
         run: node evals/retrieval/baseline.ts
       - name: Wiki 中英文分词
         run: node tests/search/wiki-terms.ts
@@ -165,7 +165,7 @@ jobs:
         run: node tests/search/wiki-references.ts
       - name: Wiki HTTP 查询
         run: node tests/search/wiki-http.ts
-      - name: 检索开发集
+      - name: 相关页推荐与片段评分
         run: node evals/retrieval/development.ts
       - name: 检索全量回放与预算
         run: node evals/retrieval/full.ts --full
@@ -290,7 +290,7 @@ jobs:
 
   # Additional hosted gates, not a replacement for any historical Linux job.
   research:
-    name: 多来源研究与界面回归 / ${{ matrix.os }}
+    name: 研究、界面回归与平台兼容 / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -321,11 +321,12 @@ jobs:
           package-manager-cache: false
       - *verify-toolchain
       - *install-dependencies
-      - name: 后端 TypeScript 类型
+      - name: Windows 后端 TypeScript 类型
+        if: runner.os == 'Windows'
         run: npm run typecheck
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      - name: 独立构建研究对照界面（M2 签收版）
+      - name: 独立构建研究对照界面（知识库签收版）
         working-directory: signed-m2
         run: |
           test "$(git rev-parse HEAD)" = fe8f8232d09785f55d68a9df51518ed5129d9c50
@@ -337,12 +338,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $namePart = "m3-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
+          $namePart = "host-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
           $dir = Join-Path $env:RUNNER_TEMP $namePart
           New-Item -Path $dir -ItemType Directory -ErrorAction Stop | Out-Null
           $absolute = node -e "process.stdout.write(require('node:fs').realpathSync.native(process.argv[1]))" $dir
           if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($absolute)) { throw 'Invalid test root' }
-          if ([IO.Path]::GetFileName($absolute) -cne $namePart -or $namePart -cnotmatch '^m3-[0-9a-f]{12}$') { throw 'Unexpected test directory' }
+          if ([IO.Path]::GetFileName($absolute) -cne $namePart -or $namePart -cnotmatch '^host-[0-9a-f]{12}$') { throw 'Unexpected test directory' }
           foreach ($name in 'TMP', 'TEMP', 'TMPDIR') { "$name=$absolute" >> $env:GITHUB_ENV }
           $tools = Join-Path $env:SystemRoot 'System32'
           if (!(Test-Path (Join-Path $tools 'tar.exe'))) { throw 'Native tar not available' }
@@ -377,7 +378,7 @@ jobs:
           const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
           const root = os.tmpdir();
           if (path.relative(root, fs.realpathSync.native(root))) throw Error("Temporary root is not canonical");
-          if (!/^m3-[0-9a-f]{12}$/.test(path.basename(root))) throw Error("Unexpected inherited temporary root");
+          if (!/^host-[0-9a-f]{12}$/.test(path.basename(root))) throw Error("Unexpected inherited temporary root");
           const probe = fs.mkdtempSync(path.join(root, "probe-"));
           const before = path.join(probe, "before.json"), after = path.join(probe, "after.json");
           fs.writeFileSync(before, "{}", { flag: "wx" });
@@ -440,18 +441,21 @@ jobs:
         run: |
           $env:M3_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/suites/research.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'm3-proof')
+          node tests/suites/research.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'research-proof')
+      - name: Windows 兼容性 · 权限、迁移、检索与知识库
+        if: runner.os == 'Windows' && !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure')
+        run: node tests/check.ts compatibility --run
       - name: 保存研究验收证据（含失败记录）
         if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: m3-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: research-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/m3-proof/results.json
-            ${{ runner.temp }}/m3-proof/before/*.png
-            ${{ runner.temp }}/m3-proof/after/*.png
-            ${{ runner.temp }}/m3-proof/research/*.png
+            ${{ runner.temp }}/research-proof/results.json
+            ${{ runner.temp }}/research-proof/before/*.png
+            ${{ runner.temp }}/research-proof/after/*.png
+            ${{ runner.temp }}/research-proof/research/*.png
 
   # Keep the historical 30 paired samples and the 20 ms gate unchanged.
   # Run the same command in its own clean job rather than behind the
@@ -484,7 +488,7 @@ jobs:
       - *check-fixtures
       # Install both dependencies before measuring. Never pick a runner or a
       # sample from host counters. Keep the two commands and failures separate.
-      - name: 准备同机 Linux 对照（M2 签收版）
+      - name: 准备同机 Linux 对照（知识库签收版）
         id: signed_deps
         if: runner.os == 'Linux'
         shell: bash
@@ -604,11 +608,9 @@ jobs:
           package-manager-cache: false
       - *verify-toolchain
       - *install-dependencies
-      - name: 后端 TypeScript 类型
-        run: npm run typecheck
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      - name: 独立构建关注功能对照界面（M3 签收版）
+      - name: 独立构建关注功能对照界面（研究签收版）
         working-directory: reviewed-m3
         run: |
           test "$(git rev-parse HEAD)" = 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
@@ -632,18 +634,18 @@ jobs:
         run: |
           $env:M4_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/suites/follow.ts --baseline ../reviewed-m3 --out (Join-Path $env:RUNNER_TEMP 'm4-proof')
+          node tests/suites/follow.ts --baseline ../reviewed-m3 --out (Join-Path $env:RUNNER_TEMP 'follow-proof')
       - name: 保存关注验收证据（含未完成记录）
         if: ${{ !cancelled() && (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: m4-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: follow-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/m4-proof/results.json
-            ${{ runner.temp }}/m4-proof/g05-before/*.png
-            ${{ runner.temp }}/m4-proof/g05-after/*.png
-            ${{ runner.temp }}/m4-proof/research-before/*.png
-            ${{ runner.temp }}/m4-proof/research-after/*.png
-            ${{ runner.temp }}/m4-proof/watch-*/*.png
-            ${{ runner.temp }}/m4-proof/flow/*.png
+            ${{ runner.temp }}/follow-proof/results.json
+            ${{ runner.temp }}/follow-proof/g05-before/*.png
+            ${{ runner.temp }}/follow-proof/g05-after/*.png
+            ${{ runner.temp }}/follow-proof/research-before/*.png
+            ${{ runner.temp }}/follow-proof/research-after/*.png
+            ${{ runner.temp }}/follow-proof/watch-*/*.png
+            ${{ runner.temp }}/follow-proof/flow/*.png

@@ -1,3 +1,4 @@
+import { parseTestArgs } from "../support/cli-helpers.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -21,23 +22,6 @@ import type { ModelSlotConfig } from "../../src/runtime/models.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 
-function parseArgs(argv: string[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a && a.startsWith("--")) {
-      const k = a.slice(2);
-      const v = argv[i + 1];
-      if (v !== undefined && !v.startsWith("--")) {
-        out[k] = v;
-        i++;
-      } else {
-        out[k] = "true";
-      }
-    }
-  }
-  return out;
-}
 
 interface CaseEvidence {
   caseId: string;
@@ -83,7 +67,7 @@ async function getSnapshot(baseUrl: string, cookie: string, convId: string) {
   };
 }
 
-export async function runW1A(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runApprovalCas(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `w1a_${randomUUID().slice(0, 8)}`;
   const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week1-w1a-${Date.now()}`);
   const evidenceDir = opts?.evidenceDir ? path.resolve(opts.evidenceDir) : path.join(rootDir, "evidence");
@@ -527,11 +511,11 @@ export async function runW1A(opts?: { dataDir?: string; evidenceDir?: string }) 
   }
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
-  const args = parseArgs(process.argv.slice(2));
-  const { report, evidencePath } = await runW1A({
-    dataDir: args["data-dir"],
-    evidenceDir: args["evidence-dir"],
+if (import.meta.main) {
+  const args = parseTestArgs(process.argv.slice(2));
+  const { report, evidencePath } = await runApprovalCas({
+    dataDir: args.dataDir,
+    evidenceDir: args.evidenceDir,
   });
   console.log(JSON.stringify({ ...report, evidencePath }, null, 2));
 }

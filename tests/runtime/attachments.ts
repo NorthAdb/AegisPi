@@ -15,7 +15,7 @@ import { allowedModelImages, estimateModelSlotMaximumMu, hasUnboundedNonTextCont
   validateOutgoingWireRequestForContract } from "../../src/runtime/models.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 function docx(xml: string, name = "word/document.xml"): Buffer {
@@ -83,7 +83,7 @@ assert.equal(hasUnboundedNonTextContent({ messages: [{ role: "user", timestamp: 
   content: [{ type: "audio" }] as never }] }, allowed), true);
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-attachments-"));
-const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
 const fake = await startFakeModelServer(path.join(root, "model"));
 const dataDir = path.join(root, "data");
 const modelId = "r08d-attachment-fixture";

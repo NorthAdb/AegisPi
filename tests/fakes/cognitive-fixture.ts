@@ -113,7 +113,7 @@ if (process.argv[2] === "--serve-cognitive-fixture") {
 }
 
 export async function startCognitiveFixture(dataDir: string, root: string, model: string, webOrigin?: string, radar?: RadarFixture) {
-  const child = spawn(process.execPath, [path.join("tests", "v3", "cognitive-fixture.ts"), "--serve-cognitive-fixture",
+  const child = spawn(process.execPath, [import.meta.filename, "--serve-cognitive-fixture",
     dataDir, root, model, webOrigin ?? "", ...(radar ? [JSON.stringify(radar)] : [])], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
   const closed = once(child, "close");
   let stderr = "";

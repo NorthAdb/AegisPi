@@ -33,7 +33,7 @@ import {
   startFakeSmtpServer,
 } from "../fakes/client.ts";
 import type { ScriptedResponse } from "../fakes/fake-model-server.ts";
-import { findFreeLoopbackPort, launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { findFreeLoopbackPort, launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupStage3Installations, fixtureLabel } from "../sandbox/cleanup.ts";
 import { reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
@@ -82,7 +82,7 @@ async function until<T>(read: () => T | undefined | Promise<T | undefined>, labe
 
 async function main(): Promise<void> {
   const startedAt = performance.now();
-  const args = parseWeek2CliArgs(process.argv.slice(2));
+  const args = parseTestArgs(process.argv.slice(2));
   const root = args.dataDir ? path.resolve(args.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-demo-"));
   const evidenceDir = args.evidenceDir ? path.resolve(args.evidenceDir) : root;
   mkdirSync(root, { recursive: true });

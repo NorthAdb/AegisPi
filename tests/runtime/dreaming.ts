@@ -18,10 +18,10 @@ import { scanMemoryText, SCANNER_CLASSES } from "../../src/governance/scanner.ts
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
-const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 const principalId = "owner";
 const scopeId = "scope:default";
 const modelId = "dreaming-test";

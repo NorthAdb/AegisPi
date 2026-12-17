@@ -628,7 +628,7 @@ async function testF03(rootDir: string): Promise<MatrixCaseResult> {
 }
 
 // =============================================================================
-// B02 - B07 (B01 is covered by standalone runW1A)
+// B02 - B07 (B01 is covered by standalone runApprovalCas)
 // =============================================================================
 
 async function testB02(rootDir: string): Promise<MatrixCaseResult> {
@@ -1207,7 +1207,7 @@ async function testB07(rootDir: string): Promise<MatrixCaseResult> {
 }
 
 // =============================================================================
-// E01 - E10 (E06 is covered end-to-end by standalone runW1B)
+// E01 - E10 (E06 is covered end-to-end by standalone runEffectRecovery)
 // =============================================================================
 
 async function testE01(rootDir: string): Promise<MatrixCaseResult> {
@@ -2807,7 +2807,7 @@ export async function runMatrix(opts?: { dataDir?: string; evidenceDir?: string 
   return { report, failed };
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1]!.replace(/\\/g, "/")}`).href) {
+if (import.meta.main) {
   const { report, failed } = await runMatrix();
   console.log(JSON.stringify(report, null, 2));
   if (failed) process.exit(1);

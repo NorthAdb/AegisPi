@@ -8,7 +8,7 @@ import { openOperatorSettings } from "../../src/governance/operator-settings.ts"
 import { grantSourceRead } from "../../src/governance/policy.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-workspace-"));
@@ -137,7 +137,7 @@ try {
   await has("[data-workspace-preview-dialog]");
   assert.match(await cdp.evalJs<string>("getComputedStyle(document.querySelector('[data-workspace-preview-dialog]')).backgroundColor"), /^rgb\(/);
   assert.equal(await cdp.evalJs("Boolean(document.querySelector('[data-r08d-raw]'))"), false);
-  const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+  const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidence && path.join(evidence, "r08d");
   const previewScreens = await reviewConsoleThemes(cdp, out, "workspace-preview");
   const downloadDir = path.join(root, "downloads");

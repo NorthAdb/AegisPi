@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// S3-PR7 unified acceptance entry (TASKBOOK-3-STAGE3 §九).
-// Chains static gates (lock digests, both tsc's, web build, layer/SDK-import guard,
+// Serial regression. Keep the original report keys for evidence readers.
+// Chains static gates (lock digests, backend types, typed web build, layer/SDK-import guard,
 // frozen-path diffs), the stage-three suites, the ten-minute Edge demo, and every
 // historical regression suite. Each child runs under the locked Node with the locked tool
 // directory first on PATH and a scrubbed AEGISPI_* environment. Any core failure exits
@@ -14,7 +14,7 @@ import path from "node:path";
 import { WEEK2_DOCKER_RUN_ENV } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import { resolveNpmCli } from "../fakes/platform-helpers.ts";
 import { LOCKED_NODE_EXE } from "../fakes/client.ts";
-import { parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../sandbox/resources.ts";
 import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
 
@@ -154,7 +154,7 @@ function runChildItem(command: string, args: string[], opts: { timeoutMs: number
   };
 }
 
-const cli = parseWeek2CliArgs(process.argv.slice(2));
+const cli = parseTestArgs(process.argv.slice(2));
 const runId = `stage3_${randomUUID().slice(0, 8)}`;
 const dataDir = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-all-"));
 const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(dataDir, "evidence"));
@@ -458,8 +458,8 @@ try {
   writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
   console.log(JSON.stringify({ ...summary, summaryPath }, null, 2));
 } finally {
-  if (!keepData && !evidenceDir.startsWith(dataDir)) {
-    await rmDirWithRetry(dataDir).catch(() => {});
+  if (!cli.dataDir && !keepData && cli.evidenceDir) {
+    await rmDirWithRetry(dataDir);
   }
 }
 if (!allPassed) {

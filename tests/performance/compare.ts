@@ -244,12 +244,6 @@ async function firstTokenSamples(opts: {
 }
 
 async function main(): Promise<void> {
-  // The pinned benchmark worker uses its own checkout's original CLI helper.
-  const historical = "../week2/cli-helpers.ts";
-  const { findFreeLoopbackPort, parseWeek2CliArgs, rmDirWithRetry }: typeof import("../support/cli-helpers.ts") =
-    await import(process.argv.includes("--bench-only") && !existsSync(new URL("../support/cli-helpers.ts", import.meta.url))
-      ? historical : "../support/cli-helpers.ts");
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
   const extra = parseExtraArgs(process.argv.slice(2));
   const benchOnlyPath = extra["bench-only"];
 
@@ -274,6 +268,8 @@ async function main(): Promise<void> {
     return;
   }
 
+  const { findFreeLoopbackPort, parseTestArgs, rmDirWithRetry } = await import("../support/cli-helpers.ts");
+  const cli = parseTestArgs(process.argv.slice(2));
   const { performanceVerdict, performanceExitCode, firstTokenMs } = await import("./verdict.ts");
   const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));

@@ -17,7 +17,7 @@ import { estimateConversationTokens } from "../../src/runtime/conversation-hando
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r14c-"));
 const fake = await startFakeModelServer(path.join(root, "fake"));
@@ -126,7 +126,7 @@ try {
   await cdp.send("Network.setCookie", { url: origin, name: cookie.slice(0, equals), value: cookie.slice(equals + 1), httpOnly: true });
   await cdp.send("Page.navigate", { url: origin });
   await cdp.waitFor("document.querySelector('[data-context-watermark]')?.textContent.includes('76%')");
-  const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+  const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidenceDir && path.join(evidenceDir, "r14c");
   const screenshots = await reviewConsoleThemes(cdp, out, "context-watermark");
   await cdp.evalJs("window.confirm = () => true");

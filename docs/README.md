@@ -15,7 +15,7 @@
 | 了解数据和权限 | [四层与双库](v4/ARCHITECTURE.md#一台电脑上的分工) · [一次检索的时序](v4/ARCHITECTURE.md#从一次搜索看到原文) · [Vault 披露边界](adr/0011-v4-vault-disclosure.md)
 12. [ADR-0012 · Standard 技术文档提取与隔离摘要](adr/0012-standard-capture.md) |
 | 修改代码或复跑验证 | [工程约束](../AGENTS.md) · [开发与验收手册](v4/DEVELOPMENT.md) · [测试目录](../tests/README.md) |
-| 核对规划与落地 | [产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [阶段签收](v4/README.md#m0-results) · [真实使用对照](../evals/v4-m4/README.md) |
+| 核对规划与落地 | [产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [阶段签收](v4/README.md#m0-results) · [真实使用对照](../evals/follow/README.md) |
 
 ## 二、v3 历史使用与验收证据
 
@@ -26,7 +26,9 @@
 3. [v3.0 收官验收表（TB-V3-4）](v3/audit/V3-FINAL-ACCEPTANCE.md)：`v3.0.0`（`73477cd`）双端全量门禁、WSL 复核、GitHub Actions 签收与分支切换清单。
 4. [TB-V3-0 Batch 1 验收记录](v3/audit/TB-V3-0-ACCEPTANCE.md)：依赖显式锁定、`pi-sdk` 防腐蚀层、跨平台凭据与 Linux CI 底座签收记录。
 
-## 三、架构决议（ADR 0001–0012）
+## 三、架构决议
+
+新增 [ADR-0016 测试布局与签收兼容](adr/0016-functional-test-layout.md)。
 
 1. [ADR-0001 · 模型链路决议](adr/0001-model-path-pi-host-execution.md)
 2. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)

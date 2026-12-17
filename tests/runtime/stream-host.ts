@@ -1,3 +1,4 @@
+import { parseTestArgs } from "../support/cli-helpers.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -20,23 +21,6 @@ interface SuiteResult {
   evidence: Record<string, unknown>;
 }
 
-function parseArgs(argv: string[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a?.startsWith("--")) {
-      const k = a.slice(2);
-      const v = argv[i + 1];
-      if (v && !v.startsWith("--")) {
-        out[k] = v;
-        i++;
-      } else {
-        out[k] = "true";
-      }
-    }
-  }
-  return out;
-}
 
 async function waitFor<T>(
   fn: () => Promise<T | null | undefined | false>,
@@ -1038,11 +1022,11 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
 }
 
 async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
-  const workDir = args["data-dir"]
-    ? path.resolve(args["data-dir"])
+  const args = parseTestArgs(process.argv.slice(2));
+  const workDir = args.dataDir
+    ? path.resolve(args.dataDir)
     : path.join(os.tmpdir(), `aegispi-ux-host-suite-${Date.now()}`);
-  const evidenceDir = args["evidence-dir"] ? path.resolve(args["evidence-dir"]) : workDir;
+  const evidenceDir = args.evidenceDir ? path.resolve(args.evidenceDir) : workDir;
   mkdirSync(workDir, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
 
@@ -1058,7 +1042,7 @@ async function main(): Promise<void> {
   const outPath = path.join(evidenceDir, "ux-host-suite-evidence.json");
   writeFileSync(outPath, JSON.stringify(report, null, 2), "utf8");
   console.log(JSON.stringify({ status: report.status, outPath, results: results.map((r) => ({ id: r.id, status: r.status })) }, null, 2));
-  if (!args["data-dir"]) {
+  if (!args.dataDir) {
     rmSync(workDir, { recursive: true, force: true });
   }
   if (!allPassed) process.exit(1);

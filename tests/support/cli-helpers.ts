@@ -2,18 +2,18 @@ import { findHeadlessBrowser, killProcessForce } from "../fakes/platform-helpers
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-export interface Week2CliOptions {
+export interface TestOptions {
   dataDir?: string;
   evidenceDir?: string;
   keepData: boolean;
 }
 
-export function parseWeek2CliArgs(argv: string[]): Week2CliOptions {
+export function parseTestArgs(argv: string[]): TestOptions {
   const map: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -33,6 +33,24 @@ export function parseWeek2CliArgs(argv: string[]): Week2CliOptions {
     evidenceDir: map["evidence-dir"] ? path.resolve(map["evidence-dir"]) : undefined,
     keepData: map["keep-data"] === "true",
   };
+}
+
+// Only the scratch directory allocated here belongs to the suite.
+// The caller owns explicit data/evidence paths, including the regression parent.
+export async function withSuiteDirectories(
+  name: "permissions" | "workspace",
+  run: (dataDir: string, evidenceDir: string, retainEvidence: boolean) => Promise<void>,
+  cli = parseTestArgs(process.argv.slice(2)),
+) {
+  const dataDir = cli.dataDir ?? mkdtempSync(path.join(os.tmpdir(), "aegis-" + name + "-"));
+  const evidenceDir = cli.evidenceDir ?? path.join(dataDir, "evidence");
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(evidenceDir, { recursive: true });
+    await run(dataDir, evidenceDir, Boolean(cli.evidenceDir || cli.dataDir || cli.keepData));
+  } finally {
+    if (!cli.dataDir && !cli.keepData) await rmDirWithRetry(dataDir);
+  }
 }
 
 export async function rmDirWithRetry(dirPath: string, retries = 15, delayMs = 150): Promise<void> {

@@ -21,7 +21,7 @@ import {
 } from "../fakes/client.ts";
 import {
   launchReliableHeadlessBrowser,
-  parseWeek2CliArgs,
+  parseTestArgs,
   rmDirWithRetry,
   type HeadlessBrowserHandle,
 } from "../support/cli-helpers.ts";
@@ -136,7 +136,7 @@ async function spawnStage2Host(opts: {
   };
 }
 
-export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `s2_browser_${randomUUID().slice(0, 8)}`;
   const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-browser-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -1030,8 +1030,8 @@ export async function runStage2BrowserE2E(opts?: { dataDir?: string; evidenceDir
 }
 
 if (import.meta.main) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
-  runStage2BrowserE2E({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir })
+  const cli = parseTestArgs(process.argv.slice(2));
+  runGovernanceBrowser({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir })
     .then((r) => {
       console.log(JSON.stringify(r.report, null, 2));
       if (r.report.status !== "PASS") process.exitCode = 1;

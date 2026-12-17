@@ -68,7 +68,7 @@ import {
   startFakeModelServer,
   startFakeSmtpServer,
 } from "../fakes/client.ts";
-import { parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
 async function startTlsFakeSmtp(opts: {
   dataDir: string;
@@ -161,7 +161,7 @@ async function waitFor<T>(fn: () => Promise<T> | T, pred: (v: T) => boolean, tim
   }
 }
 
-export async function runStage2P0Core(opts?: { dataDir?: string; evidenceDir?: string }) {
+export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?: string }) {
   const runId = `s2_p0_${randomUUID().slice(0, 8)}`;
   const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-p0-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -2831,8 +2831,8 @@ export async function runStage2P0Core(opts?: { dataDir?: string; evidenceDir?: s
 }
 
 if (import.meta.main) {
-  const cli = parseWeek2CliArgs(process.argv.slice(2));
-  runStage2P0Core({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir })
+  const cli = parseTestArgs(process.argv.slice(2));
+  runGovernanceCore({ dataDir: cli.dataDir, evidenceDir: cli.evidenceDir })
     .then((r) => {
       console.log(JSON.stringify(r.report, null, 2));
       if (r.report.status !== "PASS") process.exitCode = 1;

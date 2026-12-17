@@ -9,7 +9,7 @@ import { openOperatorSettings } from "../../src/governance/operator-settings.ts"
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r14b-"));
@@ -116,7 +116,7 @@ try {
     if (editedContent) assert.equal(user.content, editedContent);
   }
   const shots: unknown[] = [];
-  const evidence = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+  const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidence && path.join(evidence, "r14b");
   shots.push(...await reviewConsoleThemes(cdp, out, "code"));
   await click('[data-nav-view="memory"]');

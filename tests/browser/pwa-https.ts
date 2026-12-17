@@ -14,10 +14,10 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import { generateSelfSignedTlsCert } from "../fakes/tls-cert.ts";
-import { waitForDevToolsTargets, findLocalBrowserExe, MinimalCdpClient, parseWeek2CliArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+import { waitForDevToolsTargets, findLocalBrowserExe, MinimalCdpClient, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
-const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 const root = mkdtempSync(path.join(tmpdir(), "aegis-r05-"));
 const dataDir = path.join(root, "data");
 const token = "SYNTHETIC_R05_PASSWORD";

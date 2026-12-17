@@ -10,12 +10,12 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { runWindowsPowerShell } from "../../src/governance/operator-credentials.ts";
-import { launchReliableHeadlessBrowser, parseWeek2CliArgs } from "../support/cli-helpers.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs } from "../support/cli-helpers.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-operations-"));
 const dataDir = path.join(root, "data with spaces");
-const evidenceDir = parseWeek2CliArgs(process.argv.slice(2)).evidenceDir;
+const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 mkdirSync(dataDir);
 const invalidRoot = path.join(root, "removed-fixture-directory");
 writeFileSync(path.join(dataDir, "operator-settings.json"), JSON.stringify({
