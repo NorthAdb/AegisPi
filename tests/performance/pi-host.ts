@@ -22,25 +22,31 @@ try {
   try {
     const openMs = performance.now() - started;
     const samples: number[] = [];
+    const phases: number[][] = [];
     const runtimeEpoch = host.runtimeEpoch;
     assert.ok(runtimeEpoch);
     for (let i = -3; i < 30; i++) {
       const start = performance.now();
       const conv = await host.createManagedConversation();
+      const created = performance.now();
       const conversationId = String(conv.id);
       const result = await host.submitChatCommand({ principalId: "owner", runtimeEpoch, conversationId,
         content: "Synthetic prompt", chatKey: "perf-" + i });
+      const submitted = performance.now();
       assert.ok(result.ok);
       await conv.waitForIdle(BACKGROUND_CONTEXT);
-      const elapsed = performance.now() - start;
+      const idle = performance.now();
       const reply = (await host.readConversationMessages(conversationId)).find(m => m.role === "assistant");
       assert.ok(Array.isArray(reply?.content) && reply.content.some(part => part.type === "text" && part.text === "Synthetic reply"));
-      if (i >= 0) samples.push(elapsed);
+      if (i >= 0) {
+        samples.push(idle - start);
+        phases.push([created - start, submitted - created, idle - submitted]);
+      }
     }
     const requests = (await server.stats()).totalPhysicalRequests;
     assert.equal(requests, 33);
     const sorted = samples.toSorted((a, b) => a - b);
-    console.log(JSON.stringify({ openMs, requests, samples, p50: sorted[14], p95: sorted[28] }));
+    console.log(JSON.stringify({ openMs, requests, samples, phases, p50: sorted[14], p95: sorted[28] }));
   } finally { await close(); }
 } finally { await server.stop(); }
 removeTestScratch(root, "aegis-pi-perf-");
