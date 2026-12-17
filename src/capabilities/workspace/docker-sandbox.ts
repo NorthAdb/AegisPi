@@ -411,65 +411,6 @@ export interface VolumeWriterCheck {
   activeWriters: Array<{ id: string; name: string; state: string }>;
 }
 
-/**
- * Verifies via Docker daemon container & mount inspection that ALL containers
- * holding a writable mount to `volumeName` have completely exited.
- */
-export function verifyAllVolumeWritersExited(volumeName: string): VolumeWriterCheck {
-  const ps = execDockerSync(
-    ["ps", "-a", "--filter", `volume=${volumeName}`, "--format", "{{.ID}}\t{{.Names}}\t{{.State}}"],
-    { timeoutMs: 10_000 },
-  );
-  if (ps.status !== 0) {
-    return {
-      allExited: false,
-      volumeName,
-      attachedContainers: [],
-      activeWriters: [{ id: "unknown", name: "docker_ps_failed", state: ps.stderr.trim() || "error" }],
-    };
-  }
-
-  const lines = ps.stdout
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const attachedContainers: VolumeWriterCheck["attachedContainers"] = [];
-  const activeWriters: VolumeWriterCheck["activeWriters"] = [];
-
-  for (const line of lines) {
-    const [id = "", name = "", state = ""] = line.split("\t");
-    if (!id) continue;
-    const insp = execDockerSync(["inspect", id, "--format", "{{.State.Status}}|||{{json .Mounts}}"], {
-      timeoutMs: 10_000,
-    });
-    let liveStatus = state;
-    let hasWritableMount = true; // fail closed if inspect fails
-    if (insp.status === 0) {
-      const [stStr, mountsJson] = insp.stdout.trim().split("|||");
-      liveStatus = stStr || state;
-      try {
-        const mounts = JSON.parse(mountsJson ?? "[]") as Array<{ Name?: string; RW?: boolean }>;
-        hasWritableMount = mounts.some((m) => m.Name === volumeName && m.RW === true);
-      } catch {
-        hasWritableMount = true;
-      }
-    }
-    attachedContainers.push({ id, name, state: liveStatus, hasWritableMount });
-    const exited = liveStatus === "exited" || liveStatus === "dead" || liveStatus === "created";
-    if (hasWritableMount && !exited) {
-      activeWriters.push({ id, name, state: liveStatus });
-    }
-  }
-
-  return {
-    allExited: activeWriters.length === 0,
-    volumeName,
-    attachedContainers,
-    activeWriters,
-  };
-}
-
 export interface ExportedRegularFile {
   relPath: string;
   bytes: Buffer;

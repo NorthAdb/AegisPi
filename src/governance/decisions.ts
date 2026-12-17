@@ -732,20 +732,6 @@ export function markBusinessDecisionConsumed(
   });
 }
 
-export function getAuthorizedBusinessDecision(
-  db: DatabaseSync,
-  params: { decisionId: string; principalId: string },
-): BusinessDecisionView | null {
-  const row = db
-    .prepare("SELECT * FROM business_decisions WHERE decision_id = ?")
-    .get(params.decisionId) as unknown as BusinessDecisionRow | undefined;
-  if (!row || !canAccessDecision(db, row, params.principalId)) return null;
-  const outbox = db
-    .prepare("SELECT state, reason FROM decision_signal_outbox WHERE decision_id = ?")
-    .get(row.decision_id) as { state: OutboxState; reason: string | null } | undefined;
-  return toBusinessDecisionView(row, outbox ?? null);
-}
-
 export function listBusinessDecisionsForPrincipal(
   db: DatabaseSync,
   params: {

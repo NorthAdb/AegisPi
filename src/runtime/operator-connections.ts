@@ -16,8 +16,6 @@ export type OperatorConnections = {
   gmail?: Ref & { email: string; mailbox: string };
   github?: Ref & { repoId: string; ref: string; filePath: string };
 };
-
-export type OperatorModelConnection = NonNullable<OperatorConnections["model"]>;
 export type OperatorModelProfile = NonNullable<ReturnType<typeof resolveOperatorModel>>;
 export type ApplyOperatorModel = (profile: OperatorModelProfile, secret: string, persist: () => void) => void;
 

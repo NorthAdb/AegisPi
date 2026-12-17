@@ -59,11 +59,6 @@ export function sha256BytesHex(data: Buffer | Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
-export function sha256LfHex(text: string): string {
-  const lf = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  return sha256Hex(lf);
-}
-
 export function mintNonce(): string {
   return randomBytes(16).toString("hex");
 }
@@ -74,15 +69,6 @@ export function digestSecret(secret: string): string {
 
 export function mintId(prefix: string): string {
   return `${prefix}_${randomUUID().replace(/-/g, "")}`;
-}
-
-export interface EmailDraftPayload {
-  to: string[];
-  cc?: string[];
-  bcc?: string[];
-  subject: string;
-  body: string;
-  attachmentDigests?: Array<{ name: string; sha256: string; sizeBytes: number }>;
 }
 
 export interface CanonicalDraftInput {

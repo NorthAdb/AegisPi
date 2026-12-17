@@ -467,11 +467,6 @@ export interface SmtpCredentialBinding {
   proxyPort?: number;
 }
 
-export type ConnectorCredentialBinding =
-  | { kind: "imap"; binding: ImapCredentialBinding }
-  | { kind: "github_mcp"; binding: GithubMcpCredentialBinding }
-  | { kind: "smtp"; binding: SmtpCredentialBinding };
-
 interface StoredConnectorSecret {
   kind: "imap" | "github_mcp" | "smtp";
   target: string;
