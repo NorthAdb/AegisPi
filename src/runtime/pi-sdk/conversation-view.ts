@@ -1,0 +1,68 @@
+import { UserEntry, type Conversation } from "@earendil-works/pi-durable";
+import { publicAttachment, readAttachmentReferences, type ConversationAttachments } from "../../capabilities/attachments/store.ts";
+
+export interface ConversationLiveSummary {
+  contextTokens?: number;
+  messages: Array<{
+    attachments?: ReturnType<typeof publicAttachment>[];
+    attachmentRedacted?: boolean;
+    role: string;
+    content: unknown;
+    entryId?: number;
+    canBranch?: true;
+    failed?: boolean;
+    truncated?: boolean;
+    timestamp?: number;
+    durationMs?: number;
+    toolResult?: { callId: string; name: string; failed: boolean };
+    usage?: { modelId: string; input: number; output: number; cacheRead: number; cacheWrite: number };
+  }>;
+  livePartial: { text: string; thinking?: string; attempt: number } | null;
+  activeTools: Array<{ callId: string; name: string; status: string }>;
+  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
+  workerTasks: Array<{
+    workerConversationId: string;
+    parentConversationId: string;
+    ownerTaskId: string;
+    status: "running" | "done" | "error";
+    slotName: string;
+    summary?: string;
+    updatedAt: number;
+  }>;
+}
+
+export function projectMessages(
+  ctxView: Awaited<ReturnType<Conversation["context"]>>,
+  includeEntries: boolean,
+  conversationId: string,
+  runtimeEpoch: string,
+  store?: Pick<ConversationAttachments, "get">,
+): ConversationLiveSummary["messages"] {
+  const entries = includeEntries ? new Map(ctxView.contributions.flatMap((batch, index) =>
+    batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
+  return ctxView.messages.map((m) => {
+    const entry = entries?.get(m);
+    const attachmentInput = store && m.role === "user" && typeof m.content === "string" ?
+      readAttachmentReferences(m.content) : undefined;
+    const attachments = attachmentInput?.ids.flatMap((id) => {
+      const row = store?.get(id);
+      return row && row.deleted_at === null && row.runtime_epoch === runtimeEpoch &&
+        row.conversation_id === conversationId ? [publicAttachment(row)] : [];
+    });
+    return {
+      role: m.role,
+      content: attachmentInput?.text ?? m.content,
+      ...(attachmentInput?.ids.length ? { attachments, attachmentRedacted: attachments?.length !== attachmentInput.ids.length } : {}),
+      ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && (!attachmentInput?.ids.length || attachments?.length === attachmentInput.ids.length) ? { canBranch: true as const } : {}) } : {}),
+      ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
+      ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
+      ...(m.role === "assistant" && m.stopReason === "length" ? { truncated: true } : {}),
+      ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
+      ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
+        usage: { modelId: m.model, input: m.usage.input, output: m.usage.output,
+          cacheRead: m.usage.cacheRead ?? 0, cacheWrite: m.usage.cacheWrite ?? 0 },
+      } : {}),
+      ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
+    };
+  });
+}
