@@ -45,7 +45,7 @@ const anchor = defineTask<null, Checkpoint, string>({
       const worker = await runtime.conversation(child, ctx);
       assert.ok(worker);
       await runtime.commit(async (tx) => {
-        await worker.submit(tx, {
+        await worker.admit(tx, {
           type: "write", requestId: "probe-input", entry: { kind: "probe.work" },
           notify: { taskId: runtime.taskId, key: "probe-settled" },
         });
@@ -54,7 +54,7 @@ const anchor = defineTask<null, Checkpoint, string>({
     },
     async report(_task, runtime, ctx) {
       const settled = await runtime.readSignal(SubmissionSettled, "probe-settled", ctx);
-      assert.ok(settled && "value" in settled);
+      assert.ok(settled?.kind === "value");
       assert.equal(settled.value.status, "done");
       if (childDirectory) {
         writeFileSync(barrier, String(runtime.taskId));
@@ -63,7 +63,7 @@ const anchor = defineTask<null, Checkpoint, string>({
       const parent = await runtime.conversation(parentId, ctx);
       assert.ok(parent);
       await runtime.commit(async (tx) => {
-        await parent.submit(tx, { type: "write", requestId: "probe-report", entry: { kind: "probe.report" } });
+        await parent.admit(tx, { type: "write", requestId: "probe-report", entry: { kind: "probe.report" } });
         return { status: "terminal", outcome: { status: "completed", result: "reported" } };
       }, ctx);
     },

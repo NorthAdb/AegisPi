@@ -728,7 +728,7 @@ export function resolveOperatorModel(provider: string, modelId: string, rawBaseU
     baseUrl: url.href.replace(/\/+$/, ""), allowedRemoteHosts: allowLoopback ? [] : [url.hostname],
     contextWindow, maxTokens: Math.min(4096, maxOutputTokens), maxOutputTokens, standardCatalog: true as const, allowLoopback,
     priceSchedule: {
-      provider, modelId, priceVersion: custom ? "operator-custom-v1" : "pi-ai-1.6.0",
+      provider, modelId, priceVersion: custom ? "operator-custom-v1" : "pi-ai-1.10.0",
       inputPerMTokMu, outputPerMTokMu,
       cacheReadPerMTokMu: custom ? inputPerMTokMu : cost(model!.cost?.cacheRead, inputPerMTokMu / 1_000_000),
       cacheWritePerMTokMu: custom ? inputPerMTokMu : cost(model!.cost?.cacheWrite, inputPerMTokMu / 1_000_000),

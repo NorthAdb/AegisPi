@@ -466,28 +466,26 @@ async function probeBusinessWaitAndCrashRecovery(workDir: string): Promise<Probe
             const s1 = await api.readSignal(DecisionSignal, k1, ctx);
             if (s1 === undefined) {
               return {
-                sleep: {
-                  signals: [DecisionSignal.key(k1)],
-                  until: api.now() + 7 * 24 * 60 * 60 * 1000,
-                  checkpoint: { step: 1, key: k1 },
-                },
+                kind: "sleep",
+                signals: [DecisionSignal.key(k1)],
+                until: api.now() + 7 * 24 * 60 * 60 * 1000,
+                checkpoint: { step: 1, key: k1 },
               };
             }
-            if ("expired" in s1) {
+            if (s1.kind === "expired") {
               return { output: [{ type: "text", text: "step1:expired" }], isError: true };
             }
             // Step 1 answered! Now check step 2 with a distinct key k2.
             const s2 = await api.readSignal(DecisionSignal, k2, ctx);
             if (s2 === undefined) {
               return {
-                sleep: {
-                  signals: [DecisionSignal.key(k2)],
-                  until: api.now() + 7 * 24 * 60 * 60 * 1000,
-                  checkpoint: { step: 2, key: k2 },
-                },
+                kind: "sleep",
+                signals: [DecisionSignal.key(k2)],
+                until: api.now() + 7 * 24 * 60 * 60 * 1000,
+                checkpoint: { step: 2, key: k2 },
               };
             }
-            if ("expired" in s2) {
+            if (s2.kind === "expired") {
               return { output: [{ type: "text", text: "step2:expired" }], isError: true };
             }
             toolResumptionCount++;
@@ -514,14 +512,13 @@ async function probeBusinessWaitAndCrashRecovery(workDir: string): Promise<Probe
             if (sig === undefined) {
               const until = await api.memo(`exp.until.${key}`, api.now() + ttlMs, ctx);
               return {
-                sleep: {
-                  signals: [DecisionSignal.key(key)],
-                  until,
-                  checkpoint: { key },
-                },
+                kind: "sleep",
+                signals: [DecisionSignal.key(key)],
+                until,
+                checkpoint: { key },
               };
             }
-            if ("expired" in sig) {
+            if (sig.kind === "expired") {
               return { output: [{ type: "text", text: `expired:${key}` }] };
             }
             const v = sig.value as DecisionPayload;
@@ -538,14 +535,13 @@ async function probeBusinessWaitAndCrashRecovery(workDir: string): Promise<Probe
             const sig = await api.readSignal(DecisionSignal, key, ctx);
             if (sig === undefined) {
               return {
-                sleep: {
-                  signals: [DecisionSignal.key(key)],
-                  until: api.now() + 7 * 24 * 60 * 60 * 1000,
-                  checkpoint: { decisionId, key },
-                },
+                kind: "sleep",
+                signals: [DecisionSignal.key(key)],
+                until: api.now() + 7 * 24 * 60 * 60 * 1000,
+                checkpoint: { decisionId, key },
               };
             }
-            if ("expired" in sig) {
+            if (sig.kind === "expired") {
               return { output: [{ type: "text", text: "expired" }] };
             }
             // Read authoritative host record and increment consumed counter once
@@ -623,6 +619,16 @@ async function probeBusinessWaitAndCrashRecovery(workDir: string): Promise<Probe
     const subFollowUp = await conv1.submit({ type: "input", content: "Normal follow-up while parked" }, BACKGROUND_CONTEXT);
     const subFollowUpStatusWhileParked = await subFollowUp.status(BACKGROUND_CONTEXT);
     assert.equal(subFollowUpStatusWhileParked.status, "queued");
+    // A queued follow-up must not become part of the parked run's execution root.
+    const observer = await h1.observeConversation(conv1.id, { advance() {}, end() {} }, BACKGROUND_CONTEXT);
+    try {
+      const live = await h1.snapshot(LiveDoc, conv1.id, BACKGROUND_CONTEXT);
+      assert.ok(live?.run);
+      assert.deepEqual(live.run.inputs, [subTwo.id]);
+      assert.deepEqual(live.run, (observer.value.docs["pi.live"] as typeof live).run);
+    } finally {
+      observer.detach();
+    }
 
     // Deliver signal 1
     const payload1: DecisionPayload = { decisionId: "dec-1", version: 1, choice: "opt-a" };

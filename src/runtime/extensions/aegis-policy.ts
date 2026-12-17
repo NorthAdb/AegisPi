@@ -1133,15 +1133,14 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         }
         options.onGovernanceMutated?.(conversationId, "business_decision_pending");
         return {
-          sleep: {
-            signals: [AegisDecisionSignal.key(signalKey)],
-            until,
-            checkpoint: { decisionId: decision.decision_id, signalKey },
-          },
+          kind: "sleep",
+          signals: [AegisDecisionSignal.key(signalKey)],
+          until,
+          checkpoint: { decisionId: decision.decision_id, signalKey },
         };
       }
 
-      if (sigState && "expired" in sigState) {
+      if (sigState?.kind === "expired") {
         expireOverdueBusinessDecisions(options.govDb, Math.max(now, until));
         options.onGovernanceMutated?.(conversationId, "business_decision_expired");
         return {
@@ -1158,7 +1157,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         };
       }
 
-      const signalValue = sigState && "value" in sigState
+      const signalValue = sigState?.kind === "value"
         ? sigState.value as { decisionId?: string; version?: number } : undefined;
       if (signalValue &&
           (signalValue.decisionId !== decision.decision_id || signalValue.version !== decision.version)) {

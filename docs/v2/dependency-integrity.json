@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T07:32:02.464Z",
+  "generatedAt": "2026-12-17T09:00:10.244Z",
   "toolchain": {
     "nodeVersion": "v22.23.5",
     "sqliteVersion": "3.54.1",
@@ -7,56 +7,56 @@
     "platform": "win32",
     "arch": "x64"
   },
-  "packageManifestSha256": "fbc7547b25de26046b35b36914e63332226f002de3304da2436ad856285e7e6d",
-  "packageLockSha256": "3e0cc2aade104043ac64987940336435f9f61871db80995896337e2aa56a81d5",
+  "packageManifestSha256": "ffe466c71063eb121d5826ce80afe8c2272f49fdf649ba68c14814326cd3ab2b",
+  "packageLockSha256": "5f45be6f597e27002ddadf6133e4e7d6aff3230b865069f202087ddc3957db21",
   "totalLockedPackages": 175,
   "directPackages": [
     {
       "name": "@earendil-works/chord",
-      "declaredVersion": "1.6.0",
-      "resolvedVersion": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@earendil-works/chord/-/chord-1.6.0.tgz",
-      "integrity": "sha512-8dQXEKUR6qQPc4zNEblmv6hEfr2JAAU+nUprt+mhtdfRRZzl1At5ZhnJqTqesElAdR7RpAyaRIAilyteNHzyWA==",
+      "declaredVersion": "1.10.0",
+      "resolvedVersion": "1.10.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/chord/-/chord-1.10.0.tgz",
+      "integrity": "sha512-RSRSoswPhKkkSTTjQ7l7P0HfG+SDwbvLxWUmvZDu27AAhO4uHt1aZWxgXNSdhPMtuK5zKTMscU/vi/MEw7nWfg==",
       "dev": false
     },
     {
       "name": "@earendil-works/pi-ai",
-      "declaredVersion": "1.6.0",
-      "resolvedVersion": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.6.0.tgz",
-      "integrity": "sha512-9hL+eygFDEiFp//cydeUfmFsKmEqpmvsNPb10Y1W8+m5K9O+sx1hMStfu6nukrBD5sl6mP4RykCYBBNEgsVLfw==",
+      "declaredVersion": "1.10.0",
+      "resolvedVersion": "1.10.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-1.10.0.tgz",
+      "integrity": "sha512-hLqgzg3X5kNHgNAHo38LX/er0U3nDpsoO/bWRpGu79LcHzXv95oN1kuGx3xJBBIOu4TdEWhbZ0os2Bz7DEon8g==",
       "dev": false
     },
     {
       "name": "@earendil-works/pi-codemode",
-      "declaredVersion": "1.6.0",
-      "resolvedVersion": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@earendil-works/pi-codemode/-/pi-codemode-1.6.0.tgz",
-      "integrity": "sha512-GAgAy7iJCVbeiuqq2dTIuNj3aXTMUeTF8Nu8LZs72e8ueGGDU5L3/D8VxzTHALIpQ1/q8u1tfmB3iYS2Nopchw==",
+      "declaredVersion": "1.10.0",
+      "resolvedVersion": "1.10.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-codemode/-/pi-codemode-1.10.0.tgz",
+      "integrity": "sha512-IRnv8LrzH/6W7Eb84MZpOMZiMazBX6BrOvOeOGOoFVF09Aan7nAvv4RuFJ68PB33Jpt+GeZsdWKLqdA0ymXXBA==",
       "dev": false
     },
     {
       "name": "@earendil-works/pi-durable",
-      "declaredVersion": "1.6.0",
-      "resolvedVersion": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@earendil-works/pi-durable/-/pi-durable-1.6.0.tgz",
-      "integrity": "sha512-nyPjInj/7ZjLEUCDMS7oNGRj1ynftOCVqXilWRBhIuT/xoRHrPy5yFNle/64hvs3F1rukMZ7Ar/4reA7auvUWQ==",
+      "declaredVersion": "1.10.0",
+      "resolvedVersion": "1.10.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-durable/-/pi-durable-1.10.0.tgz",
+      "integrity": "sha512-CrKWDomWRsxL+ees2uGbxNr31buKq+Pe1e4+dXMUwuH+MJfWloUQ+hB4Kb4ZmiclHG8UJYWBnwn25bV8mJA3bQ==",
       "dev": false
     },
     {
       "name": "@earendil-works/pi-mcp",
-      "declaredVersion": "1.6.0",
-      "resolvedVersion": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@earendil-works/pi-mcp/-/pi-mcp-1.6.0.tgz",
-      "integrity": "sha512-dhqAR6MP8Fp3b8LEcBFOyxMZpGSozUAdzF0Dbl7OvojsjZrQsDV3ZKn85WRbwjHb4WjQUCVBsIZXwoyQxXeunw==",
+      "declaredVersion": "1.10.0",
+      "resolvedVersion": "1.10.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-mcp/-/pi-mcp-1.10.0.tgz",
+      "integrity": "sha512-GI0f3pUrA1i2wk3kVlMslHeRwc+euBygW2EiZTWrUxRdRxgVZUSy4Z8sq87YwDpzYnUd0y22Atmm9ZGvzQJyVA==",
       "dev": false
     },
     {
       "name": "@earendil-works/pi-telemetry",
-      "declaredVersion": "1.6.0",
-      "resolvedVersion": "1.6.0",
-      "resolved": "https://registry.npmjs.org/@earendil-works/pi-telemetry/-/pi-telemetry-1.6.0.tgz",
-      "integrity": "sha512-MNL0TvtpgoSfX7mBLSVgzxTW6yvT8VLEpHvbWnZsIp92FtqVvx+4q9DxWZdX8KvcQqBs0GseAgVnLdVFinjN9Q==",
+      "declaredVersion": "1.10.0",
+      "resolvedVersion": "1.10.0",
+      "resolved": "https://registry.npmjs.org/@earendil-works/pi-telemetry/-/pi-telemetry-1.10.0.tgz",
+      "integrity": "sha512-70R8gy/oSRns1e58w1JJQiQjOtWcUdd7+uw5JJmtwRXkPZRsQGsJsmrZVs2qzlzadUKv8eNS9H7E4odUTXIqHw==",
       "dev": false
     },
     {

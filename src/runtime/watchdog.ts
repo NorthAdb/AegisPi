@@ -203,7 +203,7 @@ export function createWatchdog(options: {
           if (eligible && !alreadySteered) {
             await options.checkpoint?.("before_steer");
             if (!worker || !options.workerAuthorized(eligible, worker.input)) return terminal();
-            await conversation.submit(tx, { type: "input", requestId: `s3-watchdog:${key}`,
+            await conversation.admit(tx, { type: "input", requestId: `s3-watchdog:${key}`,
               content: stalled ? WATCHDOG_STEER : BUDGET_STEER, whenBusy: "steer", whenIdle: "reject" });
             audit(stalled ? (next.consecutiveErrors >= 3 ? "watchdog_errors" : "watchdog_loop") : "watchdog_budget", key, target);
             steered = true;
@@ -253,7 +253,7 @@ export function createWatchdog(options: {
               result = { terminate: true };
             } else {
               Object.assign(doc, { window: [], consecutive: 0, consecutiveErrors: 0 });
-              if (verdict.action === "steer") await conversation.submit(tx, { type: "input", requestId: `s3-watchdog:${key}`,
+              if (verdict.action === "steer") await conversation.admit(tx, { type: "input", requestId: `s3-watchdog:${key}`,
                 content: verdict.hint || WATCHDOG_STEER, whenBusy: "steer", whenIdle: "reject" });
             }
           }
