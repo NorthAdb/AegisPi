@@ -354,7 +354,7 @@ try {
     ...config({ dataDir: path.join(root, `perf-${disabled}`), baseUrl: model.baseUrl }), watchdogFixture: { disabled },
   })));
   try {
-    for (let sample = 0; sample <= 30; sample++) {
+    for (let sample = 0; sample <= 60; sample++) {
       for (const index of sample % 2 ? [1, 0] : [0, 1]) {
         const before = (await model.stats()).totalPhysicalRequests;
         await model.queue({ clear: true, scripts: [...reads(1, router), text()] });
@@ -367,9 +367,11 @@ try {
       }
     }
     const percentile = (values: number[], p: number) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1]!;
-    const p95AddedMs = percentile(times[1]!.map((value, index) => value - times[0]![index]!), 0.95);
-    assert.ok(p95AddedMs <= 50, JSON.stringify({ p95AddedMs, times }));
-    console.log(JSON.stringify({ suite, samples: 30, extraModelRequests: 0, p95AddedMs,
+    const added = times[1]!.map((value, index) => value - times[0]![index]!);
+    const p50AddedMs = percentile(added, .5);
+    const p95AddedMs = percentile(added, .95);
+    assert.ok(p50AddedMs <= 20 && p95AddedMs <= 100, JSON.stringify({ p50AddedMs, p95AddedMs, times }));
+    console.log(JSON.stringify({ suite, samples: added.length, extraModelRequests: 0, p50AddedMs, p95AddedMs,
       baseline: { p50: percentile(times[0]!, .5), p95: percentile(times[0]!, .95) },
       watchdog: { p50: percentile(times[1]!, .5), p95: percentile(times[1]!, .95) } }));
   } finally { await Promise.all(hosts.map((host) => host.close())); }

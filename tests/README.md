@@ -85,4 +85,4 @@ node tests/sandbox/download-and-execute.ts
 
 两阶段的 mount 保持临时卷挂载，export 只读导出，output 是卷。末尾随机串或摘要用于区分并发任务。回收仍核对归属标签和资源身份，不能按名称前缀删除。非测试任务与老实例保留原命名，避免干扰崩溃恢复。
 
-性能对照输出 `performance-comparison.json`。五轮暖沙箱每轮 ≤60 秒，Watchdog 配对增量 p95 ≤50 毫秒。详见 [ADR-0017](../docs/adr/0017-performance-targets.md)。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。
+性能对照输出 `performance-comparison.json`。五轮暖沙箱每轮 ≤60 秒，Watchdog 60 对增量 p50 ≤20 毫秒且 p95 ≤100 毫秒。详见 [ADR-0017](../docs/adr/0017-performance-targets.md)。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。

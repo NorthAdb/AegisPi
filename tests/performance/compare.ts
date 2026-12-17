@@ -270,7 +270,7 @@ async function main(): Promise<void> {
 
   const { findFreeLoopbackPort, parseTestArgs, rmDirWithRetry } = await import("../support/cli-helpers.ts");
   const cli = parseTestArgs(process.argv.slice(2));
-  const { performanceVerdict, performanceExitCode, firstTokenMs, warmLimitMs, warmTargetMet, watchdogLimitMs } = await import("./verdict.ts");
+  const { performanceVerdict, performanceExitCode, firstTokenMs, warmLimitMs, warmTargetMet, watchdogMedianLimitMs, watchdogLimitMs } = await import("./verdict.ts");
   const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-test-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
@@ -584,9 +584,10 @@ async function main(): Promise<void> {
   if (watchdogEvidence) {
     const reportInner = watchdogEvidence["report"] as Record<string, unknown> | undefined;
     harvested["watchdog"] = {
+      p50AddedMs: reportInner?.["p50AddedMs"],
       p95AddedMs: reportInner?.["p95AddedMs"],
       extraModelRequests: reportInner?.["extraModelRequests"],
-      threshold: `p95 added <= ${watchdogLimitMs}ms, extra model requests 0`,
+      threshold: `p50 added <= ${watchdogMedianLimitMs}ms, p95 added <= ${watchdogLimitMs}ms, extra model requests 0`,
     };
   }
   if (shadowEvidence) {

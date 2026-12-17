@@ -36,7 +36,7 @@
 
 历史终审的命令和成绩属于原提交。使用 `git show 781ba78:tests/CI-AUDIT.md` 可查上一轮 Windows 数据和发布 CI 记录。要找旧路径的去向，可运行 `git diff --name-status -M 781ba78 HEAD -- tests evals`。历史合同、归档引用和 Watchdog 均保留内容校验。新报告按功能命名，原始报告按生成时版本解读。
 
-Watchdog 固定 30 对交替样本，丢弃预热，取每对开启减关闭的增量 p95，按 [ADR-0017](../docs/adr/0017-performance-targets.md) 要求 ≤50 ms。每次场景核对物理请求数，额外调用必须为零。Linux 同机顺序运行同一脚本对候选与 fe8f8232 运行时进行测量，各静置 10 秒。原始失败保留，负载只供诊断。Windows 直接运行候选。基础检查逐字验证只改了阈值，历史签收脚本 blob 为 `0e560810ec09269e18d5e03cb01113d2fb6673fc`。
+Watchdog 固定 60 对交替样本，丢弃预热，取每对开启减关闭的增量，按 [ADR-0017](../docs/adr/0017-performance-targets.md) 要求 p50 ≤20 ms 且 p95 ≤100 ms。每次场景核对物理请求数，额外调用必须为零。Linux 同机顺序运行同一脚本对候选与 fe8f8232 运行时进行测量，各静置 10 秒。原始失败保留，负载只供诊断。Windows 直接运行候选。基础检查逐字核对签收场景、计时顺序、请求断言及清理步骤，历史签收脚本 blob 为 `0e560810ec09269e18d5e03cb01113d2fb6673fc`。
 
 独立性能对照用 `node tests/performance/compare.ts --baseline-dir <历史检出> --evidence-dir <新目录>`。历史提交为 `d1599008b153e0f9e271463c43413eea989256cf`。两份检出各自安装根与 web 依赖并构建。将当前 compare.ts 原样复制为参考树的 `tests/stage3/run-perf-compare.ts`，脚本会验证内容。
 
@@ -92,3 +92,5 @@ tests/security/cross-platform-credentials.ts
 ## 性能目标复核 · 2026-12-17
 
 Windows、Node 22.23.5、npm 10.9.9、Docker Engine 29.9.2。06d44dd 对应改动执行 `node tests/performance/watchdog.ts`，30 对增量 p95 23.310 ms，额外请求 0。执行上文独立性能对照，暖沙箱 46.176、57.066、49.659、48.256、47.763 秒，全部回收，空闲与负载首 Token p95 分别为 213 和 216 ms。两条命令均退出 0。
+
+b371954 使用功能命名再次运行上述 Docker 性能对照，退出 0。五轮分别为 43.709、45.987、49.942、52.252、49.331 秒，零残留。`node tests/check.ts docker --run` 退出 0。两次本机对照与首轮 Watchdog 测量均早于 [ADR-0017](../docs/adr/0017-performance-targets.md) 最终的 60 对裁决。

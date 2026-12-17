@@ -1,4 +1,6 @@
-export const watchdogLimitMs = 50;
+export const watchdogPairs = 60;
+export const watchdogMedianLimitMs = 20;
+export const watchdogLimitMs = 100;
 export const warmLimitMs = 60_000;
 
 export function warmTargetMet(times: number[]) {
