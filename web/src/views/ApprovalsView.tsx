@@ -1,4 +1,4 @@
-import { localInput } from "./workbenchFormat";
+import { useTodoEditor } from "./useTodoEditor";
 import { SelectField } from "../components/SelectField";
 import { ArchiveDrawer, warningName } from "./ArchiveDrawer";
 import { WikiEvidence } from "./WikiEvidence";
@@ -85,16 +85,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   // Governance state
   const [approvals, setApprovals] = useState<ProposalView[]>([]);
   const [decisions, setDecisions] = useState<BusinessDecisionView[]>([]);
-  const editEpoch = useRef(0);
+  const { editingTodo, editTodo, resetTodoForm, renderTodoForm } = useTodoEditor(onToast);
   const [rules, setRules] = useState<RuleItem[]>([]);
   const [history, setHistory] = useState(false);
-  const [newTodoTitle, setNewTodoTitle] = useState("");
-  const [newTodoDue, setNewTodoDue] = useState("");
-  const [newTodoReminder, setNewTodoReminder] = useState("");
   const [actingOnReminder, setActingOnReminder] = useState<string | null>(null);
-  const [editingTodo, setEditingTodo] = useState<PersonalTodoView | null>(null);
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftView | null>(null);
-  const [savingTodo, setSavingTodo] = useState(false);
 
   // Cognitive inbox state
   const [cogChecked, setCogChecked] = useState(false);
@@ -268,13 +263,6 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     }
   };
 
-  const resetTodoForm = useCallback(() => {
-    editEpoch.current++;
-    setEditingTodo(null);
-    setNewTodoTitle("");
-    setNewTodoDue("");
-    setNewTodoReminder("");
-  }, []);
   React.useLayoutEffect(() => { if (lostEditor) resetTodoForm(); }, [lostEditor, resetTodoForm]);
 
   const actOnReminder = async (todo: PersonalTodoView, action: "done" | "snooze" | "follow-up") => {
@@ -418,60 +406,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       <h3 className="text-sm font-semibold text-ink">
         个人待办 ({openTodos.length} 待完成 / 共 {todos.length})
       </h3>
-      {!maskEditor && <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!newTodoTitle.trim() || savingTodo) return;
-          const epoch = editEpoch.current;
-          setSavingTodo(true);
-          try {
-            const params = {
-              title: newTodoTitle.trim(),
-              dueAt: newTodoDue ? Date.parse(`${newTodoDue}T00:00:00`) : null,
-              remindAt: editingTodo && newTodoReminder === localInput(editingTodo.remindAt)
-                ? editingTodo.remindAt : newTodoReminder ? Date.parse(newTodoReminder) : null,
-            };
-            const res = editingTodo
-              ? await api.updateTodo(editingTodo.todoId, { ...params, expectedVersion: editingTodo.version })
-              : await api.createTodo(params);
-            if (epoch !== editEpoch.current) return;
-            if (res.data.ok) {
-              resetTodoForm();
-              onToast(editingTodo ? "已保存待办" : "已添加个人待办");
-              await loadGovernance();
-            } else {
-              onToast(res.data.error ?? "保存待办失败");
-            }
-          } finally {
-            setSavingTodo(false);
-          }
-        }}
-        className="bg-surface border border-line rounded-xl p-3 flex flex-wrap items-end gap-2 text-xs"
-      >
-        <input
-          type="text"
-          data-todo-title-input
-          value={newTodoTitle}
-          onChange={(e) => setNewTodoTitle(e.target.value)}
-          placeholder="新增个人待办…"
-          className="flex-1 min-w-[180px] rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
-        />
-        <label className="grid gap-1 text-xs text-muted">
-          到期日期
-          <input type="date" aria-label="待办到期日期" value={newTodoDue} onChange={(e) => setNewTodoDue(e.target.value)}
-            className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink" />
-        </label>
-        <label className="grid gap-1 text-xs text-muted">
-          提醒时间
-          <input type="datetime-local" aria-label="提醒时间" value={newTodoReminder} onChange={(e) => setNewTodoReminder(e.target.value)}
-            className="rounded-lg border border-line bg-canvas px-2 py-1.5 text-xs text-ink" />
-        </label>
-        <Button hierarchy="primary" type="submit" data-action="add-todo" disabled={savingTodo}
-          className="px-3.5 py-1.5 rounded-lg text-xs font-medium">
-          {editingTodo ? "保存待办" : "添加待办"}
-        </Button>
-        {editingTodo && <Button hierarchy="tertiary" type="button" onClick={resetTodoForm}>取消编辑</Button>}
-      </form>}
+      {!maskEditor && renderTodoForm(loadGovernance)}
       {routineDraft && (
         <InlineRoutineDraftCard key={`${routineDraft.draftId}:${routineDraft.version}`} draft={routineDraft} onToast={onToast}
           onUpdated={async () => {
@@ -497,13 +432,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button hierarchy="tertiary" type="button" className="text-accent" data-action="edit-todo" onClick={() => {
-                  editEpoch.current++;
-                  setEditingTodo(t);
-                  setNewTodoTitle(t.title);
-                  setNewTodoReminder(localInput(t.remindAt));
-                  setNewTodoDue(t.dueAt === null ? "" : new Date(t.dueAt).toLocaleDateString("sv-SE"));
-                }}>编辑</Button>
+                <Button hierarchy="tertiary" type="button" className="text-accent" data-action="edit-todo" onClick={() => editTodo(t)}>编辑</Button>
                 <Button hierarchy="tertiary" type="button" className="text-accent" onClick={() => void onCreateConversation(t.title)}>
                   在聊天中处理
                 </Button>
