@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-
 import { setTimeout } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationId } from "@earendil-works/pi-durable";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
@@ -44,8 +45,9 @@ const server = await startFakeModelServer(path.join(root, "fake"));
 try {
   const seed = await old.open(server.baseUrl);
   const epoch = seed.host.runtimeEpoch;
-  assert.ok(epoch);
+  let conversationId: ConversationId;
   try {
+    assert.ok(epoch);
     await server.queue({ scripts: [
       { kind: "tool_call", toolCall: { id: "paired", name: "ask_user_decision", arguments: {
         question: "Select report format", waitKey: "pair", options: [
@@ -54,6 +56,7 @@ try {
       } } },
     ] });
     const conv = await seed.host.createManagedConversation();
+    conversationId = conv.id;
     const submitted = await seed.host.submitChatCommand({ principalId: "owner", conversationId: String(conv.id),
       runtimeEpoch: epoch, content: "Synthetic report", chatKey: "paired-upgrade" });
     assert.ok(submitted.ok);
@@ -74,22 +77,27 @@ try {
   } finally { db.close(); }
 
   const manifest = await old.backup();
-  async function resume(runtime: typeof candidate) {
+  async function resume(runtime: typeof candidate, expectedRequests: number) {
     await server.queue({ clear: true, scripts: [{ kind: "text", text: "Synthetic summary" }] });
     const fixture = await runtime.open(server.baseUrl);
     try {
       assert.equal(fixture.host.runtimeEpoch, epoch);
       const decision = fixture.host.govDb.prepare(`SELECT d.consumed_count, o.state FROM business_decisions d
         JOIN decision_signal_outbox o USING(decision_id)`);
-      await until(() => decision.get()?.state === "ACKED" && decision.get()?.consumed_count === 1);
+      await until(() => decision.get()?.state === "ACKED");
+      const conversation = await fixture.host.harness.conversation(conversationId, BACKGROUND_CONTEXT);
+      assert.ok(conversation);
+      await conversation.waitForIdle(BACKGROUND_CONTEXT);
+      assert.equal(decision.get()?.consumed_count, 1);
+      assert.equal((await server.stats()).totalPhysicalRequests, expectedRequests);
     } finally { await fixture.close(); }
   }
   assert.deepEqual(await candidate.verify(), manifest);
-  await resume(candidate);
-  await resume(candidate);
+  await resume(candidate, 2);
+  await resume(candidate, 2);
   assert.deepEqual(await old.verify(), manifest);
   await old.restore();
-  await resume(old);
+  await resume(old, 3);
 } finally { await server.stop(); }
 removeTestScratch(root, "aegis-sdk-pair-");
 console.log("paired upgrade, decision recovery, reopen and rollback PASS");

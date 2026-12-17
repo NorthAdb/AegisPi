@@ -46,6 +46,12 @@ jobs:
         run: node tests/architecture/cli-boundary.ts
       - name: Pi SDK 兼容性
         run: npm run test:sdk-compat
+      - name: Pi 1.6.0 休眠决策升级、重启和配对回退
+        run: |
+          baseline="$(mktemp -d "$RUNNER_TEMP/pi-baseline-XXXXXX")"
+          git archive b1c6a5964a66796fd48dff4ef7be20b414747311 | tar -x -C "$baseline"
+          npm ci --prefix "$baseline" --ignore-scripts --no-audit --no-fund
+          node tests/migration/pi-upgrade.ts "$baseline"
       - name: 跨平台凭据存储
         run: node tests/security/cross-platform-credentials.ts
 
