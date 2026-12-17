@@ -1,6 +1,7 @@
 import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
-import { checkpointPairedBackupTrace, readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
+import { closeExecutionServices } from "./pi-sdk/shutdown.ts";
+import { readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
 import { invokeOfflineSummary, resumeDurableJobs } from "./pi-sdk/invocations.ts";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -687,6 +688,8 @@ export class AegisHostRuntime {
     const lock = await acquireDataDirLock(absDataDir);
 
     let govDb: DatabaseSync | null = null;
+    let initializedHost: AegisHostRuntime | undefined;
+    let sandboxJobs: SandboxJobService | undefined;
     let harness: HarnessInstance | null = null;
     let customMcp: CustomMcpRegistry | undefined;
     let codeMode: ReturnType<typeof createReadOnlyCodeMode> | undefined;
@@ -798,7 +801,7 @@ export class AegisHostRuntime {
         markers: () => config.vault.registeredSlotMarkersForAudit(),
       }) : undefined;
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
-      const sandboxJobs = stageThree ? new SandboxJobService({
+      sandboxJobs = stageThree ? new SandboxJobService({
         db: govDb, dataDir: absDataDir,
         templates: config.stageThreeSandbox?.templates ?? [],
         managedAcquisition: config.stageThreeSandbox?.managedAcquisition === true,
@@ -2125,6 +2128,7 @@ export class AegisHostRuntime {
         now: nowFn,
       });
 
+      initializedHost = host;
       const watchRoutineResult = (target: {
         triggerId: string; routineId: string; conversationId: string; submissionId: number;
       }): void => {
@@ -2345,18 +2349,10 @@ export class AegisHostRuntime {
       if (attachments) onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner));
       return host;
     } catch (err) {
-      await customMcp?.close().catch(() => {});
-      if (harness) {
-        await harness.close(BACKGROUND_CONTEXT).catch(() => {});
-      }
-      await codeMode?.close().catch(() => {});
-      if (govDb) {
-        try {
-          govDb.close();
-        } catch {
-          // ignore
-        }
-      }
+      // A failed first drain can leave the timer and pollers running against closed databases.
+      if (initializedHost) await initializedHost.#stopScheduling().catch(() => {});
+      await closeExecutionServices({ sandboxJobs, customMcp, harness, codeMode }).catch(() => {});
+      try { govDb?.close(); } catch { /* preserve startup error */ }
       await lock.release().catch(() => {});
       throw err;
     }
@@ -3649,7 +3645,7 @@ export class AegisHostRuntime {
     return this.#closing;
   }
 
-  async #close(): Promise<void> {
+  async #stopScheduling(): Promise<void> {
     this.#closed = true;
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
@@ -3660,26 +3656,19 @@ export class AegisHostRuntime {
     }
     await Promise.allSettled([this.#dreaming?.stop(), this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep,
       this.#shadow?.waitForBatch(), ...this.#draftingCandidates.values(), ...this.#conversationIndexing.values()]);
+  }
+
+  async #close(): Promise<void> {
+    await this.#stopScheduling();
     try {
       await this.syncPairedManifestWatermark();
     } catch {
       // ignore if startup failed before anchoring
     }
     try {
-      await this.#sandboxJobs?.close();
-      await this.customMcp?.close();
-      await this.harness.close(BACKGROUND_CONTEXT);
-      await this.#codeMode?.close();
-      if (process.platform !== "win32") {
-        await checkpointPairedBackupTrace(this.tracePath);
-        if (this.govDb.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) {
-          throw new Error("Governance WAL checkpoint did not complete.");
-        }
-      }
-      if (this.#sandboxJobs) {
-        const reconciled = await this.#sandboxJobs.reconcile();
-        if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
-      }
+      await closeExecutionServices({
+        sandboxJobs: this.#sandboxJobs, customMcp: this.customMcp, harness: this.harness, codeMode: this.#codeMode,
+      }, { govDb: this.govDb, tracePath: this.tracePath });
     } finally {
       try {
         this.govDb.close();

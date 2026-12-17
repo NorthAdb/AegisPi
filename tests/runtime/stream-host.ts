@@ -313,6 +313,21 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       await web1.close();
       await host1.close();
 
+      // A failed first drain must stop scheduling and release the paired databases for retry.
+      const failedHosts: AegisHostRuntime[] = [];
+      await assert.rejects(AegisHostRuntime.start({
+        ...createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort, now: nowFn }),
+        beforeResume(host) {
+          failedHosts.push(host);
+          host.deliverPendingOutbox = async () => {
+            assert.equal(host.isAcceptingCommands, true);
+            throw new Error("FIRST_DRAIN_FAILED");
+          };
+        },
+      }), /FIRST_DRAIN_FAILED/);
+      assert.equal(failedHosts[0]?.health, "STOPPED");
+      assert.equal(failedHosts[0]?.isAcceptingCommands, false);
+
       // Reopen host2 (unpaused): must automatically deliver PENDING decision outbox and resume once!
       const host2 = await AegisHostRuntime.start(
         createHostConfig({
