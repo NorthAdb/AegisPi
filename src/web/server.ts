@@ -1,3 +1,4 @@
+import { readApprovalView } from "./approval-view.ts";
 import { setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { wikiRequest } from "./wiki-request.ts";
 import { createWikiReviewRefs, wikiDecision } from "./wiki-review.ts";
@@ -57,8 +58,6 @@ import {
   fetchAuthorizedApprovalChallenge,
   isPrincipalAuthorizedForScope,
   saveDraftRevision,
-  type ApprovalRow,
-  type DraftRevisionRow,
   type ProposalRow,
   type ScopeRow,
 } from "../governance/approvals.ts";
@@ -87,7 +86,6 @@ import {
 import {
   reconcileUnknownEffect,
   revokeOrCancelScope,
-  type EffectRow,
 } from "../governance/effects.ts";
 import {
   DEFAULT_PERSONA_ID,
@@ -282,37 +280,6 @@ export interface RunningWebServer {
   close: () => Promise<void>;
 }
 
-export function uiStatusLabelFor(approvalState: string, effectState: string | null): string {
-  if (effectState === "UNKNOWN") return "结果待核对";
-  if (effectState === "SUCCEEDED") return "远端已确认";
-  if (effectState === "SUBMITTING") return "正在提交";
-  if (effectState === "QUARANTINED") return "未提交，待核对";
-  if (effectState === "FAILED") return "发送失败";
-  if (effectState === "READY") return "已批准";
-  if (approvalState === "PENDING") return "待审批";
-  if (approvalState === "REJECTED") return "已拒绝";
-  if (approvalState === "EXPIRED") return "已过期";
-  if (approvalState === "SUPERSEDED") return "已替代";
-  return approvalState;
-}
-
-/**
- * S2-P0-5: Shared effect projection used by BOTH View ① (/snapshot) and View ③ (/api/approvals)
- * so revoked conversations redact receiptRef, reason, and reconcileEvidence identically across all views!
- */
-function projectEffectForAuthorization(effect: EffectRow | undefined, redacted: boolean) {
-  if (!effect) return null;
-  return {
-    effectId: effect.effect_id,
-    state: effect.state,
-    claimedAt: effect.claimed_at,
-    receiptRef: redacted && effect.receipt_ref ? "[redacted_after_source_revocation]" : effect.receipt_ref,
-    reason: redacted && effect.reason ? "[redacted_after_source_revocation]" : effect.reason,
-    reconciledBy: effect.reconciled_by,
-    reconcileEvidence: redacted ? null : effect.reconcile_evidence,
-  };
-}
-
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
   const uiMode = config.uiMode ?? "stage1";
@@ -483,51 +450,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .all(targetEpoch, convIdStr) as unknown as ProposalRow[];
 
     const proposals = proposalRows.map((p) => {
-      const draft = config.host.govDb
-        .prepare("SELECT * FROM draft_revisions WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as DraftRevisionRow;
-      const apr = config.host.govDb
-        .prepare("SELECT * FROM approvals WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as ApprovalRow;
-      const isExpiredNow = apr.state === "EXPIRED" || (apr.state === "PENDING" && now >= apr.expires_at);
-      const effectiveApprovalState = isExpiredNow && apr.state === "PENDING" ? "EXPIRED" : apr.state;
-      const redacted = revokedSourceCount > 0;
-      const hasChallenge =
-        !redacted &&
-        effectiveApprovalState === "PENDING" &&
-        Boolean(
-          config.host.govDb
-            .prepare("SELECT 1 AS ok FROM approval_challenges WHERE approval_id = ?")
-            .get(apr.approval_id),
-        );
-      const effect = config.host.govDb
-        .prepare("SELECT * FROM effects WHERE approval_id = ?")
-        .get(apr.approval_id) as EffectRow | undefined;
-
-      const safeDraftSnapshot = redacted
-        ? { redacted: true, reason: "redacted_after_source_revocation" }
-        : (JSON.parse(draft.canonical_snapshot) as Record<string, unknown>);
-
-      return {
-        proposalId: p.proposal_id,
-        runtimeEpoch: p.runtime_epoch,
-        conversationId: p.conversation_id,
-        toolTaskId: p.tool_task_id,
-        callId: p.call_id,
-        toolName: p.tool_name,
-        target: redacted ? "[redacted_after_source_revocation]" : p.target,
-        revision: p.head_rev,
-        actionHash: draft.action_hash,
-        snapshot: safeDraftSnapshot,
-        draftRedacted: redacted,
-        approvalId: apr.approval_id,
-        approvalState: effectiveApprovalState,
-        expiresAt: apr.expires_at,
-        expired: isExpiredNow,
-        hasChallenge,
-        effect: projectEffectForAuthorization(effect, redacted),
-        uiStatusLabel: uiStatusLabelFor(effectiveApprovalState, effect?.state ?? null),
-      };
+      const { view } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
+      return { ...view, toolTaskId: p.tool_task_id, callId: p.call_id };
     });
 
     const chatCommandRows = listChatCommandsForConversation(config.host.govDb, targetEpoch, convIdStr);
@@ -3836,54 +3760,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         revokedCache.set(cacheKey, revokedSourceCount);
       }
 
-      const draft = config.host.govDb
-        .prepare("SELECT * FROM draft_revisions WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as DraftRevisionRow;
-      const apr = config.host.govDb
-        .prepare("SELECT * FROM approvals WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as ApprovalRow;
-      const effect = config.host.govDb
-        .prepare("SELECT * FROM effects WHERE approval_id = ?")
-        .get(apr.approval_id) as EffectRow | undefined;
-      const isExpiredNow = apr.state === "EXPIRED" || (apr.state === "PENDING" && now >= apr.expires_at);
-      const effectiveApprovalState = isExpiredNow && apr.state === "PENDING" ? "EXPIRED" : apr.state;
-      const redacted = revokedSourceCount > 0;
-      const hasChallenge =
-        !redacted &&
-        effectiveApprovalState === "PENDING" &&
-        Boolean(
-          config.host.govDb
-            .prepare("SELECT 1 AS ok FROM approval_challenges WHERE approval_id = ?")
-            .get(apr.approval_id),
-        );
-      const autoIssuedTier0 = typeof apr.decision_key === "string" && apr.decision_key.startsWith("auto:tier0:");
+      const { view, autoIssuedTier0 } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
       const tier = autoIssuedTier0 ? 0 : p.tool_name === "send_email" || p.tool_name === "github_write_file" || isCustomMcpToolName(p.tool_name) ? 2 : 1;
-      return [
-        {
-          proposalId: p.proposal_id,
-          runtimeEpoch: p.runtime_epoch,
-          conversationId: p.conversation_id,
-          toolName: p.tool_name,
-          target: redacted ? "[redacted_after_source_revocation]" : p.target,
-          tier,
-          autoIssuedTier0,
-          revision: p.head_rev,
-          actionHash: draft.action_hash,
-          snapshot: redacted
-            ? { redacted: true, reason: "redacted_after_source_revocation" }
-            : (JSON.parse(draft.canonical_snapshot) as Record<string, unknown>),
-          draftRedacted: redacted,
-          revokedSourceCount,
-          approvalId: apr.approval_id,
-          approvalState: effectiveApprovalState,
-          expiresAt: apr.expires_at,
-          expired: isExpiredNow,
-          hasChallenge,
-          effect: projectEffectForAuthorization(effect, redacted),
-          uiStatusLabel: uiStatusLabelFor(effectiveApprovalState, effect?.state ?? null),
-          createdAt: p.created_at,
-        },
-      ];
+      return [{ ...view, tier, autoIssuedTier0, revokedSourceCount, createdAt: p.created_at }];
     });
     return c.json({ ok: true, runtimeEpoch: activeEpoch, serverNow: now, approvals: items });
   });
