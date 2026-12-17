@@ -20,6 +20,10 @@
 | 读取原句或更新文件 | [原文窗口](../../src/capabilities/cognitive/wiki-window.ts) · [写入器](../../src/capabilities/cognitive/vault-writer.ts) | 网页和文件中的文字不能改变宿主策略 |
 | 确认授权和费用 | [来源账本](../../src/governance/vault-ledger.ts) · [预算](../../src/governance/budget.ts) · [研究账本](../../src/governance/research.ts) | 一次许可不能替另一版本、用途或接收方授权 |
 
+[服务端入口](../../src/web/server.ts)先注册 Host、Origin 和会话校验，再依次注册各组受保护路由。每组通过 [RouteServices](../../src/web/route-services.ts) 声明所需的服务。研究、追踪和 Wiki 请求进入[认知路由](../../src/web/cognitive-routes.ts)，设置和工作区文件另有[操作员权限检查](../../src/web/settings-routes.ts)。
+
+[会话快照和审批](../../src/web/conversation-sources.ts)会复查同一任务下关联会话的来源授权。关联会话的撤权会影响展示，来源列表只列当前会话的授权记录。[会话事件流](../../src/web/conversation-events-routes.ts)在发送前继续检查会话、权限和撤权状态。浏览器的[对话订阅](../../web/src/views/useConversationStream.ts)在切换会话时取消旧快照请求、关闭旧连接，发现序号跳跃或流实例变更时重新取快照。
+
 ## 从一次搜索看到原文
 
 假设在「工作台」搜索 `Quartz 2.0`。这里有两次请求，中间可能发生手改、撤权或退出登录。

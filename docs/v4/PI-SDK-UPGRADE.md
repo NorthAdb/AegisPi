@@ -55,3 +55,12 @@ Windows Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Docker 29.9.2。git archive 
 - 锁定版的 readSignal 在任务与钩子中读取自身状态，包入口未导出按任意任务 memo 读取的内部函数。跨任务重复审批仍在适配层用单处键格式校验，保留 sdk-compat 探针。EntryQuery 支持 ID 范围，SqliteStorage.open 会执行迁移检查，Node 适配选项未提供只读打开。离线 CLI 保留 trace-boundary 的只读查询与身份校验，未对原库打开可写存储。未做分页性能对照。
 
 Windows Node 22.23.5、npm 10.9.9、Docker 29.9.2，分步执行 npm run typecheck、node tests/suites/regression.ts --check-foundation、node tests/runtime/<名称>.ts（stream-host、code-mode、mcp、sdk-compat）均复验退出 0。32aef8b 对应改动另跑 node tests/migration/pi-upgrade.ts <旧源码根> 退出 0。stream-host 两次在降级资源检查失败，复跑通过，未放宽检查。MCP 一次点击后审批仍 PENDING，手动终止测试，增加 10 秒审批落库断言后复跑，写入一次，未重复点击。两处间歇现象尚未确认根因。
+
+### H1–H4 · Web 服务和浏览器
+
+从 3881a1b 到 ff6bbcd，server.ts 从 4399 行缩到 791 行，ChatView.tsx 从 1333 行缩到 1197 行。生产目录 src 和 web/src 合计净增 158 行，主要增加路由模块的导入、类型与注册。没有改动依赖或数据库。
+
+- d54d570 提取 16 组路由。用 TypeScript AST 对比 3881a1b 的 143 处 Hono 注册调用，统一两处关闭状态的读取形式后，调用文本与顺序一致。循环展开的端点数另计。后续 46e6574 合并了来源授权检查和研究、追踪请求的解析，保留各自错误码与追踪异步返回前的登录复查。
+- 注销时卸载整个控制台。合成浏览器延迟交付会话创建成功响应，修改前旧会话 ID 被重新写入导航。修改后检查导航、请求次数及重新登录后迟到的 401。快照请求与事件连接一同清理，去掉没有消费方的逐帧全文历史。审批、决策和规则列表只应用最近一次加载的结果。
+- 审批、审计、研究和追踪按需加载。Windows Node 22.23.5、npm 10.9.9，npm run build --prefix web 和 node tests/browser/sidebar.ts 退出 0。Vite 入口从 G 的 733.53 kB（gzip 243.94）降至 639.12 kB（gzip 211.49），仍有 500 kB 提示。合成空聊天页通过 Resource Timing 统计 .js 请求，按需加载前的会话修复版和此版各 2 个脚本，解码后合计从 754585 降到 648760 字节。未计入其他视图首次打开时的额外请求，未测量真实网络延时。
+- 浏览器点击助手在两次动画帧后复核目标和坐标，直接使用通过检查的位置，按下和抬起各发送一次。未证实 G 批 Edge 超时与点击位移存在因果关系。

@@ -122,7 +122,7 @@ node docs/v4/examples/replay-v3.mjs
 
 `span` 使用**冻结正文 UTF-8 字节的左闭右开区间** `[startByte,endByte)`。归档头部不计入正文，Wiki 以保存文件的实际字节为准。分别标明 `basis = archived_body / wiki_file`。不得拆开多字节字符。换行、BOM 和规范化处理固定在保存边界，记录所用表示。显示用行号与 JavaScript 字符下标不能当作字节。检索可规范化字词，返回时必须映射回原文。若原话重复，锚点必须指明具体出现位置。若只有全文前缀，不能把后文说成不存在。
 
-**工作台接口。** 复用 [`withCognitive`](../../src/web/server.ts) 的认证、作用域与 Vault 校验和现有 Origin 防护。只收有大小上限的 JSON，查询词不进 URL、日志或持久缓存，响应 `Cache-Control: no-store`。用户身份、目标、模式及读取范围由宿主决定。
+**工作台接口。** 复用 [`withCognitive`](../../src/web/cognitive-routes.ts) 的认证、作用域与 Vault 校验和现有 Origin 防护。只收有大小上限的 JSON，查询词不进 URL、日志或持久缓存，响应 `Cache-Control: no-store`。用户身份、目标、模式及读取范围由宿主决定。
 
 - 两个 POST 只收 `application/json` 对象，请求体最多 8 KiB。拒绝额外字段。沿用现有会话与项目校验，客户端不能提交模式、目标、读权、路径或区间。查询和引用只放在请求体，禁止写入日志、URL、离线缓存和错误回显。
 - `POST /api/v3/wiki/search` 接收 `{query, limit?}`，只走 `manual`。原词为非空白字符串，最多 1,024 个 UTF-8 字节。`limit` 为 1～5 的整数，默认 5。每页只返回一个窗口，最多 3,600 个 UTF-8 字节。空结果仍返回 200 和 `hits: []`。
