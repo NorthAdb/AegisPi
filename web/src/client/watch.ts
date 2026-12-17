@@ -1,4 +1,4 @@
-import { hostPost } from "./api";
+import { hostPost } from "./request";
 
 export type WatchOrigin = { kind: "wiki"; proposalId: string; claimId: string } |
   { kind: "research"; taskId: string; revision: number; gapIndex: number };

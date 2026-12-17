@@ -1,4 +1,4 @@
-import { AUTH_ENDED, clearAllDrafts } from "./tab-drafts";
+import { reqJson } from "./request";
 
 export interface WikiCoverage {
   truncated: boolean;
@@ -57,20 +57,9 @@ async function postWikiJson<T>(
   payload: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<{ status: number; data: T | WikiErrorResponse }> {
-  const response = await fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
+  return reqJson<T | WikiErrorResponse>(url, {
+    method: "POST", cache: "no-store", signal, body: JSON.stringify(payload),
   });
-  const data = (await response.json().catch(() => ({}))) as T | WikiErrorResponse;
-  if (response.status === 401) {
-    clearAllDrafts();
-    window.dispatchEvent(new Event(AUTH_ENDED));
-  }
-  return { status: response.status, data };
 }
 
 export function searchWiki(query: string, limit = WIKI_LIMIT_MAX, signal?: AbortSignal) {

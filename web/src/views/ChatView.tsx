@@ -15,9 +15,9 @@ import { InlineApprovalCard, statusBadgeTone } from "../components/InlineApprova
 import { InlineDecisionCard } from "../components/InlineDecisionCard";
 import { InlineRoutineDraftCard } from "../components/InlineRoutineDraftCard";
 import { ChatMarkdown } from "../components/ChatMarkdown";
-import { ChatAttachmentCards, normalizeChatAttachmentWithMeta, type AttachmentNormalizationMeta } from "../components/ChatAttachments";
+import { ChatAttachmentCards } from "../components/ChatAttachments";
 import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../components/ChatWorkspaceBridge";
-import type { ChatAttachment } from "../client/api";
+import { useChatAttachments } from "./useChatAttachments";
 import { clearConversationDrafts, clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
 import { Button, Composer, CopyButton, Modal, TextArea } from "@earendil-works/elanor-react";
@@ -151,8 +151,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const lastBranchable = snapshot?.messages.filter((message) => message.canBranch).at(-1);
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
-  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
-  const [attachmentMeta, setAttachmentMeta] = useState<Record<string, AttachmentNormalizationMeta>>({});
   const [references, setReferences] = useState<string[]>(initialPaths ?? []);
   useEffect(() => {
     if (initialPaths) onConsumePaths();
@@ -160,25 +158,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [workspaceRefOpen, setWorkspaceRefOpen] = useState(false);
   const [saveToWorkspaceText, setSaveToWorkspaceText] = useState<string | null>(null);
   const [savingNote, setSavingNote] = useState(false);
-  const [attachmentConsent, setAttachmentConsent] = useState<string | null>(null);
-  const [rememberConsent, setRememberConsent] = useState(false);
-  const attachmentDestination = snapshot?.attachmentDestination;
-  const destinationFingerprint = attachmentDestination?.fingerprint;
-  const authorizedAttachments = Boolean(destinationFingerprint && attachmentConsent === destinationFingerprint);
-  useEffect(() => {
-    setAttachmentConsent(null);
-    setRememberConsent(false);
-  }, [destinationFingerprint]);
-  const [uploading, setUploading] = useState(false);
   const [draggingFiles, setDraggingFiles] = useState(false);
-  const uploadInProgress = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const attachmentDraft = useRef<ChatAttachment[]>([]);
-  const attachmentEnabled = Boolean(snapshot?.attachmentsAvailable && snapshot.isActiveEpoch && !snapshot.revokedSourceCount);
-  useEffect(() => () => {
-    for (const item of attachmentDraft.current) void api.discardChatAttachment(item.attachmentId).catch(() => {});
-    attachmentDraft.current = [];
-  }, []);
   const chatStream = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const composerInput = useRef<HTMLTextAreaElement>(null);
@@ -228,6 +209,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [focusedRunId, runs.some((run) => run.runId === focusedRunId)]);
 
   const selectionGenRef = useRef(0);
+  const { attachments, attachmentMeta, attachmentDestination, destinationFingerprint, authorizedAttachments,
+    rememberConsent, setRememberConsent, setAttachmentConsent, attachmentEnabled, uploading, addAttachments,
+    removeAttachment, markSent, isUploading, attachmentIds: getAttachmentIds } =
+    useChatAttachments(snapshot, selectionGenRef, inFlight, setChatError);
   const esRef = useRef<EventSource | null>(null);
   const lastSeqRef = useRef(0);
   const streamInstanceRef = useRef<string | null>(null);
@@ -478,9 +463,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
       ...references.map(path => "请先读取" + (path.startsWith("vault:") ? " Vault " : "工作区") + "文件 \x60" + path + "\x60"),
       chatInput.trim(),
     ].filter(Boolean).join("\n");
-    const attachmentIds = continuation ? [] : attachmentDraft.current.map((item) => item.attachmentId);
+    const attachmentIds = continuation ? [] : getAttachmentIds();
     if (switchingAccess || (!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
-        !selectedConversationId || uploadInProgress.current || inFlight.current || messageActionInFlight.current) return;
+        !selectedConversationId || isUploading() || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
     const epoch = snapshot?.runtimeEpoch ?? activeRuntimeEpoch;
     setSending(true);
@@ -509,9 +494,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         if (!continuation) {
           setChatInput("", chatInput);
           setReferences([]);
-          attachmentDraft.current = [];
-          setAttachments([]);
-          if (!rememberConsent) setAttachmentConsent(null);
+          markSent();
         }
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onGlobalRefresh().catch(() => {});
@@ -525,45 +508,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     } finally {
       inFlight.current = false;
       setSending(false);
-    }
-  };
-
-  const addAttachments = async (files: File[]) => {
-    if (!snapshot || !attachmentEnabled || !files.length || uploadInProgress.current || inFlight.current) return;
-    if (files.length + attachmentDraft.current.length > 4) {
-      setChatError("每条消息最多添加 4 个附件。");
-      return;
-    }
-    const selected = selectionGenRef.current;
-    uploadInProgress.current = true;
-    setUploading(true);
-    if (!rememberConsent) setAttachmentConsent(null);
-    setChatError(null);
-    try {
-      for (const file of files) {
-        const { file: normalized, meta } = await normalizeChatAttachmentWithMeta(file);
-        if (selectionGenRef.current !== selected) break;
-        const { data, status } = await api.uploadChatAttachment(snapshot.conversationId, snapshot.runtimeEpoch, normalized);
-        if (!data.attachment) {
-          throw new Error(data.error === "pdf_no_extractable_text" ? "PDF 没有可提取的文本。可以截图后作为图片粘贴。" :
-            status === 413 ? "附件超过大小限制。" : "附件格式、内容或权限校验失败。");
-        }
-        if (selectionGenRef.current !== selected) {
-          void api.discardChatAttachment(data.attachment.attachmentId).catch(() => {});
-          break;
-        }
-        if (meta) {
-          const id = data.attachment.attachmentId;
-          setAttachmentMeta((prev) => ({ ...prev, [id]: meta }));
-        }
-        attachmentDraft.current = [...attachmentDraft.current, data.attachment];
-        setAttachments(attachmentDraft.current);
-      }
-    } catch (error) {
-      if (selectionGenRef.current === selected) setChatError(error instanceof Error ? error.message : "附件上传失败。");
-    } finally {
-      uploadInProgress.current = false;
-      setUploading(false);
     }
   };
 
@@ -1105,13 +1049,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           }}>
           <div className="composer-inner">
             {draggingFiles && <p className="attachment-drop-hint" role="status">松开以添加附件</p>}
-            {attachments.length > 0 && <ChatAttachmentCards items={attachments} metaById={attachmentMeta} disabled={sending} removed={(id) => {
-              attachmentDraft.current = attachmentDraft.current.filter((item) => item.attachmentId !== id);
-              setAttachments(attachmentDraft.current);
-              setAttachmentMeta((prev) => { const next = { ...prev }; delete next[id]; return next; });
-              if (!rememberConsent) setAttachmentConsent(null);
-              void api.discardChatAttachment(id).catch(() => {});
-            }} />}
+            {attachments.length > 0 && <ChatAttachmentCards items={attachments} metaById={attachmentMeta} disabled={sending} removed={removeAttachment} />}
             {attachments.length > 0 && <>
               <label className="attachment-authorize">
                 <input type="checkbox" checked={authorizedAttachments} disabled={!attachmentEnabled || !destinationFingerprint || sending}

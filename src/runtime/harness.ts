@@ -1,3 +1,5 @@
+import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
+export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 import { checkpointPairedBackupTrace, readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
 import { invokeOfflineSummary, resumeDurableJobs } from "./pi-sdk/invocations.ts";
 import { mkdirSync } from "node:fs";
@@ -356,36 +358,6 @@ export interface ConversationLiveChange {
   conversationId: string;
   kind: "pi_view" | "pi_task_graph" | "worker_completed" | "governance";
   detail?: Record<string, unknown>;
-}
-
-export interface ConversationLiveSummary {
-  contextTokens?: number;
-  messages: Array<{
-    attachments?: ReturnType<typeof publicAttachment>[];
-    attachmentRedacted?: boolean;
-    role: string;
-    content: unknown;
-    entryId?: number;
-    canBranch?: true;
-    failed?: boolean;
-    truncated?: boolean;
-    timestamp?: number;
-    durationMs?: number;
-    toolResult?: { callId: string; name: string; failed: boolean };
-    usage?: { modelId: string; input: number; output: number; cacheRead: number; cacheWrite: number };
-  }>;
-  livePartial: { text: string; thinking?: string; attempt: number } | null;
-  activeTools: Array<{ callId: string; name: string; status: string }>;
-  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
-  workerTasks: Array<{
-    workerConversationId: string;
-    parentConversationId: string;
-    ownerTaskId: string;
-    status: "running" | "done" | "error";
-    slotName: string;
-    summary?: string;
-    updatedAt: number;
-  }>;
 }
 
 export interface SubmitChatCommandResult {
@@ -3526,53 +3498,33 @@ export class AegisHostRuntime {
     try {
       const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
       if (conv) {
-        const obs = await this.harness.observeConversation(
-          cid,
-          { advance: () => {}, end: () => {} },
-          BACKGROUND_CONTEXT,
-        );
-        try {
-          const liveDoc = obs.value.docs["pi.live"] as
-            | {
-                generation?: {
-                  attempt?: number;
-                  message?: { content?: Array<{ type?: string; text?: string; thinking?: string }> };
-                };
-                tools?: Array<{ callId: string; name: string; status: string }>;
-                run?: unknown;
-                compactions?: unknown[];
-                runFailure?: { first?: number; taskId: number; reason: string };
-              }
-            | undefined;
-          const failure = liveDoc?.runFailure;
-          if (this.config.egressPolicy?.stage === 3) {
-            foreground = { running: Boolean(liveDoc?.run), canContinue: !liveDoc?.run && Boolean(failure),
-              compacting: Boolean(liveDoc?.compactions?.length) };
+        const liveDoc = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
+        const failure = liveDoc?.runFailure;
+        if (this.config.egressPolicy?.stage === 3) {
+          foreground = { running: Boolean(liveDoc?.run), canContinue: !liveDoc?.run && Boolean(failure),
+            compacting: Boolean(liveDoc?.compactions?.length) };
+        }
+        if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
+          const epoch = this.#epochBox.current;
+          const runId = failure.first !== undefined
+            ? conversationRunId(epoch, conversationId, failure.first)
+            : getConversationRunForTask(this.govDb, epoch, String(failure.taskId));
+          if (runId) this.finishFailedWorkflowRun(conversationId, runId, failure.reason);
+        }
+        if (!liveDoc?.compactions?.length && liveDoc?.generation?.message?.content) {
+          const text = liveDoc.generation.message.content
+            .map((c) => (c.type === "text" && typeof c.text === "string" ? c.text : ""))
+            .join("");
+          const thinking = liveDoc.generation.message.content
+            .map((block) => block.type === "thinking" ? (block.thinking ?? "") : "").join("");
+          if (text || thinking) {
+            livePartial = { text, thinking, attempt: liveDoc.generation.attempt ?? 1 };
           }
-          if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
-            const epoch = this.#epochBox.current;
-            const runId = failure.first !== undefined
-              ? conversationRunId(epoch, conversationId, failure.first)
-              : getConversationRunForTask(this.govDb, epoch, String(failure.taskId));
-            if (runId) this.finishFailedWorkflowRun(conversationId, runId, failure.reason);
+        }
+        if (Array.isArray(liveDoc?.tools)) {
+          for (const t of liveDoc.tools) {
+            activeTools.push({ callId: t.callId, name: t.name, status: t.status });
           }
-          if (!liveDoc?.compactions?.length && liveDoc?.generation?.message?.content) {
-            const text = liveDoc.generation.message.content
-              .map((c) => (c.type === "text" && typeof c.text === "string" ? c.text : ""))
-              .join("");
-            const thinking = liveDoc.generation.message.content
-              .map((block) => block.type === "thinking" ? (block.thinking ?? "") : "").join("");
-            if (text || thinking) {
-              livePartial = { text, thinking, attempt: liveDoc.generation.attempt ?? 1 };
-            }
-          }
-          if (Array.isArray(liveDoc?.tools)) {
-            for (const t of liveDoc.tools) {
-              activeTools.push({ callId: t.callId, name: t.name, status: t.status });
-            }
-          }
-        } finally {
-          obs.detach();
         }
       }
     } catch {
@@ -3650,33 +3602,7 @@ export class AegisHostRuntime {
     if (!this.#allowsProduction(conversationId)) return [];
     const ctxView = await conv.context(BACKGROUND_CONTEXT);
     if (onContextEstimate) onContextEstimate(estimateConversationTokens(ctxView.messages));
-    const entries = this.config.egressPolicy?.stage === 3 ? new Map(ctxView.contributions.flatMap((batch, index) =>
-      batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
-    return ctxView.messages.map((m) => {
-      const entry = entries?.get(m);
-      const attachmentInput = this.#attachments && m.role === "user" && typeof m.content === "string" ?
-        readAttachmentReferences(m.content) : undefined;
-      const attachments = attachmentInput?.ids.flatMap((id) => {
-        const row = this.#attachments!.get(id);
-        return row && row.deleted_at === null && row.runtime_epoch === this.runtimeEpoch &&
-          row.conversation_id === conversationId ? [publicAttachment(row)] : [];
-      });
-      return {
-        role: m.role,
-        content: attachmentInput?.text ?? m.content,
-        ...(attachmentInput?.ids.length ? { attachments, attachmentRedacted: attachments?.length !== attachmentInput.ids.length } : {}),
-        ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && (!attachmentInput?.ids.length || attachments?.length === attachmentInput.ids.length) ? { canBranch: true as const } : {}) } : {}),
-        ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
-        ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
-        ...(m.role === "assistant" && m.stopReason === "length" ? { truncated: true } : {}),
-        ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
-        ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
-          usage: { modelId: m.model, input: m.usage.input, output: m.usage.output,
-            cacheRead: m.usage.cacheRead ?? 0, cacheWrite: m.usage.cacheWrite ?? 0 },
-        } : {}),
-        ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
-      };
-    });
+    return projectMessages(ctxView, this.config.egressPolicy?.stage === 3, conversationId, this.runtimeEpoch, this.#attachments);
   }
 
   async syncPairedManifestWatermark(): Promise<void> {

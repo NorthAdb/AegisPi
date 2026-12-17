@@ -596,6 +596,8 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     }).then(r => r.status)`), 400);
 
     const pickConnectorSettings = async () => {
+      // After a fresh login the settings chunk can still be loading.
+      await cdp.waitFor(`document.querySelector('[data-settings-dialog]') !== null`, 10_000);
       await cdp.evalJs(`document.querySelector('[aria-label="返回设置分类"]')?.click()`);
       await cdp.waitFor(`document.querySelector('[data-settings-section="connectors"]')?.getBoundingClientRect().height > 0`, 10_000);
       await cdp.evalJs(`document.querySelector('[data-settings-section="connectors"]').click()`);

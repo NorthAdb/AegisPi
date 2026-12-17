@@ -1,4 +1,4 @@
-import { AUTH_ENDED, clearAllDrafts } from "./tab-drafts";
+import { reqJson } from "./request";
 
 export interface HealthInfo {
   health: string;
@@ -767,17 +767,6 @@ export interface BudgetSummary {
   }>;
 }
 
-export function formatMicroUsd(mu: number): string {
-  const usd = mu / 1_000_000;
-  return `$${usd.toFixed(4)}`;
-}
-
-export function extractThinking(content: unknown): string {
-  return Array.isArray(content) ? content
-    .filter((block) => block?.type === "thinking" && typeof block.thinking === "string")
-    .map((block) => block.thinking).join("\n") : "";
-}
-
 export function extractPlainMessageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -837,34 +826,6 @@ export interface SkillCandidateView {
     batchId: string; state: string; controlVersion: number; upperMu: number;
     pairs: Array<{ runId: string; recordingSha256: string; control: ShadowBatchMetric | null; treatment: ShadowBatchMetric | null }>;
   }>;
-}
-
-export type HostResult<T> = ({ ok: true } & T) | { ok: false; error?: string };
-
-// References belong in the request body. A timeout never retries a mutation.
-export function hostPost<T>(path: `/api/v3/${string}`, body: unknown, signal?: AbortSignal, timeoutMs = 20_000) {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return reqJson<HostResult<T>>(path, {
-    method: "POST", cache: "no-store", body: JSON.stringify(body),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-}
-
-export async function reqJson<T>(url: string, init?: RequestInit): Promise<{ status: number; data: T }> {
-  const res = await fetch(url, {
-    credentials: "same-origin",
-    ...init,
-    headers: {
-      ...(init?.body ? { "content-type": "application/json" } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
-  const data = (await res.json().catch(() => ({}))) as T;
-  if (res.status === 401 && url !== "/api/auth/login") {
-    clearAllDrafts();
-    window.dispatchEvent(new Event(AUTH_ENDED));
-  }
-  return { status: res.status, data };
 }
 
 export type CognitiveView = "active" | "dismissed" | "failed" | "all";
@@ -939,6 +900,10 @@ export interface WikiReviewView extends WikiProposalView {
 }
 
 export const cognitiveApi = {
+  costs: () => reqJson<{ ok: boolean; cache: { cachedPercent: number | null; cacheReadTokens: number; inputTokens: number };
+    costs: Record<"router" | "worker", number> }>("/api/v3/cognitive/costs"),
+  lintStatus: () => reqJson<{ ok: boolean; start: string; end: string; zone: string; lastRunAt: number | null; canRun?: boolean }>("/api/v3/wiki/lint/status"),
+  runLint: () => reqJson<{ ok: boolean }>("/api/v3/wiki/lint/run", { method: "POST" }),
   items: (offset = 0, view: CognitiveView = "active", hideSkipped = false) => reqJson<{ ok: boolean; error?: string; canCapture: boolean; items: CognitiveItemView[] }>(
     `/api/v3/cognitive/items?limit=20&offset=${offset}&view=${view}&hideSkipped=${hideSkipped ? 1 : 0}`),
   dismiss: (id: string, dismissed: boolean) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/dismiss",
@@ -972,29 +937,6 @@ export const cognitiveApi = {
     }).toString()),
   file: (path: string) => reqJson<{ ok: boolean; file: { relPath: string; content: string } }>(
     "/api/v3/wiki/file?path=" + encodeURIComponent(path)),
-};
-
-export type RadarKind = "rss" | "search_query" | "grok_imap" | "web_sentinel";
-export type RadarSourceView = { source_id: string; kind: RadarKind; name: string; url_or_query: string;
-  watch_rule: string | null; interval_minutes: number; consecutive_failures: number; enabled: number; last_checked_at: number | null;
-  last_content_hash: string | null; last_triggered_at: number | null; lastError?: string | null };
-export type RadarSourceForm = { kind: RadarKind; name: string; target: string; watchRule: string; intervalMinutes: number };
-export const radarApi = {
-  inbox: () => reqJson<{ ok: boolean; briefing?: { date: string; path: string; costMu: number;
-    highlights: Array<{ itemId: string; title: string; url: string | null; summary: string; topics: string[] }> };
-    alerts: Array<{ itemId: string; title: string; reason: string; evidence: string; url: string; at: number }> }>("/api/v3/radar/inbox"),
-  sources: () => reqJson<{ ok: boolean; sources: RadarSourceView[] }>("/api/v3/radar/sources"),
-  save: (fields: Partial<RadarSourceForm> & { enabled?: boolean }, id?: string) =>
-    reqJson<{ ok: boolean; error?: string }>("/api/v3/radar/sources" + (id ? "/" + encodeURIComponent(id) : ""),
-      { method: id ? "PATCH" : "POST", body: JSON.stringify(fields) }),
-  remove: (id: string) => reqJson<{ ok: boolean }>("/api/v3/radar/sources/" + encodeURIComponent(id), { method: "DELETE" }),
-  refreshBriefing: () => reqJson<{ ok: boolean }>("/api/v3/radar/briefing/refresh", { method: "POST" }),
-  lintStatus: () => reqJson<{ ok: boolean; start: string; end: string; zone: string; lastRunAt: number | null; canRun?: boolean }>("/api/v3/wiki/lint/status"),
-  runLint: () => reqJson<{ ok: boolean }>("/api/v3/wiki/lint/run", { method: "POST" }),
-  pull: (id: string) => reqJson<{ ok: boolean; state?: string; error?: string }>("/api/v3/radar/sources/" + encodeURIComponent(id) + "/pull", { method: "POST" }),
-  focus: () => reqJson<{ ok: boolean; prompt?: string }>("/api/v3/radar/grok-focus-prompt"),
-  costs: () => reqJson<{ ok: boolean; cache: { cachedPercent: number | null; cacheReadTokens: number; inputTokens: number };
-    costs: Record<"router" | "worker", number> }>("/api/v3/cognitive/costs"),
 };
 
 export const api = {

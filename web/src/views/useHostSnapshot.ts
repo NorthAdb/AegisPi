@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { subscribeAppEvents, type AppEvent } from "../client/events";
-import type { HostResult } from "../client/api";
+import type { HostResult } from "../client/request";
 
 type SnapshotSource<T> = {
   events: readonly AppEvent[];

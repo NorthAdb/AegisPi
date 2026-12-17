@@ -166,7 +166,7 @@ export class SandboxResources {
 
   async start(role: "holder" | "proxy"): Promise<void> {
     this.check();
-    const resource = this.get(role);
+    this.get(role); // Reject unplanned roles before looking up Docker IDs.
     const id = this.#actual[role];
     if (!id) throw new Error("sandbox_resource_missing");
     await docker(["start", id]);

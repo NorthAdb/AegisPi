@@ -1,4 +1,4 @@
-import { hostPost } from "./api";
+import { hostPost } from "./request";
 
 export type TaskRef = { taskId: string; revision: number };
 export type ResearchOrigin = { itemId?: string; parent?: TaskRef };

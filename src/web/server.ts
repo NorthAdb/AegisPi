@@ -1,8 +1,9 @@
+import { readApprovalView } from "./approval-view.ts";
 import { setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { wikiRequest } from "./wiki-request.ts";
 import { createWikiReviewRefs, wikiDecision } from "./wiki-review.ts";
 import { createWikiHttp } from "../runtime/wiki-http.ts";
-import { excludeBackgroundConversations } from "../governance/conversation-metadata.ts";
+import { conversationVisibility, registerConversationQueries } from "./conversation-queries.ts";
 import { isShadowConversation } from "../governance/conversation-authority.ts";
 import { hasStageTwoCapabilities, resolveConsoleCredentials, synchronizeConsoleTokenFingerprints } from "../governance/credentials.ts";
 import path from "node:path";
@@ -57,8 +58,6 @@ import {
   fetchAuthorizedApprovalChallenge,
   isPrincipalAuthorizedForScope,
   saveDraftRevision,
-  type ApprovalRow,
-  type DraftRevisionRow,
   type ProposalRow,
   type ScopeRow,
 } from "../governance/approvals.ts";
@@ -87,7 +86,6 @@ import {
 import {
   reconcileUnknownEffect,
   revokeOrCancelScope,
-  type EffectRow,
 } from "../governance/effects.ts";
 import {
   DEFAULT_PERSONA_ID,
@@ -282,37 +280,6 @@ export interface RunningWebServer {
   close: () => Promise<void>;
 }
 
-export function uiStatusLabelFor(approvalState: string, effectState: string | null): string {
-  if (effectState === "UNKNOWN") return "结果待核对";
-  if (effectState === "SUCCEEDED") return "远端已确认";
-  if (effectState === "SUBMITTING") return "正在提交";
-  if (effectState === "QUARANTINED") return "未提交，待核对";
-  if (effectState === "FAILED") return "发送失败";
-  if (effectState === "READY") return "已批准";
-  if (approvalState === "PENDING") return "待审批";
-  if (approvalState === "REJECTED") return "已拒绝";
-  if (approvalState === "EXPIRED") return "已过期";
-  if (approvalState === "SUPERSEDED") return "已替代";
-  return approvalState;
-}
-
-/**
- * S2-P0-5: Shared effect projection used by BOTH View ① (/snapshot) and View ③ (/api/approvals)
- * so revoked conversations redact receiptRef, reason, and reconcileEvidence identically across all views!
- */
-function projectEffectForAuthorization(effect: EffectRow | undefined, redacted: boolean) {
-  if (!effect) return null;
-  return {
-    effectId: effect.effect_id,
-    state: effect.state,
-    claimedAt: effect.claimed_at,
-    receiptRef: redacted && effect.receipt_ref ? "[redacted_after_source_revocation]" : effect.receipt_ref,
-    reason: redacted && effect.reason ? "[redacted_after_source_revocation]" : effect.reason,
-    reconciledBy: effect.reconciled_by,
-    reconcileEvidence: redacted ? null : effect.reconcile_evidence,
-  };
-}
-
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
   const uiMode = config.uiMode ?? "stage1";
@@ -339,17 +306,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   }
 
   const nowFn = config.now ?? (() => Date.now());
-  const hasConversationMetadata = Boolean(config.host.govDb.prepare(
-    "SELECT 1 FROM sqlite_schema WHERE name = 'conversation_metadata' AND type = 'table'",
-  ).get());
-  const conversationManagement = hasConversationMetadata && config.host.config.egressPolicy?.stage === 3;
-  const conversationMetadataJoin = hasConversationMetadata ? "LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)" : "";
-  // A research conversation is an execution identity, never a chat thread
-  // or a second route to task metadata, live deltas or activity snapshots.
-  const visibleConversation = (hasConversationMetadata ? "AND m.deleted_at IS NULL" : "") +
-    (config.cognitive ? " AND NOT EXISTS (SELECT 1 FROM budget_task_bindings b WHERE b.runtime_epoch=c.runtime_epoch " +
-      "AND b.binding_kind='CONVERSATION' AND b.binding_key=c.conversation_id AND (b.owner_task_id LIKE 'research:%' " +
-      "OR EXISTS (SELECT 1 FROM watch_checks wc WHERE wc.owner_task_id=b.owner_task_id)))" : "");
+  const visibility = conversationVisibility(config);
+  const { conversationManagement, conversationMetadataJoin, visibleConversation } = visibility;
   if (!config.host.config.consoleCredentials) {
     synchronizeConsoleTokenFingerprints(config.host.govDb, new Map(
       principalCredentials.map(({ principalId, token }) => [principalId, token]),
@@ -483,51 +441,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .all(targetEpoch, convIdStr) as unknown as ProposalRow[];
 
     const proposals = proposalRows.map((p) => {
-      const draft = config.host.govDb
-        .prepare("SELECT * FROM draft_revisions WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as DraftRevisionRow;
-      const apr = config.host.govDb
-        .prepare("SELECT * FROM approvals WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as ApprovalRow;
-      const isExpiredNow = apr.state === "EXPIRED" || (apr.state === "PENDING" && now >= apr.expires_at);
-      const effectiveApprovalState = isExpiredNow && apr.state === "PENDING" ? "EXPIRED" : apr.state;
-      const redacted = revokedSourceCount > 0;
-      const hasChallenge =
-        !redacted &&
-        effectiveApprovalState === "PENDING" &&
-        Boolean(
-          config.host.govDb
-            .prepare("SELECT 1 AS ok FROM approval_challenges WHERE approval_id = ?")
-            .get(apr.approval_id),
-        );
-      const effect = config.host.govDb
-        .prepare("SELECT * FROM effects WHERE approval_id = ?")
-        .get(apr.approval_id) as EffectRow | undefined;
-
-      const safeDraftSnapshot = redacted
-        ? { redacted: true, reason: "redacted_after_source_revocation" }
-        : (JSON.parse(draft.canonical_snapshot) as Record<string, unknown>);
-
-      return {
-        proposalId: p.proposal_id,
-        runtimeEpoch: p.runtime_epoch,
-        conversationId: p.conversation_id,
-        toolTaskId: p.tool_task_id,
-        callId: p.call_id,
-        toolName: p.tool_name,
-        target: redacted ? "[redacted_after_source_revocation]" : p.target,
-        revision: p.head_rev,
-        actionHash: draft.action_hash,
-        snapshot: safeDraftSnapshot,
-        draftRedacted: redacted,
-        approvalId: apr.approval_id,
-        approvalState: effectiveApprovalState,
-        expiresAt: apr.expires_at,
-        expired: isExpiredNow,
-        hasChallenge,
-        effect: projectEffectForAuthorization(effect, redacted),
-        uiStatusLabel: uiStatusLabelFor(effectiveApprovalState, effect?.state ?? null),
-      };
+      const { view } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
+      return { ...view, toolTaskId: p.tool_task_id, callId: p.call_id };
     });
 
     const chatCommandRows = listChatCommandsForConversation(config.host.govDb, targetEpoch, convIdStr);
@@ -914,63 +829,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json({ ok: true });
   });
 
-  app.get("/api/conversations", (c) => {
-    const session = c.get("authSession");
-    const activeEpoch = config.host.runtimeEpoch;
-    const rows = config.host.govDb
-      .prepare(
-        `SELECT c.conversation_id, c.scope_id, c.principal_id, c.runtime_epoch, c.created_at,
-            ${hasConversationMetadata ? "m.archived_at" : "NULL AS archived_at"}
-           FROM conversation_scopes c ${conversationMetadataJoin}
-          WHERE c.principal_id = ? ${visibleConversation}
-            ${c.req.query("includeBackground") === "1" ? "" : excludeBackgroundConversations}
-          ORDER BY c.created_at ASC`,
-      )
-      .all(session.principalId) as Array<{
-      conversation_id: string;
-      scope_id: string;
-      principal_id: string;
-      runtime_epoch: string;
-      created_at: number;
-      archived_at: number | null;
-    }>;
-    let cognitiveAccess: "standard" | "read" | "none" = "none";
-    const scope = config.host.config.defaultScopeId ?? "scope:default";
-    if (config.cognitive && workflowEnabled && hasActiveScopeAccess(config.host.govDb, scope, session.principalId)) {
-      try { cognitiveAccess = cognitiveConsole(config.cognitive, session.principalId, scope).canCapture ? "standard" : "read"; }
-      catch { /* No active Vault for this principal. */ }
-    }
-    return c.json({
-      cognitiveAccess,
-      principalId: session.principalId,
-      activeRuntimeEpoch: activeEpoch,
-      conversationManagement,
-      conversations: rows.filter((r) => !isShadowConversation(config.host.govDb, r.conversation_id)).map((r) => ({
-        conversationId: r.conversation_id,
-        scopeId: r.scope_id,
-        principalId: r.principal_id,
-        runtimeEpoch: r.runtime_epoch,
-        isActiveEpoch: r.runtime_epoch === activeEpoch,
-        createdAt: r.created_at,
-        ...(conversationManagement ? {
-          title: config.host.getConversationTitle({
-            runtimeEpoch: r.runtime_epoch, conversationId: r.conversation_id, principalId: session.principalId,
-          }, r.scope_id),
-          archived: r.archived_at !== null,
-        } : {}),
-      })),
-    });
-  });
-
-  app.get("/api/conversations/search", async (c) => {
-    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
-    const query = c.req.query("q")?.trim() ?? "";
-    if (!query || Array.from(query).length > 128 || /[\u0000-\u001f\u007f]/u.test(query)) {
-      return c.json({ ok: false, code: "invalid_query" }, 400);
-    }
-    const results = await config.host.searchConversations(c.get("authSession").principalId, query, c.req.query("includeBackground") === "1");
-    return c.json({ ok: true, results });
-  });
+  registerConversationQueries(app, config, visibility, workflowEnabled);
 
   app.patch("/api/conversations/:id", bodyLimit({ maxSize: 2048 }), async (c) => {
     if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
@@ -998,21 +857,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const result = await config.host.deleteConversation(target);
     if (result.status === 200) projectionHub.invalidateConversation(target, "conversation_deleted");
     return c.json({ ok: result.status === 200, code: result.code }, result.status);
-  });
-
-  app.get("/api/conversations/:id/export", async (c) => {
-    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
-    const conversationId = c.req.param("id");
-    const markdown = await config.host.exportConversation({
-      runtimeEpoch: c.req.query("epoch") ?? config.host.runtimeEpoch, conversationId,
-      principalId: c.get("authSession").principalId,
-    });
-    if (markdown === null) return c.json({ ok: false, code: "forbidden_or_not_found" }, 403);
-    return c.body(markdown, 200, {
-      "content-type": "text/markdown; charset=utf-8",
-      "content-disposition": `attachment; filename="aegispi-conversation-${conversationId}.md"`,
-      "x-content-type-options": "nosniff",
-    });
   });
 
   app.post("/api/conversations", async (c) => {
@@ -3836,54 +3680,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         revokedCache.set(cacheKey, revokedSourceCount);
       }
 
-      const draft = config.host.govDb
-        .prepare("SELECT * FROM draft_revisions WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as DraftRevisionRow;
-      const apr = config.host.govDb
-        .prepare("SELECT * FROM approvals WHERE proposal_id = ? AND revision = ?")
-        .get(p.proposal_id, p.head_rev) as unknown as ApprovalRow;
-      const effect = config.host.govDb
-        .prepare("SELECT * FROM effects WHERE approval_id = ?")
-        .get(apr.approval_id) as EffectRow | undefined;
-      const isExpiredNow = apr.state === "EXPIRED" || (apr.state === "PENDING" && now >= apr.expires_at);
-      const effectiveApprovalState = isExpiredNow && apr.state === "PENDING" ? "EXPIRED" : apr.state;
-      const redacted = revokedSourceCount > 0;
-      const hasChallenge =
-        !redacted &&
-        effectiveApprovalState === "PENDING" &&
-        Boolean(
-          config.host.govDb
-            .prepare("SELECT 1 AS ok FROM approval_challenges WHERE approval_id = ?")
-            .get(apr.approval_id),
-        );
-      const autoIssuedTier0 = typeof apr.decision_key === "string" && apr.decision_key.startsWith("auto:tier0:");
+      const { view, autoIssuedTier0 } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
       const tier = autoIssuedTier0 ? 0 : p.tool_name === "send_email" || p.tool_name === "github_write_file" || isCustomMcpToolName(p.tool_name) ? 2 : 1;
-      return [
-        {
-          proposalId: p.proposal_id,
-          runtimeEpoch: p.runtime_epoch,
-          conversationId: p.conversation_id,
-          toolName: p.tool_name,
-          target: redacted ? "[redacted_after_source_revocation]" : p.target,
-          tier,
-          autoIssuedTier0,
-          revision: p.head_rev,
-          actionHash: draft.action_hash,
-          snapshot: redacted
-            ? { redacted: true, reason: "redacted_after_source_revocation" }
-            : (JSON.parse(draft.canonical_snapshot) as Record<string, unknown>),
-          draftRedacted: redacted,
-          revokedSourceCount,
-          approvalId: apr.approval_id,
-          approvalState: effectiveApprovalState,
-          expiresAt: apr.expires_at,
-          expired: isExpiredNow,
-          hasChallenge,
-          effect: projectEffectForAuthorization(effect, redacted),
-          uiStatusLabel: uiStatusLabelFor(effectiveApprovalState, effect?.state ?? null),
-          createdAt: p.created_at,
-        },
-      ];
+      return [{ ...view, tier, autoIssuedTier0, revokedSourceCount, createdAt: p.created_at }];
     });
     return c.json({ ok: true, runtimeEpoch: activeEpoch, serverNow: now, approvals: items });
   });

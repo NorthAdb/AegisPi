@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T13:22:10.437Z",
+  "generatedAt": "2026-12-17T07:32:02.481Z",
   "project": "web/",
   "toolchain": {
     "nodePath": "D:\\AegisPi\\tools\\node-v22.23.5\\node.exe",
@@ -8,8 +8,8 @@
     "platform": "win32",
     "arch": "x64"
   },
-  "packageManifestSha256": "d4eaf24730a2251a115bfab9a517e6e3f5932a09a077d9f6e9b68b6539617308",
-  "packageLockSha256": "91760c0072602d38735ed242b18a926c2aa49d7df94caa091cdd6ec23162fda4",
+  "packageManifestSha256": "1e7596b04c296ce7ca1c50456ef1b41f17a3ac31e31d79f3e6c289cd17f79d29",
+  "packageLockSha256": "614fdf82d945947d917bba58e80910f8421be46b7c57d69e3768c33cd8c2f30f",
   "totalLockedPackages": 195,
   "directPackages": [
     {

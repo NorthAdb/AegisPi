@@ -12,14 +12,24 @@ import { setTheme, themes, type Theme } from "./theme";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
 import { ApprovalsView, type InboxTab } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
-import { MemoryView } from "./views/MemoryView";
-import { SettingsPanel } from "./views/SettingsPanel";
-import { WorkspaceView } from "./views/WorkspaceView";
 import { ResearchComposer } from "./views/ResearchComposer";
 import { WatchComposer } from "./views/WatchComposer";
 import type { WatchDraft } from "./client/watch";
 import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
+
+function LoadFailed({ onClose }: { onClose?: () => void }) {
+  return <div role="alert">页面加载失败，请保存草稿后刷新。
+    {onClose && <button onClick={onClose}>关闭</button>}
+  </div>;
+}
+
+const WorkspaceView = React.lazy(() => import("./views/WorkspaceView")
+  .then(module => ({ default: module.WorkspaceView })).catch(() => ({ default: () => <LoadFailed /> })));
+const SettingsPanel = React.lazy(() => import("./views/SettingsPanel")
+  .then(module => ({ default: module.SettingsPanel })).catch(() => ({ default: LoadFailed })));
+const MemoryView = React.lazy(() => import("./views/MemoryView")
+  .then(module => ({ default: module.MemoryView })).catch(() => ({ default: () => <LoadFailed /> })));
 
 function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
   try {
@@ -662,33 +672,35 @@ export const App: React.FC = () => {
           />
         )}
         {activeView === "workspace" && (
-          <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
-            onToast={showToast}
-            onJumpToConversation={openConversation}
-            research={canResearch ? {
-              target: researchTarget,
-              onTarget: setResearchTarget,
-              onNew: () => setResearchDraft({}),
-              onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
-              onUnavailable: retireResearchRevision,
-              onWatch: setWatchDraft,
-              refreshBudget,
-            } : undefined}
-            watch={canResearch ? {
-              target: watchTarget,
-              onTarget: setWatchTarget,
-              onDraft: setWatchDraft,
-              onStart: source => {
-                if (source === "wiki") { navigateInbox("proposals"); changeView("approvals"); }
-                else { setWatchTarget(undefined); setResearchTarget("list"); }
-              },
-              onUnavailable: retireWatchRevision,
-              refreshBudget,
-            } : undefined}
-            onOpenAuditLog={openAuditLog}
-            onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
-            settingsOpen={Boolean(settingsSection)}
-          />
+          <React.Suspense fallback={<span role="status">正在加载…</span>}>
+            <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
+              onToast={showToast}
+              onJumpToConversation={openConversation}
+              research={canResearch ? {
+                target: researchTarget,
+                onTarget: setResearchTarget,
+                onNew: () => setResearchDraft({}),
+                onRevise: (parent) => setResearchDraft({ parent: taskRef(parent) }),
+                onUnavailable: retireResearchRevision,
+                onWatch: setWatchDraft,
+                refreshBudget,
+              } : undefined}
+              watch={canResearch ? {
+                target: watchTarget,
+                onTarget: setWatchTarget,
+                onDraft: setWatchDraft,
+                onStart: source => {
+                  if (source === "wiki") { navigateInbox("proposals"); changeView("approvals"); }
+                  else { setWatchTarget(undefined); setResearchTarget("list"); }
+                },
+                onUnavailable: retireWatchRevision,
+                refreshBudget,
+              } : undefined}
+              onOpenAuditLog={openAuditLog}
+              onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
+              settingsOpen={Boolean(settingsSection)}
+            />
+          </React.Suspense>
         )}
         {activeView === "approvals" && (
           <ApprovalsView
@@ -710,7 +722,9 @@ export const App: React.FC = () => {
             onToast={showToast}
           />
         )}
-        {activeView === "memory" && <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />}
+        {activeView === "memory" && <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
+        </React.Suspense>}
       </ConsoleShell>
       {researchDraft && <ResearchComposer origin={researchDraft}
         key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
@@ -744,14 +758,16 @@ export const App: React.FC = () => {
         />
       )}
       {settingsSection && (
-        <SettingsPanel initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
-          onOpenConversation={(id) => {
-            setSettingsSection(null);
-            openConversation(id);
-            void refreshGlobalData();
-          }}
-          onOpenPins={() => { setSettingsSection(null); changeView("workspace"); setPinRequest(1); }}
-        />
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <SettingsPanel initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
+            onOpenConversation={(id) => {
+              setSettingsSection(null);
+              openConversation(id);
+              void refreshGlobalData();
+            }}
+            onOpenPins={() => { setSettingsSection(null); changeView("workspace"); setPinRequest(1); }}
+          />
+        </React.Suspense>
       )}
     </>
   );

@@ -30,7 +30,7 @@ import { recordOutboxDeliveryOutcome } from "../../src/governance/signal-outbox.
 import { AegisApprovalSignal } from "../../src/runtime/extensions/aegis-policy.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import type { ModelSlotConfig } from "../../src/runtime/models.ts";
-import { uiStatusLabelFor } from "../../src/web/server.ts";
+import { uiStatusLabelFor } from "../../src/web/approval-view.ts";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import {
   httpLogin,
