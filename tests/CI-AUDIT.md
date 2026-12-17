@@ -49,3 +49,42 @@ Watchdog 固定 30 对交替样本，丢弃预热，取每对开启减关闭的�
 [工作区回收器](sandbox/resources.ts) 与 [隔离沙箱回收器](sandbox/cleanup.ts) 使用不同归属标签。[隔离测试](sandbox/cleanup-isolation.ts) 覆盖创建中断、重复回收和其他所有者。总回归对子进程失败或超时执行定向回收，保留失败状态。父进程被强杀、Docker 失联或子进程延迟创建资源仍需复查。
 
 权限和工作区套件默认创建系统临时目录，成功或抛错后均回收。通过 `--evidence-dir` 保留报告，`--keep-data` 保留现场。显式指定的目录由调用者管理。完整回归默认保留带报告的临时目录，建议明确提供外部证据目录。
+
+## Windows 实测 · 2026-12-17
+
+Node 22.23.5、npm 10.9.9、SQLite 3.54.1。相对 781ba78，31abc7d 的 tests 与 evals 下 TypeScript 合计净减 1,775 行，按 `git diff --no-renames --numstat 781ba78 31abc7d -- tests evals` 的 .ts 文件统计。原 Pilot 和 RC3–RC6 共 101 行断言文本逐行对照存在，另以实际运行核实。行数不代表用例数。
+
+| 实际入口 | 退出码 | 结果 |
+| --- | ---: | --- |
+| `node tests/suites/regression.ts --evidence-dir <新目录>` | 0 | 80609d0，1,777 秒。静态 7/7，动态 49 项、演示 1 项、兼容回归 9 项全过。Watchdog 11.606 ms，额外请求 0 |
+| `node tests/check.ts compatibility --run` | 0 | 80609d0 启动，20/20，880 秒。期间仅调整独立的浏览器对照路径和基础设施校验 |
+| `node tests/suites/research.ts --baseline <fe8f8232> --out <新目录>` | 0 | 31abc7d，30/30，另有签收诊断 7/7。3 组 156 张截图自动校验通过 |
+| `node tests/suites/follow.ts --baseline <1c6623cb> --out <新目录>` | 0 | 31abc7d，20/20，7 组 268 张截图自动校验通过 |
+| `node tests/check.ts review --run`、`docker --run`、`quick --run` | 0 | 31abc7d，各组分别通过。跨功能组 9 项。容器、网络、卷按三组测试标签查询均为零 |
+| `npm run typecheck`、`node tests/architecture/check-lineage.ts` | 0 | 31abc7d，类型、签收来源及篡改反例通过 |
+| `node tests/performance/watchdog.ts`、签收树 `node tests/stage3/run-watchdog.ts` | 0 | 31abc7d 和 fe8f8232，依次各静置 10 秒，30 对 p95 分别为 17.097 和 14.8295 ms，额外请求均为零 |
+| `node tests/performance/compare.ts --baseline-dir <d1599008> --evidence-dir <新目录>` | 3 | 31abc7d，五项硬条件全过，暖沙箱目标未达到。五轮分别为 41.625、48.000、47.254、45.722、47.258 秒，全部完成并回收。空闲和负载首 Token p95 为 196 和 227 ms，取消回收 3.873 秒，残留 0 |
+
+31abc7d 另逐个执行下列脚本，每行以 `node` 启动，退出码均为 0。
+
+```text
+evals/inbox/document-scanner.ts
+evals/inbox/intake.ts
+evals/wiki/proposal-core.ts
+evals/cognition/scoring-regression.ts
+evals/retrieval/baseline.ts
+evals/retrieval/development.ts
+evals/retrieval/scale.ts
+tests/search/wiki-terms.ts
+tests/search/wiki-window.ts
+tests/search/archive-window.ts
+tests/search/wiki-index.ts
+tests/search/wiki-refresh.ts
+tests/search/wiki-references.ts
+tests/search/wiki-http.ts
+tests/security/cross-platform-credentials.ts
+```
+
+首轮回归在迁移期间执行，退出 1。Watchdog 增量 23.929 ms，另有七项因认知子进程引用旧路径失败。子进程已改用自身文件名。80609d0 研究对照退出 1，旧版采集脚本路径遗漏使基准截图未生成。31abc7d 统一两套视觉对照的路径映射，并用历史 Git 对象验证。没有重写首轮结果。
+
+工作流完成 YAML 解析、步骤引用和脚本路径核对。未触发远端 CI，未运行付费评测，未进行人工视觉验收。
