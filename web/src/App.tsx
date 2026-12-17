@@ -1,3 +1,4 @@
+import { currentSession, retireSession } from "./client/request";
 import { forwardAppEvents, subscribeAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, cognitiveApi, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
@@ -9,11 +10,8 @@ import { BrandMark } from "./components/BrandMark";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
-import { AuditLogDrawer } from "./components/AuditLogDrawer";
-import { ApprovalsView, type InboxTab } from "./views/ApprovalsView";
+import type { InboxTab } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
-import { ResearchComposer } from "./views/ResearchComposer";
-import { WatchComposer } from "./views/WatchComposer";
 import type { WatchDraft } from "./client/watch";
 import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
@@ -24,6 +22,14 @@ function LoadFailed({ onClose }: { onClose?: () => void }) {
   </div>;
 }
 
+const ApprovalsView = React.lazy(() => import("./views/ApprovalsView")
+  .then(module => ({ default: module.ApprovalsView })).catch(() => ({ default: () => <LoadFailed /> })));
+const AuditLogDrawer = React.lazy(() => import("./components/AuditLogDrawer")
+  .then(module => ({ default: module.AuditLogDrawer })).catch(() => ({ default: LoadFailed })));
+const ResearchComposer = React.lazy(() => import("./views/ResearchComposer")
+  .then(module => ({ default: module.ResearchComposer })).catch(() => ({ default: LoadFailed })));
+const WatchComposer = React.lazy(() => import("./views/WatchComposer")
+  .then(module => ({ default: module.WatchComposer })).catch(() => ({ default: LoadFailed })));
 const WorkspaceView = React.lazy(() => import("./views/WorkspaceView")
   .then(module => ({ default: module.WorkspaceView })).catch(() => ({ default: () => <LoadFailed /> })));
 const SettingsPanel = React.lazy(() => import("./views/SettingsPanel")
@@ -40,9 +46,33 @@ function readNavigation(principalId: string): { view?: ViewId; conversationId?: 
 }
 
 export const App: React.FC = () => {
+  const [version, setVersion] = useState(currentSession);
+  const endSession = useCallback(() => {
+    clearAllDrafts();
+    history.replaceState(null, "", location.pathname + location.search);
+    setVersion(retireSession());
+  }, []);
+
+  useEffect(() => {
+    const expire = () => { endSession(); broadcastAuthEnded(); };
+    window.addEventListener(AUTH_ENDED, expire);
+    const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(AUTH_CHANNEL);
+    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) endSession(); };
+    return () => {
+      window.removeEventListener(AUTH_ENDED, expire);
+      channel?.close();
+    };
+  }, [endSession]);
+
+  // Retire the entire console, including drafts in component state and pending dialogs.
+  return <ConsoleSession key={version} version={version} endSession={endSession} />;
+};
+
+function ConsoleSession({ version, endSession }: { version: number; endSession: () => void }) {
+  const retired = () => version !== currentSession();
   const [principalId, setPrincipalId] = useState<string | null>(null);
   const [activeRuntimeEpoch, setActiveRuntimeEpoch] = useState<string>("");
-  const [authChecked, setAuthChecked] = useState(false);
+  const [authChecked, setAuthChecked] = useState(version !== 0);
   const [tokenInput, setTokenInput] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [canManageSettings, setCanManageSettings] = useState(false);
@@ -127,6 +157,7 @@ export const App: React.FC = () => {
   const creatingConversationRef = useRef(false);
 
   const changeDraft = (key: string, content: string, expected?: string) => {
+    if (retired()) return;
     if (expected !== undefined && (readDraft<string>(key) ?? "") !== expected) return;
     if (content) writeDraft(key, content);
     else clearDraft(key);
@@ -214,6 +245,7 @@ export const App: React.FC = () => {
   }, [principalId, canResearch, refreshBudget]);
 
   const refreshGlobalData = useCallback(async (restoreFor?: string) => {
+    if (retired()) return;
     const myRefreshSeq = ++refreshSeqRef.current;
     const selSeqAtStart = selectionSeqRef.current;
     const [cRes, aRes, dRes] = await Promise.all([
@@ -223,9 +255,10 @@ export const App: React.FC = () => {
 
       refreshBudget(),
     ]);
+    if (retired() || myRefreshSeq !== refreshSeqRef.current) return;
     const access = cRes.data.cognitiveAccess;
     const wiki = access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
-    if (myRefreshSeq !== refreshSeqRef.current) return;
+    if (retired() || myRefreshSeq !== refreshSeqRef.current) return;
     // Older consoles omit cognitiveAccess. Let the research endpoint
     // advertise its own capability, without exposing an unbound capture form.
     setProbeResearch(cRes.status === 200 && (access === undefined || access === "standard"));
@@ -307,7 +340,7 @@ export const App: React.FC = () => {
   }, [principalId, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId]);
 
   const rememberNavigation = (view: ViewId, conversationId: string | null) => {
-    if (!principalId) return;
+    if (retired() || !principalId) return;
     try {
       sessionStorage.setItem(`aegispi:v2:navigation:${principalId}`, JSON.stringify({ view, conversationId }));
     } catch {}
@@ -341,6 +374,7 @@ export const App: React.FC = () => {
 
   const deleteConversation = async (item: ConversationItem) => {
     const { data } = await api.deleteConversation(item);
+    if (retired()) return;
     if (!data.ok) return data.code === "conversation_busy" ? "会话仍有运行或待处理事项，完成后可删除。" : "无法删除会话，请刷新后重试。";
     if (principalId) clearConversationDrafts(principalId, item.runtimeEpoch, item.conversationId);
     setConversations((current) => current.filter((entry) => entry.conversationId !== item.conversationId || entry.runtimeEpoch !== item.runtimeEpoch));
@@ -360,11 +394,12 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
+    if (version !== 0) return;
     clearLegacyChatRetries();
     void (async () => {
       try {
         const me = await api.me();
-        if (me.status !== 200 || !me.data.ok || !me.data.principalId) return;
+        if (retired() || me.status !== 200 || !me.data.ok || !me.data.principalId) return;
         setPrincipalId(me.data.principalId);
         setCanManageSettings(Boolean(me.data.canManageSettings));
         setCanManageWorkspace(Boolean(me.data.canManageWorkspace));
@@ -422,6 +457,7 @@ export const App: React.FC = () => {
     setLoginError(null);
     try {
       const res = await api.login(tokenInput);
+      if (retired()) return;
       if (res.status !== 200 || !res.data.ok || !res.data.principalId) {
         setLoginError(res.status === 429 ? "尝试过于频繁，请稍后再试。" : "口令错误，请核对本机控制台口令。");
         return;
@@ -437,61 +473,10 @@ export const App: React.FC = () => {
     }
   };
 
-  const endSession = useCallback(() => {
-    clearAllDrafts();
-    refreshSeqRef.current += 1;
-    budgetSeq.current += 1;
-    setTodayChargedMu(0);
-    setTodayBoundMu(0);
-    heldBudget.current = 0;
-    setTodayHeldMu(0);
-    setTodayLimitMu(5_000_000);
-    selectionSeqRef.current = 0;
-    selectedIdRef.current = null;
-    history.replaceState(null, "", location.pathname + location.search);
-    setPendingWikiCount(0);
-    setPendingApprovalCount(0);
-    setPrincipalId(null);
-    setVaultPath(undefined);
-    setCognitiveItemId(undefined);
-    setCaptureRequest(0);
-    setCanManageSettings(false);
-    setCanManageWorkspace(false);
-    setCanCapture(false);
-    setProbeResearch(false);
-    setCanResearch(false);
-    setConversationManagement(false);
-    setConversationDialog(undefined);
-    setResearchDraft(undefined);
-    setResearchTarget(undefined);
-    setWatchDraft(undefined);
-    setWatchTarget(undefined);
-    setSettingsSection(null);
-    setAuditLogOpen(false);
-    setCommandsOpen(false);
-    setModelChoices([]);
-    setChatThinking(null);
-    setAuditTarget(undefined);
-    setRunTarget(undefined);
-    setConversations([]);
-    setSelectedConversationId(null);
-    setTodoReminders([]);
-  }, []);
-
-  useEffect(() => {
-    const expire = () => { endSession(); broadcastAuthEnded(); };
-    window.addEventListener(AUTH_ENDED, expire);
-    const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(AUTH_CHANNEL);
-    if (channel) channel.onmessage = (event) => { if (event.data === AUTH_ENDED) endSession(); };
-    return () => {
-      window.removeEventListener(AUTH_ENDED, expire);
-      channel?.close();
-    };
-  }, [endSession]);
-
   const handleLogout = async () => {
     try {
       const result = await api.logout();
+      if (retired()) return;
       if (!result.data.ok && result.status !== 401) throw new Error("logout");
     } catch {
       showToast("未能注销，请在连接恢复后重试。");
@@ -507,6 +492,7 @@ export const App: React.FC = () => {
     creatingConversationRef.current = true;
     try {
       const res = await api.createConversation("router", title);
+      if (retired()) return;
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
@@ -544,6 +530,7 @@ export const App: React.FC = () => {
 
   const handleFollowUpTodo = async (todoId: string) => {
     const res = await api.followUpTodo(todoId);
+    if (retired()) return;
     if (!res.data.ok || !res.data.conversationId) {
       showToast(res.data.error ?? "无法发起待办跟进。");
       return;
@@ -703,44 +690,54 @@ export const App: React.FC = () => {
           </React.Suspense>
         )}
         {activeView === "approvals" && (
-          <ApprovalsView
-            principalId={principalId}
-            onOpenVaultFile={openVaultFile}
-            onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
-            onWatch={canResearch ? (proposalId) => setWatchDraft({ kind: "proposal", proposalId }) : undefined}
-            onWatchParent={keepWatchProposal}
-            onPendingWiki={setPendingWikiCount}
-            inboxTab={inboxTab} proposalId={proposalId} onNavigate={navigateInbox}
-            cognitiveItemId={cognitiveItemId}
-            captureRequest={captureRequest}
-            settingsOpen={Boolean(settingsSection)}
-            reminders={todoReminders}
-            onFollowUpTodo={handleFollowUpTodo}
-            onJumpToConversation={openConversation}
-            onCreateConversation={handleCreateConversation}
-            onGlobalRefresh={refreshGlobalData}
-            onToast={showToast}
-          />
+          <React.Suspense fallback={<span role="status">正在加载…</span>}>
+            <ApprovalsView
+              principalId={principalId}
+              onOpenVaultFile={openVaultFile}
+              onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
+              onWatch={canResearch ? (proposalId) => setWatchDraft({ kind: "proposal", proposalId }) : undefined}
+              onWatchParent={keepWatchProposal}
+              onPendingWiki={setPendingWikiCount}
+              inboxTab={inboxTab} proposalId={proposalId} onNavigate={navigateInbox}
+              cognitiveItemId={cognitiveItemId}
+              captureRequest={captureRequest}
+              settingsOpen={Boolean(settingsSection)}
+              reminders={todoReminders}
+              onFollowUpTodo={handleFollowUpTodo}
+              onJumpToConversation={openConversation}
+              onCreateConversation={handleCreateConversation}
+              onGlobalRefresh={refreshGlobalData}
+              onToast={showToast}
+            />
+          </React.Suspense>
         )}
         {activeView === "memory" && <React.Suspense fallback={<span role="status">正在加载…</span>}>
           <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
         </React.Suspense>}
       </ConsoleShell>
-      {researchDraft && <ResearchComposer origin={researchDraft}
-        key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
-        onClose={() => setResearchDraft(undefined)}
-        onOpened={(key) => {
-          setResearchDraft(undefined);
-          changeView("workspace");
-          setResearchTarget(key ? taskRef(key) : "list");
-        }} />}
-      {watchDraft && <WatchComposer draft={watchDraft}
-        onClose={() => setWatchDraft(undefined)}
-        onOpened={(watchId) => {
-          setWatchDraft(undefined);
-          changeView("workspace");
-          setWatchTarget(watchId ? { watchId } : "list");
-        }} />}
+      {researchDraft && (
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <ResearchComposer origin={researchDraft}
+            key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
+            onClose={() => setResearchDraft(undefined)}
+            onOpened={(key) => {
+              setResearchDraft(undefined);
+              changeView("workspace");
+              setResearchTarget(key ? taskRef(key) : "list");
+            }} />
+        </React.Suspense>
+      )}
+      {watchDraft && (
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <WatchComposer draft={watchDraft}
+            onClose={() => setWatchDraft(undefined)}
+            onOpened={(watchId) => {
+              setWatchDraft(undefined);
+              changeView("workspace");
+              setWatchTarget(watchId ? { watchId } : "list");
+            }} />
+        </React.Suspense>
+      )}
       <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft || watchDraft ? () => {} : setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation}
         onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
@@ -748,14 +745,16 @@ export const App: React.FC = () => {
         onSave={(title) => title === undefined ? deleteConversation(conversationDialog.item) :
           saveConversation(conversationDialog.item, { title })} />}
       {auditLogOpen && (
-        <AuditLogDrawer
-          target={auditTarget}
-          onClose={() => setAuditLogOpen(false)}
-          onJumpToConversation={(id, runId) => {
-            setAuditLogOpen(false);
-            openConversation(id, { runId });
-          }}
-        />
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <AuditLogDrawer
+            target={auditTarget}
+            onClose={() => setAuditLogOpen(false)}
+            onJumpToConversation={(id, runId) => {
+              setAuditLogOpen(false);
+              openConversation(id, { runId });
+            }}
+          />
+        </React.Suspense>
       )}
       {settingsSection && (
         <React.Suspense fallback={<span role="status">正在加载…</span>}>
@@ -771,4 +770,4 @@ export const App: React.FC = () => {
       )}
     </>
   );
-};
+}

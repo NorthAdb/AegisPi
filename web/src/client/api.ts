@@ -970,9 +970,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ slotName, title }),
     }),
-  getSnapshot: (conversationId: string, epoch?: string) =>
+  getSnapshot: (conversationId: string, epoch?: string, signal?: AbortSignal) =>
     reqJson<ConversationSnapshot>(
       `/api/conversations/${encodeURIComponent(conversationId)}/snapshot${epoch ? `?epoch=${encodeURIComponent(epoch)}` : ""}`,
+      { signal },
     ),
   handoffConversation: (conversationId: string, fields: { runtimeEpoch: string; requestKey: string }) =>
     reqJson<{ ok: boolean; code: string; conversationId?: string }>(`/api/conversations/${encodeURIComponent(conversationId)}/handoff`, {

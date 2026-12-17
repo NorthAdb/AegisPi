@@ -300,7 +300,7 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
           const convId = String(api.conversationId);
           if (options.productionAuthorityRequired && !hasProductionConversation(options.govDb, {
             runtimeEpoch: options.getRuntimeEpoch(), conversationId: convId,
-          })) return { decline: true };
+          })) return { kind: "decline" };
           const dest = options.resolveModelDestinationForConversation(convId);
           if (!dest) return undefined;
           const auth = options.resolveConversationAuth(convId);
@@ -330,7 +330,7 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
                 reason: check.reason,
               },
             });
-            return { decline: true };
+            return { kind: "decline" };
           }
           return undefined;
         },

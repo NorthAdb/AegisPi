@@ -76,6 +76,13 @@ const models = createHostModelsEgress({
   },
   onHttpFetchAttempt() { timing.push("sent"); },
 });
+for (const method of ["getProviders", "getProvider", "refresh", "getAuth", "checkAuth", "login", "logout",
+  "getAvailable", "getAvailableOfType", "getAllAvailable", "stream", "complete", "streamDeferred",
+  "fetchDeferred", "cancelDeferred", "generateImages", "classify"] as const) {
+  assert.throws(() => Reflect.apply(models.models[method], models.models, []), /Direct Models access is disabled/);
+}
+assert.equal("setProvider" in models.models, false);
+assert.deepEqual(timing, []);
 let host: AegisHostRuntime;
 const runtime = createResearchRuntime({ host: () => host, guard: value => assert(!value.includes("RESTRICTED_SYNTHETIC")),
   emit: () => {} });

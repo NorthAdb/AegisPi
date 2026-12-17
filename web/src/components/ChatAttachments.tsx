@@ -46,10 +46,6 @@ export async function normalizeChatAttachmentWithMeta(file: File): Promise<{ fil
   }
 }
 
-export async function normalizeChatAttachment(file: File): Promise<File> {
-  return (await normalizeChatAttachmentWithMeta(file)).file;
-}
-
 export function ChatAttachmentCards({ items, removed, disabled, metaById }: {
   items: ChatAttachment[];
   removed?: (id: string) => void;

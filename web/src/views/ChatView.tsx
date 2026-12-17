@@ -6,7 +6,6 @@ import {
   extractPlainMessageText,
   formatPromptCache,
   type ConversationItem,
-  type ConversationSnapshot,
   type ConversationThinking,
   type ConversationRunSummaryView,
   type MemoryModelContext,
@@ -18,7 +17,8 @@ import { ChatMarkdown } from "../components/ChatMarkdown";
 import { ChatAttachmentCards } from "../components/ChatAttachments";
 import { SaveAnswerToWorkspaceModal, WorkspaceReferenceModal } from "../components/ChatWorkspaceBridge";
 import { useChatAttachments } from "./useChatAttachments";
-import { clearConversationDrafts, clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
+import { useConversationStream } from "./useConversationStream";
+import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
 import { Button, Composer, CopyButton, Modal, TextArea } from "@earendil-works/elanor-react";
 import { ActivityPanel, ActivityTicker, chatTurns, toolActivityLabel, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
@@ -105,11 +105,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
   runTarget,
   onGlobalRefresh,
 }) => {
-  const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
-  const [sseStatus, setSseStatus] = useState("正在同步对话…");
-  const [streamCursor, setStreamCursor] = useState<string>("");
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  const selected = conversations.find((c) => c.conversationId === selectedConversationId);
+  const { snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot } = useConversationStream(
+    principalId, selectedConversationId, selected?.runtimeEpoch ?? activeRuntimeEpoch, setChatError, setChatFeedback,
+  );
   const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; count?: number; vaultCount?: number }>();
   const [switchingAccess, setSwitchingAccess] = useState(false);
   useEffect(() => {
@@ -181,7 +182,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
       (event.target as HTMLElement).closest("button")) event.preventDefault();
   };
   const [showLatest, setShowLatest] = useState(false);
-  const selected = conversations.find((c) => c.conversationId === selectedConversationId);
   const selectedScope = selected?.scopeId;
   const modelTest = selectedScope?.startsWith("scope:model-test:") ?? false;
   const lastUserIndex = snapshot?.messages.map((message) => message.role).lastIndexOf("user") ?? -1;
@@ -208,135 +208,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
     focusedReceipt.current.scrollIntoView({ block: "nearest" });
   }, [focusedRunId, runs.some((run) => run.runId === focusedRunId)]);
 
-  const selectionGenRef = useRef(0);
   const { attachments, attachmentMeta, attachmentDestination, destinationFingerprint, authorizedAttachments,
     rememberConsent, setRememberConsent, setAttachmentConsent, attachmentEnabled, uploading, addAttachments,
     removeAttachment, markSent, isUploading, attachmentIds: getAttachmentIds } =
     useChatAttachments(snapshot, selectionGenRef, inFlight, setChatError);
-  const esRef = useRef<EventSource | null>(null);
-  const lastSeqRef = useRef(0);
-  const streamInstanceRef = useRef<string | null>(null);
-  const partialHistoryRef = useRef<string[]>([]);
-
-  const closeStream = () => {
-    if (esRef.current) {
-      esRef.current.close();
-      esRef.current = null;
-    }
+  const refreshAfterAction = async () => {
+    await reloadSnapshot();
+    await onGlobalRefresh();
   };
-
-  const loadSnapshotAndStream = async (convId: string, epoch: string) => {
-    const myGen = ++selectionGenRef.current;
-    closeStream();
-    // Immediately clear old cards and stale partials on conversation switch
-    setSnapshot(null);
-    setChatFeedback(null);
-    setChatError(null);
-    setSseStatus("加载快照...");
-    lastSeqRef.current = 0;
-    streamInstanceRef.current = null;
-    partialHistoryRef.current = [];
-
-    const snapRes = await api.getSnapshot(convId, epoch).catch(() => null);
-    if (selectionGenRef.current !== myGen) return;
-    if (!snapRes) {
-      setSseStatus("无法连接本机，请重试。");
-      setChatError("无法加载会话。连接恢复后可点「刷新快照」。");
-      return;
-    }
-    if (snapRes.status !== 200 || !snapRes.data?.conversationId) {
-      if (snapRes.status === 403 || snapRes.status === 404) clearConversationDrafts(principalId, epoch, convId);
-      setSseStatus(`快照不可用 (${snapRes.status})`);
-      return;
-    }
-
-    const snap = snapRes.data;
-    setSnapshot(snap);
-    streamInstanceRef.current = snap.streamInstanceId ?? null;
-    lastSeqRef.current = snap.seq ?? 0;
-    setStreamCursor(snap.cursor ?? "");
-
-    const openSse = (cursorParam: string) => {
-      if (selectionGenRef.current !== myGen) return;
-      closeStream();
-      const qs = new URLSearchParams();
-      if (epoch) qs.set("epoch", epoch);
-      if (cursorParam) qs.set("cursor", cursorParam);
-      const es = new EventSource(`/api/conversations/${encodeURIComponent(convId)}/events?${qs.toString()}`);
-      esRef.current = es;
-      setSseStatus("正在连接…");
-      es.onopen = () => {
-        if (selectionGenRef.current === myGen) setSseStatus("已连接");
-      };
-
-      const handleUpdateEvent = (ev: MessageEvent) => {
-        if (selectionGenRef.current !== myGen) return;
-        try {
-          const parsed = JSON.parse(ev.data) as { snapshot?: ConversationSnapshot };
-          const incoming = parsed.snapshot;
-          if (!incoming) return;
-          const incSeq = incoming.seq ?? 0;
-          const incStream = incoming.streamInstanceId ?? null;
-          if (streamInstanceRef.current && incStream && incStream !== streamInstanceRef.current) {
-            // Stream instance rotated -> resync authoritative snapshot
-            void loadSnapshotAndStream(convId, epoch);
-            return;
-          }
-          if (incSeq > 0 && lastSeqRef.current > 0 && incSeq > lastSeqRef.current + 1) {
-            // Sequence gap -> resync authoritative snapshot and replace stale partial
-            void loadSnapshotAndStream(convId, epoch);
-            return;
-          }
-          if (incSeq > 0 && incSeq <= lastSeqRef.current) {
-            return;
-          }
-          lastSeqRef.current = incSeq;
-          streamInstanceRef.current = incStream;
-          setStreamCursor(incoming.cursor ?? "");
-          if (incoming.livePartial?.text) {
-            const prev = partialHistoryRef.current[partialHistoryRef.current.length - 1];
-            if (prev !== incoming.livePartial.text) {
-              partialHistoryRef.current.push(incoming.livePartial.text);
-            }
-          }
-          setSnapshot(incoming);
-        } catch {
-          // ignore malformed frame
-        }
-      };
-
-      es.addEventListener("snapshot", handleUpdateEvent);
-      es.addEventListener("delta", handleUpdateEvent);
-      es.addEventListener("partial", handleUpdateEvent);
-      es.addEventListener("resync", () => {
-        if (selectionGenRef.current !== myGen) return;
-        setSseStatus("正在同步对话…");
-        void loadSnapshotAndStream(convId, epoch);
-      });
-      es.onerror = () => {
-        if (selectionGenRef.current !== myGen) return;
-        setSseStatus("正在重新连接…");
-      };
-    };
-
-    openSse(snap.cursor ?? "");
-    return true;
-  };
-
-  useEffect(() => {
-    if (!selectedConversationId) {
-      closeStream();
-      setSnapshot(null);
-      return;
-    }
-    const conv = conversations.find((c) => c.conversationId === selectedConversationId);
-    const epoch = conv?.runtimeEpoch ?? activeRuntimeEpoch;
-    void loadSnapshotAndStream(selectedConversationId, epoch);
-    return () => {
-      selectionGenRef.current += 1;
-      closeStream();
-    };
-  }, [selectedConversationId, activeRuntimeEpoch]);
 
   useEffect(() => {
     let active = true;
@@ -449,7 +328,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     try {
       const { data } = await api.compactConversation(selectedConversationId, snapshot.runtimeEpoch);
       onToast(data.ok ? (data.code === "compacted" ? "上下文已压缩。" : "当前没有需要压缩的上下文。") : compactFailureMessage(data.code));
-      if (selectionGenRef.current === generation) await loadSnapshotAndStream(selectedConversationId, snapshot.runtimeEpoch);
+      if (selectionGenRef.current === generation) await reloadSnapshot();
     } catch {
       onToast("连接中断，请刷新会话以确认压缩状态。");
     } finally {
@@ -617,7 +496,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
           <div className="flex justify-between">
             <span className="text-muted">连接位置</span>
-            <span className="font-mono text-xs text-ink truncate max-w-[150px]">{streamCursor || "-"}</span>
+            <span className="font-mono text-xs text-ink truncate max-w-[150px]">{snapshot?.cursor || "-"}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-muted">连接状态</span>
@@ -742,7 +621,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 if (!selectedConversationId || refreshingSnapshot) return;
                 setRefreshingSnapshot(true);
                 try {
-                  if (await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch)) {
+                  if (await reloadSnapshot()) {
                     onToast("已刷新最新状态");
                   }
                 } finally { setRefreshingSnapshot(false); }
@@ -933,12 +812,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               principalId={principalId}
               decision={d}
               answerSource="card"
-              onUpdated={async () => {
-                if (selectedConversationId) {
-                  await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
-                }
-                await onGlobalRefresh();
-              }}
+              onUpdated={refreshAfterAction}
             />
           ))}
 
@@ -947,12 +821,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <InlineRoutineDraftCard
               key={`${draftItem.draftId}:v${draftItem.version}`}
               draft={draftItem}
-              onUpdated={async () => {
-                if (selectedConversationId) {
-                  await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
-                }
-                await onGlobalRefresh();
-              }}
+              onUpdated={refreshAfterAction}
             />
           ))}
 
@@ -962,12 +831,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               key={`${p.runtimeEpoch}:${p.proposalId}`}
               principalId={principalId}
               proposal={p}
-              onUpdated={async () => {
-                if (selectedConversationId) {
-                  await loadSnapshotAndStream(selectedConversationId, snapshot?.runtimeEpoch ?? activeRuntimeEpoch);
-                }
-                await onGlobalRefresh();
-              }}
+              onUpdated={refreshAfterAction}
             />
           ))}
 

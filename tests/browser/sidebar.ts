@@ -11,6 +11,7 @@ import { launchReliableHeadlessBrowser } from "../support/cli-helpers.ts";
 // Time moves independently of account state: a timeout is not a payment.
 const cases = ["expired", "pending", "released", "hidden", "offline", "workspace"] as const;
 const replies = new Map<string, unknown>([
+  ["/api/auth/login", { ok: true, principalId: "next" }],
   ["/api/auth/me", { ok: true, principalId: "owner", activeRuntimeEpoch: "test" }],
   ["/api/conversations", { activeRuntimeEpoch: "test", conversations: [] }],
   ["/api/approvals", { ok: true, approvals: [] }],
@@ -106,6 +107,10 @@ try {
     await cdp.send("Page.navigate", { url: "http://127.0.0.1:" + address.port });
     await cdp.waitFor("document.readyState === 'complete' && !!document.querySelector('[data-action=blank-research]')");
     await cdp.evalJs("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+    const initialScripts = await cdp.evalJs<number[]>(`performance.getEntriesByType("resource")
+      .filter(entry => new URL(entry.name).pathname.endsWith(".js"))
+      .map(entry => entry.decodedBodySize)`);
+    const initialScriptBytes = initialScripts.reduce((a, b) => a + b, 0);
     assert.equal(connections, 1);
     assert.ok(events && lists && summaries);
     // Drain the native SSE open/150 ms coalescing cycle first. Require an
@@ -173,8 +178,43 @@ try {
       if (name === "offline") await cdp.evalJs("delete navigator.onLine");
       console.log(name, { initial, navigation, extra, held, bound, used });
     }
+    // Hold the response, end the session, then deliver the old successful write.
+    await clickConsole(cdp, "[data-nav-view=chat]");
+    await cdp.waitFor("!!document.querySelector('[data-action=empty-new-conversation]')");
+    await cdp.evalJs("window.afterResponse()");
+    await cdp.evalJs(`(() => {
+      const send = window.fetch;
+      window.fetch = (url, options) => url === '/api/conversations' && options?.method === 'POST'
+        ? new Promise(resolve => {
+            window.releaseCreate = () => resolve(Response.json({
+              ok: true, conversationId: 'retired-chat', runtimeEpoch: 'test'
+            }));
+          })
+        : url === '/api/auth/me' && !window.releaseMe
+          ? new Promise(resolve => {
+              window.releaseMe = () => resolve(Response.json({ ok: false }, { status: 401 }));
+            })
+          : send(url, options);
+      window.dispatchEvent(new Event("pageshow"));
+      return true;
+    })()`);
+    await clickConsole(cdp, "[data-action=empty-new-conversation]");
+    await cdp.waitFor("typeof window.releaseCreate === 'function' && typeof window.releaseMe === 'function'");
+    await cdp.evalJs("window.dispatchEvent(new Event('aegispi:auth-session-ended'))");
+    await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+    const afterLogout = lists;
+    await cdp.evalJs("window.releaseCreate(); window.afterResponse()");
+    assert.equal(await cdp.evalJs("sessionStorage.getItem('aegispi:v2:navigation:owner')?.includes('retired-chat') ?? false"), false);
+    assert.equal(lists, afterLogout, "A retired create response must not trigger an authenticated refresh");
+    await cdp.evalJs("document.querySelector('[data-login-token]').focus()");
+    await cdp.send("Input.insertText", { text: "synthetic-console" });
+    await clickConsole(cdp, "[data-action=login]");
+    await cdp.waitFor("history.state?.owner === 'next' && !!document.querySelector('[data-action=empty-new-conversation]')");
+    await cdp.evalJs("window.releaseMe(); window.afterResponse()");
+    assert.equal(await cdp.evalJs("history.state?.owner"), "next", "Stale 401 must not retire a new session");
     assert.deepEqual(await cdp.evalJs("window.aegisUiIssues"), { consoleErrors: [], resizeObserver: [], csp: [], external: [] });
     assert.deepEqual(failures, []);
-    console.log(JSON.stringify({ status: "PASS", sidebarExpiryChecks: cases.length }));
+    console.log(JSON.stringify({ status: "PASS", sidebarExpiryChecks: cases.length, staleSessionChecks: 2,
+      initialScriptCount: initialScripts.length, initialScriptBytes }));
   } finally { await browser.close(); }
 } finally { server.closeAllConnections(); server.close(); }

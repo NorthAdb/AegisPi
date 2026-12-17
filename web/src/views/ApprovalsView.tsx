@@ -137,13 +137,16 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
   const reloadCognitive = useCallback(() => setCogRefresh((v) => v + 1), []);
 
+  const governanceSeq = useRef(0);
   const loadGovernance = useCallback(async () => {
+    const seq = ++governanceSeq.current;
     const [aRes, dRes, rRes] = await Promise.all([
       api.listApprovals(),
       api.listDecisions(),
       api.listRules(),
       refreshTodos(),
     ]);
+    if (seq !== governanceSeq.current) return;
     if (aRes.data.ok) {
       for (const item of aRes.data.approvals) {
         if (item.approvalState !== "PENDING" || item.expired || item.draftRedacted) {
@@ -164,7 +167,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   }, [principalId, refreshTodos]);
 
   useEffect(() => {
-    void loadGovernance();
+    void loadGovernance().catch(() => onToast("无法加载审批和规则，请刷新重试。"));
+    return () => { governanceSeq.current++; };
   }, [loadGovernance]);
 
   useEffect(() => {

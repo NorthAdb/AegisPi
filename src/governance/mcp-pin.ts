@@ -513,28 +513,6 @@ export function quarantineMissingMcpTools(
 }
 
 /**
- * C4: Explicitly persists an observed definition for a quarantined/revoked tool so human review
- * always reflects the latest live schema.
- */
-export function recordObservedDriftDefinition(
-  db: DatabaseSync,
-  params: { serverId: string; observedDef: McpToolDefinitionInput; now: number },
-): { canonicalDefJson: string; schemaSha256: string } {
-  const { canonicalDefJson, schemaSha256 } = computeMcpToolFingerprint(params.observedDef);
-  withImmediateTx(db, () => {
-    db.prepare(
-      `UPDATE mcp_tool_pins
-          SET canonical_def_json = ?,
-              observed_schema_sha256 = ?,
-              present_in_last_list = 1,
-              updated_at = ?
-        WHERE server_id = ? AND tool_name = ? AND state IN ('QUARANTINED','REVOKED')`,
-    ).run(canonicalDefJson, schemaSha256, params.now, params.serverId, params.observedDef.name);
-  });
-  return { canonicalDefJson, schemaSha256 };
-}
-
-/**
  * S2-P0-3b: Returns full canonical definition, presence state, & freshly computed observed SHA-256 for human Pin review.
  */
 export function inspectStoredMcpToolPin(row: McpToolPinRow): {

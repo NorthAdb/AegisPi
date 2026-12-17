@@ -43,6 +43,8 @@ type Run = {
   exitCode: number | null; signal: string | null; durationMs: number; notRunReason?: string;
   receipt?: ReturnType<typeof receipts>;
   browser?: "edge" | "chrome" | "default";
+  testLocation?: string;
+  browserWaitTimeout?: boolean;
   comparisonIssue?: "signed_close_focus" | "signed_settings_write" | "unexpected";
 };
 const commands: Run[] = [];
@@ -118,7 +120,7 @@ const publicFields = new Set((
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
   "subjectIndex existing subjectChecks auditA01 auditA02 auditA03 auditA05 auditA06 auditA07 visibleHistory adjacentScopeAndQualifierCases publicationEvents " +
-  "samples sidebarChecks sidebarExpiryChecks drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names auditA16Suffix " +
+  "samples sidebarChecks sidebarExpiryChecks staleSessionChecks initialScriptCount initialScriptBytes drawerEvents drawerFrames drawerState tapXY researchGlyphs viewportWidth expectedGlyphs platformGlyphs inkGlyphs distinctGlyphs auditNamedScope auditRecordTime auditA13 auditA16 auditA16Adjacent auditA16Fields auditA16Ambiguous auditA16Names auditA16Suffix " +
   "focusStates focusGuards engineParts reducedMotion systemProbes profileNo phaseReached durationMs childExit timedOut echoed temporaryMatch atomicWrite canonicalRoot " +
   "calendar mode cancelOrders unresolved precise uncertain incorrect " +
   "staleReadReferences materialMatrix passed total R05 missing repeat correction conflict classification incomplete verified " +
@@ -254,6 +256,11 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
     // Preserve only the failure classification. Other failures, setup
     // omissions and signals must still fail the hosted job.
     const diagnostic = child?.stderr ?? "";
+    // Publish only the registered script and numeric coordinates, never raw stderr or selectors.
+    const script = scriptRoot ? entry : program;
+    const frames = diagnostic.replaceAll("\\", "/").match(/tests\/[A-Za-z0-9/_.-]+\.ts:\d+(?::\d+)?/gu) ?? [];
+    row.testLocation = frames.find(frame => frame.startsWith(script + ":"));
+    row.browserWaitTimeout = diagnostic.includes("Browser waitFor timed out");
     const expectedFocus = diagnostic.includes("Browser waitFor timed out (20000ms): " +
       "document.activeElement.matches('[data-close-drawer=threads]')");
     if (row.exitCode === 1 && (browser === "edge" || browser === "chrome") && expectedFocus && (

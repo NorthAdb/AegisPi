@@ -236,7 +236,7 @@ export class ShadowReplay {
           return undefined;
         },
       }),
-      hook(CompactionTask, { beforeCompact: () => ({ decline: true }) }),
+      hook(CompactionTask, { beforeCompact: () => ({ kind: "decline" }) }),
     ],
   });
 

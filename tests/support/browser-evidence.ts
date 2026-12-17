@@ -5,7 +5,6 @@ import type { MinimalCdpClient } from "./cli-helpers.ts";
 
 export async function clickConsole(cdp: MinimalCdpClient, selector: string, last = false) {
   const element = `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).at(${last ? -1 : 0})`;
-  await cdp.waitFor(`Boolean(${element})`);
   const point = `(() => {
     const node = ${element};
     if (!node || node.disabled) return null;
@@ -18,8 +17,15 @@ export async function clickConsole(cdp: MinimalCdpClient, selector: string, last
     const found = document.elementFromPoint(x, y);
     return found && node.contains(found) ? { x, y } : null;
   })()`;
-  await cdp.waitFor(`Boolean(${point})`);
-  const position = await cdp.evalJs<{ x: number; y: number }>(point);
+  // Use the coordinates from the successful check. Never repeat a dispatched action.
+  const position = await cdp.waitFor<{ x: number; y: number }>(`(async () => {
+    const node = ${element};
+    const first = ${point};
+    if (!first) return null;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const next = ${point};
+    return node === ${element} && next && first.x === next.x && first.y === next.y ? next : null;
+  })()`);
   await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...position, button: "left", clickCount: 1 });
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...position, button: "left", clickCount: 1 });
 }

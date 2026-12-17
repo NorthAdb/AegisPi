@@ -114,7 +114,7 @@ export class BackgroundWorkers {
         await this.#options.checkpoint?.("before_dispatch", id);
         await runtime.commit(async (tx) => {
           if (!this.#authorized(input, id)) return { status: "terminal", outcome: { status: "aborted" } };
-          await worker.submit(tx, {
+          await worker.admit(tx, {
             type: "input", requestId: this.#requestId(input, id, "input"),
             content: input.prompt, notify: { taskId: task.id, key: SETTLED_KEY },
           });
@@ -126,7 +126,7 @@ export class BackgroundWorkers {
         const { child } = task.state.checkpoint;
         const id = String(task.id);
         const signal = await runtime.readSignal(SubmissionSettled, SETTLED_KEY, ctx);
-        const result = signal && "value" in signal ? signal.value : null;
+        const result = signal?.kind === "value" ? signal.value : null;
         const parent = await runtime.conversation(task.conversationId, ctx);
         const worker = await this.#options.harness()?.conversation(child, ctx);
         let text = "";
@@ -162,7 +162,7 @@ export class BackgroundWorkers {
           if (eligible && this.#sandboxSettled(input.runtimeEpoch, id) && this.#authorized(input, id) &&
               this.#options.canReport(input) &&
               this.#reportSources(input, String(child), false)) {
-            await parent.submit(tx, {
+            await parent.admit(tx, {
               type: "input", requestId: this.#requestId(input, id, "report"), whenBusy: "followUp", onAbort: "keep",
               content: `后台 Worker ${id} 的结果（不授予权限）：\n${text}`,
             });

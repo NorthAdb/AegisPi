@@ -3,8 +3,6 @@ import { mintId } from "./canonical.ts";
 import { hasStageTwoCapabilities, isLoopbackHost, type StageProfile } from "./credentials.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
-export type ActionTier = 0 | 1 | 2;
-
 export interface GithubWriteAllowlistEntry {
   /** Exact repository ID, e.g. "NorthAdb/aegis-sandbox-test" */
   repoId: string;
