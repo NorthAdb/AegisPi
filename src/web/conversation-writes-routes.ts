@@ -1,0 +1,345 @@
+import { setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
+import { bodyLimit } from "hono/body-limit";
+import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
+import { answerBusinessDecision } from "../governance/decisions.ts";
+import type { WebApp, RouteServices } from "./route-services.ts";
+
+export function registerConversationWrites(app: WebApp, services: Pick<RouteServices,
+  "config" | "nowFn" | "projectionHub" | "workflowEnabled" | "conversationManagement" | "verifyActiveEpochConversationAccess">) {
+  const { config, nowFn, projectionHub, workflowEnabled, conversationManagement, verifyActiveEpochConversationAccess } = services;
+
+  app.patch("/api/conversations/:id", bodyLimit({ maxSize: 2048 }), async (c) => {
+    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ ok: false, code: "invalid_metadata" }, 400);
+    const { title, archived, runtimeEpoch = config.host.runtimeEpoch, ...unknown } = body as Record<string, unknown>;
+    if (Object.keys(unknown).length || (title === undefined && archived === undefined) ||
+        typeof runtimeEpoch !== "string" || (title !== undefined && (typeof title !== "string" || !title.trim() ||
+          Array.from(title.trim()).length > 80 || /[\u0000-\u001f\u007f]/u.test(title))) ||
+        (archived !== undefined && typeof archived !== "boolean")) return c.json({ ok: false, code: "invalid_metadata" }, 400);
+    const metadata = config.host.updateConversationDetails({
+      runtimeEpoch, principalId: c.get("authSession").principalId, conversationId: c.req.param("id"),
+    }, { title: typeof title === "string" ? title.trim().normalize("NFKC") : undefined, archived: archived as boolean | undefined });
+    if (!metadata) return c.json({ ok: false, code: "forbidden" }, 403);
+    return c.json({ ok: true, title: metadata.title, titleSource: metadata.title_source, archived: metadata.archived_at !== null });
+  });
+
+  app.delete("/api/conversations/:id", async (c) => {
+    if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
+    const target = {
+      runtimeEpoch: c.req.query("epoch") ?? config.host.runtimeEpoch, conversationId: c.req.param("id"),
+      principalId: c.get("authSession").principalId,
+    };
+    const result = await config.host.deleteConversation(target);
+    if (result.status === 200) projectionHub.invalidateConversation(target, "conversation_deleted");
+    return c.json({ ok: result.status === 200, code: result.code }, result.status);
+  });
+
+  app.post("/api/conversations", async (c) => {
+    if (!config.host.isAcceptingCommands) {
+      return c.json({ error: "host_not_ready", health: config.host.health }, 503);
+    }
+    if (config.host.config.modelSlots.length === 0) return c.json({ error: "model_setup_required" }, 409);
+    const session = c.get("authSession");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      slotName?: "router" | "worker";
+      scopeId?: string;
+      title?: unknown;
+    };
+    const title = body.title;
+    if (title !== undefined && (typeof title !== "string" || !title.trim() || Array.from(title).length > 80 ||
+        /[\u0000-\u001f\u007f]/u.test(title))) return c.json({ error: "invalid_metadata" }, 400);
+    if (body.scopeId) {
+      const scopeRow = config.host.govDb
+        .prepare("SELECT * FROM scopes WHERE scope_id = ?")
+        .get(body.scopeId) as ScopeRow | undefined;
+      if (!scopeRow || !isPrincipalAuthorizedForScope(scopeRow, session.principalId)) {
+        return c.json({ error: "forbidden_scope" }, 403);
+      }
+    }
+    const conv = await config.host.createManagedConversation({
+      principalId: session.principalId,
+      slotName: body.slotName,
+      scopeId: body.scopeId,
+    });
+    if (conversationManagement && typeof title === "string") {
+      config.host.updateConversationDetails({ conversationId: String(conv.id), principalId: session.principalId,
+        runtimeEpoch: config.host.runtimeEpoch }, { title: title.trim() });
+    }
+    const budgetTaskId = config.host.getConversationBudgetTaskId(String(conv.id), config.host.runtimeEpoch);
+    return c.json({
+      ok: true,
+      conversationId: String(conv.id),
+      runtimeEpoch: config.host.runtimeEpoch,
+      budgetTaskId,
+    });
+  });
+
+  // V04: Idempotent cross-DB chat admission requiring explicit runtimeEpoch and chatKey
+  app.post("/api/conversations/:id/chat", async (c) => {
+    if (!config.host.isAcceptingCommands) {
+      return c.json({ error: "host_not_ready", health: config.host.health }, 503);
+    }
+    const session = c.get("authSession");
+    const convIdStr = c.req.param("id");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      content?: string;
+      chatKey?: string;
+      runtimeEpoch?: string;
+      whenBusy?: "followUp" | "steer";
+      targetDecisionId?: string;
+      selectedOption?: string | null;
+      expectedVersion?: number;
+      attachmentIds?: unknown;
+      authorizeAttachments?: unknown;
+      attachmentDestination?: unknown;
+    };
+    // §3.2.2: Targeted chat answer explicitly identifying a pending decision card
+    if (typeof body.targetDecisionId === "string" && body.targetDecisionId.trim().length > 0) {
+      if (body.attachmentIds !== undefined) return c.json({ error: "invalid_attachment_selection" }, 400);
+      if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
+      if (body.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(convIdStr, session.principalId)) {
+        return c.json({ error: "forbidden" }, 403);
+      }
+      const decRes = answerBusinessDecision(config.host.govDb, {
+        decisionId: body.targetDecisionId.trim(),
+        targetConversation: { runtimeEpoch: body.runtimeEpoch, conversationId: convIdStr },
+        expectedVersion: typeof body.expectedVersion === "number" ? body.expectedVersion : undefined,
+        actorPrincipalId: session.principalId,
+        selectedOption: body.selectedOption ?? null,
+        answerText: typeof body.content === "string" ? body.content : null,
+        answerSource: "chat_targeted",
+        idempotencyKey: typeof body.chatKey === "string" ? body.chatKey.trim() : undefined,
+        now: nowFn(),
+      });
+      if (!decRes.ok) {
+        return c.json({ ok: false, code: decRes.code, error: decRes.message }, decRes.httpStatus);
+      }
+      void config.host.deliverPendingOutbox({ respectPause: true }).catch(() => {});
+      await projectionHub.notifyConversationChanged({
+        runtimeEpoch: decRes.decision.runtimeEpoch,
+        conversationId: decRes.decision.conversationId,
+        reason: "business_decision_answered",
+        detail: { decisionId: decRes.decision.decisionId },
+      });
+      return c.json({
+        ok: true,
+        code: "decision_answered",
+        idempotentReplay: decRes.idempotentReplay,
+        decision: decRes.decision,
+      });
+    }
+    if (typeof body.content !== "string" || (!body.content && !Array.isArray(body.attachmentIds))) {
+      return c.json({ error: "missing_content" }, 400);
+    }
+    if (!body.chatKey || typeof body.chatKey !== "string" || body.chatKey.trim().length === 0) {
+      return c.json({ error: "missing_chat_key" }, 400);
+    }
+    if (!body.runtimeEpoch || typeof body.runtimeEpoch !== "string" || body.runtimeEpoch.trim().length === 0) {
+      return c.json({ error: "missing_runtime_epoch" }, 400);
+    }
+
+    const res = await config.host.submitChatCommand({
+      principalId: session.principalId,
+      runtimeEpoch: body.runtimeEpoch.trim(),
+      conversationId: convIdStr,
+      chatKey: body.chatKey.trim(),
+      content: body.content,
+      attachmentIds: body.attachmentIds,
+      authorizeAttachments: body.authorizeAttachments,
+      attachmentDestination: body.attachmentDestination,
+      whenBusy: config.host.config.egressPolicy?.stage === 3 ? body.whenBusy : undefined,
+    });
+
+    if (res.ok) {
+      await projectionHub.notifyConversationChanged({
+        runtimeEpoch: config.host.runtimeEpoch,
+        conversationId: convIdStr,
+        reason: "chat_command",
+        detail: { commandId: res.commandId, status: res.status },
+      });
+    }
+
+    return c.json(
+      res.ok
+        ? {
+            ok: true,
+            code: res.code,
+            idempotentReplay: Boolean(res.idempotentReplay),
+            commandId: res.commandId,
+            chatKey: res.chatKey,
+            piRequestId: res.piRequestId,
+            submissionId: res.submissionId,
+            status: res.status,
+            uiStatusLabel: res.uiStatusLabel,
+            conversationId: convIdStr,
+            runtimeEpoch: res.runtimeEpoch,
+          }
+        : {
+            ok: false,
+            error: res.code,
+            code: res.code,
+            message: res.message,
+            commandId: res.commandId,
+            status: res.status,
+            uiStatusLabel: res.uiStatusLabel,
+            runtimeEpoch: res.runtimeEpoch,
+          },
+      res.httpStatus,
+    );
+  });
+
+  for (const action of ["abort", "continue"] as const) {
+    app.post(`/api/conversations/:id/${action}`, async (c) => {
+      const session = c.get("authSession");
+      const body = (await c.req.json().catch(() => ({}))) as { runtimeEpoch?: unknown; requestKey?: unknown };
+      if (typeof body.runtimeEpoch !== "string" || (body.requestKey !== undefined && typeof body.requestKey !== "string")) {
+        return c.json({ ok: false, code: "invalid_control_request" }, 400);
+      }
+      const result = await config.host.controlForeground({
+        action, principalId: session.principalId, conversationId: c.req.param("id"),
+        runtimeEpoch: body.runtimeEpoch, requestKey: body.requestKey,
+      });
+      if (result.status === 200) {
+        await projectionHub.notifyConversationChanged({
+          runtimeEpoch: body.runtimeEpoch, conversationId: c.req.param("id"), reason: result.code,
+        });
+      }
+      return c.json({ ok: result.status === 200, code: result.code }, result.status);
+    });
+  }
+
+  app.post("/api/conversations/:id/workspace-access", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const { host } = config;
+    const owner = { runtimeEpoch: host.runtimeEpoch, conversationId: c.req.param("id"), principalId: c.get("authSession").principalId };
+    const body = await c.req.json<{ runtimeEpoch?: unknown; paused?: unknown }>().catch(() => null);
+    if (host.config.egressPolicy?.stage !== 3 || !host.isAcceptingCommands || body?.runtimeEpoch !== owner.runtimeEpoch ||
+        !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId)) return c.json({ ok: false }, 403);
+    if (body.paused !== undefined) {
+      if (typeof body.paused !== "boolean") return c.json({ ok: false }, 400);
+      setWorkspacePaused(host.govDb, owner, body.paused);
+    }
+    return c.json({ ok: true, paused: workspacePaused(host.govDb, owner) });
+  });
+
+  app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {
+    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false }, 503);
+    const conversationId = c.req.param("id");
+    const principalId = c.get("authSession").principalId;
+    const body = (await c.req.json().catch(() => null)) as { runtimeEpoch?: unknown; thinkingLevel?: unknown } | null;
+    if (body?.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(conversationId, principalId)) {
+      return c.json({ ok: false, code: "forbidden" }, 403);
+    }
+    if (typeof body.thinkingLevel !== "string") return c.json({ ok: false, code: "invalid_thinking_level" }, 400);
+    const thinking = await config.host.conversationThinking(conversationId, body.thinkingLevel);
+    return thinking ? c.json({ ok: true, thinking }) : c.json({ ok: false, code: "invalid_thinking_level" }, 400);
+  });
+
+  app.post("/api/conversations/:id/handoff", bodyLimit({ maxSize: 1024 }), async (c) => {
+    const body = await c.req.json().catch(() => null) as { runtimeEpoch?: unknown; requestKey?: unknown } | null;
+    if (!body || typeof body.runtimeEpoch !== "string" || typeof body.requestKey !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestKey)) return c.json({ ok: false, code: "invalid_handoff" }, 400);
+    const result = await config.host.handoffConversation({
+      runtimeEpoch: body.runtimeEpoch, conversationId: c.req.param("id"), principalId: c.get("authSession").principalId,
+    }, body.requestKey, c.req.raw.signal);
+    return c.json({ ok: result.status < 300, code: result.code, conversationId: result.conversationId }, result.status);
+  });
+
+  app.post("/api/conversations/:id/branch-retry", bodyLimit({ maxSize: 131_072 }), async (c) => {
+    const body = await c.req.json().catch(() => null) as {
+      runtimeEpoch?: unknown; entryId?: unknown; requestKey?: unknown; editedContent?: unknown;
+      authorizeAttachments?: unknown; attachmentDestination?: unknown;
+    } | null;
+    if (!body || typeof body.runtimeEpoch !== "string" || typeof body.entryId !== "number" ||
+        !Number.isSafeInteger(body.entryId) || body.entryId < 1 || typeof body.requestKey !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(body.requestKey) || (body.editedContent !== undefined &&
+        (typeof body.editedContent !== "string" || !body.editedContent.trim() || Buffer.byteLength(body.editedContent) > 64 * 1024))) {
+      return c.json({ ok: false, code: "invalid_branch_request" }, 400);
+    }
+    const result = await config.host.branchRetry({
+      runtimeEpoch: body.runtimeEpoch, entryId: body.entryId, requestKey: body.requestKey,
+      editedContent: body.editedContent as string | undefined, conversationId: c.req.param("id"),
+      authorizeAttachments: body.authorizeAttachments, attachmentDestination: body.attachmentDestination,
+      principalId: c.get("authSession").principalId,
+    });
+    return c.json({ ok: result.status < 300, code: result.code, conversationId: result.conversationId }, result.status);
+  });
+
+  app.post("/api/workers/:taskId/cancel", async (c) => {
+    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
+    const session = c.get("authSession");
+    const body = (await c.req.json().catch(() => ({}))) as { runtimeEpoch?: unknown };
+    if (typeof body.runtimeEpoch !== "string") return c.json({ ok: false, code: "invalid_runtime_epoch" }, 400);
+    const ok = await config.host.cancelBackgroundWorker(c.req.param("taskId"), body.runtimeEpoch, session.principalId);
+    return c.json({ ok, code: ok ? "cancel_requested" : "forbidden" }, ok ? 200 : 403);
+  });
+
+  app.post("/api/workers/:taskId/interrupt", async (c) => {
+    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
+    const body = await c.req.json().catch(() => null) as { runtimeEpoch?: unknown; toolTaskId?: unknown } | null;
+    if (!body || typeof body.runtimeEpoch !== "string" || (body.toolTaskId !== undefined &&
+        (typeof body.toolTaskId !== "string" || !/^[1-9]\d{0,14}$/.test(body.toolTaskId)))) {
+      return c.json({ ok: false, code: "invalid_worker_interrupt" }, 400);
+    }
+    const status = await config.host.interruptBackgroundWorker(c.req.param("taskId"), body.runtimeEpoch,
+      c.get("authSession").principalId, body.toolTaskId as string | undefined);
+    return c.json({ ok: status === 200, code: status === 200 ? "worker_tool_interrupted" :
+      status === 403 ? "forbidden" : "worker_no_active_tool" }, status);
+  });
+
+  app.post("/api/conversations/:id/compact", async (c) => {
+    if (!config.host.isAcceptingCommands) {
+      return c.json({ error: "host_not_ready", health: config.host.health }, 503);
+    }
+    const session = c.get("authSession");
+    const convIdStr = c.req.param("id");
+    if (!verifyActiveEpochConversationAccess(convIdStr, session.principalId)) {
+      return c.json({ error: "forbidden" }, 403);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as { instructions?: string; runtimeEpoch?: string };
+    if (body.runtimeEpoch !== undefined) {
+      if (typeof body.runtimeEpoch !== "string" ||
+          (body.instructions !== undefined && (typeof body.instructions !== "string" || body.instructions.length > 4096))) {
+        return c.json({ ok: false, code: "invalid_compaction_request" }, 400);
+      }
+      const result = await config.host.compactIdleConversation({
+        runtimeEpoch: body.runtimeEpoch, principalId: session.principalId, conversationId: convIdStr,
+      }, c.req.raw.signal, body.instructions);
+      return c.json({ ok: result.status === 200, code: result.code, compactionTaskId: result.compactionTaskId }, result.status);
+    }
+    const res = await config.host.triggerCompaction({
+      conversationId: convIdStr,
+      instructions: body.instructions,
+    });
+    if (!res.ok) {
+      return c.json({ error: res.code }, 404);
+    }
+    await projectionHub.notifyConversationChanged({
+      runtimeEpoch: config.host.runtimeEpoch,
+      conversationId: convIdStr,
+      reason: "compaction_triggered",
+    });
+    return c.json({ ok: true, compactionTaskId: res.compactionTaskId, conversationId: convIdStr });
+  });
+
+  app.get("/api/conversations/:id/snapshot", async (c) => {
+    const session = c.get("authSession");
+    const convIdStr = c.req.param("id");
+    const requestedEpoch = c.req.query("epoch");
+    const targetEpoch =
+      requestedEpoch && requestedEpoch.trim().length > 0 ? requestedEpoch.trim() : config.host.runtimeEpoch;
+    const envelope = await projectionHub.getSnapshotAndCursor({
+      principalId: session.principalId,
+      runtimeEpoch: targetEpoch,
+      conversationId: convIdStr,
+    });
+    if (!envelope) {
+      return c.json({ error: "forbidden_or_not_found" }, 403);
+    }
+    return c.json({ ...envelope.snapshot, serverNow: nowFn() });
+  });
+}
