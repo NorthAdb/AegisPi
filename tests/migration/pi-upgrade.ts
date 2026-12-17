@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { setTimeout } from "node:timers/promises";
+import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
 const baseline = process.argv[2];
@@ -24,21 +26,70 @@ async function load(base: string) {
     backup: () => createPairedBackupSnapshot(data, backup, inspect, checkpoint),
     verify: () => verifyPairedBackupManifest(backup, inspect),
     restore: () => restorePairedBackupSnapshot(data, backup, inspect),
-    async epoch() {
-      const fixture = await openCognitiveFixture(data, vault, "http://127.0.0.1:1/v1");
-      try { return fixture.host.runtimeEpoch; } finally { await fixture.close(); }
-    },
+    open: (url: string): ReturnType<typeof import("../fakes/cognitive-fixture.ts").openCognitiveFixture> =>
+      openCognitiveFixture(data, vault, url),
   };
 }
+
+async function until(check: () => boolean) {
+  const deadline = Date.now() + 30_000;
+  while (!check()) {
+    assert.ok(Date.now() < deadline, "Synthetic decision did not reach its expected state");
+    await setTimeout(50);
+  }
+}
+
 const old = await load(baseline), candidate = await load(".");
-const epoch = await old.epoch();
-assert.ok(epoch);
-const manifest = await old.backup();
-assert.deepEqual(await candidate.verify(), manifest);
-assert.equal(await candidate.epoch(), epoch);
-assert.equal(await candidate.epoch(), epoch);
-assert.deepEqual(await old.verify(), manifest);
-await old.restore();
-assert.equal(await old.epoch(), epoch);
+const server = await startFakeModelServer(path.join(root, "fake"));
+try {
+  const seed = await old.open(server.baseUrl);
+  const epoch = seed.host.runtimeEpoch;
+  assert.ok(epoch);
+  try {
+    await server.queue({ scripts: [
+      { kind: "tool_call", toolCall: { id: "paired", name: "ask_user_decision", arguments: {
+        question: "Select report format", waitKey: "pair", options: [
+          { id: "brief", label: "Brief" }, { id: "detail", label: "Detailed" },
+        ],
+      } } },
+    ] });
+    const conv = await seed.host.createManagedConversation();
+    const submitted = await seed.host.submitChatCommand({ principalId: "owner", conversationId: String(conv.id),
+      runtimeEpoch: epoch, content: "Synthetic report", chatKey: "paired-upgrade" });
+    assert.ok(submitted.ok);
+    await until(() => !!seed.host.govDb.prepare("SELECT 1 FROM business_decisions WHERE state='PENDING'").get());
+  } finally { await seed.close(); }
+
+  // Commit the old host's answer with the dispatcher stopped, exactly before signal delivery.
+  const legacy = (file: string) => import(pathToFileURL(path.resolve(baseline, "src/governance", file)).href);
+  const { openGovernanceDb } = await legacy("db.ts");
+  const { answerBusinessDecision } = await legacy("decisions.ts");
+  const db = openGovernanceDb(path.join(data, "aegis-gov.sqlite")).db;
+  try {
+    const row = db.prepare("SELECT decision_id,version FROM business_decisions WHERE state='PENDING'").get();
+    assert.ok(row);
+    assert.ok(answerBusinessDecision(db, { decisionId: row.decision_id, expectedVersion: row.version,
+      actorPrincipalId: "owner", selectedOption: "brief", answerSource: "card", now: Date.now() }).ok);
+    assert.equal(db.prepare("SELECT state FROM decision_signal_outbox").get().state, "PENDING");
+  } finally { db.close(); }
+
+  const manifest = await old.backup();
+  async function resume(runtime: typeof candidate) {
+    await server.queue({ clear: true, scripts: [{ kind: "text", text: "Synthetic summary" }] });
+    const fixture = await runtime.open(server.baseUrl);
+    try {
+      assert.equal(fixture.host.runtimeEpoch, epoch);
+      const decision = fixture.host.govDb.prepare(`SELECT d.consumed_count, o.state FROM business_decisions d
+        JOIN decision_signal_outbox o USING(decision_id)`);
+      await until(() => decision.get()?.state === "ACKED" && decision.get()?.consumed_count === 1);
+    } finally { await fixture.close(); }
+  }
+  assert.deepEqual(await candidate.verify(), manifest);
+  await resume(candidate);
+  await resume(candidate);
+  assert.deepEqual(await old.verify(), manifest);
+  await old.restore();
+  await resume(old);
+} finally { await server.stop(); }
 removeTestScratch(root, "aegis-sdk-pair-");
-console.log("paired upgrade, reopen and rollback PASS");
+console.log("paired upgrade, decision recovery, reopen and rollback PASS");
