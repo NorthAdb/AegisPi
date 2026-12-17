@@ -22,11 +22,8 @@ import { chatCommandUiStatusLabel, listChatCommandsForConversation } from "../go
 import { listBusinessDecisionsForPrincipal } from "../governance/decisions.ts";
 import { listConversationRunsForPrincipal } from "../governance/runs.ts";
 import type { openOperatorSettings } from "../governance/operator-settings.ts";
-import {
-  checkRecordedSourceReadStillAuthorized,
-  getSourceReadRevocationWatermark,
-  listConversationSources,
-} from "../governance/policy.ts";
+import { reviewConversationSources } from "./conversation-sources.ts";
+import { getSourceReadRevocationWatermark } from "../governance/policy.ts";
 import type { AegisHostRuntime } from "../runtime/harness.ts";
 import type { listOperatorModelCatalog } from "../runtime/models.ts";
 import type { openOperatorConnections } from "../runtime/operator-connections.ts";
@@ -277,18 +274,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const thinking = isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null;
     if (activeEpoch !== config.host.runtimeEpoch || !verifyConversationAccess(targetEpoch, convIdStr, principalId)) return null;
     const now = nowFn();
-    const boundTask = config.host.getConversationBudgetTaskId(convIdStr, targetEpoch);
-    const relatedConvIds = new Set<string>([convIdStr]);
-    if (boundTask) {
-      const boundRows = config.host.govDb
-        .prepare(
-          `SELECT DISTINCT conversation_id FROM budget_task_bindings
-            WHERE runtime_epoch = ? AND owner_task_id = ?`,
-        )
-        .all(targetEpoch, boundTask) as Array<{ conversation_id: string }>;
-      for (const br of boundRows) relatedConvIds.add(br.conversation_id);
-    }
-
     const isWorkerConversation = Boolean(
       config.host.govDb
         .prepare(
@@ -298,40 +283,9 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         .get(targetEpoch, convIdStr),
     );
 
-    // W2-S2: Re-verify live source_read_grants for every recorded source across this conversation AND related
-    // parent/worker conversations (plus recursive parents) BEFORE projecting proposals, messages, drafts, or livePartial!
-    const rawSources = listConversationSources(config.host.govDb, targetEpoch, convIdStr);
-    const authorizedSources: typeof rawSources = [];
-    let revokedSourceCount = 0;
-    const checkedSourceIds = new Set<string>();
-    for (const s of rawSources) {
-      checkedSourceIds.add(s.record_id);
-      const stillOk = checkRecordedSourceReadStillAuthorized(config.host.govDb, {
-        principalId,
-        scopeId: convScope.scope_id,
-        source: s,
-      });
-      if (stillOk.ok) {
-        authorizedSources.push(s);
-      } else {
-        revokedSourceCount++;
-      }
-    }
-    for (const relCid of relatedConvIds) {
-      if (relCid === convIdStr) continue;
-      for (const rs of listConversationSources(config.host.govDb, targetEpoch, relCid)) {
-        if (checkedSourceIds.has(rs.record_id)) continue;
-        checkedSourceIds.add(rs.record_id);
-        const stillOk = checkRecordedSourceReadStillAuthorized(config.host.govDb, {
-          principalId,
-          scopeId: convScope.scope_id,
-          source: rs,
-        });
-        if (!stillOk.ok) {
-          revokedSourceCount++;
-        }
-      }
-    }
+    const { boundTask, relatedConvIds, authorizedSources, revokedSourceCount } = reviewConversationSources(config.host, {
+      runtimeEpoch: targetEpoch, conversationId: convIdStr, principalId, scopeId: convScope.scope_id,
+    });
 
     const proposalRows = config.host.govDb
       .prepare(
@@ -731,40 +685,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   registerConversationQueries(app, config, visibility, workflowEnabled);
-  // Shared live source revocation check for View ③ (/api/approvals) and mutation endpoints (S2-P0-5)
-  const countRevokedSourcesForConversation = (params: {
-    runtimeEpoch: string;
-    conversationId: string;
-    principalId: string;
-    scopeId: string;
-  }): number => {
-    const boundTask = config.host.getConversationBudgetTaskId(params.conversationId, params.runtimeEpoch);
-    const relIds = new Set<string>([params.conversationId]);
-    if (boundTask) {
-      const boundRows = config.host.govDb
-        .prepare(
-          `SELECT DISTINCT conversation_id FROM budget_task_bindings
-            WHERE runtime_epoch = ? AND owner_task_id = ?`,
-        )
-        .all(params.runtimeEpoch, boundTask) as Array<{ conversation_id: string }>;
-      for (const br of boundRows) relIds.add(br.conversation_id);
-    }
-    let revokedCount = 0;
-    const checkedIds = new Set<string>();
-    for (const cid of relIds) {
-      for (const s of listConversationSources(config.host.govDb, params.runtimeEpoch, cid)) {
-        if (checkedIds.has(s.record_id)) continue;
-        checkedIds.add(s.record_id);
-        const stillOk = checkRecordedSourceReadStillAuthorized(config.host.govDb, {
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          source: s,
-        });
-        if (!stillOk.ok) revokedCount++;
-      }
-    }
-    return revokedCount;
-  };
+
   const checkOperatorSettings: MiddlewareHandler<{ Variables: { authSession: AuthSession } }> = async (c, next) => {
     if (!canManageSettings(c.get("authSession").principalId)) {
       return c.json({ ok: false, error: "settings_forbidden" }, 403);
@@ -785,7 +706,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     workflowEnabled,
     conversationManagement,
     verifyActiveEpochConversationAccess,
-    countRevokedSourcesForConversation,
+    countRevokedSourcesForConversation: scope => reviewConversationSources(config.host, scope).revokedSourceCount,
     canManageSettings,
     checkOperatorSettings,
     activeRouterDestination,

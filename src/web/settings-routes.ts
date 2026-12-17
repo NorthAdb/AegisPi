@@ -21,7 +21,6 @@ import {
   vaultGrantId,
   revokeModelDisclosureGrant,
 } from "../governance/policy.ts";
-import type { listOperatorModelCatalog } from "../runtime/models.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerSettings(app: WebApp, services: Pick<RouteServices,

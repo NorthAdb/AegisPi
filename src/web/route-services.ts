@@ -1,3 +1,4 @@
+import type { ConversationSourceScope } from "./conversation-sources.ts";
 import type { createWikiReviewRefs } from "./wiki-review.ts";
 import type { createWikiHttp } from "../runtime/wiki-http.ts";
 import type { Hono, MiddlewareHandler } from "hono";
@@ -24,7 +25,7 @@ export interface RouteServices {
   workflowEnabled: boolean;
   conversationManagement: boolean;
   verifyActiveEpochConversationAccess: (id: string, principalId: string) => boolean;
-  countRevokedSourcesForConversation: (params: { runtimeEpoch: string; conversationId: string; principalId: string; scopeId: string }) => number;
+  countRevokedSourcesForConversation: (scope: ConversationSourceScope) => number;
   canManageSettings: (principalId: string) => boolean;
   checkOperatorSettings: MiddlewareHandler<WebEnv>;
   activeRouterDestination: ReturnType<typeof routerDestination>;

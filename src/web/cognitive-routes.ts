@@ -50,21 +50,28 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
         return c.json({ ok: false, error: "cognitive_request_denied" }, 403);
       }
     };
+  async function readTaskRequest(c: V3Context, invalid: "watch_invalid" | "research_invalid") {
+    const origin = c.req.header("origin");
+    if (!origin || new URL(origin).host !== c.req.header("host")) return c.json({ ok: false, error: "invalid_origin" }, 403);
+    if (Object.keys(c.req.query()).some(key => key !== "scopeId") ||
+        c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      return c.json({ ok: false, error: invalid }, 400);
+    }
+    let body: unknown;
+    try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await c.req.raw.arrayBuffer())); }
+    catch { return c.json({ ok: false, error: invalid }, 400); }
+    const current = () => validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName],
+      nowFn())?.tokenDigest === c.get("authSession").tokenDigest;
+    return { body, current };
+  }
+
   for (const operation of ["options", "choices", "preview", "create", "receipt", "list", "detail", "check", "revise", "cancel", "locate"]) {
     app.post("/api/v3/watch/" + operation, bodyLimit({ maxSize: 64 * 1024,
       onError: c => c.json({ ok: false, error: "too_large" }, 413) }), async c => {
-      const origin = c.req.header("origin");
-      if (!origin || new URL(origin).host !== c.req.header("host")) return c.json({ ok: false, error: "invalid_origin" }, 403);
-      if (Object.keys(c.req.query()).some(key => key !== "scopeId") ||
-          c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
-        return c.json({ ok: false, error: "watch_invalid" }, 400);
-      }
-      let body: unknown;
-      try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await c.req.raw.arrayBuffer())); }
-      catch { return c.json({ ok: false, error: "watch_invalid" }, 400); }
-      const current = () => validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName],
-        nowFn())?.tokenDigest === c.get("authSession").tokenDigest;
-      if (!current()) return c.json({ error: "unauthorized" }, 401);
+      const input = await readTaskRequest(c, "watch_invalid");
+      if (input instanceof Response) return input;
+      if (!input.current()) return c.json({ error: "unauthorized" }, 401);
+      const { body, current } = input;
       return withCognitive(async (ctx, service) => {
         if (!service.canCapture) return ctx.json({ ok: false, error: "watch_blocked" }, 403);
         try {
@@ -87,17 +94,10 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
   for (const operation of ["options", "list", "create", "receipt", "detail", "cancel", "pause", "resume", "locate"]) {
     app.post("/api/v3/research/" + operation, bodyLimit({ maxSize: 64 * 1024,
       onError: c => c.json({ ok: false, error: "too_large" }, 413) }), async c => {
-      const origin = c.req.header("origin");
-      if (!origin || new URL(origin).host !== c.req.header("host")) return c.json({ ok: false, error: "invalid_origin" }, 403);
-      if (Object.keys(c.req.query()).some(key => key !== "scopeId") ||
-          c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
-        return c.json({ ok: false, error: "research_invalid" }, 400);
-      }
-      let body: unknown;
-      try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await c.req.raw.arrayBuffer())); }
-      catch { return c.json({ ok: false, error: "research_invalid" }, 400); }
-      const session = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], nowFn());
-      if (!session || session.tokenDigest !== c.get("authSession").tokenDigest) return c.json({ error: "unauthorized" }, 401);
+      const input = await readTaskRequest(c, "research_invalid");
+      if (input instanceof Response) return input;
+      if (!input.current()) return c.json({ error: "unauthorized" }, 401);
+      const { body } = input;
       return withCognitive((ctx, service) => {
         if (!service.canCapture) return ctx.json({ ok: false, error: "research_unavailable" }, 403);
         try { return ctx.json(service.research(operation, body)); }
