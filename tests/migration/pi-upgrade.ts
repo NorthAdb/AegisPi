@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -20,6 +20,10 @@ const legacyModels: typeof import("../../src/runtime/models.ts") =
   await import(pathToFileURL(path.resolve(baseline, "src/runtime/models.ts")).href);
 const current = listOperatorModelCatalog();
 let removed = 0, changedCost = 0, strict = 0;
+assert.equal(new Set(current.map(p => p.id)).size, current.length);
+for (const provider of current) {
+  assert.equal(new Set(provider.models.map(m => m.id)).size, provider.models.length, provider.id);
+}
 for (const provider of legacyModels.listOperatorModelCatalog()) {
   const models = current.find(item => item.id === provider.id)?.models ?? [];
   for (const model of provider.models) {
@@ -53,7 +57,7 @@ async function load(base: string) {
   return {
     backup: () => createPairedBackupSnapshot(data, backup, inspect, checkpoint),
     verify: () => verifyPairedBackupManifest(backup, inspect),
-    restore: () => restorePairedBackupSnapshot(data, backup, inspect),
+    restore: (directory = backup) => restorePairedBackupSnapshot(data, directory, inspect),
     open: (url: string): ReturnType<typeof import("../fakes/cognitive-fixture.ts").openCognitiveFixture> =>
       openCognitiveFixture(data, vault, url),
   };
@@ -98,23 +102,41 @@ try {
   try {
     const row = db.prepare("SELECT decision_id,version FROM business_decisions WHERE state='PENDING'").get();
     assert.ok(row);
-    assert.ok(answerBusinessDecision(db, { decisionId: row.decision_id, expectedVersion: row.version,
-      actorPrincipalId: "owner", selectedOption: "brief", answerSource: "card", now: Date.now() }).ok);
+    const answer = { decisionId: row.decision_id, expectedVersion: row.version,
+      actorPrincipalId: "owner", selectedOption: "brief", answerSource: "card", now: Date.now() };
+    assert.equal(answerBusinessDecision(db, { ...answer, actorPrincipalId: "observer" }).code, "forbidden");
+    assert.equal(answerBusinessDecision(db, { ...answer, expectedVersion: -1 }).code, "decision_version_conflict");
+    assert.ok(answerBusinessDecision(db, answer).ok);
+    assert.equal(answerBusinessDecision(db, { ...answer, selectedOption: "detail" }).httpStatus, 409);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM decision_signal_outbox").get().n, 1);
     assert.equal(db.prepare("SELECT state FROM decision_signal_outbox").get().state, "PENDING");
   } finally { db.close(); }
 
   const manifest = await old.backup();
+  // Tamper with a disposable copy. Never change the actual rollback pair.
+  const damaged = path.join(root, "damaged");
+  cpSync(backup, damaged, { recursive: true });
+  const manifestPath = path.join(damaged, "paired-backup-manifest.json");
+  writeFileSync(manifestPath, JSON.stringify({ ...manifest, trace_sha256: "0".repeat(64) }));
+  await assert.rejects(candidate.restore(damaged), /digest mismatch/);
+  writeFileSync(manifestPath, JSON.stringify({ ...manifest, runtime_epoch: "unrelated" }));
+  await assert.rejects(candidate.restore(damaged), /epoch, identity or watermark mismatch/);
+
   async function resume(runtime: typeof candidate, expectedRequests: number) {
     await server.queue({ clear: true, scripts: [{ kind: "text", text: "Synthetic summary" }] });
     const fixture = await runtime.open(server.baseUrl);
     try {
       assert.equal(fixture.host.runtimeEpoch, epoch);
-      const decision = fixture.host.govDb.prepare(`SELECT d.consumed_count, o.state FROM business_decisions d
+      await assert.rejects(old.restore(), { name: "InstanceLockBusyError" });
+      await Promise.all(Array.from({ length: 8 }, () => fixture.host.deliverPendingOutbox()));
+      const decision = fixture.host.govDb.prepare(`SELECT d.consumed_count, d.selected_option, o.state FROM business_decisions d
         JOIN decision_signal_outbox o USING(decision_id)`);
       await until(() => decision.get()?.state === "ACKED");
       const conversation = await fixture.host.harness.conversation(conversationId, BACKGROUND_CONTEXT);
       assert.ok(conversation);
       await conversation.waitForIdle(BACKGROUND_CONTEXT);
+      assert.equal(decision.all().length, 1);
+      assert.equal(decision.get()?.selected_option, "brief");
       assert.equal(decision.get()?.consumed_count, 1);
       assert.equal((await server.stats()).totalPhysicalRequests, expectedRequests);
     } finally { await fixture.close(); }
