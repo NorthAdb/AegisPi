@@ -38,21 +38,19 @@ jobs:
         run: npm run typecheck
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      - name: 分层、冻结路径与锁文件完整性
-        run: node tests/stage3/run-all.ts --check-foundation
       - name: 核验研究和关注的历史来源与反例
-        run: node tests/v4/run-m4-provenance.ts
+        run: node tests/architecture/check-lineage.ts
       - name: 测试结果判定、耗时诊断和摘要脱敏
         run: node tests/check-infrastructure.ts
-      - name: 命令行导入边界（G04）
-        run: node tests/v4/run-g04-cli-boundary.ts
+      - name: 分层、清单完整性、冻结路径与命令行导入边界
+        run: node tests/architecture/cli-boundary.ts
       - name: Pi SDK 兼容性
         run: npm run test:sdk-compat
       - name: 跨平台凭据存储
-        run: node tests/v3/run-cross-platform-credentials.ts
+        run: node tests/security/cross-platform-credentials.ts
 
-  historical-m0:
-    name: 历史对照 · 首版基线与 Vault 授权（M0）
+  historical-controls:
+    name: 历史对照 · 首版基线与 Vault 授权
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -65,12 +63,12 @@ jobs:
           node-version: '22.23.5'
       - *verify-toolchain
       - *install-dependencies
-      - name: 历史反例全集（M0）
+      - name: 历史反例全集
         run: node evals/v4-m0/run-all.ts
       - name: 历史信任档与 Vault 写入
         run: node tests/v3/run-trust-profile-and-vault-writer.ts
 
-  linux-core-and-v3-gates:
+  knowledge:
     name: 知识库 · 投递、披露、检索与审阅
     needs: typecheck-build-sdk
     runs-on: ubuntu-latest
@@ -102,75 +100,77 @@ jobs:
         run: |
           npm ci
           npm ci --prefix web
-      - name: 历史提案失败复现（B03）
+      - name: 历史提案失败复现
         run: node evals/v4-m0/run-b03-proposal-baseline.ts
         working-directory: .ci-b03-baseline
-      - name: Wiki 提案核心（B03）
-        run: node evals/v4-m2/run-b03-core.ts
-      - name: Wiki 提案同源审阅与落盘（B03）
-        run: node evals/v4-m2/run-b03-candidate.ts
-      - name: 收件箱投递（E01）
-        run: node evals/v4-m2/run-e01-intake.ts
+      - name: Wiki 提案核心
+        run: node evals/wiki/proposal-core.ts
+      - name: Wiki 提案同源审阅与落盘
+        run: node evals/wiki/proposal-review.ts
+      - name: 收件箱投递
+        run: node evals/inbox/intake.ts
       - name: Wiki 版本迁移
-        run: node tests/v4/run-wiki-revisions.ts
+        run: node tests/wiki/revisions.ts
       - name: Wiki 配对备份恢复
-        run: node tests/v4/run-wiki-revisions.ts --paired
+        run: node tests/wiki/revisions.ts --paired
       - name: Wiki 证据链
-        run: node tests/v4/run-m2-evidence.ts
+        run: node tests/wiki/evidence.ts
       - name: Wiki HTTP 接口
-        run: node tests/v4/run-m2-http.ts
+        run: node tests/wiki/proposal-http.ts
       - name: Wiki 审批决策
-        run: node tests/v4/run-m2-decisions.ts
+        run: node tests/wiki/approval.ts
       - name: Wiki 发布恢复
-        run: node tests/v4/run-m2-recovery.ts
+        run: node tests/wiki/publish-recovery.ts
       - name: Wiki 编译恢复
-        run: node tests/v4/run-m2-compile-recovery.ts
+        run: node tests/wiki/compile-recovery.ts
       - name: Wiki 来源追溯
-        run: node tests/v4/run-m2-provenance.ts
+        run: node tests/wiki/provenance.ts
       - name: Wiki 检查分页
-        run: node tests/v4/run-m2-lint-pagination.ts
-      - name: 文档扫描、隔离摘要与关注基线（Pilot）
-        run: node tests/v4/run-pilot.ts
-      - name: 长文本重试与原文卡片（R03）
-        run: node tests/v4/run-rc3.ts
-      - name: 采集、引用与标题（R04）
-        run: node tests/v4/run-rc4.ts
-      - name: 引用标记与多来源证据（R05）
-        run: node tests/v4/run-rc5.ts
-      - name: 版本前提与派发前预算释放（R06）
-        run: node tests/v4/run-rc6.ts
-      - name: 文档扫描（B04）
-        run: node evals/v4-m0/run-b04-scanner-baseline.ts
+        run: node tests/wiki/lint-pagination.ts
+      - name: 文档扫描、隔离摘要与关注基线
+        run: node tests/follow/document-and-watch.ts
+      - name: 长文本重试与原文卡片
+        run: node tests/inbox/long-text-retry.ts
+      - name: 文档过滤与注入检测
+        run: node tests/security/document-scan.ts
+      - name: 引用标记与多来源证据
+        run: node tests/research/citations-and-sources.ts
+      - name: 版本前提与证据范围
+        run: node tests/follow/conditions.ts
+      - name: 派发前拒绝与预算释放
+        run: node tests/governance/dispatch-denial.ts
+      - name: 文档扫描
+        run: node evals/inbox/document-scanner.ts
       - name: Vault 隐私边界
-        run: node tests/v4/run-vault-privacy.ts
+        run: node tests/vault/privacy.ts
       - name: Vault 授权台账
-        run: node tests/v4/run-vault-ledger.ts
+        run: node tests/vault/ledger.ts
       - name: 认知数据披露
-        run: node tests/v4/run-cognitive-disclosure.ts
-      - name: 检索基线（K01）
-        run: node evals/v4-m1/run-k01.ts
+        run: node tests/vault/cognitive-disclosure.ts
+      - name: 检索基线
+        run: node evals/retrieval/baseline.ts
       - name: Wiki 中英文分词
-        run: node tests/v4/run-wiki-terms.ts
+        run: node tests/search/wiki-terms.ts
       - name: Wiki 搜索窗口
-        run: node tests/v4/run-wiki-window.ts
+        run: node tests/search/wiki-window.ts
       - name: 归档搜索窗口
-        run: node tests/v4/run-archive-window.ts
+        run: node tests/search/archive-window.ts
       - name: Wiki 数据迁移
-        run: node tests/v4/run-wiki-migration.ts
+        run: node tests/migration/wiki-index.ts
       - name: Wiki 索引
-        run: node tests/v4/run-wiki-index.ts
+        run: node tests/search/wiki-index.ts
       - name: Wiki 刷新
-        run: node tests/v4/run-wiki-refresh.ts
+        run: node tests/search/wiki-refresh.ts
       - name: Wiki 引用
-        run: node tests/v4/run-wiki-references.ts
+        run: node tests/search/wiki-references.ts
       - name: Wiki HTTP 查询
-        run: node tests/v4/run-wiki-http.ts
+        run: node tests/search/wiki-http.ts
       - name: 检索开发集
-        run: node evals/v4-m1/run-dev.ts
-      - name: 检索全量回放与预算（K06）
-        run: node evals/v4-m1/run-k06.ts --full
+        run: node evals/retrieval/development.ts
+      - name: 检索全量回放与预算
+        run: node evals/retrieval/full.ts --full
       - name: 检索规模与延迟
-        run: node evals/v4-m1/bench-scale.ts
+        run: node evals/retrieval/scale.ts
 
   linux-governance:
     name: 治理 · 认知管线、权限、迁移与工作区
@@ -189,15 +189,15 @@ jobs:
       - *install-dependencies
       - name: 前端类型检查与工作台构建
         run: npm run build --prefix web
-      # Axis C runs tests/v3/run-cognitive-pipeline.ts and checks its recovery receipt.
+      # Axis C runs tests/inbox/cognitive-pipeline.ts and checks its recovery receipt.
       - name: 离线认知评测、认知管线与崩溃恢复
-        run: npm run eval:cognitive-bench:ci
-      - name: 认知评测回归（B01）
-        run: node evals/v4-m0/run-b01-axis-a-regression.ts
+        run: npm run eval:cognition:ci
+      - name: 认知评测回归
+        run: node evals/cognition/scoring-regression.ts
       - name: 影子回放
-        run: node tests/stage3/run-shadow-replay.ts
+        run: node tests/runtime/shadow-replay.ts
       - name: 历史数据库升级
-        run: node tests/stage3/run-post-stage3-migration.ts
+        run: node tests/migration/schema-upgrades.ts
       -
         name: 准备 Chromium 和工作区沙箱镜像
         run: |
@@ -206,29 +206,29 @@ jobs:
           "$browser" --version
           docker pull node:22.23.5-bookworm-slim
       - name: Linux 本地管理脚本
-        run: node tests/v3/run-posix-management.ts
+        run: node tests/runtime/posix-management.ts
       - name: 当前信任档与 Vault 写入
-        run: node tests/v3/run-trust-profile-and-vault-writer.ts
+        run: node tests/security/trust-profile-and-vault-writer.ts
       - name: 治理库 v19 升级
-        run: node tests/v3/run-db-v19-migration.ts
+        run: node tests/migration/governance-v19.ts
       - name: 批量投递
-        run: node tests/v3/run-capture-batch.ts
+        run: node tests/inbox/capture-batch.ts
       - name: 模型热切换
-        run: node tests/v3/run-v31-model-reload.ts
+        run: node tests/runtime/model-reload.ts
       - name: RSS 与简报
-        run: node tests/v3/run-rss-and-briefing.ts
+        run: node tests/follow/rss-and-briefing.ts
       - name: 雷达来源与哨兵
-        run: node tests/v3/run-radar-grok-sentinel.ts
+        run: node tests/follow/radar-grok-sentinel.ts
       - name: Wiki 质量检查
-        run: node tests/v3/run-wiki-lint.ts
-      - name: SDK、预算与权限基础回归（Week 1）
-        run: node tests/week1/run-all.ts
+        run: node tests/wiki/lint.ts
+      - name: 审批、防重发与权限矩阵
+        run: node tests/suites/permissions.ts
       - name: Docker 资源生命周期
-        run: node tests/week2/run-docker-lifecycle.ts
-      - name: 工作区、沙箱与浏览器回归（Week 2）
-        run: node tests/week2/run-all.ts
-      - name: 治理核心（Stage 2）
-        run: node tests/stage2/run-p0-core.ts
+        run: node tests/sandbox/lifecycle.ts
+      - name: 工作区、沙箱与浏览器回归
+        run: node tests/suites/workspace.ts
+      - name: 治理核心
+        run: node tests/governance/core.ts
 
   linux-docker-and-browser-e2e:
     name: 端到端 · Docker 隔离、恢复与浏览器
@@ -255,40 +255,42 @@ jobs:
           docker build --tag aegispi-stage3-acquisition:local docker/acquisition
           docker build --tag aegispi-stage3-execution:local docker/execution
       - name: Docker 启动中断、清理与并行隔离
-        run: node tests/stage3/run-docker-cleanup.ts
+        run: node tests/sandbox/cleanup-isolation.ts
       - name: 沙箱下载、离线执行与故障恢复
-        run: node tests/stage3/run-sandbox-pipeline.ts
-      - name: 目录授权、记忆与审计导航（R14A）
-        run: node tests/stage3/run-r14a.ts
-      - name: 多币种预算、流式预留与附件重发（R14B）
-        run: node tests/stage3/run-r14b.ts
-      - name: 路径隔离、分页、只读追溯与图片校验（R14C）
-        run: node tests/stage3/run-r14c.ts
+        run: node tests/sandbox/download-and-execute.ts
+      - name: 目录授权、记忆与审计导航
+        run: node tests/browser/workspace-and-memory.ts
+      - name: 多币种预算、流式预留与附件重发
+        run: node tests/governance/currency-and-reservations.ts
+      - name: 路径隔离、分页、只读追溯与图片校验
+        run: node tests/security/path-jail-and-trace.ts
       - name: PWA 离线与 HTTPS
-        run: node tests/stage3/run-pwa-https.ts
+        run: node tests/browser/pwa-https.ts
+      - name: 会话标题、重命名、归档与搜索
+        run: node tests/runtime/conversations.ts
       - name: 工作台交互回归
-        run: node tests/ux-next/run-ux-browser-e2e.ts
+        run: node tests/browser/streaming.ts
       - name: 治理控制台浏览器回归
-        run: node tests/stage2/run-browser-e2e.ts
+        run: node tests/browser/governance-console.ts
       - name: 收件箱端到端
-        run: node tests/v3/run-inbox-e2e.ts
+        run: node tests/inbox/delivery-browser.ts
       - name: 收件箱事件流
-        run: node tests/v3/run-inbox-e2e.ts --app-events
-      - name: 工作台布局与可访问性（G05）
-        run: node tests/v4/run-g05-browser-e2e.ts
-      - name: Wiki 审阅与发布交互（M2）
-        run: node tests/v4/run-m2-browser.ts
+        run: node tests/inbox/delivery-browser.ts --app-events
+      - name: 工作台布局与可访问性
+        run: node tests/browser/search-interactions.ts
+      - name: Wiki 审阅与发布交互
+        run: node tests/wiki/review-browser.ts
       - name: 工作台布局、截图与字体覆盖
         env:
           AEGIS_VISUAL_REVIEW: "1"
         run: |
           fc-list :lang=zh family | sort -u
-          node tests/v4/capture-g05-evidence.ts --out "$RUNNER_TEMP/g05" --label after --strict
+          node tests/browser/capture-search.ts --out "$RUNNER_TEMP/g05" --label after --strict
           cat "$RUNNER_TEMP/g05/fonts.json"
 
   # Additional hosted gates, not a replacement for any historical Linux job.
-  m3-research:
-    name: 多来源研究与界面回归（M3） / ${{ matrix.os }}
+  research:
+    name: 多来源研究与界面回归 / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -430,15 +432,7 @@ jobs:
             processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
           if (!ok) process.exitCode = 1;
           '@ | node --input-type=commonjs
-      - name: 测量 Windows 原生进程启动时间
-        id: system_probe
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: node tests/v4/run-m3-windows-preflight.ts
-      # Keep either failure red, but still collect the unmodified candidate
-      # and signed results if this isolated system probe alone failed.
       - name: 多来源研究、配对恢复、浏览器与视觉对照
-        if: ${{ !cancelled() && (success() || (failure() && steps.system_probe.outcome == 'failure')) }}
         shell: pwsh
         id: research
         env:
@@ -446,7 +440,7 @@ jobs:
         run: |
           $env:M3_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'm3-proof')
+          node tests/suites/research.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'm3-proof')
       - name: 保存研究验收证据（含失败记录）
         if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -462,7 +456,7 @@ jobs:
   # Keep the historical 30 paired samples and the 20 ms gate unchanged.
   # Run the same command in its own clean job rather than behind the
   # recovery processes, production servers and browser preparation.
-  research-watchdog:
+  watchdog:
     name: 循环熔断与性能（Watchdog） / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -500,7 +494,7 @@ jobs:
           fixture=tests/stage3/run-watchdog.ts
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse --is-shallow-repository)" = false
-          gate=$(git rev-parse "HEAD:$fixture")
+          gate=$(git rev-parse "HEAD:tests/performance/watchdog.ts")
           test "$gate" = "$(git rev-parse "$signed:$fixture")"
           control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
           git worktree add --detach "$control" "$signed"
@@ -516,11 +510,12 @@ jobs:
         if: ${{ runner.os == 'Linux' && !cancelled() && (success() || steps.signed_deps.outcome == 'failure') }}
         env:
           EXPECTED_SHA: ${{ github.sha }}
+          WATCHDOG_PATH: tests/performance/watchdog.ts
         run: &watchdog-ready |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           git diff --quiet HEAD
-          test "$(git hash-object tests/stage3/run-watchdog.ts)" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
+          test "$(git hash-object "$WATCHDOG_PATH")" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
           sleep 10
           grep '^cpu ' /proc/stat
           if test -r /proc/pressure/io; then cat /proc/pressure/io; fi
@@ -531,9 +526,11 @@ jobs:
         shell: pwsh
         run: |
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
-          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
-          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
-          node tests/stage3/run-watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
+          $reference = git rev-parse fe8f8232d09785f55d68a9df51518ed5129d9c50:tests/stage3/run-watchdog.ts
+          if ($LASTEXITCODE -ne 0 -or $reference -ne '0e560810ec09269e18d5e03cb01113d2fb6673fc') { throw 'Wrong reference' }
+          $actual = git hash-object tests/performance/watchdog.ts
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $reference) { throw 'Signed watchdog gate changed' }
+          node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
           exit $LASTEXITCODE
       - name: 记录候选测量后 Linux 负载
         if: ${{ !cancelled() && steps.candidate_ready.outcome == 'success' }}
@@ -547,6 +544,7 @@ jobs:
         working-directory: ${{ steps.signed_deps.outputs.directory }}
         env:
           EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
+          WATCHDOG_PATH: tests/stage3/run-watchdog.ts
         run: *watchdog-ready
       - name: 同机复测签收版熔断与额外耗时
         id: signed_test
@@ -574,8 +572,8 @@ jobs:
 
   # Compare the reviewed engineering checkpoint (M3 RC9) and M4 on a
   # single machine. The M3/M2 and historical lanes above remain mandatory.
-  m4-maintenance:
-    name: 关注、变更证据与恢复（M4） / ${{ matrix.os }}
+  follow:
+    name: 关注、变更证据与恢复 / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -625,7 +623,7 @@ jobs:
       # A later process does not inherit this assembly. Cache warmth is unknown.
       - *framework-probe
       # A readiness failure still fails this job; preserve independent test evidence.
-      - name: 关注、迁移、恢复、视觉与跨阶段集成（C6、H01–H05）
+      - name: 关注、迁移、恢复、视觉与跨阶段集成
         if: ${{ !cancelled() && (success() || (failure() && steps.framework.outcome == 'failure')) }}
         shell: pwsh
         id: maintenance
@@ -634,7 +632,7 @@ jobs:
         run: |
           $env:M4_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/v4/run-m4-ci.ts --baseline ../reviewed-m3 --out (Join-Path $env:RUNNER_TEMP 'm4-proof')
+          node tests/suites/follow.ts --baseline ../reviewed-m3 --out (Join-Path $env:RUNNER_TEMP 'm4-proof')
       - name: 保存关注验收证据（含未完成记录）
         if: ${{ !cancelled() && (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

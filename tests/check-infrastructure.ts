@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import { checks } from "./check.ts";
 import assert from "node:assert/strict";
-import { firstTokenMs, performanceVerdict, performanceExitCode } from "./stage3/perf-verdict.ts";
-import { commandSummary } from "./v4/ci-summary.ts";
+import { firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
+import { commandSummary } from "./support/ci-summary.ts";
 import { watchdogRow } from "./watchdog-summary.ts";
 
 for (const [, ...commands] of Object.values(checks)) {
@@ -39,11 +39,11 @@ assert.match(watchdogRow("candidate", "failure", ""), /未完成/);
 
 const summary = commandSummary([
   ...Array.from({ length: 6 }, (_, n) => ({
-    command: "node tests/v4/run-case-" + n + ".ts --out PRIVATE", status: "PASS" as const,
+    command: "node tests/example/run-case-" + n + ".ts --out PRIVATE", status: "PASS" as const,
     checkout: "candidate", durationMs: 1000 * n,
   })),
-  { command: "node tests/v4/run-a.ts --paired", status: "FAIL", checkout: "PRIVATE", browser: "PRIVATE", durationMs: 42 },
-  { command: "node tests/v4/run-b.ts", status: "NOT_RUN", checkout: "candidate", durationMs: 0 },
+  { command: "node tests/example/run-a.ts --paired", status: "FAIL", checkout: "PRIVATE", browser: "PRIVATE", durationMs: 42 },
+  { command: "node tests/example/run-b.ts", status: "NOT_RUN", checkout: "candidate", durationMs: 0 },
 ]);
 assert.match(summary, /run-a\.ts \(paired\)/);
 assert.doesNotMatch(summary, /PRIVATE|run-case-0/);
