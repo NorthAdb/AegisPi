@@ -106,8 +106,6 @@ import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/t
 import { TodoReminderPoller } from "../capabilities/timers/todo-reminders.ts";
 import {
   expireOverdueBusinessDecisions,
-  listPendingDecisionOutboxItems,
-  recordDecisionOutboxOutcome,
 } from "../governance/decisions.ts";
 import { openGovernanceDb, withImmediateTx, writeAuditEvent, type GovDbPragmas } from "../governance/db.ts";
 import { bindConversationRunTask, bindWorkerConversationToRun, conversationRunId, finishConversationRun, getConversationRunForTask } from "../governance/runs.ts";
@@ -125,19 +123,16 @@ import {
   type PairedCheckResult,
 } from "../governance/recovery.ts";
 import {
-  listPendingOutboxItems,
   recordOutboxDeliveryOutcome,
-  type DuplicateCheckOutcome,
   type SdkSignalOutcome,
 } from "../governance/signal-outbox.ts";
 import {
   AEGIS_POLICY_EXTENSION_NAME,
-  AegisApprovalSignal,
   createAegisPolicyExtension,
   createCustomMcpExtension,
   type ManagedWorkspaceWriteHandler,
 } from "./extensions/aegis-policy.ts";
-import { AegisDecisionSignal } from "./extensions/decision-tool.ts";
+import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
 import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
 import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
@@ -310,14 +305,6 @@ export interface AegisHostConfig {
   injectChatReconcileReadFailure?: (cmd: ChatCommandRow) => string | null;
 }
 
-interface OutboxDeliveryResult {
-  approvalId: string;
-  signalKey: string;
-  sdkResult: string;
-  duplicateCheck?: DuplicateCheckOutcome;
-  action: string;
-}
-
 export interface ChatCommandReconcileReport {
   commandId: string;
   chatKey: string;
@@ -383,30 +370,6 @@ type ConversationActionResult = {
   conversationId?: string;
   compactionTaskId?: number;
 };
-
-/**
- * Inspects Pi's persisted task memos to verify whether a previously delivered signal
- * under (signalName, key) matches the expected canonical JSON payload.
- */
-function verifyDuplicateSignalValue(
-  memos: Readonly<Record<string, unknown>> | undefined,
-  signalName: string,
-  deliveryKey: string,
-  expectedPayload: Record<string, unknown>,
-): DuplicateCheckOutcome {
-  if (!memos) return "unverifiable";
-  const memoKey = `pi.signal.${signalName}/${deliveryKey}`;
-  const stored = memos[memoKey];
-  if (!stored || typeof stored !== "object" || !("value" in stored)) {
-    return "unverifiable";
-  }
-  const storedVal = (stored as { value: unknown }).value;
-  try {
-    return canonicalJson(storedVal) === canonicalJson(expectedPayload) ? "matched" : "conflict";
-  } catch {
-    return "unverifiable";
-  }
-}
 
 export class AegisHostRuntime {
   readonly config: AegisHostConfig;
@@ -3628,77 +3591,8 @@ export class AegisHostRuntime {
    * Explicitly invokes SDK harness.signal for an approval's tool task to test/record
    * duplicate wakeup behavior (R4 / W1-B) without mutating already-consumed effects.
    */
-  async replayApprovalSignal(approvalId: string): Promise<{
-    sdkResult: SdkSignalOutcome;
-    deliveryKey: string;
-    duplicateCheck: DuplicateCheckOutcome | null;
-    outbox: Record<string, unknown> | null;
-    effect: Record<string, unknown> | null;
-  }> {
-    const row = this.govDb
-      .prepare(
-        `SELECT o.approval_id, o.signal_key, o.state AS outbox_state, o.sdk_result, o.reason AS outbox_reason,
-                a.proposal_id, a.revision, a.state AS approval_state,
-                p.runtime_epoch, p.tool_task_id
-           FROM signal_outbox o
-           JOIN approvals a ON a.approval_id = o.approval_id
-           JOIN proposals p ON p.proposal_id = a.proposal_id
-          WHERE o.approval_id = ?`,
-      )
-      .get(approvalId) as
-      | {
-          approval_id: string;
-          signal_key: string;
-          outbox_state: string;
-          sdk_result: string | null;
-          outbox_reason: string | null;
-          proposal_id: string;
-          revision: number;
-          approval_state: string;
-          runtime_epoch: string;
-          tool_task_id: string;
-        }
-      | undefined;
-    if (!row) {
-      throw new Error(`No signal_outbox row found for approval ${approvalId}`);
-    }
-    const tid = Number(row.tool_task_id) as TaskId;
-    const taskBefore = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
-    const proposalKeyPrefix = `sig:${row.runtime_epoch}:${row.proposal_id}:r`;
-    const awaitedSignal =
-      taskBefore?.state.status === "sleeping"
-        ? taskBefore.state.signals?.find(
-            (s) => s.signal === AegisApprovalSignal.name && s.key.startsWith(proposalKeyPrefix),
-          )
-        : undefined;
-    const deliveryKey = awaitedSignal?.key ?? row.signal_key;
-    const payload = {
-      approvalId: row.approval_id,
-      decision: row.approval_state,
-      revision: row.revision,
-    };
-    const sdkResult = await this.harness.signal(
-      tid,
-      AegisApprovalSignal,
-      deliveryKey,
-      payload,
-      BACKGROUND_CONTEXT,
-    );
-    let duplicateCheck: DuplicateCheckOutcome | null = null;
-    if (sdkResult === "duplicate") {
-      const latest = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
-      const memos = latest && "memos" in latest ? latest.memos : undefined;
-      duplicateCheck = verifyDuplicateSignalValue(memos, AegisApprovalSignal.name, deliveryKey, payload);
-    }
-    const outbox =
-      (this.govDb.prepare("SELECT * FROM signal_outbox WHERE approval_id = ?").get(approvalId) as
-        | Record<string, unknown>
-        | undefined) ?? null;
-    const effect =
-      (this.govDb.prepare("SELECT * FROM effects WHERE approval_id = ?").get(approvalId) as
-        | Record<string, unknown>
-        | undefined) ?? null;
-    return { sdkResult, deliveryKey, duplicateCheck, outbox, effect };
+  replayApprovalSignal(approvalId: string) {
+    return replayApprovalSignal(this.govDb, this.harness, approvalId);
   }
 
   /**
@@ -3709,187 +3603,11 @@ export class AegisHostRuntime {
    */
   async deliverPendingOutbox(opts?: { respectPause?: boolean }): Promise<OutboxDeliveryResult[]> {
     if (!this.isAcceptingCommands || this.#drainingOutbox || (opts?.respectPause && !this.#outboxDeliveryEnabled)) return [];
-    const draining = (async () => {
-      const results: OutboxDeliveryResult[] = [];
-      const items = listPendingOutboxItems(this.govDb, this.#epochBox.current);
-      for (const item of items) {
-        if (this.#closed) break;
-        const tid = Number(item.tool_task_id) as TaskId;
-        const taskRec = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
-
-        if (!taskRec) {
-          recordOutboxDeliveryOutcome(this.govDb, {
-            approvalId: item.approval_id,
-            sdkOutcome: "not_found",
-            taskObservedDecisionOrFinished: false,
-            reason: "task_not_found_during_delivery",
-            now: this.#now(),
-          });
-          results.push({
-            approvalId: item.approval_id,
-            signalKey: item.signal_key,
-            sdkResult: "not_found",
-            action: "isolated",
-          });
-          continue;
-        }
-
-        if (taskRec.state.status === "terminal" || taskRec.abortRequested) {
-          const alreadyConsumed = item.effect_state !== null && item.effect_state !== "READY";
-          recordOutboxDeliveryOutcome(this.govDb, {
-            approvalId: item.approval_id,
-            sdkOutcome: "closed",
-            taskObservedDecisionOrFinished: alreadyConsumed,
-            reason: alreadyConsumed ? "already_consumed_before_close" : "tool_terminated_before_claim",
-            now: this.#now(),
-          });
-          results.push({
-            approvalId: item.approval_id,
-            signalKey: item.signal_key,
-            sdkResult: "closed",
-            action: alreadyConsumed ? "acked" : "isolated",
-          });
-          continue;
-        }
-
-        const proposalKeyPrefix = `sig:${item.runtime_epoch}:${item.proposal_id}:r`;
-        const awaitedSignal =
-          taskRec.state.status === "sleeping"
-            ? taskRec.state.signals?.find(
-                (s) => s.signal === AegisApprovalSignal.name && s.key.startsWith(proposalKeyPrefix),
-              )
-            : undefined;
-        const deliveryKey = awaitedSignal?.key ?? item.signal_key;
-        const existingMemo =
-          "memos" in taskRec && taskRec.memos
-            ? taskRec.memos[`pi.signal.${AegisApprovalSignal.name}/${deliveryKey}`]
-            : undefined;
-
-        if (taskRec.state.status !== "sleeping" && existingMemo === undefined) {
-          continue;
-        }
-
-        const payload = {
-          approvalId: item.approval_id,
-          decision: item.approval_state,
-          revision: item.revision,
-        };
-        const sdkResult = await this.harness.signal(
-          tid,
-          AegisApprovalSignal,
-          deliveryKey,
-          payload,
-          BACKGROUND_CONTEXT,
-        );
-
-        // E03 test seam: crash/hook right after SDK accepted signal and before local ACK
-        if (this.config.onAfterSignalBeforeAck) {
-          await this.config.onAfterSignalBeforeAck({
-            approvalId: item.approval_id,
-            sdkResult,
-          });
-        }
-
-        let duplicateCheck: DuplicateCheckOutcome | undefined = undefined;
-        if (sdkResult === "duplicate") {
-          const latestTask = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
-          const memos = latestTask && "memos" in latestTask ? latestTask.memos : undefined;
-          duplicateCheck = verifyDuplicateSignalValue(memos, AegisApprovalSignal.name, deliveryKey, payload);
-        }
-
-        const alreadyConsumed = item.effect_state !== null && item.effect_state !== "READY";
-        const outcome = recordOutboxDeliveryOutcome(this.govDb, {
-          approvalId: item.approval_id,
-          sdkOutcome: sdkResult,
-          duplicateCheck,
-          taskObservedDecisionOrFinished: alreadyConsumed,
-          now: this.#now(),
-        });
-        results.push({
-          approvalId: item.approval_id,
-          signalKey: item.signal_key,
-          sdkResult,
-          ...(duplicateCheck ? { duplicateCheck } : {}),
-          action: outcome.outboxState === "ACKED" ? "acked" : "isolated",
-        });
-      }
-
-      const decisionItems = hasStageTwoCapabilities(this.config.egressPolicy?.stage)
-        ? listPendingDecisionOutboxItems(this.govDb, this.#epochBox.current) : [];
-      for (const item of decisionItems) {
-        if (this.#closed) break;
-        const tid = Number(item.tool_task_id) as TaskId;
-        const taskRec = await this.harness.getTask(tid, BACKGROUND_CONTEXT);
-        const alreadyConsumed = item.consumed_count >= 1;
-
-        if (!taskRec) {
-          recordDecisionOutboxOutcome(this.govDb, {
-            decisionId: item.decision_id,
-            sdkOutcome: "not_found",
-            taskObservedAnswer: alreadyConsumed,
-            reason: alreadyConsumed ? "already_consumed_before_missing" : "decision_task_not_found",
-            now: this.#now(),
-          });
-          this.emitConversationChange({
-            conversationId: item.conversation_id,
-            kind: "governance",
-            detail: { decisionId: item.decision_id, sdkResult: "not_found" },
-          });
-          continue;
-        }
-
-        if (taskRec.state.status === "terminal" || taskRec.abortRequested) {
-          recordDecisionOutboxOutcome(this.govDb, {
-            decisionId: item.decision_id,
-            sdkOutcome: "closed",
-            taskObservedAnswer: alreadyConsumed,
-            reason: alreadyConsumed ? "already_consumed_before_close" : "decision_task_closed_unverified",
-            now: this.#now(),
-          });
-          this.emitConversationChange({
-            conversationId: item.conversation_id,
-            kind: "governance",
-            detail: { decisionId: item.decision_id, sdkResult: "closed" },
-          });
-          continue;
-        }
-
-        if (String(taskRec.conversationId) !== item.conversation_id) {
-          recordDecisionOutboxOutcome(this.govDb, {
-            decisionId: item.decision_id, sdkOutcome: "invalid", reason: "decision_task_lineage_mismatch", now: this.#now(),
-          });
-          continue;
-        }
-
-        const sdkResult = await this.harness.signal(
-          tid,
-          AegisDecisionSignal,
-          item.signal_key,
-          { decisionId: item.decision_id, version: item.version },
-          BACKGROUND_CONTEXT,
-        );
-
-        if (this.config.onAfterDecisionSignalBeforeAck) {
-          await this.config.onAfterDecisionSignalBeforeAck({
-            decisionId: item.decision_id,
-            sdkResult,
-          });
-        }
-
-        recordDecisionOutboxOutcome(this.govDb, {
-          decisionId: item.decision_id,
-          sdkOutcome: sdkResult,
-          taskObservedAnswer: alreadyConsumed,
-          now: this.#now(),
-        });
-        this.emitConversationChange({
-          conversationId: item.conversation_id,
-          kind: "governance",
-          detail: { decisionId: item.decision_id, sdkResult },
-        });
-      }
-      return results;
-    })();
+    const draining = drainOutbox({
+      govDb: this.govDb, harness: this.harness, config: this.config, now: this.#now,
+      epoch: () => this.runtimeEpoch, closed: () => this.#closed,
+      emit: (event) => this.emitConversationChange(event),
+    });
     this.#drainingOutbox = draining;
     try { return await draining; } finally { this.#drainingOutbox = undefined; }
   }
