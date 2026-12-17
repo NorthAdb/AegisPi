@@ -133,11 +133,11 @@ import {
 import {
   AEGIS_POLICY_EXTENSION_NAME,
   AegisApprovalSignal,
-  AegisDecisionSignal,
   createAegisPolicyExtension,
   createCustomMcpExtension,
   type ManagedWorkspaceWriteHandler,
 } from "./extensions/aegis-policy.ts";
+import { AegisDecisionSignal } from "./extensions/decision-tool.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
 import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
 import type { ImapEndpointConfig } from "../capabilities/mail/imap-client.ts";
