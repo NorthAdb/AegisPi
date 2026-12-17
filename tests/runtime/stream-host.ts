@@ -331,7 +331,9 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       assert.equal(bp1Consumed, 1, "BP1 decision must be consumed exactly once after reopen");
 
       // Breakpoint 2: Pi accepts signal, crash BEFORE outbox ACK -> reopen reconciles to ACKED with consumed_count = 1
-      let bp2SeamTriggered = false;
+      let bp2Signals = 0;
+      let releaseAck!: () => void;
+      const beforeAck = new Promise<void>((resolve) => { releaseAck = resolve; });
       const web2 = await startWebServer({
         host: host2,
         port: 0,
@@ -343,7 +345,8 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
 
       // Reconfigure seam on host2 config directly for Breakpoint 2
       host2.config.onAfterDecisionSignalBeforeAck = async () => {
-        bp2SeamTriggered = true;
+        bp2Signals++;
+        await beforeAck;
         throw new Error("SIMULATED_CRASH_BEFORE_DECISION_OUTBOX_ACK");
       };
       await fakeModel.queue({
@@ -384,11 +387,24 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         const row = host2.govDb
           .prepare("SELECT consumed_count FROM business_decisions WHERE decision_id = ?")
           .get(bp2Dec.decisionId) as { consumed_count: number } | undefined;
-        return bp2SeamTriggered && row && row.consumed_count >= 1 ? true : null;
+        return bp2Signals > 0 && row && row.consumed_count >= 1 ? true : null;
       }, 10_000, 50, "bp2 seam triggered and consumed");
 
       await web2.close();
-      await host2.close();
+      const concurrent = host2.deliverPendingOutbox();
+      const closing = host2.close();
+      try {
+        assert.deepEqual(await concurrent, []);
+        assert.equal(host2.close(), closing);
+        assert.equal(host2.isAcceptingCommands, false);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.equal(bp2Signals, 1);
+        assert.equal(host2.govDb.prepare("SELECT consumed_count FROM business_decisions WHERE decision_id = ?")
+          .get(bp2Dec.decisionId)?.consumed_count, 1);
+      } finally {
+        releaseAck();
+        await closing;
+      }
 
       // Reopen host3 without crash seam: outbox reconciles cleanly and consumed_count stays 1
       const host3 = await AegisHostRuntime.start(
