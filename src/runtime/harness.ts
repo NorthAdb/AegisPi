@@ -2,7 +2,7 @@ import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversa
 export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 import { closeExecutionServices } from "./pi-sdk/shutdown.ts";
 import { readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
-import { invokeOfflineSummary, resumeDurableJobs } from "./pi-sdk/invocations.ts";
+import { invokeOfflineSummary } from "./pi-sdk/invocations.ts";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -130,9 +130,9 @@ import {
 import {
   AEGIS_POLICY_EXTENSION_NAME,
   createAegisPolicyExtension,
-  createCustomMcpExtension,
-  type ManagedWorkspaceWriteHandler,
 } from "./extensions/aegis-policy.ts";
+import { createCustomMcpExtension } from "./extensions/custom-mcp-tools.ts";
+import type { ManagedWorkspaceWriteHandler } from "./extensions/policy-options.ts";
 import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
 import { createAegisContextExtension, MODEL_PROBE_SCOPE_PREFIX } from "./extensions/aegis-context.ts";
@@ -2309,9 +2309,7 @@ export class AegisHostRuntime {
       await customMcp?.reconnectEnabled();
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
-      resumeDurableJobs(harness);
-      host.#schedulingReleased = true;
-      host.#startMaintenanceLoop();
+      host.#releaseScheduling();
       host.#dreaming?.start();
       await background?.sweep();
       if (!config.pauseOutboxDelivery) {
@@ -2392,9 +2390,7 @@ export class AegisHostRuntime {
     if (!this.config.pauseOutboxDelivery) {
       this.#outboxDeliveryEnabled = true;
     }
-    resumeDurableJobs(this.harness);
-    this.#schedulingReleased = true;
-    this.#startMaintenanceLoop();
+    this.#releaseScheduling();
     return {
       retiredEpoch: res.retiredEpoch,
       newEpoch: res.newEpoch.runtime_epoch,
@@ -3606,6 +3602,12 @@ export class AegisHostRuntime {
     });
     this.#drainingOutbox = draining;
     try { return await draining; } finally { this.#drainingOutbox = undefined; }
+  }
+
+  #releaseScheduling(): void {
+    this.harness.resume();
+    this.#schedulingReleased = true;
+    this.#startMaintenanceLoop();
   }
 
   #startMaintenanceLoop(): void {

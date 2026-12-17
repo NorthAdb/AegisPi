@@ -9,7 +9,6 @@ import { createModels, createProvider, type Model } from "@earendil-works/pi-ai"
 import { stream, streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { createRegistry, defineExtension, defineSignal, defineTool, Harness, hook, ProviderDoc, ToolTask } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { startDurableJob } from "../../src/runtime/pi-sdk/index.ts";
 import { HostPhaseTelemetry } from "../../src/runtime/telemetry.ts";
 
 const contracts = spawnSync(process.execPath, ["tests/runtime/sdk-contracts.ts"], {
@@ -125,7 +124,7 @@ try {
   harness = await Harness.open(storage, { models, registry, telemetry, settings: { stream: { maxRetries: 0 } } }, BACKGROUND_CONTEXT);
   const agent = { model: { provider: model.provider, modelId: model.id }, extensions: [extension] };
   const conversation = await harness.root(BACKGROUND_CONTEXT, { agent });
-  const submission = await startDurableJob(conversation, { type: "input", requestId: "canary-input", content: "start" });
+  const submission = await conversation.submit({ type: "input", requestId: "canary-input", content: "start" }, BACKGROUND_CONTEXT);
   let sleeping;
   for (let attempt = 0; attempt < 150 && !sleeping; attempt++) {
     sleeping = (await harness.inspect(BACKGROUND_CONTEXT)).tasks.find((task) =>
@@ -151,7 +150,7 @@ try {
   assert.equal(memo.value, "synthetic-value");
   console.log("pi.signal memo shape PASS");
 
-  assert.equal((await submission.wait()).status, "done");
+  assert.equal((await submission.wait(BACKGROUND_CONTEXT)).status, "done");
   const parent = await harness.snapshot(ProviderDoc, conversation.id, BACKGROUND_CONTEXT);
   const entries = await conversation.entries({ order: "ascending" }, 10, undefined, BACKGROUND_CONTEXT);
   assert.ok(entries.items[0]);

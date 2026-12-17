@@ -20,23 +20,21 @@ export interface OutboxDeliveryResult {
   action: string;
 }
 
-/**
- * Inspects Pi's persisted task memos to verify whether a previously delivered signal
- * under (signalName, key) matches the expected canonical JSON payload.
- */
+// Host delivery cannot use the task-scoped readSignal API. sdk-compat checks this memo shape.
+function approvalMemo(memos: Readonly<Record<string, unknown>> | undefined, key: string) {
+  return memos?.[`pi.signal.${AegisApprovalSignal.name}/${key}`];
+}
+
 function verifyDuplicateSignalValue(
   memos: Readonly<Record<string, unknown>> | undefined,
-  signalName: string,
   deliveryKey: string,
   expectedPayload: Record<string, unknown>,
 ): DuplicateCheckOutcome {
-  if (!memos) return "unverifiable";
-  const memoKey = `pi.signal.${signalName}/${deliveryKey}`;
-  const stored = memos[memoKey];
+  const stored = approvalMemo(memos, deliveryKey);
   if (!stored || typeof stored !== "object" || !("value" in stored)) {
     return "unverifiable";
   }
-  const storedVal = (stored as { value: unknown }).value;
+  const storedVal = stored.value;
   try {
     return canonicalJson(storedVal) === canonicalJson(expectedPayload) ? "matched" : "conflict";
   } catch {
@@ -66,7 +64,7 @@ async function sendApproval(harness: Harness, tid: TaskId, delivery: ReturnType<
   if (sdkResult !== "duplicate") return { sdkResult, duplicateCheck: undefined };
   const latest = await harness.getTask(tid, BACKGROUND_CONTEXT);
   const memos = latest && "memos" in latest ? latest.memos : undefined;
-  return { sdkResult, duplicateCheck: verifyDuplicateSignalValue(memos, AegisApprovalSignal.name, deliveryKey, payload) };
+  return { sdkResult, duplicateCheck: verifyDuplicateSignalValue(memos, deliveryKey, payload) };
 }
 
 export async function replayApprovalSignal(govDb: DatabaseSync, harness: Harness, approvalId: string) {
@@ -147,12 +145,7 @@ export async function drainOutbox(ctx: DeliveryContext): Promise<OutboxDeliveryR
 
     const delivery = approvalDelivery(item, taskRec);
     const { deliveryKey } = delivery;
-    const existingMemo =
-      "memos" in taskRec && taskRec.memos
-        ? taskRec.memos[`pi.signal.${AegisApprovalSignal.name}/${deliveryKey}`]
-        : undefined;
-
-    if (taskRec.state.status !== "sleeping" && existingMemo === undefined) {
+    if (taskRec.state.status !== "sleeping" && approvalMemo(taskRec.memos, deliveryKey) === undefined) {
       continue;
     }
 

@@ -203,6 +203,13 @@ try {
   await has(approvalCard);
   const writeShots = await reviewConsoleThemes(cdp, out, "mcp-write-approval", approvalCard);
   await click(approvalCard + " [data-action=approve]");
+  // Distinguish a lost UI action from a stalled wakeup without ever repeating the approval.
+  const approvalState = db.prepare("SELECT state FROM approvals WHERE approval_id = ?");
+  const approvedBy = performance.now() + 10_000;
+  while (approvalState.get(String(writeApproval.approval_id))?.state === "PENDING" && performance.now() < approvedBy) {
+    await delay(25);
+  }
+  assert.equal(approvalState.get(String(writeApproval.approval_id))?.state, "APPROVED", "Browser approval did not commit");
   await writing.submission.wait(context);
   assert.equal(callCount(), 3, (await records(writing.session)).slice(-4000));
   assert.deepEqual(fixtureEvents().filter((event) => event.name === "store_note"), [{ kind: "call", name: "store_note", topic: "immutable-note" }]);
