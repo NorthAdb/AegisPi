@@ -10,6 +10,24 @@ const LAYER_INDEX: Readonly<Record<string, number>> = {
   cli: 3,
 };
 
+// Pin the reviewed public entry points, including the only Chord subpath in use.
+const RUNTIME_PI_IMPORTS = new Set([
+  "@earendil-works/chord/context",
+  "@earendil-works/pi-ai",
+  "@earendil-works/pi-ai/api/openai-completions",
+  "@earendil-works/pi-ai/providers/all",
+  "@earendil-works/pi-ai/utils/estimate",
+  "@earendil-works/pi-codemode",
+  "@earendil-works/pi-durable",
+  "@earendil-works/pi-durable/codemode",
+  "@earendil-works/pi-durable/images/fit",
+  "@earendil-works/pi-durable/storage/sqlite/node",
+  "@earendil-works/pi-durable/tool-search",
+  "@earendil-works/pi-durable/tools",
+  "@earendil-works/pi-mcp",
+  "@earendil-works/pi-telemetry",
+]);
+
 const FRONTEND_DESIGN_PACKAGES = new Set([
   "@earendil-works/design-tokens",
   "@earendil-works/elanor-fonts",
@@ -91,6 +109,9 @@ export function checkLayerBoundary(options?: {
       if (spec.startsWith("@earendil-works/") && fromLayer !== 2 &&
           !(frontend && FRONTEND_DESIGN_PACKAGES.has(packageName))) {
         violations.add("pi-sdk-outside-runtime:" + rel);
+      }
+      if (fromLayer === 2 && spec.startsWith("@earendil-works/") && !RUNTIME_PI_IMPORTS.has(spec)) {
+        violations.add("unreviewed-pi-import:" + rel);
       }
       if (!spec.startsWith(".")) return;
       if (!frontend && !spec.endsWith(".ts")) {

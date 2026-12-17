@@ -628,17 +628,6 @@ export function createGuardedModelFetch(
   };
 }
 
-/**
- * Stage 1 guarded HTTP fetch transport passed directly into pi-ai's OpenAI client.
- * Preserved with identical Stage 1 loopback-only semantics.
- */
-export function createStage1GuardedFetch(
-  underlyingFetch: typeof globalThis.fetch = globalThis.fetch,
-  onHttpFetchAttempt?: (url: string) => void,
-): typeof globalThis.fetch {
-  return createGuardedModelFetch(underlyingFetch, onHttpFetchAttempt, { stage: 1 });
-}
-
 export interface HostModelsController {
   models: Models;
   isWrappedEgress: true;
@@ -646,13 +635,16 @@ export interface HostModelsController {
   getCacheAffinity: (conversationId: string) => { sessionId: string; prefix: string } | undefined;
 }
 
-let cachedBuiltinProviders: Map<string, Provider> | null = null;
+// Metadata only. Keep the catalog separate from the guarded egress registry.
+let catalog: Pick<Models, "getProvider" | "getProviders" | "getModel"> | undefined;
 
-function getBuiltinProviderById(providerId: string): Provider | undefined {
-  if (!cachedBuiltinProviders) {
-    cachedBuiltinProviders = new Map(builtinProviders().map((p) => [p.id, p]));
+function builtinCatalog() {
+  if (!catalog) {
+    const models = createModels({ authContext: { env: async () => undefined, fileExists: async () => false } });
+    for (const provider of builtinProviders()) models.setProvider(provider);
+    catalog = models;
   }
-  return cachedBuiltinProviders.get(providerId);
+  return catalog;
 }
 
 const preferredProviders = ["deepseek", "openai", "anthropic", "google", "openrouter", "xai", "moonshotai",
@@ -667,7 +659,7 @@ function apiKeySupported(provider: Provider, model: Model<Api>) {
 
 export function listOperatorModelCatalog() {
   const rank = (id: string) => preferredProviders.includes(id) ? preferredProviders.indexOf(id) : preferredProviders.length;
-  return builtinProviders().sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)).map((provider) => ({
+  return [...builtinCatalog().getProviders()].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name)).map((provider) => ({
     id: provider.id,
     name: provider.name,
     models: provider.getModels().map((model) => {
@@ -698,8 +690,8 @@ export type OperatorModelOptions = {
 
 export function resolveOperatorModel(provider: string, modelId: string, rawBaseUrl: string,
   trustProfile: "standard" | "strict" = "strict", options: OperatorModelOptions = {}) {
-  const builtin = getBuiltinProviderById(provider);
-  const model = builtin?.getModels().find((item) => item.id === modelId);
+  const builtin = builtinCatalog().getProvider(provider);
+  const model = builtinCatalog().getModel(provider, modelId);
   const contract = getVerifiedModelBoundContract(provider, modelId);
   const baseUrl = (rawBaseUrl.trim() || (trustProfile === "standard" ? model?.baseUrl ?? builtin?.baseUrl ?? "" : "")).replace(/\/+$/, "");
   if (options.apiMode !== "custom-openai" && model && contract?.allowedOfficialBaseUrls.includes(baseUrl)) {
@@ -771,7 +763,7 @@ function verifiedOperatorModel(provider: string, modelId: string, baseUrl: strin
  * contract verification, error reduction, and T7 settlement strictly under host control.
  */
 export function operatorThinkingLevels(provider: string, modelId: string, standardCatalog?: true): ModelThinkingLevel[] {
-  const model = getBuiltinProviderById(provider)?.getModels().find((entry) => entry.id === modelId);
+  const model = builtinCatalog().getModel(provider, modelId);
   const contract = getVerifiedModelBoundContract(provider, modelId);
   if (model && standardCatalog) return getSupportedThinkingLevels(model);
   if (!model || !contract?.maxTokensIncludesReasoning || contract.requiredWireThinkingMode !== "allowed") return ["off"];
@@ -779,7 +771,7 @@ export function operatorThinkingLevels(provider: string, modelId: string, standa
 }
 
 export function normalizeOperatorThinking(provider: string, modelId: string, level: ModelThinkingLevel, standardCatalog?: true): ModelThinkingLevel {
-  const model = getBuiltinProviderById(provider)?.getModels().find((entry) => entry.id === modelId);
+  const model = builtinCatalog().getModel(provider, modelId);
   if (!model) return "off";
   const clamped = clampThinkingLevel(model, level);
   return operatorThinkingLevels(provider, modelId, standardCatalog).includes(clamped) ? clamped : "off";
@@ -814,16 +806,14 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
 
     for (const [providerId, providerSlots] of byProvider.entries()) {
       const first = providerSlots[0]!;
-      const builtin = getBuiltinProviderById(providerId);
-      const builtinModelsById = new Map<string, Model<Api>>(
-        (builtin?.getModels() ?? []).map((m) => [m.id, m]),
-      );
+      const builtin = builtinCatalog().getProvider(providerId);
+      const definitions = providerSlots.map(slot => builtinCatalog().getModel(providerId, slot.modelId));
       const catalogOutputLimits = new Map<string, number>();
       for (const slot of providerSlots) {
         catalogOutputLimits.set(slot.modelId, Math.max(catalogOutputLimits.get(slot.modelId) ?? 0, slot.maxTokens));
       }
 
-      const modelDefs: Model<Api>[] = providerSlots.map((s) => {
+      const modelDefs: Model<Api>[] = providerSlots.map((s, index) => {
         const hostCost = s.priceSchedule
           ? {
               input: s.priceSchedule.inputPerMTokMu / 1_000_000,
@@ -832,7 +822,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
               cacheWrite: (s.priceSchedule.cacheWritePerMTokMu ?? 0) / 1_000_000,
             }
           : undefined;
-        const builtinModel = builtinModelsById.get(s.modelId);
+        const builtinModel = definitions[index];
         if (builtinModel) {
           // Reuse pi-ai's authoritative built-in model definition (api, reasoning, thinkingLevelMap, compat, headers)
           // while overriding the host-governed endpoint, input boundary, caps, and cost schedule.
@@ -874,7 +864,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         },
       };
 
-      const usesBuiltinModels = Boolean(builtin && providerSlots.every((s) => builtinModelsById.has(s.modelId)));
+      const usesBuiltinModels = Boolean(builtin && definitions.every(Boolean));
       nextModels.setProvider(
         createProvider({
           id: providerId,
@@ -1445,28 +1435,27 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     return underlyingStream;
   };
 
-  const proxy = new Proxy(inner, {
-    get(_target, prop) {
-      if (prop === "streamSimple") {
-        return (model: Model<Api>, ctx: AiContext, options?: ModelsSimpleStreamOptions) =>
-          guardedStreamSimple(model, ctx, options, "streamSimple");
-      }
-      if (prop === "completeSimple") {
-        return async (model: Model<Api>, ctx: AiContext, options?: ModelsSimpleStreamOptions) =>
-          await guardedStreamSimple(model, ctx, options, "completeSimple").result();
-      }
-      if (prop === "stream" || prop === "complete") {
-        return () => {
-          throw new Error(`Direct Models.${String(prop)} is disabled; use streamSimple/completeSimple egress`);
-        };
-      }
-      const val = Reflect.get(inner, prop, inner);
-      return typeof val === "function" ? val.bind(inner) : val;
-    },
-  });
+  // ADR-0020. A new SDK method must never inherit raw access to the registry.
+  function disabled(): never {
+    throw new Error("Direct Models access is disabled; use streamSimple/completeSimple egress");
+  }
+  const models: Models = {
+    getModel: (provider, id) => inner.getModel(provider, id),
+    getModels: provider => inner.getModels(provider),
+    getModelOfType: (type, provider, id) => inner.getModelOfType(type, provider, id),
+    getModelsOfType: (type, provider) => inner.getModelsOfType(type, provider),
+    getAllModels: provider => inner.getAllModels(provider),
+    streamSimple: (model, ctx, options) => guardedStreamSimple(model, ctx, options, "streamSimple"),
+    completeSimple: async (model, ctx, options) => guardedStreamSimple(model, ctx, options, "completeSimple").result(),
+    getProviders: disabled, getProvider: disabled, refresh: disabled,
+    getAuth: disabled, checkAuth: disabled, login: disabled, logout: disabled,
+    getAvailable: disabled, getAvailableOfType: disabled, getAllAvailable: disabled,
+    stream: disabled, complete: disabled, streamDeferred: disabled,
+    fetchDeferred: disabled, cancelDeferred: disabled, generateImages: disabled, classify: disabled,
+  };
 
   return {
-    models: proxy,
+    models: Object.freeze(models),
     isWrappedEgress: true,
     swapModelSlots: (slots, beforeCommit) => applySlots(slots, true, beforeCommit),
     getCacheAffinity: (conversationId) => affinities.get(conversationId),
