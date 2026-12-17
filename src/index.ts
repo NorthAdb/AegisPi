@@ -1,3 +1,4 @@
+import { parseHostOptions } from "./cli/host-options.ts";
 import { reloadOperatorModel } from "./runtime/operator-model-reload.ts";
 import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
 import { spawn, spawnSync } from "node:child_process";
@@ -30,8 +31,6 @@ import {
   validateModelPriceScheduleForEndpoint,
   type ModelPriceSchedule,
   type StageEgressPolicy,
-  hasStageTwoCapabilities,
-  parseStageProfile,
   resolveConsoleCredentials,
 } from "./governance/credentials.ts";
 import { dayAccountIdFor, formatChargeDay, getBudgetAccount, setBudgetAccountLimit, taskAccountIdFor } from "./governance/budget.ts";
@@ -58,40 +57,7 @@ import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
 
-function parseArgs(argv: string[]): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg && arg.startsWith("--")) {
-      const k = arg.slice(2);
-      const v = argv[i + 1];
-      if (v !== undefined && !v.startsWith("--")) {
-        out[k] = v;
-        i++;
-      } else {
-        out[k] = "true";
-      }
-    }
-  }
-  return out;
-}
-
-const args = parseArgs(process.argv.slice(2));
-const stageRaw = args["stage"] ?? process.env["AEGISPI_STAGE"] ?? "1";
-const stage = parseStageProfile(stageRaw);
-const stageTwo = hasStageTwoCapabilities(stage);
-const uiMode: "stage1" | "stage2" =
-  args["ui-mode"] === "stage2" ? "stage2" : args["ui-mode"] === "stage1" ? "stage1" : stageTwo ? "stage2" : "stage1";
-const webDistDir = args["web-dist"] ?? process.env["AEGISPI_WEB_DIST"] ?? path.resolve("web/dist");
-const mobileHttpsOrigin = args["mobile-https-origin"] ?? process.env["AEGISPI_MOBILE_HTTPS_ORIGIN"];
-const dataDir = path.resolve(args["data-dir"] ?? process.env["AEGISPI_DATA_DIR"] ?? (process.platform === "win32" && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "AegisPi") : "data"));
-const backupOperations = ["paired-backup", "verify-paired-backup", "restore-paired-backup"].filter((key) => args[key] !== undefined);
-if (backupOperations.length > 1) {
-  throw new Error("Choose a single paired backup operation.");
-}
-if (backupOperations.some((key) => !args[key] || args[key] === "true")) {
-  throw new Error("A paired backup directory is required.");
-}
+const { args, stage, stageTwo, uiMode, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
 if (args["restore-paired-backup"]) {
   if (!args["data-dir"] || args["data-dir"] === "true") throw new Error("Restore requires an explicit --data-dir.");
   console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity)));

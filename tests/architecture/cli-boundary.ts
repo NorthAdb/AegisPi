@@ -1,3 +1,4 @@
+import { parseHostOptions } from "../../src/cli/host-options.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -34,6 +35,15 @@ async function withFixtureCase<T>(
 }
 
 assert.ok(existsSync(path.resolve("src/cli/trace.ts")), "src/cli/trace.ts must exist");
+const defaults = parseHostOptions([], {});
+assert.equal(defaults.stage, 1);
+assert.equal(defaults.uiMode, "stage1");
+const options = parseHostOptions(["--stage", "3", "--web-dist", "fixture"], { AEGISPI_STAGE: "1" });
+assert.equal(options.stage, 3);
+assert.equal(options.uiMode, "stage2");
+assert.equal(options.webDistDir, "fixture");
+assert.throws(() => parseHostOptions(["--paired-backup"], {}), /directory/);
+assert.throws(() => parseHostOptions(["--paired-backup", "a", "--restore-paired-backup", "b"], {}), /single/);
 const realBoundary = checkLayerBoundary();
 assert.equal(realBoundary.ok, true, `real repo layer boundary failed: ${JSON.stringify(realBoundary.violations)}`);
 assert.deepEqual(realBoundary.violations, []);
