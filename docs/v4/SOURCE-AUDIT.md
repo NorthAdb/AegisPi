@@ -34,3 +34,26 @@
 |保留|保留|版本化 API、SQLite 历史结构、Docker 恢复标识、独立测试入口及兼容夹具|外部协议与恢复依赖，不能按阶段名批删|
 
 本轮实施 1–3。后续项须先建立行为基线再逐项裁决，避免同批改动投影和持久化。历史签收、私有资料与正式 Wiki 不在改动范围。
+
+## 三批落地结果
+
+在 codex/source-audit 上按顺序提交 ff2d607、b07184e、cde8dcb。每批可独立审阅，回退按逆序。与 dc99358 相比，源码与测试净减 66 行。新增 src/web/approval-view.ts、web/src/client/request.ts 和 web/src/client/radar.ts。只读展示保留入口差异，快照含任务与调用编号，列表含分级、自动签发、撤权计数与创建时间。
+
+Windows，Node 22.23.5，npm 10.9.9，Docker Server 29.9.2。以下按对应批次执行，未将此前发布 CI 计入本轮。
+
+|命令|退出码与结果|
+|---|---|
+|node tests/suites/regression.ts --check-foundation|0，基线与第三批分层、冻结和完整性通过|
+|node tests/check.ts docker --run|首次 1，卷创建返回空状态。未改门禁，再跑 0，生命周期及隔离 2/2，控制资源保留、阻塞删除、重试与零残留通过。未确定首次失败根因|
+|npm run build --prefix web|0，前两批各一次。第二批主 JS 905 kB，仍有大分块警告|
+|npm run typecheck|0|
+|node tests/governance/core.ts|0，含两视图撤权脱敏|
+|npm run test:permissions|0，审批 CAS、外部副作用恢复通过，矩阵 25/25|
+
+另用临时 Node + esbuild 脚本模拟 fetch 与窗口事件，验证纽约夏令时跳变、空值、登录 401 保留草稿、搜索 401 触发清理和事件、非 JSON 响应及取消信号传递。退出 0，仅作本地抽查。未跑 Linux、完整回归、浏览器视觉、真实模型或自然任务。
+
+## 下一轮优先顺序
+
+1. 先给会话读取补特征测试。16 个文件直接以 import type 引用 AegisHostRuntime。优先缩小读取方所需能力，复用 conversation-transcript。覆盖受限来源、会话消失、上下文估算和后台工具状态。保持导出接口，避免同时改观察者和持久化。
+2. server.ts 仍有 133 处单行 app 路由注册匹配。下一组按只读查询拆出，逐路由对照 401、403、撤权与响应字段。写入路由和 SSE 留后。前端先分析主包依赖再决定延迟载入位置，单纯移文件不能减少首次下载。
+3. 根与 Web 私有包版本仍为 2.0.0-week1 和 2.0.0-stage2，导致 npm 输出与产品版本混淆。另立 ADR 评估清单、锁、完整性记录同步更新，本轮保持原值。
