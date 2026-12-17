@@ -137,7 +137,7 @@ async function spawnStage2Host(opts: {
 }
 
 export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `s2_browser_${randomUUID().slice(0, 8)}`;
+  const runId = `governance-console_${randomUUID().slice(0, 8)}`;
   const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-browser-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   const hostDataDir = path.join(rootDir, "host-data");
@@ -1013,7 +1013,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
         automaticMemorySkippedUntilAuthorizedAndRevoked: true,
       },
     };
-    const evPath = path.join(evidenceDir, "stage2-browser-e2e-evidence.json");
+    const evPath = path.join(evidenceDir, "governance-console-evidence.json");
     writeFileSync(evPath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath: evPath };
   } finally {

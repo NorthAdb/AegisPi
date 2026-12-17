@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Serial regression. Keep the original report keys for evidence readers.
+// Serial regression. Use functional names for report keys and files.
 // Chains static gates (lock digests, backend types, typed web build, layer/SDK-import guard,
 // frozen-path diffs), the stage-three suites, the ten-minute Edge demo, and every
 // historical regression suite. Each child runs under the locked Node with the locked tool
@@ -121,10 +121,10 @@ function allJsonLines(stdout: string): unknown[] {
   return out;
 }
 
-function runChildItem(command: string, args: string[], opts: { timeoutMs: number; week2RunId?: string; docker?: { receipt?: string } }): ItemResult {
+function runChildItem(command: string, args: string[], opts: { timeoutMs: number; workspaceRunId?: string; docker?: { receipt?: string } }): ItemResult {
   const startedAt = performance.now();
   const env = childEnv();
-  if (opts.week2RunId) env[WEEK2_DOCKER_RUN_ENV] = opts.week2RunId;
+  if (opts.workspaceRunId) env[WEEK2_DOCKER_RUN_ENV] = opts.workspaceRunId;
   const run = spawnSync(command, opts.docker ? [...args, "--report-docker-owner"] : args, {
     stdio: opts.docker ? ["ignore", "pipe", "pipe", "pipe"] : "pipe",
     encoding: "utf8",
@@ -155,14 +155,14 @@ function runChildItem(command: string, args: string[], opts: { timeoutMs: number
 }
 
 const cli = parseTestArgs(process.argv.slice(2));
-const runId = `stage3_${randomUUID().slice(0, 8)}`;
-const dataDir = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-all-"));
+const runId = `regression_${randomUUID().slice(0, 8)}`;
+const dataDir = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-test-regression-"));
 const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(dataDir, "evidence"));
 const keepData = cli.keepData;
 mkdirSync(dataDir, { recursive: true });
 mkdirSync(evidenceDir, { recursive: true });
 
-assert.ok(readFileSync("package.json", "utf8").includes('"aegis-pi"'), "run-all must execute from the repository root");
+assert.ok(readFileSync("package.json", "utf8").includes('"aegis-pi"'), "regression must execute from the repository root");
 
 const headSha = gitOutput(["rev-parse", "HEAD"]);
 const baselineSha = gitOutput(["rev-parse", PERF_BASELINE_SHA]);
@@ -177,10 +177,10 @@ const environment = {
   npmVersion: probeVersion(npmCommand, [...npmArgs, "--version"]),
   dockerVersion: probeVersion("docker", ["--version"]),
   dockerAcquisitionImageId: probeVersion("docker", [
-    "image", "inspect", "aegispi-stage3-acquisition:local", "--format", "{{.Id}}",
+    "image", "inspect", "aegispi-test-fetch:local", "--format", "{{.Id}}",
   ]),
   dockerExecutionImageId: probeVersion("docker", [
-    "image", "inspect", "aegispi-stage3-execution:local", "--format", "{{.Id}}",
+    "image", "inspect", "aegispi-test-offline:local", "--format", "{{.Id}}",
   ]),
   platform: process.platform,
   arch: process.arch,
@@ -262,61 +262,61 @@ interface SuiteSpec {
   timeoutMs: number;
 }
 const browserEvidenceArgs = ["--evidence-dir", path.join(evidenceDir, "screenshots")];
-const stage3Suites: SuiteSpec[] = [
+const functionalSuites: SuiteSpec[] = [
   // Measure the latency gate before starting browser and Docker suites.
   { key: "watchdog", script: "tests/performance/watchdog.ts", timeoutMs: 20 * 60_000 },
-  { key: "trustProfileAndVaultWriter", script: "tests/security/trust-profile-and-vault-writer.ts", timeoutMs: 120_000 },
-  { key: "r14a", script: "tests/browser/workspace-and-memory.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r14b", script: "tests/governance/currency-and-reservations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r14c", script: "tests/security/path-jail-and-trace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r14cToolImages", script: "tests/security/tool-image-validation.ts", timeoutMs: 120_000 },
-  { key: "sdkS3Probes", script: "tests/runtime/sdk-durability.ts", timeoutMs: 20 * 60_000 },
-  { key: "post-stage3-migration", script: "tests/migration/schema-upgrades.ts", timeoutMs: 5 * 60_000 },
-  { key: "r08cMigration", script: "tests/migration/schema-upgrades.ts", args: ["24", "14"], timeoutMs: 5 * 60_000 },
-  { key: "r08dMigration", script: "tests/migration/schema-upgrades.ts", args: ["24", "15"], timeoutMs: 5 * 60_000 },
-  { key: "r08eMigration", script: "tests/migration/schema-upgrades.ts", args: ["17", "16", "dd1188d"], timeoutMs: 5 * 60_000 },
-  { key: "r08fMigration", script: "tests/migration/schema-upgrades.ts", args: ["24", "17"], timeoutMs: 5 * 60_000 },
-  { key: "v3DbV19Migration", script: "tests/migration/governance-v19.ts", timeoutMs: 5 * 60_000 },
-  { key: "vaultLedger", script: "tests/vault/ledger.ts", timeoutMs: 5 * 60_000 },
-  { key: "vaultPrivacy", script: "tests/vault/privacy.ts", timeoutMs: 60_000 },
-  { key: "cognitiveDisclosure", script: "tests/vault/cognitive-disclosure.ts", timeoutMs: 5 * 60_000 },
-  { key: "v3CaptureBatch", script: "tests/inbox/capture-batch.ts", timeoutMs: 120_000 },
+  { key: "trust-profile-and-vault-writer", script: "tests/security/trust-profile-and-vault-writer.ts", timeoutMs: 120_000 },
+  { key: "workspace-and-memory", script: "tests/browser/workspace-and-memory.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "currency-and-reservations", script: "tests/governance/currency-and-reservations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "path-jail-and-trace", script: "tests/security/path-jail-and-trace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "tool-image-validation", script: "tests/security/tool-image-validation.ts", timeoutMs: 120_000 },
+  { key: "sdk-durability", script: "tests/runtime/sdk-durability.ts", timeoutMs: 20 * 60_000 },
+  { key: "schema-upgrades", script: "tests/migration/schema-upgrades.ts", timeoutMs: 5 * 60_000 },
+  { key: "schema-14-to-24", script: "tests/migration/schema-upgrades.ts", args: ["24", "14"], timeoutMs: 5 * 60_000 },
+  { key: "schema-15-to-24", script: "tests/migration/schema-upgrades.ts", args: ["24", "15"], timeoutMs: 5 * 60_000 },
+  { key: "schema-16-to-17", script: "tests/migration/schema-upgrades.ts", args: ["17", "16", "dd1188d"], timeoutMs: 5 * 60_000 },
+  { key: "schema-17-to-24", script: "tests/migration/schema-upgrades.ts", args: ["24", "17"], timeoutMs: 5 * 60_000 },
+  { key: "governance-v19", script: "tests/migration/governance-v19.ts", timeoutMs: 5 * 60_000 },
+  { key: "ledger", script: "tests/vault/ledger.ts", timeoutMs: 5 * 60_000 },
+  { key: "privacy", script: "tests/vault/privacy.ts", timeoutMs: 60_000 },
+  { key: "cognitive-disclosure", script: "tests/vault/cognitive-disclosure.ts", timeoutMs: 5 * 60_000 },
+  { key: "capture-batch", script: "tests/inbox/capture-batch.ts", timeoutMs: 120_000 },
   // The resilience evaluation runs cognitive-pipeline and verifies its recovery receipt.
-  { key: "sdkCompatibility", script: "tests/runtime/sdk-compat.ts", timeoutMs: 180_000 },
-  { key: "v3RssAndBriefing", script: "tests/follow/rss-and-briefing.ts", timeoutMs: 5 * 60_000 },
-  { key: "v3RadarGrokSentinel", script: "tests/follow/radar-grok-sentinel.ts", timeoutMs: 5 * 60_000 },
-  { key: "v3WikiLint", script: "tests/wiki/lint.ts", timeoutMs: 5 * 60_000 },
-  { key: "v3InboxE2e", script: "tests/inbox/delivery-browser.ts", timeoutMs: 5 * 60_000 },
-  { key: "v31AppEventsE2e", script: "tests/inbox/delivery-browser.ts", args: ["--app-events"], timeoutMs: 5 * 60_000 },
-  { key: "v31ModelReload", script: "tests/runtime/model-reload.ts", timeoutMs: 120_000 },
-  { key: "cognitiveBenchAxisB", script: "evals/cognition/pipeline.ts", timeoutMs: 5 * 60_000 },
-  { key: "cognitiveBenchAxisC", script: "evals/resilience/recovery.ts", timeoutMs: 6 * 60_000 },
-  { key: "cognitiveBenchAxisADryRun", script: "evals/cognition/quality.ts", args: ["--mode", "dry-run"], timeoutMs: 10 * 60_000 },
-  { key: "r08fRoutinesWorker", script: "tests/runtime/routines-worker.ts", timeoutMs: 120_000 },
-  { key: "r09CodeMode", script: "tests/runtime/code-mode.ts", timeoutMs: 120_000 },
-  { key: "r09SdkReplay", script: "tests/runtime/sdk-replay.ts", timeoutMs: 120_000 },
-  { key: "r09bConsole", script: "tests/browser/code-console.ts", args: browserEvidenceArgs, timeoutMs: 180_000 },
-  { key: "r08eCacheMemory", script: "tests/runtime/cache-memory.ts", timeoutMs: 120_000 },
-  { key: "stage3Foundation", script: "tests/governance/storage-and-budget.ts", timeoutMs: 20 * 60_000 },
-  { key: "todoReminders", script: "tests/runtime/todo-reminders.ts", timeoutMs: 120_000 },
-  { key: "pwaHttps", script: "tests/browser/pwa-https.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "nativeThinking", script: "tests/runtime/native-thinking.ts", args: browserEvidenceArgs, timeoutMs: 60_000 },
-  { key: "operatorWorkspace", script: "tests/runtime/operator-workspace.ts", timeoutMs: 90_000 },
-  { key: "r08cWeb", script: "tests/runtime/web-settings.ts", timeoutMs: 90_000 },
-  { key: "r08cOperations", script: "tests/runtime/operations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r08cChat", script: "tests/runtime/chat.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r08cConversations", script: "tests/runtime/conversations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r08dAttachments", script: "tests/runtime/attachments.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r08dWorkspace", script: "tests/runtime/workspace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
-  { key: "r08dMcp", script: "tests/runtime/mcp.ts", args: browserEvidenceArgs, timeoutMs: 180_000 },
-  { key: "sandboxPipeline", script: "tests/sandbox/download-and-execute.ts", timeoutMs: 20 * 60_000 },
-  { key: "bgWorker", script: "tests/runtime/background-worker.ts", timeoutMs: 20 * 60_000 },
-  { key: "shadowReplay", script: "tests/runtime/shadow-replay.ts", timeoutMs: 20 * 60_000 },
-  { key: "skillCandidates", script: "tests/runtime/skill-candidates.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
+  { key: "sdk-compat", script: "tests/runtime/sdk-compat.ts", timeoutMs: 180_000 },
+  { key: "rss-and-briefing", script: "tests/follow/rss-and-briefing.ts", timeoutMs: 5 * 60_000 },
+  { key: "radar-grok-sentinel", script: "tests/follow/radar-grok-sentinel.ts", timeoutMs: 5 * 60_000 },
+  { key: "lint", script: "tests/wiki/lint.ts", timeoutMs: 5 * 60_000 },
+  { key: "delivery-browser", script: "tests/inbox/delivery-browser.ts", timeoutMs: 5 * 60_000 },
+  { key: "delivery-events", script: "tests/inbox/delivery-browser.ts", args: ["--app-events"], timeoutMs: 5 * 60_000 },
+  { key: "model-reload", script: "tests/runtime/model-reload.ts", timeoutMs: 120_000 },
+  { key: "cognition-pipeline", script: "evals/cognition/pipeline.ts", timeoutMs: 5 * 60_000 },
+  { key: "cognition-recovery", script: "evals/resilience/recovery.ts", timeoutMs: 6 * 60_000 },
+  { key: "cognition-quality-dry-run", script: "evals/cognition/quality.ts", args: ["--mode", "dry-run"], timeoutMs: 10 * 60_000 },
+  { key: "routines-worker", script: "tests/runtime/routines-worker.ts", timeoutMs: 120_000 },
+  { key: "code-mode", script: "tests/runtime/code-mode.ts", timeoutMs: 120_000 },
+  { key: "sdk-replay", script: "tests/runtime/sdk-replay.ts", timeoutMs: 120_000 },
+  { key: "code-console", script: "tests/browser/code-console.ts", args: browserEvidenceArgs, timeoutMs: 180_000 },
+  { key: "cache-memory", script: "tests/runtime/cache-memory.ts", timeoutMs: 120_000 },
+  { key: "storage-and-budget", script: "tests/governance/storage-and-budget.ts", timeoutMs: 20 * 60_000 },
+  { key: "todo-reminders", script: "tests/runtime/todo-reminders.ts", timeoutMs: 120_000 },
+  { key: "pwa-https", script: "tests/browser/pwa-https.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "native-thinking", script: "tests/runtime/native-thinking.ts", args: browserEvidenceArgs, timeoutMs: 60_000 },
+  { key: "operator-workspace", script: "tests/runtime/operator-workspace.ts", timeoutMs: 90_000 },
+  { key: "web-settings", script: "tests/runtime/web-settings.ts", timeoutMs: 90_000 },
+  { key: "operations", script: "tests/runtime/operations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "chat", script: "tests/runtime/chat.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "conversations", script: "tests/runtime/conversations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "attachments", script: "tests/runtime/attachments.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "runtime-workspace", script: "tests/runtime/workspace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "mcp", script: "tests/runtime/mcp.ts", args: browserEvidenceArgs, timeoutMs: 180_000 },
+  { key: "download-and-execute", script: "tests/sandbox/download-and-execute.ts", timeoutMs: 20 * 60_000 },
+  { key: "background-worker", script: "tests/runtime/background-worker.ts", timeoutMs: 20 * 60_000 },
+  { key: "shadow-replay", script: "tests/runtime/shadow-replay.ts", timeoutMs: 20 * 60_000 },
+  { key: "skill-candidates", script: "tests/runtime/skill-candidates.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
   { key: "dreaming", script: "tests/runtime/dreaming.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
 ];
 const demoSuite: SuiteSpec = {
-  key: "demo10min",
+  key: "workflow-demo",
   script: "tests/browser/workflow-demo.ts",
   // Share the run-all scratch root (which defaults to os.tmpdir() when --data-dir is omitted)
   // so no stray temp directory is left behind after run-all finishes.
@@ -325,58 +325,60 @@ const demoSuite: SuiteSpec = {
 };
 const historicalSuites: SuiteSpec[] = [
   {
-    key: "week1",
+    key: "permissions",
     script: "tests/suites/permissions.ts",
-    args: ["--data-dir", path.join(dataDir, "week1"), "--evidence-dir", evidenceDir],
+    args: ["--data-dir", path.join(dataDir, "permissions"), "--evidence-dir", evidenceDir],
     timeoutMs: 60 * 60_000,
   },
   {
-    key: "week2",
+    key: "workspace",
     script: "tests/suites/workspace.ts",
-    args: ["--data-dir", path.join(dataDir, "week2"), "--evidence-dir", evidenceDir],
+    args: ["--data-dir", path.join(dataDir, "workspace"), "--evidence-dir", evidenceDir],
     timeoutMs: 90 * 60_000,
   },
   {
-    key: "governanceCore", script: "tests/governance/core.ts",
+    key: "governance-core", script: "tests/governance/core.ts",
     args: ["--data-dir", path.join(dataDir, "core"), "--evidence-dir", evidenceDir], timeoutMs: 60 * 60_000,
   },
   {
-    key: "governanceBrowser", script: "tests/browser/governance-console.ts",
+    key: "governance-console", script: "tests/browser/governance-console.ts",
     args: ["--data-dir", path.join(dataDir, "console"), "--evidence-dir", evidenceDir], timeoutMs: 60 * 60_000,
   },
   {
-    key: "uxSdkProbes",
+    key: "sdk-streaming",
     script: "tests/runtime/sdk-streaming.ts",
-    args: ["--data-dir", path.join(dataDir, "ux-sdk-probes"), "--evidence-dir", evidenceDir],
+    args: ["--data-dir", path.join(dataDir, "sdk-streaming"), "--evidence-dir", evidenceDir],
     timeoutMs: 30 * 60_000,
   },
   {
-    key: "uxHostSuite",
+    key: "stream-host",
     script: "tests/runtime/stream-host.ts",
-    args: ["--data-dir", path.join(dataDir, "ux-host-suite"), "--evidence-dir", evidenceDir],
+    args: ["--data-dir", path.join(dataDir, "stream-host"), "--evidence-dir", evidenceDir],
     timeoutMs: 30 * 60_000,
   },
   {
-    key: "uxBrowserE2e",
+    key: "streaming",
     script: "tests/browser/streaming.ts",
-    args: ["--data-dir", path.join(dataDir, "ux-browser-e2e"), "--evidence-dir", evidenceDir],
+    args: ["--data-dir", path.join(dataDir, "streaming"), "--evidence-dir", evidenceDir],
     timeoutMs: 30 * 60_000,
   },
   {
-    key: "uxCrashE2e",
+    key: "stream-recovery",
     script: "tests/runtime/stream-recovery.ts",
     args: ["--evidence-dir", evidenceDir],
     timeoutMs: 30 * 60_000,
   },
-  { key: "uxAuditRegressions", script: "tests/runtime/stream-audit.ts", timeoutMs: 15 * 60_000 },
+  { key: "stream-audit", script: "tests/runtime/stream-audit.ts", timeoutMs: 15 * 60_000 },
 ];
 
+const suiteKeys = [...functionalSuites, demoSuite, ...historicalSuites].map(spec => spec.key);
+assert.equal(new Set(suiteKeys).size, suiteKeys.length, "Duplicate regression report key");
 const dynamicEntries: Record<string, ItemResult> = {};
-let week2DockerFallback: Awaited<ReturnType<typeof cleanupWeek2DockerRun>> | undefined;
+let workspaceDockerFallback: Awaited<ReturnType<typeof cleanupWeek2DockerRun>> | undefined;
 let allPassed = false;
 try {
   if (!staticGatesPassed) {
-    for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
+    for (const spec of [...functionalSuites, demoSuite, ...historicalSuites]) {
       dynamicEntries[spec.key] = {
         status: "NOT_RUN",
         command: `node ${spec.script}${spec.args?.length ? " " + spec.args.join(" ") : ""}`,
@@ -387,14 +389,14 @@ try {
     }
   } else {
     // Suites serialize: shared Docker daemon, shared Edge binary, wall-clock ready budgets.
-    for (const spec of [...stage3Suites, demoSuite, ...historicalSuites]) {
-      const week2RunId = spec.key === "week2" ? randomUUID() : undefined;
+    for (const spec of [...functionalSuites, demoSuite, ...historicalSuites]) {
+      const workspaceRunId = spec.key === "workspace" ? randomUUID() : undefined;
       const docker: { receipt?: string } | undefined =
-        ["sandboxPipeline", "bgWorker", "demo10min"].includes(spec.key) ? {} : undefined;
+        ["download-and-execute", "background-worker", "workflow-demo"].includes(spec.key) ? {} : undefined;
       const item = runChildItem(
         path.resolve(LOCKED_NODE_EXE),
         [path.resolve(spec.script), ...(spec.args ?? [])],
-        { timeoutMs: spec.timeoutMs, week2RunId, docker },
+        { timeoutMs: spec.timeoutMs, workspaceRunId, docker },
       );
       if (docker && item.status === "FAIL" && docker.receipt) {
         // spawnSync has reaped the controller. Never trust child-supplied installation hashes.
@@ -407,20 +409,18 @@ try {
           item.dockerFallback = "FAIL";
           item.stderrTail = (item.stderrTail ?? "") + "\nParent Docker cleanup failed; inspect this run's resources.";
         }
-        console.log(`[run-all] ${spec.key} Docker fallback ${item.dockerFallback}`);
+        console.log(`[regression] ${spec.key} Docker fallback ${item.dockerFallback}`);
       }
       const cleanup = (item.parsed as { dockerCleanup?: { runId: string; status: string } } | undefined)?.dockerCleanup;
-      if (week2RunId && (cleanup?.runId !== week2RunId || cleanup.status !== "PASS")) {
-        week2DockerFallback = await cleanupWeek2DockerRun(week2RunId);
-        console.log(`[run-all] Week 2 Docker fallback ${JSON.stringify(week2DockerFallback)}`);
+      if (workspaceRunId && (cleanup?.runId !== workspaceRunId || cleanup.status !== "PASS")) {
+        workspaceDockerFallback = await cleanupWeek2DockerRun(workspaceRunId);
+        console.log(`[regression] Workspace Docker fallback ${JSON.stringify(workspaceDockerFallback)}`);
         item.status = "FAIL";
       }
       dynamicEntries[spec.key] = item;
       console.log(`[regression] ${spec.script} ${item.status} in ${item.durationMs}ms`);
       if (spec.key !== demoSuite.key && (item.status === "FAIL" || item.parsed && typeof item.parsed === "object")) {
-        const evidenceName = spec.key === "uxAuditRegressions"
-          ? "stage3-ux-audit-regressions-evidence.json"
-          : `stage3-${spec.key.toLowerCase()}-evidence.json`;
+        const evidenceName = `${spec.key}-result.json`;
         writeFileSync(
           path.join(evidenceDir, evidenceName),
           JSON.stringify({
@@ -436,10 +436,10 @@ try {
       }
     }
   }
-  results["stage3Suites"] = Object.fromEntries(stage3Suites.map((s) => [s.key, dynamicEntries[s.key]!]));
-  results["demo10min"] = dynamicEntries[demoSuite.key]!;
+  results["functionalSuites"] = Object.fromEntries(functionalSuites.map((s) => [s.key, dynamicEntries[s.key]!]));
+  results["workflow-demo"] = dynamicEntries[demoSuite.key]!;
   results["historicalRegressions"] = Object.fromEntries(historicalSuites.map((s) => [s.key, dynamicEntries[s.key]!]));
-  if (week2DockerFallback) results["week2DockerFallback"] = week2DockerFallback;
+  if (workspaceDockerFallback) results["workspaceDockerFallback"] = workspaceDockerFallback;
 
   allPassed = staticGatesPassed &&
     Object.values(dynamicEntries).every((r) => r.status === "PASS");
@@ -454,7 +454,7 @@ try {
     results,
   };
 
-  const summaryPath = path.join(evidenceDir, "stage3-summary.json");
+  const summaryPath = path.join(evidenceDir, "regression-summary.json");
   writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
   console.log(JSON.stringify({ ...summary, summaryPath }, null, 2));
 } finally {

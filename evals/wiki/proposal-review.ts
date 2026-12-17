@@ -190,7 +190,7 @@ assert.ok(!rejectEverything.pass && rejectEverything.reasons.includes("all_draft
 assert.throws(() => scoreCandidate(trials.slice(1)), /missing/);
 assert.throws(() => scoreCandidate([...trials, trials[0]!]), /duplicate/);
 assert.deepEqual(score, scoreCandidate([...trials].reverse()));
-console.log(JSON.stringify({ id: "M2-B03", status: score.pass ? "PASS" : "FAIL", environment: benchEnvironment(),
+console.log(JSON.stringify({ id: "wiki-proposal-review", status: score.pass ? "PASS" : "FAIL", environment: benchEnvironment(),
   primary: proposalCases.filter(c => c.group === "primary").length, controls: proposalCases.filter(c => c.group === "control").length,
   adjacent: proposalCases.filter(c => c.group === "adjacent").length, score, allRejectGuard: !rejectEverything.pass, trials }));
 if (!score.pass) process.exitCode = 1;

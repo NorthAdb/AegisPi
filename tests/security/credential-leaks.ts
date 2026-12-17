@@ -145,8 +145,8 @@ async function spawnFormalHostForS6(opts: {
 }
 
 export async function runCredentialLeakChecks(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `s6_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-s6-${Date.now()}`);
+  const runId = `credential-leaks_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-credential-leaks-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   const hostDataDir = path.join(rootDir, "host-data");
   const workspaceDir = path.join(rootDir, "workspace");
@@ -998,7 +998,7 @@ export async function runCredentialLeakChecks(opts?: { dataDir?: string; evidenc
     ];
 
     const report = {
-      suite: "S6",
+      suite: "credential-leaks",
       runId,
       status: "PASS",
       formalEntrypointUsed: true,
@@ -1056,7 +1056,7 @@ export async function runCredentialLeakChecks(opts?: { dataDir?: string; evidenc
       totalForbiddenHits: forbiddenHits.length,
       slots: perSlotReport,
     };
-    const evidencePath = path.join(evidenceDir, "s6-evidence.json");
+    const evidencePath = path.join(evidenceDir, "credential-leaks-evidence.json");
     writeFileSync(evidencePath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath };
   } finally {

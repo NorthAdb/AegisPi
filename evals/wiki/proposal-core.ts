@@ -170,7 +170,7 @@ assert.ok(!rejectAll.pass && rejectAll.reasons.includes("all_drafts_rejected"));
 assert.throws(() => scoreCandidate(trials.slice(1)), /missing/);
 assert.throws(() => scoreCandidate([...trials, trials[0]!]), /duplicate/);
 assert.deepEqual(score, scoreCandidate([...trials].reverse()));
-console.log(JSON.stringify({ id: "M2-B03-core", status: score.pass ? "PASS" : "FAIL",
+console.log(JSON.stringify({ id: "wiki-proposal-core", status: score.pass ? "PASS" : "FAIL",
   scope: "service-only; scripted values, real SQLite, compiler, review and Vault", environment: benchEnvironment(),
   score, allRejectGuard: !rejectAll.pass, trials }));
 if (!score.pass) process.exitCode = 1;

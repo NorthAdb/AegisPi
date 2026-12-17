@@ -16,6 +16,10 @@ const KINDS: Record<ResourceRole, ResourceKind> = {
   worker: "container", holder: "container", exporter: "container", proxy: "container",
   output: "volume", internal: "network", egress: "network",
 };
+const TEST_NAMES: Record<ResourceRole, string> = {
+  worker: "worker", holder: "mount", exporter: "export", output: "output",
+  proxy: "proxy", internal: "internal", egress: "egress",
+};
 const ROLE_ORDER: ResourceRole[] = ["worker", "proxy", "exporter", "holder", "output", "internal", "egress"];
 const PREFIX = "io.aegispi.stage3.";
 const STREAM_LIMIT = 2 * 1024 * 1024;
@@ -44,7 +48,10 @@ export function stageThreeResources(identity: ResourceIdentity): SandboxResource
     identity.installationId, identity.runtimeEpoch, identity.jobId, identity.phase, identity.attempt,
   ])).slice(0, 32);
   return roles.map((role) => ({
-    role, kind: KINDS[role], name: `aegispi-s3-${key}-${role}`,
+    role, kind: KINDS[role],
+    name: identity.jobId.startsWith("job_test_")
+      ? `aegispi-test-${identity.phase === "acquisition" ? "fetch" : "offline"}-${TEST_NAMES[role]}-${key}`
+      : `aegispi-s3-${key}-${role}`,
     labels: {
       [PREFIX + "installation"]: identity.installationId, [PREFIX + "epoch"]: identity.runtimeEpoch,
       [PREFIX + "job"]: identity.jobId, [PREFIX + "phase"]: identity.phase,

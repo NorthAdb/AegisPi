@@ -834,7 +834,7 @@ async function main(): Promise<void> {
     status: allPassed ? "PASS" : "FAIL",
     results,
   };
-  const outPath = path.join(evidenceDir, "ux-sdk-probes-evidence.json");
+  const outPath = path.join(evidenceDir, "sdk-streaming-evidence.json");
   writeFileSync(outPath, JSON.stringify(report, null, 2), "utf8");
   console.log(JSON.stringify({ status: report.status, outPath, results: results.map((r) => ({ id: r.id, status: r.status })) }, null, 2));
   if (!args["data-dir"]) {

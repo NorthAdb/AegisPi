@@ -195,12 +195,12 @@ async function transport() {
 
 lifecycle();
 await transport();
-console.log(JSON.stringify({ id: "m2-http-transport", status: "PASS", counts,
+console.log(JSON.stringify({ id: "proposal-http-transport", status: "PASS", counts,
   node: process.version, sqlite: process.versions.sqlite, platform: process.platform }));
 
 // Full worker path: no transport doubles, only the normal synthetic model.
 async function integration() {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-m2-http-")));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-proposal-http-")));
   const vault = path.join(root, "Vault");
   mkdirSync(vault, { recursive: true });
   const fake = await startFakeModelServer(path.join(root, "model"));
@@ -289,8 +289,8 @@ async function integration() {
 }
 
 if (process.argv[2] === "--transport-only") {
-  console.log(JSON.stringify({ id: "m2-http-integration", status: "NOT_RUN" }));
+  console.log(JSON.stringify({ id: "proposal-http-integration", status: "NOT_RUN" }));
 } else {
   await integration();
-  console.log(JSON.stringify({ id: "m2-http-integration", status: "PASS", modelRequests: 2, repeatedWrites: 0 }));
+  console.log(JSON.stringify({ id: "proposal-http-integration", status: "PASS", modelRequests: 2, repeatedWrites: 0 }));
 }

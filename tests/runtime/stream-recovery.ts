@@ -169,7 +169,7 @@ async function controller() {
     const evidenceFlag = process.argv.indexOf("--evidence-dir");
     const evidenceDir = evidenceFlag >= 0 ? path.resolve(process.argv[evidenceFlag + 1]!) : root;
     mkdirSync(evidenceDir, { recursive: true });
-    writeFileSync(path.join(evidenceDir, "ux-crash-evidence.json"), JSON.stringify(evidence, null, 2));
+    writeFileSync(path.join(evidenceDir, "stream-recovery-evidence.json"), JSON.stringify(evidence, null, 2));
     await Promise.allSettled([model.stop(), smtp.stop()]);
   }
 }

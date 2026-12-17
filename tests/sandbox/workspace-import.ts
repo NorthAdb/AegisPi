@@ -177,8 +177,8 @@ async function httpLogin(baseUrl: string, token: string): Promise<string> {
 }
 
 export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `v03_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-v03-${Date.now()}`);
+  const runId = `workspace-import_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-workspace-import-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   const workspaceRoot = path.join(rootDir, "workspace");
   const inputSnapDir = path.join(rootDir, "input-snapshot");
@@ -2002,7 +2002,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     }
 
     const report = {
-      suite: "V03",
+      suite: "workspace-import",
       runId,
       status: "PASS",
       dockerEnvironment: dockerEnv,
@@ -2085,7 +2085,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
         pendingReconcileReentryBlocked: true,
       },
     };
-    const evidencePath = path.join(evidenceDir, "v03-evidence.json");
+    const evidencePath = path.join(evidenceDir, "workspace-import-evidence.json");
     writeFileSync(evidencePath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath };
   } finally {

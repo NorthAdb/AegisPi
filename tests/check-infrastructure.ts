@@ -6,6 +6,7 @@ import { checks } from "./check.ts";
 import assert from "node:assert/strict";
 import { warmTargetMet, watchdogLimitMs, firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
 import { commandSummary } from "./support/ci-summary.ts";
+import { stageThreeResources } from "../src/capabilities/sandbox/resources.ts";
 import { watchdogRow } from "./watchdog-summary.ts";
 
 for (const [, ...commands] of Object.values(checks)) {
@@ -56,6 +57,19 @@ for (const fail of [false, true]) {
 }
 assert.equal(new Set(scratch).size, 2);
 for (const dir of scratch) assert(!existsSync(dir));
+
+for (const phase of ["acquisition", "execution"] as const) {
+  const identity = { installationId: "test", runtimeEpoch: "epoch", phase, attempt: 1 };
+  const fixture = stageThreeResources({ ...identity, jobId: "job_test_example" });
+  const original = stageThreeResources({ ...identity, jobId: "job_example" });
+  assert.equal(new Set(fixture.map(r => r.name)).size, fixture.length);
+  for (const resource of fixture) {
+    assert(resource.name.startsWith(phase === "acquisition" ? "aegispi-test-fetch-" : "aegispi-test-offline-"));
+    assert(resource.name.length <= 63);
+    assert.equal(resource.labels["io.aegispi.stage3.role"], resource.role);
+  }
+  for (const resource of original) assert.match(resource.name, /^aegispi-s3-[a-f0-9]{32}-[a-z]+$/);
+}
 
 const pass = { passed: true };
 const complete = {

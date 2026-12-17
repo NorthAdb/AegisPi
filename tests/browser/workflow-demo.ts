@@ -110,12 +110,12 @@ async function main(): Promise<void> {
   })));
 
   const executionImageId = await docker([
-    "image", "inspect", "aegispi-stage3-execution:local", "--format", "{{.Id}}",
+    "image", "inspect", "aegispi-test-offline:local", "--format", "{{.Id}}",
   ]);
   const acquisitionImageId = await docker([
-    "image", "inspect", "aegispi-stage3-acquisition:local", "--format", "{{.Id}}",
+    "image", "inspect", "aegispi-test-fetch:local", "--format", "{{.Id}}",
   ]);
-  const fixtureNetwork = "aegispi-demo-fixture-" + randomUUID().slice(0, 8);
+  const fixtureNetwork = "aegispi-test-demo-http-" + randomUUID().slice(0, 8);
   const fixtureServer = fixtureNetwork + "-server";
   const fixtureLog = path.join(root, "docker-fixture.log");
   writeFileSync(fixtureLog, "");
@@ -468,7 +468,7 @@ async function main(): Promise<void> {
       const outputVols = diagSpawn("docker", ["volume", "ls", "--filter", `label=io.aegispi.stage3.installation=${installationId}`, "--quiet"], { encoding: "utf8" }).stdout.trim().split(/\r?\n/).filter(Boolean);
       let reportJson = "";
       if (outputVols[0]) {
-        const catRes = diagSpawn("docker", ["run", "--rm", "--label", owner, "--pull", "never", "--network", "none",
+        const catRes = diagSpawn("docker", ["run", "--rm", "--name", "aegispi-test-demo-inspect-" + randomUUID().slice(0, 8), "--label", owner, "--pull", "never", "--network", "none",
           "--mount", `type=volume,source=${outputVols[0]},target=/downloads,readonly`, baseImage,
           "node", "-e", "try { process.stdout.write(require('node:fs').readFileSync('/downloads/report.json','utf8')); } catch (e) { process.stderr.write(String(e)); }"], { encoding: "utf8" });
         reportJson = `${catRes.stdout}${catRes.stderr}`.trim();
@@ -786,7 +786,7 @@ async function main(): Promise<void> {
     const finalSmtp = await fakeSmtp.stats();
     const finalModel = await fakeModel.stats();
     const report = {
-      suite: "stage3-demo-10min",
+      suite: "workflow-demo",
       status: "PASS",
       executedAt: new Date().toISOString(),
       nodeVersion: process.version,
@@ -813,7 +813,7 @@ async function main(): Promise<void> {
         manualMemoryCreated: true, narrowOverflowOk: overflowOk },
       fakeModelTotalPhysicalRequests: finalModel.totalPhysicalRequests,
     };
-    const outPath = path.join(evidenceDir, "stage3-demo-10min-evidence.json");
+    const outPath = path.join(evidenceDir, "workflow-demo-evidence.json");
     writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
     console.log(JSON.stringify({ status: "PASS", outPath, totalMs, segmentElapsedMs: timings }, null, 2));
   } finally {

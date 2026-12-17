@@ -381,7 +381,7 @@ async function pages(row: Sample, rolesToAdd: Role[], supplementary = false) {
 async function compare(row: Sample, entry: "selection" | "chat", reverse: boolean,
   group: "sufficient" | "lookup" | "gap") {
   const tag = [row.subject, entry, reverse ? "reversed" : "normal", group].join("/");
-  console.log("M3 browser " + tag);
+  console.log("Research browser " + tag);
   const special = row === samples[0] && entry === "selection" && !reverse;
   const pause = special && group === "lookup";
   const close = row === samples[1] && entry === "chat" && reverse && group === "sufficient";
@@ -700,7 +700,7 @@ try {
   const legible = researchGlyphs.length === 4 && researchGlyphs.every(sample => sample.expectedGlyphs === 4 &&
     sample.platformGlyphs >= sample.expectedGlyphs && sample.inkGlyphs === sample.expectedGlyphs &&
     sample.distinctGlyphs === sample.expectedGlyphs);
-  console.log(JSON.stringify({ id: "m3-browser", status: legible ? "PASS" : "FAIL", researchGlyphs,
+  console.log(JSON.stringify({ id: "research-browser", status: legible ? "PASS" : "FAIL", researchGlyphs,
     platform: process.platform, node: process.version, sqlite: process.versions.sqlite,
     browser: (await cdp.send<{ product: string }>("Browser.getVersion")).product, records, matrix: records.length,
     physicalIncludingCaptures: calls, hostTasks: recordCount(), screenshotsRequested: Boolean(process.env.M3_SCREENSHOTS),

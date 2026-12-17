@@ -68,8 +68,8 @@ async function getSnapshot(baseUrl: string, cookie: string, convId: string) {
 }
 
 export async function runApprovalCas(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `w1a_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week1-w1a-${Date.now()}`);
+  const runId = `approval-cas_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-approval-cas-${Date.now()}`);
   const evidenceDir = opts?.evidenceDir ? path.resolve(opts.evidenceDir) : path.join(rootDir, "evidence");
   mkdirSync(rootDir, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
@@ -486,7 +486,7 @@ export async function runApprovalCas(opts?: { dataDir?: string; evidenceDir?: st
 
     const finalFakeStats = await fakeModel.stats();
     const report = {
-      suite: "W1-A",
+      suite: "approval-cas",
       runId,
       status: "PASS",
       environment: {
@@ -501,7 +501,7 @@ export async function runApprovalCas(opts?: { dataDir?: string; evidenceDir?: st
       cases,
     };
 
-    const outPath = path.join(evidenceDir, "w1-a-evidence.json");
+    const outPath = path.join(evidenceDir, "approval-cas-evidence.json");
     writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath: outPath };
   } finally {

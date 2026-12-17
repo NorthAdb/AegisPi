@@ -169,7 +169,7 @@ export async function openFlowViews(origin: string) {
 
   async function show(stage: Stage, proof?: string) {
     assert.equal(seen.has(stage), false);
-    console.log("V4 cross-stage browser: " + stage);
+    console.log("Integrated browser: " + stage);
     const selector = stage === "paused" || stage === "report" ? await research(stage === "report")
       : stage === "change" || stage === "cancelled" ? await watch(stage === "cancelled")
       : await inbox(stage, proof);

@@ -162,7 +162,7 @@ async function waitFor<T>(fn: () => Promise<T> | T, pred: (v: T) => boolean, tim
 }
 
 export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `s2_p0_${randomUUID().slice(0, 8)}`;
+  const runId = `core_${randomUUID().slice(0, 8)}`;
   const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-p0-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   mkdirSync(rootDir, { recursive: true });
@@ -2814,7 +2814,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     };
     evidence["status"] = "PASS";
 
-    const evPath = path.join(evidenceDir, "stage2-p0-core-evidence.json");
+    const evPath = path.join(evidenceDir, "governance-core-evidence.json");
     writeFileSync(evPath, JSON.stringify(evidence, null, 2) + "\n", "utf8");
     return { report: evidence, evidencePath: evPath };
   } finally {

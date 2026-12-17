@@ -166,8 +166,8 @@ function scanFilesForSecrets(filePaths: string[], secretMarkers: string[]): Arra
 }
 
 export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `w1b_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week1-w1b-${Date.now()}`);
+  const runId = `external-effect-recovery_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-external-effect-recovery-${Date.now()}`);
   const hostDataDir = path.join(rootDir, "host-data");
   const evidenceDir = opts?.evidenceDir ? path.resolve(opts.evidenceDir) : path.join(rootDir, "evidence");
   mkdirSync(hostDataDir, { recursive: true });
@@ -553,7 +553,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
     });
 
     const report = {
-      suite: "W1-B",
+      suite: "external-effect-recovery",
       runId,
       status: "PASS",
       environment: {
@@ -603,7 +603,7 @@ export async function runEffectRecovery(opts?: { dataDir?: string; evidenceDir?:
       timeline,
     };
 
-    const outPath = path.join(evidenceDir, "w1-b-evidence.json");
+    const outPath = path.join(evidenceDir, "external-effect-recovery-evidence.json");
     writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath: outPath };
   } finally {

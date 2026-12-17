@@ -162,8 +162,8 @@ async function spawnFormalHost(opts: {
 }
 
 export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `v01v06_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-browser-${Date.now()}`);
+  const runId = `workspace-recovery_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-workspace-recovery-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   const hostDataDir = path.join(rootDir, "host-data");
   const unconfiguredDataDir = path.join(rootDir, "unconfigured-host-data");
@@ -1795,7 +1795,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     assert.ok(unkAfterReload.includes("结果待核对"), "W2-S6: Reloading Edge on real W1-B recovered DB MUST display 结果待核对");
 
     const report = {
-      suite: "V01_V05_V06_BROWSER",
+      suite: "workspace-recovery",
       runId,
       status: "PASS",
       environment: {
@@ -1888,7 +1888,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
         unauthStatus: unauthAfterLogoutStatus,
       },
     };
-    const evidencePath = path.join(evidenceDir, "v01-v06-browser-evidence.json");
+    const evidencePath = path.join(evidenceDir, "workspace-recovery-evidence.json");
     writeFileSync(evidencePath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath };
   } finally {

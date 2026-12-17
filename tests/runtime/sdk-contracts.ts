@@ -1078,7 +1078,7 @@ setInterval(() => {}, 60000);
 }
 
 async function main(): Promise<void> {
-  const workDir = path.resolve(`.tmp-week1-s1-s5-${Date.now()}`);
+  const workDir = path.resolve(`.tmp-sdk-contracts-${Date.now()}`);
   mkdirSync(workDir, { recursive: true });
   const results: ContractResult[] = [];
   let failed = false;
@@ -1109,7 +1109,7 @@ async function main(): Promise<void> {
   console.log(
     JSON.stringify(
       {
-        suite: "S1-S5",
+        suite: "sdk-contracts",
         nodeVersion: process.version,
         sqliteVersion: process.versions.sqlite,
         platform: process.platform,

@@ -34,7 +34,7 @@
 
 ## 基线与计时
 
-历史终审的命令和成绩属于原提交。使用 `git show 781ba78:tests/CI-AUDIT.md` 可查上一轮 Windows 数据和发布 CI 记录。要找旧路径的去向，可运行 `git diff --name-status -M 781ba78 HEAD -- tests evals`。历史合同、归档引用和 Watchdog 均保留内容校验。
+历史终审的命令和成绩属于原提交。使用 `git show 781ba78:tests/CI-AUDIT.md` 可查上一轮 Windows 数据和发布 CI 记录。要找旧路径的去向，可运行 `git diff --name-status -M 781ba78 HEAD -- tests evals`。历史合同、归档引用和 Watchdog 均保留内容校验。新报告按功能命名，原始报告按生成时版本解读。
 
 Watchdog 固定 30 对交替样本，丢弃预热，取每对开启减关闭的增量 p95，按 [ADR-0017](../docs/adr/0017-performance-targets.md) 要求 ≤50 ms。每次场景核对物理请求数，额外调用必须为零。Linux 同机顺序运行同一脚本对候选与 fe8f8232 运行时进行测量，各静置 10 秒。原始失败保留，负载只供诊断。Windows 直接运行候选。基础检查逐字验证只改了阈值，历史签收脚本 blob 为 `0e560810ec09269e18d5e03cb01113d2fb6673fc`。
 
@@ -88,3 +88,7 @@ tests/security/cross-platform-credentials.ts
 首轮回归在迁移期间执行，退出 1。Watchdog 增量 23.929 ms，另有七项因认知子进程引用旧路径失败。子进程已改用自身文件名。80609d0 研究对照退出 1，旧版采集脚本路径遗漏使基准截图未生成。31abc7d 统一两套视觉对照的路径映射，并用历史 Git 对象验证。没有重写首轮结果。
 
 工作流完成 YAML 解析、步骤引用和脚本路径核对。本节记录时尚未触发远端 CI，未运行付费评测，未进行人工视觉验收。
+
+## 性能目标复核 · 2026-12-17
+
+Windows、Node 22.23.5、npm 10.9.9、Docker Engine 29.9.2。06d44dd 对应改动执行 `node tests/performance/watchdog.ts`，30 对增量 p95 23.310 ms，额外请求 0。执行上文独立性能对照，暖沙箱 46.176、57.066、49.659、48.256、47.763 秒，全部回收，空闲与负载首 Token p95 分别为 213 和 216 ms。两条命令均退出 0。

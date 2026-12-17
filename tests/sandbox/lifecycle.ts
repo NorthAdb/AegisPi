@@ -14,13 +14,13 @@ async function docker(args: string[]): Promise<void> {
 
 const runId = randomUUID();
 const otherRunId = randomUUID();
-const volume = `aegis-w2-vol-${runId}`;
-const otherContainer = `aegis-w2-task-${otherRunId}`;
+const volume = `aegispi-test-cleanup-vol-${runId}`;
+const otherContainer = `aegispi-test-cleanup-control-${otherRunId}`;
 const create = ["container", "create", "--pull", "never", "--network", "none"];
 
 try {
   await docker(["volume", "create", "--label", week2DockerRunLabel(runId), volume]);
-  await docker([...create, "--label", week2DockerRunLabel(runId), DEFAULT_SANDBOX_IMAGE]);
+  await docker([...create, "--name", "aegispi-test-cleanup-task-" + runId, "--label", week2DockerRunLabel(runId), DEFAULT_SANDBOX_IMAGE]);
   await docker([
     ...create, "--label", week2DockerRunLabel(otherRunId), "--name", otherContainer,
     "--mount", `type=volume,source=${volume},target=/out,readonly`, DEFAULT_SANDBOX_IMAGE,

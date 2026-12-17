@@ -55,7 +55,7 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 ## 组合验收
 
 - `node tests/suites/regression.ts --check-foundation` 只检查分层、文件完整性与冻结路径。
-- `node tests/suites/regression.ts --evidence-dir <新的绝对路径>` 串行运行基础检查、运行时、浏览器、沙箱、演示和兼容回归。报告保留历史键，故障定位看 command 和 stderrTail。
+- `node tests/suites/regression.ts --evidence-dir <新的绝对路径>` 串行运行基础检查、运行时、浏览器、沙箱、演示和兼容回归。总表为 `regression-summary.json`，按功能列出 `functionalSuites`、`workflow-demo` 和 `historicalRegressions`。单项结果为 `<功能>-result.json`，子套件另写 `<功能>-evidence.json` 或 `<功能>-summary.json`。故障定位看 command 和 stderrTail。
 - `node tests/check.ts compatibility --run` 独立运行 Windows CI 的兼容检查。研究控制器不再嵌套执行这组命令。
 - `node tests/suites/research.ts --baseline <知识库签收检出> --out <新目录>` 对照 `fe8f8232d09785f55d68a9df51518ed5129d9c50`。
 - `node tests/suites/follow.ts --baseline <研究签收检出> --out <新目录>` 对照 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`，含跨功能工作流。
@@ -65,10 +65,24 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 ```sh
 docker pull node:22.23.5-bookworm-slim
-docker build -t aegispi-stage3-acquisition:local docker/acquisition
-docker build -t aegispi-stage3-execution:local docker/execution
+docker build -t aegispi-test-fetch:local docker/acquisition
+docker build -t aegispi-test-offline:local docker/execution
 node tests/check.ts docker --run
 node tests/sandbox/download-and-execute.ts
 ```
 
-三个镜像分别供工作区与导出、受限下载和断网执行使用。名称沿用产品镜像合同。不要并行跑重负载、浏览器对照和计时门禁。归属与退出码见 [CI 盘点](CI-AUDIT.md)。历史签收命令在对应提交执行，迁移依据见 [ADR-0016](../docs/adr/0016-functional-test-layout.md)。
+三个镜像分别供工作区与导出、受限下载和断网执行使用。测试镜像只改标签，历史镜像可以保留。不要并行跑重负载、浏览器对照和计时门禁。归属与退出码见 [CI 盘点](CI-AUDIT.md)。历史签收命令在对应提交执行，迁移依据见 [ADR-0016](../docs/adr/0016-functional-test-layout.md)。
+
+### 在 Docker Desktop 辨认测试资源
+
+| 名称前缀 | 用途 |
+| --- | --- |
+| `aegispi-test-perf-http`、`-demo-http`、`-recovery-http`、`-sandbox-http` | 性能、演示、恢复、沙箱用的本地 HTTP 服务和隔离网络 |
+| `aegispi-test-fetch` | 受控下载。proxy 限制出口，worker 获取文件 |
+| `aegispi-test-offline` | 断网运行。worker 处理已核验输入 |
+| `aegispi-test-workspace` | 工作区任务和输出卷 |
+| `aegispi-test-cleanup` | 回收、跨任务隔离和故障模拟 |
+
+两阶段的 mount 保持临时卷挂载，export 只读导出，output 是卷。末尾随机串或摘要用于区分并发任务。回收仍核对归属标签和资源身份，不能按名称前缀删除。非测试任务与老实例保留原命名，避免干扰崩溃恢复。
+
+性能对照输出 `performance-comparison.json`。五轮暖沙箱每轮 ≤60 秒，Watchdog 配对增量 p95 ≤50 毫秒。详见 [ADR-0017](../docs/adr/0017-performance-targets.md)。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。

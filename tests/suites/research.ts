@@ -11,13 +11,13 @@ const signed = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
 const candidate = process.cwd();
 const [, , baseFlag, baseDir, outFlag, outDir] = process.argv;
 assert(baseFlag === "--baseline" && baseDir && outFlag === "--out" && outDir && process.argv.length === 6,
-  "Usage: node tests/suites/research.ts --baseline <clean built signed M2> --out <new directory>");
+  "Usage: node tests/suites/research.ts --baseline <clean built knowledge baseline> --out <new directory>");
 const baseline = resolve(baseDir);
 const out = resolve(outDir);
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
 const sha = git(candidate, "rev-parse", "HEAD");
-const head = process.env.M3_HEAD_SHA ?? sha;
+const head = process.env.RESEARCH_HEAD_SHA ?? sha;
 assert.match(head, /^[0-9a-f]{40}$/);
 assert.equal(sha, process.env.GITHUB_SHA ?? sha);
 assert.equal(git(baseline, "rev-parse", "HEAD"), signed);
@@ -30,7 +30,7 @@ git(candidate, "merge-base", "--is-ancestor", signed, head);
 git(candidate, "merge-base", "--is-ancestor", head, sha);
 assert.equal(process.version, "v22.23.5");
 assert.equal(process.versions.sqlite, "3.54.1");
-if (process.env.GITHUB_ACTIONS === "true") assert.equal(process.env.M3_NPM_VERSION, "10.9.9");
+if (process.env.GITHUB_ACTIONS === "true") assert.equal(process.env.RESEARCH_NPM_VERSION, "10.9.9");
 const contract = "evals/research/acceptance-contract.json";
 const groups = JSON.parse(readFileSync(contract, "utf8")).gates as { id: string; denominator: number; checks: unknown[] }[];
 assert.deepEqual(groups.map(g => [g.id, g.denominator, g.checks.length]), [
@@ -39,7 +39,7 @@ assert.deepEqual(groups.map(g => [g.id, g.denominator, g.checks.length]), [
 
 type Label = "before" | "after" | "research";
 type Run = {
-  checkout: "candidate" | "signed-m2"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
+  checkout: "candidate" | "knowledge-baseline"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
   exitCode: number | null; signal: string | null; durationMs: number; notRunReason?: string;
   receipt?: ReturnType<typeof receipts>;
   browser?: "edge" | "chrome" | "default";
@@ -98,10 +98,10 @@ const docker = spawnSync("docker", ["version", "--format", "{{.Server.Os}}"], {
 });
 const daemon = docker.status === 0 && /^(linux|windows)$/.test(docker.stdout.trim()) ? docker.stdout.trim() : "unavailable";
 mkdirSync(out); // Do not overwrite an earlier attempt.
-const scratch = mkdtempSync(join(tmpdir(), "m3-ci-"));
+const scratch = mkdtempSync(join(tmpdir(), "research-ci-"));
 const results = {
   signedM2: signed, branchHead: head, testedCommit: sha, contractBlob: git(candidate, "rev-parse", "HEAD:" + contract),
-  platform: process.platform, arch: process.arch, node: process.version, npm: process.env.M3_NPM_VERSION,
+  platform: process.platform, arch: process.arch, node: process.version, npm: process.env.RESEARCH_NPM_VERSION,
   sqlite: process.versions.sqlite,
   dockerServer: daemon, startedAt: new Date().toISOString(), commands, signedDiagnostics, visual, images,
   scope: "Hosted synthetic fixtures. Exit status is not stage acceptance; no paid models or human review.",
@@ -170,7 +170,7 @@ function receipts(output: string) {
 
 function verifySignedComparisons() {
   assert.equal(signedDiagnostics.length, 7);
-  assert(signedDiagnostics.every(c => c.checkout === "signed-m2" && c.exitCode !== null && !c.signal &&
+  assert(signedDiagnostics.every(c => c.checkout === "knowledge-baseline" && c.exitCode !== null && !c.signal &&
     (c.status === "PASS" || c.comparisonIssue === "signed_close_focus" || c.comparisonIssue === "signed_settings_write")),
     "Signed comparisons must run and must not have unrelated failures");
   // A signed build cannot be repaired by changing the candidate. Its known
@@ -181,7 +181,7 @@ function verifySignedComparisons() {
     const observations = signedDiagnostics.filter(c => c.browser === engine);
     assert.equal(observations.length, 3);
     const positive = commands.filter(c => c.browser === engine && c.command.endsWith("touch.ts --motion"));
-    assert.deepEqual(positive.map(c => c.checkout), ["signed-m2", "candidate"]);
+    assert.deepEqual(positive.map(c => c.checkout), ["knowledge-baseline", "candidate"]);
     for (const row of positive) {
       assert.equal(row.status, "PASS");
       const result = row.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
@@ -243,7 +243,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   const receipt = requireReport && child ? receipts(child.stdout ?? "") : undefined;
   if (child?.stdout) process.stdout.write(child.stdout);
   const row: Run = {
-    checkout: cwd === candidate ? "candidate" : "signed-m2",
+    checkout: cwd === candidate ? "candidate" : "knowledge-baseline",
     command: "node " + (scriptRoot && scriptRoot !== cwd ? "<candidate>/" : "") +
       [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",
@@ -269,7 +269,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   console.log(JSON.stringify(row));
   if (compareSigned) {
     signedDiagnostics.push(row);
-    if (row.status !== "PASS") console.log("::warning::Signed M2 diagnostic " + row.status + ": " + row.command);
+    if (row.status !== "PASS") console.log("::warning::Knowledge baseline diagnostic " + row.status + ": " + row.command);
   } else commands.push(row);
   save();
   return row.status === "PASS" ? child?.stdout ?? "" : "";
@@ -328,24 +328,24 @@ function verifyScreens(label: Label, fontOutput = "") {
   save();
 }
 
-const m3 = (command: string) => run(command, candidate, [], true);
+const runResearch = (command: string) => run(command, candidate, [], true);
 
 try {
   save();
-  m3("tests/research/storage.ts");
-  m3("tests/research/storage.ts --paired");
-  m3("tests/research/evidence.ts");
-  m3("tests/architecture/research-scope.ts");
-  m3("tests/research/adapter.ts");
-  m3("tests/research/runtime.ts");
-  m3("tests/research/recovery.ts");
-  m3("tests/research/isolation.ts");
-  m3("tests/research/isolation.ts --existing");
+  runResearch("tests/research/storage.ts");
+  runResearch("tests/research/storage.ts --paired");
+  runResearch("tests/research/evidence.ts");
+  runResearch("tests/architecture/research-scope.ts");
+  runResearch("tests/research/adapter.ts");
+  runResearch("tests/research/runtime.ts");
+  runResearch("tests/research/recovery.ts");
+  runResearch("tests/research/isolation.ts");
+  runResearch("tests/research/isolation.ts --existing");
   run("tests/runtime/web-settings.ts");
   if (process.platform === "win32") {
     // Keep the candidate before any extra setup probe. Check an inert
     // system subprocess, then compare the unmodified signed implementation.
-    m3("tests/browser/windows-process-diagnostic.ts");
+    runResearch("tests/browser/windows-process-diagnostic.ts");
     run("tests/runtime/web-settings.ts", baseline, [], false, undefined, true);
   }
   selectBrowser(process.platform === "win32" ? "edge" : "default");
@@ -357,11 +357,11 @@ try {
     run("tests/wiki/review-browser.ts");
   }
   process.env.M3_SCREENSHOTS = join(scratch, "research");
-  m3("tests/research/browser.ts");
+  runResearch("tests/research/browser.ts");
   verifyScreens("research");
   delete process.env.M3_SCREENSHOTS;
   // Isolated UI clock and synthetic transport, not a host ledger test.
-  m3("tests/browser/sidebar.ts");
+  runResearch("tests/browser/sidebar.ts");
   process.env.AEGIS_VISUAL_REVIEW = "1";
   for (const label of ["before", "after"] as const) {
     const cwd = label === "before" ? baseline : candidate;

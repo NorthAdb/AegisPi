@@ -14,22 +14,22 @@ const preregistered = "306cb090655067f0a2d001e51372bafe8516beca";
 const contract = "evals/follow/acceptance-contract.json";
 const [, , baseFlag, baseDir, outFlag, outDir] = process.argv;
 assert(baseFlag === "--baseline" && baseDir && outFlag === "--out" && outDir && process.argv.length === 6,
-  "Usage: node tests/suites/follow.ts --baseline <built reviewed M3> --out <new directory>");
+  "Usage: node tests/suites/follow.ts --baseline <built research baseline> --out <new directory>");
 const candidate = process.cwd();
 const baseline = resolve(baseDir);
 const out = resolve(outDir);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
 const sha = git(candidate, "rev-parse", "HEAD");
-const head = process.env.M4_HEAD_SHA ?? sha;
+const head = process.env.FOLLOW_HEAD_SHA ?? sha;
 assert.match(head, /^[a-f0-9]{40}$/);
 assert.equal(sha, process.env.GITHUB_SHA ?? sha);
 assert.equal(git(baseline, "rev-parse", "HEAD"), reviewed);
 assert.equal(git(candidate, "rev-parse", "HEAD:" + contract), preregistered);
 const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
-if (pullRequest) assert(process.env.M4_HEAD_SHA && process.env.GITHUB_SHA && process.env.GITHUB_REF);
+if (pullRequest) assert(process.env.FOLLOW_HEAD_SHA && process.env.GITHUB_SHA && process.env.GITHUB_REF);
 const lineage = verifyM4Lineage(candidate, head, sha, pullRequest ? process.env.GITHUB_REF! : undefined);
 assert.equal(lineage.reviewed, reviewed);
-console.log("M4 lineage " + JSON.stringify(lineage));
+console.log("Follow lineage " + JSON.stringify(lineage));
 git(candidate, "merge-base", "--is-ancestor", head, sha);
 for (const cwd of [candidate, baseline]) {
   assert.equal(git(cwd, "rev-parse", "--is-shallow-repository"), "false");
@@ -38,7 +38,7 @@ for (const cwd of [candidate, baseline]) {
 }
 assert.equal(process.version, "v22.23.5");
 assert.equal(process.versions.sqlite, "3.54.1");
-if (process.env.GITHUB_ACTIONS === "true") assert.equal(process.env.M4_NPM_VERSION, "10.9.9");
+if (process.env.GITHUB_ACTIONS === "true") assert.equal(process.env.FOLLOW_NPM_VERSION, "10.9.9");
 
 type Group = { denominator: number; cases: unknown[]; commands: string[] };
 const spec = JSON.parse(readFileSync(contract, "utf8")) as {
@@ -80,7 +80,7 @@ assert.deepEqual(new Set([...core, ...views].map(c => "node " + c)), new Set([
 
 type Report = Record<string, unknown>;
 type Command = {
-  checkout: "candidate" | "reviewed-m3"; command: string; browser?: Engine; product?: string;
+  checkout: "candidate" | "research-baseline"; command: string; browser?: Engine; product?: string;
   status: "PASS" | "FAIL" | "NOT_RUN"; exitCode: number | null; signal: string | null; durationMs: number;
   receipt?: unknown; issue?: string; location?: string; testLocation?: string; lastStage?: string;
 };
@@ -92,12 +92,12 @@ const commands: Command[] = [], visual: Visual[] = [];
 const images: { name: string; sha256: string }[] = [];
 const results = {
   lineage, reviewedM3: reviewed, branchHead: head, testedCommit: sha, testedTree: git(candidate, "rev-parse", "HEAD^{tree}"),
-  contractBlob: preregistered, node: process.version, npm: process.env.M4_NPM_VERSION, sqlite: process.versions.sqlite,
+  contractBlob: preregistered, node: process.version, npm: process.env.FOLLOW_NPM_VERSION, sqlite: process.versions.sqlite,
   arch: process.arch, platform: process.platform, startedAt: new Date().toISOString(), commands, visual, images,
-  scope: "Synthetic fixtures only. No natural repeat samples or human acceptance. Original M3 and historical jobs are separate.",
+  scope: "Synthetic fixtures only. No natural repeat samples or human acceptance. Research and historical jobs are separate.",
 };
 mkdirSync(out);
-const scratch = mkdtempSync(join(tmpdir(), "m4-ci-"));
+const scratch = mkdtempSync(join(tmpdir(), "follow-ci-"));
 const save = () => writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 2) + "\n");
 
 // No raw log, local path, model reply, item ID or arbitrary application string
@@ -287,7 +287,7 @@ function run(command: string, cwd = candidate, browser?: Engine, enabled = true,
   const entry = cwd === baseline ? signedScript(file) : file;
   const row: Command = {
     command: "node " + [command, ...args.map(a => a.replace(scratch, "<scratch>"))].join(" "),
-    checkout: cwd === candidate ? "candidate" : "reviewed-m3",
+    checkout: cwd === candidate ? "candidate" : "research-baseline",
     browser, status: "NOT_RUN", exitCode: null, signal: null, durationMs: 0,
   };
   console.log("Starting " + row.checkout + " " + (browser ?? "") + " " + row.command);
@@ -309,9 +309,9 @@ function run(command: string, cwd = candidate, browser?: Engine, enabled = true,
       row.testLocation = frames.find(frame => frame.startsWith(entry + ":"));
       const progress = (child.stdout ?? "").trim().split(/\r?\n/);
       const allowed = [
-        ...flow.map(s => "V4 cross-stage browser: " + s),
-        ...[...watch, "opt-in", "pending research premise"].map(s => "M4 browser: " + s),
-        ...["item", "page", "extra"].flatMap(s => [0, 1].map(i => "M4 same-title " + s + "/" + i)),
+        ...flow.map(s => "Integrated browser: " + s),
+        ...[...watch, "opt-in", "pending research premise"].map(s => "Follow browser: " + s),
+        ...["item", "page", "extra"].flatMap(s => [0, 1].map(i => "Follow same-title " + s + "/" + i)),
       ];
       row.lastStage = progress.findLast(s => allowed.includes(s));
     } else {
@@ -426,9 +426,9 @@ try {
     }
     run("tests/follow/materials.ts", candidate, engine, available);
     const name = "watch-" + engine;
-    process.env.M4_SCREENSHOTS = join(scratch, name);
+    process.env.FOLLOW_SCREENSHOTS = join(scratch, name);
     const result = run("tests/follow/browser.ts", candidate, engine, available);
-    delete process.env.M4_SCREENSHOTS;
+    delete process.env.FOLLOW_SCREENSHOTS;
     screenshots(name, result);
   }
   const failures = commands.filter(row => row.status !== "PASS").length;

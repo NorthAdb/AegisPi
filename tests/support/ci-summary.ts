@@ -22,7 +22,7 @@ export function commandSummary(rows: readonly Row[]): string {
   for (const row of [...failed, ...slowest]) {
     const script = row.command.match(/^(?:node )?(?:<candidate>\/)?((?:tests|evals)\/[a-z0-9-]+\/[a-z0-9-]+\.ts)(?= |$)/)?.[1] ?? "unknown";
     const mode = row.command.match(/ --(paired|existing|motion|trace|views|full|check-foundation)(?= |$)/)?.[1];
-    const source = /^(candidate|signed-m2|reviewed-m3)$/.test(row.checkout) ? row.checkout : "unknown";
+    const source = /^(candidate|knowledge-baseline|research-baseline)$/.test(row.checkout) ? row.checkout : "unknown";
     const browser = /^(edge|chrome|default)$/.test(row.browser ?? "") ? row.browser : "—";
     lines.push(`|${row.status}|${script}${mode ? " (" + mode + ")" : ""}|${source}|${browser}|${(row.durationMs / 1000).toFixed(2)}|`);
   }

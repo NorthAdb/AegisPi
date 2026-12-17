@@ -223,8 +223,8 @@ async function collectSseFrames(
 }
 
 export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `v04v05_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-v04v05-${Date.now()}`);
+  const runId = `queue-and-budget_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-queue-and-budget-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   mkdirSync(rootDir, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
@@ -1333,7 +1333,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
     }
 
     const report = {
-      suite: "V04_V05",
+      suite: "queue-and-budget",
       runId,
       status: "PASS",
       v04: {
@@ -1372,7 +1372,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
         crossPrincipalForbidden403: true,
       },
     };
-    const evidencePath = path.join(evidenceDir, "v04-v05-evidence.json");
+    const evidencePath = path.join(evidenceDir, "queue-and-budget-evidence.json");
     writeFileSync(evidencePath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath };
   } finally {

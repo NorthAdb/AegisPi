@@ -2737,7 +2737,7 @@ function testArchitectureBoundary(): MatrixCaseResult {
 }
 
 export async function runMatrix(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week1-matrix-${Date.now()}`);
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-permission-matrix-${Date.now()}`);
   mkdirSync(rootDir, { recursive: true });
   const results: MatrixCaseResult[] = [];
   let failed = false;
@@ -2787,7 +2787,7 @@ export async function runMatrix(opts?: { dataDir?: string; evidenceDir?: string 
   }
 
   const report = {
-    suite: "WEEK1-MATRIX",
+    suite: "permission-matrix",
     status: failed ? "FAIL" : "PASS",
     nodeVersion: process.version,
     sqliteVersion: process.versions.sqlite,
@@ -2799,7 +2799,7 @@ export async function runMatrix(opts?: { dataDir?: string; evidenceDir?: string 
   if (opts?.evidenceDir) {
     mkdirSync(path.resolve(opts.evidenceDir), { recursive: true });
     writeFileSync(
-      path.join(path.resolve(opts.evidenceDir), "matrix-evidence.json"),
+      path.join(path.resolve(opts.evidenceDir), "permission-matrix-evidence.json"),
       JSON.stringify(report, null, 2) + "\n",
       "utf8",
     );

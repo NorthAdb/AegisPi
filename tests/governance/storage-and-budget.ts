@@ -21,7 +21,7 @@ import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from ".
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 
-const directory = mkdtempSync(path.join(tmpdir(), "aegis-stage3-foundation-"));
+const directory = mkdtempSync(path.join(tmpdir(), "aegis-test-foundation-"));
 const dataDir = path.join(directory, "host");
 const scopeId = "scope:default";
 const principalId = "owner";
@@ -396,4 +396,4 @@ try {
     try { await host?.close(); } finally { await model.stop(); }
   }
 }
-removeTestScratch(directory, "aegis-stage3-foundation-");
+removeTestScratch(directory, "aegis-test-foundation-");

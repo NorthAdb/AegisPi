@@ -44,8 +44,8 @@ function readJsonl<T>(filePath: string): T[] {
 }
 
 export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceDir?: string }) {
-  const runId = `v02_${randomUUID().slice(0, 8)}`;
-  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-week2-v02-${Date.now()}`);
+  const runId = `connector-redaction_${randomUUID().slice(0, 8)}`;
+  const rootDir = path.resolve(opts?.dataDir ?? `.tmp-connector-redaction-${Date.now()}`);
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
   mkdirSync(rootDir, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
@@ -1065,7 +1065,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     assert.equal(discRevDelta, 0, "V02: Revoking model disclosure MUST block sends even when read grant is active");
 
     const report = {
-      suite: "V02",
+      suite: "connector-redaction",
       runId,
       status: "PASS",
       environmentMode: "substitute_local_fakes",
@@ -1141,7 +1141,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
         disclosureRevokedWhileReadActiveSendsDelta: discRevDelta,
       },
     };
-    const evidencePath = path.join(evidenceDir, "v02-evidence.json");
+    const evidencePath = path.join(evidenceDir, "connector-redaction-evidence.json");
     writeFileSync(evidencePath, JSON.stringify(report, null, 2) + "\n", "utf8");
     return { report, evidencePath };
   } finally {

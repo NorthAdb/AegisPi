@@ -12,7 +12,7 @@ import { runQueueAndBudget } from "../governance/queue-and-budget.ts";
 import { withSuiteDirectories } from "../support/cli-helpers.ts";
 
 await withSuiteDirectories("workspace", async (dataDir, evidenceDir, retainEvidence) => {
-  const runId = `week2_${randomUUID().slice(0, 8)}`;
+  const runId = `workspace_${randomUUID().slice(0, 8)}`;
   const headSha = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   type SuiteResultEntry = {
     status: "PASS" | "FAIL" | "NOT_RUN";
@@ -22,11 +22,11 @@ await withSuiteDirectories("workspace", async (dataDir, evidenceDir, retainEvide
   };
 
   const results: Record<string, SuiteResultEntry> = {
-    v04_v05: { status: "NOT_RUN" },
-    v02: { status: "NOT_RUN" },
-    v03: { status: "NOT_RUN" },
-    s6: { status: "NOT_RUN" },
-    v01_v05_v06_browser: { status: "NOT_RUN" },
+    queueAndBudget: { status: "NOT_RUN" },
+    connectorRedaction: { status: "NOT_RUN" },
+    workspaceImport: { status: "NOT_RUN" },
+    credentialLeaks: { status: "NOT_RUN" },
+    workspaceRecovery: { status: "NOT_RUN" },
   };
 
   async function execSuite(name: string, fn: () => Promise<SuiteResultEntry>): Promise<void> {
@@ -42,12 +42,12 @@ await withSuiteDirectories("workspace", async (dataDir, evidenceDir, retainEvide
 
   const finishDockerRun = beginWeek2DockerRun();
   try {
-    await execSuite("v04_v05", async () => {
-      const r = await runQueueAndBudget({ dataDir: path.join(dataDir, "v04-v05"), evidenceDir });
+    await execSuite("queueAndBudget", async () => {
+      const r = await runQueueAndBudget({ dataDir: path.join(dataDir, "queue-and-budget"), evidenceDir });
       return { status: r.report.status as "PASS" | "FAIL", runId: r.report.runId };
     });
-    await execSuite("v02", async () => {
-      const r = await runConnectorRedaction({ dataDir: path.join(dataDir, "v02"), evidenceDir });
+    await execSuite("connectorRedaction", async () => {
+      const r = await runConnectorRedaction({ dataDir: path.join(dataDir, "connectorRedaction"), evidenceDir });
       return {
         status: r.report.status as "PASS" | "FAIL",
         runId: r.report.runId,
@@ -55,20 +55,20 @@ await withSuiteDirectories("workspace", async (dataDir, evidenceDir, retainEvide
         realConnectorsStatus: r.report.realConnectorsStatus,
       };
     });
-    await execSuite("v03", async () => {
-      const r = await runWorkspaceImport({ dataDir: path.join(dataDir, "v03"), evidenceDir });
+    await execSuite("workspaceImport", async () => {
+      const r = await runWorkspaceImport({ dataDir: path.join(dataDir, "workspaceImport"), evidenceDir });
       return { status: r.report.status as "PASS" | "FAIL", runId: r.report.runId };
     });
-    await execSuite("s6", async () => {
-      const r = await runCredentialLeakChecks({ dataDir: path.join(dataDir, "s6"), evidenceDir });
+    await execSuite("credentialLeaks", async () => {
+      const r = await runCredentialLeakChecks({ dataDir: path.join(dataDir, "credentialLeaks"), evidenceDir });
       return {
         status: r.report.status as "PASS" | "FAIL",
         runId: r.report.runId,
         totalForbiddenHits: r.report.totalForbiddenHits,
       };
     });
-    await execSuite("v01_v05_v06_browser", async () => {
-      const r = await runWorkspaceRecovery({ dataDir: path.join(dataDir, "v01-v06-browser"), evidenceDir });
+    await execSuite("workspaceRecovery", async () => {
+      const r = await runWorkspaceRecovery({ dataDir: path.join(dataDir, "workspace-recovery"), evidenceDir });
       return { status: r.report.status as "PASS" | "FAIL", runId: r.report.runId };
     });
   } finally {
@@ -89,7 +89,7 @@ await withSuiteDirectories("workspace", async (dataDir, evidenceDir, retainEvide
       results,
       dockerCleanup,
     };
-    const summaryPath = path.join(evidenceDir, "week2-summary.json");
+    const summaryPath = path.join(evidenceDir, "workspace-summary.json");
     writeFileSync(summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
 
     console.log(JSON.stringify({ ...summary, summaryPath: retainEvidence ? summaryPath : undefined }));

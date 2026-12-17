@@ -274,8 +274,10 @@ export function runTaskInDockerSandbox(opts: SandboxTaskRunOptions): SandboxTask
       stderr: imgCheck.reason,
     };
   }
-  const volumeName = opts.volumeName ?? `aegis-w2-vol-${randomUUID().slice(0, 10)}`;
-  const containerName = `aegis-w2-task-${randomUUID().slice(0, 10)}`;
+  const runLabelArgs = week2DockerRunLabelArgs();
+  const prefix = runLabelArgs.length ? "aegispi-test-workspace" : "aegis-w2";
+  const volumeName = opts.volumeName ?? `${prefix}-vol-${randomUUID().slice(0, 10)}`;
+  const containerName = `${prefix}-task-${randomUUID().slice(0, 10)}`;
   if (!opts.inputSnapshotDir) {
     throw new Error("runTaskInDockerSandbox requires inputSnapshotDir");
   }
@@ -284,7 +286,6 @@ export function runTaskInDockerSandbox(opts: SandboxTaskRunOptions): SandboxTask
     mkdirSync(absInput, { recursive: true });
   }
 
-  const runLabelArgs = week2DockerRunLabelArgs();
   const volCreate = execDockerSync(["volume", "create", ...runLabelArgs, volumeName], { timeoutMs: 10_000 });
   if (volCreate.status !== 0) {
     throw new Error(`docker volume create ${volumeName} failed: ${volCreate.stderr}`);
@@ -760,10 +761,11 @@ export async function runTaskInDockerSandboxAsync(opts: SandboxTaskRunOptions): 
       stderr: imgCheck.reason,
     };
   }
-  const volumeName = opts.volumeName ?? `aegis-w2-vol-${randomUUID().slice(0, 10)}`;
-  const containerName = `aegis-w2-task-${randomUUID().slice(0, 10)}`;
-
   const runLabelArgs = week2DockerRunLabelArgs();
+  const prefix = runLabelArgs.length ? "aegispi-test-workspace" : "aegis-w2";
+  const volumeName = opts.volumeName ?? `${prefix}-vol-${randomUUID().slice(0, 10)}`;
+  const containerName = `${prefix}-task-${randomUUID().slice(0, 10)}`;
+
   const volCreate = await execDockerAsync(["volume", "create", ...runLabelArgs, volumeName], 10_000);
   if (volCreate.status !== 0) {
     throw new Error(`docker volume create ${volumeName} failed: ${volCreate.stderr}`);

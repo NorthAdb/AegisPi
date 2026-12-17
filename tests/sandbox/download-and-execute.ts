@@ -51,7 +51,7 @@ async function stageCrashFixture(configFile: string): Promise<void> {
 
 const baseImage = await docker(["image", "inspect",
   "node@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee", "--format", "{{.Id}}"]);
-const directory = mkdtempSync(path.join(tmpdir(), "aegis-stage3-sandbox-"));
+const directory = mkdtempSync(path.join(tmpdir(), "aegis-test-sandbox-"));
 const workspace = path.join(directory, "workspace");
 mkdirSync(workspace);
 mkdirSync(path.join(workspace, "reports"));
@@ -120,13 +120,13 @@ for (let i = 0; i < 257; i++) writeFileSync(path.join(many, String(i)), "");
 assert.throws(() => listWorkspaceFiles(workspace, { directory: "many" }), /workspace_list_too_many_entries/);
 
 const acquisitionImageId = await docker(["image", "inspect", process.env["AEGISPI_S3_TEST_ACQUISITION_IMAGE"] ??
-  "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]);
+  "aegispi-test-fetch:local", "--format", "{{.Id}}"]);
 const executionImageId = await docker(["image", "inspect", process.env["AEGISPI_S3_TEST_EXECUTION_IMAGE"] ??
-  "aegispi-stage3-execution:local", "--format", "{{.Id}}"]);
+  "aegispi-test-offline:local", "--format", "{{.Id}}"]);
 const owner = fixtureLabel(directory);
 async function offlineProbe(args: string[]) {
   try {
-    return await docker(["run", "--rm", "--label", owner, "--pull", "never", "--network", "none", ...args], 60_000);
+    return await docker(["run", "--rm", "--name", "aegispi-test-sandbox-probe-" + randomUUID().slice(0, 8), "--label", owner, "--pull", "never", "--network", "none", ...args], 60_000);
   } catch (error) {
     await cleanupStage3Installations([], owner);
     throw error;
@@ -183,7 +183,7 @@ const principalId = "owner";
 const scopeId = "scope:default";
 ensureScope(db, { scopeId, allowedPrincipals: [principalId], allowedTools: ["worker_run_sandbox_job"], allowedTargets: ["*"] });
 
-const fixtureNetwork = "aegispi-s3-fixture-" + randomUUID().slice(0, 8);
+const fixtureNetwork = "aegispi-test-sandbox-http-" + randomUUID().slice(0, 8);
 const fixtureContainer = fixtureNetwork + "-server";
 const fixtureHost = "fixture.aegis.example.com";
 const fixtureText = "synthetic sandbox input";
@@ -261,6 +261,7 @@ try {
       const row = db.prepare("SELECT resources_json FROM sandbox_jobs WHERE phase = 'acquisition' AND state = 'RUNNING'").get();
       const resources = JSON.parse(String(row?.["resources_json"])) as Array<{ role: string; name: string }>;
       const proxy = resources.find((resource) => resource.role === "proxy")!;
+      assert.match(proxy.name, /^aegispi-test-fetch-proxy-[a-f0-9]{32}$/);
       const blocked = await docker(["exec", proxy.name, "node", "-e", `
         fetch("http://127.0.0.1:8080/object?url=" + encodeURIComponent(${JSON.stringify(origin + "/denied")}))
           .then(res => console.log(res.status));
@@ -371,4 +372,4 @@ try {
     await cleanupStage3Installations([sandboxInstallationId(dataDir)], owner);
   } finally { db.close(); }
 }
-removeTestScratch(directory, "aegis-stage3-sandbox-");
+removeTestScratch(directory, "aegis-test-sandbox-");

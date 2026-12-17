@@ -32,7 +32,7 @@ if (process.argv[2] === "--worker-crash-child") {
   throw new Error("Crash fixture was expected to be force killed.");
 }
 
-const root = mkdtempSync(path.join(tmpdir(), "aegis-stage3-worker-"));
+const root = mkdtempSync(path.join(tmpdir(), "aegis-test-worker-"));
 const workspace = path.join(root, "workspace");
 mkdirSync(workspace);
 writeFileSync(path.join(workspace, "fixture.txt"), "synthetic workspace bytes");
@@ -42,12 +42,12 @@ const imapSecret = "SYNTHETIC_STAGE3_IMAP";
 const mail = await startFakeImapServer(path.join(root, "imap"), { pass: imapSecret });
 const principalId = "owner";
 const scopeId = "scope:default";
-const routerId = "stage3-router";
-const workerId = "stage3-worker";
+const routerId = "background-router";
+const workerId = "background-worker";
 const token = "SYNTHETIC_STAGE3_OWNER_TOKEN";
 const otherToken = "SYNTHETIC_STAGE3_OTHER_TOKEN";
 const vault = new HostCredentialVault();
-const priceVersion = "stage3-fixture";
+const priceVersion = "background-fixture";
 vault.registerSlot({ slotId: "slot:s3-model", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
   allowedModelIds: [routerId, workerId], priceVersion }, "SYNTHETIC_STAGE3_MODEL");
 const imapBinding = { host: mail.host, port: mail.imapPort, servername: mail.certCn, username: "owner@local.test", mailbox: "INBOX" };
@@ -157,8 +157,8 @@ try {
   assert.equal((await post(`/api/conversations/${id}/abort`, { runtimeEpoch })).status, 200);
   assert.notEqual(active.listBackgroundWorkers(runtimeEpoch, id)[0]?.status, "CANCELLED");
   assert.equal((await post(`/api/workers/${workerBeforeAbort.taskId}/cancel`, { runtimeEpoch }, otherCookie)).status, 403);
-  const hotRouterId = "stage3-hot-router";
-  const hotVersion = "stage3-hot-fixture";
+  const hotRouterId = "background-hot-router";
+  const hotVersion = "background-hot-fixture";
   vault.registerSlot({ slotId: "slot:s3-hot", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
     allowedModelIds: [hotRouterId], priceVersion: hotVersion }, "SYNTHETIC_STAGE3_HOT_MODEL");
   const previousSlots = active.config.modelSlots;
@@ -477,14 +477,14 @@ try {
     try { await host?.close(); } finally { await Promise.all([model.stop(), mail.stop()]); }
   }
 }
-removeTestScratch(root, "aegis-stage3-worker-");
+removeTestScratch(root, "aegis-test-worker-");
 
 async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
-  const network = "aegispi-s3-worker-fixture-" + randomUUID().slice(0, 8);
+  const network = "aegispi-test-recovery-http-" + randomUUID().slice(0, 8);
   const server = network + "-server";
   const [acquisitionImageId, executionImageId] = await Promise.all([
-    docker(["image", "inspect", process.env["AEGISPI_S3_TEST_ACQUISITION_IMAGE"] ?? "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]),
-    docker(["image", "inspect", process.env["AEGISPI_S3_TEST_EXECUTION_IMAGE"] ?? "aegispi-stage3-execution:local", "--format", "{{.Id}}"]),
+    docker(["image", "inspect", process.env["AEGISPI_S3_TEST_ACQUISITION_IMAGE"] ?? "aegispi-test-fetch:local", "--format", "{{.Id}}"]),
+    docker(["image", "inspect", process.env["AEGISPI_S3_TEST_EXECUTION_IMAGE"] ?? "aegispi-test-offline:local", "--format", "{{.Id}}"]),
   ]);
   const fixtureHost = "worker-fixture.aegis.example.com";
   const content = "synthetic docker worker";

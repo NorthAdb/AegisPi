@@ -271,7 +271,7 @@ async function main(): Promise<void> {
   const { findFreeLoopbackPort, parseTestArgs, rmDirWithRetry } = await import("../support/cli-helpers.ts");
   const cli = parseTestArgs(process.argv.slice(2));
   const { performanceVerdict, performanceExitCode, firstTokenMs, warmLimitMs, warmTargetMet, watchdogLimitMs } = await import("./verdict.ts");
-  const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-perf-"));
+  const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-test-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
@@ -281,7 +281,7 @@ async function main(): Promise<void> {
   const harvestDir = extra["harvest-dir"] ? path.resolve(extra["harvest-dir"]) : undefined;
 
   const report: Record<string, unknown> = {
-    suite: "stage3-perf-compare",
+    suite: "performance-comparison",
     executedAt: new Date().toISOString(),
     nodeVersion: process.version,
     sqliteVersion: process.versions.sqlite,
@@ -331,9 +331,9 @@ async function main(): Promise<void> {
     const { docker } = await import("../../src/capabilities/sandbox/resources.ts");
     const { sandboxInstallationId, SandboxJobService } = await import("../../src/capabilities/sandbox/index.ts");
     const { cleanupStage3Installations, fixtureLabel } = await import("../sandbox/cleanup.ts");
-    const executionImageId = await docker(["image", "inspect", "aegispi-stage3-execution:local", "--format", "{{.Id}}"]);
-    const acquisitionImageId = await docker(["image", "inspect", "aegispi-stage3-acquisition:local", "--format", "{{.Id}}"]);
-    const fixtureNetwork = "aegispi-s3-perf-fixture-" + randomUUID().slice(0, 8);
+    const executionImageId = await docker(["image", "inspect", "aegispi-test-offline:local", "--format", "{{.Id}}"]);
+    const acquisitionImageId = await docker(["image", "inspect", "aegispi-test-fetch:local", "--format", "{{.Id}}"]);
+    const fixtureNetwork = "aegispi-test-perf-http-" + randomUUID().slice(0, 8);
     const fixtureServer = fixtureNetwork + "-server";
     const fixtureLog = path.join(root, "fixture-access.jsonl");
     writeFileSync(fixtureLog, "");
@@ -546,7 +546,7 @@ async function main(): Promise<void> {
         { encoding: "utf8", cwd, timeout: 600_000, maxBuffer: 32 * 1024 * 1024 },
       );
       assert.equal(run.status, 0, `stage2 browser e2e failed in ${cwd}: ${(run.stderr ?? "").slice(-1500)}`);
-      const evidencePath = path.join(evidenceDirSide, "stage2-browser-e2e-evidence.json");
+      const evidencePath = path.join(evidenceDirSide, cwd === baselineDir ? "stage2-browser-e2e-evidence.json" : "governance-console-evidence.json");
       const evidence = JSON.parse(readFileSync(evidencePath, "utf8")) as { firstTokenUiMetric: string };
       return { firstTokenUiMetric: evidence.firstTokenUiMetric, evidencePath };
     };
@@ -575,11 +575,11 @@ async function main(): Promise<void> {
     const file = path.join(harvestDir, name);
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : undefined;
   };
-  const watchdogEvidence = readJson("stage3-watchdog-evidence.json");
-  const shadowEvidence = readJson("stage3-shadowreplay-evidence.json");
-  const dreamingEvidence = readJson("stage3-dreaming-evidence.json");
-  const sandboxEvidence = readJson("stage3-sandboxpipeline-evidence.json");
-  const demoEvidence = readJson("stage3-demo-10min-evidence.json");
+  const watchdogEvidence = readJson("watchdog-result.json");
+  const shadowEvidence = readJson("shadow-replay-result.json");
+  const dreamingEvidence = readJson("dreaming-result.json");
+  const sandboxEvidence = readJson("download-and-execute-result.json");
+  const demoEvidence = readJson("workflow-demo-evidence.json");
   const harvested: Record<string, unknown> = {};
   if (watchdogEvidence) {
     const reportInner = watchdogEvidence["report"] as Record<string, unknown> | undefined;
@@ -628,7 +628,7 @@ async function main(): Promise<void> {
     };
   }
   if (demoEvidence) {
-    harvested["demo10min"] = {
+    harvested["workflow-demo"] = {
       totalMs: demoEvidence["totalMs"],
       hardCapMs: demoEvidence["hardCapMs"],
       firstRoundTargetMs: demoEvidence["firstRoundTargetMs"],
@@ -676,7 +676,7 @@ async function main(): Promise<void> {
   const result = performanceVerdict(verdicts);
   Object.assign(report, result, { verdicts });
 
-  const outPath = path.join(evidenceDir, "stage3-perf-comparison.json");
+  const outPath = path.join(evidenceDir, "performance-comparison.json");
   writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
   if (!cli.dataDir && !cli.keepData && !evidenceDir.startsWith(root)) await rmDirWithRetry(root);
   console.log(JSON.stringify({ ...result, outPath, verdicts }, null, 2));

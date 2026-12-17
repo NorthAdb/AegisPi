@@ -336,7 +336,7 @@ async function main(): Promise<void> {
         receiptLossRecoveredAsUnknown: true,
       },
     };
-    const outPath = path.join(evidenceDir, "ux-browser-e2e-evidence.json");
+    const outPath = path.join(evidenceDir, "streaming-evidence.json");
     writeFileSync(outPath, JSON.stringify(report, null, 2), "utf8");
     console.log(JSON.stringify({ status: "PASS", outPath, evidence: report.evidence }, null, 2));
   } finally {

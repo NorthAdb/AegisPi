@@ -47,7 +47,7 @@ await browserCase({ pages: {} }, async ({ ui, fake, vault, fixture }) => {
     const options = item ? archive.map(row => row.rawPath) : paths;
     const label = item ? title : headline;
     for (const [i, path] of options.entries()) {
-      console.log("M4 same-title " + mode + "/" + i);
+      console.log("Follow same-title " + mode + "/" + i);
       await ui.viewport(1280);
       await click("[data-nav-view=chat]");
       await act("blank-research");

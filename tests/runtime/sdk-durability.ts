@@ -18,7 +18,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { startFakeModelServer } from "../fakes/client.ts";
 
 const childDirectory = process.argv[2] === "--crash-child" ? process.argv[3] : undefined;
-const directory = childDirectory ?? mkdtempSync(path.join(tmpdir(), "aegis-stage3-sdk-"));
+const directory = childDirectory ?? mkdtempSync(path.join(tmpdir(), "aegis-test-sdk-"));
 const tracePath = path.join(directory, "pi-durable.sqlite");
 const barrier = path.join(directory, "before-report");
 const parentId = 1 as ConversationId;
@@ -210,5 +210,5 @@ if (childDirectory) {
   } finally {
     await harness.close(context);
   }
-  removeTestScratch(directory, "aegis-stage3-sdk-");
+  removeTestScratch(directory, "aegis-test-sdk-");
 }

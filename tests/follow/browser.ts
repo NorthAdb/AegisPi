@@ -110,7 +110,7 @@ try {
     const list = async () => (await api<{ watches: Page["watch"][] }>("/watch/list", {})).watches;
     const calls = async () => (await fake.stats()).totalPhysicalRequests;
     async function snap(stage: string, reveal: string) {
-      console.log("M4 browser: " + stage);
+      console.log("Follow browser: " + stage);
       await see(reveal);
       // Preserve the real M2 acknowledgement, then wait for its natural expiry.
       await cdp.waitFor("!document.querySelector('[data-toast]')");
@@ -122,7 +122,7 @@ try {
           const target = "document.querySelector(" + JSON.stringify(reveal) + ")";
           await cdp.evalJs(target + ".scrollIntoView({ block:'center', behavior:'instant' })");
           const name = [stage, width + "x" + height, mode].join("-");
-          const state = await captureConsole(cdp, process.env.M4_SCREENSHOTS, name);
+          const state = await captureConsole(cdp, process.env.FOLLOW_SCREENSHOTS, name);
           assert.deepEqual(state.viewport, [width, height]);
           assert.equal(await cdp.evalJs("!!document.querySelector('[data-toast]')"), false, "stale toast: " + name);
           assert.equal(state.theme, mode);
@@ -297,7 +297,7 @@ try {
     assert.equal(count("watches"), 0);
     assert.equal(reads.length, 0);
 
-    console.log("M4 browser: opt-in");
+    console.log("Follow browser: opt-in");
     await act("watch-proposal");
     await see("[data-watch-choices] [data-action=select-watch-claim]");
     await key("Escape", 27);
@@ -448,7 +448,7 @@ try {
     assert.equal((await detail(wikiId)).watch.active, false);
     assert.equal(await calls(), 3);
 
-    console.log("M4 browser: pending research premise");
+    console.log("Follow browser: pending research premise");
     await act("watch-back");
     await act("watch-back");
     await act("open-research");

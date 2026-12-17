@@ -24,9 +24,9 @@ export function controllerOwner(suite: string, message: string, demoDir: string)
   }
   const [label, name] = receipt as [string, string];
   let host: string;
-  if (suite === "demo10min" && name === path.basename(demoDir)) host = path.join(demoDir, "host-data");
-  else if ((suite === "sandboxPipeline" && /^aegis-stage3-sandbox-[a-zA-Z0-9]{6}$/.test(name)) ||
-           (suite === "bgWorker" && /^aegis-stage3-worker-[a-zA-Z0-9]{6}$/.test(name))) {
+  if (suite === "workflow-demo" && name === path.basename(demoDir)) host = path.join(demoDir, "host-data");
+  else if ((suite === "download-and-execute" && /^aegis-test-sandbox-[a-zA-Z0-9]{6}$/.test(name)) ||
+           (suite === "background-worker" && /^aegis-test-worker-[a-zA-Z0-9]{6}$/.test(name))) {
     host = path.join(tmpdir(), name, "host");
   } else throw Error("Unexpected Docker test directory");
   return { label, installation: sandboxInstallationId(host) };
