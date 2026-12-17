@@ -6,6 +6,7 @@ import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
+import { listOperatorModelCatalog, resolveOperatorModel } from "../../src/runtime/models.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
@@ -15,6 +16,32 @@ for (const [base, expected] of [[baseline, "1.6.0"], [".", "1.10.0"]] as const) 
   const file = path.resolve(base, "node_modules/@earendil-works/pi-durable/package.json");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).version, expected);
 }
+const legacyModels: typeof import("../../src/runtime/models.ts") =
+  await import(pathToFileURL(path.resolve(baseline, "src/runtime/models.ts")).href);
+const current = listOperatorModelCatalog();
+let removed = 0, changedCost = 0, strict = 0;
+for (const provider of legacyModels.listOperatorModelCatalog()) {
+  const models = current.find(item => item.id === provider.id)?.models ?? [];
+  for (const model of provider.models) {
+    const next = models.find(item => item.id === model.id);
+    if (model.verified) {
+      for (const url of model.verifiedEndpoints) {
+        const profile = legacyModels.resolveOperatorModel(provider.id, model.id, url, "strict");
+        assert.ok(profile);
+        assert.deepEqual(resolveOperatorModel(provider.id, model.id, url, "strict"), profile);
+        strict++;
+      }
+    }
+    if (!model.apiKeySupported) continue;
+    if (!next) {
+      assert.equal(resolveOperatorModel(provider.id, model.id, model.defaultBaseUrl ?? "", "standard"), null);
+      removed++;
+    } else if (JSON.stringify(model.cost) !== JSON.stringify(next.cost)) changedCost++;
+  }
+}
+assert.ok(strict > 0 && removed > 0);
+console.log({ removed, changedCost, strict });
+
 const root = mkdtempSync(path.join(tmpdir(), "aegis-sdk-pair-"));
 const data = path.join(root, "live"), vault = path.join(root, "vault"), backup = path.join(root, "backup");
 mkdirSync(vault);
