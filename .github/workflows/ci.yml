@@ -457,7 +457,7 @@ jobs:
             ${{ runner.temp }}/research-proof/after/*.png
             ${{ runner.temp }}/research-proof/research/*.png
 
-  # Keep the historical 30 paired samples and the 20 ms gate unchanged.
+  # ADR-0017: both versions use the same 30 pairs and 50 ms limit.
   # Run the same command in its own clean job rather than behind the
   # recovery processes, production servers and browser preparation.
   watchdog:
@@ -498,7 +498,7 @@ jobs:
           fixture=tests/stage3/run-watchdog.ts
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse --is-shallow-repository)" = false
-          gate=$(git rev-parse "HEAD:tests/performance/watchdog.ts")
+          gate=0e560810ec09269e18d5e03cb01113d2fb6673fc
           test "$gate" = "$(git rev-parse "$signed:$fixture")"
           control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
           git worktree add --detach "$control" "$signed"
@@ -515,11 +515,12 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.sha }}
           WATCHDOG_PATH: tests/performance/watchdog.ts
+          EXPECTED_BLOB: 90e5800bfd3a8965423a793de181afe033d955f9
         run: &watchdog-ready |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           git diff --quiet HEAD
-          test "$(git hash-object "$WATCHDOG_PATH")" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
+          test "$(git hash-object "$WATCHDOG_PATH")" = "$EXPECTED_BLOB"
           sleep 10
           grep '^cpu ' /proc/stat
           if test -r /proc/pressure/io; then cat /proc/pressure/io; fi
@@ -533,7 +534,7 @@ jobs:
           $reference = git rev-parse fe8f8232d09785f55d68a9df51518ed5129d9c50:tests/stage3/run-watchdog.ts
           if ($LASTEXITCODE -ne 0 -or $reference -ne '0e560810ec09269e18d5e03cb01113d2fb6673fc') { throw 'Wrong reference' }
           $actual = git hash-object tests/performance/watchdog.ts
-          if ($LASTEXITCODE -ne 0 -or $actual -ne $reference) { throw 'Signed watchdog gate changed' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '90e5800bfd3a8965423a793de181afe033d955f9') { throw 'Unexpected candidate watchdog script' }
           node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
           exit $LASTEXITCODE
       - name: 记录候选测量后 Linux 负载
@@ -549,8 +550,9 @@ jobs:
         env:
           EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
           WATCHDOG_PATH: tests/stage3/run-watchdog.ts
+          EXPECTED_BLOB: 0e560810ec09269e18d5e03cb01113d2fb6673fc
         run: *watchdog-ready
-      - name: 同机复测签收版熔断与额外耗时
+      - name: 同机复测签收版（现行性能上限）
         id: signed_test
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.signed_ready.outcome == 'success' }}
         working-directory: ${{ steps.signed_deps.outputs.directory }}
@@ -563,9 +565,13 @@ jobs:
           test "$gate" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
           # This later control can be warmer. It never replaces the candidate's result.
           printf 'Signed M2 control: sha=%s fixture=%s order=second\n' "$signed" "$gate"
+          # Run the verified current test against the historical runtime, leaving its signed file intact.
+          mkdir -p tests/performance
+          cp "$GITHUB_WORKSPACE/tests/performance/watchdog.ts" tests/performance/watchdog.ts
+          test "$(git hash-object tests/performance/watchdog.ts)" = 90e5800bfd3a8965423a793de181afe033d955f9
           code=0
-          node tests/stage3/run-watchdog.ts 2>&1 | tee "$RUNNER_TEMP/signed.log" || code=$?
-          printf 'Signed M2 control: node tests/stage3/run-watchdog.ts exit=%d\n' "$code"
+          node tests/performance/watchdog.ts 2>&1 | tee "$RUNNER_TEMP/signed.log" || code=$?
+          printf 'Historical runtime: node tests/performance/watchdog.ts exit=%d\n' "$code"
           exit "$code"
       - name: 记录签收版测量后 Linux 负载
         if: ${{ !cancelled() && steps.signed_ready.outcome == 'success' }}

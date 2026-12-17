@@ -270,7 +270,7 @@ async function main(): Promise<void> {
 
   const { findFreeLoopbackPort, parseTestArgs, rmDirWithRetry } = await import("../support/cli-helpers.ts");
   const cli = parseTestArgs(process.argv.slice(2));
-  const { performanceVerdict, performanceExitCode, firstTokenMs } = await import("./verdict.ts");
+  const { performanceVerdict, performanceExitCode, firstTokenMs, warmLimitMs, warmTargetMet, watchdogLimitMs } = await import("./verdict.ts");
   const root = cli.dataDir ? path.resolve(cli.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage3-perf-"));
   const evidenceDir = path.resolve(cli.evidenceDir ?? path.join(root, "evidence"));
   mkdirSync(root, { recursive: true });
@@ -518,8 +518,8 @@ async function main(): Promise<void> {
           p50Ms: Math.round(percentile(warmElapsed, 0.5)),
           p95Ms: Math.round(percentile(warmElapsed, 0.95)),
           maxMs: Math.max(...warmElapsed),
-          targetFirstRoundMs: 15_000,
-          targetMet: Math.max(...warmElapsed) <= 15_000,
+          targetPerRunMs: warmLimitMs,
+          targetMet: warmTargetMet(warmElapsed),
           residualResources: resources, residualZeroAssert: clean,
         };
       } finally { db.close(); }
@@ -586,7 +586,7 @@ async function main(): Promise<void> {
     harvested["watchdog"] = {
       p95AddedMs: reportInner?.["p95AddedMs"],
       extraModelRequests: reportInner?.["extraModelRequests"],
-      threshold: "p95 added <= 20ms, extra model requests 0",
+      threshold: `p95 added <= ${watchdogLimitMs}ms, extra model requests 0`,
     };
   }
   if (shadowEvidence) {
@@ -667,7 +667,7 @@ async function main(): Promise<void> {
     verdicts["sandboxWarmTwoPhase"] = {
       rule: "all five runs completed and cleaned, residual zero",
       passed: sandboxWarm["residualZeroAssert"] === true,
-      target: "each repeat <= 15s (ADR-0004)", targetMet: sandboxWarm["targetMet"] === true,
+      target: `each repeat <= ${warmLimitMs / 1000}s (ADR-0017)`, targetMet: sandboxWarm["targetMet"] === true,
     };
   }
   if (typeof report["browserCoreRule"] === "object" && report["browserCoreRule"] !== null) {

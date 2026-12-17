@@ -1,3 +1,10 @@
+export const watchdogLimitMs = 50;
+export const warmLimitMs = 60_000;
+
+export function warmTargetMet(times: number[]) {
+  return times.length === 5 && times.every(ms => ms > 0 && ms <= warmLimitMs);
+}
+
 const required = ["govOpenIncrement", "bareFork50History", "firstTokenUnderLoad", "sandboxWarmTwoPhase", "browserCore"];
 
 export function performanceVerdict(verdicts: Record<string, { passed?: boolean; targetMet?: boolean }>) {

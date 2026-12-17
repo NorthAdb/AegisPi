@@ -28,7 +28,7 @@
 
 ## 三、架构决议
 
-新增 [ADR-0016 测试布局与签收兼容](adr/0016-functional-test-layout.md)。
+新增 [ADR-0016 测试布局与签收兼容](adr/0016-functional-test-layout.md) 与 [ADR-0017 性能目标](adr/0017-performance-targets.md)。
 
 1. [ADR-0001 · 模型链路决议](adr/0001-model-path-pi-host-execution.md)
 2. [ADR-0002 · Pi Durable 迁移决议](adr/0002-v2-pi-durable-migration.md)

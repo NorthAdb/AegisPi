@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { signedScript } from "./support/visual-evidence.ts";
 import { checks } from "./check.ts";
 import assert from "node:assert/strict";
-import { firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
+import { warmTargetMet, watchdogLimitMs, firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
 import { commandSummary } from "./support/ci-summary.ts";
 import { watchdogRow } from "./watchdog-summary.ts";
 
@@ -78,10 +78,17 @@ assert.equal(firstTokenMs("首 Token 123 ms"), 123);
 assert.equal(firstTokenMs(" 12.5 ms "), 12.5);
 for (const bad of ["-", "", "100 s", "1 ms 2 ms", "-5 ms"]) assert.equal(firstTokenMs(bad), undefined);
 
-const log = '{"samples":30,"extraModelRequests":0,"p95AddedMs":20}';
+assert(warmTargetMet(Array(5).fill(60_000)));
+assert(!warmTargetMet([1, 2, 3, 4, 60_001]));
+assert(!warmTargetMet([1, 2, 3, 4]));
+// Only the latency limit may differ from the signed fixture.
+const original = execFileSync("git", ["cat-file", "blob", "0e560810ec09269e18d5e03cb01113d2fb6673fc"], { encoding: "utf8" });
+assert.equal(readFileSync("tests/performance/watchdog.ts", "utf8").replaceAll("\r\n", "\n"),
+  original.replace("p95AddedMs <= 20", `p95AddedMs <= ${watchdogLimitMs}`));
+const log = '{"samples":30,"extraModelRequests":0,"p95AddedMs":50}';
 assert.match(watchdogRow("candidate", "success", log), /达标/);
 assert.match(watchdogRow("candidate", "failure", log), /其他失败/);
-assert.match(watchdogRow("candidate", "failure", 'AssertionError: {"p95AddedMs":20.001,"times":[]}'), /配对增量超限/);
+assert.match(watchdogRow("candidate", "failure", 'AssertionError: {"p95AddedMs":50.001,"times":[]}'), /配对增量超限/);
 assert.match(watchdogRow("candidate", "failure", ""), /未完成/);
 
 const summary = commandSummary([

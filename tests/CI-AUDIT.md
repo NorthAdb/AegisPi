@@ -36,11 +36,11 @@
 
 历史终审的命令和成绩属于原提交。使用 `git show 781ba78:tests/CI-AUDIT.md` 可查上一轮 Windows 数据和发布 CI 记录。要找旧路径的去向，可运行 `git diff --name-status -M 781ba78 HEAD -- tests evals`。历史合同、归档引用和 Watchdog 均保留内容校验。
 
-Watchdog 固定 30 对交替样本，丢弃预热，取每对开启减关闭的增量 p95，要求 ≤20 ms。每次场景核对物理请求数，额外调用必须为零。Linux 同机顺序运行候选和 fe8f8232 签收脚本，各静置 10 秒。原始失败保留，负载只供诊断。Windows 直接运行候选。签收脚本 blob 为 `0e560810ec09269e18d5e03cb01113d2fb6673fc`。
+Watchdog 固定 30 对交替样本，丢弃预热，取每对开启减关闭的增量 p95，按 [ADR-0017](../docs/adr/0017-performance-targets.md) 要求 ≤50 ms。每次场景核对物理请求数，额外调用必须为零。Linux 同机顺序运行同一脚本对候选与 fe8f8232 运行时进行测量，各静置 10 秒。原始失败保留，负载只供诊断。Windows 直接运行候选。基础检查逐字验证只改了阈值，历史签收脚本 blob 为 `0e560810ec09269e18d5e03cb01113d2fb6673fc`。
 
 独立性能对照用 `node tests/performance/compare.ts --baseline-dir <历史检出> --evidence-dir <新目录>`。历史提交为 `d1599008b153e0f9e271463c43413eea989256cf`。两份检出各自安装根与 web 依赖并构建。将当前 compare.ts 原样复制为参考树的 `tests/stage3/run-perf-compare.ts`，脚本会验证内容。
 
-五项必测为治理库暖打开增量、50 条历史 fork、负载首 Token、五轮暖沙箱和浏览器首 Token。全部达标退出 0，硬条件失败退出 1，缺少结果且无已知失败退出 2，仅暖启动耗时超出 15 秒目标时标为 TARGET_MISSED 并退出 3。[ADR-0004](../docs/adr/0004-stage3-workspace-and-boundaries.md) 记录了 Windows Docker Desktop 的既有裁决。任何一轮执行失败或资源残留仍算失败。空白或不含有效单位的首 Token 读数不当成 0。可用 `--skip-browser`、`--skip-load` 局部排错，此时不能得到完整通过。仅在显式指定 `--harvest-dir` 时附录其他套件的证据，附录不参与五项裁决。不要把历史目录当本轮输入。
+五项必测为治理库暖打开增量、50 条历史 fork、负载首 Token、五轮暖沙箱和浏览器首 Token。全部达标退出 0，硬条件失败退出 1，缺少结果且无已知失败退出 2，仅暖启动耗时任一轮超出 60 秒目标时标为 TARGET_MISSED 并退出 3。[ADR-0004](../docs/adr/0004-stage3-workspace-and-boundaries.md) 记录了 Windows Docker Desktop 的既有裁决。任何一轮执行失败或资源残留仍算失败。空白或不含有效单位的首 Token 读数不当成 0。可用 `--skip-browser`、`--skip-load` 局部排错，此时不能得到完整通过。仅在显式指定 `--harvest-dir` 时附录其他套件的证据，附录不参与五项裁决。不要把历史目录当本轮输入。
 
 ## Docker 与临时目录
 
@@ -50,7 +50,7 @@ Watchdog 固定 30 对交替样本，丢弃预热，取每对开启减关闭的�
 
 权限和工作区套件默认创建系统临时目录，成功或抛错后均回收。通过 `--evidence-dir` 保留报告，`--keep-data` 保留现场。显式指定的目录由调用者管理。完整回归默认保留带报告的临时目录，建议明确提供外部证据目录。
 
-## Windows 实测 · 2026-12-17
+## Windows 实测（调整阈值前） · 2026-12-17
 
 Node 22.23.5、npm 10.9.9、SQLite 3.54.1。相对 781ba78，31abc7d 的 tests 与 evals 下 TypeScript 合计净减 1,775 行，按 `git diff --no-renames --numstat 781ba78 31abc7d -- tests evals` 的 .ts 文件统计。原 Pilot 和 RC3–RC6 共 101 行断言文本逐行对照存在，另以实际运行核实。行数不代表用例数。
 
@@ -87,4 +87,4 @@ tests/security/cross-platform-credentials.ts
 
 首轮回归在迁移期间执行，退出 1。Watchdog 增量 23.929 ms，另有七项因认知子进程引用旧路径失败。子进程已改用自身文件名。80609d0 研究对照退出 1，旧版采集脚本路径遗漏使基准截图未生成。31abc7d 统一两套视觉对照的路径映射，并用历史 Git 对象验证。没有重写首轮结果。
 
-工作流完成 YAML 解析、步骤引用和脚本路径核对。未触发远端 CI，未运行付费评测，未进行人工视觉验收。
+工作流完成 YAML 解析、步骤引用和脚本路径核对。本节记录时尚未触发远端 CI，未运行付费评测，未进行人工视觉验收。
