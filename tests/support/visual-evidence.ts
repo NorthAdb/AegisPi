@@ -4,6 +4,22 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findHeadlessBrowser } from "../fakes/platform-helpers.ts";
 
+// Run the original file in each reviewed checkout. Candidate-only probes
+// (touch and font comparisons for research) are supplied via scriptRoot.
+export const signedScripts = new Map([
+  ["tests/browser/capture-search.ts", "tests/v4/capture-g05-evidence.ts"],
+  ["tests/browser/search-interactions.ts", "tests/v4/run-g05-browser-e2e.ts"],
+  ["tests/runtime/web-settings.ts", "tests/stage3/run-r08c-web.ts"],
+  ["tests/research/browser.ts", "tests/v4/run-m3-browser.ts"],
+  ["tests/browser/fonts.ts", "tests/v4/run-m3-fonts.ts"],
+]);
+
+export function signedScript(file: string) {
+  const entry = signedScripts.get(file);
+  assert(entry, "Unregistered signed script: " + file);
+  return entry;
+}
+
 export type Engine = "edge" | "chrome" | "default";
 export type Font = { familyName: string; glyphCount: number; isCustomFont: boolean };
 export const cjk = /^(?:Noto (?:Sans|Serif) (?:CJK(?: (?:SC|TC|JP|HK|KR))?|SC|TC)|Source Han (?:Sans|Serif)(?: (?:SC|CN|TC))?|Microsoft YaHei(?: UI)?|SimSun(?:-ExtB)?|SimHei|DengXian|PingFang SC|微软雅黑(?: UI)?|宋体|黑体|等线|苹方-简|思源(?:黑|宋)体(?: CN)?)$/iu;

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { withSuiteDirectories } from "./support/cli-helpers.ts";
 import { existsSync, readFileSync } from "node:fs";
+import { signedScript } from "./support/visual-evidence.ts";
 import { checks } from "./check.ts";
 import assert from "node:assert/strict";
 import { firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
@@ -20,6 +21,16 @@ const historical = new Map([
   ["evals/v4-m0/run-b03-proposal-baseline.ts", "137764e9387b47b40bba2c0505a24d3aff4abc30"],
   ["tests/stage3/run-watchdog.ts", "fe8f8232d09785f55d68a9df51518ed5129d9c50"],
 ]);
+for (const [ref, entries] of [
+  ["fe8f8232d09785f55d68a9df51518ed5129d9c50", ["tests/runtime/web-settings.ts", "tests/browser/search-interactions.ts"]],
+  ["1c6623cbf703653dd3463a0ac1ad6aed0aef475f", ["tests/research/browser.ts", "tests/browser/fonts.ts"]],
+] as const) {
+  for (const file of [...entries, "tests/browser/capture-search.ts"]) {
+    assert(existsSync(file), file);
+    execFileSync("git", ["cat-file", "-e", ref + ":" + signedScript(file)]);
+  }
+}
+assert.throws(() => signedScript("tests/browser/unknown.ts"), /Unregistered/);
 const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
 const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
 for (const text of [workflow, ...Object.values(manifest.scripts)]) {

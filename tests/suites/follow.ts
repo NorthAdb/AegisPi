@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { capturePng, cjk, fontRows, selectBrowserEngine, type Font, type Engine } from "../support/visual-evidence.ts";
+import { signedScript, capturePng, cjk, fontRows, selectBrowserEngine, type Font, type Engine } from "../support/visual-evidence.ts";
 import { verifyM4Lineage } from "../follow/provenance.ts";
 
 const reviewed = "1c6623cbf703653dd3463a0ac1ad6aed0aef475f";
@@ -283,11 +283,8 @@ function liveFonts(row: Report, checkoutSha: string) {
 
 function run(command: string, cwd = candidate, browser?: Engine, enabled = true, args: string[] = []) {
   const [file, ...rest] = command.split(" ");
-  const entry = cwd !== baseline ? file :
-    file === "tests/research/browser.ts" ? "tests/v4/run-m3-browser.ts" :
-    file === "tests/browser/capture-search.ts" ? "tests/v4/capture-g05-evidence.ts" :
-    file === "tests/browser/fonts.ts" ? "tests/v4/run-m3-fonts.ts" : file;
-  assert(entry);
+  assert(file);
+  const entry = cwd === baseline ? signedScript(file) : file;
   const row: Command = {
     command: "node " + [command, ...args.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     checkout: cwd === candidate ? "candidate" : "reviewed-m3",

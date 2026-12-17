@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { capturePng, cjk, fontRows, selectBrowserEngine, type Font } from "../support/visual-evidence.ts";
+import { signedScript, capturePng, cjk, fontRows, selectBrowserEngine, type Font } from "../support/visual-evidence.ts";
 
 const signed = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
 const candidate = process.cwd();
@@ -233,9 +233,7 @@ function run(command: string, cwd = candidate, extra: string[] = [], requireRepo
   assert(entry);
   const started = performance.now();
   console.log("::group::node " + command);
-  const program = scriptRoot ? join(scriptRoot, entry) : cwd !== baseline ? entry :
-    entry === "tests/runtime/web-settings.ts" ? "tests/stage3/run-r08c-web.ts" :
-    entry === "tests/browser/search-interactions.ts" ? "tests/v4/run-g05-browser-e2e.ts" : entry;
+  const program = scriptRoot ? join(scriptRoot, entry) : cwd === baseline ? signedScript(entry) : entry;
   const notRunReason = browserUnavailable ? "Chromium or Edge unavailable" :
     !existsSync(resolve(cwd, program)) ? "Required entry is missing" : undefined;
   const child = notRunReason ? undefined : spawnSync(process.execPath, [program, ...args, ...extra], {
