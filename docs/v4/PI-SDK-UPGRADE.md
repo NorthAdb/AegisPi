@@ -29,3 +29,18 @@ Windows Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Docker 29.9.2。git archive 
 - node tests/runtime/<名称>.ts 的 sdk-streaming、sdk-durability、sdk-replay、code-mode、background-worker、shadow-replay 均退出 0。背景任务三处崩溃各一份报告。sdk-compat 首次 1，S4 在降级资源检查被拒，未查明瞬时原因，未放宽检查，复跑 0。mcp 首次 1，归档无 web/dist，补入基线构建后复跑 0，审批前和定义变化后均零调用。
 - 临时拆分 sdk-streaming 的 BP1，node old/tests/runtime/seed.ts --data-dir seed 在旧版提交决策发件箱后关闭。复制两套目录，分别运行 node tests/runtime/resume.ts --data-dir upgrade2 与 node old/tests/runtime/resume.ts --data-dir rollback2。初版脚本漏带 BP2 辅助函数退出 1，补齐并从原备份重建后均 0。BP1 投递 delivered，BP2 重投 closed，两处消费次数均 1。简化治理表，BP2 在各自版本内创建。
 - node pair.ts old 退出 0，使用真实宿主合成夹具，旧版生成配对备份，新版验签并连续启动两次，旧版验证原备份、成对恢复再启动，epoch 一致。复现脚本见 tests/migration/pi-upgrade.ts，参数为可信的独立旧版源码根目录，需已按旧锁安装。未试验生产数据库、真实模型或线上副作用。
+
+## 落地与验证
+
+### 模型目录与迁移前核对
+
+使用两套独立 npm ci 的 src/runtime/models.ts 导出 listOperatorModelCatalog()，按 provider.id 与 model.id 比较，未读取用户配置或请求云端。两版各 43 个提供商，模型 1698 → 1689，apiKeySupported 项 1258 → 1277。全部新增 216、移除 225，其中支持 API Key 的新增 194、移除 175。保留的 API Key 项有 157 个 cost 字段变化、49 个最大输出变化、36 个上下文窗口变化、48 个思考档位变化，分类有重叠。保留项的 API 与默认地址没有变化。
+
+切换前核对已选提供商和型号、预算预留及输出限制，尤其是旧版 openai/gpt-4、openai/gpt-4-turbo 等已离开内置目录的项。移除项在 standard 内置解析中均返回 null。宿主会提示重新选择，另有显式配置时仍应核对实际使用的配置。不能凭型号相似自动替换，不能绕过 strict 或把原密钥转到其他目的地。deepseek-flash 两个已核验端点按旧版合同逐项比较。自定义端点不跟随内置目录变价。
+
+### 运行时与门禁
+
+- 0aec4dc 至 3f748d3 用 LiveDoc 快照替换执行根的一次性观察器，保留长期事件订阅。工具暂停时排队消息不进入原 run 输入，快照与观察器一致。别名可读，写别名、未知工具与定义变化后均无额外 MCP 请求。1bed62e 将决策工具与持久信号移出 aegis-policy，保留信号名、版本、memo 键与审批门。取消及到期共用输出，恢复时核验决策编号与版本。
+- Windows Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Docker 29.9.2。npm ci --no-audit --no-fund、npm run typecheck、node tests/suites/regression.ts --check-foundation 退出 0。node tests/suites/regression.ts --evidence-dir <独立目录> 首轮 regression_32114d67 退出 0，静态 7/7、动态 59/59、权限矩阵 25/25。启动于 0aec4dc 加执行根快照改动，期间补交测试和 CI，决策工具拆分前。1bed62e 上类型、分层、node tests/runtime/stream-host.ts 和 node tests/migration/pi-upgrade.ts <旧源码根> 均退出 0。
+- 复验时 git archive b1c6a5964a66796fd48dff4ef7be20b414747311 解包至独立旧目录，npm ci --prefix <旧源码根> --ignore-scripts，当前目录 npm ci。迁移测试只创建临时数据，在旧执行工具休眠后停机，旧治理代码提交回答，备份时发件箱为 PENDING。新版投递、再次启动、旧版成对回退后各检查 ACKED 和消费计数 1。累计替身请求应为 2、2、3。CI 使用固定旧提交，测试脚本参数只能指向可信源码。
+- Linux node:22.23.5-bookworm-slim，a463aad 与旧归档分别 npm ci --ignore-scripts，当前另装 Web 锁。首次 --check-foundation 退出 1，归档缺 Git 历史，容器补装 Git 时软件源不可用。另跑 npm run typecheck、npm run build --prefix web、npm run test:sdk-compat、node tests/migration/pi-upgrade.ts /old、node tests/runtime/sdk-streaming.ts、node tests/runtime/code-mode.ts、node tests/runtime/posix-management.ts 均退出 0。容器成绩不含冻结路径门禁，须由完整检出的 CI 验证。
