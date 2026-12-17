@@ -110,7 +110,7 @@ try {
     const initialScripts = await cdp.evalJs<number[]>(`performance.getEntriesByType("resource")
       .filter(entry => new URL(entry.name).pathname.endsWith(".js"))
       .map(entry => entry.decodedBodySize)`);
-    console.log({ initialScriptCount: initialScripts.length, initialScriptBytes: initialScripts.reduce((a, b) => a + b, 0) });
+    const initialScriptBytes = initialScripts.reduce((a, b) => a + b, 0);
     assert.equal(connections, 1);
     assert.ok(events && lists && summaries);
     // Drain the native SSE open/150 ms coalescing cycle first. Require an
@@ -214,6 +214,7 @@ try {
     assert.equal(await cdp.evalJs("history.state?.owner"), "next", "Stale 401 must not retire a new session");
     assert.deepEqual(await cdp.evalJs("window.aegisUiIssues"), { consoleErrors: [], resizeObserver: [], csp: [], external: [] });
     assert.deepEqual(failures, []);
-    console.log(JSON.stringify({ status: "PASS", sidebarExpiryChecks: cases.length, staleSessionChecks: 2 }));
+    console.log(JSON.stringify({ status: "PASS", sidebarExpiryChecks: cases.length, staleSessionChecks: 2,
+      initialScriptCount: initialScripts.length, initialScriptBytes }));
   } finally { await browser.close(); }
 } finally { server.closeAllConnections(); server.close(); }
