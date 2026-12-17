@@ -1,7 +1,8 @@
 import { subscribeAppEvents } from "../client/events";
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
-import { cognitiveApi, radarApi } from "../client/api";
+import { radarApi } from "../client/radar";
+import { cognitiveApi } from "../client/api";
 
 type Inbox = Awaited<ReturnType<typeof radarApi.inbox>>["data"];
 

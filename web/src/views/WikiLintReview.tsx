@@ -2,17 +2,17 @@ import { Money } from "../client/money";
 import { subscribeAppEvents } from "../client/events";
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
-import { cognitiveApi, radarApi, type WikiProposalView } from "../client/api";
+import { cognitiveApi, type WikiProposalView } from "../client/api";
 
 export function WikiLintReview({ onToast }: { onToast: (message: string) => void }) {
   const [proposals, setProposals] = useState<WikiProposalView[] | null>(null);
-  const [cost, setCost] = useState<Awaited<ReturnType<typeof radarApi.costs>>["data"]>();
-  const [status, setStatus] = useState<Awaited<ReturnType<typeof radarApi.lintStatus>>["data"]>();
+  const [cost, setCost] = useState<Awaited<ReturnType<typeof cognitiveApi.costs>>["data"]>();
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof cognitiveApi.lintStatus>>["data"]>();
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const refresh = async () => {
-    const [review, accounting, lint] = await Promise.all([cognitiveApi.proposals(page * 20, "lint"), radarApi.costs(), radarApi.lintStatus()]);
+    const [review, accounting, lint] = await Promise.all([cognitiveApi.proposals(page * 20, "lint"), cognitiveApi.costs(), cognitiveApi.lintStatus()]);
     if (lint.data.ok) setStatus(lint.data);
     if (review.data.ok) setProposals(review.data.proposals);
     if (accounting.data.ok) setCost(accounting.data);
@@ -42,7 +42,7 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
         {status?.canRun && <Button hierarchy="tertiary" type="button" className="btn-framed" disabled={running} onClick={async () => {
           setRunning(true);
           try {
-            if (!(await radarApi.runLint()).data.ok) throw new Error("lint_failed");
+            if (!(await cognitiveApi.runLint()).data.ok) throw new Error("lint_failed");
             await refresh();
             onToast("Wiki 巡检已完成。");
           } catch { onToast("Wiki 巡检未完成，请检查 Vault 与模型预算。"); }

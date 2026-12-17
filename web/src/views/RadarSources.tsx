@@ -1,7 +1,7 @@
 import { SelectField } from "../components/SelectField";
 import { Button, Card } from "@earendil-works/elanor-react";
 import { useEffect, useRef, useState } from "react";
-import { radarApi, type RadarKind, type RadarSourceForm, type RadarSourceView } from "../client/api";
+import { radarApi, type RadarKind, type RadarSourceForm, type RadarSourceView } from "../client/radar";
 
 const kindLabels: Record<RadarKind, string> = {
   rss: "RSS / Atom", search_query: "搜索词", grok_imap: "Grok 只读 IMAP", web_sentinel: "网页哨兵",
