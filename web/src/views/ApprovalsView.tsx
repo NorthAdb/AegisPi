@@ -1,3 +1,4 @@
+import { localInput } from "./workbenchFormat";
 import { SelectField } from "../components/SelectField";
 import { ArchiveDrawer, warningName } from "./ArchiveDrawer";
 import { WikiEvidence } from "./WikiEvidence";
@@ -40,12 +41,6 @@ function WatchHint({ todo }: { todo: PersonalTodoView }) {
   return hint ? <span className="text-xs text-muted" data-watch-todo-hint>
     关注编号 {hint.suffix} · 第 {hint.seq} 次
   </span> : null;
-}
-
-function localReminderInput(time: number | null): string {
-  if (time === null) return "";
-  const date = new Date(time);
-  return new Date(time - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 export type InboxTab = "items" | "proposals" | "todos" | "briefing" | "rules" | "approvals";
@@ -433,7 +428,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
             const params = {
               title: newTodoTitle.trim(),
               dueAt: newTodoDue ? Date.parse(`${newTodoDue}T00:00:00`) : null,
-              remindAt: editingTodo && newTodoReminder === localReminderInput(editingTodo.remindAt)
+              remindAt: editingTodo && newTodoReminder === localInput(editingTodo.remindAt)
                 ? editingTodo.remindAt : newTodoReminder ? Date.parse(newTodoReminder) : null,
             };
             const res = editingTodo
@@ -506,7 +501,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   editEpoch.current++;
                   setEditingTodo(t);
                   setNewTodoTitle(t.title);
-                  setNewTodoReminder(localReminderInput(t.remindAt));
+                  setNewTodoReminder(localInput(t.remindAt));
                   setNewTodoDue(t.dueAt === null ? "" : new Date(t.dueAt).toLocaleDateString("sv-SE"));
                 }}>编辑</Button>
                 <Button hierarchy="tertiary" type="button" className="text-accent" onClick={() => void onCreateConversation(t.title)}>

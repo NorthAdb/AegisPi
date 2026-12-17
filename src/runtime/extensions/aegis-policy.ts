@@ -30,7 +30,6 @@ import {
   resolveVerifiedSkillScript,
 } from "../../capabilities/skills/store.ts";
 import {
-  confirmRoutineDraft,
   createOrUpdateRoutineDraft,
   createRoutineWithGovernance,
   parseNaturalLanguageRoutine,

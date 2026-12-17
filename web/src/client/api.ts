@@ -767,17 +767,6 @@ export interface BudgetSummary {
   }>;
 }
 
-export function formatMicroUsd(mu: number): string {
-  const usd = mu / 1_000_000;
-  return `$${usd.toFixed(4)}`;
-}
-
-export function extractThinking(content: unknown): string {
-  return Array.isArray(content) ? content
-    .filter((block) => block?.type === "thinking" && typeof block.thinking === "string")
-    .map((block) => block.thinking).join("\n") : "";
-}
-
 export function extractPlainMessageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
