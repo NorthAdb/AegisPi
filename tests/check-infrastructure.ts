@@ -1,0 +1,128 @@
+import { execFileSync } from "node:child_process";
+import { withSuiteDirectories } from "./support/cli-helpers.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { signedScript } from "./support/visual-evidence.ts";
+import { checks } from "./check.ts";
+import assert from "node:assert/strict";
+import { warmTargetMet, watchdogPairs, watchdogMedianLimitMs, watchdogLimitMs, firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
+import { commandSummary } from "./support/ci-summary.ts";
+import { stageThreeResources } from "../src/capabilities/sandbox/resources.ts";
+import { watchdogRow } from "./watchdog-summary.ts";
+
+for (const [, ...commands] of Object.values(checks)) {
+  assert.equal(commands.length, new Set(commands).size);
+  for (const command of commands) assert(existsSync(command.split(" ")[0]!), command);
+}
+
+// Check actual command paths, including npm scripts and CI. Historical
+// commands run only in pinned checkouts and are verified against those trees.
+const historical = new Map([
+  ["evals/v4-m0/run-all.ts", "c8c26684e178a10e90abd453521ff57b58657f19"],
+  ["tests/v3/run-trust-profile-and-vault-writer.ts", "c8c26684e178a10e90abd453521ff57b58657f19"],
+  ["evals/v4-m0/run-b03-proposal-baseline.ts", "137764e9387b47b40bba2c0505a24d3aff4abc30"],
+  ["tests/stage3/run-watchdog.ts", "fe8f8232d09785f55d68a9df51518ed5129d9c50"],
+]);
+for (const [ref, entries] of [
+  ["fe8f8232d09785f55d68a9df51518ed5129d9c50", ["tests/runtime/web-settings.ts", "tests/browser/search-interactions.ts"]],
+  ["1c6623cbf703653dd3463a0ac1ad6aed0aef475f", ["tests/research/browser.ts", "tests/browser/fonts.ts"]],
+] as const) {
+  for (const file of [...entries, "tests/browser/capture-search.ts"]) {
+    assert(existsSync(file), file);
+    execFileSync("git", ["cat-file", "-e", ref + ":" + signedScript(file)]);
+  }
+}
+assert.throws(() => signedScript("tests/browser/unknown.ts"), /Unregistered/);
+const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+for (const text of [workflow, ...Object.values(manifest.scripts)]) {
+  for (const [, file] of text.matchAll(/\bnode ((?:tests|evals)\/[\w/-]+\.ts)\b/g)) {
+    assert(file);
+    const ref = text === workflow && historical.get(file);
+    if (ref) execFileSync("git", ["cat-file", "-e", ref + ":" + file]);
+    else assert(existsSync(file), file);
+  }
+  for (const [, task] of text.matchAll(/\bnpm run ((?:test|eval):[\w:-]+)/g)) {
+    assert(task && Object.hasOwn(manifest.scripts, task), task);
+  }
+}
+const scratch: string[] = [];
+for (const fail of [false, true]) {
+  const run = withSuiteDirectories("permissions", async (dir, evidence, retain) => {
+    scratch.push(dir);
+    assert(existsSync(evidence) && !retain);
+    if (fail) throw new Error("fixture interrupted");
+  }, { keepData: false });
+  if (fail) await assert.rejects(run, /fixture interrupted/);
+  else await run;
+}
+assert.equal(new Set(scratch).size, 2);
+for (const dir of scratch) assert(!existsSync(dir));
+
+for (const phase of ["acquisition", "execution"] as const) {
+  const identity = { installationId: "test", runtimeEpoch: "epoch", phase, attempt: 1 };
+  const fixture = stageThreeResources({ ...identity, jobId: "job_test_example" });
+  const original = stageThreeResources({ ...identity, jobId: "job_example" });
+  assert.equal(new Set(fixture.map(r => r.name)).size, fixture.length);
+  for (const resource of fixture) {
+    assert(resource.name.startsWith(phase === "acquisition" ? "aegispi-test-fetch-" : "aegispi-test-offline-"));
+    assert(resource.name.length <= 63);
+    assert.equal(resource.labels["io.aegispi.stage3.role"], resource.role);
+  }
+  for (const resource of original) assert.match(resource.name, /^aegispi-s3-[a-f0-9]{32}-[a-z]+$/);
+}
+
+const pass = { passed: true };
+const complete = {
+  govOpenIncrement: pass, bareFork50History: pass, firstTokenUnderLoad: pass,
+  sandboxWarmTwoPhase: pass, browserCore: pass,
+};
+assert.equal(performanceVerdict(complete).status, "PASS");
+for (const key of Object.keys(complete)) {
+  const missing = { ...complete, [key]: {} };
+  assert.deepEqual(performanceVerdict(missing), { status: "INCOMPLETE", incomplete: [key], failed: [], missedTargets: [] });
+  assert.equal(performanceVerdict({ ...complete, [key]: { passed: false } }).status, "FAIL");
+}
+assert.equal(performanceVerdict({ browserCore: { passed: false } }).status, "FAIL");
+const slow = { ...complete, sandboxWarmTwoPhase: { passed: true, targetMet: false } };
+assert.equal(performanceVerdict(slow).status, "TARGET_MISSED");
+assert.equal(performanceVerdict({ ...slow, browserCore: {} }).status, "INCOMPLETE");
+assert.equal(performanceVerdict({ ...slow, sandboxWarmTwoPhase: { passed: false, targetMet: false } }).status, "FAIL");
+assert.deepEqual((["PASS", "FAIL", "INCOMPLETE", "TARGET_MISSED"] as const).map(performanceExitCode), [0, 1, 2, 3]);
+assert.equal(firstTokenMs("首 Token 123 ms"), 123);
+assert.equal(firstTokenMs(" 12.5 ms "), 12.5);
+for (const bad of ["-", "", "100 s", "1 ms 2 ms", "-5 ms"]) assert.equal(firstTokenMs(bad), undefined);
+
+assert(warmTargetMet(Array(5).fill(60_000)));
+assert(!warmTargetMet([1, 2, 3, 4, 60_001]));
+assert(!warmTargetMet([1, 2, 3, 4]));
+// Preserve all signed scenarios, request assertions, alternating order and teardown.
+const original = execFileSync("git", ["cat-file", "blob", "0e560810ec09269e18d5e03cb01113d2fb6673fc"], { encoding: "utf8" });
+const current = readFileSync("tests/performance/watchdog.ts", "utf8").replaceAll("\r\n", "\n");
+const prefix = original.slice(0, original.indexOf("    const p95AddedMs ="));
+assert(current.startsWith(prefix.replace("sample <= 30", `sample <= ${watchdogPairs}`)));
+assert(current.endsWith(original.slice(original.indexOf("      baseline: { p50: percentile"))));
+assert(current.includes(`assert.ok(p50AddedMs <= ${watchdogMedianLimitMs} && p95AddedMs <= ${watchdogLimitMs},`));
+const log = '{"samples":60,"extraModelRequests":0,"p50AddedMs":20,"p95AddedMs":100}';
+assert.match(watchdogRow("candidate", "success", log), /达标/);
+assert.match(watchdogRow("candidate", "failure", log), /其他失败/);
+assert.match(watchdogRow("candidate", "success", log.replace(":60,", ":30,")), /未完成/);
+assert.match(watchdogRow("candidate", "success", log.replace(":0,", ":1,")), /未完成/);
+for (const value of ["20", "100"]) {
+  assert.match(watchdogRow("candidate", "failure", log.replace(value, value + ".001")), /配对增量超限/);
+}
+assert.match(watchdogRow("candidate", "failure", ""), /未完成/);
+
+const summary = commandSummary([
+  ...Array.from({ length: 6 }, (_, n) => ({
+    command: "node tests/example/run-case-" + n + ".ts --out PRIVATE", status: "PASS" as const,
+    checkout: "candidate", durationMs: 1000 * n,
+  })),
+  { command: "node tests/example/run-a.ts --paired", status: "FAIL", checkout: "PRIVATE", browser: "PRIVATE", durationMs: 42 },
+  { command: "node tests/example/run-b.ts", status: "NOT_RUN", checkout: "candidate", durationMs: 0 },
+]);
+assert.match(summary, /tests\/example\/run-a\.ts \(paired\)/);
+assert.doesNotMatch(summary, /PRIVATE|run-case-0/);
+assert.doesNotMatch(commandSummary([{ command: "node private/account/file.ts", status: "FAIL",
+  checkout: "candidate", durationMs: 0 }]), /private|account|file\.ts/);
+assert.match(summary, /FAIL.*run-a\.ts[\s\S]*NOT_RUN.*run-b\.ts[\s\S]*run-case-5[\s\S]*run-case-1/);
+console.log("PASS: commands, scratch cleanup, performance verdicts, measurement errors, summary ordering and redaction");

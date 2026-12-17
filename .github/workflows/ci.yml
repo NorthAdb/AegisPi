@@ -1,4 +1,4 @@
-name: AegisPi Linux CI
+name: AegisPi · Linux 与 Windows 回归
 
 on:
   push:
@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   typecheck-build-sdk:
+    name: 类型、构建、依赖完整性与 SDK 合同
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,7 +21,7 @@ jobs:
         with:
           node-version: '22.23.5'
       - &verify-toolchain
-        name: Verify Node, npm and SQLite
+        name: 核对 Node、npm 和 SQLite 版本
         run: |
           test "$(node -v)" = v22.23.5
           if [ "$(npm -v)" != 10.9.9 ]; then npm install --global npm@10.9.9; fi
@@ -29,21 +30,27 @@ jobs:
           node -p 'JSON.stringify({node:process.version, sqlite:process.versions.sqlite, platform:process.platform})'
           npm -v
       - &install-dependencies
-        name: Install locked dependencies
+        name: 按锁文件安装根目录和前端依赖
         run: |
           npm ci
           npm ci --prefix web
-      - run: npm run typecheck
-      - run: npx --prefix web tsc -p web/tsconfig.json --noEmit
-      - run: npm run build --prefix web
-      - run: node tests/stage3/run-all.ts --check-foundation
-      - name: Verify archived M3 and compact M4 history with negative controls
-        run: node tests/v4/run-m4-provenance.ts
-      - run: node tests/v4/run-g04-cli-boundary.ts
-      - run: npm run test:sdk-compat
-      - run: node tests/v3/run-cross-platform-credentials.ts
+      - name: 后端 TypeScript 类型
+        run: npm run typecheck
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      - name: 核验研究和关注的历史来源与反例
+        run: node tests/architecture/check-lineage.ts
+      - name: 测试结果判定、耗时诊断和摘要脱敏
+        run: node tests/check-infrastructure.ts
+      - name: 分层、清单完整性、冻结路径与命令行导入边界
+        run: node tests/architecture/cli-boundary.ts
+      - name: Pi SDK 兼容性
+        run: npm run test:sdk-compat
+      - name: 跨平台凭据存储
+        run: node tests/security/cross-platform-credentials.ts
 
-  historical-m0:
+  historical-controls:
+    name: 历史对照 · 首版基线与 Vault 授权
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -56,14 +63,17 @@ jobs:
           node-version: '22.23.5'
       - *verify-toolchain
       - *install-dependencies
-      - run: node evals/v4-m0/run-all.ts
-      - run: node tests/v3/run-trust-profile-and-vault-writer.ts
+      - name: 历史反例全集
+        run: node evals/v4-m0/run-all.ts
+      - name: 历史信任档与 Vault 写入
+        run: node tests/v3/run-trust-profile-and-vault-writer.ts
 
-  linux-core-and-v3-gates:
+  knowledge:
+    name: 知识库 · 投递、披露、检索与审阅
     needs: typecheck-build-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
+    env: &synthetic-environment
       # Public synthetic fixture used only by CI tests.
       AEGISPI_MASTER_KEY: '7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f'
     steps:
@@ -75,77 +85,153 @@ jobs:
           node-version: '22.23.5'
       - *verify-toolchain
       - *install-dependencies
-      - run: npm run build --prefix web
-      - run: npm run eval:cognitive-bench:ci
-      - run: node evals/v4-m0/run-b01-axis-a-regression.ts
-      # Keep B03's original failure reproducer at the pre-M2 contract in addition to historical-m0.
-      - name: Check out the M1 sign-off and M2 handoff for historical B03
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      # Reproduce the proposal failure on the signed checkout before the fix.
+      - name: 检出提案基线（检索签收版）
         uses: actions/checkout@v6
         with:
           ref: 137764e9387b47b40bba2c0505a24d3aff4abc30
           fetch-depth: 0
           persist-credentials: false
           path: .ci-b03-baseline
-      - name: Prepare the locked historical B03 dependencies
+      - name: 安装提案基线的锁定依赖
         working-directory: .ci-b03-baseline
         run: |
           npm ci
           npm ci --prefix web
-      - run: node evals/v4-m0/run-b03-proposal-baseline.ts
+      - name: 历史提案失败复现
+        run: node evals/v4-m0/run-b03-proposal-baseline.ts
         working-directory: .ci-b03-baseline
-      - run: node evals/v4-m2/run-b03-core.ts
-      - name: M2 B03 candidate (same-origin review and disk checks)
-        run: node evals/v4-m2/run-b03-candidate.ts
-      - run: node evals/v4-m2/run-e01-intake.ts
-      - run: node tests/v4/run-wiki-revisions.ts
-      - run: node tests/v4/run-wiki-revisions.ts --paired
-      - run: node tests/v4/run-m2-evidence.ts
-      - run: node tests/v4/run-m2-http.ts
-      - run: node tests/v4/run-m2-decisions.ts
-      - run: node tests/v4/run-m2-recovery.ts
-      - run: node tests/v4/run-m2-compile-recovery.ts
-      - run: node tests/v4/run-m2-provenance.ts
-      - run: node tests/v4/run-m2-lint-pagination.ts
-      - run: node evals/v4-m0/run-b04-scanner-baseline.ts
-      - run: node tests/v4/run-vault-privacy.ts
-      - run: node tests/v4/run-vault-ledger.ts
-      - run: node tests/v4/run-cognitive-disclosure.ts
-      - run: node evals/v4-m1/run-k01.ts
-      - run: node tests/v4/run-wiki-terms.ts
-      - run: node tests/v4/run-wiki-window.ts
-      - run: node tests/v4/run-archive-window.ts
-      - run: node tests/v4/run-wiki-migration.ts
-      - run: node tests/v4/run-wiki-index.ts
-      - run: node tests/v4/run-wiki-refresh.ts
-      - run: node tests/v4/run-wiki-references.ts
-      - run: node tests/v4/run-wiki-http.ts
-      - run: node evals/v4-m1/run-dev.ts
-      - run: node evals/v4-m1/run-k06.ts --full
-      - run: node evals/v4-m1/bench-scale.ts
-      - run: node tests/stage3/run-shadow-replay.ts
-      - run: node tests/stage3/run-post-stage3-migration.ts
+      - name: Wiki 提案核心
+        run: node evals/wiki/proposal-core.ts
+      - name: Wiki 提案同源审阅与落盘
+        run: node evals/wiki/proposal-review.ts
+      - name: 收件箱投递
+        run: node evals/inbox/intake.ts
+      - name: Wiki 版本迁移
+        run: node tests/wiki/revisions.ts
+      - name: Wiki 配对备份恢复
+        run: node tests/wiki/revisions.ts --paired
+      - name: Wiki 证据链
+        run: node tests/wiki/evidence.ts
+      - name: Wiki HTTP 接口
+        run: node tests/wiki/proposal-http.ts
+      - name: Wiki 审批决策
+        run: node tests/wiki/approval.ts
+      - name: Wiki 发布恢复
+        run: node tests/wiki/publish-recovery.ts
+      - name: Wiki 编译恢复
+        run: node tests/wiki/compile-recovery.ts
+      - name: Wiki 来源追溯
+        run: node tests/wiki/provenance.ts
+      - name: Wiki 检查分页
+        run: node tests/wiki/lint-pagination.ts
+      - name: 文档扫描、隔离摘要与关注基线
+        run: node tests/follow/document-and-watch.ts
+      - name: 长文本重试与原文卡片
+        run: node tests/inbox/long-text-retry.ts
+      - name: 文档过滤与注入检测
+        run: node tests/security/document-scan.ts
+      - name: 引用标记与多来源证据
+        run: node tests/research/citations-and-sources.ts
+      - name: 版本前提与证据范围
+        run: node tests/follow/conditions.ts
+      - name: 派发前拒绝与预算释放
+        run: node tests/governance/dispatch-denial.ts
+      - name: 文档扫描
+        run: node evals/inbox/document-scanner.ts
+      - name: Vault 隐私边界
+        run: node tests/vault/privacy.ts
+      - name: Vault 授权台账
+        run: node tests/vault/ledger.ts
+      - name: 认知数据披露
+        run: node tests/vault/cognitive-disclosure.ts
+      - name: 检索词污染与误召回
+        run: node evals/retrieval/baseline.ts
+      - name: Wiki 中英文分词
+        run: node tests/search/wiki-terms.ts
+      - name: Wiki 搜索窗口
+        run: node tests/search/wiki-window.ts
+      - name: 归档搜索窗口
+        run: node tests/search/archive-window.ts
+      - name: Wiki 数据迁移
+        run: node tests/migration/wiki-index.ts
+      - name: Wiki 索引
+        run: node tests/search/wiki-index.ts
+      - name: Wiki 刷新
+        run: node tests/search/wiki-refresh.ts
+      - name: Wiki 引用
+        run: node tests/search/wiki-references.ts
+      - name: Wiki HTTP 查询
+        run: node tests/search/wiki-http.ts
+      - name: 相关页推荐与片段评分
+        run: node evals/retrieval/development.ts
+      - name: 检索全量回放与预算
+        run: node evals/retrieval/full.ts --full
+      - name: 检索规模与延迟
+        run: node evals/retrieval/scale.ts
+
+  linux-governance:
+    name: 治理 · 认知管线、权限、迁移与工作区
+    needs: typecheck-build-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: *synthetic-environment
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+      - *verify-toolchain
+      - *install-dependencies
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      # Axis C runs tests/inbox/cognitive-pipeline.ts and checks its recovery receipt.
+      - name: 离线认知评测、认知管线与崩溃恢复
+        run: npm run eval:cognition:ci
+      - name: 认知评测回归
+        run: node evals/cognition/scoring-regression.ts
+      - name: 影子回放
+        run: node tests/runtime/shadow-replay.ts
+      - name: 历史数据库升级
+        run: node tests/migration/schema-upgrades.ts
       -
-        name: Prepare Chromium and the legacy V03 sandbox image
+        name: 准备 Chromium 和工作区沙箱镜像
         run: |
           browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           echo "AEGISPI_BROWSER_EXE=$browser" >> "$GITHUB_ENV"
           "$browser" --version
           docker pull node:22.23.5-bookworm-slim
-      - run: node tests/v3/run-posix-management.ts
-      - run: node tests/v3/run-trust-profile-and-vault-writer.ts
-      - run: node tests/v3/run-db-v19-migration.ts
-      - run: node tests/v3/run-capture-batch.ts
-      - run: node tests/v3/run-v31-model-reload.ts
-      - run: node tests/v3/run-cognitive-pipeline.ts
-      - run: node tests/v3/run-rss-and-briefing.ts
-      - run: node tests/v3/run-radar-grok-sentinel.ts
-      - run: node tests/v3/run-wiki-lint.ts
-      - run: node tests/week1/run-all.ts
-      - run: node tests/week2/run-docker-lifecycle.ts
-      - run: node tests/week2/run-all.ts
-      - run: node tests/stage2/run-p0-core.ts
+      - name: Linux 本地管理脚本
+        run: node tests/runtime/posix-management.ts
+      - name: 当前信任档与 Vault 写入
+        run: node tests/security/trust-profile-and-vault-writer.ts
+      - name: 治理库 v19 升级
+        run: node tests/migration/governance-v19.ts
+      - name: 批量投递
+        run: node tests/inbox/capture-batch.ts
+      - name: 模型热切换
+        run: node tests/runtime/model-reload.ts
+      - name: RSS 与简报
+        run: node tests/follow/rss-and-briefing.ts
+      - name: 雷达来源与哨兵
+        run: node tests/follow/radar-grok-sentinel.ts
+      - name: Wiki 质量检查
+        run: node tests/wiki/lint.ts
+      - name: 审批、防重发与权限矩阵
+        run: node tests/suites/permissions.ts
+      - name: Docker 资源生命周期
+        run: node tests/sandbox/lifecycle.ts
+      - name: 工作区、沙箱与浏览器回归
+        run: node tests/suites/workspace.ts
+      - name: 治理核心
+        run: node tests/governance/core.ts
 
   linux-docker-and-browser-e2e:
+    name: 端到端 · Docker 隔离、恢复与浏览器
     needs: typecheck-build-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -156,39 +242,55 @@ jobs:
           node-version: '22.23.5'
       - *verify-toolchain
       - *install-dependencies
-      - run: npm run build --prefix web
-      - name: Prepare Chromium
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      - name: 准备 Chromium
         run: |
           browser=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           echo "AEGISPI_BROWSER_EXE=$browser" >> "$GITHUB_ENV"
           "$browser" --version
-      - name: Build the acquisition and execution images
+      - name: 构建下载与离线执行镜像
         run: |
           docker pull node@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
-          docker build --tag aegispi-stage3-acquisition:local docker/acquisition
-          docker build --tag aegispi-stage3-execution:local docker/execution
-      - run: node tests/stage3/run-sandbox-pipeline.ts
-      - run: node tests/stage3/run-r14a.ts
-      - run: node tests/stage3/run-r14b.ts
-      - run: node tests/stage3/run-r14c.ts
-      - run: node tests/stage3/run-pwa-https.ts
-      - run: node tests/ux-next/run-ux-browser-e2e.ts
-      - run: node tests/stage2/run-browser-e2e.ts
-      - run: node tests/v3/run-inbox-e2e.ts
-      - run: node tests/v3/run-inbox-e2e.ts --app-events
-      - run: node tests/v4/run-g05-browser-e2e.ts
-      - run: node tests/v4/run-m2-browser.ts
-      - name: Check rendered workbench layouts and report local font coverage
+          docker build --tag aegispi-test-fetch:local docker/acquisition
+          docker build --tag aegispi-test-offline:local docker/execution
+      - name: Docker 启动中断、清理与并行隔离
+        run: node tests/sandbox/cleanup-isolation.ts
+      - name: 沙箱下载、离线执行与故障恢复
+        run: node tests/sandbox/download-and-execute.ts
+      - name: 目录授权、记忆与审计导航
+        run: node tests/browser/workspace-and-memory.ts
+      - name: 多币种预算、流式预留与附件重发
+        run: node tests/governance/currency-and-reservations.ts
+      - name: 路径隔离、分页、只读追溯与图片校验
+        run: node tests/security/path-jail-and-trace.ts
+      - name: PWA 离线与 HTTPS
+        run: node tests/browser/pwa-https.ts
+      - name: 会话标题、重命名、归档与搜索
+        run: node tests/runtime/conversations.ts
+      - name: 工作台交互回归
+        run: node tests/browser/streaming.ts
+      - name: 治理控制台浏览器回归
+        run: node tests/browser/governance-console.ts
+      - name: 收件箱端到端
+        run: node tests/inbox/delivery-browser.ts
+      - name: 收件箱事件流
+        run: node tests/inbox/delivery-browser.ts --app-events
+      - name: 工作台布局与可访问性
+        run: node tests/browser/search-interactions.ts
+      - name: Wiki 审阅与发布交互
+        run: node tests/wiki/review-browser.ts
+      - name: 工作台布局、截图与字体覆盖
         env:
           AEGIS_VISUAL_REVIEW: "1"
         run: |
           fc-list :lang=zh family | sort -u
-          node tests/v4/capture-g05-evidence.ts --out "$RUNNER_TEMP/g05" --label after --strict
+          node tests/browser/capture-search.ts --out "$RUNNER_TEMP/g05" --label after --strict
           cat "$RUNNER_TEMP/g05/fonts.json"
 
   # Additional hosted gates, not a replacement for any historical Linux job.
-  m3-research:
-    name: M3 research / ${{ matrix.os }}
+  research:
+    name: 研究、界面回归与平台兼容 / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -209,7 +311,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          path: signed-m2
+          path: knowledge-baseline
           ref: fe8f8232d09785f55d68a9df51518ed5129d9c50
           fetch-depth: 0
           persist-credentials: false
@@ -219,27 +321,29 @@ jobs:
           package-manager-cache: false
       - *verify-toolchain
       - *install-dependencies
-      - run: npm run typecheck
-      - run: node web/node_modules/typescript/bin/tsc -p web/tsconfig.json --noEmit
-      - run: npm run build --prefix web
-      - name: Build the signed M2 comparison UI in its own checkout
-        working-directory: signed-m2
+      - name: Windows 后端 TypeScript 类型
+        if: runner.os == 'Windows'
+        run: npm run typecheck
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      - name: 独立构建研究对照界面（知识库签收版）
+        working-directory: knowledge-baseline
         run: |
           test "$(git rev-parse HEAD)" = fe8f8232d09785f55d68a9df51518ed5129d9c50
           npm ci
           npm ci --prefix web
           npm run build --prefix web
       - &native-fixtures
-        name: Prepare canonical Windows fixture root and native archive tools
+        name: 准备 Windows 临时目录与归档工具
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $namePart = "m3-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
+          $namePart = "host-" + [guid]::NewGuid().ToString("N").Substring(0, 12)
           $dir = Join-Path $env:RUNNER_TEMP $namePart
           New-Item -Path $dir -ItemType Directory -ErrorAction Stop | Out-Null
           $absolute = node -e "process.stdout.write(require('node:fs').realpathSync.native(process.argv[1]))" $dir
           if ($LASTEXITCODE -ne 0 -or ![IO.Path]::IsPathFullyQualified($absolute)) { throw 'Invalid test root' }
-          if ([IO.Path]::GetFileName($absolute) -cne $namePart -or $namePart -cnotmatch '^m3-[0-9a-f]{12}$') { throw 'Unexpected test directory' }
+          if ([IO.Path]::GetFileName($absolute) -cne $namePart -or $namePart -cnotmatch '^host-[0-9a-f]{12}$') { throw 'Unexpected test directory' }
           foreach ($name in 'TMP', 'TEMP', 'TMPDIR') { "$name=$absolute" >> $env:GITHUB_ENV }
           $tools = Join-Path $env:SystemRoot 'System32'
           if (!(Test-Path (Join-Path $tools 'tar.exe'))) { throw 'Native tar not available' }
@@ -254,7 +358,8 @@ jobs:
             throw 'Windows PowerShell arithmetic probe failed'
           }
           Write-Host "Math assembly version: $($probe[1])"
-      - name: Supply the signed CJK fallback family for both Linux checkouts
+      - &cjk
+        name: 为两份 Linux 检出安装中日韩字体
         if: runner.os == 'Linux'
         run: |
           sudo apt-get -o Acquire::Retries=2 update
@@ -262,7 +367,7 @@ jobs:
           fc-list :lang=zh family | sort -u
           fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
       - &check-fixtures
-        name: Check native temporary paths and tool selection
+        name: 核对临时目录与原生工具路径
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -273,7 +378,7 @@ jobs:
           const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
           const root = os.tmpdir();
           if (path.relative(root, fs.realpathSync.native(root))) throw Error("Temporary root is not canonical");
-          if (!/^m3-[0-9a-f]{12}$/.test(path.basename(root))) throw Error("Unexpected inherited temporary root");
+          if (!/^host-[0-9a-f]{12}$/.test(path.basename(root))) throw Error("Unexpected inherited temporary root");
           const probe = fs.mkdtempSync(path.join(root, "probe-"));
           const before = path.join(probe, "before.json"), after = path.join(probe, "after.json");
           fs.writeFileSync(before, "{}", { flag: "wx" });
@@ -285,238 +390,8 @@ jobs:
       # Separate, finite host preparation. No application input,
       # model call, protection operation or settings change in this step.
       # A later process does not inherit this assembly. Cache warmth is unknown.
-      - name: Check native Windows PowerShell and framework availability once
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          @'
-          const { spawnSync } = require("node:child_process");
-          const { join } = require("node:path");
-          const assert = require("node:assert/strict");
-          const root = process.env.SystemRoot;
-          assert.equal(process.platform, "win32");
-          assert(root);
-          const script = [
-            "$ErrorActionPreference = 'Stop'",
-            "$clock = [Diagnostics.Stopwatch]::StartNew()",
-            "if ([Math]::Sqrt(81) -ne 9) { exit 41 }",
-            "[Console]::Out.WriteLine('started=' + $clock.ElapsedMilliseconds)",
-            "Add-Type -AssemblyName System.Security",
-            "[Console]::Out.WriteLine('loaded=' + $clock.ElapsedMilliseconds)",
-            "$ok = $false",
-            "foreach ($a in [AppDomain]::CurrentDomain.GetAssemblies()) { if ($a.GetName().Name -eq 'System.Security') { $ok = $true; break } }",
-            "if (!$ok) { exit 42 }",
-            "[Console]::Out.WriteLine('available=' + $clock.ElapsedMilliseconds)"
-          ].join("\n");
-          const start = performance.now();
-          const child = spawnSync(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-            ["-NoProfile", "-NonInteractive", "-Command", script], {
-              env: { SystemRoot: root }, windowsHide: true, timeout: 90_000, maxBuffer: 32_768,
-              encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]
-            });
-          const durationMs = Math.round(performance.now() - start);
-          const lines = (child.stdout ?? "").trim().split(/\r?\n/);
-          const values = ["started", "loaded", "available"].map((name, i) => {
-            const match = lines[i]?.match(/^([a-z]+)=(\d+)$/);
-            return match?.[1] === name ? Number(match[2]) : null;
-          });
-          const ok = durationMs <= 90_000 && !child.error && child.status === 0 && lines.length === 3 &&
-            values.every((v, i) => Number.isSafeInteger(v) && v >= 0 && (!i || values[i-1] <= v));
-          console.log("Framework readiness " + JSON.stringify({ status: ok ? "PASS" : "FAIL", durationMs,
-            processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
-          if (!ok) process.exitCode = 1;
-          '@ | node --input-type=commonjs
-      - name: Measure the inert Windows helper before the hosted gates
-        id: system_probe
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: node tests/v4/run-m3-windows-preflight.ts
-      # Keep either failure red, but still collect the unmodified candidate
-      # and signed results if this isolated system probe alone failed.
-      - name: Verify M3, paired recovery, browser flow and visual controls
-        if: ${{ !cancelled() && (success() || (failure() && steps.system_probe.outcome == 'failure')) }}
-        shell: pwsh
-        id: research
-        env:
-          M3_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          $env:M3_NPM_VERSION = (npm --version).Trim()
-          if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/v4/run-m3-ci.ts --baseline ../signed-m2 --out (Join-Path $env:RUNNER_TEMP 'm3-proof')
-      - name: Preserve synthetic evidence, including failed attempts
-        if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: m3-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/m3-proof/results.json
-            ${{ runner.temp }}/m3-proof/before/*.png
-            ${{ runner.temp }}/m3-proof/after/*.png
-            ${{ runner.temp }}/m3-proof/research/*.png
-
-  # Keep the historical 30 paired samples and the 20 ms gate unchanged.
-  # Run the same command in its own clean job rather than behind the
-  # recovery processes, production servers and browser preparation.
-  research-watchdog:
-    name: Watchdog / ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22.23.5'
-          package-manager-cache: false
-      - *verify-toolchain
-      - *install-dependencies
-      - *native-fixtures
-      - *check-fixtures
-      # Install both dependencies before measuring. Never pick a runner or a
-      # sample from host counters. Keep the two commands and failures separate.
-      - name: Prepare the signed M2 worktree before either Linux measurement
-        id: signed_deps
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          signed=fe8f8232d09785f55d68a9df51518ed5129d9c50
-          fixture=tests/stage3/run-watchdog.ts
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse --is-shallow-repository)" = false
-          gate=$(git rev-parse "HEAD:$fixture")
-          test "$gate" = "$(git rev-parse "$signed:$fixture")"
-          control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
-          git worktree add --detach "$control" "$signed"
-          cd "$control"
-          test "$(git rev-parse HEAD)" = "$signed"
-          npm ci
-          npm ci --prefix web
-          git diff --quiet HEAD
-          test "$(git hash-object "$fixture")" = "$gate"
-          printf 'directory=%s\n' "$control" >> "$GITHUB_OUTPUT"
-      - name: Check and settle the Linux candidate
-        id: candidate_ready
-        if: ${{ runner.os == 'Linux' && !cancelled() && (success() || steps.signed_deps.outcome == 'failure') }}
-        env:
-          EXPECTED_SHA: ${{ github.sha }}
-        run: &watchdog-ready |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          git diff --quiet HEAD
-          test "$(git hash-object tests/stage3/run-watchdog.ts)" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
-          sleep 10
-          grep '^cpu ' /proc/stat
-          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
-      - name: Verify unchanged Watchdog fixture at the tested commit
-        if: ${{ success() || (!cancelled() && steps.candidate_ready.outcome == 'success') }}
-        shell: pwsh
-        run: |
-          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
-          git diff --exit-code fe8f8232d09785f55d68a9df51518ed5129d9c50 HEAD -- tests/stage3/run-watchdog.ts
-          if ($LASTEXITCODE -ne 0) { throw 'Signed watchdog gate changed' }
-          node tests/stage3/run-watchdog.ts
-      - name: Record Linux candidate end counters
-        if: ${{ !cancelled() && steps.candidate_ready.outcome == 'success' }}
-        run: &watchdog-end |
-          grep '^cpu ' /proc/stat
-          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
-      - name: Check and settle the signed Linux control
-        id: signed_ready
-        if: ${{ !cancelled() && steps.signed_deps.outcome == 'success' }}
-        working-directory: ${{ steps.signed_deps.outputs.directory }}
-        env:
-          EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
-        run: *watchdog-ready
-      - name: Compare signed M2 Watchdog on the same Linux runner after the candidate
-        if: ${{ !cancelled() && runner.os == 'Linux' && steps.signed_ready.outcome == 'success' }}
-        working-directory: ${{ steps.signed_deps.outputs.directory }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          signed=$(git rev-parse HEAD)
-          gate=$(git hash-object tests/stage3/run-watchdog.ts)
-          test "$signed" = fe8f8232d09785f55d68a9df51518ed5129d9c50
-          test "$gate" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
-          # This later control can be warmer. It never replaces the candidate's result.
-          printf 'Signed M2 control: sha=%s fixture=%s order=second\n' "$signed" "$gate"
-          code=0
-          node tests/stage3/run-watchdog.ts || code=$?
-          printf 'Signed M2 control: node tests/stage3/run-watchdog.ts exit=%d\n' "$code"
-          exit "$code"
-      - name: Record signed Linux control end counters
-        if: ${{ !cancelled() && steps.signed_ready.outcome == 'success' }}
-        run: *watchdog-end
-
-  # Compare the reviewed engineering checkpoint (M3 RC9) and M4 on a
-  # single machine. The M3/M2 and historical lanes above remain mandatory.
-  m4-maintenance:
-    name: M4 maintenance / ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-        working-directory: candidate
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          path: candidate
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/checkout@v6
-        with:
-          path: reviewed-m3
-          ref: 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22.23.5'
-          package-manager-cache: false
-      - *verify-toolchain
-      - *install-dependencies
-      - run: npm run typecheck
-      - run: node web/node_modules/typescript/bin/tsc -p web/tsconfig.json --noEmit
-      - run: npm run build --prefix web
-      - name: Build the reviewed M3 checkpoint separately
-        working-directory: reviewed-m3
-        run: |
-          test "$(git rev-parse HEAD)" = 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
-          npm ci
-          npm ci --prefix web
-          npm run build --prefix web
-      - *native-fixtures
-      - name: Supply the signed CJK fallback family for both Linux checkouts
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get -o Acquire::Retries=2 update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-list :lang=zh family | sort -u
-          fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
-      - *check-fixtures
-      # Separate, finite host preparation. No application input,
-      # model call, protection operation or settings change in this step.
-      # A later process does not inherit this assembly. Cache warmth is unknown.
-      - name: Check native Windows PowerShell and framework availability once
+      - &framework-probe
+        name: 检查 Windows PowerShell 和系统框架
         id: framework
         if: runner.os == 'Windows'
         shell: pwsh
@@ -558,28 +433,227 @@ jobs:
             processExit: child.status ?? -1, timeout: child.error?.code === "ETIMEDOUT", elapsedInScriptMs: values }));
           if (!ok) process.exitCode = 1;
           '@ | node --input-type=commonjs
+      - name: 多来源研究、配对恢复、浏览器与视觉对照
+        shell: pwsh
+        id: research
+        env:
+          RESEARCH_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $env:RESEARCH_NPM_VERSION = (npm --version).Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
+          node tests/suites/research.ts --baseline ../knowledge-baseline --out (Join-Path $env:RUNNER_TEMP 'research-proof')
+      - name: Windows 兼容性 · 权限、迁移、检索与知识库
+        shell: pwsh
+        if: runner.os == 'Windows' && !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure')
+        run: node tests/check.ts compatibility --run
+      - name: 保存研究验收证据（含失败记录）
+        if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: research-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/research-proof/results.json
+            ${{ runner.temp }}/research-proof/before/*.png
+            ${{ runner.temp }}/research-proof/after/*.png
+            ${{ runner.temp }}/research-proof/research/*.png
+
+  # ADR-0017: both versions use the same 60 pairs and percentile limits.
+  # Run the same command in its own clean job rather than behind the
+  # recovery processes, production servers and browser preparation.
+  watchdog:
+    name: 循环熔断与性能（Watchdog） / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - *native-fixtures
+      - *check-fixtures
+      # Install both dependencies before measuring. Never pick a runner or a
+      # sample from host counters. Keep the two commands and failures separate.
+      - name: 准备同机 Linux 对照（知识库签收版）
+        id: signed_deps
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed=fe8f8232d09785f55d68a9df51518ed5129d9c50
+          fixture=tests/stage3/run-watchdog.ts
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          gate=0e560810ec09269e18d5e03cb01113d2fb6673fc
+          test "$gate" = "$(git rev-parse "$signed:$fixture")"
+          control=$(mktemp -d "$RUNNER_TEMP/signed-watchdog.XXXXXXXX")
+          git worktree add --detach "$control" "$signed"
+          cd "$control"
+          test "$(git rev-parse HEAD)" = "$signed"
+          npm ci
+          npm ci --prefix web
+          git diff --quiet HEAD
+          test "$(git hash-object "$fixture")" = "$gate"
+          printf 'directory=%s\n' "$control" >> "$GITHUB_OUTPUT"
+      - name: 核验候选版本并记录 Linux 测量前负载
+        id: candidate_ready
+        if: ${{ runner.os == 'Linux' && !cancelled() && (success() || steps.signed_deps.outcome == 'failure') }}
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          WATCHDOG_PATH: tests/performance/watchdog.ts
+          EXPECTED_BLOB: a77ace23fa81bfd40ae2de16261c6fbdb05a4507
+        run: &watchdog-ready |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git diff --quiet HEAD
+          test "$(git hash-object "$WATCHDOG_PATH")" = "$EXPECTED_BLOB"
+          sleep 10
+          grep '^cpu ' /proc/stat
+          if test -r /proc/pressure/io; then cat /proc/pressure/io; fi
+          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
+      - name: 核对签收脚本并执行候选熔断与性能验收
+        id: candidate_test
+        if: ${{ success() || (!cancelled() && steps.candidate_ready.outcome == 'success') }}
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
+          $reference = git rev-parse fe8f8232d09785f55d68a9df51518ed5129d9c50:tests/stage3/run-watchdog.ts
+          if ($LASTEXITCODE -ne 0 -or $reference -ne '0e560810ec09269e18d5e03cb01113d2fb6673fc') { throw 'Wrong reference' }
+          $actual = git hash-object tests/performance/watchdog.ts
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a77ace23fa81bfd40ae2de16261c6fbdb05a4507') { throw 'Unexpected candidate watchdog script' }
+          node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
+          exit $LASTEXITCODE
+      - name: 记录候选测量后 Linux 负载
+        if: ${{ !cancelled() && steps.candidate_ready.outcome == 'success' }}
+        run: &watchdog-end |
+          grep '^cpu ' /proc/stat
+          if test -r /proc/pressure/io; then cat /proc/pressure/io; fi
+          awk '{print "loadavg",$1,$2,$3}' /proc/loadavg
+      - name: 核验签收版本并记录 Linux 测量前负载
+        id: signed_ready
+        if: ${{ !cancelled() && steps.signed_deps.outcome == 'success' }}
+        working-directory: ${{ steps.signed_deps.outputs.directory }}
+        env:
+          EXPECTED_SHA: fe8f8232d09785f55d68a9df51518ed5129d9c50
+          WATCHDOG_PATH: tests/stage3/run-watchdog.ts
+          EXPECTED_BLOB: 0e560810ec09269e18d5e03cb01113d2fb6673fc
+        run: *watchdog-ready
+      - name: 同机复测签收版（现行性能上限）
+        id: signed_test
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.signed_ready.outcome == 'success' }}
+        working-directory: ${{ steps.signed_deps.outputs.directory }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          signed=$(git rev-parse HEAD)
+          gate=$(git hash-object tests/stage3/run-watchdog.ts)
+          test "$signed" = fe8f8232d09785f55d68a9df51518ed5129d9c50
+          test "$gate" = 0e560810ec09269e18d5e03cb01113d2fb6673fc
+          # This later control can be warmer. It never replaces the candidate's result.
+          printf 'Knowledge baseline: sha=%s fixture=%s order=second\n' "$signed" "$gate"
+          # Run the verified current test against the historical runtime, leaving its signed file intact.
+          mkdir -p tests/performance
+          cp "$GITHUB_WORKSPACE/tests/performance/watchdog.ts" tests/performance/watchdog.ts
+          test "$(git hash-object tests/performance/watchdog.ts)" = a77ace23fa81bfd40ae2de16261c6fbdb05a4507
+          code=0
+          node tests/performance/watchdog.ts 2>&1 | tee "$RUNNER_TEMP/signed.log" || code=$?
+          printf 'Historical runtime: node tests/performance/watchdog.ts exit=%d\n' "$code"
+          exit "$code"
+      - name: 记录签收版测量后 Linux 负载
+        if: ${{ !cancelled() && steps.signed_ready.outcome == 'success' }}
+        run: *watchdog-end
+      - name: 汇总配对增量与原始步骤结果
+        shell: pwsh
+        if: ${{ !cancelled() }}
+        run: node tests/watchdog-summary.ts "${{ steps.candidate_test.outcome }}" "${{ steps.signed_test.outcome }}"
+
+  # Compare the reviewed engineering checkpoint (M3 RC9) and M4 on a
+  # single machine. The M3/M2 and historical lanes above remain mandatory.
+  follow:
+    name: 关注、变更证据与恢复 / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: candidate
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: research-baseline
+          ref: 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+          package-manager-cache: false
+      - *verify-toolchain
+      - *install-dependencies
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      - name: 独立构建关注功能对照界面（研究签收版）
+        working-directory: research-baseline
+        run: |
+          test "$(git rev-parse HEAD)" = 1c6623cbf703653dd3463a0ac1ad6aed0aef475f
+          npm ci
+          npm ci --prefix web
+          npm run build --prefix web
+      - *native-fixtures
+      - *cjk
+      - *check-fixtures
+      # Separate, finite host preparation. No application input,
+      # model call, protection operation or settings change in this step.
+      # A later process does not inherit this assembly. Cache warmth is unknown.
+      - *framework-probe
       # A readiness failure still fails this job; preserve independent test evidence.
-      - name: Verify C6, H01-H05, migration, recovery, visuals and cross-stage integration
+      - name: 关注、迁移、恢复、视觉与跨阶段集成
         if: ${{ !cancelled() && (success() || (failure() && steps.framework.outcome == 'failure')) }}
         shell: pwsh
         id: maintenance
         env:
-          M4_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FOLLOW_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          $env:M4_NPM_VERSION = (npm --version).Trim()
+          $env:FOLLOW_NPM_VERSION = (npm --version).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'npm version unavailable' }
-          node tests/v4/run-m4-ci.ts --baseline ../reviewed-m3 --out (Join-Path $env:RUNNER_TEMP 'm4-proof')
-      - name: Preserve synthetic M4 evidence including incomplete attempts
+          node tests/suites/follow.ts --baseline ../research-baseline --out (Join-Path $env:RUNNER_TEMP 'follow-proof')
+      - name: 保存关注验收证据（含未完成记录）
         if: ${{ !cancelled() && (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: m4-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: follow-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/m4-proof/results.json
-            ${{ runner.temp }}/m4-proof/g05-before/*.png
-            ${{ runner.temp }}/m4-proof/g05-after/*.png
-            ${{ runner.temp }}/m4-proof/research-before/*.png
-            ${{ runner.temp }}/m4-proof/research-after/*.png
-            ${{ runner.temp }}/m4-proof/watch-*/*.png
-            ${{ runner.temp }}/m4-proof/flow/*.png
+            ${{ runner.temp }}/follow-proof/results.json
+            ${{ runner.temp }}/follow-proof/g05-before/*.png
+            ${{ runner.temp }}/follow-proof/g05-after/*.png
+            ${{ runner.temp }}/follow-proof/research-before/*.png
+            ${{ runner.temp }}/follow-proof/research-after/*.png
+            ${{ runner.temp }}/follow-proof/watch-*/*.png
+            ${{ runner.temp }}/follow-proof/flow/*.png

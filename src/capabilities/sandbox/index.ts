@@ -108,7 +108,8 @@ export class SandboxJobService {
     }
     const { plan, digest, oracle } = registered;
     const logicalKey = sha256Hex(canonicalJson([req.runtimeEpoch, req.workerTaskId, req.callId, digest]));
-    const jobId = "job_" + logicalKey;
+    // Persist the fixture namespace so crash recovery reconstructs the same Docker names.
+    const jobId = (this.options.fixture ? "job_test_" : "job_") + logicalKey;
     if (plan.principalId !== req.principalId || plan.scopeId !== req.scopeId) {
       return Promise.resolve({ jobId: "", state: "FAILED", reason: "sandbox_template_access_denied" });
     }

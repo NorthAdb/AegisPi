@@ -1,0 +1,92 @@
+// Local selections and the Windows compatibility step share the same commands.
+import { publishCommandSummary, type Row } from "./support/ci-summary.ts";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+
+export const checks = {
+  quick: ["基础检查 · 分层、命令行、测试报告与数据披露边界",
+    "tests/check-infrastructure.ts",
+    "tests/architecture/cli-boundary.ts", "tests/vault/privacy.ts"],
+  access: ["权限 · SDK、信任档、Vault 授权和模型披露",
+    "tests/runtime/sdk-compat.ts", "tests/security/trust-profile-and-vault-writer.ts",
+    "tests/vault/ledger.ts", "tests/vault/cognitive-disclosure.ts"],
+  inbox: ["收件箱 · 批量投递、归档与崩溃恢复",
+    "tests/inbox/capture-batch.ts", "evals/inbox/intake.ts", "tests/inbox/cognitive-pipeline.ts"],
+  search: ["检索 · 分词、搜索窗口、索引和引用",
+    "tests/search/wiki-terms.ts", "tests/search/wiki-window.ts", "tests/search/archive-window.ts",
+    "tests/search/wiki-index.ts", "tests/search/wiki-refresh.ts", "tests/search/wiki-references.ts"],
+  wiki: ["知识库 · 提案、证据、审阅和写入恢复",
+    "evals/wiki/proposal-core.ts", "tests/wiki/evidence.ts", "tests/wiki/approval.ts",
+    "tests/wiki/publish-recovery.ts", "tests/wiki/compile-recovery.ts"],
+  research: ["研究 · 引用、隔离、运行与恢复",
+    "tests/research/evidence.ts", "tests/research/citations-and-sources.ts", "tests/research/isolation.ts", "tests/research/runtime.ts",
+    "tests/research/recovery.ts"],
+  follow: ["关注 · 复查证据、投影、调度和恢复",
+    "tests/follow/evidence.ts", "tests/follow/conditions.ts", "tests/follow/projection.ts", "tests/follow/runtime.ts",
+    "tests/follow/recovery.ts"],
+  review: ["跨功能回归 · 文档、重试、引用与预算（含浏览器）",
+    "tests/follow/document-and-watch.ts", "tests/inbox/long-text-retry.ts", "tests/security/document-scan.ts", "tests/research/citations-and-sources.ts", "tests/follow/conditions.ts", "tests/governance/dispatch-denial.ts",
+    "tests/inbox/capture-batch.ts", "tests/wiki/evidence.ts", "tests/runtime/conversations.ts"],
+  compatibility: ["跨平台兼容 · 迁移、权限、检索与知识库（完整 Git 历史，汇总所有失败）",
+    "tests/architecture/cli-boundary.ts",
+    "tests/runtime/sdk-compat.ts",
+    "tests/migration/governance-v19.ts",
+    "tests/vault/ledger.ts",
+    "tests/migration/wiki-index.ts",
+    "tests/wiki/revisions.ts",
+    "tests/wiki/revisions.ts --paired",
+    "tests/vault/cognitive-disclosure.ts",
+    "tests/inbox/capture-batch.ts",
+    "tests/follow/radar-grok-sentinel.ts",
+    "tests/suites/permissions.ts",
+    "evals/retrieval/full.ts --full",
+    "evals/wiki/proposal-review.ts",
+    "tests/wiki/evidence.ts",
+    "tests/wiki/proposal-http.ts",
+    "tests/wiki/approval.ts",
+    "tests/wiki/publish-recovery.ts",
+    "tests/wiki/compile-recovery.ts",
+    "tests/wiki/provenance.ts",
+    "tests/wiki/lint-pagination.ts",
+  ],
+  browser: ["浏览器 · 检索与跨阶段交互（先构建 web）",
+    "tests/browser/search-interactions.ts", "tests/suites/knowledge-workflows.ts --views"],
+  docker: ["容器 · 两套资源回收与隔离（需 Docker 和本机基础镜像）",
+    "tests/sandbox/lifecycle.ts", "tests/sandbox/cleanup-isolation.ts"],
+  watchdog: ["循环熔断 · 全部功能与配对性能（空闲时单独执行）", "tests/performance/watchdog.ts"],
+} as const;
+
+if (import.meta.main) {
+  const [key, flag, ...extra] = process.argv.slice(2);
+  if (!key) {
+    console.log("node tests/check.ts <组名> 查看命令，追加 --run 串行执行。");
+    for (const [name, [label]] of Object.entries(checks)) console.log(name.padEnd(12), label);
+  } else {
+    assert(Object.hasOwn(checks, key) && (!flag || flag === "--run") && !extra.length, "请运行 node tests/check.ts 查看用法");
+    const [label, ...commands] = checks[key as keyof typeof checks];
+    console.log(label);
+    if (flag) assert.equal(process.version, "v22.23.5");
+    const results: Row[] = [];
+    for (const command of commands) {
+      console.log("node " + command);
+      if (!flag) continue;
+      const args = command.split(" ");
+      assert(existsSync(args[0]!), "请从仓库根目录执行");
+      const start = performance.now();
+      const result = spawnSync(process.execPath, args, { stdio: "inherit", windowsHide: true });
+      if (result.error) throw result.error;
+      const durationMs = Math.round(performance.now() - start);
+      const seconds = (durationMs / 1000).toFixed(1);
+      results.push({ command, checkout: "candidate", durationMs, status: result.status === 0 ? "PASS" : "FAIL" });
+      if (result.status !== 0) {
+        console.error(`失败 · ${command} · ${seconds}s · ${result.signal ?? result.status}`);
+        process.exitCode = result.status ?? 1;
+        if (key === "compatibility") continue;
+        break;
+      }
+      console.log(`通过 · ${command} · ${seconds}s`);
+    }
+    if (flag) publishCommandSummary(results);
+  }
+}

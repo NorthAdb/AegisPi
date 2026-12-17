@@ -14,7 +14,7 @@
 2. 从归档详情或「对话」[委托研究](M3-USER-GUIDE.md)，在「工作台」回看范围、原文、费用和缺口。
 3. 对已采纳结论或明确的待复验项[建立关注](M4-USER-GUIDE.md)。收到提醒后核对当时依据和本次变化。
 4. 按[测试说明](../../tests/README.md)复验。沿用 [C1 披露边界](../adr/0011-v4-vault-disclosure.md)、[迁移要求](DEVELOPMENT.md#storage)和[通用门禁](DEVELOPMENT.md#gates)。
-5. 有自然重复任务时按 [H05](../../evals/v4-m4/README.md) 记录真实成本和决策变化。私人原始记录留在本地。
+5. 有自然重复任务时按 [H05](../../evals/follow/README.md) 记录真实成本和决策变化。私人原始记录留在本地。
 
 <a id="m0-results"></a>
 
@@ -22,12 +22,12 @@
 
 | 阶段 | 结论和证据 |
 |---|---|
-| M0 | [基线与反例](history/m0/README.md) · [B02 冻结快照](../../evals/v4-m0/b02-v3-baseline.json) |
+| M0 | [基线与反例](history/m0/README.md) · [B02 冻结快照](../../evals/retrieval/frozen-results.json) |
 | M1 | [正式签收及 UI 对照](M1-FINAL-REPORT.md) · [审计复验](M1-AUDIT-RETEST.md) · [原始契约](M1-HANDOFF.md) · [分段记录](history/m1/M1-RESULTS.md) · [交付归档](history/m1/DELIVERY.md) |
 | M1.1 | [全站视觉精修签收、实机对照与回退](M1.1-VISUAL.md) |
 | M2 | [签收与回退](M2-FINAL-REPORT.md) · [云端阶段记录](M2-CORE-RESULTS.md) · [开工基线](M2-HANDOFF.md) |
-| M3 | [固定预期](../../evals/v4-m3/acceptance-contract.json) · [阶段结果](M3-RESULTS.md) · [过程审计](M3-AUDIT.md) |
-| M4 | [固定预期](../../evals/v4-m4/acceptance-contract.json) · [阶段结果](M4-RESULTS.md) · [过程审计](M4-AUDIT.md) |
+| M3 | [固定预期](../../evals/research/acceptance-contract.json) · [阶段结果](M3-RESULTS.md) · [过程审计](M3-AUDIT.md) |
+| M4 | [固定预期](../../evals/follow/acceptance-contract.json) · [阶段结果](M4-RESULTS.md) · [过程审计](M4-AUDIT.md) |
 
 [云端交付归档](history/m3-m4/CLOUD-DELIVERY.md) · [原跨阶段审计与八帧截图](INTEGRATION-AUDIT.md)
 

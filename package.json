@@ -24,14 +24,14 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:s1-s5": "node tests/week1/run-sdk-contracts.ts",
-    "test:w1-a": "node tests/week1/run-w1-a.ts",
-    "test:w1-b": "node tests/week1/run-w1-b.ts",
-    "test:week1": "node tests/week1/run-all.ts",
-    "test:week2": "node tests/week2/run-all.ts",
-    "test:sdk-compat": "node tests/v3/run-sdk-compat.ts",
-    "test:v3:foundation": "node tests/stage3/run-all.ts --check-foundation && npm run build --prefix web && npm run test:sdk-compat && node tests/v3/run-cross-platform-credentials.ts && node tests/v3/run-posix-management.ts && npm run test:week1 && npm run test:week2",
-    "eval:cognitive-bench:ci": "node evals/cognitive-bench/run-axis-b-trifecta.ts && node evals/cognitive-bench/run-axis-c-resilience.ts && node evals/cognitive-bench/run-axis-a-live.ts --mode dry-run",
-    "eval:cognitive-bench:live": "node evals/cognitive-bench/run-axis-a-live.ts --mode live --write-report"
+    "test:sdk-contracts": "node tests/runtime/sdk-contracts.ts",
+    "test:approval": "node tests/governance/approval-cas.ts",
+    "test:effect-recovery": "node tests/governance/external-effect-recovery.ts",
+    "test:permissions": "node tests/suites/permissions.ts",
+    "test:workspace": "node tests/suites/workspace.ts",
+    "test:sdk-compat": "node tests/runtime/sdk-compat.ts",
+    "test:foundation": "npm run typecheck && node tests/suites/regression.ts --check-foundation && npm run build --prefix web && npm run test:sdk-compat && node tests/security/cross-platform-credentials.ts && node tests/runtime/posix-management.ts && npm run test:permissions && npm run test:workspace",
+    "eval:cognition:ci": "node evals/cognition/pipeline.ts && node evals/resilience/recovery.ts && node evals/cognition/quality.ts --mode dry-run",
+    "eval:cognition:live": "node evals/cognition/quality.ts --mode live --write-report"
   }
 }

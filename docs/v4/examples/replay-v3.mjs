@@ -5,8 +5,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createWikiStore } from '../../../src/capabilities/cognitive/wiki-store.ts'
 import { startFakeModelServer } from '../../../tests/fakes/client.ts'
-import { rmDirWithRetry } from '../../../tests/week2/cli-helpers.ts'
-import { eventually, router, startCognitiveFixture, triage, worker } from '../../../tests/v3/cognitive-fixture.ts'
+import { rmDirWithRetry } from '../../../tests/support/cli-helpers.ts'
+import { eventually, router, startCognitiveFixture, triage, worker } from '../../../tests/fakes/cognitive-fixture.ts'
 
 const temp = realpathSync(tmpdir())
 const root = realpathSync(mkdtempSync(path.join(temp, 'aegis-v4-example-')))

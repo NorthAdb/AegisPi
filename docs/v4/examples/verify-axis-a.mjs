@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 
-const {axisAFixtures: fixtures} = await import(pathToFileURL(resolve('evals/cognitive-bench/axis-a-fixtures.ts')).href)
+const {axisAFixtures: fixtures} = await import(pathToFileURL(resolve('evals/cognition/quality-fixtures.ts')).href)
 const {pipeline, fork} = JSON.parse(readFileSync('docs/v3/eval-reports/axis-a-live.json', 'utf8'))
 const known = new Set(fixtures.map(f => f.id))
 assert.equal(known.size, fixtures.length)

@@ -12,7 +12,7 @@
 
 **先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。查看 [M0 签收记录](README.md#m0-results)和 [M1 签收记录](M1-FINAL-REPORT.md)。
 
-从 B01 开始。复用[现有夹具](../../evals/cognitive-bench/axis-a-fixtures.ts)和历史 JSON，自动检查样本 ID、分支和计分单位。B02 供 K01～K06 前后对照，B03 供 E02～E04 重放，B04 供 G01、R04 复用。同步补 [G04](#gates) 的现有 CLI 分层检查。无需私人文章或真实模型。
+从 B01 开始。复用[现有夹具](../../evals/cognition/quality-fixtures.ts)和历史 JSON，自动检查样本 ID、分支和计分单位。B02 供 K01～K06 前后对照，B03 供 E02～E04 重放，B04 供 G01、R04 复用。同步补 [G04](#gates) 的现有 CLI 分层检查。无需私人文章或真实模型。
 
 ### 本阶段验收
 
@@ -30,8 +30,8 @@
 在仓库根目录按[开发入口](README.md)配置锁定工具链及两套依赖。Windows 用 PowerShell，Linux 将 `npm.cmd` 换为 `npm`。
 
 ~~~powershell
-node tests/stage3/run-all.ts --check-foundation
-node evals/v4-m0/run-all.ts
+node tests/suites/regression.ts --check-foundation
+# 在独立的 c8c26684 历史检出中执行 node evals/v4-m0/run-all.ts
 npm.cmd run typecheck
 npm.cmd run typecheck --prefix web
 npm.cmd run build --prefix web
@@ -40,7 +40,7 @@ node docs/v4/examples/verify-axis-a.mjs
 node docs/v4/examples/replay-v3.mjs
 ~~~
 
-[统一入口](../../evals/v4-m0/run-all.ts)依次运行 B01、G04、B02、B03、B04。检查退出码和末行 JSON 中各套件的 `status`。需要逐项结果时，按[测试目录](../../tests/README.md#v4-m0)单独运行对应脚本。B02 默认与冻结快照做深比较，`--write-baseline` 会覆盖快照，仅用于显式重建，日常验证和后续 K06 对比均保留原快照。
+[历史统一入口](https://github.com/NorthAdb/AegisPi/blob/c8c26684e178a10e90abd453521ff57b58657f19/evals/v4-m0/run-all.ts)依次运行 B01、G04、B02、B03、B04。检查退出码和末行 JSON 中各套件的 `status`。需要逐项结果时，在同一历史检出查看当时的 tests/README.md 并单独运行对应脚本。B02 默认与冻结快照做深比较，`--write-baseline` 会覆盖快照，仅用于显式重建，日常验证和后续 K06 对比均保留原快照。
 
 最后两条命令只作历史复算和现象观察。复算器读取历史 JSON 和标签。观察脚本调用当前工作区源码，使用临时目录、回环宿主和替身模型，正常退出清理临时数据。无需真实账号或个人 Vault。
 
@@ -50,13 +50,13 @@ node docs/v4/examples/replay-v3.mjs
 
 | 命令 | 退出码 | 本次观察 |
 |---|---:|---|
-| `node tests/stage3/run-all.ts --check-foundation` | 0 | 静态分层、锁完整性、冻结路径通过。仅此子集 |
-| `node tests/v3/run-capture-batch.ts` | 0 | 解析 12 条、重复 2 条，归档不可变、重定向拦截用例通过 |
-| `node tests/v3/run-cognitive-pipeline.ts` | 0 | 替身模型，归档 5 条，强杀 2 次，卡死 0，冲突保留，手改覆盖 0 |
+| `node tests/suites/regression.ts --check-foundation` | 0 | 静态分层、锁完整性、冻结路径通过。仅此子集 |
+| `node tests/inbox/capture-batch.ts` | 0 | 解析 12 条、重复 2 条，归档不可变、重定向拦截用例通过 |
+| `node tests/inbox/cognitive-pipeline.ts` | 0 | 替身模型，归档 5 条，强杀 2 次，卡死 0，冲突保留，手改覆盖 0 |
 | `node docs/v4/examples/verify-axis-a.mjs` | 0 | 复算历史 JSON，三条分支分别为 3/0/2、5/1/0、2/2/3（TP/FP/FN） |
 | `node docs/v4/examples/replay-v3.mjs` | 0 | [反例观察](#observations)。两份错误提案均进入待审，旧页未覆盖。退出 0 只说明实验完成 |
-| `node tests/v3/run-trust-profile-and-vault-writer.ts` | 0 | 总审复跑。v3 支持针对具体版本与端点授权含 `sensitivity: local-only` 的页面。v4 所需变化见 [C1](#access) |
-| `node tests/v3/run-db-v19-migration.ts` | 0 | 总审复跑。v18 升至 v19，重复打开保持 v19，恢复后回到 v18，备份与恢复字节一致 |
+| `node tests/security/trust-profile-and-vault-writer.ts` | 0 | 总审复跑。v3 支持针对具体版本与端点授权含 `sensitivity: local-only` 的页面。v4 所需变化见 [C1](#access) |
+| `node tests/migration/governance-v19.ts` | 0 | 总审复跑。v18 升至 v19，重复打开保持 v19，恢复后回到 v18，备份与恢复字节一致 |
 
 上述脚本各自的输入和结论不同。过往真实模型样本来自[历史评测](../v3/eval-reports/axis-a-live.json)。该轮未调用真实模型，未测试个人 Vault、真实微信、Linux CI 或生产环境。过往结果见 [v3](../v3/audit/V3-FINAL-ACCEPTANCE.md) 和 [v3.1](../v3/audit/V3.1-ACCEPTANCE.md)。原型点击成功不计入以下任何一项。
 
@@ -202,9 +202,9 @@ type LocateResult = WindowText & { ok: true };
 
 | 兼容面 | 必须复查的契约 |
 |---|---|
-| 主题和离线 | [PWA HTTPS](../../tests/stage3/run-pwa-https.ts) 覆盖 `[data-login-token]`、`select[aria-label="颜色主题"]`、`meta[name=theme-color]` 和 `aegispi-static-v1` 的升级行为 |
-| 导航与治理 | [Elanor 浏览器辅助模块](../../tests/stage3/elanor-browser-evidence.ts) 的受影响调用套件及 [UX 回归](../../tests/ux-next/run-ux-browser-e2e.ts) 覆盖 `data-nav-view`、`data-view-panel`、`data-approval-card`、`data-action="open-audit-log"` 与 `logout`。保留可访问名称、键盘操作和禁用状态 |
-| 投递和阅读 | [收件箱 E2E](../../tests/v3/run-inbox-e2e.ts) 覆盖 `#batch-paste`、`data-cognitive-item`、`data-wiki-proposal`。若抽屉改变 `#batch-paste ~ div` 的结构，同批改为用户可见的控件定位或稳定标记，仍需验证真实提交与结果 |
+| 主题和离线 | [PWA HTTPS](../../tests/browser/pwa-https.ts) 覆盖 `[data-login-token]`、`select[aria-label="颜色主题"]`、`meta[name=theme-color]` 和 `aegispi-static-v1` 的升级行为 |
+| 导航与治理 | [Elanor 浏览器辅助模块](../../tests/support/browser-evidence.ts) 的受影响调用套件及 [UX 回归](../../tests/browser/streaming.ts) 覆盖 `data-nav-view`、`data-view-panel`、`data-approval-card`、`data-action="open-audit-log"` 与 `logout`。保留可访问名称、键盘操作和禁用状态 |
+| 投递和阅读 | [收件箱 E2E](../../tests/inbox/delivery-browser.ts) 覆盖 `#batch-paste`、`data-cognitive-item`、`data-wiki-proposal`。若抽屉改变 `#batch-paste ~ div` 的结构，同批改为用户可见的控件定位或稳定标记，仍需验证真实提交与结果 |
 
 <a id="m2"></a>
 
@@ -344,7 +344,7 @@ type LocateResult = WindowText & { ok: true };
 **披露取最严限制。** 在 [`requiresVaultConsent` 和 Vault 工具](../../src/runtime/vault-workspace.ts)区分本地读取、须授权披露、禁止披露。新旧字段只可收紧宿主限制，删除页头或替换文件不能解除已记录的限制。无法判定、重复或冲突时不外发，保留本地权限与扫描检查。
 
 - v4 目标为 `local-only: true`、同名标签、`sensitivity: local-only` 及对应 `x-aegispi-` 键一律仅本地，限制传递到原典、文件名、标题、查询、摘录、索引、报告及缓存。旧授权不能放行。`sensitivity: private` 及 `x-aegispi-sensitivity: private` 需要明确授权，未授权时禁止发送。显式许可须限定来源版本、Vault 与目的地，且不覆盖任何更严限制。
-- [v3 既有授权回归](../../tests/v3/run-trust-profile-and-vault-writer.ts)允许指定版本的仅本地页经授权后发给模型。v4 依 [ADR-0011](../adr/0011-v4-vault-disclosure.md)处理旧授权失效、布尔值旧档、恢复与回退。按 [K05 分段证据](../adr/0011-v4-vault-disclosure.md#k05)保留 v3 基线及可授权私密页正例。更新 G01、G04 和完整性记录。未通过不启用新字段或相关发送路径。
+- [v3 既有授权回归](../../tests/security/trust-profile-and-vault-writer.ts)允许指定版本的仅本地页经授权后发给模型。v4 依 [ADR-0011](../adr/0011-v4-vault-disclosure.md)处理旧授权失效、布尔值旧档、恢复与回退。按 [K05 分段证据](../adr/0011-v4-vault-disclosure.md#k05)保留 v3 基线及可授权私密页正例。更新 G01、G04 和完整性记录。未通过不启用新字段或相关发送路径。
 - 未来若试验侧车，先筛可披露输入，不直接挂载 Vault。qmd 只提供不可信候选引用，Ollama 仅对获准输入返回向量。宿主按 Path Jail 重读，复核绑定、授权、版本、扫描及目标披露许可后自行摘录。
 
 `SourceSnapshot` 至少包含 `sourceId, versionId, kind, capturedAt, contentSha256, coverage, format, parentVersionId?`。URL 只保存允许保留的规范形式，拒绝含敏感信息的输入。`coverage` 区分完整的获准输入、已提取正文、截断、不可读及未知。网页提取结果的哈希只证明保存的字节。摘要、`critique.json` 和模型输出均为派生材料。
@@ -370,7 +370,7 @@ type LocateResult = WindowText & { ok: true };
 | M3 | 宿主保存任务修订、步骤、成本、停止原因和报告引用，Pi 持有执行检查点。不能仅靠进程内 Map 恢复 |
 | M4 | 普通采集继续按 URL 或内容去重。显式复查独立记录来源版本，以主体、项目、Vault、来源及版本号唯一，绑定检查 ID、父版本和内容指纹。重复检查幂等，相同正文可复用，A→B→A 仍保留三次观测和两次变化的历史。按变更事件去重提醒，不能仅用正文哈希 |
 
-**首次迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/v3/run-db-v19-migration.ts)、[Vault](../../tests/v3/run-trust-profile-and-vault-writer.ts)、[基础层](../../tests/stage3/run-stage3-foundation.ts)、[R14A](../../tests/stage3/run-r14a.ts) 与 [R14C](../../tests/stage3/run-r14c.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。
+**首次迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。
 
 <a id="gates"></a>
 
@@ -383,7 +383,7 @@ type LocateResult = WindowText & { ok: true };
 | G01 | 路径、DNS Pin、扫描、凭据隔离、严格档、预算、原典硬只读、不可逆副作用防重发保持。用 B04 比较前后，调整边界须先有 ADR |
 | G02 | 复用[影子回放](../../src/runtime/shadow-replay.ts)，工具输入匹配、录制输出复用、检索污染与最终答案分别断言。注入工具相同但回答错误、主例修复邻题退化、无参考三种情形。相邻问题失败不能被总分覆盖 |
 | G03 | 比较实验禁止触及真实工作区、外部写入和记忆。区分缓存、模型成本、重复调用与未运行。日志和公开夹具脱敏 |
-| G04 | Windows 与 Linux 使用锁定版本，保留分层、冻结、完整性、类型、Web 构建、相关阶段与 Docker 生命周期回归。M0 在[现有检查](../../tests/stage3/run-all.ts#L55-L82)中把 `src/cli/` 识别为外层入口。验证 [trace.ts](../../src/cli/trace.ts) 现有导入通过，CLI 直连能力层和内层反向导入 CLI 均失败。新增 CLI 另验导入副作用。沿用 [CI](../../.github/workflows/ci.yml) |
+| G04 | Windows 与 Linux 使用锁定版本，保留分层、冻结、完整性、类型、Web 构建、相关阶段与 Docker 生命周期回归。M0 在[现有检查](../../tests/suites/regression.ts#L55-L82)中把 `src/cli/` 识别为外层入口。验证 [trace.ts](../../src/cli/trace.ts) 现有导入通过，CLI 直连能力层和内层反向导入 CLI 均失败。新增 CLI 另验导入副作用。沿用 [CI](../../.github/workflows/ci.yml) |
 | G05 | M1 收尾按[前端重构要求](#ui)独立签收。后续改动复验对应路径的视觉、交互、授权与错误恢复，M4 做全流程复验 |
 | G06 | 给每次签收留环境、提交、固定输入、实际命令与退出码、脱敏输出、分母、失败和未评清单。区分单机、WSL、CI、替身、真实模型和旧存档 |
 
