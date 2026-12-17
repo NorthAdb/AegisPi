@@ -44,3 +44,14 @@ Windows Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Docker 29.9.2。git archive 
 - Windows Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Docker 29.9.2。npm ci --no-audit --no-fund、npm run typecheck、node tests/suites/regression.ts --check-foundation 退出 0。node tests/suites/regression.ts --evidence-dir <独立目录> 首轮 regression_32114d67 退出 0，静态 7/7、动态 59/59、权限矩阵 25/25。启动于 0aec4dc 加执行根快照改动，期间补交测试和 CI，决策工具拆分前。1bed62e 上类型、分层、node tests/runtime/stream-host.ts 和 node tests/migration/pi-upgrade.ts <旧源码根> 均退出 0。
 - 复验时 git archive b1c6a5964a66796fd48dff4ef7be20b414747311 解包至独立旧目录，npm ci --prefix <旧源码根> --ignore-scripts，当前目录 npm ci。迁移测试只创建临时数据，在旧执行工具休眠后停机，旧治理代码提交回答，备份时发件箱为 PENDING。新版投递、再次启动、旧版成对回退后各检查 ACKED 和消费计数 1。累计替身请求应为 2、2、3。CI 使用固定旧提交，测试脚本参数只能指向可信源码。
 - Linux node:22.23.5-bookworm-slim，a463aad 与旧归档分别 npm ci --ignore-scripts，当前另装 Web 锁。首次 --check-foundation 退出 1，归档缺 Git 历史，容器补装 Git 时软件源不可用。另跑 npm run typecheck、npm run build --prefix web、npm run test:sdk-compat、node tests/migration/pi-upgrade.ts /old、node tests/runtime/sdk-streaming.ts、node tests/runtime/code-mode.ts、node tests/runtime/posix-management.ts 均退出 0。容器成绩不含冻结路径门禁，须由完整检出的 CI 验证。
+
+### G0–G4 · 运行时与工具治理
+
+以 cffa58d 为基线，至 04fdc15，harness.ts 从 3973 行降至 3682 行，aegis-policy.ts 从 1711 行降至 399 行。git diff --shortstat cffa58d 04fdc15 -- src 为 1744 增、1697 删，净增 47 行。主要收益是缩小职责范围和修复失败清理。
+
+- pi-sdk/signal-delivery.ts 负责投递和重放，复用审批键选择、载荷及重复校验。宿主保留单次排空、暂停、关闭等待和 epoch 来源。审批冲突隔离与业务决策消费仍由治理事务分别判定。决策消费本身可写 ACKED，验证消费次数和重启结果，不能假定回调阻塞时记录必为 PENDING。
+- 正常启动与轮换后共用调度放行。首次排空故障曾留下 READY 宿主，新增注入测试先复现，再验证 STOPPED、拒绝接单与原目录重开。启动失败先停调度，执行服务按序尝试关闭，保留原始异常，不为未验证库对写检查点。
+- 工具实现按外部写入、委派和读取、工作流、第三阶段与自定义 MCP 分组。策略入口保留注册顺序、阶段、授权、审批及输出扫描。SDK 金丝雀直接调用 submit 和 wait，删除仅测试使用的包装、无调用方的结构化摘要和简单 resume 转发。
+- 锁定版的 readSignal 在任务与钩子中读取自身状态，包入口未导出按任意任务 memo 读取的内部函数。跨任务重复审批仍在适配层用单处键格式校验，保留 sdk-compat 探针。EntryQuery 支持 ID 范围，SqliteStorage.open 会执行迁移检查，Node 适配选项未提供只读打开。离线 CLI 保留 trace-boundary 的只读查询与身份校验，未对原库打开可写存储。未做分页性能对照。
+
+Windows Node 22.23.5、npm 10.9.9、Docker 29.9.2，分步执行 npm run typecheck、node tests/suites/regression.ts --check-foundation、node tests/runtime/<名称>.ts（stream-host、code-mode、mcp、sdk-compat）均复验退出 0。32aef8b 对应改动另跑 node tests/migration/pi-upgrade.ts <旧源码根> 退出 0。stream-host 两次在降级资源检查失败，复跑通过，未放宽检查。MCP 一次点击后审批仍 PENDING，手动终止测试，增加 10 秒审批落库断言后复跑，写入一次，未重复点击。两处间歇现象尚未确认根因。
