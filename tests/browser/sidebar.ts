@@ -107,6 +107,10 @@ try {
     await cdp.send("Page.navigate", { url: "http://127.0.0.1:" + address.port });
     await cdp.waitFor("document.readyState === 'complete' && !!document.querySelector('[data-action=blank-research]')");
     await cdp.evalJs("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+    const initialScripts = await cdp.evalJs<number[]>(`performance.getEntriesByType("resource")
+      .filter(entry => new URL(entry.name).pathname.endsWith(".js"))
+      .map(entry => entry.decodedBodySize)`);
+    console.log({ initialScriptCount: initialScripts.length, initialScriptBytes: initialScripts.reduce((a, b) => a + b, 0) });
     assert.equal(connections, 1);
     assert.ok(events && lists && summaries);
     // Drain the native SSE open/150 ms coalescing cycle first. Require an

@@ -10,11 +10,8 @@ import { BrandMark } from "./components/BrandMark";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
-import { AuditLogDrawer } from "./components/AuditLogDrawer";
-import { ApprovalsView, type InboxTab } from "./views/ApprovalsView";
+import type { InboxTab } from "./views/ApprovalsView";
 import { ChatView } from "./views/ChatView";
-import { ResearchComposer } from "./views/ResearchComposer";
-import { WatchComposer } from "./views/WatchComposer";
 import type { WatchDraft } from "./client/watch";
 import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
@@ -25,6 +22,14 @@ function LoadFailed({ onClose }: { onClose?: () => void }) {
   </div>;
 }
 
+const ApprovalsView = React.lazy(() => import("./views/ApprovalsView")
+  .then(module => ({ default: module.ApprovalsView })).catch(() => ({ default: () => <LoadFailed /> })));
+const AuditLogDrawer = React.lazy(() => import("./components/AuditLogDrawer")
+  .then(module => ({ default: module.AuditLogDrawer })).catch(() => ({ default: LoadFailed })));
+const ResearchComposer = React.lazy(() => import("./views/ResearchComposer")
+  .then(module => ({ default: module.ResearchComposer })).catch(() => ({ default: LoadFailed })));
+const WatchComposer = React.lazy(() => import("./views/WatchComposer")
+  .then(module => ({ default: module.WatchComposer })).catch(() => ({ default: LoadFailed })));
 const WorkspaceView = React.lazy(() => import("./views/WorkspaceView")
   .then(module => ({ default: module.WorkspaceView })).catch(() => ({ default: () => <LoadFailed /> })));
 const SettingsPanel = React.lazy(() => import("./views/SettingsPanel")
@@ -685,44 +690,54 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
           </React.Suspense>
         )}
         {activeView === "approvals" && (
-          <ApprovalsView
-            principalId={principalId}
-            onOpenVaultFile={openVaultFile}
-            onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
-            onWatch={canResearch ? (proposalId) => setWatchDraft({ kind: "proposal", proposalId }) : undefined}
-            onWatchParent={keepWatchProposal}
-            onPendingWiki={setPendingWikiCount}
-            inboxTab={inboxTab} proposalId={proposalId} onNavigate={navigateInbox}
-            cognitiveItemId={cognitiveItemId}
-            captureRequest={captureRequest}
-            settingsOpen={Boolean(settingsSection)}
-            reminders={todoReminders}
-            onFollowUpTodo={handleFollowUpTodo}
-            onJumpToConversation={openConversation}
-            onCreateConversation={handleCreateConversation}
-            onGlobalRefresh={refreshGlobalData}
-            onToast={showToast}
-          />
+          <React.Suspense fallback={<span role="status">正在加载…</span>}>
+            <ApprovalsView
+              principalId={principalId}
+              onOpenVaultFile={openVaultFile}
+              onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
+              onWatch={canResearch ? (proposalId) => setWatchDraft({ kind: "proposal", proposalId }) : undefined}
+              onWatchParent={keepWatchProposal}
+              onPendingWiki={setPendingWikiCount}
+              inboxTab={inboxTab} proposalId={proposalId} onNavigate={navigateInbox}
+              cognitiveItemId={cognitiveItemId}
+              captureRequest={captureRequest}
+              settingsOpen={Boolean(settingsSection)}
+              reminders={todoReminders}
+              onFollowUpTodo={handleFollowUpTodo}
+              onJumpToConversation={openConversation}
+              onCreateConversation={handleCreateConversation}
+              onGlobalRefresh={refreshGlobalData}
+              onToast={showToast}
+            />
+          </React.Suspense>
         )}
         {activeView === "memory" && <React.Suspense fallback={<span role="status">正在加载…</span>}>
           <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
         </React.Suspense>}
       </ConsoleShell>
-      {researchDraft && <ResearchComposer origin={researchDraft}
-        key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
-        onClose={() => setResearchDraft(undefined)}
-        onOpened={(key) => {
-          setResearchDraft(undefined);
-          changeView("workspace");
-          setResearchTarget(key ? taskRef(key) : "list");
-        }} />}
-      {watchDraft && <WatchComposer draft={watchDraft}
-        onClose={() => setWatchDraft(undefined)}
-        onOpened={(watchId) => {
-          setWatchDraft(undefined);
-          changeView("workspace");
-          setWatchTarget(watchId ? { watchId } : "list");
-        }} />}
+      {researchDraft && (
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <ResearchComposer origin={researchDraft}
+            key={researchDraft.parent ? JSON.stringify(researchDraft.parent) : researchDraft.itemId ?? "chat"}
+            onClose={() => setResearchDraft(undefined)}
+            onOpened={(key) => {
+              setResearchDraft(undefined);
+              changeView("workspace");
+              setResearchTarget(key ? taskRef(key) : "list");
+            }} />
+        </React.Suspense>
+      )}
+      {watchDraft && (
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <WatchComposer draft={watchDraft}
+            onClose={() => setWatchDraft(undefined)}
+            onOpened={(watchId) => {
+              setWatchDraft(undefined);
+              changeView("workspace");
+              setWatchTarget(watchId ? { watchId } : "list");
+            }} />
+        </React.Suspense>
+      )}
       <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft || watchDraft ? () => {} : setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation}
         onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
@@ -730,14 +745,16 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         onSave={(title) => title === undefined ? deleteConversation(conversationDialog.item) :
           saveConversation(conversationDialog.item, { title })} />}
       {auditLogOpen && (
-        <AuditLogDrawer
-          target={auditTarget}
-          onClose={() => setAuditLogOpen(false)}
-          onJumpToConversation={(id, runId) => {
-            setAuditLogOpen(false);
-            openConversation(id, { runId });
-          }}
-        />
+        <React.Suspense fallback={<span role="status">正在加载…</span>}>
+          <AuditLogDrawer
+            target={auditTarget}
+            onClose={() => setAuditLogOpen(false)}
+            onJumpToConversation={(id, runId) => {
+              setAuditLogOpen(false);
+              openConversation(id, { runId });
+            }}
+          />
+        </React.Suspense>
       )}
       {settingsSection && (
         <React.Suspense fallback={<span role="status">正在加载…</span>}>
