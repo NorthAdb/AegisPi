@@ -112,16 +112,50 @@ export function installStreamPipeline(
     role: "assistant", api: message.api, provider: message.provider, model: message.model, usage: message.usage,
     timestamp: message.timestamp, stopReason: "aborted", errorMessage: "disclosure_denied", content: [],
   });
-  stream.push = (event) => {
+  function publish(event: StreamEvent) {
     if (blocked()) {
       if (event.type !== "done" && event.type !== "error") return;
       event = { type: "error", reason: "aborted", error: aborted(event.type === "done" ? event.message : event.error) };
     }
-    const safeEvent = projection ? projection.projectEvent(event) : event;
-    observers.onEvent(safeEvent);
-    push(safeEvent);
+    observers.onEvent(event);
+    push(event);
+  }
+  // Vault authorization reopens every referenced file. Coalesce adjacent
+  // sanitized deltas, never authorization decisions. Every publication,
+  // including the timer flush, still requires a fresh authorization.
+  type Delta = Extract<StreamEvent, { type: "text_delta" | "thinking_delta" | "toolcall_delta" }>;
+  let pending: Delta | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let last = -Infinity;
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    const next = pending;
+    pending = undefined;
+    if (next) {
+      publish(next);
+      last = performance.now();
+    }
+  }
+  stream.push = (event) => {
+    const safe = projection ? projection.projectEvent(event) : event;
+    if (observers.mayPublish && projection &&
+        (safe.type === "text_delta" || safe.type === "thinking_delta" || safe.type === "toolcall_delta")) {
+      if (pending && (pending.type !== safe.type || pending.contentIndex !== safe.contentIndex)) flush();
+      pending = { ...safe, delta: (pending?.delta ?? "") + safe.delta };
+      const wait = 250 - (performance.now() - last);
+      if (wait <= 0 || pending.delta.length >= 16384) flush();
+      else timer ??= setTimeout(() => {
+        try { flush(); }
+        catch { revoked = true; } // Async observer failure cannot reopen the stream.
+      }, wait);
+      return;
+    }
+    flush();
+    publish(safe);
   };
   stream.end = (result) => {
+    flush();
     if (result && blocked()) result = aborted(result);
     const safeResult = result && projection ? projection.projectResult(result) : result;
     if (safeResult) observers.onResult(safeResult);

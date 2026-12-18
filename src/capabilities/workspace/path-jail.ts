@@ -1,6 +1,10 @@
 import { existsSync, lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import path from "node:path";
 
+// Use the same Win32 resolver as the open-handle checks in reader.ts.
+// Resolve each component afresh, including after the file has been opened.
+const resolveExisting = process.platform === "win32" ? realpathSync.native : realpathSync;
+
 const WINDOWS_RESERVED_NAMES = new Set([
   "CON",
   "PRN",
@@ -102,7 +106,7 @@ export function validateAndResolveWorkspacePath(
   }
 
   const resolvedRoot = path.resolve(workspaceRoot);
-  const realRoot = existsSync(resolvedRoot) ? realpathSync(resolvedRoot) : resolvedRoot;
+  const realRoot = existsSync(resolvedRoot) ? resolveExisting(resolvedRoot) : resolvedRoot;
 
   // Walk every existing component from root downward via lstatSync to catch symlinks, junctions/reparse points, hardlinks, and special files
   let currentAbs = realRoot;
@@ -123,7 +127,7 @@ export function validateAndResolveWorkspacePath(
     if (st.isSymbolicLink()) {
       return { ok: false, code: "symlink_rejected", reason: `Symlink rejected at component '${seg}'` };
     }
-    const realCurrent = realpathSync(currentAbs);
+    const realCurrent = resolveExisting(currentAbs);
     // Catch Windows NTFS junctions / mount points / reparse points whose realpath diverges from expected path
     if (realCurrent.toLowerCase() !== currentAbs.toLowerCase()) {
       return {
