@@ -2,7 +2,7 @@
 
 [快速启动](../../README.md#双端快速启动) · [使用与升级](GUIDE.md) · [系统设计与代码入口](ARCHITECTURE.md) · [终审记录](FINAL-REVIEW.md) · [开发手册](DEVELOPMENT.md)
 
-[4.0.1 候选说明](RELEASE-NOTES-4.0.1.md) · [4.0.1 体验审计](QUALITY-AUDIT-4.0.1.md) · [知识与研究验证](QUALITY-CD-4.0.1.md) · [检索性能与使用体验验证](QUALITY-E-4.0.1.md)
+[4.0.1 发布说明](RELEASE-NOTES-4.0.1.md) · [4.0.1 体验审计](QUALITY-AUDIT-4.0.1.md) · [知识与研究验证](QUALITY-CD-4.0.1.md) · [检索性能与使用体验验证](QUALITY-E-4.0.1.md)
 
 [独立体验任务](4.0.1-PILOT.md) · [F 批候选验收记录](QUALITY-F-4.0.1.md) · [联合归并](JOINT-4.0.1.md) · [预算与对话](QUALITY-GH-4.0.1.md) · [I、J 批候选验收](QUALITY-IJ-4.0.1.md)
 
