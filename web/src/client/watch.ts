@@ -5,7 +5,7 @@ export type WatchOrigin = { kind: "wiki"; proposalId: string; claimId: string } 
 export type WatchDraft = { kind: "proposal"; proposalId: string } | Extract<WatchOrigin, { kind: "research" }> |
   { kind: "revision"; watchId: string; ruleVersion: number };
 export type Rule = {
-  subject: string; scope: string; metric: string; operator: "gte" | "gt" | "lte" | "lt" | "eq";
+  subject: string; documentSubject?: string; scope: string; metric: string; operator: "gte" | "gt" | "lte" | "lt" | "eq";
   threshold: number | string; unit: string;
 };
 export type Decision = {

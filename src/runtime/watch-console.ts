@@ -35,7 +35,7 @@ export function createWatchService(options: WatchServices, owner: CognitiveOwner
     const url = urlOf(r.url, guard);
     const decision = resolve(origin);
     const config = optionsOf(r, now(), guard);
-    if (!evidence.accepts(decision, config.rule)) return disabled();
+    if (config.rule.documentSubject && origin.kind !== "research" || !evidence.accepts(decision, config.rule)) return disabled();
     const revision = vaultPolicyRevision(db, owner);
     function target() {
       if (r.quoteTarget == null) return null;
@@ -111,7 +111,7 @@ export function createWatchService(options: WatchServices, owner: CognitiveOwner
           actions.abort(w);
         } else {
           const next = optionsOf(r, now(), guard);
-          if (!evidence.accepts(basis, next.rule) || !liveRouter(host, w)) return disabled();
+          if (next.rule.documentSubject && w.origin.kind !== "research" || !evidence.accepts(basis, next.rule) || !liveRouter(host, w)) return disabled();
           if (repo.revise(w, next).ruleVersion !== w.ruleVersion) actions.abort(w);
         }
         emit(owner);

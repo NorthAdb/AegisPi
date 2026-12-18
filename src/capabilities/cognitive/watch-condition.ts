@@ -14,7 +14,7 @@ const decimal = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,6})?$/u;
 
 export function parseWatchRule(input: unknown): WatchRule {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) return invalid();
+      Object.keys(input).length !== keys.length + Number(Object.hasOwn(input, "documentSubject")) || !keys.every(key => Object.hasOwn(input, key))) return invalid();
   const { subject, scope, metric, operator, threshold, unit } = input as WatchRule;
   if (typeof subject !== "string" || subject.length > 96 || !label.test(subject) ||
       typeof scope !== "string" || scope.length > 128 || scope && !label.test(scope) ||
@@ -25,6 +25,12 @@ export function parseWatchRule(input: unknown): WatchRule {
       typeof unit !== "string" || !unitLabel.test(unit)) return invalid();
   if (metric === "主版本" && (unit !== "版" || !release.test(subject) || !scope || !Number.isInteger(threshold))) {
     return invalid();
+  }
+  if (Object.hasOwn(input, "documentSubject")) {
+    const { documentSubject } = input as WatchRule;
+    if (typeof documentSubject !== "string" || documentSubject.length > 96 || !label.test(documentSubject) ||
+        typeof threshold !== "string" || release.exec(subject)?.[1]?.toLowerCase() !== metric.toLowerCase()) return invalid();
+    return { subject, scope, metric, operator, threshold, unit, documentSubject };
   }
   return { subject, scope, metric, operator, threshold, unit };
 }
@@ -233,6 +239,7 @@ export function watchHtmlWitness(html: string): (quote: string, repeated?: boole
   // Preserve a short inline command name when prose outside the code
   // supplies the requirement. Code blocks and code-only assertions stay excluded.
   html = html.replace(/<code>([\w.-]+(?: [\w.-]+){0,4})<\/code>(?=\s*(?:命令需要|command requires?)\s)/giu, "$1");
+  html = html.replace(/((?:需要|requires?)\s+)<code>([\w.-]+(?:\s*(?:&gt;=|>=)\s*[\d.]+| [\d.]+\+)?)<\/code>/giu, "$1$2");
   const phrases: string[] = [];
   let start = 0, excluded = "", depth = 0;
   function block(end: number) {
@@ -266,7 +273,7 @@ export function watchHtmlWitness(html: string): (quote: string, repeated?: boole
 // Require an exact document subject and an independent HTML witness. Retain
 // the original sentence and reject conflicting values or local qualifications.
 function documentedLimit(rule: WatchRule, content: string): Observation | undefined {
-  const subject = rule.subject.toLowerCase();
+  const subject = (rule.documentSubject ?? rule.subject).toLowerCase();
   const title = content.split("\n", 1)[0]!.toLowerCase();
   if (!(title === subject || title.startsWith(subject + " - ") ||
       title.startsWith(subject + " ") && /^\d+(?:\.\d+)+$/u.test(title.slice(subject.length + 1)))) return;
@@ -282,7 +289,8 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
       if (caveats.some(re => re.test(plain)) || /不需要|无需|preview|beta/iu.test(plain)) return;
       const value = minimumVersion(rule, row.text);
       if (!value) {
-        if (rule.scope && !plain.includes(rule.scope)) continue;
+        if (rule.scope && !plain.toLowerCase().includes(rule.scope.toLowerCase())) continue;
+        if (/^(?:recommended|推荐版本?)\s*[:：]\s*[\w.-]+ [\d.]+\+?[。.]?$/iu.test(row.text)) continue;
         // Independently scoped requirements do not establish a global floor.
         if (!rule.scope && /^.+(?:命令|command)\s*(?:需要|requires?)\s/iu.test(row.text)) continue;
         // A clipped subordinate clause can contradict a full statement,
@@ -290,9 +298,11 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
         const tail = row.text.split(/[;；]/u).at(-1)!.trim().replace(/[,，]$/u, "");
         const repeated = minimumVersion(rule, tail);
         if (repeated) fragments.add(repeated);
-        else if (/\d+\.\d+/u.test(row.text) && /需要|requires?|\+|>=/iu.test(row.text)) return;
+        else if (/\d+\.\d+|最低|minimum|需要|requires?|>=/iu.test(row.text)) return;
         continue;
       }
+      const lead = content.slice(0, row.start).trimEnd().split("\n").at(-1) ?? "";
+      if (/^(?:recommended|example|optional|legacy|preview|推荐|示例|可选|历史|预览)(?:\s+(?:versions?|requirements?))?[:：]?$/iu.test(lead)) return;
       const before = content.slice(0, row.start).split(/\n\s*\n/u).at(-1)?.trim() ?? "";
       if (caveats.some(re => re.test(before.replace(/\brequires?\b/giu, ""))) || /preview|beta/iu.test(before)) return;
       const after = content.slice(row.end).split(/\n\s*\n/u)[0]?.trim() ?? "";

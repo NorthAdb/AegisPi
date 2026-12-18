@@ -10,20 +10,39 @@ export function versionMeets(rule: WatchRule, value: string) {
   return { gte: order >= 0, gt: order > 0, eq: order === 0, lt: order < 0, lte: order <= 0 }[rule.operator];
 }
 
-export function minimumVersion(rule: WatchRule, quote: string) {
-  const requirement = /^(?:.{1,80}(?:命令|command)\s*)?(?:需要|requires?)\s+(.+?)[。.]?$/iu.exec(quote);
-  if (!requirement || rule.unit !== "版") return;
-  const terms = requirement[1]!.split(/\s+(?:和|与|and)\s+|、/iu);
-  let value: string | undefined;
-  let scoped = !rule.scope;
-  for (const term of terms) {
-    if (rule.scope && term.toLowerCase() === rule.scope.toLowerCase()) { scoped = true; continue; }
-    const pair = /^([\w.-]+)\s+(?:>=\s*)?((?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2})(\+)?(?:（[\w. ]+ LTS）)?$/iu.exec(term);
-    if (!pair || !pair[3] && !term.includes(">=")) return;
-    if (pair[1]!.toLowerCase() === rule.metric.toLowerCase()) {
-      if (value && value !== pair[2]) return;
-      value = pair[2];
-    }
+const version = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2}$/u;
+type Floor = { metric: string; value: string };
+
+// Parse the complete statement once for both the observation and receipt checks.
+// Neither an upper bound nor one arm of a compatibility range is a floor.
+export function requirements(subject: string, quote: string) {
+  const text = quote.trim().replace(/[。.]$/u, "");
+  const named = /^(?:minimum ([\w.-]+) version|([\w.-]+)\s*最低版本)\s*[:：]\s*([\d.]+)$/iu.exec(text);
+  if (named && version.test(named[3]!)) {
+    return { scope: "", floors: [{ metric: named[1] ?? named[2]!, value: named[3]! }] };
   }
-  return scoped ? value : undefined;
+  const prefix = text.toLowerCase().startsWith(subject.toLowerCase() + " ") ? text.slice(subject.length).trim() : text;
+  const required = /^(?:([\w.-]+(?: [\w.-]+){0,4})\s*(?:命令| command)\s*)?(?:需要|requires?)\s+(.+)$/iu.exec(prefix);
+  if (!required && !/^[\w.-]+\s*>=/u.test(text)) return;
+  const floors: Floor[] = [];
+  let scope = "";
+  for (const term of (required?.[2] ?? text).split(/\s+(?:和|与|and)\s+|、/iu)) {
+    const pair = /^([\w.-]+)(?:\s*(>=)\s*|\s+)([\d.]+)(\+| or (?:later|higher|newer)|\s*及以上)?(?:（[\w. ]+ LTS）)?$/iu.exec(term);
+    if (!pair) {
+      if (!required || scope || !/^(?:macOS|Linux|Windows)(?: (?:或|or) (?:macOS|Linux|Windows))?$/iu.test(term)) return;
+      scope = term;
+      continue;
+    }
+    if (!version.test(pair[3]!) || Boolean(pair[2]) === Boolean(pair[4])) return;
+    floors.push({ metric: pair[1]!, value: pair[3]! });
+  }
+  if (!floors.length || required?.[1] && !scope) return;
+  return { scope, floors };
+}
+
+export function minimumVersion(rule: WatchRule, quote: string) {
+  const parsed = requirements(rule.documentSubject ?? rule.subject, quote);
+  if (rule.unit !== "版" || !parsed || parsed.scope.toLowerCase() !== rule.scope.toLowerCase()) return;
+  const values = new Set(parsed.floors.filter(f => f.metric.toLowerCase() === rule.metric.toLowerCase()).map(f => f.value));
+  if (values.size === 1) return [...values][0];
 }

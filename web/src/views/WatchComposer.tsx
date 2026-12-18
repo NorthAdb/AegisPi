@@ -205,6 +205,8 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
   const mu = useMoney().format;
   const { decision, options, origin, previous } = setup;
   const [url, setUrl] = useState(previous?.url ?? "");
+  const [documentSubject, setDocumentSubject] = useState(previous?.rule.documentSubject ?? "");
+  const dependency = origin.kind === "research" && /^([\p{L}][\p{L}\p{N}_+.-]*) v?\d+(?:\.\d+){0,4}$/iu.exec(decision.subject)?.[1];
   const [scope, setScope] = useState(previous?.rule.scope ?? decision.scope);
   const [metric, setMetric] = useState(previous?.rule.metric ?? "");
   const [operator, setOperator] = useState<Rule["operator"]>(previous?.rule.operator ?? "gte");
@@ -253,7 +255,10 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     if (!Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 1440) {
       return setMessage("检查间隔应为 1 至 1440 的整数分钟数。");
     }
-    const rule = { subject: decision.subject, scope: scope.trim(), metric: metric.trim(), operator, threshold: n, unit: unit.trim() };
+    if (documentSubject.trim() && (!dependency || metric.trim().toLowerCase() !== dependency.toLowerCase() || typeof n !== "string")) {
+      return setMessage("指定文档主体时，指标须为原依赖名，单位填「版」，阈值填完整版本号。");
+    }
+    const rule = { subject: decision.subject, ...(documentSubject.trim() ? { documentSubject: documentSubject.trim() } : {}), scope: scope.trim(), metric: metric.trim(), operator, threshold: n, unit: unit.trim() };
     setMessage("");
     setIntent({ origin, url: source, rule, intervalMinutes, reviewAt,
       quoteTarget: previous ? previous.quoteTarget : advice ? options.target : null });
@@ -326,6 +331,11 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <input ref={initial} type="url" data-watch-url required maxLength={2048} value={url} placeholder="https://…"
             onChange={(e) => setUrl(e.target.value)} spellCheck={false} dir="ltr" />
           <span className="research-note">只填公开网页，不含账号、签名或跟踪参数。</span>
+        </label>}
+        {dependency && <label>文档主体（可选）
+          <input data-watch-document-subject maxLength={96} value={documentSubject} placeholder="例如 Atlas"
+            onChange={e => setDocumentSubject(e.target.value)} />
+          <span className="research-note">核对其他产品对 {dependency} 的最低版本要求时，填写网页标题中的产品名。指标填 {dependency}，单位填「版」。原研究范围保持不变。</span>
         </label>}
         {!decision.scope && <label>限定适用范围（可选）
           <input data-watch-scope maxLength={128} value={scope} onChange={(e) => setScope(e.target.value)} /></label>}

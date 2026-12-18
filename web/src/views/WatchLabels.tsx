@@ -3,7 +3,7 @@ import type { Decision, QuoteTarget, Rule, WatchCheck } from "../client/watch";
 
 export const scheduleNote = "受限频约束。网页检查不受 Wiki 巡检时段限制，夜间也可能执行。";
 export const operators = { gte: "至少", gt: "大于", lte: "至多", lt: "小于", eq: "等于" };
-export const condition = (rule: Rule) => rule.metric + " " + operators[rule.operator] + " " + rule.threshold + " " + rule.unit;
+export const condition = (rule: Rule) => (rule.documentSubject ? rule.documentSubject + " 要求的最低版本 · " : "") + rule.metric + " " + operators[rule.operator] + " " + rule.threshold + " " + rule.unit;
 export const scopeOf = (rule: Pick<Rule, "subject" | "scope">) =>
   rule.subject + " · " + (rule.scope || "未限定平台");
 export const adviser = (mu: (value: number) => string, target: QuoteTarget | null) => target

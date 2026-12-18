@@ -131,10 +131,13 @@ export function appendObservation(db: DatabaseSync, w: Watch, c: WatchCheck, inp
   // Compare the last proven measurement, not just its bare number or
   // the immediately preceding (possibly inconclusive) rule. A threshold,
   // operator or reformat alone has no new impact if the verdict is unchanged.
+  const sameValue = typeof previous?.value === "string" && typeof a.value === "string"
+    ? versionMeets({ ...w.rule, operator: "eq", threshold: previous.value }, a.value)
+    : previous?.value === a.value;
   const impact = before && previous && a.status !== "unknown" &&
-    (before.subject !== w.rule.subject || before.scope !== w.rule.scope ||
+    (before.subject !== w.rule.subject || before.documentSubject !== w.rule.documentSubject || before.scope !== w.rule.scope ||
      before.metric !== w.rule.metric || before.unit !== w.rule.unit ||
-     previous.value !== a.value || previous.status !== a.status);
+     !sameValue || previous.status !== a.status);
   // The body may already be B, but an earlier failed suggestion did not
   // establish its value. Bind a later confirmation to the last proven A.
   const confirmed = !changed && !ruleChanged && prior?.outcome === "unknown" && impact;

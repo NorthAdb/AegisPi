@@ -1,3 +1,4 @@
+import { requirements } from "../../governance/watch-version.ts";
 import { observationGaps } from "./project-observation.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { CognitiveOwner } from "../../governance/cognitive-store.ts";
@@ -63,8 +64,9 @@ export function approvedPremises(db: DatabaseSync, owner: CognitiveOwner, target
     if (claim.origin === "external_claim" && source?.coverage === "extracted" && source.basis === "archived_body" &&
         quotes.length === 1 && quotes[0] === claim.text) {
       const heading = source.content.split("\n",1)[0]!.split(" - ",1)[0]!.trim();
-      const limit = /^(?:需要 [\w.-]+ \d+\.\d+\+(?: 和 [\w.-]+ [\d.]+\+(?:（[\w. ]+）)?)?。?|(?:Lightweight \p{Extended_Pictographic} - )?The [\w./-]+ preset is under [\d.]+[A-Za-z]+\.)$/iu;
-      if (/^[\p{L}][\p{L}\d.-]*(?: v?\d+(?:\.\d+)*)?$/u.test(heading) && limit.test(claim.text))
+      const limit = /^(?:(?:Lightweight \p{Extended_Pictographic} - )?The [\w./-]+ preset is under [\d.]+[A-Za-z]+\.)$/iu;
+      if (/^[\p{L}][\p{L}\d.-]*(?: v?\d+(?:\.\d+)*)?$/u.test(heading) &&
+          (requirements(heading, claim.text)?.scope === "" || limit.test(claim.text)))
         return { text: claim.text, reason: null, condition: null, subject: heading, scope: "",
           quotes, anchors: claim.anchors, checkedAt: claim.checkedAt, reviewAt: null };
     }
