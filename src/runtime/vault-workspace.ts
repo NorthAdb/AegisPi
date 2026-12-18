@@ -175,6 +175,7 @@ export function createVaultWorkspace(input: {
     },
     execute(db: DatabaseSync, auth: Owner & { conversationId: string; runtimeEpoch: string }, args: {
       toolPath: string; listing: boolean; destination?: Destination; markers: SlotMarkerSpec[]; now: number;
+      nameContains?: string; afterPath?: string;
     }) {
       const active = binding(db, auth);
       if (!args.toolPath.startsWith(VAULT_TOOL_PREFIX)) throw new WorkspaceReadError("workspace_path_forbidden");
@@ -186,12 +187,24 @@ export function createVaultWorkspace(input: {
       // so later sends, descendants and retries have to pass the same checks.
       const disclose = (path: string) => discloseFile(db, auth, active, path, destination, args.now, args.markers);
       try {
-        const output = args.listing ? list(active.root, relative).flatMap((entry) => {
-          try {
-            const file = disclose(entry.relPath);
-            return file ? [{ relPath: file.relPath, sizeBytes: file.sizeBytes, canSendToModel: true }] : [];
-          } catch { return []; }
-        }) : relative && disclose(relative);
+        // Only returned names enter the conversation's disclosure history.
+        // Never count or expose skipped entries, including inaccessible files.
+        const page = () => {
+          const rows = [];
+          const needle = args.nameContains?.trim().normalize("NFC").toLowerCase();
+          const paths = list(active.root, relative).map(entry => entry.relPath).sort();
+          for (const name of paths) {
+            if (args.afterPath && VAULT_TOOL_PREFIX + name <= args.afterPath) continue;
+            if (needle && !path.posix.basename(name).normalize("NFC").toLowerCase().includes(needle)) continue;
+            try {
+              const file = disclose(name);
+              if (file) rows.push({ relPath: file.relPath, sizeBytes: file.sizeBytes, canSendToModel: true });
+            } catch { continue; }
+            if (rows.length === 8) break;
+          }
+          return rows;
+        };
+        const output = args.listing ? page() : relative && disclose(relative);
         if (!output) return unavailable;
         const text = JSON.stringify(output);
         return scanBufferInMemory(text, args.markers).totalForbiddenHits ? unavailable : { text, denied: undefined };

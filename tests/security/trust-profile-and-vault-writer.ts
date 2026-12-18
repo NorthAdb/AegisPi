@@ -282,6 +282,19 @@ try {
       sourceId: vaultModelSourceId(local, info.contentDigest, info.binding), now: Date.now() });
     assert.equal(execute(local, privateAuth).denied, true);
     assert.equal(execute(local, privateAuth).text, execute("vault:wiki/absent.md", privateAuth).text);
+    const pageAuth = { ...auth, conversationId: "filtered-vault-list" };
+    registerConversationScope(db, { ...pageAuth, now: Date.now() });
+    for (let i = 0; i < 10; i++) assert.equal(write("wiki/Maple" + i + ".md", "Fixture " + i).outcome, "WRITTEN");
+    const listPage = (nameContains: string, afterPath?: string) => JSON.parse(runtime.execute(db, pageAuth, {
+      toolPath: "vault:wiki", listing: true, destination, markers: [], now: Date.now(), nameContains, afterPath,
+    }).text).map((row: { relPath: string }) => row.relPath);
+    assert.deepEqual(listPage("local.md"), []);
+    const page = listPage("maple");
+    assert.equal(page.length, 8);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM conversation_sources WHERE conversation_id=?").get(pageAuth.conversationId)?.n, 8);
+    assert.deepEqual(listPage("Maple", page[7]), ["vault:wiki/Maple8.md", "vault:wiki/Maple9.md"]);
+    writeFileSync(path.join(vault, "wiki/Maple9.md"), privateContent);
+    assert.equal(checkConversationModelDisclosure(db, { ...pageAuth, ...destination }).ok, false);
     const protectedPath = "wiki/protected.md";
     const protectedFile = "vault:" + protectedPath;
     const consent = "---\nsensitivity: private\n---\nProtected.";

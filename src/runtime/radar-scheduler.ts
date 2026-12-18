@@ -245,7 +245,7 @@ export function createRadarScheduler(options: {
       analyze: (prompt, data) => analyze(owner, shutdown.signal, prompt, data, undefined, disclosure),
     });
   }
-  function refreshBriefing(owner: CognitiveOwner) {
+  function refreshBriefing(owner: CognitiveOwner, scheduled = false) {
     ensure(owner);
     const time = now();
     const date = localDate(time).date;
@@ -253,7 +253,7 @@ export function createRadarScheduler(options: {
     lastBriefingAttempt = time;
     const service = briefing(owner);
     const previous = service.get(date);
-    briefingRun = service.generate(date, time).then((result) => {
+    briefingRun = service.generate(date, time, scheduled).then((result) => {
       if (result && result.highlights_json !== previous?.highlights_json) options.emit(owner, "radar_briefing_updated", date);
       return result;
     }).finally(() => { briefingRun = undefined; });
@@ -277,7 +277,7 @@ export function createRadarScheduler(options: {
     const time = now();
     const clock = localDate(time);
     if (clock.hour >= 7 && time - lastBriefingAttempt >= 60_000) {
-      try { await refreshBriefing(owner); } catch { /* The next scheduled turn can recover a pending publish. */ }
+      try { await refreshBriefing(owner, true); } catch { /* A pending publication can still recover locally. */ }
     }
     await runLint(owner, false);
   }
