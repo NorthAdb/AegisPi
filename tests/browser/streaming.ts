@@ -292,6 +292,7 @@ async function main(): Promise<void> {
       6_000,
       "persona saved notice",
     );
+    assert.equal(await evalJs(`document.body.innerText.includes("尚未保存 · 预算")`), false);
     await evalJs(`document.querySelector('button[aria-label="关闭设置"]').click()`);
 
     // 7. Narrow screen 390x844: verify topbar 操作记录 & chat drawers work cleanly

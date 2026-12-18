@@ -143,7 +143,9 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
           }
           if (subscriber.closed) break;
           if (Date.now() >= heartbeatAt) {
-            await stream.writeSSE({ event: "heartbeat", data: "{}" });
+            // A single SSE comment line flushes the connection without
+            // creating a frame, advancing the cursor or dispatching data.
+            await stream.write(": keepalive\n");
             heartbeatAt = Date.now() + 15_000;
           }
           await new Promise<void>((resolve) => {

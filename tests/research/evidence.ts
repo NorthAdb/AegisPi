@@ -1,4 +1,5 @@
 import { requestedScope } from "../../src/capabilities/cognitive/research-scope.ts";
+import { researchClaims } from "../../src/capabilities/cognitive/research-claims.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -44,6 +45,20 @@ let db = openGovernanceDb(file).db;
 db.exec('INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES(\'synthetic\',1,1,\'["operator"]\');' +
   "INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('fixture-epoch','trace','ACTIVE');");
 const owner = { ...subject, vaultBinding: vaultWorkspace.binding(db, subject).id };
+
+{
+  const intro = "Beginning with version 3.2.1, Maple supports incremental reads.";
+  const content = [...Array.from({ length: 60 }, (_, i) => "Maple requires Linux for option " + i + "."), intro].join("\n");
+  const source = { kind: "web" as const, id: "https://example.org/maple", sourceId: randomUUID(),
+    versionId: randomUUID(), contentSha256: hash(content) };
+  const result = researchClaims(db, owner, [{ ...source, source, content, capturedAt: Date.now(),
+    basis: "archived_body", parents: [], restriction: "normal", coverage: "extracted" }],
+    "Maple 最初支持增量读取的版本", [], Date.now());
+  assert.deepEqual(result.unchecked, [source.id]);
+  assert.equal(result.checked.length, 0);
+  assert.equal(result.claims[0]?.text, intro);
+  assert.ok(result.claims.every(row => row.assessment.support === "needs_review"));
+}
 
 const hits: string[] = [];
 const server = createServer((req, res) => {

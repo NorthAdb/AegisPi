@@ -204,8 +204,11 @@ try {
   const expired = await scenario({ deadlineAt: nextDeadline }, [finish], "deadline", 0);
   assert.equal(expired.status, "partial");
   afterHold = () => { models.swapModelSlots([{ ...slot, outboundAuthorized: false }]); };
-  const changed = await scenario({}, [finish], "step_unknown", 0);
-  assert.equal(changed.status, "partial");
+  const changed = await scenario({}, [finish], "model_unavailable", 0);
+  const cancelledId = researchSteps(db, changed)[0]!.requestId;
+  assert.ok(cancelledId);
+  assert.deepEqual({ ...db.prepare("SELECT state,actual_mu FROM budget_reservations WHERE request_id=?").get(cancelledId) },
+    { state: "RELEASED", actual_mu: 0 });
   afterHold = () => {};
   models.swapModelSlots([slot]);
   // A11. A transient read failure is not a version change. Do not mutate

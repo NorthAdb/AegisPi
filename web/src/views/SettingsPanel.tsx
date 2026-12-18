@@ -355,11 +355,13 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const gmailLabel = accounts?.active.gmail ? "账号已接入" : gmail?.configured ? "设备已配置" : "待配置";
 
   const saved = settings?.saved;
+  const budgetChanged = (input: string, mu?: number) =>
+    input !== money.input(mu) && money.toMu(input) !== mu;
   const dirty = saved ? [
     vaultRoot !== (saved.vaultRoot ?? "") && "知识库",
     (workspace.root !== (saved.workspace?.root ?? "") || workspace.read !== (saved.workspace?.readPaths.join("\n") ?? "") ||
       workspace.write !== (saved.workspace?.writePaths.join("\n") ?? "")) && "工作区",
-    (money.toMu(workspace.task) !== saved.taskLimitMu || money.toMu(workspace.day) !== saved.dayLimitMu) && "预算",
+    (budgetChanged(workspace.task, saved.taskLimitMu) || budgetChanged(workspace.day, saved.dayLimitMu)) && "预算",
     Number(exchangeRate) !== money.rate && "汇率",
   ].filter(Boolean).join("、") : "";
   const closeSettings = () => { if (!dirty || window.confirm("放弃尚未保存的修改？" + dirty)) onClose(); };
