@@ -14,7 +14,7 @@ const hit = { ...window, startLine: 1, path: "wiki/topics/a.md", title: "A", sou
 let reads = 0;
 const wiki = {
   owner,
-  search: () => ({ hits: [hit], coverage, indexVersion: "visible" }),
+  searchManual: async () => ({ hits: [hit], coverage, indexVersion: "visible" }),
   locate(locator: object) {
     reads++;
     assert.deepEqual(Object.keys(locator).sort(),
@@ -22,26 +22,26 @@ const wiki = {
     return window;
   },
 };
-const issue = () => refs.search(wiki, "token", "Test", 1).hits[0]!.ref;
+const issue = async () => (await refs.search(wiki, "token", "Test", 1, () => {})).hits[0]!.ref;
 try {
   for (const change of [{ principalId: "B" }, { scopeId: "Y" }, { vaultBinding: "two" }]) {
-    assert.equal(refs.locate({ ...wiki, owner: { ...owner, ...change } }, "token", issue()), "not_found");
+    assert.equal(refs.locate({ ...wiki, owner: { ...owner, ...change } }, "token", await issue()), "not_found");
   }
-  const first = issue();
+  const first = await issue();
   assert.equal(refs.locate(wiki, "other", first), "not_found");
-  for (let i = 0; i < 1024; i++) issue();
+  for (let i = 0; i < 1024; i++) await issue();
   assert.equal(refs.locate(wiki, "token", first), "not_found");
-  const expired = issue();
+  const expired = await issue();
   clock += 900_000;
   assert.equal(refs.locate(wiki, "token", expired), "not_found");
-  const logout = issue();
+  const logout = await issue();
   refs.logout("token");
   assert.equal(refs.locate(wiki, "token", logout), "not_found");
-  const stale = issue();
+  const stale = await issue();
   db.exec("UPDATE vault_policy SET revision='revoked'");
   assert.equal(refs.locate(wiki, "token", stale), "not_found");
   assert.equal(reads, 0);
-  const current = issue();
+  const current = await issue();
   assert.deepEqual(refs.locate(wiki, "token", current), { ok: true, ...window });
   assert.equal(reads, 1);
   const request = (body: string | Uint8Array<ArrayBuffer>) => new Request("http://localhost/", {

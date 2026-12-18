@@ -1,3 +1,4 @@
+import { Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, type BigIntStats } from "node:fs";
 import path from "node:path";
@@ -224,4 +225,46 @@ export function listWorkspaceFiles(
     if (error instanceof WorkspaceReadError) throw error;
     throw new WorkspaceReadError("workspace_list_failed");
   }
+}
+
+// Short-lived, bounded pool. Only this module restores handle identity from
+// its own readers. No policy decisions, database or host secrets in workers.
+type FileRead = { file: ReturnType<typeof readWorkspaceFile>; identity: string };
+export function workspaceReaders(root: string, count: number) {
+  const workers: Worker[] = [];
+  let failed = false;
+  function run(worker: Worker, paths: string[]) {
+    return new Promise<(FileRead | null)[]>((resolve, reject) => {
+      function cleanup() {
+        worker.off("message", done);
+        worker.off("error", fail);
+        worker.off("exit", fail);
+      }
+      function fail() { cleanup(); reject(new WorkspaceReadError("workspace_read_failed")); }
+      function done(rows: (FileRead | null)[]) { cleanup(); resolve(rows); }
+      worker.once("message", done).once("exit", fail).once("error", fail);
+      worker.postMessage(paths);
+    });
+  }
+  return {
+    async read(paths: string[]) {
+      if (failed) throw new WorkspaceReadError("workspace_read_failed");
+      while (workers.length < count) {
+        const worker = new Worker(new URL("./read-worker.ts", import.meta.url), {
+          workerData: root, env: {}, execArgv: [],
+        });
+        worker.on("error", () => { failed = true; }).on("exit", () => { failed = true; });
+        workers.push(worker);
+      }
+      const groups = await Promise.all(workers.map((worker, i) =>
+        run(worker, paths.filter((_, j) => j % count === i))));
+      return paths.map((name, i) => {
+        const row = groups[i % count]![Math.floor(i / count)];
+        if (!row || row.file.relPath !== name) return null;
+        workspaceIdentities.set(row.file, row.identity);
+        return row.file;
+      });
+    },
+    async close() { await Promise.all(workers.map(worker => worker.terminate())); },
+  };
 }

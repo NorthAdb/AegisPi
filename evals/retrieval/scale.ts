@@ -68,7 +68,8 @@ async function measureScale(pageCount: number) {
       for (let round = 0; round < 3; round++) {
         for (const q of queries) {
           const qs = performance.now();
-          wiki.search(q, 5, "manual");
+          if (process.argv.includes("--serial")) wiki.search(q, 5, "manual");
+          else await wiki.searchManual(q, 5, () => {});
           queryTimes.push(performance.now() - qs);
         }
       }
@@ -132,6 +133,7 @@ const results = [];
 for (const count of scales) results.push(await measureScale(count));
 console.log(JSON.stringify({
   status: "PASS",
+  mode: process.argv.includes("--serial") ? "serial" : "manual",
   environment: {
     platform: process.platform,
     arch: process.arch,
