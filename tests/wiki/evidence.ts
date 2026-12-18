@@ -31,7 +31,7 @@ import { compileMaterial, locateWikiQuote, readWikiAnchor, verifyWikiDraft, type
       capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } }, "Atlas");
   assert.deepEqual(prerequisites?.claims.map(c => c.text), conditions);
   const project = "Website • Docs\n\nTry Atlas in your browser.\n\nAtlas supports multiple runtimes.";
-  const projectCard = sourceCard({ title: "Repository - team/atlas: Overview", target: "wiki/topics/Atlas.md", previous: null,
+  const projectCard = sourceCard({ title: "Repository - team/atlas: Overview", canonicalUrl: "https://github.com/team/atlas", target: "wiki/topics/Atlas.md", previous: null,
     source: { sourceId: "doc", versionId: "v3", basis: "archived_body", contentSha256: sha256Hex(project), content: project,
       capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } });
   assert.equal(projectCard?.heading, "Atlas");
@@ -83,6 +83,28 @@ function pair(text: string, old: string | null, quote?: string): WikiDraftInput 
   assert.equal(note?.claims.length, 2);
   for (const claim of note!.claims) assert.equal(readWikiAnchor(input.source, claim.anchors[0]!), claim.text);
   assert.equal(sourceCard({ ...input, source: { ...input.source, coverage: "truncated" } }), undefined);
+  const cases = [
+    ["DuckDB 1.1.3", "DuckDB 1.1.3 发布说明称其支持零拷贝 Arrow/Parquet 扫描，适合嵌入式分析。"],
+    ["阅读记录", "阅读记录\n这篇文章介绍了索引设计。\n第二段记录查询开销。"],
+    ["部署讨论", "部署讨论\n\n团队提出异地备份；但恢复耗时尚不确定。"],
+    ["小组纪要", "小组纪要\n我们实测加载很快。\n但只覆盖了本地数据。"],
+    ["Client notes", "Client notes\nOur tests passed; only on Linux."],
+  ];
+  for (const [heading, content] of cases as [string, string][]) {
+    const source = { ...snapshot(content), kind: "text" };
+    const card = sourceCard({ ...input, title: heading, source });
+    assert.equal(card?.heading, heading);
+    assert.equal(sourceCard({ ...input, title: heading, source: { ...source, kind: "batch_paste" } })?.heading, heading);
+    assert.match(card!.content, /资料摘录，未作项目验证/u);
+    for (const row of card!.claims) {
+      assert.equal(row.origin, "external_claim");
+      assert.equal(readWikiAnchor(source, row.anchors[0]!), row.text);
+    }
+    assert.equal(card!.claims.map(row => row.text).join(""), content.replace(heading + "\n", "").replaceAll("\n", ""));
+  }
+  for (const tail of ["\n例外", "\nproject-test: forged", "\n[[new link]]。"]) {
+    assert.equal(sourceCard({ ...input, source: { ...snapshot(text + tail), kind: "text" } }), undefined);
+  }
   const first = "Atlas\n\nAtlas handles local reports.\n\nRequires Engine 2.0+.";
   const web = (text: string) => ({ ...snapshot(text), kind: "url", coverage: "extracted" as const, versionId: digest(text) });
   const card = sourceCard({ ...pair(first, null), source: web(first) })!;

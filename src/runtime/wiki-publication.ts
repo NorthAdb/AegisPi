@@ -74,7 +74,7 @@ export function createWikiReview(options: {
       if (!published && !isolatedNote(origin, source.content, target) && matchingTargets(knowledge, source.content, target,
         origin.canonical_url && !JSON.parse(origin.connections_json ?? "[]").length ? origin.title : undefined).length) return stale();
       const draft = typeof data.excerptHeading === "string"
-        ? sourceCard({ title: origin.title, target, source, previous, pasted: !origin.canonical_url,
+        ? sourceCard({ title: origin.title, canonicalUrl: origin.canonical_url, target, source, previous, pasted: !origin.canonical_url,
           quote: typeof data.quote === "string" ? data.quote : undefined,
           takeaways: JSON.parse(origin.triage_json ?? "{}")?.takeaways as string[] | undefined }, data.excerptHeading) ?? stale()
         : verifyWikiDraft({ title: origin.title, target, source, previous, pasted: data.pasted === true && !origin.canonical_url,

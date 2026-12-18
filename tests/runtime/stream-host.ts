@@ -14,6 +14,24 @@ import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harnes
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 
+import { setTimeout as sleep } from "node:timers/promises";
+import { streamIdleGuard } from "../../src/runtime/pi-sdk/stream-idle.ts";
+
+{
+  const idle = streamIdleGuard(undefined, 10);
+  await sleep(40);
+  assert.equal(idle.signal.aborted, true);
+  assert.equal(idle.timedOut(), true);
+  idle.close();
+  const parent = new AbortController();
+  const manual = streamIdleGuard(parent.signal, 10);
+  parent.abort();
+  manual.close();
+  await sleep(40);
+  assert.equal(manual.signal.aborted, true);
+  assert.equal(manual.timedOut(), false);
+}
+
 interface SuiteResult {
   id: string;
   status: "PASS" | "FAIL";

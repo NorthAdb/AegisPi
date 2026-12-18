@@ -118,7 +118,8 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
   });
 
   function update(input: unknown, hotApply?: (next: OperatorPreferences, persist: () => void) => void,
-    applyWorkspace?: (next: OperatorWorkspace | null, persist: () => void) => void): boolean {
+    applyWorkspace?: (next: OperatorWorkspace | null, persist: () => void) => void,
+    applyBudget?: (next: OperatorPreferences, persist: () => void) => void): boolean {
     if (!input || typeof input !== "object" || Array.isArray(input)) return false;
     const patch = input as Record<string, unknown>;
     const keys = Object.keys(patch);
@@ -176,7 +177,10 @@ export function openOperatorSettings(dataDir: string, policy: OperatorSettingsPo
       });
       hotApply(running, persist);
     };
-    if ("workspace" in patch && applyWorkspace) applyWorkspace(next.workspace ?? null, applyModelSettings);
+    if (applyBudget && keys.every(key => key === "dayLimitMu" || key === "taskLimitMu")) {
+      for (const key of budgetKeys) if (key in patch) running[key] = next[key];
+      applyBudget(running, persist);
+    } else if ("workspace" in patch && applyWorkspace) applyWorkspace(next.workspace ?? null, applyModelSettings);
     else applyModelSettings();
     if ("workspace" in patch) workspaceWarning = undefined;
     if ("vaultRoot" in patch) vaultWarning = undefined;

@@ -1,3 +1,4 @@
+import { classifyVaultPrivacy } from "../../governance/vault-privacy.ts";
 import { createWikiIndex, topic } from "./wiki-index.ts";
 import { formatLocalIsoTimestamp } from "../../governance/local-time.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -166,7 +167,7 @@ export function createWikiStore(options: {
         try {
           const content = read(file.relPath).content;
           const title = content.match(/^#\s+([^\r\n]+)/mu)?.[1]?.trim().slice(0, 200);
-          return { ...file, title };
+          return { ...file, title, privacy: classifyVaultPrivacy(content) };
         } catch { return file; }
       });
     },

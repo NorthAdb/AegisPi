@@ -1,4 +1,4 @@
-import { UserEntry, type Conversation } from "@earendil-works/pi-durable";
+import { AssistantEntry, UserEntry, type Conversation } from "@earendil-works/pi-durable";
 import { publicAttachment, readAttachmentReferences, type ConversationAttachments } from "../../capabilities/attachments/store.ts";
 
 export interface ConversationLiveSummary {
@@ -11,6 +11,7 @@ export interface ConversationLiveSummary {
     entryId?: number;
     canBranch?: true;
     failed?: boolean;
+    stopped?: boolean;
     truncated?: boolean;
     timestamp?: number;
     durationMs?: number;
@@ -40,7 +41,7 @@ export function projectMessages(
 ): ConversationLiveSummary["messages"] {
   const entries = includeEntries ? new Map(ctxView.contributions.flatMap((batch, index) =>
     batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
-  return ctxView.messages.map((m) => {
+  const projected: ConversationLiveSummary["messages"] = ctxView.messages.map((m) => {
     const entry = entries?.get(m);
     const attachmentInput = store && m.role === "user" && typeof m.content === "string" ?
       readAttachmentReferences(m.content) : undefined;
@@ -56,6 +57,7 @@ export function projectMessages(
       ...(entry ? { entryId: Number(entry.id), ...(UserEntry.is(entry) && (!attachmentInput?.ids.length || attachments?.length === attachmentInput.ids.length) ? { canBranch: true as const } : {}) } : {}),
       ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
       ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
+      ...(m.role === "assistant" && m.stopReason === "aborted" ? { stopped: true } : {}),
       ...(m.role === "assistant" && m.stopReason === "length" ? { truncated: true } : {}),
       ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
       ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
@@ -65,4 +67,28 @@ export function projectMessages(
       ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
     };
   });
+  if (!includeEntries) return projected;
+
+  // Pi commits interrupted entries but deliberately excludes them from model
+  // context. Restore only visible text to the UI, never reasoning or tool calls.
+  const edited = new Set(ctxView.entries.flatMap(entry => entry.edits?.map(edit => edit.target) ?? []));
+  const interrupted = ctxView.entries.flatMap(entry => {
+    if (!AssistantEntry.is(entry) || edited.has(entry.id)) return [];
+    return (entry.model ?? []).flatMap(message => {
+      if (message.role !== "assistant" || message.stopReason !== "aborted") return [];
+      const content = message.content.filter(block => block.type === "text").map(block => block.text).join("");
+      return content.trim() ? [{ role: "assistant", timestamp: message.timestamp, content,
+        entryId: Number(entry.id), stopped: true, failed: true }] : [];
+    });
+  });
+  if (!interrupted.length) return projected;
+  const result: ConversationLiveSummary["messages"] = [];
+  let i = 0;
+  for (const message of projected) {
+    if (message.role === "user" && message.entryId !== undefined) {
+      while (i < interrupted.length && interrupted[i]!.entryId < message.entryId) result.push(interrupted[i++]!);
+    }
+    result.push(message);
+  }
+  return result.concat(interrupted.slice(i));
 }

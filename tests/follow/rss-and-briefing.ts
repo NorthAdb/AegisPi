@@ -76,7 +76,9 @@ try {
   assert.equal(inbox.briefing.costMu, 60);
   const disk = path.join(vault, "briefings/2026-12-06-morning.md");
   const original = readFileSync(disk, "utf8");
-  assert.ok(original.includes("/api/v3/cognitive/items/" + item.id + "/compile-wiki"));
+  assert.ok(original.startsWith("# 今日早报 · 2026-12-06"));
+  assert.ok(original.includes("资料编号：" + item.id));
+  assert.ok(!original.includes("/api/v3/"));
   await runtime.tick(morning + 60_001);
   assert.deepEqual(readdirSync(path.dirname(disk)), ["2026-12-06-morning.md"]);
   assert.equal(readFileSync(disk, "utf8"), original);

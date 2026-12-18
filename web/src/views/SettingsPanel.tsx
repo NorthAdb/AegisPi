@@ -359,7 +359,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
     vaultRoot !== (saved.vaultRoot ?? "") && "知识库",
     (workspace.root !== (saved.workspace?.root ?? "") || workspace.read !== (saved.workspace?.readPaths.join("\n") ?? "") ||
       workspace.write !== (saved.workspace?.writePaths.join("\n") ?? "")) && "工作区",
-    (workspace.task !== money.input(saved.taskLimitMu) || workspace.day !== money.input(saved.dayLimitMu)) && "预算",
+    (money.toMu(workspace.task) !== saved.taskLimitMu || money.toMu(workspace.day) !== saved.dayLimitMu) && "预算",
     Number(exchangeRate) !== money.rate && "汇率",
   ].filter(Boolean).join("、") : "";
   const closeSettings = () => { if (!dirty || window.confirm("放弃尚未保存的修改？" + dirty)) onClose(); };
@@ -500,7 +500,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               <div className="space-y-5 text-xs">
                 <form className={card + " space-y-3"} onSubmit={(event) => {
                   event.preventDefault();
-                  if (window.confirm("保存工作区路径和白名单？点击应用配置后，宿主将在同一端口重启。")) {
+                  if (window.confirm("保存工作区路径和白名单？保存成功后立即生效。")) {
                     void save({ workspace: workspace.root.trim() ? { root: workspace.root.trim(), readPaths: lines(workspace.read), writePaths: lines(workspace.write) } : null });
                   }
                 }}>
@@ -520,7 +520,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     {workspace.root.trim() && !workspace.read.trim() && <span role="status" className="block rounded-lg bg-caution-surface p-2 text-caution">还没有允许读取的文件。请列出文件或目录，保存后再到隐私分区选择可送模的文件。</span>}
                     <textarea className={field} rows={3} placeholder={"示例：notes.md\n每行一个相对路径"} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
                   </label>
-                  <label className="block">写入白名单（每行一项，网页上传目录以 / 结尾）
+                  <label className="block">写入白名单（每行一项，末尾带 / 的目录仅供网页上传，模型写入需单独配置沙箱和精确文件路径）
                     <textarea className={field} rows={3} placeholder="示例：uploads/" value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
                   <div className="workspace-save">

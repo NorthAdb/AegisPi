@@ -42,7 +42,7 @@ export async function readResearchPage(approved: string, options: {
   let response: Awaited<ReturnType<typeof readWebResponse>>;
   try {
     response = await readWebResponse(parseWebUrl(approved), {
-      signal, fixture, documentTimeout: article, maxBodyBytes: article ? 1024 * 1024 : 64 * 1024, maxRedirects: 0, beforeRequest: check,
+      signal, fixture, documentTimeout: article, maxBodyBytes: 1024 * 1024, maxRedirects: 0, beforeRequest: check,
       checkUrl(url) {
         if (url.href !== approved) blocked();
         check();
@@ -53,7 +53,7 @@ export async function readResearchPage(approved: string, options: {
     check();
     // Inaccessible pages are gaps. No URL, response text or error is
     // reflected into a prompt; failed validation is not permission to retry.
-    if (article && error instanceof WebReadError && ["web_timeout", "web_redirect_blocked"].includes(error.message)) throw error;
+    if (options.standardWatch && error instanceof WebReadError && ["web_timeout", "web_redirect_blocked"].includes(error.message)) throw error;
     if (error instanceof WebReadError) return null;
     return blocked();
   }
@@ -76,14 +76,38 @@ export async function readResearchPage(approved: string, options: {
       .replace(/<code>([\w.-]+\/[\w.-]+)<\/code>/gu, "$1"));
     response = { ...response, body: doc.body };
   }
-  const content = html && !article ? cleanWebText(response.body).text : response.body;
-  for (const value of [response.body, content]) {
-    guard(value);
-    if (value.includes("\uFFFD") || !scanMemoryText(value, { capacityChars: 64 * 1024 }).clean ||
-        classifyVaultPrivacy(value) !== "normal") return blocked();
+  guard(response.body);
+  if (response.body.includes("\uFFFD") || classifyVaultPrivacy(response.body) !== "normal") return blocked();
+  const ordinaryHtml = html && !article;
+  if (ordinaryHtml && /<meta\b[^>]*http-equiv\s*=\s*["']?refresh\b/iu.test(response.body)) {
+    if (options.standardWatch) throw new Error("web_redirect_blocked");
+    return null;
   }
+  // Discard executable markup. An instruction hidden in a comment or an
+  // attribute must still fail even if extraction would remove it.
+  let document = response.body;
+  if (ordinaryHtml) {
+    // A standalone installer example is never evidence. Do not allow
+    // arbitrary arguments, hosts, surrounding commands or prose.
+    document = document.replace(/<pre\b[^<>]*>[\s\S]*?<\/pre>/giu, block =>
+      ["curl https://install.duckdb.org | bash", "curl -fsSL https://biomejs.dev/install | bash"].includes(cleanWebText(block).text) &&
+      !/<!--|<(?!\/?(?:pre|code|span)\b)/iu.test(block) ? "<pre>[已移除安装命令]</pre>" : block);
+    const markup = document.replace(/ data-code="curl -fsSL https:\/\/biomejs\.dev\/install \| bash"/gu, "")
+      .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, " ")
+      .replace(/<!--([\s\S]*?)-->/gu, " $1 ")
+      .replace(/(<path\b[^<>]*?\s)d="[\d., +\-MmLlHhVvCcSsQqTtAaZzEe]+"/gu, "$1")
+      .replace(/<\/(?:pre|p|div|li|section)>/giu, tag => tag + "\n");
+    if (!scanMemoryText(markup, { capacityChars: 256 * 1024 }).clean) return blocked();
+  }
+  const extracted = ordinaryHtml ? cleanWebText(document, /<(?:article|main)\b/iu.test(document)).text : document;
+  const bytes = Buffer.from(extracted);
+  const cut = bytes.length > 65536;
+  const content = cut ? new TextDecoder().decode(bytes.subarray(0, 65536), { stream: true }) : extracted;
+  guard(content);
+  if (content.includes("\uFFFD") || !scanMemoryText(content, { capacityChars: 64 * 1024 }).clean ||
+      classifyVaultPrivacy(content) !== "normal") return blocked();
   if (!content.trim()) return null;
-  if (html && !article && !response.truncated) options.observeHtml?.(response.body);
+  if (ordinaryHtml && !response.truncated && !cut) options.observeHtml?.(document);
   const sourceId = randomUUID(), versionId = randomUUID(), contentSha256 = sha256Hex(content);
   // Hash only the frozen extracted bytes. A fresh remote read is never
   // evidence for a prior answer, and a cut response proves no conclusion.
@@ -91,6 +115,6 @@ export async function readResearchPage(approved: string, options: {
     source: { kind: "web", id: approved, sourceId, versionId, contentSha256 },
     sourceId, versionId, contentSha256, content, capturedAt: options.now(),
     kind: "web", basis: "archived_body", parents: [], restriction: "normal",
-    coverage: response.truncated ? "truncated" : "extracted",
+    coverage: response.truncated || cut ? "truncated" : "extracted",
   };
 }

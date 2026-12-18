@@ -58,6 +58,13 @@ export function RadarInbox({ onToast }: { onToast: (message: string) => void }) 
         </Card>)}
       </section>}
 
+      {!!inbox.imports?.length && <section className="rounded-xl border border-line p-3 text-xs">
+        <h3 className="font-semibold">今日导入（最近 20 条）</h3>
+        <ul>{inbox.imports.map(item => <li key={item.id} className="break-words">
+          {item.title} · {item.ready ? "已消化" : "请在资料页查看进度"}
+        </li>)}</ul>
+        <p>刷新早报会重新汇总已消化的资料，可能产生模型费用。</p>
+      </section>}
       {!inbox.briefing ? (
         <details className="rounded-xl border border-line bg-surface px-4 py-3 text-xs" data-radar-briefing>
           <summary className="cursor-pointer flex items-center justify-between gap-2 font-medium text-muted">

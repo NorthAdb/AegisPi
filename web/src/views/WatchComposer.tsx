@@ -337,7 +337,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
             onChange={e => setDocumentSubject(e.target.value)} />
           <span className="research-note">核对其他产品对 {dependency} 的最低版本要求时，填写网页标题中的产品名。指标填 {dependency}，单位填「版」。原研究范围保持不变。</span>
         </label>}
-        {!decision.scope && <label>限定适用范围（可选）
+        {!decision.scope && <label>限定适用范围{metric.trim() === "主版本" ? "（必填）" : "（可选）"}
           <input data-watch-scope maxLength={128} value={scope} onChange={(e) => setScope(e.target.value)} /></label>}
         <fieldset>
           <legend>哪些变化值得复验？</legend>
@@ -346,7 +346,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <div className="research-grid">
             <label>指标<input ref={previous ? initial : undefined} data-watch-metric required maxLength={48}
               value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="CPU" /></label>
-            <label>比较方式<SelectField data-watch-operator value={operator}
+            <label>比较方式<SelectField className="review-select" data-watch-operator value={operator}
               onChange={(e) => setOperator(e.target.value as Rule["operator"])}>
               {Object.entries(operators).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </SelectField></label>

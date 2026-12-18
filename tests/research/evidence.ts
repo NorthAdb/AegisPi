@@ -1,3 +1,4 @@
+import { requestedScope } from "../../src/capabilities/cognitive/research-scope.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -82,6 +83,10 @@ function open() {
 }
 let evidence = open();
 const blocked = /research_evidence_blocked/u;
+for (const question of ["核对晨帆 2.0 在 6 月 8 日的变化", "比较晨帆 2.0 June 8 与 June 1 的记录"]) {
+  assert.deepEqual(requestedScope(question).targets, [{ subject: "晨帆", version: "2.0" }]);
+}
+assert.deepEqual(requestedScope("Node 22").targets, [{ subject: "Node", version: "22" }]);
 const bytes = new Map<string, string>();
 function page(body: string) {
   const path = "wiki/topics/" + randomUUID() + ".md";

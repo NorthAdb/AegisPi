@@ -404,7 +404,10 @@ export function createRadarScheduler(options: {
         inbox() {
           const today = localDate(now()).date;
           const current = briefing(owner).get(today);
-          return { briefing: current && { date: today, path: current.rel_path, costMu: current.cost_mu,
+          const imports = repo.listItems(owner, { sourceKind: "grok_briefing", limit: 20, offset: 0 })
+            .filter(item => localDate(item.created_at).date === today && item.injection_warnings_json === "[]")
+            .map(item => ({ title: item.title, id: item.item_id, ready: item.status === "READY" }));
+          return { imports, briefing: current && { date: today, path: current.rel_path, costMu: current.cost_mu,
             highlights: JSON.parse(current.highlights_json) as unknown }, alerts: alerts(owner) };
         },
         focus() {

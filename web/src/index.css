@@ -1080,3 +1080,5 @@ form:has(.workspace-save) textarea { scroll-margin-bottom: 72px; }
 .field-options [role=option] { cursor: pointer; padding: 10px; overflow-wrap: anywhere; border-radius: 5px; }
 .field-options [aria-selected=true] { font-weight: 650; }
 .field-options [data-active=true], .field-options [role=option]:hover { background: var(--filled); color: var(--accent); }
+
+.select-field.review-select { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding-inline: 10px; }

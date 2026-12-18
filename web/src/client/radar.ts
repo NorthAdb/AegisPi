@@ -6,7 +6,7 @@ export type RadarSourceView = { source_id: string; kind: RadarKind; name: string
   last_content_hash: string | null; last_triggered_at: number | null; lastError?: string | null };
 export type RadarSourceForm = { kind: RadarKind; name: string; target: string; watchRule: string; intervalMinutes: number };
 export const radarApi = {
-  inbox: () => reqJson<{ ok: boolean; briefing?: { date: string; path: string; costMu: number;
+  inbox: () => reqJson<{ ok: boolean; imports?: { id: string; title: string; ready: boolean }[]; briefing?: { date: string; path: string; costMu: number;
     highlights: Array<{ itemId: string; title: string; url: string | null; summary: string; topics: string[] }> };
     alerts: Array<{ itemId: string; title: string; reason: string; evidence: string; url: string; at: number }> }>("/api/v3/radar/inbox"),
   sources: () => reqJson<{ ok: boolean; sources: RadarSourceView[] }>("/api/v3/radar/sources"),

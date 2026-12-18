@@ -388,7 +388,7 @@ export function WikiSearchPanel({ settingsOpen, focusRequest }: { settingsOpen: 
           <div className="wiki-search-hits" data-wiki-hits-list>
             {hits.length === 0 ? (
               <div className="p-4 text-xs text-muted rounded-lg border border-line bg-surface">
-                未找到匹配的已授权 Wiki 页面。可换用更具体的短词、别名或版本号重新检索。
+                {coverage?.indexLag ? "索引正在同步最近的修改，请稍后用原词重新检索。" : "未找到匹配的已授权 Wiki 页面。可换用更具体的短词、别名或版本号重新检索。"}
               </div>
             ) : (
               hits.map((hit) => {

@@ -170,7 +170,7 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
       gaps.add("原文超出逐条核对范围，请缩小材料范围后复查。");
       // Never treat a search hit from an oversized document as a verified fact.
       // Keep the source unchecked. These leads cannot enter comparisons or watches.
-      if (snapshot.source.kind === "item" && snapshot.coverage === "extracted") {
+      if ((snapshot.source.kind === "item" || snapshot.source.kind === "web") && snapshot.coverage === "extracted") {
         const terms = [...new Set(question.toLowerCase().match(/[a-z0-9][a-z0-9.+_-]*|[\p{Script=Han}]{2}/gu) ?? [])].slice(0, 32);
         const candidates = facts.filter(f => !f.record && f.unit.text.length >= 14 && f.unit.text.length <= 600 &&
           !/^[\d/-]+ · |^\/|^改用 --|^\d+ 秒看懂|见.{0,20}指南|^[^。]{1,14} · [\w ]+。$|参与贡献|贡献指南|感谢|你们|贡献代码|版权|许可证|标识使用|衍生作品|衍生分发|保留所有权利|copyright|contributing|\.md\b|https?:|[?？]|想了解|请问/iu.test(f.unit.text) &&

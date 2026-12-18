@@ -6,7 +6,7 @@ export function RememberedRules({ rules, onUpdated, onToast }: {
 }) {
   return (
     <Section.Root className="space-y-3" data-workspace-rules>
-      <h3 className="text-sm font-semibold text-ink">已记住的 自动审批规则 ({rules.length})</h3>
+      <h3 className="text-sm font-semibold text-ink">已记住的自动审批规则 ({rules.length})</h3>
       <div className="bg-canvas border border-line rounded-xl divide-y divide-line">
         {rules.length === 0 ? (
           <div className="p-4 text-xs text-muted">暂无有效记住规则</div>

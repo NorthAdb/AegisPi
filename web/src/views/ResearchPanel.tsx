@@ -27,6 +27,7 @@ const reasons: Record<string, string> = {
   capacity: "已达安全输入上限", scope_complete: "已查完约定范围", missing_source: "缺少可用来源", step_unknown: "上一次调用结果未核清，不自动重发",
   watchdog: "看门狗已停止调度", deadline: "已到截止时间", model_limit: "模型调用次数已用完",
   tool_limit: "工具次数已用完", cost_limit: "剩余额度不足", no_progress: "没有取得新证据",
+  evidence_blocked: "资料未通过安全或隐私检查，请核对正文、页头和网页最终地址。",
   invalid_action: "无法采用下一步建议", unauthorized: "权限不足", input_changed: "来源或配置已变化",
   model_unavailable: "目标模型不可用", execution_failed: "步骤执行失败", user_cancelled: "已按要求取消",
   user_paused: "已按要求暂停", interrupted: "本机服务中断，等待核对检查点",

@@ -2,7 +2,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
 import { cognitiveApi } from "../client/api";
 
-export type Material = { kind: "item" | "page" | "extra"; value: string; label: string; archive?: string; excerpt?: string };
+export type Material = { kind: "item" | "page" | "extra"; value: string; label: string; archive?: string; excerpt?: string; privacy?: string };
 // Only use the host's existing authorized, vault-relative display metadata.
 // The delegation still sends IDs or explicitly selected Wiki paths, never hints.
 const location = (row: Material) => row.kind === "item" ? row.archive : row.value;
@@ -57,7 +57,7 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
         if (!current) return;
         if (!data.ok) return setIssue(true);
         setChoices(data.files.filter(({ relPath }) => /^wiki\/topics\/[^/]+\.md$/u.test(relPath) && relPath.length <= 256)
-          .map(({ relPath, title }) => ({ kind: "page", value: relPath, label: title || relPath })));
+          .map(({ relPath, title, privacy }) => ({ kind: "page", privacy, value: relPath, label: title || relPath })));
       }
     })().catch(() => { if (current) setIssue(true); }), query ? 200 : 0);
     return () => { current = false; clearTimeout(timer); controller.abort(); };
@@ -104,12 +104,15 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
                   {filtered.map((row) => (
                     <div className="research-row" key={row.value}>
                       <Caption row={row} />
+                      {row.privacy === "local-only" && <small>仅本地（不可送模）</small>}
+                      {row.privacy === "unknown" && <small>无法识别隐私标记，请先修订页头</small>}
+                      {row.privacy === "private" && <small>私密 · 请在工作区与预算 → 隐私与送模授权中确认当前版本和模型</small>}
                       <Button hierarchy="tertiary" type="button" data-action="add-research-material"
-                        aria-label={"选用 " + optionName(row)} disabled={picked(row.value) || selected.length >= 8}
+                        aria-label={"选用 " + optionName(row)} disabled={row.privacy === "local-only" || row.privacy === "unknown" || picked(row.value) || selected.length >= 8}
                         onClick={() => onChange([...selected, row])}>{picked(row.value) ? "已选" : "选用"}</Button>
                       {row.kind === "page" && !picked(row.value) && (
                         <Button hierarchy="tertiary" type="button" data-action="allow-research-page" aria-label={"允许补查 " + optionName(row)}
-                          disabled={selected.length >= 8}
+                          disabled={row.privacy === "local-only" || row.privacy === "unknown" || selected.length >= 8}
                           onClick={() => onChange([...selected, { ...row, kind: "extra" }])}>仅补查</Button>
                       )}
                     </div>

@@ -353,7 +353,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         </div>
         {displayedApprovals.length === 0 ? (
           <div className="bg-surface border border-line rounded-xl p-4 text-xs text-muted">
-            {history ? "暂无审批历史" : "当前没有待处理的 外部操作审批"}
+            {history ? "暂无审批历史" : "当前没有待处理的外部操作审批"}
           </div>
         ) : (
           <div className="space-y-3">
@@ -846,7 +846,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <div className="inbox-list-scroll custom-scroll">
             <div className="lg:hidden"><RememberedRules rules={rules} onUpdated={loadGovernance} onToast={onToast} /></div>
             <div className="hidden lg:block text-xs text-muted p-1">
-              当前生效 {rules.length} 条 自动审批规则，可在右侧按需撤销。
+              当前生效 {rules.length} 条自动审批规则，可在右侧按需撤销。
             </div>
           </div>
         )}

@@ -29,7 +29,7 @@ function documentTopic(body: string, title?: string) {
 }
 
 function noteTitle(item: CognitiveItem, body: string) {
-  if (item.source_kind !== "text" || item.canonical_url || !/\r?\n[ \t]*\r?\n/u.test(body)) return;
+  if (item.source_kind !== "text" || item.canonical_url || (!/\r?\n[ \t]*\r?\n/u.test(body) && !/^[\p{L}\p{N} _+.-]{2,40}\r?\n/u.test(body))) return;
   return Array.from(item.title).slice(0, 12).join("") || "未命名";
 }
 
@@ -145,7 +145,7 @@ export function createWikiCompiler(options: {
     const previous = base && snapshot(target, "wiki_file",
       base.sizeBytes === Buffer.byteLength(base.content) ? base.content : "\ufeff" + base.content,
       base.contentDigest, "complete", "wiki");
-    const input = { title: item.title, target, source, previous, quote, pasted: !item.canonical_url,
+    const input = { title: item.title, target, source, previous, quote, canonicalUrl: item.canonical_url, pasted: !item.canonical_url,
       takeaways: JSON.parse(item.triage_json ?? "{}")?.takeaways as string[] | undefined };
     const check = () => {
       disclosure.check();
@@ -154,7 +154,8 @@ export function createWikiCompiler(options: {
           now.content_sha256 !== source.contentSha256 || policy !== vaultPolicyRevision(db, owner)) stale();
     };
     check();
-    const excerpt = !uncertain && (!input.pasted || note) ? sourceCard(input, rename?.title) : undefined;
+    const batchNote = input.pasted && source.kind === "batch_paste" && body.startsWith(item.title + "\n");
+    const excerpt = !uncertain && (!input.pasted || note || batchNote) ? sourceCard(input, rename?.title) : undefined;
     function persist(raw: string, finishRequest: boolean, extract = false) {
       check();
       const verified = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);

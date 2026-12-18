@@ -273,6 +273,7 @@ export function createResearchLoop(options: ResearchServices) {
           status: unknown ? "unknown" : "failed", result: { reason: "provider_failure" }, now: now() });
       }
       if (now() >= request.deadlineAt) return stop(live, "partial", "deadline");
+      if (error instanceof Error && error.message === "research_evidence_blocked") return stop(live, "blocked", "evidence_blocked");
       if (blocked(error) || !researchCanRun(db, live)) return stop(live, "blocked", "unauthorized");
       if (unknown || error instanceof Error && error.message === "research_unresolved") return stop(live, "partial", "step_unknown");
       const fault = error instanceof Error ? error.message : "";

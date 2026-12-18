@@ -97,11 +97,11 @@ export function recordRadarCheck(db: DatabaseSync, owner: CognitiveOwner, source
 
 export function briefingMarkdown(date: string, items: Highlight[]) {
   const inline = (text: string) => text.replace(/[\r\n]+/g, " ").replace(/[\\<>&`*_\[\]#!|]/g, "\\$&");
-  return "# Morning briefing · " + date + "\n\n" + items.map(({ itemId, title, url, summary, topics }) =>
+  return "# 今日早报 · " + date + "\n\n" + items.map(({ itemId, title, url, summary, topics }) =>
     "## " + inline(title) + "\n\n" + inline(summary) + "\n\n" +
-    (topics.length ? "Topics: " + topics.map(inline).join(", ") + "\n\n" : "") +
-    (url ? "Source: <" + url.replaceAll(">", "%3E").replaceAll("<", "%3C") + ">\n\n" : "") +
-    "Compile: `POST /api/v3/cognitive/items/" + itemId + "/compile-wiki`\n"
+    (topics.length ? "主题：" + topics.map(inline).join("、") + "\n\n" : "") +
+    (url ? "来源：<" + url.replaceAll(">", "%3E").replaceAll("<", "%3C") + ">\n\n" : "") +
+    "资料编号：" + inline(itemId) + "\n"
   ).join("\n");
 }
 

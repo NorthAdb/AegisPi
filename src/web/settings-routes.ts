@@ -133,7 +133,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
       return c.json({ ok: false, error: "strict_verified_model_required" }, 409);
     }
     try {
-      if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace)) {
+      if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace, config.hotApplyBudget)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
     } catch (error) {

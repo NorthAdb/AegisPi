@@ -240,6 +240,7 @@ export interface ChatMessage {
   entryId?: number;
   canBranch?: true;
   failed?: boolean;
+  stopped?: boolean;
   truncated?: boolean;
   timestamp?: number;
   durationMs?: number;
@@ -933,7 +934,7 @@ export const cognitiveApi = {
     reqJson<{ ok: boolean; proposal: WikiProposalView; error?: string }>(
       "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/" + action,
       { method: "POST", body: reviewRef ? JSON.stringify({ reviewRef }) : undefined }),
-  tree: (directory?: string, titles = false) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number; title?: string }> }>(
+  tree: (directory?: string, titles = false) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number; title?: string; privacy?: string }> }>(
     "/api/v3/wiki/tree?" + new URLSearchParams({
       ...(directory ? { directory } : {}), ...(titles ? { titles: "1" } : {}),
     }).toString()),

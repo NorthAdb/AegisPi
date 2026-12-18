@@ -123,6 +123,7 @@ export interface WebServerConfig {
   defaultPrincipalId?: string;
   operatorSettings?: ReturnType<typeof openOperatorSettings>;
   hotApplyModelSettings?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[1];
+  hotApplyBudget?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[3];
   hotApplyWorkspace?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[2];
   configuredWorkspaceReadPaths?: readonly string[];
   operatorConnections?: ReturnType<typeof openOperatorConnections>;
@@ -739,7 +740,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   registerBudget(app, services);
   registerConversationEvents(app, services);
 
-  const server = await new Promise<ServerType>((resolve, reject) => {
+  const listen = () => new Promise<ServerType>((resolve, reject) => {
     const srv = serve(
       {
         fetch: config.requestOperatorRestart ? (request) => {
@@ -760,6 +761,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       reject(err);
     };
     srv.once("error", onErr);
+  });
+  const server = await listen().catch(async (error: NodeJS.ErrnoException) => {
+    if (!config.requestOperatorRestart || error.code !== "EADDRINUSE") throw error;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return listen();
   });
   if ("keepAliveTimeout" in server) {
     (server as { keepAliveTimeout: number; headersTimeout: number }).keepAliveTimeout = 65_000;

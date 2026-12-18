@@ -315,14 +315,18 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
 export function sourceCard(input: WikiDraftInput, title?: string) {
   const { source, previous } = input;
   const noteHeading = source.content.split(/\r?\n/u, 1)[0]!;
-  const titledNote = input.pasted && source.kind === "text" && noteHeading === input.title &&
+  const titledNote = input.pasted && ["text", "batch_paste"].includes(source.kind) && (noteHeading === input.title || input.title.startsWith(noteHeading + " ")) &&
     /^[\p{L}\p{N} _+.-]{2,40}$/u.test(noteHeading) && !qualifies(noteHeading) &&
-    /^\r?\n[ \t]*\r?\n/u.test(source.content.slice(noteHeading.length));
+    /^\r?\n/u.test(source.content.slice(noteHeading.length));
   if (!["complete", "extracted"].includes(source.coverage) ||
       !["url", "text", "batch_paste"].includes(source.kind) ||
-      (input.pasted && !titledNote && !/\b[A-Za-z][\w-]+[ \t]+v?\d+\.\d+/u.test(source.content)) ||
+      (input.pasted && source.content.length > 3200) ||
       /project-test:|personal-decision:/iu.test(source.content)) return;
-  const eligible = factsOf(source).filter(fact => {
+  // A note is admissible only as a complete sequence of attributed quotations.
+  // Never detach a qualification or sort exceptions away from their antecedents.
+  const noteRows = input.pasted ? sentences(source.content)
+    .filter(unit => !(titledNote && unit.start === 0)).map(unit => parseFact(unit)) : undefined;
+  const eligible = (noteRows ?? factsOf(source)).filter(fact => {
     const text = fact.unit.text;
     // Check markup on a projection only. Keep the archived quote and its
     // offsets intact. Neither a version comparison nor a quoted package
@@ -330,9 +334,9 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     const prose = input.pasted ? text : text
       .replace(/>=(?=\s*\d)/gu, "")
       .replace(/\b(uv add|pip install) "([\w.-]+)\[[\w.,-]+\]"/gu, '$1 "$2"');
-    return !/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(text) &&
+    return (input.pasted || !/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(text)) &&
       !/^(?:read|see|visit|view|check out|learn more|click|follow|join|sponsor)\b|^copyright\b|^license\b|^star history\b|^Star 趋势|contributing guide|sponsored|sign up|advertis|observability (?:and [a-z]+ )?platform|(?:documentation|guide) is available|^explore\b|we.ve (?:built|created|released)|推广|赞助/iu.test(text) &&
-      !fact.record && !fact.context && text.length >= (titledNote ? 6 : 14) && text.length <= 420 &&
+      !fact.record && !fact.context && text.length >= (input.pasted ? 4 : 14) && text.length <= 420 &&
       /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(prose) &&
       !/https?:|[#*_]{2}/iu.test(text) &&
       source.content.indexOf(text) === source.content.lastIndexOf(text);
@@ -343,7 +347,7 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   if (input.pasted) {
     const selected = titledNote
       ? [...eligible, parseFact({ text: noteHeading, start: 0, end: noteHeading.length })] : eligible;
-    if (eligible.length > 8 || omittedQualifier(source.content, selected)) return;
+    if (noteRows?.length !== eligible.length || eligible.length > 8 || omittedQualifier(source.content, selected)) return;
     rows.push(...eligible);
   } else {
     if (/有误|更正|勘误|撤回|\b(?:correction|erratum|retracted|confined to)\b/iu.test(source.content)) return;
@@ -382,11 +386,11 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   const subject = /^[\p{L}\p{N}][\p{L}\p{N}_+-]*(?: v?\d+(?:\.\d+)+)?/u.exec(first)?.[0] ?? "";
   // Metadata only nominates a name. Require a complete token in the
   // archived body and retain the spelling found there, including case.
-  const candidate = [label, input.pasted ? undefined : input.title].map(value =>
-    value?.match(/(?:^|\s)[\w.-]+\/([\w.-]{2,64})(?=\s|:|$)/u)?.[1]).find(Boolean);
-  const repository = candidate && source.content.match(/[\p{L}\p{N}_+-]+(?:\.[\p{L}\p{N}_+-]+)*/gu)
-    ?.find(word => word.toLowerCase() === candidate.toLowerCase());
-  const heading = title ?? repository ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
+  const candidate = !input.pasted && source.kind === "url" && input.canonicalUrl?.match(
+    /^https:\/\/(?:github|gitlab)\.com\/[\w.-]+\/([\w.-]{2,64})(?=\/|[?#]|$)/iu)?.[1];
+  const repository = candidate ? source.content.match(/[\p{L}\p{N}_+-]+(?:\.[\p{L}\p{N}_+-]+)*/gu)
+    ?.find(word => word.toLowerCase() === candidate.toLowerCase()) : undefined;
+  const heading = title ?? (titledNote ? noteHeading : undefined) ?? repository ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
   if (/^(?:a|an|the)$/iu.test(heading) || /实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(heading)) return;
   if (!/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) || !source.content.includes(heading)) return;
   if (previous) {
@@ -409,10 +413,10 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     anchors(source, row), { location: "located", relation: null, support: "supported",
       applicability: "needs_recheck", by: "deterministic" }, [], i));
   const condition = (text: string) => /最低|minimum|>=\s*\d|需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d|must have|install|uv add|\d+\.\d+\+/iu.test(text);
-  claims.sort((a, b) => Number(condition(a.text)) - Number(condition(b.text)));
+  if (!input.pasted) claims.sort((a, b) => Number(condition(a.text)) - Number(condition(b.text)));
   let section = "";
   const content = render(input, heading, claims.map((c, i) => {
-    const next = condition(c.text) ? "运行条件与限制" : "要点";
+    const next = !input.pasted && condition(c.text) ? "运行条件与限制" : "要点";
     const header = section === next ? "" : "## " + next + "\n\n";
     section = next;
     return (i ? "\n" : "") + header + "> " + c.text;

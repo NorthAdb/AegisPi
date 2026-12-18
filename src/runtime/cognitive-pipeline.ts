@@ -497,7 +497,7 @@ export function createCognitivePipeline(options: {
         canCapture: active.trustProfile === "standard",
         preview(text: string, mode: CaptureMode) {
           const entries = parseCaptureBatch(text, mode);
-          return { count: entries.length, links: entries.filter(entry => entry.url && entry.text === null).length };
+          return { count: entries.length, links: new Set(entries.flatMap(entry => entry.url ? [entry.url] : [])).size };
         },
         capture(text: string, mode?: CaptureMode) {
           binding(owner);

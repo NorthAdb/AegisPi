@@ -765,7 +765,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 if (!message.failed && !message.truncated && !content.trim()) return null;
                 const answerRedacted = content.trim() === REDACTED_MARKER;
                 return <div className="chat-answer" data-message-role={message.role} key={index}>
-                  {message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
+                  {message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。</p></> :
+                    message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
                   {message.truncated && !answerRedacted && <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-caution-surface p-2 text-xs text-caution" role="status">

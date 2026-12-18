@@ -1,3 +1,4 @@
+import { streamIdleGuard } from "./pi-sdk/stream-idle.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   createAssistantMessageEventStream,
@@ -1264,18 +1265,19 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // Seal the fetch gate before releasing. A deferred SDK fetch must never
     // be able to spend a reservation after its terminal callback.
     const releaseUnsent = () => {
-      if (!cognitive || dispatched || closedBeforeSend) return;
+      if (dispatched || closedBeforeSend) return;
       closedBeforeSend = true;
       try {
         releaseBudgetReservation(config.govDb, {
-          requestId, reason: "cognitive_not_dispatched",
+          requestId, reason: cognitive ? "cognitive_not_dispatched" : "model_not_dispatched",
           evidenceRef: "pre_transport_abort:" + requestId, now: nowFn(),
         });
       } catch { /* closed database retains the conservative hold */ }
     };
+    const idle = streamIdleGuard(options?.signal);
     const guardedFetch = createGuardedModelFetch(
       (input, init) => {
-        if (closedBeforeSend || (cognitive && options?.signal?.aborted)) throw new Error("cognitive_send_cancelled");
+        if (closedBeforeSend || idle.signal.aborted) throw new Error("cognitive_send_cancelled");
         beforeSend();
         if (research && dispatched) throw new Error("research_duplicate_transport");
         dispatched = true;
@@ -1309,11 +1311,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       cacheRetention,
       sessionId,
       fetch: guardedFetch,
+      signal: idle.signal,
     };
     const streamStartedAt = performance.now();
     const underlyingStream = (() => {
       try { return modelsForRequest.streamSimple(model, ctx, enforcedOptions); }
-      catch (error) { releaseUnsent(); throw error; }
+      catch (error) { idle.close(); releaseUnsent(); throw error; }
     })();
 
     // Non-invasive streaming delta tap + S2-P0-4 authoritative host-side error reducer
@@ -1327,6 +1330,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     ], {
       mayPublish: hasVaultSources ? authorized : undefined,
       onEvent(event) {
+        if ((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta) idle.progress();
         if (event.type === "error" && event.error) {
           event.error.errorMessage = reduceAuthoritativeModelErrorCode(
             fetchBoundaryOutcome,
@@ -1375,10 +1379,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // Missing usage or transport error leaves reservation HELD for CHARGED_BOUND timeout!
     void underlyingStream.result().then(
       (finalMsg) => {
+        idle.close();
         const totalMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isTerminalError = finalMsg.stopReason === "error" || finalMsg.stopReason === "aborted";
         const reducedErrCode = isTerminalError
-          ? reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
+          ? idle.timedOut() ? "model_stream_idle" : reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
           : null;
         if (isTerminalError && fetchBoundaryOutcome?.kind !== "wire_contract_violation") releaseUnsent();
         if (owner.purpose !== "compaction") config.onStreamFinished?.({
@@ -1427,6 +1432,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         }
       },
       () => {
+        idle.close();
         // A dispatched rejection remains HELD conservatively.
         releaseUnsent();
       },
