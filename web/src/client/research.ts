@@ -50,6 +50,7 @@ type Anchor = {
 };
 export type LocatedQuote = { quote: string; anchor: Anchor };
 export type Report = {
+  comparisonClaims?: string[];
   answer?: { lines?: { text: string; claimId: string }[]; verdict: "trial" | "defer"; capabilities: string[]; limitations: string[];
     next: "compatibility" | "installation" | "cost" | "reproduction" };
   checked: { kind: "item" | "wiki" | "web"; id: string; versionId: string;

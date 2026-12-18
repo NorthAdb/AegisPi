@@ -1,3 +1,4 @@
+import { comparisonScope } from "./research-synthesis.ts";
 import { researchPremise } from "../capabilities/cognitive/watch-origins.ts";
 import { DEFAULT_TASK_LIMIT_MU } from "../governance/budget.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
@@ -110,10 +111,11 @@ export function createResearchRuntime(options: ResearchServices) {
       const view = summary(task);
       const steps = researchStepViews(h, task);
       const report = task.report as ReturnType<typeof evidence.report> | null;
+      const comparisonClaims = report?.claims?.filter(comparisonScope(view.question)).map(c => c.claimId);
       const watchable = report?.nextChecks?.map((_, index) =>
         !!researchPremise(task.request.question, report, index, task.updatedAt));
       return { ok: true as const, task: { ...view, itemIds, pages, extraPages, urls, tools, provider, modelId, slotName, steps,
-        report: task.report ? { ...record(task.report), watchable, steps, usage: view.usage } : null } };
+        report: task.report ? { ...record(task.report), comparisonClaims, watchable, steps, usage: view.usage } : null } };
     }
 
     const limits = () => ({ maxTools: 12, maxModels: 16, maxDurationMs: 3_600_000,

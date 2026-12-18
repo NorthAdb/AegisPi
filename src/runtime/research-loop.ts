@@ -216,9 +216,10 @@ export function createResearchLoop(options: ResearchServices) {
       const inputs = next ? undefined : evidence.modelInput(active);
       const pool = body && inputs?.materials.every(s => !s.supplementary || "excerpt" in s)
         ? evidencePool(body.claims, request.question) : [];
-      const synthesize = pool.length > 0 && /选型|试跑|引入|可行性|是否值得|是否适合|综合|评估|建议|对比|比较|recommend|evaluate/iu.test(request.question);
+      const synthesize = pool.length > 0 && /选型|试跑|引入|可行性|是否值得|是否适合|综合|评估|建议|对比|比较|替代|互补|recommend|evaluate|compare|replace|alternative/iu.test(request.question);
       const payload = next ? "" : synthesize
-        ? researchPayload({ question: request.question, evidence: pool.map(({id, quote}) => ({id, quote})) }, guard)
+        ? researchPayload({ question: request.question, evidence: pool.map(({ id, quote, source, limitationOnly, lead }) =>
+          ({ id, quote, source, limitationOnly, lead })) }, guard)
         : researchPayload({ question: request.question, ...inputs,
         tools: request.tools, remainingTools: request.maxTools - usage.tools,
         previous: steps.map(s => ({ action: s.action, status: s.status, result: s.result })) }, guard);
