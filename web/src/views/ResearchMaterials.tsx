@@ -31,16 +31,17 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
   const [issue, setIssue] = useState(false);
   const [filter, setFilter] = useState("");
 
+  const query = picker === "item" ? filter.trim() : "";
   useEffect(() => {
     setChoices(undefined);
     setIssue(false);
-    setFilter("");
     setNext(false);
     if (!picker) return;
     let current = true;
-    void (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => void (async () => {
       if (picker === "item") {
-        const { data } = await cognitiveApi.items(offset, "all");
+        const { data } = await cognitiveApi.materials(offset, query, controller.signal);
         if (!current) return;
         if (!data.ok) return setIssue(true);
         setNext(data.items.length === 20);
@@ -58,17 +59,18 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
         setChoices(data.files.filter(({ relPath }) => /^wiki\/topics\/[^/]+\.md$/u.test(relPath) && relPath.length <= 256)
           .map(({ relPath, title }) => ({ kind: "page", value: relPath, label: title || relPath })));
       }
-    })().catch(() => { if (current) setIssue(true); });
-    return () => { current = false; };
-  }, [picker, offset]);
+    })().catch(() => { if (current) setIssue(true); }), query ? 200 : 0);
+    return () => { current = false; clearTimeout(timer); controller.abort(); };
+  }, [picker, offset, query]);
 
   const frequencies = new Map<string, number>();
   for (const choice of choices ?? []) frequencies.set(choice.label, (frequencies.get(choice.label) ?? 0) + 1);
   const optionName = (row: Material) => row.kind === "item" || (frequencies.get(row.label) ?? 0) > 1
     ? materialName(row) : row.label;
-  const filtered = choices?.filter((row) => (row.label + " " + row.value).toLowerCase().includes(filter.toLowerCase()));
+  const filtered = picker === "item" ? choices : choices?.filter((row) => (row.label + " " + row.value).toLowerCase().includes(filter.toLowerCase()));
   const picked = (value: string) => selected.some((entry) => entry.value === value);
   const toggle = (kind: typeof picker) => {
+    setFilter("");
     setPicker(picker === kind ? undefined : kind);
     setOffset(0);
     setChoices(undefined);
@@ -93,8 +95,8 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
       </div>
       {picker && (
         <div className="research-picker">
-          {picker && <input type="search" placeholder="筛选本页标题或路径" aria-label={picker === "page" ? "筛选 Wiki 页" : "筛选归档资料标题"}
-            value={filter} onChange={(event) => setFilter(event.target.value)} />}
+          {picker && <input type="search" maxLength={128} placeholder="筛选全部标题或路径" aria-label={picker === "page" ? "筛选 Wiki 页" : "筛选归档资料标题"}
+            value={filter} onChange={(event) => { setOffset(0); setFilter(event.target.value); }} />}
           {issue ? <p role="alert">无法加载材料，请核对权限后再试。</p> :
             !filtered ? <p role="status">读取可选资料…</p> :
               !filtered.length ? <p role="status">本页没有符合条件的资料。</p> :

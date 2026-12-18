@@ -144,6 +144,16 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
       ...cognitivePagination(c), status, verdict, sourceKind, view, hideSkipped: c.req.query("hideSkipped") === "1",
     }) });
   }));
+  // Search text belongs in the request body, outside URL histories and logs.
+  app.post("/api/v3/cognitive/items/search", bodyLimit({ maxSize: 2048 }), withCognitive(async (c, service) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.query !== "string" || body.query.length > 128 || /[\u0000-\u001f]/u.test(body.query)) {
+      throw new Error("cognitive_filter_invalid");
+    }
+    return c.json({ ok: true, items: service.items({
+      ...cognitivePagination(c), view: "all", materialQuery: body.query.trim(),
+    }) });
+  }));
   app.get("/api/v3/cognitive/items/:id", withCognitive((c, service) => {
     const item = service.item(c.req.param("id") ?? "");
     return item ? c.json({ ok: true, item }) : c.json({ ok: false, error: "not_found" }, 404);

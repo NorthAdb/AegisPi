@@ -904,6 +904,8 @@ export const cognitiveApi = {
     costs: Record<"router" | "worker", number> }>("/api/v3/cognitive/costs"),
   lintStatus: () => reqJson<{ ok: boolean; start: string; end: string; zone: string; lastRunAt: number | null; canRun?: boolean }>("/api/v3/wiki/lint/status"),
   runLint: () => reqJson<{ ok: boolean }>("/api/v3/wiki/lint/run", { method: "POST" }),
+  materials: (offset: number, query: string, signal: AbortSignal) => reqJson<{ ok: boolean; items: CognitiveItemView[] }>(
+    "/api/v3/cognitive/items/search?limit=20&offset=" + offset, { method: "POST", body: JSON.stringify({ query }), signal }),
   items: (offset = 0, view: CognitiveView = "active", hideSkipped = false) => reqJson<{ ok: boolean; error?: string; canCapture: boolean; items: CognitiveItemView[] }>(
     `/api/v3/cognitive/items?limit=20&offset=${offset}&view=${view}&hideSkipped=${hideSkipped ? 1 : 0}`),
   dismiss: (id: string, dismissed: boolean) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/dismiss",
