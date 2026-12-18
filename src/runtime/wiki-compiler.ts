@@ -12,51 +12,90 @@ import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.t
 type Wiki = ReturnType<typeof createWikiStore>;
 const stale = (): never => { throw new Error("wiki_revision_stale"); };
 
-// A versioned README can mention another release in its change log. A
-// different release is not an edit target. Unversioned headings, other
-// products and explicit links still require the original ambiguity check.
+// Only an independently headed document can distinguish its own product
+// from a tool mentioned inside a paragraph. A separate statement about
+// another page, explicit link or competing title remains ambiguous.
+function documentTopic(body: string, title?: string) {
+  if (!title || body.includes("[[")) return;
+  const first = body.split(/\r?\n/u, 1)[0]!.trim();
+  const repo = /(?:^|\s)[\w.-]+\/([\w.-]{2,64})(?=\s|:|$)/u.exec(title)?.[1];
+  const name = first === title && /^[\p{L}][\p{L}\p{N}_+.-]+(?: v?\d+(?:\.\d+)+)?$/u.test(first)
+    ? first : repo;
+  if (!name) return;
+  const product = name.split(" ")[0]!.toLowerCase();
+  const intro = body.split(/\r?\n\s*\r?\n/u).slice(first === name ? 1 : 0, 4);
+  if (intro.some(line => line.toLowerCase().startsWith(product + " ") &&
+      !/^v?\d/u.test(line.slice(product.length + 1)) && /[。.！!]$/u.test(line))) return name;
+}
+
+function noteTitle(item: CognitiveItem, body: string) {
+  if (item.source_kind !== "text" || item.canonical_url || !/\r?\n[ \t]*\r?\n/u.test(body)) return;
+  return Array.from(item.title).slice(0, 12).join("") || "未命名";
+}
+
+export function isolatedNote(item: CognitiveItem, body: string, target: string) {
+  const note = noteTitle(item, body);
+  return !!note && target === notePath(item, body, note) && !JSON.parse(item.connections_json ?? "[]").length;
+}
+
+function notePath(item: CognitiveItem, body: string, note: string) {
+  return topicPath("笔记-" + note + "-" + sha256Hex(body).slice(0, 8), item.item_id);
+}
+
 export function matchingTargets(knowledge: Wiki, body: string, except?: string, documentTitle?: string) {
   const versioned = /^([a-z][\w.+-]*) v?(\d+(?:\.\d+)+)$/iu;
   const release = documentTitle && body.startsWith(documentTitle + "\n\n") ? versioned.exec(documentTitle) : null;
   const normal = (s: string) => s.normalize("NFC").trim().toLowerCase();
   const words = (s: string) => normal(s).match(/[\p{L}\p{N}]+/gu) ?? [];
   const document = normal(body);
+  const topic = documentTopic(body, documentTitle);
+  const starts = topic ? document.split(/[\r\n。！？；;]+|[.!?]\s+|\s+(?:and|vs\.?|versus|while|whereas|与|和|对比)\s+/u)
+    .map(line => line.trimStart()) : [];
+  const topicWords = topic && " " + words(topic).join(" ") + " ";
   const stream = " " + words(body).join(" ") + " ";
   return knowledge.relatedTitles(except).flatMap(hit => {
     const title = normal(hit.title);
+    if (topic && title !== normal(topic) && hit.aliases?.some(alias => normal(alias) === normal(topic))) {
+      return [{ path: hit.path, position: 0, competing: true }];
+    }
     const other = release && versioned.exec(title);
     if (release && other && normal(release[1]!) === other[1] && release[2] !== other[2]) return [];
     if (title.length < 2 || !/\p{L}/u.test(title)) return [];
     const position = /\p{Script=Han}/u.test(title) ? document.indexOf(title) :
       stream.indexOf(" " + words(title).join(" ") + " ");
-    return position < 0 ? [] : [{ path: hit.path, position }];
+    if (position < 0) return [];
+    if (topic && !starts.some(line => line.startsWith(title)) &&
+        !topicWords?.includes(" " + words(title).join(" ") + " ")) return [];
+    return [{ path: hit.path, position, competing: !!topic && normal(topic) !== title }];
   });
 }
 
 // Discovery is separate from proof. Neither the generated page name nor the
 // model's preferred relation/path grants permission to create or replace a topic.
 function selectTarget(knowledge: Wiki, item: CognitiveItem, body: string, linked: boolean) {
+  // Legacy text records can be ordinary single-statement revisions.
+  // Keep a multi-paragraph note separate from the tools it mentions.
+  const note = noteTitle(item, body);
+  if (note) {
+    return { target: notePath(item, body, note), ambiguous: linked };
+  }
   knowledge.reconcile();
   const query = relatedQuery(item.title, body, JSON.parse(item.triage_json!));
   const { hits, coverage } = knowledge.search(query, 5, "related");
   if (coverage.indexLag) return stale();
-  // Legacy text records can be ordinary single-statement revisions.
-  // Keep a multi-paragraph note separate from the tools it mentions.
-  if (item.source_kind === "text" && !item.canonical_url && /\r?\n[ \t]*\r?\n/u.test(body)) {
-    return { target: topicPath("笔记-" + item.item_id, item.item_id), ambiguous: false };
-  }
   const matches = matchingTargets(knowledge, body, undefined, !linked && item.canonical_url ? item.title : undefined);
   // A multi-topic source may still be useful to the operator. Keep one
   // deterministic comparison, but no writable proposal until disambiguated.
   matches.sort((a, b) => a.position - b.position || (a.path < b.path ? -1 : 1));
   // An omitted title may withhold authority but cannot add a model input.
   const ranked = matches.find(match => hits.some(hit => hit.path === match.path));
-  if (ranked) return { target: ranked.path, ambiguous: matches.length !== 1 };
+  if (ranked) return { target: ranked.path, ambiguous: ranked.competing || matches.length !== 1 };
   if (linked) {
     if (!hits.length) return stale();
     return { target: hits[0]!.path, ambiguous: true };
   }
-  return { target: topicPath(item.title, item.item_id), ambiguous: matches.length > 0 };
+  const name = item.canonical_url && documentTopic(body, item.title) || item.title;
+  return { target: topicPath(name, item.item_id), ambiguous: matches.length > 0 };
 }
 
 function topicPath(title: string, fallback: string) {
@@ -98,10 +137,11 @@ export function createWikiCompiler(options: {
     const selected = validLinks ? links.filter(row => row.path === target) : [];
     // Never create a synonym for an unresolved link; in a rebuild the old
     // page may have changed, so discard stale link text and re-read both sides.
+    const note = noteTitle(item, body);
     const uncertain = ambiguous || Boolean(validLinks && selected.length !== 1);
     const quote = selected[0]?.evidence;
     const base = knowledge.topicSnapshot(target);
-    if (selected.length && !base) return stale();
+    if (selected.length && !base || note && base) return stale();
     const previous = base && snapshot(target, "wiki_file",
       base.sizeBytes === Buffer.byteLength(base.content) ? base.content : "\ufeff" + base.content,
       base.contentDigest, "complete", "wiki");
@@ -114,20 +154,22 @@ export function createWikiCompiler(options: {
           now.content_sha256 !== source.contentSha256 || policy !== vaultPolicyRevision(db, owner)) stale();
     };
     check();
+    const excerpt = !uncertain && (!input.pasted || note) ? sourceCard(input, rename?.title) : undefined;
     function persist(raw: string, finishRequest: boolean, extract = false) {
       check();
       const verified = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
       // Reformat grounded statements only. A missing or contradicted claim
       // must stay visible as a blocked draft, even for a brand-new topic.
       const document = !input.pasted && /\r?\n[ \t]*\r?\n/u.test(source.content.trim());
-      const card = extract ? sourceCard(input, rename?.title) : !verified.approved && !uncertain && verified.gaps.every(g =>
+      const card = extract ? excerpt : !verified.approved && !uncertain && verified.gaps.every(g =>
         ["heading_unbound", "heading_mismatch", "compound_claim"].includes(g) ||
         document && ["qualifier_omitted", "missing_version"].includes(g))
         ? sourceCard(input, rename?.title) : undefined;
       const result = card ?? verified;
       if (card) raw = "# " + card.heading + "\n" + card.claims.map(c => c.text).join("\n");
       // A competing page can arrive while the worker is running.
-      const ambiguousNow = uncertain || matchingTargets(knowledge, body, target, !links.length && item.canonical_url && !rename ? item.title : undefined).length > 0;
+      const ambiguousNow = uncertain || !isolatedNote(item, body, target) &&
+        matchingTargets(knowledge, body, target, !links.length && item.canonical_url && !rename ? item.title : undefined).length > 0;
       if (ambiguousNow) result.gaps.push("target_ambiguous");
       const summary = result.approved && !ambiguousNow ? result.claims.find(claim => claim.anchors[0]?.basis === "archived_body" &&
         (claim.assessment as { support?: string }).support === "supported")?.text : null;
@@ -142,10 +184,7 @@ export function createWikiCompiler(options: {
     }
     return {
       target, newPage: !previous,
-      // Only web documents have independently delimited paragraphs. A
-      // shortened paste title says nothing about the scope of the next sentence.
-      excerpt: !uncertain && !previous && !input.pasted
-        ? sourceCard(input, rename?.title) : undefined,
+      excerpt,
       material: compileMaterial(input),
       propose: (raw: string) => persist(raw, false),
       complete: (raw: string, extract = false) => persist(raw, true, extract),

@@ -310,13 +310,17 @@ export function verifyWikiDraft(input: WikiDraftInput, content: string) {
   return result(rendered);
 }
 
-// A new source card quotes archived text only. It never upgrades a model
-// assertion, creates a verified observation or merges an existing topic.
+// Source cards quote archived text only. An update appends an attributed
+// excerpt to a matching card, without revising the old claims or their scope.
 export function sourceCard(input: WikiDraftInput, title?: string) {
   const { source, previous } = input;
-  if (previous || input.quote || !["complete", "extracted"].includes(source.coverage) ||
+  const noteHeading = source.content.split(/\r?\n/u, 1)[0]!;
+  const titledNote = input.pasted && source.kind === "text" && noteHeading === input.title &&
+    /^[\p{L}\p{N} _+.-]{2,40}$/u.test(noteHeading) && !qualifies(noteHeading) &&
+    /^\r?\n[ \t]*\r?\n/u.test(source.content.slice(noteHeading.length));
+  if (!["complete", "extracted"].includes(source.coverage) ||
       !["url", "text", "batch_paste"].includes(source.kind) ||
-      (input.pasted && !/\b[A-Za-z][\w-]+[ \t]+v?\d+\.\d+/u.test(source.content)) ||
+      (input.pasted && !titledNote && !/\b[A-Za-z][\w-]+[ \t]+v?\d+\.\d+/u.test(source.content)) ||
       /project-test:|personal-decision:/iu.test(source.content)) return;
   const eligible = factsOf(source).filter(fact => {
     const text = fact.unit.text;
@@ -324,11 +328,11 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     // offsets intact. Neither a version comparison nor a quoted package
     // extra can open an HTML tag, a Markdown link or a Wiki link here.
     const prose = input.pasted ? text : text
-      .replace(/>=(?=\d)/gu, "")
+      .replace(/>=(?=\s*\d)/gu, "")
       .replace(/\b(uv add|pip install) "([\w.-]+)\[[\w.,-]+\]"/gu, '$1 "$2"');
     return !/实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(text) &&
-      !/^(?:read|see|visit|view|check out|learn more|click|follow|join|sponsor)\b|contributing guide|sponsored|sign up|advertis|observability (?:and [a-z]+ )?platform|(?:documentation|guide) is available|^explore\b|we.ve (?:built|created|released)|推广|赞助/iu.test(text) &&
-      !fact.record && !fact.context && text.length >= 14 && text.length <= 420 &&
+      !/^(?:read|see|visit|view|check out|learn more|click|follow|join|sponsor)\b|^copyright\b|^license\b|^star history\b|^Star 趋势|contributing guide|sponsored|sign up|advertis|observability (?:and [a-z]+ )?platform|(?:documentation|guide) is available|^explore\b|we.ve (?:built|created|released)|推广|赞助/iu.test(text) &&
+      !fact.record && !fact.context && text.length >= (titledNote ? 6 : 14) && text.length <= 420 &&
       /^[\p{L}\p{N}][^\r\n<>\x60[\]{}|\\]*[.!?。！？]$/u.test(prose) &&
       !/https?:|[#*_]{2}/iu.test(text) &&
       source.content.indexOf(text) === source.content.lastIndexOf(text);
@@ -337,7 +341,9 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   // Only separately delimited web paragraphs can stand on their own.
   const rows: Fact[] = [];
   if (input.pasted) {
-    if (eligible.length > 8 || omittedQualifier(source.content, eligible)) return;
+    const selected = titledNote
+      ? [...eligible, parseFact({ text: noteHeading, start: 0, end: noteHeading.length })] : eligible;
+    if (eligible.length > 8 || omittedQualifier(source.content, selected)) return;
     rows.push(...eligible);
   } else {
     if (/有误|更正|勘误|撤回|\b(?:correction|erratum|retracted|confined to)\b/iu.test(source.content)) return;
@@ -345,7 +351,7 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     const blocks = source.content.split(/\r?\n[ \t]*\r?\n/u);
     // Triage may rank complete archived paragraphs, never supply their text.
     const hints = new Set((input.takeaways ?? []).flatMap(t => t.match(/\d+(?:\.\d+)+|(?:pip install|uv add|npm install) [\w.-]+/giu) ?? []));
-    const priority = (s: string) => [...hints].some(hint => s.includes(hint)) ? 4 : /(?:需要|requires?) .{0,48}\d+\.\d+|预览版|暂不支持|仅支持|preset is under|(?:pip|npm) install|uv add|runtime|\d+\.\d+\+|\w+\.v\d/iu.test(s) ? 3 :
+    const priority = (s: string) => [...hints].some(hint => s.includes(hint)) ? 4 : /(?:需要|requires?) .{0,48}\d+\.\d+|预览版|暂不支持|仅支持|preset is under|(?:pip|npm) install|uv add|runtime|minimum|最低|>=\s*\d|\d+\.\d+\+|\w+\.v\d/iu.test(s) ? 3 :
       /运行环境|依赖|限制|requires?|dependencies|runtime|framework|validation/iu.test(s) ? 2 : 0;
     const prerequisite = /\bmust have [\w.-]+ .{0,80}\d+\.\d+|\binstall with (?:uv add|pip install|npm install)\b/iu;
     // A complete standalone prerequisite may sit next to navigation or a numbered step.
@@ -356,7 +362,17 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     }
     for (const block of blocks.sort((a, b) => priority(b) - priority(a))) {
       const paragraph = sentences(block).filter(unit => !/^\d+\.$/u.test(unit.text)).map(unit => byText.get(unit.text));
-      if (paragraph.every((row): row is Fact => !!row) && rows.length + paragraph.length <= 8) rows.push(...paragraph.filter(row => !rows.includes(row)));
+      if (!paragraph.every((row): row is Fact => !!row)) continue;
+      const additions = paragraph.filter(row => !rows.includes(row));
+      if (rows.length + additions.length <= 8) rows.push(...additions);
+    }
+    // A short exception can fail the prose filter or fall beyond the quota.
+    // Never publish the preceding sentence in isolation in that case.
+    const chosen = new Set(rows.map(row => row.unit.start));
+    for (const row of rows) {
+      const following = sentences(source.content.slice(row.unit.end), row.unit.end)[0];
+      if (following && !chosen.has(following.start) &&
+          /^(?:仅|只在|例外|除非|但|不支持|only\b|except\b|unless\b|however\b|but\b|not\b)/iu.test(following.text)) return;
     }
   }
   rows.sort((a, b) => a.unit.start - b.unit.start);
@@ -373,10 +389,26 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
   const heading = title ?? repository ?? (label && /^[\p{L}\p{N} _+.-]{2,40}$/u.test(label) ? label : subject.slice(0, 40));
   if (/^(?:a|an|the)$/iu.test(heading) || /实测|已验证|验证通过|本项目|\b(?:verified|tested|our tests?|project_verified)\b/iu.test(heading)) return;
   if (!/^[\p{L}\p{M}\p{N} _+.-]{1,80}$/u.test(heading) || !source.content.includes(heading)) return;
+  if (previous) {
+    if (input.pasted || previous.coverage !== "complete" || headingOf(previous.content) !== heading ||
+        source.content.split(/\r?\n/u, 1)[0] !== heading ||
+        !previous.content.includes("资料摘录，未作项目验证。") ||
+        /project-test:|personal-decision:|\x60{3}|~{3}/iu.test(previous.content)) return;
+    const prior = new Set(Array.from(previous.content.matchAll(/^> (.+)\[\^src-[a-f0-9]{24}\]\r?$/gmu), m => m[1]));
+    if (!prior.size || rows.every(row => prior.has(row.unit.text))) return;
+    // Keep a whole paragraph when an exception or a premise changes.
+    const additions = source.content.split(/\r?\n[ \t]*\r?\n/u).filter(block =>
+      rows.some(row => !prior.has(row.unit.text) && block.includes(row.unit.text)));
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (!additions.some(block => block.includes(rows[i]!.unit.text))) rows.splice(i, 1);
+    }
+  }
+  if (input.quote !== undefined && (!previous || locateWikiQuote(source, input.quote).status !== "located" ||
+      !rows.some(row => row.unit.text.includes(input.quote!)))) return;
   const claims = rows.map((row, i) => claim(row.unit.text, { ...row, origin: "external_claim" },
     anchors(source, row), { location: "located", relation: null, support: "supported",
       applicability: "needs_recheck", by: "deterministic" }, [], i));
-  const condition = (text: string) => /需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d|must have|install|uv add|\d+\.\d+\+/iu.test(text);
+  const condition = (text: string) => /最低|minimum|>=\s*\d|需要|依赖|预览|限制|不支持|requires?|dependencies|only|under \d|must have|install|uv add|\d+\.\d+\+/iu.test(text);
   claims.sort((a, b) => Number(condition(a.text)) - Number(condition(b.text)));
   let section = "";
   const content = render(input, heading, claims.map((c, i) => {
@@ -386,6 +418,12 @@ export function sourceCard(input: WikiDraftInput, title?: string) {
     return (i ? "\n" : "") + header + "> " + c.text;
   }));
   if (!content) return;
+  if (previous) {
+    const appended = previous.content + "\n\n## 新增资料摘录\n\n未作项目验证。请对照旧资料核对版本与例外，原判断保留。\n\n" +
+      content.slice(previous.content.length).trimStart().replace(/^## /gmu, "### ");
+    if (appended.length > 24_000) return;
+    return { approved: true, content: appended, claims, gaps: [] as string[], relation: "unclear" as const, heading };
+  }
   return { approved: true, content: content.replace("# " + heading + "\n",
     "# " + heading + "\n\n资料摘录，未作项目验证。请结合原文核对适用范围和例外。\n\n"),
     claims, gaps: [] as string[], relation: null, heading };

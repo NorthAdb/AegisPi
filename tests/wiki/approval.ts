@@ -59,8 +59,12 @@ function fixture(dir: string) {
       versionId: version.versionId, digest: version.digest });
     return grantModelDisclosure(db, { ...owner, ...worker, sourceType: "vault_read", sourceId, now: Date.now() }).grant_id;
   }
-  function capture(body: string, restricted = false) {
-    const { item } = store.enqueue(owner, { ...parseCaptureBatch(body)[0]!, kind: "batch_paste" });
+  function capture(body: string, restricted = false, kind: "batch_paste" | "url" | "text" = "batch_paste") {
+    const entry = kind !== "url" ? parseCaptureBatch(body, kind === "text" ? "note" : "auto")[0]! : {
+      text: body, hash: sha256Hex(body), title: body.split("\n")[0]!,
+      url: "https://example.org/" + sha256Hex(body),
+    };
+    const { item } = store.enqueue(owner, { ...entry, kind });
     const id = item.item_id;
     const get = () => store.getItem(owner, id)!;
     const raw = archivePath(item, sha256Hex(body), "UTC");
@@ -76,7 +80,7 @@ function fixture(dir: string) {
     assert.ok(store.updateItem(owner, id, "TRIAGING", "LINKING", { verdict: "worth_reading",
       triage_json: JSON.stringify({ verdict: "worth_reading", takeaways: [body] }), critique_json: "{}" }));
     origin.record("triage", id, triageDigest(get()));
-    assert.ok(store.updateItem(owner, id, "LINKING", "READY", { connections_json: "[]" }));
+    assert.ok(store.updateItem(owner, id, "LINKING", "READY", { connections_json: "[]", compile_requested: kind === "batch_paste" ? 0 : 1 }));
     function prepare() {
       const { knowledge, disclosure } = open();
       disclosure.capture(get(), contentDigest);
@@ -213,6 +217,63 @@ function conflict(f: Fixture) {
   assert.deepEqual(f.events, [ticket.id]);
   assert.equal(f.read("wiki/index.md"), "# Wiki index\n");
   assert.equal(f.read("wiki/log.md"), "# Wiki log\n");
+}
+
+function aliasConflict(f: Fixture) {
+  const source = "Atlas\n\nAtlas exports reports using Quill.";
+  const planned = f.capture(source, false, "url").prepare();
+  assert.ok(planned.excerpt);
+  const row = planned.complete("# Atlas\nAtlas exports reports using Quill.", true);
+  const ticket = f.approve(row);
+  f.edit("wiki/topics/alternate.md", "---\naliases: [Atlas, Atlas CLI]\n---\n# 地图册\n手动记录。\n");
+  assert.throws(() => f.open().apply(ticket.id, ticket.digest), stale);
+  assert.equal(f.status(ticket.id), "SUPERSEDED");
+  const next = f.capture(source.replace("reports", "maps"), false, "url").prepare();
+  assert.equal(next.excerpt, undefined);
+  assert.deepEqual(f.writes, []);
+}
+
+function documents(f: Fixture) {
+  const tool = "wiki/topics/Quill.md";
+  f.edit(tool, "# Quill\nHandwritten notes.\n");
+  const source = "Atlas 2.0\n\nAtlas exports reports using Quill.\n\nRequires Engine >= 3.10.\n\nCopyright 2026.";
+  const draft = f.capture(source, false, "url").prepare();
+  assert.equal(draft.target, "wiki/topics/topic-Atlas-2-0.md");
+  assert.ok(draft.excerpt);
+  const first = draft.complete("# Atlas 2.0\nAtlas exports reports using Quill.", true);
+  assert.match(first.proposed_content, /Requires Engine >= 3.10/);
+  assert.doesNotMatch(first.proposed_content, /Copyright/u);
+  const a = f.approve(first);
+  assert.equal(f.open().apply(a.id, a.digest)?.status, "APPLIED");
+  const old = f.read(draft.target) + "\n保留人工判断。\n";
+  f.edit(draft.target, old);
+  const update = f.capture(source.replace("3.10", "3.11"), false, "url").prepare();
+  assert.equal(update.target, draft.target);
+  assert.ok(update.excerpt);
+  const second = update.complete("# Atlas 2.0\nBad rewrite.", true);
+  assert.ok(second.proposed_content.startsWith(old));
+  assert.match(second.proposed_content.slice(old.length), /Requires Engine >= 3.11/);
+  assert.doesNotMatch(second.proposed_content.slice(old.length), /exports reports|Bad rewrite/);
+  const b = f.approve(second);
+  assert.equal(f.open().apply(b.id, b.digest)?.status, "APPLIED");
+  assert.equal(f.read(tool), "# Quill\nHandwritten notes.\n");
+  const competing = f.capture("Atlas 2.0\n\nAtlas exports reports.\n\nQuill imports reports.", false, "url").prepare();
+  assert.equal(competing.excerpt, undefined);
+  f.edit("wiki/topics/other.md", "# Atlas 2.0\nOther project.\n");
+  assert.equal(f.capture(source.replace("3.10", "4.0"), false, "url").prepare().excerpt, undefined);
+}
+
+function notes(f: Fixture) {
+  f.edit("wiki/topics/Quill.md", "# Quill\nHandwritten notes.\n");
+  const body = "选型记录\n\nAtlas 2.0 works with Quill.\n\nQuill 3.0 exports reports.";
+  const draft = f.capture(body, false, "text").prepare();
+  assert.match(draft.target, /^wiki\/topics\/topic-笔记-选型记录-[a-f0-9]{8}\.md$/u);
+  assert.ok(draft.excerpt);
+  const proposal = draft.complete("# 选型记录\n" + body, true);
+  const a = f.approve(proposal);
+  assert.equal(f.open().apply(a.id, a.digest)?.status, "APPLIED");
+  assert.equal(f.read("wiki/topics/Quill.md"), "# Quill\nHandwritten notes.\n");
+  assert.deepEqual(f.writes.filter(path => path.startsWith("wiki/topics/")), [draft.target]);
 }
 
 function ambiguous(f: Fixture) {
@@ -378,7 +439,7 @@ async function lint(f: Fixture) {
   assert.equal(f.conflicts().length, 1);
 }
 
-for (const check of [rejectBlocked, excerptScope, rebuild, revoke, conflict, ambiguous, legacy, lint,
+for (const check of [documents, notes, aliasConflict, rejectBlocked, excerptScope, rebuild, revoke, conflict, ambiguous, legacy, lint,
   ambiguousBeyondTopFive, uniqueBeyondTopFive, competingTitleDuringWorker, competingTitleBeforeApply, historicalReceipt]) {
   const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m2-decisions-"));
   try {

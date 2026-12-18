@@ -19,6 +19,19 @@ type Document = { id: number; rel_path: string; digest: string; version_id: stri
 const partition = "principal_id=? AND scope_id=? AND vault_binding=?";
 export const topic = /^wiki\/topics\/(?!\.)[^/\\]{1,100}\.md$/u;
 
+function aliasField(content: string) {
+  return /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content)?.[1]
+    ?.match(/^alias(?:es)?:[^\r\n]*(?:\r?\n[ \t]*- [^\r\n]*)*/imu)?.[0] ?? "";
+}
+
+// An explicit alias can veto a new topic, never authorize a merge.
+// Only simple scalar names in inline and indented lists participate.
+function declaredAliases(content: string) {
+  return aliasField(content).replace(/^alias(?:es)?:/iu, "").replace(/^\s*- +/gmu, "")
+    .split(/[\[\],\r\n]/u).map(name => name.trim().replace(/^["']|["']$/gu, ""))
+    .filter(name => /^[\p{L}\p{N} _+.-]{2,80}$/u.test(name));
+}
+
 export function createWikiIndex(options: {
   db: DatabaseSync; owner: CognitiveOwner; root: string; guard: (text: string) => void;
   mayDisclose: (content: string, file: File) => boolean;
@@ -84,7 +97,7 @@ export function createWikiIndex(options: {
     return pathsInVault().flatMap(path => {
       if (path === except) return [];
       const page = inspect(path, "related");
-      return page ? [{ path, title: page.title }] : [];
+      return page ? [{ path, title: page.title, aliases: declaredAliases(page.file.content) }] : [];
     });
   }
 
@@ -144,8 +157,7 @@ export function createWikiIndex(options: {
       if (!hit) return [];
       // Reward distinct terms before repetition. A frontmatter alias is only
       // evidence when its literal bytes are present in the visible document.
-      const aliases = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content)?.[1]
-        ?.match(/^aliases?:[^\r\n]*(?:\r?\n[ \t]*- [^\r\n]*)*/imu)?.[0] ?? "";
+      const aliases = aliasField(content);
       const terms = occurrences(content, values);
       const lines = linesOf(content);
       if (lines.some(l => l.type === "heading" && l.start <= hit!.offset && hit!.offset < l.end)) {
