@@ -35,6 +35,8 @@ writeFileSync(path.join(vaultRoot, "wiki/topics/LocalOnlyG05.md"), [
   "",
 ].join("\n"));
 
+writeFileSync(path.join(vaultRoot, "wiki/topics/Citation.md"),
+  "[^src-abcd1234]: CitationNeedle 仅在离线环境验证。urn:aegispi:source:abcd1234\n");
 const fake = await startFakeModelServer(path.join(root, "fake"));
 let fixture: Awaited<ReturnType<typeof openCognitiveFixture>> | undefined;
 let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
@@ -114,6 +116,7 @@ try {
   })()`);
   await cdp.waitFor("!!document.querySelector('[data-view-panel=\"chat\"]')");
 
+  const coldChatMs = await cdp.evalJs<number>("Math.round(performance.now())");
   // Verify sidebar badge & conservative billing (boundMu > 0)
   await cdp.waitFor("document.querySelector('[data-nav-approval-badge]')?.textContent === '1'", 40_000);
   assert.ok(await cdp.evalJs("Boolean(document.querySelector('[data-sidebar-bound-mu]'))"), "sidebar must show conservative billing when boundMu > 0");
@@ -166,10 +169,12 @@ try {
 
   const reqsBeforeReaderClose = (await fake.stats()).totalPhysicalRequests;
   const tabsToWorkspace = await tabUntilFocused('[data-nav-view="workspace"]');
+  await cdp.evalJs("window.workspaceStart = performance.now()");
   keyboardSteps.push(`Tab x${tabsToWorkspace} -> Enter [data-nav-view="workspace"]`);
   await pressKey("Enter", "Enter", 13);
   await cdp.waitFor("!!document.querySelector('[data-wiki-search-input]')");
 
+  const firstWorkspaceMs = await cdp.evalJs<number>("Math.round(performance.now() - window.workspaceStart)");
   const tabsToSearchInput = await tabUntilFocused('[data-wiki-search-input]');
   keyboardSteps.push(`Tab x${tabsToSearchInput} -> focus [data-wiki-search-input]`);
   await cdp.send("Input.insertText", { text: "微信检索 22.23.5" });
@@ -245,6 +250,14 @@ try {
   await cdp.waitFor("!!window.release_search");
   assert.equal(await cdp.evalJs("document.querySelectorAll('[data-wiki-hit],[data-wiki-located],[data-wiki-search-meta]').length"), 0,
     "pending search must remove the previous cards, controls and counts");
+  await clickConsole(cdp, '[data-action="wiki-search-clear"]');
+  await cdp.evalJs("window.release_search(); true");
+  await cdp.waitFor("window.released_search");
+  assert.equal(await cdp.evalJs("document.querySelectorAll('[data-wiki-hit]').length"), 0);
+  assert.equal(await cdp.evalJs("document.activeElement.matches('[data-wiki-search-input]')"), true);
+  await cdp.evalJs("delete window.release_search");
+  await clickConsole(cdp, '[data-action="wiki-search-submit"]');
+  await cdp.waitFor("!!window.release_search");
   await cdp.evalJs("window.release_search(); true");
   await cdp.waitFor("document.querySelector('[data-wiki-hit]')?.textContent.includes('仅本地私密参考')");
   await cdp.evalJs("window.restoreTransport(); window.release_locate(); true");
@@ -300,6 +313,16 @@ try {
   const fileReadsAfter404 = await cdp.evalJs<number>("window.__g05Requests.filter(r => r.url.includes('/api/v3/wiki/file')).length");
   assert.equal(fileReadsAfter404, fileReadsBefore409, "404 must never fallback to path read");
 
+  await cdp.evalJs(`(() => {
+    const input = document.querySelector('[data-wiki-search-input]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'CitationNeedle');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await clickConsole(cdp, '[data-action="wiki-search-submit"]');
+  await cdp.waitFor("document.querySelector('[data-wiki-hit]')?.textContent.includes('仅在离线环境验证')");
+  await clickConsole(cdp, '[data-action="wiki-locate"]');
+  await cdp.waitFor("document.querySelector('[data-wiki-located-text]')?.textContent.includes('[^src-abcd1234]: CitationNeedle')");
+
   // The file browser is a separate explicit read. A failed re-read must
   // discard the previous body, including after collapse and reopen.
   await clickConsole(cdp, "[data-vault-toggle]");
@@ -338,9 +361,16 @@ try {
   await cdp.send("Page.reload", {});
   await cdp.waitFor("window.captureWrites === 0 && document.querySelectorAll('[data-cognitive-item]').length === 2 && [...document.querySelectorAll('[data-cognitive-item]')].every(el => el.textContent.includes('已消化'))");
   assert.equal(rows(), 2);
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", windowsVirtualKeyCode: 75 });
+  await cdp.waitFor("!!document.querySelector('[data-command-panel]')");
+  await cdp.send("Input.insertText", { text: "检索知识库正文" });
+  await cdp.waitFor("!!document.querySelector('[data-command=wiki-search]')");
+  await pressKey("Enter", "Enter", 13);
+  await cdp.waitFor("document.activeElement.matches('[data-wiki-search-input]')");
   const store = createCognitiveStore(govDb);
   const cogOwner = cognitive.console(owner.principalId, owner.scopeId).owner;
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 19; i++) {
     const { item } = store.enqueue(cogOwner, { url: null, hash: "touch-" + i, title: "移动端测试资料 " + i,
       text: "Synthetic scroll fixture " + i, kind: "batch_paste", warnings: [], now: now - 5000 - i });
     store.updateItem(cogOwner, item.item_id, "QUEUED", "FAILED", { error_code: "capture_web_unavailable" });
@@ -403,6 +433,18 @@ try {
   assert.equal((await fake.stats()).totalPhysicalRequests, beforeClose);
   await captureConsole(cdp, undefined, "g05-mobile-inbox-list");
 
+  // An off-page item uses the single-item projection after reload.
+  await tap('[aria-label="资料分页"] button:last-child');
+  await cdp.waitFor("document.querySelector('[data-inbox-page-footer]')?.textContent.includes('第 2 页') && document.querySelectorAll('[data-cognitive-item]').length === 1");
+  await tap('[data-cognitive-item]');
+  const excerpt = await cdp.waitFor<string>("document.querySelector('.inbox-quote-block p')?.textContent");
+  assert.equal(excerpt, "Synthetic scroll fixture 18");
+  await cdp.waitFor("location.hash === '#approvals/item'");
+  await cdp.send("Page.reload", {});
+  await cdp.waitFor("document.querySelector('.inbox-quote-block p')?.textContent === 'Synthetic scroll fixture 18' && document.querySelectorAll('[data-cognitive-item]').length === 21");
+  assert.equal(await cdp.evalJs("window.captureWrites"), 0);
+  assert.equal((await fake.stats()).totalPhysicalRequests, beforeClose);
+
   // 7. Logout clears state cleanly
   await clickConsole(cdp, '[data-open-drawer="threads"]');
   await clickConsole(cdp, '[data-action="logout"]');
@@ -410,11 +452,12 @@ try {
 
   console.log(JSON.stringify({
     status: "PASS",
+    coldChatMs, firstWorkspaceMs, shortcutFocused: true, cancelLateSearch: true,
     keyboardOnlyFlow: { passed: true, steps: keyboardSteps, pointerActivations, activations },
     c2SearchLocate: { byteMatched: true, localOnlyVisibleLocally: true, localOnlyModelLeaks: 0, handled409: true, handled404: true, pathFallbacks: 0 },
     noDuplicateOnRefresh: true,
     droppedAcknowledgement: true, revokedScopePurged: true, delayedLocationDiscarded: true,
-    mobile: { scrollTop, focusRestored: true, zoom: 2, touch: true },
+    mobile: { offPageExcerptRestored: true, scrollTop, focusRestored: true, zoom: 2, touch: true },
     noResearchOnReaderClose: true,
     sidebarBadgeVerified: true,
     boundMuDisplayed: true,

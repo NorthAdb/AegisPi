@@ -126,6 +126,14 @@ try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   const equal = cookie.indexOf("=");
   await cdp.send("Network.setCookie", { url: origin, name: cookie.slice(0, equal), value: cookie.slice(equal + 1), httpOnly: true });
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: String.raw`
+    window.vaultRequests = 0;
+    const send = window.fetch;
+    window.fetch = (input, init) => {
+      if (/^\/api\/v3\/(wiki|cognitive|research|watch|radar)\//.test(new URL(input.url ?? input, location.href).pathname)) window.vaultRequests++;
+      return send(input, init);
+    };
+  ` });
   await cdp.send("Page.navigate", { url: origin });
   assert.ok((await json("/api/conversations")).conversations.length >= 12);
   try {
@@ -154,6 +162,14 @@ try {
   const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidenceDir && path.join(evidenceDir, "r14a");
   const shots = await reviewConsoleThemes(cdp, out, "sidebar");
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", windowsVirtualKeyCode: 75 });
+  await cdp.waitFor("!!document.querySelector('[data-command-panel]')");
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp.waitFor("!document.querySelector('[data-command-panel]')");
+  await clickConsole(cdp, '[data-nav-view="approvals"]');
+  await cdp.waitFor("!!document.querySelector('[data-view-panel=approvals]')");
   await clickConsole(cdp, '[data-nav-view="workspace"]');
   await cdp.waitFor("Boolean(document.querySelector('[data-advanced-workspace]'))");
   if (!await cdp.evalJs("document.querySelector('[data-advanced-workspace]').open")) {
@@ -171,6 +187,7 @@ try {
   await clickConsole(cdp, '[data-nav-view="memory"]');
   await cdp.waitFor("Boolean(document.querySelector('[data-memory-editor] textarea'))");
   assert.equal(await cdp.evalJs("document.querySelector('[data-memory-editor] textarea').value"), "Synthetic memory draft");
+  assert.equal(await cdp.evalJs("window.vaultRequests"), 0, "unbound navigation must not probe Vault endpoints");
 
   if (process.platform === "win32") {
     const command = `

@@ -11,12 +11,13 @@ import { BudgetCharts } from "../components/BudgetCharts";
 import { SortableTable } from "../components/SortableTable";
 
 interface MemoryViewProps {
+  vaultEnabled: boolean;
   principalId: string;
   runtimeEpoch: string;
   onToast: (msg: string) => void;
 }
 
-export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, runtimeEpoch }) => {
+export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, principalId, runtimeEpoch }) => {
   const money = useMoney();
   const editorRef = useRef<HTMLFormElement>(null);
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
@@ -169,7 +170,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ onToast, principalId, ru
             </PageHeader.Actions>
           </PageHeader.Row>
         </PageHeader.Root>
-        <WikiLintReview onToast={onToast} />
+        {vaultEnabled && <WikiLintReview onToast={onToast} />}
 
         {scopeId && editor && (
           <form ref={editorRef} data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"

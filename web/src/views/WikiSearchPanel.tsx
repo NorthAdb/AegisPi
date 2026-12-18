@@ -19,6 +19,12 @@ const basisLabels: Record<WikiSearchHit["basis"], string> = {
   archived_body: "归档原典",
 };
 
+// A definition may contain the only readable evidence in the window.
+function previewText(text: string) {
+  const excerpt = text.replace(/\[\^src-[a-f0-9]+\]:?|urn:aegispi:source:[a-f0-9]+/giu, "").trim();
+  return excerpt || "命中来源标记，定位原文查看上下文。";
+}
+
 // Keep the located source byte-for-byte intact. Only the list preview is condensed.
 function HitPreview({ text, term, full = false }: { text: string; term: string; full?: boolean }) {
   const tokens = term.split(/\s+/u).filter(Boolean).map(t => t.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"));
@@ -55,7 +61,13 @@ function CoverageBadges({ coverage }: { coverage: WikiCoverage }) {
   );
 }
 
-export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
+export function WikiSearchPanel({ settingsOpen, focusRequest }: { settingsOpen: boolean; focusRequest: number }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!focusRequest) return;
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [focusRequest]);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState<number>(WIKI_LIMIT_MAX);
   const [searching, setSearching] = useState(false);
@@ -120,6 +132,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
   const queryBytes = utf8ByteLength(query);
 
   const runSearch = async (inputQuery: string, inputLimit: number) => {
+    if (searching && lastQueryRef.current?.query === inputQuery && lastQueryRef.current.limit === inputLimit) return;
     const trimmed = inputQuery.trim();
     if (!trimmed) {
       setError({ kind: "error", message: "请输入非空搜索词。" });
@@ -167,6 +180,9 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
       } else if (status === 404) {
         clearSensitiveResults(false);
         setError({ kind: "error", message: "知识库检索服务暂不可用，请检查 Vault 与标准信任档配置。" });
+      } else if (status === 429 || status === 409) {
+        setError({ kind: "error", message: status === 429 ? "其他检索正在进行，请稍后重试。" :
+          "资料或访问权限已变化，请重新检索。", canRetrySearch: true });
       } else if (status === 413) {
         setError({ kind: "error", message: "请求体超过 8 KiB 上限，请缩短搜索词。" });
       } else if (status === 400) {
@@ -277,10 +293,15 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
       >
         <input
           type="search"
+          ref={input}
           data-wiki-search-input
           aria-label="检索知识库正文"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            clearSensitiveResults(true);
+            setError(null);
+            setQuery(event.target.value);
+          }}
           placeholder="例如 Linux、微信检索或 22.23.5"
           className="wiki-search-input"
         />
@@ -290,7 +311,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
             aria-label="检索返回条数"
             data-wiki-search-limit
             value={limit}
-            onChange={(event) => setLimit(Number(event.target.value))}
+            onChange={(event) => { clearSensitiveResults(true); setError(null); setLimit(Number(event.target.value)); }}
             className="rounded-lg border border-line bg-canvas px-2 py-1 text-xs text-ink"
           >
             {[1, 2, 3, 4, 5].map((n) => (
@@ -307,22 +328,24 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
         >
           {searching ? "检索中…" : "检索原文"}
         </Button>
-        {hasSearched && (
+        {(hasSearched || searching) && (
           <Button
             type="button"
             hierarchy="tertiary"
             data-action="wiki-search-clear"
             onClick={() => {
               clearSensitiveResults(true);
-              setQuery("");
+              if (!searching) setQuery("");
+              input.current?.focus();
               setError(null);
             }}
             className="btn-framed px-3 py-2 rounded-lg text-xs shrink-0"
           >
-            清空
+            {searching ? "取消检索" : "清空"}
           </Button>
         )}
       </form>
+      {searching && <p role="status" className="px-4 py-2 text-xs text-muted">正在核对资料权限和原文版本…</p>}
 
       {queryBytes > WIKI_QUERY_MAX_BYTES && (
         <div role="alert" className="px-4 py-2 text-xs text-critical bg-critical-surface border-b border-line">
@@ -391,9 +414,9 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                     </div>
                     <CoverageBadges coverage={hit.coverage} />
                     <p className="text-sm leading-relaxed text-ink line-clamp-3 break-words">
-                      <HitPreview text={hit.text.replace(/^\s*\[\^src-[a-f0-9]+\]:.*$/gimu, "").replace(/\[\^src-[a-f0-9]+\]|urn:aegispi:source:[a-f0-9]+/giu, "")} term={lastQueryRef.current?.query.trim() ?? ""} />
+                      <HitPreview text={previewText(hit.text)} term={lastQueryRef.current?.query.trim() ?? ""} />
                     </p>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <span className="text-xs text-muted">相关命中 · 仅反映检索窗口</span>
                       <Button
                         ref={(el) => {
@@ -405,7 +428,7 @@ export function WikiSearchPanel({ settingsOpen }: { settingsOpen: boolean }) {
                         data-action="wiki-locate"
                         disabled={locatingRef !== null}
                         onClick={() => void runLocate(hit)}
-                        className={isSelected ? "px-3 py-1 rounded-md text-xs font-medium" : "btn-framed px-3 py-1 rounded-md text-xs font-medium"}
+                        className={(isSelected ? "" : "btn-framed ") + "shrink-0 whitespace-nowrap px-3 py-1 rounded-md text-xs font-medium"}
                       >
                         {isLocating ? "定位中…" : "定位原文"}
                       </Button>

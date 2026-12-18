@@ -32,13 +32,16 @@ interface WorkspaceViewProps {
   onOpenAuditLog?: (target: { triggerId: string }) => void;
   onOpenWorkspaceSettings?: () => void;
   settingsOpen: boolean;
+  vaultAccess: "standard" | "read" | "none";
+  focusSearch: number;
   vaultPath?: string;
   pinRequest?: number;
   research?: ResearchNavigation;
   watch?: WatchNavigation;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
+  const [radarVisited, setRadarVisited] = useState(false);
   const advancedRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (pinRequest && advancedRef.current) {
@@ -83,9 +86,10 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
     if (inventoryRes?.status === 200) setInventory(inventoryRes.data);
   };
 
+  const showingTasks = Boolean(research?.target || watch?.target);
   useEffect(() => {
-    if (!settingsOpen) void loadAll().catch(() => onToast("无法加载工作台，请检查本机连接。"));
-  }, [settingsOpen]);
+    if (!settingsOpen && !showingTasks) void loadAll().catch(() => onToast("无法加载工作台，请检查本机连接。"));
+  }, [settingsOpen, showingTasks]);
 
   const handleTestConnectivity = async (target: "gmail" | "github_mcp" | "all") => {
     setTesting(true);
@@ -154,8 +158,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
 
         {onOpenWorkspaceSettings && (
           <>
-            <WikiSearchPanel settingsOpen={settingsOpen} />
-            <VaultBrowser selectedPath={vaultPath} />
+            {vaultAccess === "standard" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
+            {vaultAccess !== "none" ? <VaultBrowser selectedPath={vaultPath} /> :
+              <p className="text-sm text-muted">绑定知识库后，可在这里浏览资料和检索 Wiki 正文。</p>}
           </>
         )}
 
@@ -163,11 +168,12 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ principalId, runti
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
         )}
 
-        {onOpenWorkspaceSettings && (
-          <details className="rounded-xl border border-line bg-canvas p-4" data-radar-section>
+        {onOpenWorkspaceSettings && vaultAccess === "standard" && (
+          <details className="rounded-xl border border-line bg-canvas p-4" data-radar-section
+            onToggle={event => { if (event.currentTarget.open) setRadarVisited(true); }}>
             <summary className="cursor-pointer text-sm font-semibold text-ink">雷达源与网页哨兵配置</summary>
             <div className="mt-3">
-              <RadarSources onToast={onToast} />
+              {radarVisited && <RadarSources onToast={onToast} />}
             </div>
           </details>
         )}

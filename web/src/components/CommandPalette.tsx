@@ -11,8 +11,9 @@ export type Command = {
   run: () => void;
 };
 
-export function CommandPalette({ commands, open, onOpenChange, conversationSearch, onConversation, onVaultFile, onCognitiveItem }: {
+export function CommandPalette({ vaultEnabled, commands, open, onOpenChange, conversationSearch, onConversation, onVaultFile, onCognitiveItem }: {
   commands: Command[];
+  vaultEnabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   conversationSearch: boolean;
@@ -27,7 +28,7 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
   const [highlighted, setHighlighted] = useState<string>();
   const trimmed = query.trim();
   useEffect(() => {
-    if (!open) return;
+    if (!open || !vaultEnabled) return;
     let active = true;
     void cognitiveApi.tree(undefined, true).then(({ data }) => {
       if (active) setVaultFiles(data.ok ? data.files : []);
@@ -36,7 +37,7 @@ export function CommandPalette({ commands, open, onOpenChange, conversationSearc
       if (active) setRecent(data.ok ? data.items : []);
     }).catch(() => { if (active) setRecent([]); });
     return () => { active = false; setVaultFiles([]); setRecent([]); };
-  }, [open]);
+  }, [open, vaultEnabled]);
   useEffect(() => {
     if (!open || !conversationSearch || !trimmed || Array.from(trimmed).length > 128) return;
     const controller = new AbortController();
