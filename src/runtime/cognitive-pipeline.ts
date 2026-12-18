@@ -142,10 +142,13 @@ export function createCognitivePipeline(options: {
   }
   function archiveBody(owner: CognitiveOwner, item: CognitiveItem, disclosure?: CognitiveDisclosure): string {
     const file = wiki(owner).read(item.raw_rel_path + "/source.md");
-    const raw = file.content;
+    const body = verifiedBody(item, file.content);
+    if (disclosure) disclosure.capture(item, file.contentDigest);
+    return body;
+  }
+  function verifiedBody(item: CognitiveItem, raw: string) {
     const match = /^---\n[\s\S]*?\n---\n\n([\s\S]*)\n$/u.exec(raw);
     if (!match || sha256Hex(match[1]!) !== item.content_sha256) throw new Error("cognitive_archive_invalid");
-    if (disclosure) disclosure.capture(item, file.contentDigest);
     return match[1]!;
   }
   async function advance(owner: CognitiveJobInput, phase: CognitivePhase, execution: CognitiveExecution) {
@@ -475,6 +478,18 @@ export function createCognitivePipeline(options: {
         kick();
         return projectItem(get(id)!);
       };
+      function describe(item: CognitiveItem, source?: string | null) {
+        let material = item.capture_text ?? "";
+        if (!material && item.raw_rel_path && item.status !== "FETCHING") {
+          try { material = source ? verifiedBody(item, source) : archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
+        }
+        const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
+        const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
+          .replace(/https?:\/\/[^\s<>]+/giu, "");
+        const clipped = clipWebText(preview, 360);
+        return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
+          (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
+      }
       return {
         owner,
         radar: radar.console(owner),
@@ -495,24 +510,13 @@ export function createCognitivePipeline(options: {
           kick();
           return result;
         },
-        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map((item) => {
-          let material = item.capture_text ?? "";
-          if (!material && item.raw_rel_path && item.status !== "FETCHING") {
-            try { material = archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
-          }
-          const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
-          const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
-            .replace(/https?:\/\/[^\s<>]+/giu, "");
-          const clipped = clipWebText(preview, 360);
-          return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
-            (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
-        }),
+        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map(item => describe(item)),
         item(id: string) {
           const item = get(id);
           if (!item) return null;
           const source = item.raw_rel_path && item.status !== "FETCHING"
             ? knowledge.read(item.raw_rel_path + "/source.md").content : null;
-          return { ...projectItem(item), note: repository.note(item), source };
+          return { ...describe(item, source), source };
         },
         dismiss(id: string, dismissed: boolean) {
           const item = repository.dismiss(owner, id, dismissed);
