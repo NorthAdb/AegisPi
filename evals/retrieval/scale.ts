@@ -63,19 +63,26 @@ async function measureScale(pageCount: number) {
 
       const queries = ["微信检索 22.23.5", "SQLite FTS5 WAL", "Go CI", `SCALE_DOC_${Math.floor(pageCount / 2)}_TOKEN`, "不存在的检索词xyz"];
       const queryTimes: number[] = [];
+      let truncated = 0, located = 0;
       const c2 = changes();
       db.exec("PRAGMA query_only=ON");
       for (let round = 0; round < 3; round++) {
         for (const q of queries) {
           const qs = performance.now();
-          if (process.argv.includes("--serial")) wiki.search(q, 5, "manual");
-          else await wiki.searchManual(q, 5, () => {});
+          const result = process.argv.includes("--serial") ? wiki.search(q, 5, "manual")
+            : await wiki.searchManual(q, 5, () => {});
           queryTimes.push(performance.now() - qs);
+          if (result.coverage.truncated) truncated++;
+          if (q.startsWith("SCALE_DOC_")) {
+            const expected = "wiki/topics/ScaleDoc-" + String(Math.floor(pageCount / 2)).padStart(3, "0") + ".md";
+            if (result.hits.some(hit => hit.path === expected)) located++;
+          }
         }
       }
       db.exec("PRAGMA query_only=OFF");
       const queryChanges = changes() - c2;
       assert.equal(queryChanges, 0);
+      assert.equal(located, 3, "unique marker must reach the correct page in every round");
 
       // Add 1 page
       const probeFile = path.join(folder, "ScaleProbe.md");
@@ -117,7 +124,7 @@ async function measureScale(pageCount: number) {
         indexBytes,
         initial: { ms: initMs, read: initial.read, bytes: initial.bytes, sqliteChanges: initChanges },
         unchanged: { ms: unchangedMs, read: unchanged.read, bytes: unchanged.bytes, sqliteChanges: unchangedChanges },
-        query: { count: queryTimes.length, p50Ms: percentile(queryTimes, 0.5), p95Ms: percentile(queryTimes, 0.95), ftsWrites: queryChanges },
+        query: { count: queryTimes.length, truncated, located, p50Ms: percentile(queryTimes, 0.5), p95Ms: percentile(queryTimes, 0.95), ftsWrites: queryChanges },
         add: { ms: addMs, read: added.read, bytes: added.bytes, sqliteChanges: addChanges },
         edit: { ms: editMs, read: edited.read, bytes: edited.bytes, sqliteChanges: editChanges },
         remove: { ms: delMs, read: deleted.read, bytes: deleted.bytes, sqliteChanges: delChanges },

@@ -4,7 +4,7 @@ import { sha256Hex } from "../../governance/canonical.ts";
 import type { CognitiveOwner } from "../../governance/cognitive-store.ts";
 import { withImmediateTx } from "../../governance/db.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
-import { listWorkspaceFilePaths, readWorkspaceFile, workspaceReaders } from "../workspace/reader.ts";
+import { listWikiTopicPaths, readWorkspaceFile, workspaceReaders } from "../workspace/reader.ts";
 import { bestOccurrence } from "./archive-window.ts";
 import { observeVaultFile, verifyVaultParents } from "./vault-evidence.ts";
 import { indexedTerms, occurrences, wikiQuery } from "./wiki-terms.ts";
@@ -92,9 +92,7 @@ export function createWikiIndex(options: {
     });
   }
 
-  const pathsInVault = () => listWorkspaceFilePaths(root, {
-    directory: "wiki/topics", mayWalk: () => false, mayRead: path => topic.test(path),
-  });
+  const pathsInVault = () => listWikiTopicPaths(root, path => topic.test(path));
 
   // Host-side uniqueness is not a search response. Visit all currently
   // authorized titles, including those dropped by FTS or its top-k budget.

@@ -134,10 +134,19 @@ export function readWorkspaceFile(root: string, relPath: string) {
   }
 }
 
-export function listWorkspaceFilePaths(
-  root: string,
-  options: { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean } = {},
-): string[] {
+type PathListing = { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean };
+
+export function listWorkspaceFilePaths(root: string, options: PathListing = {}): string[] {
+  return enumeratePaths(root, options, MAX_ENTRIES);
+}
+
+// Host index maintenance only. No recursion, file content or model exposure.
+// Abort before returning a partial set: reconciliation treats absence as deletion.
+export function listWikiTopicPaths(root: string, mayRead: (path: string) => boolean): string[] {
+  return enumeratePaths(root, { directory: "wiki/topics", mayWalk: () => false, mayRead }, 2048);
+}
+
+function enumeratePaths(root: string, options: PathListing, limit: number): string[] {
   try {
     const base = validateWorkspaceReadRoot(root);
     const directory = options.directory ?? "";
@@ -154,7 +163,7 @@ export function listWorkspaceFilePaths(
       const dir = opendirSync(current?.absolutePath ?? validateWorkspaceReadRoot(base));
       try {
         for (let item; (item = dir.readSync()) !== null;) {
-          if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");
+          if (++entries > limit) throw new WorkspaceReadError("workspace_list_too_many_entries");
           const relPath = relDir ? relDir + "/" + item.name : item.name;
           if (item.isDirectory()) {
             if (options.mayWalk && !options.mayWalk(relPath)) continue;

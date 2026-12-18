@@ -4,8 +4,22 @@ import path from "node:path";
 import { withScratch } from "../../evals/cognition/support.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { classifyVaultPrivacy } from "../../src/governance/vault-privacy.ts";
+import { listWorkspaceFilePaths, listWikiTopicPaths } from "../../src/capabilities/workspace/reader.ts";
 import { createWikiIndex } from "../../src/capabilities/cognitive/wiki-index.ts";
 import { createWikiHttp } from "../../src/runtime/wiki-http.ts";
+
+// Index maintenance sees only direct topic names and must never return
+// a partial listing on overflow. Workspace enumeration keeps the 256 cap.
+await withScratch(async root => {
+  const folder = path.join(root, "wiki/topics");
+  mkdirSync(path.join(folder, "sub"), { recursive: true });
+  writeFileSync(path.join(folder, "sub", "nested.md"), "hidden");
+  for (let i = 0; i < 257; i++) writeFileSync(path.join(folder, i + ".md"), "");
+  assert.throws(() => listWorkspaceFilePaths(root, { directory: "wiki/topics" }), /too_many_entries/);
+  assert.equal(listWikiTopicPaths(root, name => name.endsWith(".md")).length, 257);
+  for (let i = 257; i < 2048; i++) writeFileSync(path.join(folder, i + ".md"), "");
+  assert.throws(() => listWikiTopicPaths(root, () => true), /too_many_entries/);
+});
 
 // Change A after its admission, while the real index is visiting B.
 for (const change of ["delete", "replace", "deny", "scan", "restrict"]) {
