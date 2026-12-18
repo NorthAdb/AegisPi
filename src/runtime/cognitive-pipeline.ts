@@ -453,13 +453,23 @@ export function createCognitivePipeline(options: {
       const repository = store();
       const knowledge = wiki(owner, false);
       const get = (id: string) => repository.getItem(owner, id);
-      const requestCompile = (id: string) => {
+      const requestCompile = (id: string, rebuild = false) => {
         if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
         const item = get(id);
         if (!item) return null;
         if (item.status !== "READY") throw new Error("cognitive_item_not_ready");
-        if (repository.proposalsForItem(owner, id).some(row => row.status === "WRITING" || row.status === "UNKNOWN")) {
+        const prior = repository.proposalsForItem(owner, id);
+        if (prior.some(row => row.status === "WRITING" || row.status === "UNKNOWN")) {
           throw new Error("wiki_revision_unknown");
+        }
+        // A repeated capture action must not schedule another model call.
+        // Rebuilding a reviewed proposal is a separate, explicit operation.
+        if (!rebuild && !item.compile_requested) {
+          for (const row of prior) {
+            if (row.status === "PENDING" && reviews(owner).review(row.proposal_id)?.canApply) return projectItem(item);
+            if (row.status === "APPLIED" && knowledge.locallyVisible(row) &&
+                knowledge.read(row.target_rel_path).contentDigest === sha256Hex(row.proposed_content)) return projectItem(item);
+          }
         }
         if (!item.compile_requested) update(owner, item, "READY", { compile_requested: 1 });
         kick();
@@ -556,7 +566,7 @@ export function createCognitivePipeline(options: {
         rebuild(id: string) {
           const record = repository.getProposal(owner, id);
           if (!record || record.origin_kind !== "ingest") return null;
-          return requestCompile(record.origin_id);
+          return requestCompile(record.origin_id, true);
         },
         proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) => {
           if (binding(owner, false).id !== owner.vaultBinding) return [];

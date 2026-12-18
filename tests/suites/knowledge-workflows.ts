@@ -188,6 +188,8 @@ try {
   assert.deepEqual([good.length, good[0].originId, good[0].path], [1, primary, oldPage]);
   assert.notEqual(good[0].id, bad[0].id);
   const route = "/wiki/proposals/" + good[0].id;
+  const compiledCalls = await physical();
+  assert.equal((await api.json(compile, {})).item.compileRequested, false);
   const publication = reference(claim.anchors[0], statement);
   await show("pending", publication.proof);
   const review = await api.json(route + "/review", {});
@@ -208,6 +210,9 @@ try {
   assert.equal((await api.json(route + "/apply", approve)).proposal.status, "APPLIED");
   assert.equal(file(oldPage), written);
   assert.equal(file("wiki/log.md").split(good[0].id).length - 1, 1);
+  assert.equal((await api.json(compile, {})).item.compileRequested, false);
+  assert.equal(await physical(), compiledCalls);
+  assert.equal(file(oldPage), written);
 
   await fake.queue({ scripts: [draft(previous + secondary + "\n")] });
   await api.json("/cognitive/items/" + other + "/compile-wiki", {});
