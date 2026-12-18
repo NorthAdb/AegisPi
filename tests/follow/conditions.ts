@@ -66,6 +66,8 @@ for (const version of ["3.11", "3.9"]) {
     "Requires Engine 3.10+ only on Linux.", "Requires Engine 3.10-beta.", "Requires Engine 3.10 or 4.0.",
     "Requires Engine 3.10+ and Engine 3.9+.", "Engine >=3.10 || >=4.0."]) check([text], "unknown");
   check(["Requires Engine 3.10+.", "Engine 3.9 is the minimum."], "unknown");
+  check(["Requires Engine 3.10+.", "Only on Windows."], "unknown");
+  check(["Requires Engine 3.10+.", "Minimum Engine version: 3.10.0."], "met");
   check(["Requires Engine 3.10+.", "Recommended: Engine 4.0+."], "met");
 }
 

@@ -100,5 +100,35 @@ try {
       assert.equal(state.requests, before + 2);
       console.log("PASS", source.kind, "preview, baseline, unchanged, cancelled");
     }
+    const task = { ...research(itemId, state.now), question: "Atlas 要求 Engine 3.10 吗？" };
+    await fake.queue({ scripts: [model({ tool: "finish", gap: true })] });
+    const run = (await client.json("/research/create", task)).task;
+    const result = await eventually(async () =>
+      (await client.json("/research/detail", { taskId: run.taskId, revision: run.revision })).task.report);
+    const gap = result.watchable.findIndex(Boolean);
+    assert.ok(gap >= 0);
+    const source = { kind: "research", taskId: run.taskId, revision: run.revision, gapIndex: gap };
+    const rule = { subject: "Engine 3.10", documentSubject: "Atlas", metric: "Engine", threshold: "3.10",
+      scope: "", operator: "gte", unit: "版" };
+    const { watch } = await client.json("/watch/create", { ...intent(source, follow.url), rule });
+    assert.deepEqual(watch.rule, rule);
+    assert.equal(watch.decision.subject, rule.subject);
+    state.html = true;
+    const rows = [
+      ["Requires Engine 3.9+.", "unmet", false],
+      ["Requires Engine 3.10+.</p><p>Minimum Engine version: 3.9.", "unknown", false],
+      ["Atlas requires Engine &gt;= 3.10.", "met", true],
+      ["Minimum Engine version: 3.10.0.", "met", false],
+      ["Recommended: Engine 4.0+.", "unknown", false],
+    ] as const;
+    for (const [body, status, notify] of rows) {
+      state.body = "<article><h1>Atlas</h1><p>" + body + "</p></article>";
+      await client.tick(state.now += 60_001);
+      const latest = (await client.json("/watch/detail", { watchId: watch.watchId })).history[0];
+      assert.equal(latest.assessment?.status, status, body);
+      assert.equal(latest.notified, notify);
+    }
+    await client.json("/watch/cancel", { watchId: watch.watchId, ruleVersion: watch.ruleVersion });
+    console.log("PASS HTML subject, conflict, version baseline, notification and equivalent version");
   } finally { await client.close(); }
 } finally { await follow.close(); }

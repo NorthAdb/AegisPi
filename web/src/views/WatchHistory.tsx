@@ -25,7 +25,7 @@ function observation(check: WatchCheck) {
   if (check.status === "running") return "正在核对获准的来源。";
   const result = check.assessment;
   if (result && result.status !== "unknown" && result.value !== null) {
-    const bound = result.quote?.includes(" is under ") ? " < " : result.quote?.startsWith("需要 ") ? " ≥ " : " ";
+    const bound = result.quote?.includes(" is under ") ? " < " : typeof result.value === "string" ? " ≥ " : " ";
     return check.rule.metric + bound + result.value + " " + check.rule.unit + " · " +
       (result.status === "met" ? "满足" : "不满足") + "该次条件";
   }
@@ -103,6 +103,21 @@ function Comparison({ label, check }: { label: string; check: WatchCheck }) {
   </section>;
 }
 
+function decisionImpact(first: WatchCheck | null, latest: WatchCheck) {
+  if (!first || first.checkId === latest.checkId || latest.status !== "finished" || latest.missing) return;
+  const a = first.assessment, b = latest.assessment;
+  if (!b || b.status === "unknown") return "本次证据不足，保留先前判断。请核对原文中的版本、适用范围和例外。";
+  if (!a || a.status === "unknown" || first.missing) return;
+  if (condition(first.rule) !== condition(latest.rule) || scopeOf(first.rule) !== scopeOf(latest.rule)) {
+    return "比较条件已修改。请分别按当时的规则核对，不能仅据结果变化判断来源有变。";
+  }
+  if (a.status !== b.status) return b.status === "met"
+    ? "从未满足变为满足。请按原决策中的环境复验，再决定是否调整。"
+    : "原条件已不再满足。请复查依赖这项条件的决定，核对是否需要保留旧版本。";
+  if (a.value !== b.value) return "记录值有变化，阈值判断保持不变。请核对原方案是否仍满足运行前提。";
+  return "两次可核对的记录值及判断一致。";
+}
+
 export function WatchHistory({ watch, history, onDenied }: {
   watch: WatchDetail; history: WatchCheck[]; onDenied: () => void;
 }) {
@@ -110,6 +125,7 @@ export function WatchHistory({ watch, history, onDenied }: {
   const { latest, first, lastKnown, decision, origin } = watch;
   const gap = origin.kind === "research";
   const basis = latest && (latest.missing || latest.status !== "finished" || latest.outcome === "unknown") ? lastKnown : first;
+  const impact = latest && decisionImpact(basis, latest);
   return <>
     <Basis decision={decision} gap={gap} />
     <section className="watch-section" data-watch-source>
@@ -125,6 +141,7 @@ export function WatchHistory({ watch, history, onDenied }: {
     </section>
     {latest && <section className="watch-section" data-watch-comparison>
       <h3>当时与最近一次</h3>
+      {impact && <p className="research-note">{impact}</p>}
       <div className="watch-comparison">
         {basis && basis.checkId !== latest.checkId &&
           <Comparison label={basis === first ? "最早记录" : "此前可核对的记录"} check={basis} />}
