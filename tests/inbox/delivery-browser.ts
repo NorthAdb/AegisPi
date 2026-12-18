@@ -160,6 +160,13 @@ try {
   await cdp.waitFor("document.querySelectorAll('[data-wiki-proposal]').length >= 2");
   assert.ok(await cdp.evalJs("document.querySelectorAll('[data-wiki-proposal]').length >= 2"));
   assert.deepEqual(await cdp.evalJs("aegisFixtureStreams.filter(s => s.readyState !== 2).map(s => new URL(s.url).pathname)"), ["/api/events"]);
+  // Stay on the same tab. An import in another client has no local submit
+  // callback and must appear solely through the shared SSE subscription.
+  await clickConsole(cdp, '[data-inbox-tab="briefing"]');
+  await cdp.waitFor("Boolean(document.querySelector('[data-radar-briefing]'))");
+  await fake.queue({ scripts: [response(router, triage("skim"))] });
+  await api.json("/cognitive/capture-batch", { mode: "briefing", text: "每日早报\n\nStorm fixture\nSynthetic release note." });
+  await cdp.waitFor("document.body.innerText.includes('Storm fixture · 已消化')", 25_000);
   await clickConsole(cdp, '[data-nav-view="workspace"]');
   await clickConsole(cdp, "[data-vault-toggle]");
   await cdp.waitFor("document.querySelector('[data-vault-browser]')?.textContent.includes('wiki/index.md')");
