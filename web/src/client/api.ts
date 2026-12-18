@@ -913,7 +913,7 @@ export const cognitiveApi = {
   retry: (id: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/retry", { method: "POST" }),
   dismissSkipped: () => reqJson<{ ok: boolean; count: number }>("/api/v3/cognitive/items/dismiss-skipped", { method: "POST" }),
   capture: (text: string, preview = false, mode: CaptureMode = "auto") => reqJson<{
-    ok: boolean; error?: string; count?: number; items?: Array<{ id: string; duplicate: boolean }>;
+    ok: boolean; error?: string; count?: number; links?: number; items?: Array<{ id: string; duplicate: boolean }>;
   }>("/api/v3/cognitive/capture-batch", { method: "POST", body: JSON.stringify({ text, preview, mode }) }),
   item: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView & { source: string | null } }>(
     "/api/v3/cognitive/items/" + encodeURIComponent(id)),

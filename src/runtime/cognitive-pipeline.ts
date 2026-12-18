@@ -470,7 +470,10 @@ export function createCognitivePipeline(options: {
         radar: radar.console(owner),
         research: research.service(owner),
         canCapture: active.trustProfile === "standard",
-        preview: (text: string, mode: CaptureMode) => parseCaptureBatch(text, mode).length,
+        preview(text: string, mode: CaptureMode) {
+          const entries = parseCaptureBatch(text, mode);
+          return { count: entries.length, links: entries.filter(entry => entry.url && entry.text === null).length };
+        },
         capture(text: string, mode?: CaptureMode) {
           binding(owner);
           guard(text);

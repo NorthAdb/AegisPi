@@ -32,6 +32,17 @@ import { rmDirWithRetry } from "../support/cli-helpers.ts";
     assert.equal(entry.text, null);
     assert.equal(entry.note, annotation);
   }
+  for (const url of ["https://example.org/a_(b)", "https://example.org/a_(b_(c))?q=a,b&n=2"]) {
+    for (const formatted of ['参考链接："' + url + '"。', "'" + url + "'", "(" + url + ").",
+      "（" + url + "）", "[文档](" + url + ")", "<" + url + ">", url + "."]) {
+      assert.equal(parseCaptureBatch(formatted)[0]?.url, url.replace(',', '%2C'), formatted);
+      assert.equal(captureLinks(formatted)[0]?.url, url.replace(',', '%2C'), formatted);
+      assert.equal(parseCaptureBatch(formatted, "note")[0]?.text, formatted);
+    }
+    assert.equal(captureLinks("[文档](" + url + ")")[0]?.label, "文档");
+  }
+  assert.equal(parseCaptureBatch("https://example.org/a https://example.org/b")[0]?.url, null);
+  assert.equal(parseCaptureBatch('参考链接："https://example.org/a"。说明。')[0]?.note, '参考链接："https://example.org/a"。说明。');
   const note = "备忘参考：“https://example.org/guide”，用于 TypeScript 校验对比；请核对。";
   assert.equal(parseCaptureBatch(note)[0]?.note, note);
   assert.equal(parseCaptureBatch(note + "\n\n第二段", "note")[0]?.text, note + "\n\n第二段");

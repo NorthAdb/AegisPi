@@ -87,17 +87,17 @@ export function CaptureComposer({
 }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<CaptureMode>("auto");
-  const [count, setCount] = useState<number>();
+  const [preview, setPreview] = useState<string>();
   const [feedback, setFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    setCount(undefined);
+    setPreview(undefined);
     if (!canCapture || !text.trim()) return;
     let current = true;
     const timer = window.setTimeout(() => {
       void cognitiveApi.capture(text, true, mode).then(({ data }) => {
-        if (current) setCount(data.ok ? data.count : undefined);
+        if (current) setPreview(data.ok ? "已识别 " + data.count + " 条内容，其中 " + data.links + " 条网页链接" : undefined);
       }).catch(() => {});
     }, 300);
     return () => {
@@ -141,7 +141,7 @@ export function CaptureComposer({
             const duplicates = data.items!.filter((item) => item.duplicate).length;
             setFeedback(`已接收 ${data.items!.length - duplicates} 条，去重 ${duplicates} 条。`);
             setText("");
-            setCount(undefined);
+            setPreview(undefined);
             onSubmitted("已接收 " + (data.items!.length - duplicates) + " 条，去重 " + duplicates + " 条，提交失败 0 条。后台处理结果请查看列表。");
           }).catch(() => {
             setFeedback("网络中断，投递结果未确认，请先刷新列表再决定是否重试。");
@@ -179,7 +179,7 @@ export function CaptureComposer({
             <option value="batch">普通批量投递</option>
           </SelectField>
           <span role="status" className="text-xs text-muted">
-            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || (count !== undefined ? `已识别 ${count} 条内容` : "")}
+            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || preview}
           </span>
         </div>
       </form>
