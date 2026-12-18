@@ -102,13 +102,13 @@ export function createVaultWorkspace(input: {
     catch { rotateVaultBinding(db, input.owner.principalId, input.owner.scopeId, null); }
   }
 
-  function list(root: string, directory?: string) {
+  function list(root: string, directory?: string, matches?: (name: string) => boolean) {
     const permits = (relative: string, target: "file" | "directory") => {
       try { return Boolean(safePath(root, relative, target)); } catch { return false; }
     };
     const directories = directory === undefined ? VAULT_READ_DIRECTORIES : [safePath(root, directory, "directory")];
     return directories.flatMap((directory) => listWorkspaceFiles(root, { directory, skipUnavailable: true,
-      mayRead: (relative) => permits(relative, "file"), mayWalk: (relative) => permits(relative, "directory") }));
+      mayRead: (relative) => (!matches || matches(relative)) && permits(relative, "file"), mayWalk: (relative) => permits(relative, "directory") }));
   }
 
   return {
@@ -192,10 +192,11 @@ export function createVaultWorkspace(input: {
         const page = () => {
           const rows = [];
           const needle = args.nameContains?.trim().normalize("NFC").toLowerCase();
-          const paths = list(active.root, relative).map(entry => entry.relPath).sort();
+          const paths = list(active.root, relative, name =>
+            (!args.afterPath || VAULT_TOOL_PREFIX + name > args.afterPath) &&
+            (!needle || path.posix.basename(name).normalize("NFC").toLowerCase().includes(needle))
+          ).map(entry => entry.relPath).sort();
           for (const name of paths) {
-            if (args.afterPath && VAULT_TOOL_PREFIX + name <= args.afterPath) continue;
-            if (needle && !path.posix.basename(name).normalize("NFC").toLowerCase().includes(needle)) continue;
             try {
               const file = disclose(name);
               if (file) rows.push({ relPath: file.relPath, sizeBytes: file.sizeBytes, canSendToModel: true });

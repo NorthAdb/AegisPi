@@ -33,7 +33,8 @@ function Credential({ configured, synthetic }: { configured?: boolean; synthetic
   );
 }
 
-export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenPins, initialSection = "models" }: {
+export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConversation, onOpenPins, initialSection = "models" }: {
+  onBudgetRefresh: () => Promise<void>;
   onClose: () => void;
   dayLimitMu: number;
   onOpenConversation: (id: string) => void;
@@ -300,6 +301,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         return;
       }
       setState(data);
+      if ("dayLimitMu" in patch || "taskLimitMu" in patch) void onBudgetRefresh().catch(() => {});
       if ("workspace" in patch) {
         const current = data.settings.saved.workspace;
         setWorkspace(prev => ({ ...prev, root: current?.root ?? "", read: current?.readPaths.join("\n") ?? "",

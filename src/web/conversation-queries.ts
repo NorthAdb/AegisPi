@@ -33,16 +33,18 @@ export function registerConversationQueries(
   app.get("/api/conversations", (c) => {
     const session = c.get("authSession");
     const activeEpoch = config.host.runtimeEpoch;
+    const target = c.req.query("conversationId");
     const rows = config.host.govDb
       .prepare(
         `SELECT c.conversation_id, c.scope_id, c.principal_id, c.runtime_epoch, c.created_at,
             ${hasConversationMetadata ? "m.archived_at" : "NULL AS archived_at"}
            FROM conversation_scopes c ${conversationMetadataJoin}
           WHERE c.principal_id = ? ${visibleConversation}
+            ${target === undefined ? "" : "AND c.conversation_id = ? AND c.runtime_epoch = ?"}
             ${c.req.query("includeBackground") === "1" ? "" : excludeBackgroundConversations}
           ORDER BY c.created_at ASC`,
       )
-      .all(session.principalId) as Array<{
+      .all(session.principalId, ...(target === undefined ? [] : [target, activeEpoch])) as Array<{
       conversation_id: string;
       scope_id: string;
       principal_id: string;

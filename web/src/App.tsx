@@ -158,6 +158,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const selectionSeqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const creatingConversationRef = useRef(false);
+  const [creatingConversation, setCreatingConversation] = useState(false);
 
   const changeDraft = (key: string, content: string, expected?: string) => {
     if (retired()) return;
@@ -495,6 +496,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const handleCreateConversation = async (draft?: string, title?: string, paths?: string[]) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
+    setCreatingConversation(true);
     try {
       const res = await api.createConversation("router", title);
       if (retired()) return;
@@ -520,7 +522,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
               ],
         );
         openConversation(id);
-        await refreshGlobalData();
+        void refreshBudget().catch(() => {});
       } else if (res.status === 409 && canManageSettings) {
         setSettingsSection("models");
       } else {
@@ -530,6 +532,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       showToast("无法连接本机，创建结果请在会话列表中确认。");
     } finally {
       creatingConversationRef.current = false;
+      setCreatingConversation(false);
     }
   };
 
@@ -667,6 +670,15 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
               onThinking={setChatThinking}
               onOpenAuditLog={openAuditLog}
               runTarget={runTarget}
+              creatingConversation={creatingConversation}
+              onSubmitted={async (id, epoch) => {
+                const { data } = await api.listConversations(id);
+                if (retired() || data.activeRuntimeEpoch !== epoch || data.principalId !== principalId) return;
+                const item = data.conversations?.find(c => c.conversationId === id && c.runtimeEpoch === epoch);
+                if (item) setConversations(current => current.map(c =>
+                  c.conversationId === id && c.runtimeEpoch === epoch ? item : c));
+              }}
+              onBudgetRefresh={refreshBudget}
               onGlobalRefresh={refreshGlobalData}
             />
           </React.Suspense>
@@ -771,7 +783,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       )}
       {settingsSection && (
         <React.Suspense fallback={<span role="status">正在加载…</span>}>
-          <SettingsPanel initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
+          <SettingsPanel onBudgetRefresh={refreshBudget} initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
             onOpenConversation={(id) => {
               setSettingsSection(null);
               openConversation(id);

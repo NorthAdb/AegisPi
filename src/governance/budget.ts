@@ -726,6 +726,14 @@ export function correctChargedBoundReservation(
     actorId: string;
     now: number;
   },
+) {
+  return applyBillCorrection(db, params);
+}
+
+function applyBillCorrection(
+  db: DatabaseSync,
+  params: { requestId: string; actualMu: number; billEventKey: string; evidenceRef: string; actorId: string; now: number },
+  lateUsage?: { input: number; output: number; cacheRead: number; cacheWrite: number },
 ): { requestId: string; state: ReservationState; duplicate: boolean; deltaMu: number; actualMu: number } {
   if (!Number.isSafeInteger(params.actualMu) || params.actualMu < 0) {
     throw new Error(`actualMu must be a non-negative integer, got ${String(params.actualMu)}`);
@@ -745,6 +753,10 @@ export function correctChargedBoundReservation(
     }
 
     const previousActual = row.actual_mu ?? row.upper_mu;
+    if (lateUsage && (params.actualMu > row.upper_mu || db.prepare(
+      `SELECT 1 FROM budget_reservations b WHERE request_id=? AND ${correctedBillSql("b")}`).get(params.requestId))) {
+      return { requestId: row.request_id, state: row.state, duplicate: true, deltaMu: 0, actualMu: previousActual };
+    }
     const delta = params.actualMu - previousActual;
 
     const inserted = writeAuditEvent(db, {
@@ -797,6 +809,9 @@ export function correctChargedBoundReservation(
       }
     }
 
+    if (lateUsage) db.prepare(`UPDATE budget_reservations SET input_tokens=?,output_tokens=?,
+      cache_read_tokens=?,cache_write_tokens=? WHERE request_id=?`)
+      .run(lateUsage.input, lateUsage.output, lateUsage.cacheRead, lateUsage.cacheWrite, params.requestId);
     db.prepare("UPDATE budget_reservations SET actual_mu = ? WHERE request_id = ?").run(
       params.actualMu,
       params.requestId,
@@ -811,6 +826,23 @@ export function correctChargedBoundReservation(
     };
   });
 }
+
+// Only a successful, complete provider response may reconcile a timeout.
+// A separate provider bill always wins, including one equal to the bound.
+export function settleProviderUsage(db: DatabaseSync, params: Parameters<typeof settleBudgetReservation>[1] &
+  { usage: NonNullable<Parameters<typeof settleBudgetReservation>[1]["usage"]>; evidenceRef: string }) {
+  const { input, output, cacheRead, cacheWrite } = params.usage;
+  if (![input, output, cacheRead, cacheWrite].some(n => n > 0)) return;
+  const result = settleBudgetReservation(db, params);
+  if (result.state !== "CHARGED_BOUND") return;
+  applyBillCorrection(db, {
+    requestId: params.requestId, actualMu: params.actualMu, billEventKey: params.eventKey,
+    actorId: "host:provider-usage", evidenceRef: params.evidenceRef, now: params.now,
+  }, params.usage);
+}
+
+export const correctedBillSql = (alias: "b" | "r") => `EXISTS(SELECT 1 FROM audit_events a WHERE a.entity_type='budget_reservation'
+  AND a.entity_id=${alias}.request_id AND a.event_type='budget_bill_corrected')`;
 
 export interface BudgetTaskBindingRow {
   runtime_epoch: string;
@@ -897,6 +929,7 @@ export function listBudgetDenialsForConversation(
   message: string;
   ownerTaskId: string;
   purpose: string;
+  upperMu?: number; availableMu?: number;
   sourceType?: string;
 }> {
   const rows = db
@@ -916,6 +949,7 @@ export function listBudgetDenialsForConversation(
     message: string;
     ownerTaskId: string;
     purpose: string;
+    upperMu?: number; availableMu?: number;
     sourceType?: string;
   }> = [];
 
@@ -936,6 +970,8 @@ export function listBudgetDenialsForConversation(
           message: String(parsed["message"] ?? "Budget denied"),
           ownerTaskId: String(parsed["ownerTaskId"] ?? ""),
           purpose: String(parsed["purpose"] ?? ""),
+          ...(typeof parsed.upperMu === "number" && typeof parsed.availableMu === "number"
+            ? { upperMu: parsed.upperMu, availableMu: parsed.availableMu } : {}),
           ...(typeof sourceType === "string" ? { sourceType } : {}),
         });
       }

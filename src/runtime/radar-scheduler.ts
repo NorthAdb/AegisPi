@@ -1,5 +1,5 @@
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
-import { summarizePromptCache, type BudgetReservationRow } from "../governance/budget.ts";
+import { correctedBillSql, summarizePromptCache, type BudgetReservationRow } from "../governance/budget.ts";
 import { createCognitiveStore, type CognitiveOwner, type RadarSource } from "../governance/cognitive-store.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import { vaultPolicyRevision } from "../governance/vault-ledger.ts";
@@ -423,13 +423,15 @@ export function createRadarScheduler(options: {
         },
         costs() {
           const rows = host().govDb.prepare(`
-            SELECT b.* FROM budget_reservations b JOIN conversation_scopes c
+            SELECT b.*, CASE WHEN b.state='CHARGED_BOUND' THEN ${correctedBillSql("b")} ELSE 0 END corrected
+            FROM budget_reservations b JOIN conversation_scopes c
               ON c.runtime_epoch = b.runtime_epoch AND c.conversation_id = b.conversation_id
             WHERE c.principal_id = ? AND c.scope_id = ? AND b.owner_task_id LIKE 'cognitive:%'
-          `).all(owner.principalId, owner.scopeId) as unknown as BudgetReservationRow[];
+          `).all(owner.principalId, owner.scopeId) as unknown as (BudgetReservationRow & { corrected: number })[];
+          for (const row of rows) if (row.corrected) row.state = "SETTLED";
           return { cache: summarizePromptCache(rows), costs: Object.fromEntries(["router", "worker"].map((purpose) => [
             purpose, rows.reduce((total, row) => total + (
-              row.purpose === purpose ? row.state === "CHARGED_BOUND" ? row.upper_mu : row.actual_mu ?? 0 : 0), 0),
+              row.purpose === purpose && row.state === "SETTLED" ? row.actual_mu ?? 0 : 0), 0),
           ])) };
         },
       };

@@ -359,7 +359,8 @@ export function createCognitivePipeline(options: {
       () => emit(owner, "wiki_proposal_created", id));
   }
 
-  function refreshWiki(periodic = false) {
+  let sweeping = false;
+  async function refreshWiki(periodic = false) {
     if (stopping) return;
     try {
       const owner = firstOwner();
@@ -368,7 +369,21 @@ export function createCognitivePipeline(options: {
       for (const row of createWikiRevisions(host().govDb).pendingCreationNotices(owner)) {
         notifyCreation(owner, row.proposal_id);
       }
-      wiki(owner).reconcile();
+      if (periodic) {
+        if (sweeping) return;
+        sweeping = true;
+        try {
+          let start = performance.now();
+          for (const _ of wiki(owner).reconcileSteps()) {
+            if (performance.now() - start < 25) continue;
+            // Never yield with a transaction open. A change of Vault or trust
+            // profile invalidates the remaining paths from this enumeration.
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (stopping || firstOwner().vaultBinding !== owner.vaultBinding) return;
+            start = performance.now();
+          }
+        } finally { sweeping = false; }
+      } else wiki(owner).reconcile();
       indexedBinding = owner.vaultBinding;
     } catch {
       // A disabled, inaccessible or interrupted index must not stop capture.
@@ -380,7 +395,7 @@ export function createCognitivePipeline(options: {
     if (stopping) return;
     // Startup and settings changes call kick even when no jobs are pending.
     refreshTimer ??= setInterval(() => refreshWiki(true), 15_000).unref();
-    refreshWiki();
+    void refreshWiki();
     research.kick();
     radar.recoverWatches();
     rerun = true;

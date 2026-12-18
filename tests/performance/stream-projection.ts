@@ -69,6 +69,27 @@ for (const revoke of [true, false]) {
   assert.ok(checks >= 2 && checks <= 3);
 }
 
+// Simulate slow downstream work between two chunks. The second chunk
+// must still queue so more buffered chunks can drain without synchronous I/O.
+{
+  const sink = { push() {}, end() {} } as unknown as Stream;
+  const deltas: string[] = [];
+  const stream = installStreamPipeline(sink, [{ slotId: "fixture", marker }], {
+    mayPublish: () => true, onResult() {},
+    onEvent(event) { if (event.type === "text_delta") deltas.push(event.delta); },
+  });
+  const block = { type: "text" as const, text: "" };
+  const partial = { content: [block], stopReason: "stop" } as Delta["partial"];
+  for (const delta of ["one.", "two.", "three."]) {
+    block.text += delta;
+    stream.push({ type: "text_delta", delta, contentIndex: 0, partial });
+    if (delta === "one.") await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  assert.deepEqual(deltas, ["one."]);
+  stream.end(partial);
+  assert.deepEqual(deltas, ["one.", "two.three."]);
+}
+
 measure();
 const times = Array.from({ length: 5 }, measure).sort((a, b) => a - b);
 console.log(JSON.stringify({ node: process.version, platform: process.platform, deltaCount, reasoningChars: reasoning.length,

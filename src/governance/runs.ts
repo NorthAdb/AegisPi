@@ -4,7 +4,7 @@ import { verifyProposalSourcesReadAuthorized } from "./policy.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
-import { summarizePromptCache, type BudgetReservationRow } from "./budget.ts";
+import { correctedBillSql, summarizePromptCache, type BudgetReservationRow } from "./budget.ts";
 
 export type ConversationRunStatus =
   | "RUNNING"
@@ -262,14 +262,10 @@ export function summarizeLowCacheCost(rows: Array<Pick<BudgetReservationRow,
   let chargedMu = 0;
   let lowHitMu = 0;
   for (const row of rows) {
-    if (row.state === "CHARGED_BOUND") {
-      chargedMu += row.actual_mu ?? row.upper_mu;
-      continue;
-    }
-    if (row.state !== "SETTLED") continue;
+    if (row.state !== "SETTLED" || row.input_tokens == null ||
+        row.cache_read_tokens == null || row.cache_write_tokens == null) continue;
     const actual = row.actual_mu ?? 0;
     chargedMu += actual;
-    if (row.input_tokens === null || row.cache_read_tokens === null || row.cache_write_tokens === null) continue;
     const total = row.input_tokens + row.cache_read_tokens + row.cache_write_tokens;
     if (total > 0 && row.cache_read_tokens * 2 < total) lowHitMu += actual;
   }
@@ -280,7 +276,8 @@ function computeRunLedgerCost(db: DatabaseSync, run: ConversationRunRow): RunCos
   // The Pi task ID in the reservation comes from the trusted budget wrapper.
   const rows = db
     .prepare(
-      `SELECT b.state, b.upper_mu, b.actual_mu, b.input_tokens, b.cache_read_tokens, b.cache_write_tokens
+      `SELECT CASE WHEN b.state='CHARGED_BOUND' AND ${correctedBillSql("b")} THEN 'SETTLED'
+                   ELSE b.state END state, b.upper_mu, b.actual_mu, b.input_tokens, b.cache_read_tokens, b.cache_write_tokens
          FROM budget_reservations b
          JOIN conversation_run_tasks t ON t.runtime_epoch = b.runtime_epoch
           AND t.pi_task_id = CAST(json_extract(b.binding_json, '$.piTaskId') AS TEXT)
@@ -319,10 +316,16 @@ export function listConversationRunsForPrincipal(
     .all(params.runtimeEpoch, params.conversationId, params.limit ?? 20) as unknown as ConversationRunRow[];
 
   const out: ConversationRunSummaryView[] = [];
+  // The principal, epoch and conversation are fixed by this synchronous
+  // query. Revalidate each distinct scope once for this result only.
+  const readable = new Map<string, boolean>();
   for (const row of rows) {
-    const access = { ...params, scopeId: row.scope_id };
-    if (row.principal_id !== params.principalId || !hasConversationAccess(db, access) ||
-        !verifyProposalSourcesReadAuthorized(db, access).ok) continue;
+    if (row.principal_id !== params.principalId) continue;
+    if (!readable.has(row.scope_id)) {
+      const access = { ...params, scopeId: row.scope_id };
+      readable.set(row.scope_id, hasConversationAccess(db, access) && verifyProposalSourcesReadAuthorized(db, access).ok);
+    }
+    if (!readable.get(row.scope_id)) continue;
     let summary: { artifacts?: string[]; toolsUsed?: string[]; steps?: WorkStep[] } = {};
     try {
       summary = JSON.parse(row.summary_json) as typeof summary;

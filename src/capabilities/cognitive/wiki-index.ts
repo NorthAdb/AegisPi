@@ -107,11 +107,12 @@ export function createWikiIndex(options: {
     });
   }
 
-  function reconcile(only?: string) {
+  function* reconcileSteps(only?: string) {
     const stats = { read: 0, bytes: 0, replaced: 0, deleted: 0, blocks: 0 };
     const previous = new Map(documents().map(doc => [doc.rel_path, doc]));
     const paths = only ? [only] : pathsInVault();
     for (const path of paths) {
+      yield;
       const changed = replace(path, stats, previous.get(path));
       previous.delete(path);
       if (!changed) continue;
@@ -126,6 +127,13 @@ export function createWikiIndex(options: {
       }
     });
     return stats;
+  }
+
+  function reconcile(only?: string) {
+    const steps = reconcileSteps(only);
+    let result = steps.next();
+    while (!result.done) result = steps.next();
+    return result.value;
   }
 
   function plan(query: string, limit = 5, mode: Mode = "manual", units = mode === "related" ? 1200 : undefined) {
@@ -270,5 +278,5 @@ export function createWikiIndex(options: {
     const block = wikiBlocks(page.file.content).find(b => b.endByte > ref.anchorByte - page.bom);
     return { basis: ref.basis, span: ref.span, coverage: ref.coverage, text, headingPath: block?.headingPath ?? [] };
   }
-  return { reconcile, search, searchManual, locate, relatedTitles };
+  return { reconcile, reconcileSteps, search, searchManual, locate, relatedTitles };
 }

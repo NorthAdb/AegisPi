@@ -11,11 +11,36 @@ import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { grantSourceRead, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
+import { ConversationProjectionHub } from "../../src/web/projection.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { streamIdleGuard } from "../../src/runtime/pi-sdk/stream-idle.ts";
+
+{
+  let trigger!: () => void;
+  let builds = 0;
+  let detached = false;
+  const hub = new ConversationProjectionHub({
+    async buildSnapshot() { return { value: ++builds }; },
+    async attachPiObserver({ onUpdate }) {
+      trigger = () => onUpdate("pi_view", { streaming: true });
+      return { detach() { detached = true; } };
+    },
+  });
+  await hub.getSnapshotAndCursor({ principalId: "fixture", runtimeEpoch: "e", conversationId: "1" });
+  const baseline = builds;
+  trigger();
+  trigger();
+  await sleep(80);
+  assert.equal(builds, baseline + 1);
+  trigger();
+  hub.closeAll();
+  await sleep(80);
+  assert.ok(detached);
+  assert.equal(builds, baseline + 1, "no delayed access after host shutdown");
+}
 
 {
   const idle = streamIdleGuard(undefined, 10);

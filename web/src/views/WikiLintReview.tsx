@@ -69,7 +69,7 @@ export function WikiLintReview({ onToast }: { onToast: (message: string) => void
       </div>}
     </Card>}
     {cost && <Card className="rounded-xl border border-line bg-canvas p-4 space-y-2" data-cognitive-cost>
-      <h2 className="font-semibold">认知流水线成本</h2>
+      <h2 className="font-semibold">认知流水线已结算费用</h2>
       <dl className="grid gap-2 text-sm md:grid-cols-3">
         <div><dt className="text-muted">Prompt Cache 命中率</dt><dd>{cost.cache.cachedPercent === null ? "暂无数据" :
           cost.cache.cachedPercent.toFixed(1) + "%"} · {cost.cache.cacheReadTokens}/{cost.cache.inputTokens} Token</dd></div>

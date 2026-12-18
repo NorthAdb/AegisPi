@@ -558,6 +558,7 @@ export function checkRecordedSourceReadStillAuthorized(
     scopeId: string;
     source: ConversationSourceRow;
     visited?: Set<string>;
+    vaultDestination?: VaultDestination;
     now?: number;
   },
 ): { ok: true } | { ok: false; code: "source_read_revoked"; blockedSource: { sourceType: string; sourceId: string; title: string }; reason: string } {
@@ -675,7 +676,10 @@ export function checkRecordedSourceReadStillAuthorized(
       reason: "Worker output authority is unavailable.",
     };
   } else if (src.source_type === "vault_read") {
-    if (!workspaceAuthorities.get(db)?.vaultReadable(src, params)) {
+    const authority = workspaceAuthorities.get(db);
+    // A destination check includes the entire live read check, including
+    // version, digest and ancestors. Reopen only to classify a denial.
+    if (!authority?.vaultReadable(src, params, params.vaultDestination)) {
       return { ok: false, code: "source_read_revoked", blockedSource: {
         sourceType: src.source_type, sourceId: "", title: "",
       }, reason: "Vault authority is unavailable for this source." };
@@ -1022,9 +1026,16 @@ export function checkConversationModelDisclosure(
       principalId: params.principalId,
       scopeId: params.scopeId,
       source: src,
+      vaultDestination: params,
       now: params.now,
     });
     if (!readStillActive.ok) {
+      if (src.source_type === "vault_read" && checkRecordedSourceReadStillAuthorized(db, {
+        principalId: params.principalId, scopeId: params.scopeId, source: src, now: params.now,
+      }).ok) {
+        return { ok: false, code: "disclosure_denied", blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
+          reason: "Vault disclosure unavailable." };
+      }
       return readStillActive;
     }
 
@@ -1032,11 +1043,7 @@ export function checkConversationModelDisclosure(
     if (src.source_type === "worker_output") continue;
 
     // Web-connected accounts require a separate grant for the exact connection and model destination.
-    if (src.source_type === "vault_read") {
-      if (workspaceAuthorities.get(db)?.vaultReadable(src, params, params)) continue;
-      return { ok: false, code: "disclosure_denied", blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
-        reason: "Vault disclosure unavailable." };
-    }
+    if (src.source_type === "vault_read") continue;
     const { operatorConnectionId: connectionId, operatorWorkspaceRoot } = JSON.parse(src.metadata_json) as {
       operatorConnectionId?: string;
       operatorWorkspaceRoot?: string;

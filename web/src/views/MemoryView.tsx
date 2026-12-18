@@ -124,7 +124,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
   const heldMu = budget?.totals.heldMu ?? (day?.heldMu ?? 0);
   const boundMu = budget?.totals.chargedBoundMu ?? 0;
   const usedMu = Math.max(day ? day.chargedMu + day.heldMu : 0, settledMu + heldMu + boundMu);
-  const pct = day && day.limitMu > 0 ? Math.min(100, Math.round((usedMu / day.limitMu) * 100)) : 0;
+  const pct = day && day.limitMu > 0 ? Math.round((usedMu / day.limitMu) * 100) : 0;
 
   return (
     <section
@@ -453,10 +453,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
                 {budget.poolTotals.map((entry) => (
                   <div key={entry.pool} className="rounded-xl border border-line bg-canvas p-3 text-xs">
                     <dt className="font-semibold text-ink">{{ prod: "生产", shadow: "影子", summary: "摘要" }[entry.pool]}</dt>
-                    <dd>冻结 <Money mu={entry.heldMu} /></dd>
+                    <dd>临时预留 <Money mu={entry.heldMu} /></dd>
                     <dd>已结算 <Money mu={entry.settledMu} /></dd>
-                    <dd>保守计费 <Money mu={entry.chargedBoundMu} /></dd>
-                    {entry.availableMu !== null && <dd>可用 <Money mu={entry.availableMu} /></dd>}
+                    <dd>保守占用 <Money mu={entry.chargedBoundMu} /></dd>
+                    {entry.availableMu !== null && <dd>可用 <Money mu={Math.max(0, entry.availableMu)} /></dd>}
                   </div>
                 ))}
               </dl>
@@ -465,7 +465,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
             {budget && <div data-budget-ledger className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-xs">
               {budget?.promptCache && <div data-budget-prompt-cache>{formatPromptCache(budget.promptCache)}</div>}
               {budget?.lowCacheCost && <p data-low-cache-cost>
-                缓存命中低于 50% 的请求占花费 {budget.lowCacheCost.percent === null ? "—" : `${budget.lowCacheCost.percent.toFixed(1)}%`}
+                有用量记录的已结算费用中，缓存命中低于 50% 的请求占 {budget.lowCacheCost.percent === null ? "—" : `${budget.lowCacheCost.percent.toFixed(1)}%`}
                 {" · "}<Money mu={budget.lowCacheCost.lowHitMu} /> / <Money mu={budget.lowCacheCost.chargedMu} />
               </p>}
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -482,10 +482,18 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
                   </span>
                 </div>
                 <div className="w-full h-2 bg-filled rounded-full overflow-hidden">
-                  <div className="h-full bg-solid rounded-full" style={{ width: `${pct}%` }} />
+                  <div className="h-full bg-solid rounded-full" style={{ width: `${Math.min(pct, 100)}%` }} />
                 </div>
               </div>
 
+              {day && day.availableMu < 0 && <p className="text-xs text-caution" data-budget-over-limit>
+                当前占用超出日限额 <Money mu={-day.availableMu} />，已暂停新请求。调低限额后原有占用仍保留。
+              </p>}
+              <p className="text-xs text-muted" data-budget-explanation>
+                本实例生产池按宿主费率估算，供应商折扣和分时价格以账单为准。
+                {budget?.totals.settledCount != null && <>已结算 {budget.totals.settledCount} 笔，已记录 {budget.totals.accountedTokens?.toLocaleString()} Token。</>}
+                发送前按单次上限预留，收到用量后释放差额。超时未收到用量时，上限转为保守占用，不能据此判断实际扣款。
+              </p>
               <div className="grid grid-cols-2 gap-2 tabular-nums">
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
                   <div className="font-sans text-xs text-muted">已结算</div>
@@ -500,7 +508,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
                   </div>
                 </div>
                 <div className={`p-2.5 rounded-lg border border-line ${boundMu > 0 ? "bg-caution-surface" : "bg-surface"}`} data-budget-bound>
-                  <div className="font-sans text-xs text-muted">保守计费</div>
+                  <div className="font-sans text-xs text-muted">保守占用</div>
                   <div className={`font-bold mt-0.5 ${boundMu > 0 ? "text-caution" : "text-ink"}`}>
                     <Money mu={boundMu} /> ({budget?.totals.chargedBoundCount ?? 0})
                   </div>
@@ -508,13 +516,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
                 <div className="p-2.5 rounded-lg bg-surface border border-line">
                   <div className="font-sans text-xs text-muted">可用余额</div>
                   <div className="font-bold text-positive mt-0.5">
-                    <Money mu={day?.availableMu ?? 0} />
+                    <Money mu={Math.max(0, day?.availableMu ?? 0)} />
                   </div>
                 </div>
               </div>
 
               <div className="pt-2 border-t border-line space-y-1.5">
-                <div className="font-semibold text-ink">任务级账户 ({budget?.taskAccounts.length ?? 0})</div>
+                <div className="font-semibold text-ink">任务占用 / 限额 ({budget?.taskAccounts.length ?? 0})</div>
                 {(budget?.taskAccounts.length ?? 0) > 6 && <button type="button" className="text-accent"
                   aria-expanded={showAccounts} onClick={() => setShowAccounts(value => !value)}>
                   {showAccounts ? "收起" : "展开全部"}</button>}
@@ -522,7 +530,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
                   <div key={a.accountId} className="font-mono text-xs text-muted flex justify-between gap-2">
                     <details className="min-w-0 break-all"><summary className="font-sans text-ink">{a.label ?? "任务 " + (i + 1)}</summary>{a.accountId}</details>
                     <span>
-                      <Money mu={a.chargedMu} /> / <Money mu={a.limitMu} />
+                      <Money mu={a.chargedMu + a.heldMu} /> / <Money mu={a.limitMu} />
                     </span>
                   </div>
                 ))}

@@ -812,7 +812,7 @@ function SkillCandidates({ skills, onChanged }: { skills: SkillIndexItem[]; onCh
               {candidate.shadowBatches.map((batch) => (
                 <SortableTable key={batch.batchId} label="配对影子回放" className="shadow-comparison rounded border border-line"
                   caption={`配对回放 · 对照 v${batch.controlVersion} · ${batch.state === "COMPLETED" ? "已完成" : batch.state === "RUNNING" ? "运行中" : "待核对"}`}
-                  columns={["历史运行", "分支", "步骤", "失败率", "用时", "花费"].map((label) => ({ label }))}
+                  columns={["历史运行", "分支", "步骤", "失败率", "用时", "预算占用"].map((label) => ({ label }))}
                   rows={batch.pairs.flatMap((pair) => (["control", "treatment"] as const).map((variant) => {
                     const metric = pair[variant];
                     return { id: pair.runId + variant, cells: [

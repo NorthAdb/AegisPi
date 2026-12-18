@@ -182,7 +182,7 @@ function chargeLabel(mu: (value: number) => string, { state, actualMu, upperMu, 
   if (state === "RELEASED") return "已释放，计费 0";
   if (state === "SETTLED" && actualMu !== null) return "已结算 " + mu(actualMu);
   if (state === "CHARGED_BOUND") {
-    return corrected && actualMu !== null ? "已校正 " + mu(actualMu) : "保守计费 " + mu(upperMu);
+    return corrected && actualMu !== null ? "已校正 " + mu(actualMu) : "保守占用 " + mu(upperMu);
   }
   return (state === "HELD" ? "预留 " : "计费上界 ") + mu(upperMu);
 }
@@ -223,7 +223,7 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
       <div className="research-meter" data-research-usage>
         <span>已结算 <strong>{mu(usage.settledMu)}</strong></span>
         <span>预留 {mu(usage.heldMu)}</span>
-        <span>保守计费 {mu(usage.conservativeMu)}</span>
+        <span>保守占用 {mu(usage.conservativeMu)}</span>
         <span>剩余 <strong>{mu(usage.remainingMu)}</strong></span>
         {usage.unresolved > 0 && <span className="research-warning">未核清 {usage.unresolved} 项</span>}
       </div>

@@ -274,6 +274,8 @@ const functionalSuites: SuiteSpec[] = [
   { key: "watchdog", script: "tests/performance/watchdog.ts", timeoutMs: 20 * 60_000 },
   { key: "trust-profile-and-vault-writer", script: "tests/security/trust-profile-and-vault-writer.ts", timeoutMs: 120_000 },
   { key: "workspace-and-memory", script: "tests/browser/workspace-and-memory.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
+  { key: "pinned-cancellation", script: "tests/runtime/pinned-cancellation.ts", timeoutMs: 30_000 },
+  { key: "late-usage", script: "tests/governance/late-usage.ts", timeoutMs: 30_000 },
   { key: "currency-and-reservations", script: "tests/governance/currency-and-reservations.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "path-jail-and-trace", script: "tests/security/path-jail-and-trace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "tool-image-validation", script: "tests/security/tool-image-validation.ts", timeoutMs: 120_000 },

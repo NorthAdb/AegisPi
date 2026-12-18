@@ -1,3 +1,4 @@
+import { reserveBudget, setBudgetAccountLimit } from "../../src/governance/budget.ts";
 import { chooseField } from "../support/select-field.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -115,12 +116,15 @@ try {
     assert.notEqual(user.attachments[0].attachmentId, latest.attachments[0].attachmentId);
     if (editedContent) assert.equal(user.content, editedContent);
   }
+  const filtered = await (await call("/api/conversations?conversationId=" + conv.id)).json();
+  assert.deepEqual(filtered.conversations.map((item: { conversationId: string }) => item.conversationId), [String(conv.id)]);
   const shots: unknown[] = [];
   const evidence = parseTestArgs(process.argv.slice(2)).evidenceDir;
   const out = evidence && path.join(evidence, "r14b");
   shots.push(...await reviewConsoleThemes(cdp, out, "code"));
   await click('[data-nav-view="memory"]');
   await wait("[data-budget-charts]");
+  assert.match(await cdp.evalJs<string>("document.querySelector('[data-budget-explanation]').textContent"), /保守占用.*实际扣款/);
   assert.ok(await cdp.evalJs<boolean>("Number(document.querySelector('.budget-analytics .budget-spend').getAttribute('width')) < 2"));
   shots.push(...await reviewConsoleThemes(cdp, out, "cost"));
   await click('[data-action="open-settings"]');
@@ -141,6 +145,34 @@ try {
   await wait("[data-settings-restart]");
   assert.equal(settings.get().saved.dayLimitMu, 1_250_000);
   shots.push(...await reviewConsoleThemes(cdp, out, "currency"));
+  // Late reconciliation must move the original reservation into settled
+  // reporting even when the corrected bill is exactly the upper bound.
+  const sample = host.govDb.prepare("SELECT owner_task_id FROM budget_reservations WHERE conversation_id=?")
+    .get(String(conv.id))!;
+  const summary = async () => (await (await call("/api/budget/summary")).json()).totals;
+  const before = await summary();
+  const requestId = "late-currency";
+  reserveBudget(host.govDb, { requestId, runtimeEpoch, conversationId: String(conv.id),
+    ownerTaskId: String(sample.owner_task_id), purpose: "router", upperMu: 1000, now: Date.now(),
+    binding: {}, settleTimeoutMs: 0 });
+  host.runBudgetSettlementSweep();
+  const pending = await summary();
+  assert.equal(pending.chargedBoundMu, before.chargedBoundMu + 1000);
+  assert.equal(pending.settledMu, before.settledMu);
+  host.applyTrustedLateBill({ requestId, actualMu: 1000, evidenceRef: "fixture", actorId: "fixture", billEventKey: "bill:1" });
+  const after = await summary();
+  assert.equal(after.chargedBoundMu, before.chargedBoundMu);
+  assert.equal(after.settledMu, before.settledMu + 1000);
+  assert.equal(after.correctedCount, 1);
+  const corrected = (await (await call(route + "/snapshot")).json()).budgetReservations
+    .find((r: { request_id: string }) => r.request_id === requestId);
+  assert.equal(corrected.corrected, 1);
+  const day = (await (await call("/api/budget/summary")).json()).dayAccount;
+  setBudgetAccountLimit(host.govDb, { accountId: day.accountId, kind: "DAY", limitMu: day.chargedMu - 100, now: Date.now() });
+  assert.equal((await (await call("/api/budget/summary")).json()).dayAccount.availableMu, -100);
+  await cdp.evalJs("location.reload()");
+  await wait("[data-budget-over-limit]");
+  assert.ok(await cdp.evalJs("!document.querySelector('[data-budget-ledger]').textContent.includes('$-')"));
   const stats = await fake.stats();
   assert.equal(stats.totalPhysicalRequests, 4);
   console.log(JSON.stringify({ status: "PASS", physicalRequests: stats.totalPhysicalRequests, heldMu: held.heldMu,

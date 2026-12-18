@@ -627,7 +627,15 @@ export class AegisHostRuntime {
    */
   runBudgetSettlementSweep(): string[] {
     if (this.#closed) return [];
-    return chargeBoundExpiredReservations(this.govDb, { now: this.#now() });
+    const expired = chargeBoundExpiredReservations(this.govDb, { now: this.#now() });
+    for (const id of expired) this.#notifyBudgetChange(id);
+    return expired;
+  }
+
+  #notifyBudgetChange(requestId: string) {
+    const row = this.govDb.prepare("SELECT conversation_id FROM budget_reservations WHERE request_id=? AND runtime_epoch=?")
+      .get(requestId, this.runtimeEpoch);
+    if (row) this.emitConversationChange({ conversationId: String(row.conversation_id), kind: "governance" });
   }
 
   /**
@@ -640,7 +648,7 @@ export class AegisHostRuntime {
     evidenceRef: string;
     actorId: string;
   }) {
-    return correctChargedBoundReservation(this.govDb, {
+    const result = correctChargedBoundReservation(this.govDb, {
       requestId: params.requestId,
       actualMu: params.actualMu,
       billEventKey: params.billEventKey,
@@ -648,6 +656,8 @@ export class AegisHostRuntime {
       actorId: params.actorId,
       now: this.#now(),
     });
+    if (!result.duplicate) this.#notifyBudgetChange(params.requestId);
+    return result;
   }
 
   /**
@@ -3619,7 +3629,7 @@ export class AegisHostRuntime {
       if (this.#closed || this.#health !== "READY") return;
       try {
         const now = this.#now();
-        chargeBoundExpiredReservations(this.govDb, { now });
+        this.runBudgetSettlementSweep();
         expireOverdueBusinessDecisions(this.govDb, now);
       } catch {
         // ignore transient contention / shutdown race

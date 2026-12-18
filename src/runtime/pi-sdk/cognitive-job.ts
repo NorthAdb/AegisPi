@@ -1,3 +1,4 @@
+import { correctedBillSql } from "../../governance/budget.ts";
 import { randomUUID } from "node:crypto";
 import type { createResearchJobAdapter } from "./research-job.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
@@ -144,8 +145,9 @@ export function createCognitiveJobAdapter(options: {
             try {
               const raw = response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
               const value: unknown = request.watchRequestId ? raw : JSON.parse(raw);
-              const totals = host.govDb.prepare(`SELECT coalesce(sum(actual_mu), 0) AS cost FROM budget_reservations
-                WHERE runtime_epoch = ? AND owner_task_id = ? AND state = 'SETTLED'`).get(host.runtimeEpoch, budgetId);
+              const totals = host.govDb.prepare(`SELECT coalesce(sum(actual_mu), 0) AS cost FROM budget_reservations b
+                WHERE runtime_epoch = ? AND owner_task_id = ? AND
+                  (state = 'SETTLED' OR (state = 'CHARGED_BOUND' AND ${correctedBillSql("b")}))`).get(host.runtimeEpoch, budgetId);
               request.output = { value, costMu: Number(totals?.cost) };
             } catch { /* Invalid model output is handled by the requesting job. */ }
           }

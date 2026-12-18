@@ -17,7 +17,7 @@ import {
   listRoutineDraftsForConversation,
 } from "../runtime/console-facade.ts";
 import { isPrincipalAuthorizedForScope, type ProposalRow, type ScopeRow } from "../governance/approvals.ts";
-import { listBudgetDenialsForConversation, type BudgetAccountRow, type BudgetReservationRow } from "../governance/budget.ts";
+import { correctedBillSql, listBudgetDenialsForConversation, type BudgetAccountRow, type BudgetReservationRow } from "../governance/budget.ts";
 import { chatCommandUiStatusLabel, listChatCommandsForConversation } from "../governance/chat-commands.ts";
 import { listBusinessDecisionsForPrincipal } from "../governance/decisions.ts";
 import { listConversationRunsForPrincipal } from "../governance/runs.ts";
@@ -322,15 +322,15 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       boundTask
         ? config.host.govDb
             .prepare(
-              `SELECT * FROM budget_reservations
-                WHERE runtime_epoch = ? AND (conversation_id = ? OR owner_task_id = ?)
+              `SELECT b.*, CASE WHEN b.state='CHARGED_BOUND' THEN ${correctedBillSql("b")} ELSE 0 END corrected
+                FROM budget_reservations b WHERE runtime_epoch = ? AND (conversation_id = ? OR owner_task_id = ?)
                 ORDER BY reserved_at ASC`,
             )
             .all(targetEpoch, convIdStr, boundTask)
         : config.host.govDb
             .prepare(
-              `SELECT * FROM budget_reservations
-                WHERE runtime_epoch = ? AND conversation_id = ?
+              `SELECT b.*, CASE WHEN b.state='CHARGED_BOUND' THEN ${correctedBillSql("b")} ELSE 0 END corrected
+                FROM budget_reservations b WHERE runtime_epoch = ? AND conversation_id = ?
                 ORDER BY reserved_at ASC`,
             )
             .all(targetEpoch, convIdStr)

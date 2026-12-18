@@ -307,7 +307,10 @@ function rankedTitles(f: Fixture, secondTitle: boolean) {
   // A local-only title is outside the eligible population in BOTH cases.
   f.edit("wiki/topics/Local.md", "---\nlocal-only: true\n---\n# Pearl\nPrivate notebook.\n");
   const { knowledge } = f.open();
-  knowledge.reconcile();
+  const sweep = knowledge.reconcileSteps();
+  assert.equal(sweep.next().done, false);
+  assert.ok(Array.from(sweep).length >= 5);
+  assert.equal(knowledge.reconcile().replaced, 0);
   const top = knowledge.search(body, 5, "related");
   assert.equal(top.coverage.truncated, true);
   assert.equal(top.coverage.indexLag, false);

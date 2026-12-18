@@ -126,15 +126,21 @@ export function installStreamPipeline(
   type Delta = Extract<StreamEvent, { type: "text_delta" | "thinking_delta" | "toolcall_delta" }>;
   let pending: Delta | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let last = -Infinity;
+  let first = true;
+  let windowMs = 250;
   function flush() {
     clearTimeout(timer);
     timer = undefined;
     const next = pending;
     pending = undefined;
     if (next) {
+      const started = performance.now();
       publish(next);
-      last = performance.now();
+      // A projected frame also revalidates transcript and run visibility.
+      // Leave two read passes plus a transport turn between timed publishes.
+      // The first chunk, block boundaries and terminal flush remain immediate.
+      windowMs = Math.min(3000, Math.max(250, Math.ceil((performance.now() - started) * 3)));
+      first = false;
     }
   }
   stream.push = (event) => {
@@ -143,12 +149,15 @@ export function installStreamPipeline(
         (safe.type === "text_delta" || safe.type === "thinking_delta" || safe.type === "toolcall_delta")) {
       if (pending && (pending.type !== safe.type || pending.contentIndex !== safe.contentIndex)) flush();
       pending = { ...safe, delta: (pending?.delta ?? "") + safe.delta };
-      const wait = 250 - (performance.now() - last);
-      if (wait <= 0 || pending.delta.length >= 16384) flush();
+      // A slow downstream snapshot can outlast the entire debounce window.
+      // Start the next window at the first queued delta, never at the last
+      // publish. Otherwise every buffered SDK chunk forces another sync read
+      // before the transport gets a turn to drain.
+      if (first || pending.delta.length >= 16384) flush();
       else timer ??= setTimeout(() => {
         try { flush(); }
         catch { revoked = true; } // Async observer failure cannot reopen the stream.
-      }, wait);
+      }, windowMs);
       return;
     }
     flush();

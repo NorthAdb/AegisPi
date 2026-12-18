@@ -154,6 +154,7 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
       let projectionRef: ConversationProjection<TSnapshot> | null = null;
       let piAttach: ProjectionSourceAttach | null = null;
       let sourceEndedEarly = false;
+      let viewTimer: ReturnType<typeof setTimeout> | undefined;
 
       if (this.#options.attachPiObserver) {
         piAttach = await this.#options.attachPiObserver({
@@ -164,6 +165,20 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
               bufferedEvents.push({ kind, detail });
               return;
             }
+            // The overlay and SDK observer signal the same generation.
+            // Coalesce hints only. Rebuild and authorize every snapshot.
+            if (kind === "pi_view" && (detail?.streaming === true || typeof detail?.entries === "number")) {
+              viewTimer ??= setTimeout(() => {
+                viewTimer = undefined;
+                const active = projectionRef;
+                if (active && !active.invalidated) void this.#refreshProjection(active, kind).catch(() => {
+                  this.#invalidateProjection(active, "snapshot_refresh_failed");
+                });
+              }, 40);
+              return;
+            }
+            clearTimeout(viewTimer);
+            viewTimer = undefined;
             void this.#refreshProjection(projectionRef, kind, detail);
           },
           onEnd: (reason) => {
@@ -232,7 +247,12 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
           },
         ],
         subscribers: new Set(),
-        piAttach,
+        piAttach: piAttach && {
+          detach() {
+            clearTimeout(viewTimer);
+            piAttach?.detach();
+          },
+        },
         invalidated: sourceEndedEarly,
         invalidationReason: sourceEndedEarly ? "source_observer_ended" : null,
         rebuilding: null,
@@ -736,6 +756,7 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
 
   closeAll(): void {
     for (const proj of [...this.#projections.values()]) {
+      proj.invalidated = true;
       proj.piAttach?.detach();
       for (const sub of [...proj.subscribers]) {
         sub.queue.length = 0;

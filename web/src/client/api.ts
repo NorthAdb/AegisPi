@@ -313,6 +313,8 @@ export interface ConversationSnapshot {
     purpose: string;
     upper_mu: number;
     actual_mu: number | null;
+    output_tokens?: number | null;
+    corrected?: number;
     state: string;
     reserved_at: number;
   }>;
@@ -320,6 +322,7 @@ export interface ConversationSnapshot {
     seq: number;
     occurredAt: number;
     code: string;
+    upperMu?: number; availableMu?: number;
     message: string;
     sourceType?: string;
   }>;
@@ -745,6 +748,7 @@ export interface BudgetSummary {
     frozen: boolean;
   }>;
   totals: {
+    settledCount?: number; correctedCount?: number; accountedTokens?: number;
     settledMu: number;
     chargedBoundMu: number;
     chargedBoundCount: number;
@@ -759,6 +763,7 @@ export interface BudgetSummary {
     chargeDay: string;
     upperMu: number;
     actualMu: number | null;
+    corrected?: boolean;
     inputTokens: number | null;
     outputTokens: number | null;
     cacheReadTokens: number | null;
@@ -954,9 +959,9 @@ export const api = {
       body: JSON.stringify({ token }),
     }),
   logout: () => reqJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
-  listConversations: () =>
+  listConversations: (id?: string) =>
     reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "standard" | "read" | "none"; conversationManagement?: boolean }>(
-      "/api/conversations",
+      id === undefined ? "/api/conversations" : `/api/conversations?conversationId=${encodeURIComponent(id)}`,
     ),
   searchConversations: (query: string, signal: AbortSignal) =>
     reqJson<{ ok: boolean; results?: ConversationSearchResult[] }>(`/api/conversations/search?q=${encodeURIComponent(query)}`, { signal }),

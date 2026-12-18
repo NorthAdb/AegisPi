@@ -89,7 +89,7 @@ function RecordBody({ check, watchId, onDenied }: { check: WatchCheck; watchId: 
       <Locate watchId={watchId} check={check} onDenied={onDenied} />}
     <p className="research-note" data-watch-cost>模型 {cost.requests} 次 · 结算 {mu(cost.settledMu)}
       {cost.heldMu > 0 && " · 预留 " + mu(cost.heldMu)}
-      {cost.conservativeMu > 0 && " · 保守计费 " + mu(cost.conservativeMu)}
+      {cost.conservativeMu > 0 && " · 保守占用 " + mu(cost.conservativeMu)}
       {cost.unresolved > 0 && " · 待核清 " + cost.unresolved + " 笔"}</p>
   </div>;
 }

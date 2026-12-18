@@ -1,5 +1,6 @@
 import { SelectField } from "../components/SelectField";
 import { Money, useMoney, exactMoney } from "../client/money";
+import { billLabel, hasBill } from "../client/billing";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -80,6 +81,9 @@ interface ChatViewProps {
   onThinking: (state: { conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null) => void;
   onOpenAuditLog?: (target: { runId: string }) => void;
   runTarget?: { runId?: string; triggerId?: string };
+  creatingConversation: boolean;
+  onSubmitted: (id: string, epoch: string) => Promise<void>;
+  onBudgetRefresh: () => Promise<void>;
   onGlobalRefresh: () => Promise<void>;
 }
 
@@ -103,7 +107,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onThinking,
   onOpenAuditLog,
   runTarget,
-  onGlobalRefresh,
+  creatingConversation, onSubmitted, onBudgetRefresh, onGlobalRefresh,
 }) => {
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -111,16 +115,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const { snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot } = useConversationStream(
     principalId, selectedConversationId, selected?.runtimeEpoch ?? activeRuntimeEpoch, setChatError, setChatFeedback,
   );
-  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; count?: number; vaultCount?: number }>();
+  const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean }>();
   const [switchingAccess, setSwitchingAccess] = useState(false);
   useEffect(() => {
     let active = true;
     if (!selectedConversationId || !onOpenWorkspaceSettings || settingsOpen) return;
-    void Promise.all([api.workspaceAccess(selectedConversationId, activeRuntimeEpoch), api.getWorkspaceDisclosure()])
-      .then(([access, files]) => {
-        if (active && access.data.ok) setWorkspaceAccess({ id: selectedConversationId, paused: access.data.paused,
-          vaultCount: files.data.files?.filter(f => f.granted && !f.forbidden && f.relPath.startsWith("vault:")).length,
-          count: files.data.files?.filter(f => f.granted && !f.forbidden && !f.relPath.startsWith("vault:")).length });
+    void api.workspaceAccess(selectedConversationId, activeRuntimeEpoch)
+      .then(access => {
+        if (active && access.data.ok) setWorkspaceAccess({ id: selectedConversationId, paused: access.data.paused });
       }).catch(() => {});
     return () => { active = false; };
   }, [selectedConversationId, activeRuntimeEpoch, settingsOpen]);
@@ -176,7 +178,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const contextPercent = model?.contextWindow && contextUsed !== undefined
     ? Math.round(contextUsed / model.contextWindow * 100) : undefined;
   const money = useMoney();
-  const settledMu = snapshot?.budgetReservations.reduce((sum, item) => sum + (item.actual_mu ?? 0), 0);
+  const metric = snapshot?.streamMetrics;
+  const receipt = metric && snapshot?.budgetReservations.find(row => row.request_id === metric.requestId && hasBill(row));
+  const outputRate = receipt?.output_tokens && metric && metric.totalMs > 0
+    ? (receipt.output_tokens * 1000 / metric.totalMs).toFixed(1) : undefined;
+  const settledMu = snapshot?.budgetReservations.reduce((sum, item) => sum + (hasBill(item) ? item.actual_mu ?? 0 : 0), 0);
   const keepComposerFocus = (event: React.PointerEvent<HTMLElement>) => {
     if (document.activeElement === composerInput.current &&
       (event.target as HTMLElement).closest("button")) event.preventDefault();
@@ -191,7 +197,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const blocked = lastDenial && lastDenial.occurredAt >= lastCommandTime &&
     !snapshot?.messages.slice(lastUserIndex + 1).some((item) => item.role === "assistant" && extractPlainMessageText(item.content).trim());
   const disclosureBlocked = blocked && ["disclosure_denied", "source_read_revoked"].includes(lastDenial.code);
-  const reservationStates = snapshot?.budgetReservations.map((item) => `${item.request_id}:${item.state}`).join(",");
+  const reservationStates = snapshot?.budgetReservations.map((item) => `${item.request_id}:${item.state}:${item.actual_mu}:${item.corrected}`).join(",");
 
   // Responsive narrow-screen drawers (<1024px)
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
@@ -231,8 +237,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [snapshot]);
 
   useEffect(() => {
-    if (reservationStates) void onGlobalRefresh().catch(() => {});
-  }, [reservationStates, onGlobalRefresh]);
+    if (reservationStates) void onBudgetRefresh().catch(() => {});
+  }, [reservationStates, onBudgetRefresh]);
 
   useEffect(() => { setSteer(false); }, [selectedConversationId, foreground?.running]);
   useEffect(() => { continueKey.current = undefined; }, [selectedConversationId]);
@@ -343,7 +349,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       chatInput.trim(),
     ].filter(Boolean).join("\n");
     const attachmentIds = continuation ? [] : getAttachmentIds();
-    if (switchingAccess || (!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
+    if (creatingConversation || switchingAccess || (!content && !attachmentIds.length) || (attachmentIds.length > 0 && (!attachmentEnabled || !authorizedAttachments)) ||
         !selectedConversationId || isUploading() || inFlight.current || messageActionInFlight.current) return;
     inFlight.current = true;
     const epoch = snapshot?.runtimeEpoch ?? activeRuntimeEpoch;
@@ -376,7 +382,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           markSent();
         }
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
-        void onGlobalRefresh().catch(() => {});
+        void onSubmitted(selectedConversationId, epoch).catch(() => {});
       } else {
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
           res.data.code === "model_image_input_unverified" ? "当前模型尚未核验图片输入。可移除图片后发送。" :
@@ -505,15 +511,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {snapshot?.streamMetrics && (
             <>
               <div className="flex justify-between">
-                <span className="text-muted">首 Token 延迟</span>
+                <span className="text-muted">上次请求首 Token</span>
                 <span className="font-mono font-semibold text-accent">
                   {snapshot.streamMetrics.firstTokenMs !== null ? `${snapshot.streamMetrics.firstTokenMs} ms` : "-"}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted">生成总耗时</span>
+                <span className="text-muted">上次请求总耗时</span>
                 <span className="font-mono text-ink">{snapshot.streamMetrics.totalMs} ms</span>
               </div>
+              {outputRate && <div className="text-xs text-muted" data-request-output-rate>
+                上次请求输出 {receipt?.output_tokens} Token，平均 {outputRate} Token/s。按用量回执和整次请求时间计算，含等待和推理。
+              </div>}
             </>
           )}
         </div>
@@ -576,10 +585,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <div key={r.request_id} className="p-2 rounded-lg bg-surface border border-line font-mono text-xs">
                   <div className="flex justify-between">
                     <span className="font-semibold text-ink">{r.purpose}</span>
-                    <span className="text-muted">{r.state}</span>
+                    <span className="text-muted">{billLabel(r)}</span>
                   </div>
                   <div className="text-muted">
-                    上界 {money.format(r.upper_mu)} · 实扣 {r.actual_mu !== null ? money.format(r.actual_mu) : "-"}
+                    上界 {money.format(r.upper_mu)} · 已结算 {hasBill(r) && r.actual_mu !== null ? money.format(r.actual_mu) : "-"}
                   </div>
                 </div>
               ))
@@ -870,7 +879,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     title={[exactMoney(latestRun.cost.settledMu), exactMoney(latestRun.cost.heldMu), exactMoney(latestRun.cost.conservativeMu)].join(" / ")}>
                     {latestRun.cost.attributed ? `已结算 ${money.format(latestRun.cost.settledMu)}` : "费用待核对"}
                     {latestRun.cost.heldMu > 0 ? ` · 临时预留 ${money.format(latestRun.cost.heldMu)}` : ""}
-                    {latestRun.cost.conservativeMu > 0 ? ` · 保守 ${money.format(latestRun.cost.conservativeMu)}` : ""}
+                    {latestRun.cost.conservativeMu > 0 ? ` · 保守占用 ${money.format(latestRun.cost.conservativeMu)}` : ""}
                   </span>
                 </summary>
                 <div className="mt-2 pt-2 border-t border-line space-y-1 text-xs">
@@ -966,13 +975,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
             {blocked && !disclosureBlocked && (
               <p role="alert" className="mb-2 text-xs text-critical">
-                {lastDenial.code.includes("budget") ? "本次可用预算不足，消息未发给模型。" : "本机拦截了发送。可展开上方记录查看原因。"}
+                {lastDenial.code.includes("budget") ? "本次请求未发出，可用额度不足以预留。" : "本机拦截了发送。可展开上方记录查看原因。"}
+                {lastDenial.upperMu != null && lastDenial.availableMu != null &&
+                  ` 当时${lastDenial.code === "day_budget_exceeded" ? "当日" : "任务"}可用 ${money.format(Math.max(0, lastDenial.availableMu))}，需预留 ${money.format(lastDenial.upperMu)}。预留按单次上限计算。`}
               </p>
             )}
             {workspaceAccess && workspaceAccess.id === selectedConversationId && !modelTest &&
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后禁止本会话新增工作区与知识库工具读取。已有对话内容保留。">
-                工作区 · {workspaceAccess.paused ? "已关闭自动读取" : (workspaceAccess.count ?? "未知") + " 个已授权文件"}
-                {!workspaceAccess.paused && !!workspaceAccess.vaultCount && <span>知识库 · {workspaceAccess.vaultCount} 个已授权文件</span>}
+                工作区与知识库 · {workspaceAccess.paused ? "已关闭自动读取" : "按授权读取"}
+                {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={onOpenWorkspaceSettings}>查看授权</button>}
                 <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}
                   onClick={async () => {
                     setSwitchingAccess(true);
@@ -1054,7 +1065,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ref={composerInput}
                 aria-label="消息"
                 rows={1}
-                disabled={!selectedConversationId}
+                disabled={creatingConversation || !selectedConversationId}
                 readOnly={sending}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
@@ -1079,7 +1090,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 type="button" hierarchy="primary"
                 data-action="send-chat"
                 aria-describedby={attachments.length && !authorizedAttachments ? "attachment-send-reason" : undefined}
-                disabled={!selectedConversationId || (!chatInput.trim() && !attachments.length && !references.length) || uploading || sending || Boolean(messageAction) ||
+                disabled={creatingConversation || !selectedConversationId || (!chatInput.trim() && !attachments.length && !references.length) || uploading || sending || Boolean(messageAction) ||
                   (attachments.length > 0 && (!attachmentEnabled || !authorizedAttachments))}
                 onClick={() => void handleSend()}
                 className="composer-send"
@@ -1093,7 +1104,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <span>{model.modelId}</span><small>{model.slotName}</small>
               </button>}
               {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
-              {settledMu !== undefined && <span>会话已扣费 <Money mu={settledMu} /></span>}
+              {settledMu !== undefined && <span>会话已结算 <Money mu={settledMu} /></span>}
               {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark className="inline-flex items-center gap-2"
                 title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
                 上下文 {contextPercent}%{contextPercent >= 75 ? " · 建议翻页" : ""}
@@ -1104,7 +1115,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "翻页到新对话"}</Button>}
             </Composer.Footer>
             <div className="composer-status" role="status">
-              {snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token>首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
+              {!foreground?.running && snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token title="上次模型请求，可能包含思考">首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
               {selectedConversationId && <span>Enter 发送 · Shift+Enter 换行</span>}
               {selectedConversationId && sseStatus !== "已连接" && <span>{sseStatus}</span>}
               {chatFeedback && !chatError && !blocked && !snapshot?.livePartial &&
