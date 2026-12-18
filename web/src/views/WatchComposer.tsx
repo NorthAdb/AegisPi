@@ -230,7 +230,8 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     focusInPanel(intent ? reviewHeading.current : initial.current);
   }, [intent]);
 
-  const check = () => {
+  const check = async () => {
+    if (submitting.current) return;
     const source = checkedUrl(url.trim());
     if (!source) return setMessage("请指定一个不含登录信息、签名参数或片段的 HTTP(S) 网页，最多 2048 字节。");
     const n = unit.trim() === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2}$/u.test(threshold.trim()) ? threshold.trim() : decimal(threshold.trim());
@@ -260,6 +261,21 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     }
     const rule = { subject: decision.subject, ...(documentSubject.trim() ? { documentSubject: documentSubject.trim() } : {}), scope: scope.trim(), metric: metric.trim(), operator, threshold: n, unit: unit.trim() };
     setMessage("");
+    if (!previous) {
+      submitting.current = true;
+      setBusy(true);
+      try {
+        const { data } = await watchApi.preview(origin, undefined, source);
+        if (!active.current) return;
+        if (!data.ok) return setMessage(watchError(data.error));
+      } catch {
+        if (active.current) setMessage("无法核对关注来源，请稍后重试。");
+        return;
+      } finally {
+        submitting.current = false;
+        if (active.current) setBusy(false);
+      }
+    }
     setIntent({ origin, url: source, rule, intervalMinutes, reviewAt,
       quoteTarget: previous ? previous.quoteTarget : advice ? options.target : null });
   };
@@ -305,7 +321,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     }
   };
 
-  return <form autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!intent) check(); }}>
+  return <form autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!intent) void check(); }}>
     {intent ? (
       <div className="research-scroll custom-scroll" data-watch-review>
         <h3 tabIndex={-1} ref={reviewHeading}>确认{previous ? "修改" : "关注"}范围</h3>
@@ -325,7 +341,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           复查不会写入 Wiki 或记忆。</p>
       </div>
     ) : (
-      <div className="research-scroll custom-scroll" data-watch-fields>
+      <div className="research-scroll custom-scroll" inert={busy} data-watch-fields>
         <Basis decision={decision} gap={origin.kind === "research"} />
         {previous ? <p>仅复查：<bdi>{url}</bdi></p> : <label>仅允许读取这个网页
           <input ref={initial} type="url" data-watch-url required maxLength={2048} value={url} placeholder="https://…"
@@ -380,7 +396,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
       {intent ? <Button key="commit" type="button" hierarchy="primary" disabled={busy}
         data-action={receipt ? "reconcile-watch" : "confirm-watch"} onClick={() => void send()}>
         {busy ? "核对中…" : receipt ? "核对回执" : previous ? "确认修改" : "确认关注"}</Button> :
-        <Button key="review" type="submit" hierarchy="primary" data-action="review-watch">核对范围与条件</Button>}
+        <Button key="review" type="submit" disabled={busy} hierarchy="primary" data-action="review-watch">核对范围与条件</Button>}
     </footer>
   </form>;
 }

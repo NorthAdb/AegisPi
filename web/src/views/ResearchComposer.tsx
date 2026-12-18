@@ -243,7 +243,7 @@ function IntentForm({ origin, setup, busy, setBusy, onOpened, onClose, onDenied 
               value={question} placeholder="想核对什么？哪些条件下应该停止？" onChange={(event) => setQuestion(event.target.value)} />
           </label>
           {origin.parent && <p className="research-note">基于修订 {origin.parent.revision} 新建。不会复用旧联网许可，请重新核对范围和费用。</p>}
-          <MaterialPicker selected={materials} onChange={setMaterials} lockedId={origin.itemId} />
+          <MaterialPicker slot={models[model]?.slotName} selected={materials} onChange={setMaterials} lockedId={origin.itemId} />
           <fieldset>
             <legend>可用工具</legend>
             <div className="research-actions">{available.map((tool) => <label key={tool} className="research-check">

@@ -87,6 +87,13 @@ try {
       const before = state.requests;
       const preview = await client.json("/watch/preview", { origin: source });
       assert.equal(preview.decision.scope, "Linux");
+      for (const url of ["http://127.1/", "http://[::1]/", "http://localhost./", "http://10.2.3.4/"]) {
+        const denied = await client.call("/watch/preview", { origin: source, url });
+        assert.equal(denied.status, 400);
+        assert.equal((await denied.json()).error, "watch_address_blocked");
+      }
+      await client.json("/watch/preview", { origin: source, url: "https://no-dns.invalid/" });
+      assert.equal(state.requests, before);
       const { watch } = await client.json("/watch/create", intent(source, follow.url));
       assert.equal(state.requests, before);
       const { watchId, ruleVersion } = watch;

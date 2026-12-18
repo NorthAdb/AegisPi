@@ -82,7 +82,7 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
           return ctx.json(result);
         } catch (error) {
           const code = error instanceof Error ? error.message : "";
-          if (code === "watch_invalid") return ctx.json({ ok: false, error: code }, 400);
+          if (code === "watch_invalid" || code === "watch_address_blocked") return ctx.json({ ok: false, error: code }, 400);
           if (code === "watch_not_found") return ctx.json({ ok: false, error: code }, 404);
           if (["watch_stale", "watch_busy", "watch_rate_limited", "watch_receipt_conflict"].includes(code)) {
             return ctx.json({ ok: false, error: code }, 409);

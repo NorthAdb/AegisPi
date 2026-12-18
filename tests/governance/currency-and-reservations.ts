@@ -173,6 +173,10 @@ try {
   await cdp.evalJs("location.reload()");
   await wait("[data-budget-over-limit]");
   assert.ok(await cdp.evalJs("!document.querySelector('[data-budget-ledger]').textContent.includes('$-')"));
+  await cdp.evalJs("history.replaceState(null, '', '#workspace/privacy-worker');location.reload()");
+  await wait("#workspace-section-1");
+  assert.ok(await cdp.evalJs("document.querySelector('#workspace-section-1').getBoundingClientRect().top < innerHeight"));
+  assert.ok(await cdp.evalJs("document.querySelector('[data-settings-dialog] button[value=cognitive]') && !!document.querySelector('[data-settings-dialog] details[open] button[value=worker]')"));
   const stats = await fake.stats();
   assert.equal(stats.totalPhysicalRequests, 4);
   console.log(JSON.stringify({ status: "PASS", physicalRequests: stats.totalPhysicalRequests, heldMu: held.heldMu,

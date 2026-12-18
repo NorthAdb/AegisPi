@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useHostSnapshot } from "./useHostSnapshot";
 import { researchApi, researchError, taskRef, type ResearchAction, type ResearchDetail, type ResearchSummary,
   type TaskRef } from "../client/research";
+import { ResearchPrivacyLink } from "./ResearchMaterials";
 import { ResearchReport } from "./ResearchReport";
 import type { WatchDraft } from "../client/watch";
 
@@ -213,6 +214,9 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
         {task.question.length > 60 && <details data-question><summary>完整问题</summary>{task.question}</details>}
         {reason && <p className={status === "completed" ? "research-note" : "research-warning"} data-research-reason>
           {reasons[reason] ?? "本轮已停止，请核对执行记录。"}
+          {(reason === "unauthorized" || reason === "evidence_blocked") && <>
+            仅本地资料不能送模。若使用私密资料，请先确认版本和目标模型。<ResearchPrivacyLink slot={task.slotName} />
+          </>}
         </p>}
         {status === "running" && task.pauseRequested && <p role="status">已请求暂停，等待当前步骤结束并保存进度。</p>}
         {active(task) && current && <p data-research-current>{stepStates[current.status]} · {current.purpose || stepKinds[current.kind]}</p>}

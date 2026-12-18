@@ -128,7 +128,7 @@ async function measureScale(pageCount: number) {
   });
 }
 
-const scales = [21, 50, 100, 200];
+const scales = process.argv.includes("--thousand") ? [1000] : [21, 50, 100, 200];
 const results = [];
 for (const count of scales) results.push(await measureScale(count));
 console.log(JSON.stringify({

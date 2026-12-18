@@ -2,7 +2,7 @@ import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
 import { createWatchStore, type Watch } from "../governance/watch.ts";
 import { vaultPolicyRevision } from "../governance/vault-ledger.ts";
-import { validateWebAddress } from "../capabilities/web/http.ts";
+import { checkLiteralWebAddress, validateWebAddress } from "../capabilities/web/http.ts";
 import { createWatchEvidence } from "./watch-evidence.ts";
 import { idOf, inputOf, liveRouter, numberOf, optionsOf, originOf, router, urlOf, watchError } from "./watch-input.ts";
 import type { WatchServices } from "./watch-runtime.ts";
@@ -74,7 +74,14 @@ export function createWatchService(options: WatchServices, owner: CognitiveOwner
         } catch { return watchError("not_found"); }
       }
       case "preview": {
-        const origin = originOf(inputOf(raw, ["origin"]).origin);
+        const input = inputOf(raw, ["origin"], ["url"]);
+        const origin = originOf(input.origin);
+        if (input.url !== undefined) {
+          const url = new URL(urlOf(input.url, guard));
+          try { await checkLiteralWebAddress(url, host.config.webFetchFixture); }
+          catch { return watchError("address_blocked"); }
+          ensure(owner);
+        }
         return { ok: true, decision: decisionView(resolve(origin)) };
       }
       case "create": return create(raw);

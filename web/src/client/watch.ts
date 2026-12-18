@@ -51,7 +51,7 @@ const ref = ({ watchId, ruleVersion }: WatchRef) => ({ watchId, ruleVersion });
 export const watchApi = {
   options: (signal: AbortSignal) => post<Options>("options", {}, signal),
   choices: (proposalId: string, signal: AbortSignal) => post<{ choices: Choice[] }>("choices", { proposalId }, signal),
-  preview: (origin: WatchOrigin, signal: AbortSignal) => post<{ decision: Decision }>("preview", { origin }, signal),
+  preview: (origin: WatchOrigin, signal?: AbortSignal, url?: string) => post<{ decision: Decision }>("preview", { origin, url }, signal),
   list: (after: string | undefined, signal: AbortSignal) => post<WatchList>("list", { limit: 20, after }, signal),
   detail: (watchId: string, before: number | undefined, signal: AbortSignal) =>
     post<WatchPage>("detail", { watchId, before }, signal),
@@ -68,6 +68,7 @@ export const watchApi = {
 export function watchError(code?: string) {
   switch (code) {
     case "watch_rule_invalid":
+    case "watch_address_blocked": return "关注仅支持公开网页，不能使用本机、内网或保留地址。";
     case "watch_invalid": return "请核对来源、适用范围、单位、阈值和复验时间。";
     case "watch_rate_limited": return "尚未到复查时间。请等到下一次检查，或在更改判定条件后复查。";
     case "watch_busy": return "已有检查在进行。请稍后核对结果。";

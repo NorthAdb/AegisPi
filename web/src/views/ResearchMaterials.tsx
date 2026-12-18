@@ -19,7 +19,13 @@ function Caption({ row }: { row: Material }) {
 }
 const labels = { item: "归档", page: "Wiki", extra: "允许补查" };
 
-export function MaterialPicker({ selected, onChange, lockedId }: {
+export function ResearchPrivacyLink({ slot }: { slot: "router" | "worker" }) {
+  return <a className="underline" href={"#workspace/privacy-" + slot} target="_blank" rel="noopener noreferrer">
+    核对 {slot} 的资料分析授权（新标签页）</a>;
+}
+
+export function MaterialPicker({ selected, onChange, lockedId, slot }: {
+  slot?: "router" | "worker";
   selected: Material[];
   onChange: (next: Material[]) => void;
   lockedId?: string;
@@ -106,7 +112,7 @@ export function MaterialPicker({ selected, onChange, lockedId }: {
                       <Caption row={row} />
                       {row.privacy === "local-only" && <small>仅本地（不可送模）</small>}
                       {row.privacy === "unknown" && <small>无法识别隐私标记，请先修订页头</small>}
-                      {row.privacy === "private" && <small>私密 · 请在工作区与预算 → 隐私与送模授权中确认当前版本和模型</small>}
+                      {row.privacy === "private" && <small>私密 · 仅限已授权版本。{slot ? <ResearchPrivacyLink slot={slot} /> : "请先选择目标模型。"}</small>}
                       <Button hierarchy="tertiary" type="button" data-action="add-research-material"
                         aria-label={"选用 " + optionName(row)} disabled={row.privacy === "local-only" || row.privacy === "unknown" || picked(row.value) || selected.length >= 8}
                         onClick={() => onChange([...selected, row])}>{picked(row.value) ? "已选" : "选用"}</Button>

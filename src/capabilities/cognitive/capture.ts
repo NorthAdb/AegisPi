@@ -77,7 +77,7 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
     if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
     return [{ text, title: captureTitle(mode === "note" ? text.split("\n", 1)[0]! : text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
   }
-  if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
+  if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl, mode === "briefing");
   const entries: CaptureEntry[] = [];
   let pending: string[] = [];
   let group: string[] = [];

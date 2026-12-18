@@ -159,6 +159,12 @@ try {
       await fill("unit", "核");
       await fill("interval", "1");
       if (advice) await click("[data-watch-advice]");
+      if (!advice) {
+        await fill("url", "http://127.0.0.1:1/");
+        await act("review-watch");
+        await cdp.waitFor("document.body.innerText.includes('不能使用本机、内网或保留地址')");
+        await fill("url", url);
+      }
       await act("review-watch");
       await see("[data-watch-review]");
       await cdp.waitFor("document.activeElement.matches('[data-watch-review] h3')");

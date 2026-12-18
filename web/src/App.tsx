@@ -79,7 +79,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [canManageSettings, setCanManageSettings] = useState(false);
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
   const [workspaceWarning, setWorkspaceWarning] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | null>(null);
+  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | "privacy-router" | "privacy-worker" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [pinRequest, setPinRequest] = useState(0);
@@ -303,7 +303,10 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     setPendingWikiCount(wiki?.data.pendingCount ?? 0);
   }, [refreshBudget]);
 
-  const restoreNavigation = (owner: string) => {
+  const restoreNavigation = (owner: string, allowPrivacy = false) => {
+    if (allowPrivacy && (location.hash === "#workspace/privacy-worker" || location.hash === "#workspace/privacy-router")) {
+      setSettingsSection(location.hash.endsWith("-worker") ? "privacy-worker" : "privacy-router");
+    }
     const { view } = readNavigation(owner);
     setActiveView(views.find(item => item.id === location.hash.slice(1).split("/")[0])?.id ??
       views.find(item => item.id === view)?.id ?? "chat");
@@ -410,7 +413,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         setCanManageSettings(Boolean(me.data.canManageSettings));
         setCanManageWorkspace(Boolean(me.data.canManageWorkspace));
         setActiveRuntimeEpoch(me.data.activeRuntimeEpoch ?? "");
-        restoreNavigation(me.data.principalId);
+        restoreNavigation(me.data.principalId, Boolean(me.data.canManageWorkspace));
         await refreshGlobalData(me.data.principalId);
       } catch {
         setLoginError("无法连接本机控制台，请确认服务已启动后重试。");
@@ -472,7 +475,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       setCanManageSettings(Boolean(res.data.canManageSettings));
       setCanManageWorkspace(Boolean(res.data.canManageWorkspace));
       setTokenInput("");
-      restoreNavigation(res.data.principalId);
+      restoreNavigation(res.data.principalId, Boolean(res.data.canManageWorkspace));
       await refreshGlobalData(res.data.principalId);
     } catch {
       setLoginError("无法连接本机控制台，请稍后重试。");

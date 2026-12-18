@@ -39,12 +39,13 @@ export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConv
   dayLimitMu: number;
   onOpenConversation: (id: string) => void;
   onOpenPins: () => void;
-  initialSection?: Section;
+  initialSection?: Section | "privacy-router" | "privacy-worker";
 }) {
   const phone = usePhoneLayout();
   const [jump, setJump] = useState(0);
   const [sectionIndex, setSectionIndex] = useState(false);
-  const [section, setSection] = useState<Section>(initialSection);
+  const privacy = initialSection === "privacy-router" || initialSection === "privacy-worker";
+  const [section, setSection] = useState<Section>(privacy ? "workspace" : initialSection);
   const [connector, setConnector] = useState<Connector | null>(null);
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
@@ -56,8 +57,8 @@ export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConv
   const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
   const [vaultRoot, setVaultRoot] = useState("");
   const [browsingVault, setBrowsingVault] = useState(false);
-  const [slotName, setSlotName] = useState<WorkspaceDisclosure["slotName"]>("router");
-  const [purpose, setPurpose] = useState<WorkspaceDisclosure["purpose"]>("conversation");
+  const [slotName, setSlotName] = useState<WorkspaceDisclosure["slotName"]>(initialSection === "privacy-worker" ? "worker" : "router");
+  const [purpose, setPurpose] = useState<WorkspaceDisclosure["purpose"]>(privacy ? "cognitive" : "conversation");
   const usage = purpose === "conversation" ? "对话与只读工具" : "资料分析、关联、编译与雷达";
   const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure(slotName, purpose).then(({ data }) => setWorkspaceDisclosure(data));
   useEffect(() => {
@@ -129,6 +130,14 @@ export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConv
   }, []);
 
   const settings = state?.settings;
+  const revealPrivacy = useRef(privacy);
+  useEffect(() => {
+    if (!revealPrivacy.current || !settings) return;
+    revealPrivacy.current = false;
+    const heading = document.getElementById("workspace-section-1");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [settings]);
   const savedWorkspace = settings?.saved.workspace;
   const workspaceDirty = workspace.root.trim() !== (savedWorkspace?.root ?? "") ||
     lines(workspace.read).join("\n") !== (savedWorkspace?.readPaths ?? []).join("\n") ||
@@ -551,7 +560,7 @@ export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConv
                     <option value="conversation">对话与只读工具</option>
                     <option value="cognitive">资料分析、关联、编译与雷达</option>
                   </SelectField></label>
-                  <details><summary>高级 · 选择处理模型</summary><label>模型槽位<SelectField className={field} value={slotName} disabled={busy}
+                  <details open={privacy || undefined}><summary>高级 · 选择处理模型</summary><label>模型槽位<SelectField className={field} value={slotName} disabled={busy}
                     onChange={(e) => setSlotName(e.target.value === "router" ? "router" : "worker")}>
                     <option value="router">Router</option>
                     <option value="worker">Worker</option>
