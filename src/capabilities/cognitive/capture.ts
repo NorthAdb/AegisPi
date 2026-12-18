@@ -45,7 +45,10 @@ function linkTokens(text: string) {
       if (match[0][i] === "(") depth++;
       if (match[0][i] === ")" && --depth < 0) { end = i; break; }
     }
-    const raw = match[0].slice(0, end).replace(/[.,;']+$/u, "");
+    const closed = text[match.index - 1] === "<" && text[match.index + end] === ">" ||
+      text[match.index - 1] === "(" && match[0][end] === ")";
+    const value = match[0].slice(0, end);
+    const raw = closed ? value : value.replace(/[.,;']+$/u, "");
     tokens.push({ raw, start: match.index, end: match.index + raw.length });
   }
   return tokens;
@@ -72,7 +75,7 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
   if (mode === "note" || classifyVaultPrivacy(input) !== "normal") {
     const text = input.replace(/\r\n?/g, "\n").normalize("NFC").trim();
     if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
-    return [{ text, title: captureTitle(text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
+    return [{ text, title: captureTitle(mode === "note" ? text.split("\n", 1)[0]! : text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
   }
   if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
   const entries: CaptureEntry[] = [];
@@ -119,10 +122,10 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
       continue;
     }
     const tokens = linkTokens(value);
-    if (tokens.length !== 1) { pending.push(value); continue; }
+    if (tokens.length !== 1 || (value.match(/https?:\/\//giu)?.length ?? 0) > 1) { pending.push(value); continue; }
     const token = tokens[0]!;
     const prefix = value.slice(0, token.start), suffix = value.slice(token.end);
-    const markdown = suffix === ")" && /^\[([^\]\n]{1,512})\]\($/u.exec(prefix);
+    const markdown = /^\)[.,;，。；！？]*$/u.test(suffix) && /^\[([^\]\n]{1,512})\]\($/u.exec(prefix);
     const bare = /^>?[.,;，。；！？]*$/u.test(suffix) && /^(?:(.{1,512}?)\s+)?<?$/u.exec(prefix);
     const quoted = /^(?:[\p{Script=Han}\s：:]{1,24})?[“‘《【（"'(]?$/u.test(prefix) &&
       /^[”’，。）】》；：！？"'),.;][\p{L}\p{M}\p{P}\s\d]{0,96}$/u.test(suffix);

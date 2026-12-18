@@ -35,12 +35,15 @@ import { rmDirWithRetry } from "../support/cli-helpers.ts";
   for (const url of ["https://example.org/a_(b)", "https://example.org/a_(b_(c))?q=a,b&n=2"]) {
     for (const formatted of ['参考链接："' + url + '"。', "'" + url + "'", "(" + url + ").",
       "（" + url + "）", "[文档](" + url + ")", "<" + url + ">", url + "."]) {
-      assert.equal(parseCaptureBatch(formatted)[0]?.url, url.replace(',', '%2C'), formatted);
-      assert.equal(captureLinks(formatted)[0]?.url, url.replace(',', '%2C'), formatted);
+      assert.equal(parseCaptureBatch(formatted)[0]?.url, url.replace(",", "%2C"), formatted);
+      assert.equal(captureLinks(formatted)[0]?.url, url.replace(",", "%2C"), formatted);
       assert.equal(parseCaptureBatch(formatted, "note")[0]?.text, formatted);
     }
     assert.equal(captureLinks("[文档](" + url + ")")[0]?.label, "文档");
   }
+  assert.equal(parseCaptureBatch("[参考](https://example.org/a_(b))。")[0]?.url, "https://example.org/a_(b)");
+  assert.equal(parseCaptureBatch("<https://example.org/ends.>")[0]?.url, "https://example.org/ends.");
+  assert.equal(parseCaptureBatch("https://example.org/a,https://example.org/b")[0]?.url, null);
   assert.equal(parseCaptureBatch("https://example.org/a https://example.org/b")[0]?.url, null);
   assert.equal(parseCaptureBatch('参考链接："https://example.org/a"。说明。')[0]?.note, '参考链接："https://example.org/a"。说明。');
   const note = "备忘参考：“https://example.org/guide”，用于 TypeScript 校验对比；请核对。";
@@ -121,6 +124,19 @@ try {
   assert.match(readWorkspaceFile(vaultRoot, relative).content, /untrusted_external_web_data/);
   assert.throws(() => writer.write({ relPath: relative, content: "replacement", createOnly: true }), /RAW_IMMUTABLE_VIOLATION/);
   assert.throws(() => archiveCapture(vaultRoot, writer, { ...archived, capture_text: "different" }), /raw_archive_conflict/);
+  for (let i = 0; i < 45; i++) {
+    const { item } = store.enqueue(owner, { ...parseCaptureBatch("Archive " + i)[0]!, kind: "text", now: i + 1 });
+    const id = item.item_id;
+    store.updateItem(owner, id, "QUEUED", "FETCHING", { raw_rel_path: "raw/archive/" + i });
+    store.updateItem(owner, id, "FETCHING", "TRIAGING", {});
+    store.updateItem(owner, id, "TRIAGING", "LINKING", {});
+    store.updateItem(owner, id, "LINKING", "READY", {});
+  }
+  const search = (materialQuery: string, offset = 0) => store.listItems(owner, { materialQuery, offset, limit: 20, view: "all" });
+  assert.equal(search("archive", 40).length, 5);
+  assert.equal(search("ARCHIVE 0")[0]?.title, "Archive 0");
+  assert.equal(search("raw/archive/0")[0]?.title, "Archive 0");
+  assert.deepEqual(search("%"), []);
   console.log(JSON.stringify({ status: "PASS", parsed: 12, duplicates: 2, immutable: true, redirectBlocked: true, warnings: fetched.warnings }));
 } finally {
   publisher.close();
