@@ -58,8 +58,9 @@ function OriginalQuote({ task, claimId, index, onDenied }: {
       {pending ? "核对原文…" : result ? "收起原文" : "定位原文"} {index + 1}
     </Button>
     {issue && <p className="research-caution" role="alert">连接中断，尚未取得原文，请重试。</p>}
+    {result && !result.quote.trim() && <p role="status">该位置没有可读正文，请核对来源与位置。</p>}
     {result && <blockquote data-research-quote>
-      <p>{result.quote}</p>
+      {result.quote.trim() && <p>{result.quote}</p>}
       <details>
         <summary>来源与位置</summary>
         <p className="research-note">来源 {result.anchor.sourceId} · 版本 {result.anchor.versionId}</p>
@@ -173,7 +174,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
           <span className="research-note">项目 {scope.project}</span>}
         {conditions.length > 0 && <span className="research-note">{conditions.join(" · ")}</span>}
       </div>
-      <p>{primary[index]}</p>
+      <p>{primary[index]?.trim() || claim.text.trim() || "该条引文暂无可读正文，请定位原文核对。"}</p>
       {claim.quotes?.some(q => common.has(q)) && <p className="research-warning">
         同时适用上方共同限制 {shared.flatMap(([q], j) => claim.quotes.includes(q) ? [j + 1] : []).join("、")}
       </p>}

@@ -989,6 +989,10 @@ button, a, input, .select-field, textarea { outline-offset: 2px; }
 [data-view-panel="workspace"] button[data-hierarchy="tertiary"]:not([class*="border"]):not([data-vault-toggle]) { border: 1px solid var(--line); border-radius: 8px; }
 [data-view-panel="workspace"] button[data-hierarchy="tertiary"]:hover:not(:disabled) { background-color: var(--filled); }
 
+.governance-page button.select-field, .settings-layout button.select-field, .audit-content button.select-field {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
 .select-field {
   box-sizing: border-box;
   min-width: 0;

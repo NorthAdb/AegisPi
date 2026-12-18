@@ -667,9 +667,9 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                           <p className="mt-1 break-all font-mono text-xs text-muted">{model?.modelId ?? "未配置"} · {model?.provider ?? "—"}</p></div>
                         <Credential configured={credentials?.[role]} synthetic={model?.provider === "fake-local"} />
                       </div>
-                      <dl className="my-3 grid gap-2 text-xs sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                      <dl className="my-3 grid gap-2 text-xs [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
                         <div className={detail}><dt className="text-muted">API 地址</dt><dd className="mt-1 break-all font-mono">{model?.baseUrl ?? "—"}</dd></div>
-                        <div className={detail}><dt className="text-muted whitespace-nowrap">价格版本</dt><dd className="mt-1 break-all font-mono">{model?.priceVersion ?? "—"}</dd></div>
+                        <div className={detail}><dt className="text-muted whitespace-nowrap">价格版本</dt><dd className="mt-1 [overflow-wrap:anywhere] font-mono">{model?.priceVersion ?? "—"}</dd></div>
                       </dl>
                       {settings.modelChoices.length > 1 && (
                         <label className="mb-3 block text-xs font-medium text-ink">

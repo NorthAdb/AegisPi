@@ -9,11 +9,18 @@ const labels = { raw: "原典", wiki: "Wiki", briefings: "简报", _conflicts: "
 const button = "btn-framed rounded-md border border-line px-2 py-1";
 type VaultFile = { relPath: string; content: string };
 
+const propertyLabels = new Map(Object.entries({
+  "- id": "来源编号", resource: "来源地址", source: "来源", title: "标题", url: "网址",
+  created: "创建时间", updated: "更新时间", created_at: "创建时间", updated_at: "更新时间",
+  captured_at: "归档时间", tags: "标签", aliases: "别名", sensitivity: "敏感级别",
+  source_kind: "来源类型", content_sha256: "正文摘要值", type: "类型", status: "状态",
+}));
+
 function markdownParts(content: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(content);
   const properties = match?.[1]?.split(/\r?\n/u).flatMap((line) => {
     const field = /^([^:#][^:]{0,79}):\s*(.*)$/u.exec(line);
-    return field && field[2] ? [[field[1]!.trim().replace(/^- id$/u, "来源编号").replace(/^resource$/u, "来源地址"), field[2]]] : [];
+    return field && field[2] ? [[propertyLabels.get(field[1]!.trim()) ?? field[1]!.trim(), field[2]]] : [];
   }) ?? [];
   const body = match ? content.slice(match[0].length).trimStart() : content;
   const ids = [...body.matchAll(/^\[\^(src-[a-f0-9]+)\]:/gmu)].map(m => m[1]);
