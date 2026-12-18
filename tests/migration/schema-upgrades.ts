@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -18,7 +17,8 @@ const baseline = baselines[baselineVersion];
 assert.ok(baseline);
 const expected = Number(process.argv[2] ?? 24);
 const forwardRef = process.argv[4];
-const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08d-migration-"));
+// Resolve locked dependencies through the repository even when Windows blocks junction traversal.
+const root = mkdtempSync(path.resolve(".tmp-legacy-aegispi-r08d-migration-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
 const archive = path.join(root, "baseline.tar");
@@ -40,7 +40,6 @@ try {
   mkdirSync(baselineDir);
   run("git", ["archive", "--format=tar", "-o", archive, baseline, "src", "package.json"]);
   run("tar", ["-xf", archive, "-C", baselineDir]);
-  symlinkSync(path.resolve("node_modules"), path.join(baselineDir, "node_modules"), "junction");
   const oldEntry = path.join(baselineDir, "src", "index.ts");
   const { AegisHostRuntime: BaselineHost } = await import(pathToFileURL(path.join(baselineDir, "src", "runtime", "harness.ts")).href);
   const { upsertMemoryNote } = await import(pathToFileURL(path.join(baselineDir, "src", "capabilities", "memory", "store.ts")).href);
@@ -100,7 +99,6 @@ try {
     mkdirSync(forward);
     run("git", ["archive", "--format=tar", "-o", forwardArchive, forwardRef, "src", "package.json"]);
     run("tar", ["-xf", forwardArchive, "-C", forward]);
-    symlinkSync(path.resolve("node_modules"), path.join(forward, "node_modules"), "junction");
     currentEntry = path.join(forward, "src", "index.ts");
     ForwardHost = (await import(pathToFileURL(path.join(forward, "src", "runtime", "harness.ts")).href)).AegisHostRuntime;
   }

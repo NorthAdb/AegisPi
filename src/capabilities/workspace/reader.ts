@@ -52,7 +52,16 @@ function checkOpenFile(root: string, relPath: string, opened: BigIntStats): void
 function readRegularFile(root: string, relPath: string, maxBytes: number, prefixOnly = false) {
   const resolved = validateAndResolveWorkspacePath(root, relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
-  const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
+  let before: BigIntStats | undefined;
+  try {
+    before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
+  } catch (error) {
+    // Windows can deny traversal of a newly substituted junction before open.
+    // Recheck only to classify the denial. Never retry the read.
+    const checked = validateAndResolveWorkspacePath(root, relPath);
+    if (!checked.ok) throw new WorkspaceReadError(checked.code);
+    throw error;
+  }
   if (!before?.isFile()) throw new WorkspaceReadError("workspace_file_missing");
   if (!prefixOnly && before.size > BigInt(maxBytes)) throw new WorkspaceReadError("workspace_file_too_large");
   const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;

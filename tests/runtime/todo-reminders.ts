@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -16,7 +15,8 @@ import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../f
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
 
 const baseline = "06aa4b2553f965fb447118f69564f8c76406252f";
-const root = mkdtempSync(path.join(tmpdir(), "aegis-r04-"));
+// Resolve locked dependencies through the repository even when Windows blocks junction traversal.
+const root = mkdtempSync(path.resolve(".tmp-legacy-aegis-r04-"));
 const oldDir = path.join(root, "baseline");
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
@@ -115,7 +115,6 @@ try {
   const archive = path.join(root, "baseline.tar");
   run("git", ["archive", "--format=tar", "-o", archive, baseline, "src", "package.json"]);
   run("tar", ["-xf", archive, "-C", oldDir]);
-  symlinkSync(path.resolve("node_modules"), path.join(oldDir, "node_modules"), "junction");
   const oldModule = (file: string) => pathToFileURL(path.join(oldDir, "src", file)).href;
   const { AegisHostRuntime: BaselineHost } = await import(oldModule("runtime/harness.ts"));
   const { createPersonalTodo: createLegacyTodo } = await import(oldModule("governance/todos.ts"));

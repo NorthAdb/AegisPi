@@ -82,24 +82,27 @@ mkdirSync(racing);
 writeFileSync(path.join(outside, "same.txt"), "outside");
 writeFileSync(path.join(racing, "same.txt"), "inside");
 const originalStat = fs.lstatSync;
-let matchingStats = 0;
-const swapBeforeStat = mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
-  if (args[0] === path.join(racing, "same.txt") && ++matchingStats === 2) {
-    fs.renameSync(racing, parked);
-    symlinkSync(outside, racing, "junction");
-  }
-  return Reflect.apply(originalStat, fs, args);
-});
-syncBuiltinESMExports();
-try {
-  assert.throws(() => readWorkspaceFile(workspace, "racing/same.txt"), /workspace_file_changed|symlink_rejected|reparse_point/);
-} finally {
-  assert.ok(matchingStats >= 2);
-  swapBeforeStat.mock.restore();
+for (const denyTraversal of [false, true]) {
+  let matchingStats = 0;
+  const swapBeforeStat = mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
+    if (args[0] === path.join(racing, "same.txt") && ++matchingStats === 2) {
+      fs.renameSync(racing, parked);
+      symlinkSync(outside, racing, "junction");
+      if (denyTraversal) throw Object.assign(new Error("junction traversal denied"), { code: "UNKNOWN" });
+    }
+    return Reflect.apply(originalStat, fs, args);
+  });
   syncBuiltinESMExports();
-  if (existsSync(parked)) {
-    unlinkSync(racing);
-    fs.renameSync(parked, racing);
+  try {
+    assert.throws(() => readWorkspaceFile(workspace, "racing/same.txt"), /workspace_file_changed|symlink_rejected|reparse_point/);
+  } finally {
+    assert.ok(matchingStats >= 2);
+    swapBeforeStat.mock.restore();
+    syncBuiltinESMExports();
+    if (existsSync(parked)) {
+      unlinkSync(racing);
+      fs.renameSync(parked, racing);
+    }
   }
 }
 

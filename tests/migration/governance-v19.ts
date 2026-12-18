@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -11,7 +10,8 @@ import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
 
-const root = mkdtempSync(path.join(tmpdir(), "aegis-v19-"));
+// Resolve locked dependencies through the repository even when Windows blocks junction traversal.
+const root = mkdtempSync(path.resolve(".tmp-legacy-aegis-v19-"));
 const baseline = path.join(root, "baseline");
 const data = path.join(root, "data");
 const backup = path.join(root, "backup");
@@ -36,7 +36,6 @@ try {
   const archive = path.join(root, "baseline.tar");
   run("git archive 7b3ffb6", "git", ["archive", "--format=tar", "-o", archive, "7b3ffb6", "src", "package.json"]);
   run("tar -xf <baseline>", "tar", ["-xf", archive, "-C", baseline]);
-  symlinkSync(path.resolve("node_modules"), path.join(baseline, "node_modules"), "junction");
   const { AegisHostRuntime } = await import(pathToFileURL(path.join(baseline, "src/runtime/harness.ts")).href);
   const { HostCredentialVault } = await import("../../src/governance/credentials.ts");
   const vault = new HostCredentialVault();
