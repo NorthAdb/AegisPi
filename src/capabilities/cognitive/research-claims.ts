@@ -28,6 +28,12 @@ const verify = "请在目标项目和环境中复验，补齐版本、平台、�
 function scoped(f: Fact): Fact {
   if (f.record || f.gaps.length) return f;
   const line = f.unit.text;
+  // A sample size can match the generic "product 1" release grammar.
+  // Never construct a release watch from an explicit counted sample.
+  const sample = /^(\p{L}+)\s+(\d+)\s*(?:页|条|个|份|组|次)\s*(?:的)?(?:样本|记录|文档|数据|测试|请求)/u.exec(line);
+  if (sample && !f.polarity && sample[1] === f.subject && sample[2] === f.version) {
+    return { ...f, subject: "", version: null };
+  }
   const suffix = /\s+(\w+)(?=[。.!！]*$)/u.exec(line);
   const parsed = suffix && architecture.test(suffix[1]!) && !f.polarity
     ? parseFact({ ...f.unit, text: line.slice(0, suffix.index) }, f.context) : f;
@@ -170,12 +176,18 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
       gaps.add("原文超出逐条核对范围，请缩小材料范围后复查。");
       // Never treat a search hit from an oversized document as a verified fact.
       // Keep the source unchecked. These leads cannot enter comparisons or watches.
-      if (snapshot.source.kind === "item" && snapshot.coverage === "extracted") {
+      if ((snapshot.source.kind === "item" || snapshot.source.kind === "web") && snapshot.coverage === "extracted") {
         const terms = [...new Set(question.toLowerCase().match(/[a-z0-9][a-z0-9.+_-]*|[\p{Script=Han}]{2}/gu) ?? [])].slice(0, 32);
+        const versionQuery = /版本|最初|首次|引入|何时|首次支持|\b(?:version|introduced|since|release)\b/iu.test(question);
+        const versionScore = (text: string) => {
+          if (!versionQuery || !/\bv?\d+\.\d+(?:\.\d+)+\b/iu.test(text) ||
+              !terms.some(term => text.toLowerCase().includes(term))) return 0;
+          return /首次|最早|开始支持|引入|\b(?:beginning with|since|introduced|first available|added in)\b/iu.test(text) ? 12 : 5;
+        };
         const candidates = facts.filter(f => !f.record && f.unit.text.length >= 14 && f.unit.text.length <= 600 &&
           !/^[\d/-]+ · |^\/|^改用 --|^\d+ 秒看懂|见.{0,20}指南|^[^。]{1,14} · [\w ]+。$|参与贡献|贡献指南|感谢|你们|贡献代码|版权|许可证|标识使用|衍生作品|衍生分发|保留所有权利|copyright|contributing|\.md\b|https?:|[?？]|想了解|请问/iu.test(f.unit.text) &&
           /[。.!！]$/u.test(f.unit.text)).map(f => ({
-          f, score: (hits.some(hit => hit.includes(f.unit.text)) ? 1 : 0) +
+          f, score: versionScore(f.unit.text) + (hits.some(hit => hit.includes(f.unit.text)) ? 1 : 0) +
             (/会话|任务|工作流|中断|续跑|恢复|重启|工作台|执行交给|workflow|resume/iu.test(question) &&
               /中断|续跑|恢复执行|执行交给|跟进对话|重启后|断点|resume/iu.test(f.unit.text) ? 7 : 0) +
             (/需要 |暂不支持|中断后|恢复执行|requires? |under \d/iu.test(f.unit.text) ? 4 : 0) +
@@ -185,7 +197,8 @@ export function researchClaims(db: DatabaseSync, owner: CognitiveOwner, snapshot
         // section repeats the same keyword in every sentence.
         const constraints = candidates.filter(({ f }) =>
           /需要 |暂不支持|不支持|仅限|requires? |under \d/iu.test(f.unit.text));
-        const ranked = new Set([...constraints.slice(0, 3), ...candidates]);
+        const ranked = new Set([...candidates.filter(({ f }) => versionScore(f.unit.text)).slice(0, 1),
+          ...constraints.slice(0, 3), ...candidates]);
         for (const { f } of [...ranked].slice(0, Math.min(Math.ceil(8 / Math.max(1, snapshots.length)), Math.max(0, 8 - leads.length)))) {
           const { claim } = rowOf(snapshot, f, [], now);
           claim.origin = "unclassified";

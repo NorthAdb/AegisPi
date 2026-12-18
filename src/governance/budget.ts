@@ -145,7 +145,31 @@ export function ensureBudgetAccount(
   return row;
 }
 
-export function setBudgetAccountLimit(
+export function applyProductionLimits(db: DatabaseSync, epoch: string, principalId: string,
+  limits: { taskLimitMu?: number; dayLimitMu?: number }, persist: () => void) {
+  withImmediateTx(db, () => {
+    const now = Date.now();
+    const apply = (accountId: string, kind: "TASK" | "DAY", limitMu: number) => {
+      const account = getBudgetAccount(db, accountId);
+      if ((!account && kind === "TASK") || account?.limit_mu === limitMu) return;
+      updateAccountLimit(db, { accountId, kind, limitMu, now, approvedBy: principalId });
+    };
+    if (limits.dayLimitMu !== undefined) apply(dayAccountIdFor(formatChargeDay(now)), "DAY", limits.dayLimitMu);
+    if (limits.taskLimitMu !== undefined) {
+      const rows = db.prepare(`SELECT DISTINCT b.owner_task_id FROM budget_task_bindings b
+        JOIN conversation_scopes s USING (runtime_epoch, conversation_id)
+        WHERE b.runtime_epoch = ? AND s.principal_id = ? AND s.scope_id = 'scope:default'`).all(epoch, principalId);
+      for (const row of rows) apply(taskAccountIdFor(String(row.owner_task_id)), "TASK", limits.taskLimitMu);
+    }
+    persist();
+  });
+}
+
+export function setBudgetAccountLimit(db: DatabaseSync, params: Parameters<typeof updateAccountLimit>[1]): BudgetAccountRow {
+  return withImmediateTx(db, () => updateAccountLimit(db, params));
+}
+
+function updateAccountLimit(
   db: DatabaseSync,
   params: {
     accountId: string;
@@ -158,47 +182,45 @@ export function setBudgetAccountLimit(
   if (!Number.isSafeInteger(params.limitMu) || params.limitMu < 0) {
     throw new Error(`limitMu must be a non-negative integer, got ${String(params.limitMu)}`);
   }
-  return withImmediateTx(db, () => {
-    const existing = getBudgetAccount(db, params.accountId);
-    if (!existing) {
-      const created = ensureBudgetAccount(db, {
-        accountId: params.accountId,
-        kind: params.kind,
-        limitMu: params.limitMu,
-      });
-      writeAuditEvent(db, {
-        entityType: "budget_account",
-        entityId: params.accountId,
-        eventKey: `init:${params.now}:${params.limitMu}`,
-        eventType: "budget_account_initialized",
-        occurredAt: params.now,
-        details: { kind: params.kind, limitMu: params.limitMu },
-      });
-      return created;
-    }
-    if (params.limitMu > existing.limit_mu && !params.approvedBy) {
-      throw new Error(
-        `Raising budget limit for ${params.accountId} (${existing.limit_mu} -> ${params.limitMu}) requires explicit approval`,
-      );
-    }
-    db.prepare("UPDATE budget_accounts SET limit_mu = ? WHERE account_id = ?").run(
-      params.limitMu,
-      params.accountId,
-    );
+  const existing = getBudgetAccount(db, params.accountId);
+  if (!existing) {
+    const created = ensureBudgetAccount(db, {
+      accountId: params.accountId,
+      kind: params.kind,
+      limitMu: params.limitMu,
+    });
     writeAuditEvent(db, {
       entityType: "budget_account",
       entityId: params.accountId,
-      eventKey: `limit:${params.now}:${existing.limit_mu}->${params.limitMu}`,
-      eventType: "budget_limit_updated",
+      eventKey: `init:${params.now}:${params.limitMu}`,
+      eventType: "budget_account_initialized",
       occurredAt: params.now,
-      details: {
-        oldLimitMu: existing.limit_mu,
-        newLimitMu: params.limitMu,
-        approvedBy: params.approvedBy ?? null,
-      },
+      details: { kind: params.kind, limitMu: params.limitMu },
     });
-    return getBudgetAccount(db, params.accountId)!;
+    return created;
+  }
+  if (params.limitMu > existing.limit_mu && !params.approvedBy) {
+    throw new Error(
+      `Raising budget limit for ${params.accountId} (${existing.limit_mu} -> ${params.limitMu}) requires explicit approval`,
+    );
+  }
+  db.prepare("UPDATE budget_accounts SET limit_mu = ? WHERE account_id = ?").run(
+    params.limitMu,
+    params.accountId,
+  );
+  writeAuditEvent(db, {
+    entityType: "budget_account",
+    entityId: params.accountId,
+    eventKey: `limit:${params.now}:${existing.limit_mu}->${params.limitMu}`,
+    eventType: "budget_limit_updated",
+    occurredAt: params.now,
+    details: {
+      oldLimitMu: existing.limit_mu,
+      newLimitMu: params.limitMu,
+      approvedBy: params.approvedBy ?? null,
+    },
   });
+  return getBudgetAccount(db, params.accountId)!;
 }
 
 export interface ReserveBudgetParams {
@@ -704,6 +726,14 @@ export function correctChargedBoundReservation(
     actorId: string;
     now: number;
   },
+) {
+  return applyBillCorrection(db, params);
+}
+
+function applyBillCorrection(
+  db: DatabaseSync,
+  params: { requestId: string; actualMu: number; billEventKey: string; evidenceRef: string; actorId: string; now: number },
+  lateUsage?: { input: number; output: number; cacheRead: number; cacheWrite: number },
 ): { requestId: string; state: ReservationState; duplicate: boolean; deltaMu: number; actualMu: number } {
   if (!Number.isSafeInteger(params.actualMu) || params.actualMu < 0) {
     throw new Error(`actualMu must be a non-negative integer, got ${String(params.actualMu)}`);
@@ -723,6 +753,10 @@ export function correctChargedBoundReservation(
     }
 
     const previousActual = row.actual_mu ?? row.upper_mu;
+    if (lateUsage && (params.actualMu > row.upper_mu || db.prepare(
+      `SELECT 1 FROM budget_reservations b WHERE request_id=? AND ${correctedBillSql("b")}`).get(params.requestId))) {
+      return { requestId: row.request_id, state: row.state, duplicate: true, deltaMu: 0, actualMu: previousActual };
+    }
     const delta = params.actualMu - previousActual;
 
     const inserted = writeAuditEvent(db, {
@@ -775,6 +809,9 @@ export function correctChargedBoundReservation(
       }
     }
 
+    if (lateUsage) db.prepare(`UPDATE budget_reservations SET input_tokens=?,output_tokens=?,
+      cache_read_tokens=?,cache_write_tokens=? WHERE request_id=?`)
+      .run(lateUsage.input, lateUsage.output, lateUsage.cacheRead, lateUsage.cacheWrite, params.requestId);
     db.prepare("UPDATE budget_reservations SET actual_mu = ? WHERE request_id = ?").run(
       params.actualMu,
       params.requestId,
@@ -789,6 +826,23 @@ export function correctChargedBoundReservation(
     };
   });
 }
+
+// Only a successful, complete provider response may reconcile a timeout.
+// A separate provider bill always wins, including one equal to the bound.
+export function settleProviderUsage(db: DatabaseSync, params: Parameters<typeof settleBudgetReservation>[1] &
+  { usage: NonNullable<Parameters<typeof settleBudgetReservation>[1]["usage"]>; evidenceRef: string }) {
+  const { input, output, cacheRead, cacheWrite } = params.usage;
+  if (![input, output, cacheRead, cacheWrite].some(n => n > 0)) return;
+  const result = settleBudgetReservation(db, params);
+  if (result.state !== "CHARGED_BOUND") return;
+  applyBillCorrection(db, {
+    requestId: params.requestId, actualMu: params.actualMu, billEventKey: params.eventKey,
+    actorId: "host:provider-usage", evidenceRef: params.evidenceRef, now: params.now,
+  }, params.usage);
+}
+
+export const correctedBillSql = (alias: "b" | "r") => `EXISTS(SELECT 1 FROM audit_events a WHERE a.entity_type='budget_reservation'
+  AND a.entity_id=${alias}.request_id AND a.event_type='budget_bill_corrected')`;
 
 export interface BudgetTaskBindingRow {
   runtime_epoch: string;
@@ -875,6 +929,7 @@ export function listBudgetDenialsForConversation(
   message: string;
   ownerTaskId: string;
   purpose: string;
+  upperMu?: number; availableMu?: number;
   sourceType?: string;
 }> {
   const rows = db
@@ -894,6 +949,7 @@ export function listBudgetDenialsForConversation(
     message: string;
     ownerTaskId: string;
     purpose: string;
+    upperMu?: number; availableMu?: number;
     sourceType?: string;
   }> = [];
 
@@ -914,6 +970,8 @@ export function listBudgetDenialsForConversation(
           message: String(parsed["message"] ?? "Budget denied"),
           ownerTaskId: String(parsed["ownerTaskId"] ?? ""),
           purpose: String(parsed["purpose"] ?? ""),
+          ...(typeof parsed.upperMu === "number" && typeof parsed.availableMu === "number"
+            ? { upperMu: parsed.upperMu, availableMu: parsed.availableMu } : {}),
           ...(typeof sourceType === "string" ? { sourceType } : {}),
         });
       }

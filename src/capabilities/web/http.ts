@@ -88,6 +88,13 @@ async function pinnedAddress(url: URL, signal: AbortSignal, allowPrivate: boolea
   return addresses[0]!;
 }
 
+// Preview must not disclose a hostname to DNS before the user confirms.
+export async function checkLiteralWebAddress(url: URL, fixture?: WebHttpFixture) {
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (/(?:^|\.)localhost\.?$/iu.test(host)) throw new WebReadError("web_address_blocked");
+  if (isIP(host)) await validateWebAddress(url, false, fixture);
+}
+
 export async function validateWebAddress(url: URL, allowLoopback = false, fixture?: WebHttpFixture) {
   const policy = allowLoopback ? { ...fixture, loopbackOrigins: [url.origin] } : fixture;
   return pinnedAddress(url, AbortSignal.timeout(5_000), false, policy);

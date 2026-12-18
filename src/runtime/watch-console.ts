@@ -2,7 +2,7 @@ import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import type { CognitiveOwner } from "../governance/cognitive-store.ts";
 import { createWatchStore, type Watch } from "../governance/watch.ts";
 import { vaultPolicyRevision } from "../governance/vault-ledger.ts";
-import { validateWebAddress } from "../capabilities/web/http.ts";
+import { checkLiteralWebAddress, validateWebAddress } from "../capabilities/web/http.ts";
 import { createWatchEvidence } from "./watch-evidence.ts";
 import { idOf, inputOf, liveRouter, numberOf, optionsOf, originOf, router, urlOf, watchError } from "./watch-input.ts";
 import type { WatchServices } from "./watch-runtime.ts";
@@ -35,7 +35,7 @@ export function createWatchService(options: WatchServices, owner: CognitiveOwner
     const url = urlOf(r.url, guard);
     const decision = resolve(origin);
     const config = optionsOf(r, now(), guard);
-    if (!evidence.accepts(decision, config.rule)) return disabled();
+    if (config.rule.documentSubject && origin.kind !== "research" || !evidence.accepts(decision, config.rule)) return disabled();
     const revision = vaultPolicyRevision(db, owner);
     function target() {
       if (r.quoteTarget == null) return null;
@@ -74,7 +74,14 @@ export function createWatchService(options: WatchServices, owner: CognitiveOwner
         } catch { return watchError("not_found"); }
       }
       case "preview": {
-        const origin = originOf(inputOf(raw, ["origin"]).origin);
+        const input = inputOf(raw, ["origin"], ["url"]);
+        const origin = originOf(input.origin);
+        if (input.url !== undefined) {
+          const url = new URL(urlOf(input.url, guard));
+          try { await checkLiteralWebAddress(url, host.config.webFetchFixture); }
+          catch { return watchError("address_blocked"); }
+          ensure(owner);
+        }
         return { ok: true, decision: decisionView(resolve(origin)) };
       }
       case "create": return create(raw);
@@ -111,7 +118,7 @@ export function createWatchService(options: WatchServices, owner: CognitiveOwner
           actions.abort(w);
         } else {
           const next = optionsOf(r, now(), guard);
-          if (!evidence.accepts(basis, next.rule) || !liveRouter(host, w)) return disabled();
+          if (next.rule.documentSubject && w.origin.kind !== "research" || !evidence.accepts(basis, next.rule) || !liveRouter(host, w)) return disabled();
           if (repo.revise(w, next).ruleVersion !== w.ruleVersion) actions.abort(w);
         }
         emit(owner);

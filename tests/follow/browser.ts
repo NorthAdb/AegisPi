@@ -159,6 +159,12 @@ try {
       await fill("unit", "核");
       await fill("interval", "1");
       if (advice) await click("[data-watch-advice]");
+      if (!advice) {
+        await fill("url", "http://127.0.0.1:1/");
+        await act("review-watch");
+        await cdp.waitFor("document.body.innerText.includes('不能使用本机、内网或保留地址')");
+        await fill("url", url);
+      }
       await act("review-watch");
       await see("[data-watch-review]");
       await cdp.waitFor("document.activeElement.matches('[data-watch-review] h3')");
@@ -458,6 +464,21 @@ try {
     assert.ok((await text("[data-research-report]")).includes(gap));
     assert.equal(count("watches"), 1);
     await click(entry);
+    await see("[data-watch-document-subject]");
+    await fill("document-subject", "Atlas");
+    await fill("metric", "Cobalt");
+    await fill("unit", "版");
+    await fill("threshold", "3.10");
+    await fill("url", url);
+    await act("review-watch");
+    await see("[data-watch-review]");
+    assert.match(await text("[data-watch-review]"), /Atlas 要求的最低版本/u);
+    await click(".watch-dialog footer button:first-child");
+    await click("[data-watch-document-subject]");
+    await cdp.evalJs("document.querySelector('[data-watch-document-subject]').select()");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", windowsVirtualKeyCode: 8 });
+    await click("[data-watch-url]");
     await setRule(true);
     await snap("gap", "[data-watch-review] h3");
     await act("confirm-watch");

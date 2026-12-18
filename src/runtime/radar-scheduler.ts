@@ -1,5 +1,5 @@
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
-import { summarizePromptCache, type BudgetReservationRow } from "../governance/budget.ts";
+import { correctedBillSql, summarizePromptCache, type BudgetReservationRow } from "../governance/budget.ts";
 import { createCognitiveStore, type CognitiveOwner, type RadarSource } from "../governance/cognitive-store.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import { vaultPolicyRevision } from "../governance/vault-ledger.ts";
@@ -245,7 +245,7 @@ export function createRadarScheduler(options: {
       analyze: (prompt, data) => analyze(owner, shutdown.signal, prompt, data, undefined, disclosure),
     });
   }
-  function refreshBriefing(owner: CognitiveOwner) {
+  function refreshBriefing(owner: CognitiveOwner, scheduled = false) {
     ensure(owner);
     const time = now();
     const date = localDate(time).date;
@@ -253,7 +253,7 @@ export function createRadarScheduler(options: {
     lastBriefingAttempt = time;
     const service = briefing(owner);
     const previous = service.get(date);
-    briefingRun = service.generate(date, time).then((result) => {
+    briefingRun = service.generate(date, time, scheduled).then((result) => {
       if (result && result.highlights_json !== previous?.highlights_json) options.emit(owner, "radar_briefing_updated", date);
       return result;
     }).finally(() => { briefingRun = undefined; });
@@ -277,7 +277,7 @@ export function createRadarScheduler(options: {
     const time = now();
     const clock = localDate(time);
     if (clock.hour >= 7 && time - lastBriefingAttempt >= 60_000) {
-      try { await refreshBriefing(owner); } catch { /* The next scheduled turn can recover a pending publish. */ }
+      try { await refreshBriefing(owner, true); } catch { /* A pending publication can still recover locally. */ }
     }
     await runLint(owner, false);
   }
@@ -404,7 +404,10 @@ export function createRadarScheduler(options: {
         inbox() {
           const today = localDate(now()).date;
           const current = briefing(owner).get(today);
-          return { briefing: current && { date: today, path: current.rel_path, costMu: current.cost_mu,
+          const imports = repo.listItems(owner, { sourceKind: "grok_briefing", limit: 20, offset: 0 })
+            .filter(item => localDate(item.created_at).date === today && item.injection_warnings_json === "[]")
+            .map(item => ({ title: item.title, id: item.item_id, ready: item.status === "READY" }));
+          return { imports, briefing: current && { date: today, path: current.rel_path, costMu: current.cost_mu,
             highlights: JSON.parse(current.highlights_json) as unknown }, alerts: alerts(owner) };
         },
         focus() {
@@ -420,13 +423,15 @@ export function createRadarScheduler(options: {
         },
         costs() {
           const rows = host().govDb.prepare(`
-            SELECT b.* FROM budget_reservations b JOIN conversation_scopes c
+            SELECT b.*, CASE WHEN b.state='CHARGED_BOUND' THEN ${correctedBillSql("b")} ELSE 0 END corrected
+            FROM budget_reservations b JOIN conversation_scopes c
               ON c.runtime_epoch = b.runtime_epoch AND c.conversation_id = b.conversation_id
             WHERE c.principal_id = ? AND c.scope_id = ? AND b.owner_task_id LIKE 'cognitive:%'
-          `).all(owner.principalId, owner.scopeId) as unknown as BudgetReservationRow[];
+          `).all(owner.principalId, owner.scopeId) as unknown as (BudgetReservationRow & { corrected: number })[];
+          for (const row of rows) if (row.corrected) row.state = "SETTLED";
           return { cache: summarizePromptCache(rows), costs: Object.fromEntries(["router", "worker"].map((purpose) => [
             purpose, rows.reduce((total, row) => total + (
-              row.purpose === purpose ? row.state === "CHARGED_BOUND" ? row.upper_mu : row.actual_mu ?? 0 : 0), 0),
+              row.purpose === purpose && row.state === "SETTLED" ? row.actual_mu ?? 0 : 0), 0),
           ])) };
         },
       };

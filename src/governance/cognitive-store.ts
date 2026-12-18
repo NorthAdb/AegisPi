@@ -124,16 +124,22 @@ export function createCognitiveStore(db: DatabaseSync) {
       });
     },
     listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; view?: CognitiveView;
-      hideSkipped?: boolean; offset: number; limit: number }) {
+      hideSkipped?: boolean; materialQuery?: string; offset: number; limit: number }) {
       const views = { active: "AND dismissed_at IS NULL", dismissed: "AND dismissed_at IS NOT NULL",
         failed: "AND status = 'FAILED' AND dismissed_at IS NULL", all: "" };
+      const search = filters.materialQuery;
+      const material = search === undefined ? "" : `AND raw_rel_path IS NOT NULL
+        AND (status = 'READY' OR (status = 'FAILED' AND injection_warnings_json = '[]'))
+        AND (instr(lower(title), lower(?)) > 0 OR instr(lower(raw_rel_path), lower(?)) > 0)`;
       return db.prepare(`
         SELECT * FROM cognitive_items WHERE ${ownerWhere} ${views[filters.view ?? "active"]}
           AND (? IS NULL OR status = ?) AND (? IS NULL OR verdict = ?) AND (? IS NULL OR source_kind = ?)
           ${filters.hideSkipped ? "AND verdict IS NOT 'skip'" : ""}
+        ${material}
         ORDER BY created_at DESC, item_id LIMIT ? OFFSET ?
       `).all(...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
-        filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null, filters.limit, filters.offset) as CognitiveItem[];
+        filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null,
+        ...(search === undefined ? [] : [search, search]), filters.limit, filters.offset) as CognitiveItem[];
     },
     dismiss(owner: CognitiveOwner, id: string, dismissed: boolean) {
       db.prepare("UPDATE cognitive_items SET dismissed_at = " + (dismissed ? "coalesce(dismissed_at, ?)" : "?") +

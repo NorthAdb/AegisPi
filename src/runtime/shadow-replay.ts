@@ -278,7 +278,7 @@ export class ShadowReplay {
         if (metrics?.elapsedMs !== undefined && metrics.failureRate !== undefined &&
             (row.variant === "control" || row.variant === "treatment")) {
           const { elapsedMs, failureRate, calls, passed } = metrics;
-          const cost = this.#db.prepare(`SELECT coalesce(sum(CASE WHEN state = 'CHARGED_BOUND' THEN upper_mu
+          const cost = this.#db.prepare(`SELECT coalesce(sum(CASE WHEN state = 'CHARGED_BOUND' THEN coalesce(actual_mu, upper_mu)
               WHEN state = 'SETTLED' THEN actual_mu ELSE 0 END),0) AS charged,
               coalesce(sum(CASE WHEN state = 'HELD' THEN upper_mu ELSE 0 END),0) AS held
             FROM budget_reservations WHERE runtime_epoch = ? AND owner_task_id = ?`)

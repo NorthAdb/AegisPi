@@ -38,6 +38,58 @@ function measure() {
   return performance.now() - start;
 }
 
+for (const revoke of [true, false]) {
+  let allowed = true;
+  let checks = 0;
+  let visible = "";
+  let ended = "";
+  const sink = { push() {}, end() {} } as unknown as Stream;
+  const stream = installStreamPipeline(sink, [{ slotId: "fixture", marker }], {
+    mayPublish() { checks++; return allowed; },
+    onEvent(event) {
+      if (event.type === "text_delta") visible += event.delta;
+      assert.ok(!JSON.stringify(event).includes(marker));
+    },
+    onResult(result) { ended = result.stopReason; },
+  });
+  const block = { type: "text" as const, text: "" };
+  const partial = { content: [block], stopReason: "stop" } as Delta["partial"];
+  for (const delta of ["first.", marker.slice(0, 12), marker.slice(12), "last."]) {
+    block.text += delta;
+    stream.push({ type: "text_delta", contentIndex: 0, delta, partial });
+  }
+  allowed = !revoke;
+  if (revoke) {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    allowed = true;
+  }
+  stream.end(partial);
+  assert.equal(visible, revoke ? "first." : "first.[credential_redacted]last.");
+  assert.equal(ended, revoke ? "aborted" : "stop");
+  assert.ok(checks >= 2 && checks <= 3);
+}
+
+// Simulate slow downstream work between two chunks. The second chunk
+// must still queue so more buffered chunks can drain without synchronous I/O.
+{
+  const sink = { push() {}, end() {} } as unknown as Stream;
+  const deltas: string[] = [];
+  const stream = installStreamPipeline(sink, [{ slotId: "fixture", marker }], {
+    mayPublish: () => true, onResult() {},
+    onEvent(event) { if (event.type === "text_delta") deltas.push(event.delta); },
+  });
+  const block = { type: "text" as const, text: "" };
+  const partial = { content: [block], stopReason: "stop" } as Delta["partial"];
+  for (const delta of ["one.", "two.", "three."]) {
+    block.text += delta;
+    stream.push({ type: "text_delta", delta, contentIndex: 0, partial });
+    if (delta === "one.") await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  assert.deepEqual(deltas, ["one."]);
+  stream.end(partial);
+  assert.deepEqual(deltas, ["one.", "two.three."]);
+}
+
 measure();
 const times = Array.from({ length: 5 }, measure).sort((a, b) => a - b);
 console.log(JSON.stringify({ node: process.version, platform: process.platform, deltaCount, reasoningChars: reasoning.length,

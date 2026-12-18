@@ -205,6 +205,8 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
   const mu = useMoney().format;
   const { decision, options, origin, previous } = setup;
   const [url, setUrl] = useState(previous?.url ?? "");
+  const [documentSubject, setDocumentSubject] = useState(previous?.rule.documentSubject ?? "");
+  const dependency = origin.kind === "research" && /^([\p{L}][\p{L}\p{N}_+.-]*) v?\d+(?:\.\d+){0,4}$/iu.exec(decision.subject)?.[1];
   const [scope, setScope] = useState(previous?.rule.scope ?? decision.scope);
   const [metric, setMetric] = useState(previous?.rule.metric ?? "");
   const [operator, setOperator] = useState<Rule["operator"]>(previous?.rule.operator ?? "gte");
@@ -228,7 +230,8 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     focusInPanel(intent ? reviewHeading.current : initial.current);
   }, [intent]);
 
-  const check = () => {
+  const check = async () => {
+    if (submitting.current) return;
     const source = checkedUrl(url.trim());
     if (!source) return setMessage("请指定一个不含登录信息、签名参数或片段的 HTTP(S) 网页，最多 2048 字节。");
     const n = unit.trim() === "版" && /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){1,2}$/u.test(threshold.trim()) ? threshold.trim() : decimal(threshold.trim());
@@ -253,8 +256,26 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     if (!Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 1440) {
       return setMessage("检查间隔应为 1 至 1440 的整数分钟数。");
     }
-    const rule = { subject: decision.subject, scope: scope.trim(), metric: metric.trim(), operator, threshold: n, unit: unit.trim() };
+    if (documentSubject.trim() && (!dependency || metric.trim().toLowerCase() !== dependency.toLowerCase() || typeof n !== "string")) {
+      return setMessage("指定文档主体时，指标须为原依赖名，单位填「版」，阈值填完整版本号。");
+    }
+    const rule = { subject: decision.subject, ...(documentSubject.trim() ? { documentSubject: documentSubject.trim() } : {}), scope: scope.trim(), metric: metric.trim(), operator, threshold: n, unit: unit.trim() };
     setMessage("");
+    if (!previous) {
+      submitting.current = true;
+      setBusy(true);
+      try {
+        const { data } = await watchApi.preview(origin, undefined, source);
+        if (!active.current) return;
+        if (!data.ok) return setMessage(watchError(data.error));
+      } catch {
+        if (active.current) setMessage("无法核对关注来源，请稍后重试。");
+        return;
+      } finally {
+        submitting.current = false;
+        if (active.current) setBusy(false);
+      }
+    }
     setIntent({ origin, url: source, rule, intervalMinutes, reviewAt,
       quoteTarget: previous ? previous.quoteTarget : advice ? options.target : null });
   };
@@ -300,7 +321,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
     }
   };
 
-  return <form autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!intent) check(); }}>
+  return <form autoComplete="off" onSubmit={(event) => { event.preventDefault(); if (!intent) void check(); }}>
     {intent ? (
       <div className="research-scroll custom-scroll" data-watch-review>
         <h3 tabIndex={-1} ref={reviewHeading}>确认{previous ? "修改" : "关注"}范围</h3>
@@ -320,14 +341,19 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           复查不会写入 Wiki 或记忆。</p>
       </div>
     ) : (
-      <div className="research-scroll custom-scroll" data-watch-fields>
+      <div className="research-scroll custom-scroll" inert={busy} data-watch-fields>
         <Basis decision={decision} gap={origin.kind === "research"} />
         {previous ? <p>仅复查：<bdi>{url}</bdi></p> : <label>仅允许读取这个网页
           <input ref={initial} type="url" data-watch-url required maxLength={2048} value={url} placeholder="https://…"
             onChange={(e) => setUrl(e.target.value)} spellCheck={false} dir="ltr" />
           <span className="research-note">只填公开网页，不含账号、签名或跟踪参数。</span>
         </label>}
-        {!decision.scope && <label>限定适用范围（可选）
+        {dependency && <label>文档主体（可选）
+          <input data-watch-document-subject maxLength={96} value={documentSubject} placeholder="例如 Atlas"
+            onChange={e => setDocumentSubject(e.target.value)} />
+          <span className="research-note">核对其他产品对 {dependency} 的最低版本要求时，填写网页标题中的产品名。指标填 {dependency}，单位填「版」。原研究范围保持不变。</span>
+        </label>}
+        {!decision.scope && <label>限定适用范围{metric.trim() === "主版本" ? "（必填）" : "（可选）"}
           <input data-watch-scope maxLength={128} value={scope} onChange={(e) => setScope(e.target.value)} /></label>}
         <fieldset>
           <legend>哪些变化值得复验？</legend>
@@ -336,7 +362,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
           <div className="research-grid">
             <label>指标<input ref={previous ? initial : undefined} data-watch-metric required maxLength={48}
               value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="CPU" /></label>
-            <label>比较方式<SelectField data-watch-operator value={operator}
+            <label>比较方式<SelectField className="review-select" data-watch-operator value={operator}
               onChange={(e) => setOperator(e.target.value as Rule["operator"])}>
               {Object.entries(operators).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </SelectField></label>
@@ -370,7 +396,7 @@ function RuleForm({ setup, busy, setBusy, onDenied, onOpened, back }: {
       {intent ? <Button key="commit" type="button" hierarchy="primary" disabled={busy}
         data-action={receipt ? "reconcile-watch" : "confirm-watch"} onClick={() => void send()}>
         {busy ? "核对中…" : receipt ? "核对回执" : previous ? "确认修改" : "确认关注"}</Button> :
-        <Button key="review" type="submit" hierarchy="primary" data-action="review-watch">核对范围与条件</Button>}
+        <Button key="review" type="submit" disabled={busy} hierarchy="primary" data-action="review-watch">核对范围与条件</Button>}
     </footer>
   </form>;
 }

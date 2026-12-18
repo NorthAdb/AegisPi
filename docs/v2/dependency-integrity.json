@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T09:00:10.244Z",
+  "generatedAt": "2026-12-18T15:31:57.434Z",
   "toolchain": {
     "nodeVersion": "v22.23.5",
     "sqliteVersion": "3.54.1",
@@ -7,8 +7,8 @@
     "platform": "win32",
     "arch": "x64"
   },
-  "packageManifestSha256": "ffe466c71063eb121d5826ce80afe8c2272f49fdf649ba68c14814326cd3ab2b",
-  "packageLockSha256": "5f45be6f597e27002ddadf6133e4e7d6aff3230b865069f202087ddc3957db21",
+  "packageManifestSha256": "789b120510fb3d3b172e645392886f1b93bd1b4617e2541d66def327a49c33c4",
+  "packageLockSha256": "e8d718691c2704ae5b42713fb6bd453a93097eef018ea956a243d2b0f982c264",
   "totalLockedPackages": 175,
   "directPackages": [
     {

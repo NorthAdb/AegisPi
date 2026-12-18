@@ -112,16 +112,59 @@ export function installStreamPipeline(
     role: "assistant", api: message.api, provider: message.provider, model: message.model, usage: message.usage,
     timestamp: message.timestamp, stopReason: "aborted", errorMessage: "disclosure_denied", content: [],
   });
-  stream.push = (event) => {
+  function publish(event: StreamEvent) {
     if (blocked()) {
       if (event.type !== "done" && event.type !== "error") return;
       event = { type: "error", reason: "aborted", error: aborted(event.type === "done" ? event.message : event.error) };
     }
-    const safeEvent = projection ? projection.projectEvent(event) : event;
-    observers.onEvent(safeEvent);
-    push(safeEvent);
+    observers.onEvent(event);
+    push(event);
+  }
+  // Vault authorization reopens every referenced file. Coalesce adjacent
+  // sanitized deltas, never authorization decisions. Every publication,
+  // including the timer flush, still requires a fresh authorization.
+  type Delta = Extract<StreamEvent, { type: "text_delta" | "thinking_delta" | "toolcall_delta" }>;
+  let pending: Delta | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let first = true;
+  let windowMs = 250;
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    const next = pending;
+    pending = undefined;
+    if (next) {
+      const started = performance.now();
+      publish(next);
+      // A projected frame also revalidates transcript and run visibility.
+      // Leave two read passes plus a transport turn between timed publishes.
+      // The first chunk, block boundaries and terminal flush remain immediate.
+      windowMs = Math.min(3000, Math.max(250, Math.ceil((performance.now() - started) * 3)));
+      first = false;
+    }
+  }
+  stream.push = (event) => {
+    const safe = projection ? projection.projectEvent(event) : event;
+    if (observers.mayPublish && projection &&
+        (safe.type === "text_delta" || safe.type === "thinking_delta" || safe.type === "toolcall_delta")) {
+      if (pending && (pending.type !== safe.type || pending.contentIndex !== safe.contentIndex)) flush();
+      pending = { ...safe, delta: (pending?.delta ?? "") + safe.delta };
+      // A slow downstream snapshot can outlast the entire debounce window.
+      // Start the next window at the first queued delta, never at the last
+      // publish. Otherwise every buffered SDK chunk forces another sync read
+      // before the transport gets a turn to drain.
+      if (first || pending.delta.length >= 16384) flush();
+      else timer ??= setTimeout(() => {
+        try { flush(); }
+        catch { revoked = true; } // Async observer failure cannot reopen the stream.
+      }, windowMs);
+      return;
+    }
+    flush();
+    publish(safe);
   };
   stream.end = (result) => {
+    flush();
     if (result && blocked()) result = aborted(result);
     const safeResult = result && projection ? projection.projectResult(result) : result;
     if (safeResult) observers.onResult(safeResult);

@@ -49,8 +49,11 @@ export function useMoney() {
 }
 
 export function currencyInput(mu: number | undefined, exchange: number) {
-  return mu !== undefined && Number.isSafeInteger(mu)
-    ? (mu / 1_000_000 * exchange).toFixed(10).replace(/\.?0+$/, "") : "";
+  if (mu === undefined || !Number.isSafeInteger(mu)) return "";
+  const value = mu / 1_000_000 * exchange;
+  const cents = value.toFixed(2);
+  return Math.round(Number(cents) * 1_000_000 / exchange) === mu
+    ? String(Number(cents)) : value.toFixed(10).replace(/\.?0+$/, "");
 }
 
 export function exactMoney(mu: number) {

@@ -65,6 +65,14 @@ try {
   assert.equal((await call(settingsPath, "PATCH", { workspace: work }, observer)).status, 403);
   assert.equal((await call(settingsPath, "PATCH", { workspace: { ...work, readPaths: ["../outside", "fixture.txt:stream"] } }, cookie)).status, 400);
   assert.equal((await call(settingsPath, "PATCH", { taskLimitMu: 1, dayLimitMu: 1 }, cookie)).status, 400);
+  const events = await call("/api/events", "GET", undefined, cookie);
+  assert.equal(events.status, 200);
+  for (const dayLimitMu of [400_000, 420_000, 400_000]) {
+    const patch = await call(settingsPath, "PATCH", { taskLimitMu: 170_000, dayLimitMu }, cookie);
+    const { settings } = await patch.json();
+    assert.equal(settings.pendingRestart, false);
+    assert.equal(settings.active.dayLimitMu, dayLimitMu);
+  }
   const settings = await call(settingsPath, "PATCH", { workspace: work, taskLimitMu: 170_000, dayLimitMu: 380_000 }, cookie).then((res) => res.json());
   assert.equal(settings.settings.pendingRestart, true);
   assert.equal((await call(settingsPath + "/apply", "POST", undefined, cookie)).status, 202);
@@ -74,6 +82,7 @@ try {
     return (await response.json()).settings.active.workspace?.root === workspace ? true : null;
   });
   const latest = await call(settingsPath, "GET", undefined, cookie).then((res) => res.json());
+  await events.body?.cancel().catch(() => {});
   assert.equal(latest.settings.active.taskLimitMu, 170_000);
   assert.equal(latest.settings.active.dayLimitMu, 380_000);
   assert.equal(latest.settings.pendingRestart, false);

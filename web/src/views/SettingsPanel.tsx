@@ -33,17 +33,19 @@ function Credential({ configured, synthetic }: { configured?: boolean; synthetic
   );
 }
 
-export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenPins, initialSection = "models" }: {
+export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConversation, onOpenPins, initialSection = "models" }: {
+  onBudgetRefresh: () => Promise<void>;
   onClose: () => void;
   dayLimitMu: number;
   onOpenConversation: (id: string) => void;
   onOpenPins: () => void;
-  initialSection?: Section;
+  initialSection?: Section | "privacy-router" | "privacy-worker";
 }) {
   const phone = usePhoneLayout();
   const [jump, setJump] = useState(0);
   const [sectionIndex, setSectionIndex] = useState(false);
-  const [section, setSection] = useState<Section>(initialSection);
+  const privacy = initialSection === "privacy-router" || initialSection === "privacy-worker";
+  const [section, setSection] = useState<Section>(privacy ? "workspace" : initialSection);
   const [connector, setConnector] = useState<Connector | null>(null);
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
@@ -55,8 +57,8 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const [browsingWorkspace, setBrowsingWorkspace] = useState(false);
   const [vaultRoot, setVaultRoot] = useState("");
   const [browsingVault, setBrowsingVault] = useState(false);
-  const [slotName, setSlotName] = useState<WorkspaceDisclosure["slotName"]>("router");
-  const [purpose, setPurpose] = useState<WorkspaceDisclosure["purpose"]>("conversation");
+  const [slotName, setSlotName] = useState<WorkspaceDisclosure["slotName"]>(initialSection === "privacy-worker" ? "worker" : "router");
+  const [purpose, setPurpose] = useState<WorkspaceDisclosure["purpose"]>(privacy ? "cognitive" : "conversation");
   const usage = purpose === "conversation" ? "对话与只读工具" : "资料分析、关联、编译与雷达";
   const refreshWorkspaceDisclosure = () => api.getWorkspaceDisclosure(slotName, purpose).then(({ data }) => setWorkspaceDisclosure(data));
   useEffect(() => {
@@ -128,6 +130,14 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   }, []);
 
   const settings = state?.settings;
+  const revealPrivacy = useRef(privacy);
+  useEffect(() => {
+    if (!revealPrivacy.current || !settings) return;
+    revealPrivacy.current = false;
+    const heading = document.getElementById("workspace-section-1");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }, [settings]);
   const savedWorkspace = settings?.saved.workspace;
   const workspaceDirty = workspace.root.trim() !== (savedWorkspace?.root ?? "") ||
     lines(workspace.read).join("\n") !== (savedWorkspace?.readPaths ?? []).join("\n") ||
@@ -300,6 +310,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
         return;
       }
       setState(data);
+      if ("dayLimitMu" in patch || "taskLimitMu" in patch) void onBudgetRefresh().catch(() => {});
       if ("workspace" in patch) {
         const current = data.settings.saved.workspace;
         setWorkspace(prev => ({ ...prev, root: current?.root ?? "", read: current?.readPaths.join("\n") ?? "",
@@ -355,11 +366,13 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
   const gmailLabel = accounts?.active.gmail ? "账号已接入" : gmail?.configured ? "设备已配置" : "待配置";
 
   const saved = settings?.saved;
+  const budgetChanged = (input: string, mu?: number) =>
+    input !== money.input(mu) && money.toMu(input) !== mu;
   const dirty = saved ? [
     vaultRoot !== (saved.vaultRoot ?? "") && "知识库",
     (workspace.root !== (saved.workspace?.root ?? "") || workspace.read !== (saved.workspace?.readPaths.join("\n") ?? "") ||
       workspace.write !== (saved.workspace?.writePaths.join("\n") ?? "")) && "工作区",
-    (workspace.task !== money.input(saved.taskLimitMu) || workspace.day !== money.input(saved.dayLimitMu)) && "预算",
+    (budgetChanged(workspace.task, saved.taskLimitMu) || budgetChanged(workspace.day, saved.dayLimitMu)) && "预算",
     Number(exchangeRate) !== money.rate && "汇率",
   ].filter(Boolean).join("、") : "";
   const closeSettings = () => { if (!dirty || window.confirm("放弃尚未保存的修改？" + dirty)) onClose(); };
@@ -500,7 +513,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
               <div className="space-y-5 text-xs">
                 <form className={card + " space-y-3"} onSubmit={(event) => {
                   event.preventDefault();
-                  if (window.confirm("保存工作区路径和白名单？点击应用配置后，宿主将在同一端口重启。")) {
+                  if (window.confirm("保存工作区路径和白名单？保存成功后立即生效。")) {
                     void save({ workspace: workspace.root.trim() ? { root: workspace.root.trim(), readPaths: lines(workspace.read), writePaths: lines(workspace.write) } : null });
                   }
                 }}>
@@ -520,7 +533,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     {workspace.root.trim() && !workspace.read.trim() && <span role="status" className="block rounded-lg bg-caution-surface p-2 text-caution">还没有允许读取的文件。请列出文件或目录，保存后再到隐私分区选择可送模的文件。</span>}
                     <textarea className={field} rows={3} placeholder={"示例：notes.md\n每行一个相对路径"} value={workspace.read} onChange={(event) => setWorkspace({ ...workspace, read: event.target.value })} />
                   </label>
-                  <label className="block">写入白名单（每行一项，网页上传目录以 / 结尾）
+                  <label className="block">写入白名单（每行一项，末尾带 / 的目录仅供网页上传，模型写入需单独配置沙箱和精确文件路径）
                     <textarea className={field} rows={3} placeholder="示例：uploads/" value={workspace.write} onChange={(event) => setWorkspace({ ...workspace, write: event.target.value })} />
                   </label>
                   <div className="workspace-save">
@@ -547,7 +560,7 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                     <option value="conversation">对话与只读工具</option>
                     <option value="cognitive">资料分析、关联、编译与雷达</option>
                   </SelectField></label>
-                  <details><summary>高级 · 选择处理模型</summary><label>模型槽位<SelectField className={field} value={slotName} disabled={busy}
+                  <details open={privacy || undefined}><summary>高级 · 选择处理模型</summary><label>模型槽位<SelectField className={field} value={slotName} disabled={busy}
                     onChange={(e) => setSlotName(e.target.value === "router" ? "router" : "worker")}>
                     <option value="router">Router</option>
                     <option value="worker">Worker</option>
@@ -667,9 +680,9 @@ export function SettingsPanel({ onClose, dayLimitMu, onOpenConversation, onOpenP
                           <p className="mt-1 break-all font-mono text-xs text-muted">{model?.modelId ?? "未配置"} · {model?.provider ?? "—"}</p></div>
                         <Credential configured={credentials?.[role]} synthetic={model?.provider === "fake-local"} />
                       </div>
-                      <dl className="my-3 grid gap-2 text-xs sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                      <dl className="my-3 grid gap-2 text-xs [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
                         <div className={detail}><dt className="text-muted">API 地址</dt><dd className="mt-1 break-all font-mono">{model?.baseUrl ?? "—"}</dd></div>
-                        <div className={detail}><dt className="text-muted whitespace-nowrap">价格版本</dt><dd className="mt-1 break-all font-mono">{model?.priceVersion ?? "—"}</dd></div>
+                        <div className={detail}><dt className="text-muted whitespace-nowrap">价格版本</dt><dd className="mt-1 [overflow-wrap:anywhere] font-mono">{model?.priceVersion ?? "—"}</dd></div>
                       </dl>
                       {settings.modelChoices.length > 1 && (
                         <label className="mb-3 block text-xs font-medium text-ink">

@@ -8,7 +8,7 @@ type Locator = Parameters<Index["locate"]>[0];
 type Window = Exclude<ReturnType<Index["locate"]>, string>;
 type ManualWiki = {
   owner: VaultOwner;
-  search(query: string, limit: number): ReturnType<Index["search"]>;
+  searchManual: Index["searchManual"];
   locate: Index["locate"];
 };
 type Entry = { session: string; policy: string; expires: number; locator: Locator };
@@ -29,10 +29,14 @@ export function createWikiHttp(db: DatabaseSync, now: () => number) {
     logout(session: string) {
       for (const [ref, entry] of refs) if (entry.session === session) refs.delete(ref);
     },
-    search(service: ManualWiki, session: string, query: string, limit: number) {
+    async search(service: ManualWiki, session: string, query: string, limit: number, validate: () => void) {
       const policy = vaultPolicyRevision(db, service.owner);
-      const { hits, indexVersion, coverage } = service.search(query, limit);
-      if (policy !== vaultPolicyRevision(db, service.owner)) throw new Error("wiki_access_changed");
+      function check() {
+        validate();
+        if (policy !== vaultPolicyRevision(db, service.owner)) throw new Error("wiki_access_changed");
+      }
+      const { hits, indexVersion, coverage } = await service.searchManual(query, limit, check);
+      check();
       const expires = now() + ttlMs;
       return { ok: true, indexVersion, coverage, hits: hits.map(hit => {
         const { path, sourceId, versionId, digest, basis, span, anchorByte, coverage } = hit;

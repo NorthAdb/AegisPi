@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -51,7 +51,10 @@ const data = path.join(root, "live"), vault = path.join(root, "vault"), backup =
 mkdirSync(vault);
 async function load(base: string) {
   const moduleAt = (file: string) => import(pathToFileURL(path.resolve(base, file)).href);
-  const { openCognitiveFixture } = await moduleAt("tests/fakes/cognitive-fixture.ts");
+  // The v4.0.0 release predates the fixture relocation in the pre-upgrade CI baseline.
+  const fixture = "tests/fakes/cognitive-fixture.ts";
+  const { openCognitiveFixture } = await moduleAt(base === baseline && !existsSync(path.resolve(base, fixture))
+    ? "tests/v3/cognitive-fixture.ts" : fixture);
   const { createPairedBackupSnapshot, verifyPairedBackupManifest, restorePairedBackupSnapshot } = await moduleAt("src/governance/recovery.ts");
   const { inspectPairedBackupTraceIdentity: inspect, checkpointPairedBackupTrace: checkpoint } = await moduleAt("src/runtime/pi-sdk/index.ts");
   return {

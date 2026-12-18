@@ -106,7 +106,7 @@ export function ConsoleShell(props: Props) {
   const visible = props.conversations.filter((item) => Boolean(item.archived) === showArchived &&
     (item.conversationId === props.selectedId || !item.scopeId.startsWith("scope:model-test:")));
   const usedMu = props.chargedMu + props.heldMu + props.boundMu;
-  const pct = props.limitMu > 0 ? Math.min(100, Math.round((usedMu / props.limitMu) * 100)) : 0;
+  const pct = props.limitMu > 0 ? Math.round((usedMu / props.limitMu) * 100) : 0;
 
   function dismiss() {
     setActiveMenu(undefined);
@@ -226,10 +226,10 @@ export function ConsoleShell(props: Props) {
               </div>
             </div>
             <Sidebar.Footer className="console-footer">
-              <div className="console-budget" title="今日预算（按宿主微美元口径计算）">
+              <div className="console-budget" title="按本实例的宿主费率估算。未返回用量时按上限占用，不代表供应商扣款。">
                 <div className="console-budget-head">
                   <span>今日预算{money.currency === "CNY" ? " · 参考折算" : ""}</span>
-                  <span className="console-budget-pct">{pct}%</span>
+                  <span className="console-budget-pct">{usedMu > props.limitMu ? "超出限额" : `占用 ${pct}%`}</span>
                 </div>
                 <progress aria-label="今日预算占用" value={usedMu} max={Math.max(1, props.limitMu)} />
                 <strong>已结算 <Money mu={props.chargedMu} compact /> / <Money mu={props.limitMu} compact /></strong>
@@ -239,7 +239,7 @@ export function ConsoleShell(props: Props) {
                 </div>
                 {props.boundMu > 0 && (
                   <div className="console-budget-row console-budget-bound" data-sidebar-bound-mu>
-                    <span>保守计费</span>
+                    <span>保守占用</span>
                     <span><Money mu={props.boundMu} compact /></span>
                   </div>
                 )}

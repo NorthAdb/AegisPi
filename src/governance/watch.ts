@@ -9,7 +9,7 @@ import type { WikiAnchor } from "./wiki-revisions.ts";
 import { appendObservation, readSnapshot, resultHash, watchCost, type WatchObservation } from "./watch-history.ts";
 
 export type WatchRule = {
-  subject: string; scope: string; metric: string; operator: "gte" | "gt" | "lte" | "lt" | "eq";
+  subject: string; documentSubject?: string; scope: string; metric: string; operator: "gte" | "gt" | "lte" | "lt" | "eq";
   threshold: number | string; unit: string;
 };
 export type WatchOrigin = { kind: "wiki"; proposalId: string; claimId: string } |

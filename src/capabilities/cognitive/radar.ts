@@ -97,11 +97,11 @@ export function recordRadarCheck(db: DatabaseSync, owner: CognitiveOwner, source
 
 export function briefingMarkdown(date: string, items: Highlight[]) {
   const inline = (text: string) => text.replace(/[\r\n]+/g, " ").replace(/[\\<>&`*_\[\]#!|]/g, "\\$&");
-  return "# Morning briefing · " + date + "\n\n" + items.map(({ itemId, title, url, summary, topics }) =>
+  return "# 今日早报 · " + date + "\n\n" + items.map(({ itemId, title, url, summary, topics }) =>
     "## " + inline(title) + "\n\n" + inline(summary) + "\n\n" +
-    (topics.length ? "Topics: " + topics.map(inline).join(", ") + "\n\n" : "") +
-    (url ? "Source: <" + url.replaceAll(">", "%3E").replaceAll("<", "%3C") + ">\n\n" : "") +
-    "Compile: `POST /api/v3/cognitive/items/" + itemId + "/compile-wiki`\n"
+    (topics.length ? "主题：" + topics.map(inline).join("、") + "\n\n" : "") +
+    (url ? "来源：<" + url.replaceAll(">", "%3E").replaceAll("<", "%3C") + ">\n\n" : "") +
+    "资料编号：" + inline(itemId) + "\n"
   ).join("\n");
 }
 
@@ -134,7 +134,7 @@ export function createRadarBriefing(options: {
   }
   return {
     get,
-    async generate(date: string, now: number) {
+    async generate(date: string, now: number, scheduled = false) {
       if (!/^\d{4}-\d{2}-\d{2}$/u.test(date)) throw new Error("radar_date_invalid");
       options.assertActive();
       const previous = get(date);
@@ -166,9 +166,20 @@ export function createRadarBriefing(options: {
         }
         return previous;
       }
+      const data = { index: wiki.indexText(), profile: options.profile(), candidates };
+      // Reserve one automatic attempt per daily selection before dispatch.
+      // A lost receipt, restart or malformed response must not trigger a
+      // minute-by-minute paid retry. An explicit refresh can try again.
+      const firstAttempt = writeAuditEvent(db, {
+        entityType: "radar_briefing_attempt",
+        entityId: sha256Hex(JSON.stringify([owner.principalId, owner.scopeId, owner.vaultBinding, date])),
+        eventKey: sha256Hex(JSON.stringify(candidates.map(item => item.itemId).sort())),
+        eventType: "radar_briefing_attempted", occurredAt: now,
+      });
+      if (scheduled && !firstAttempt) return previous;
       const output = await options.analyze(
-        'Rank candidates by relevance to the owner context. Summarize each briefly. Return {"highlights":[{"itemId":"exact candidate id","summary":"plain text","topics":["topic"]}]}.',
-        { index: wiki.indexText(), profile: options.profile(), candidates },
+        'Rank candidates by relevance to the owner context. Write summaries and topics in Simplified Chinese. Return {"highlights":[{"itemId":"exact candidate id","summary":"plain text","topics":["topic"]}]}.',
+        data,
       );
       options.assertActive();
       const result = output.value as { highlights?: unknown } | null;

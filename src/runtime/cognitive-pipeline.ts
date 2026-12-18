@@ -142,10 +142,13 @@ export function createCognitivePipeline(options: {
   }
   function archiveBody(owner: CognitiveOwner, item: CognitiveItem, disclosure?: CognitiveDisclosure): string {
     const file = wiki(owner).read(item.raw_rel_path + "/source.md");
-    const raw = file.content;
+    const body = verifiedBody(item, file.content);
+    if (disclosure) disclosure.capture(item, file.contentDigest);
+    return body;
+  }
+  function verifiedBody(item: CognitiveItem, raw: string) {
     const match = /^---\n[\s\S]*?\n---\n\n([\s\S]*)\n$/u.exec(raw);
     if (!match || sha256Hex(match[1]!) !== item.content_sha256) throw new Error("cognitive_archive_invalid");
-    if (disclosure) disclosure.capture(item, file.contentDigest);
     return match[1]!;
   }
   async function advance(owner: CognitiveJobInput, phase: CognitivePhase, execution: CognitiveExecution) {
@@ -356,7 +359,8 @@ export function createCognitivePipeline(options: {
       () => emit(owner, "wiki_proposal_created", id));
   }
 
-  function refreshWiki(periodic = false) {
+  let sweeping = false;
+  async function refreshWiki(periodic = false) {
     if (stopping) return;
     try {
       const owner = firstOwner();
@@ -365,7 +369,21 @@ export function createCognitivePipeline(options: {
       for (const row of createWikiRevisions(host().govDb).pendingCreationNotices(owner)) {
         notifyCreation(owner, row.proposal_id);
       }
-      wiki(owner).reconcile();
+      if (periodic) {
+        if (sweeping) return;
+        sweeping = true;
+        try {
+          let start = performance.now();
+          for (const _ of wiki(owner).reconcileSteps()) {
+            if (performance.now() - start < 25) continue;
+            // Never yield with a transaction open. A change of Vault or trust
+            // profile invalidates the remaining paths from this enumeration.
+            await new Promise<void>(resolve => setImmediate(resolve));
+            if (stopping || firstOwner().vaultBinding !== owner.vaultBinding) return;
+            start = performance.now();
+          }
+        } finally { sweeping = false; }
+      } else wiki(owner).reconcile();
       indexedBinding = owner.vaultBinding;
     } catch {
       // A disabled, inaccessible or interrupted index must not stop capture.
@@ -377,7 +395,7 @@ export function createCognitivePipeline(options: {
     if (stopping) return;
     // Startup and settings changes call kick even when no jobs are pending.
     refreshTimer ??= setInterval(() => refreshWiki(true), 15_000).unref();
-    refreshWiki();
+    void refreshWiki();
     research.kick();
     radar.recoverWatches();
     rerun = true;
@@ -453,24 +471,49 @@ export function createCognitivePipeline(options: {
       const repository = store();
       const knowledge = wiki(owner, false);
       const get = (id: string) => repository.getItem(owner, id);
-      const requestCompile = (id: string) => {
+      const requestCompile = (id: string, rebuild = false) => {
         if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
         const item = get(id);
         if (!item) return null;
         if (item.status !== "READY") throw new Error("cognitive_item_not_ready");
-        if (repository.proposalsForItem(owner, id).some(row => row.status === "WRITING" || row.status === "UNKNOWN")) {
+        const prior = repository.proposalsForItem(owner, id);
+        if (prior.some(row => row.status === "WRITING" || row.status === "UNKNOWN")) {
           throw new Error("wiki_revision_unknown");
+        }
+        // A repeated capture action must not schedule another model call.
+        // Rebuilding a reviewed proposal is a separate, explicit operation.
+        if (!rebuild && !item.compile_requested) {
+          for (const row of prior) {
+            if (row.status === "PENDING" && reviews(owner).review(row.proposal_id)?.canApply) return projectItem(item);
+            if (row.status === "APPLIED" && knowledge.locallyVisible(row) &&
+                knowledge.read(row.target_rel_path).contentDigest === sha256Hex(row.proposed_content)) return projectItem(item);
+          }
         }
         if (!item.compile_requested) update(owner, item, "READY", { compile_requested: 1 });
         kick();
         return projectItem(get(id)!);
       };
+      function describe(item: CognitiveItem, source?: string | null) {
+        let material = item.capture_text ?? "";
+        if (!material && item.raw_rel_path && item.status !== "FETCHING") {
+          try { material = source ? verifiedBody(item, source) : archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
+        }
+        const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
+        const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
+          .replace(/https?:\/\/[^\s<>]+/giu, "");
+        const clipped = clipWebText(preview, 360);
+        return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
+          (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
+      }
       return {
         owner,
         radar: radar.console(owner),
         research: research.service(owner),
         canCapture: active.trustProfile === "standard",
-        preview: (text: string, mode: CaptureMode) => parseCaptureBatch(text, mode).length,
+        preview(text: string, mode: CaptureMode) {
+          const entries = parseCaptureBatch(text, mode);
+          return { count: entries.length, links: new Set(entries.flatMap(entry => entry.url ? [entry.url] : [])).size };
+        },
         capture(text: string, mode?: CaptureMode) {
           binding(owner);
           guard(text);
@@ -482,24 +525,13 @@ export function createCognitivePipeline(options: {
           kick();
           return result;
         },
-        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map((item) => {
-          let material = item.capture_text ?? "";
-          if (!material && item.raw_rel_path && item.status !== "FETCHING") {
-            try { material = archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
-          }
-          const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
-          const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
-            .replace(/https?:\/\/[^\s<>]+/giu, "");
-          const clipped = clipWebText(preview, 360);
-          return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
-            (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
-        }),
+        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map(item => describe(item)),
         item(id: string) {
           const item = get(id);
           if (!item) return null;
           const source = item.raw_rel_path && item.status !== "FETCHING"
             ? knowledge.read(item.raw_rel_path + "/source.md").content : null;
-          return { ...projectItem(item), note: repository.note(item), source };
+          return { ...describe(item, source), source };
         },
         dismiss(id: string, dismissed: boolean) {
           const item = repository.dismiss(owner, id, dismissed);
@@ -553,7 +585,7 @@ export function createCognitivePipeline(options: {
         rebuild(id: string) {
           const record = repository.getProposal(owner, id);
           if (!record || record.origin_kind !== "ingest") return null;
-          return requestCompile(record.origin_id);
+          return requestCompile(record.origin_id, true);
         },
         proposals: (status: WikiProposal["status"] | null, limit: number, offset: number, origin?: WikiProposal["origin_kind"]) => {
           if (binding(owner, false).id !== owner.vaultBinding) return [];
@@ -579,7 +611,11 @@ export function createCognitivePipeline(options: {
           const proposal = repository.getProposal(owner, id);
           return proposal && projectProposal(proposal);
         },
-        search: (query: string, limit: number) => wiki(owner).search(query, limit),
+        searchManual: (query: string, limit: number, check: () => void) =>
+          wiki(owner).searchManual(query, limit, () => {
+            check();
+            if (binding(owner).id !== owner.vaultBinding) throw new Error("wiki_access_changed");
+          }),
         locate: (ref: Parameters<typeof knowledge.locate>[0]) => wiki(owner).locate(ref),
         tree: knowledge.tree, titledTree: knowledge.titledTree, file: knowledge.read,
       };

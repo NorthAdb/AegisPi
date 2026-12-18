@@ -1,3 +1,4 @@
+import { Worker } from "node:worker_threads";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync, type BigIntStats } from "node:fs";
 import path from "node:path";
@@ -51,7 +52,16 @@ function checkOpenFile(root: string, relPath: string, opened: BigIntStats): void
 function readRegularFile(root: string, relPath: string, maxBytes: number, prefixOnly = false) {
   const resolved = validateAndResolveWorkspacePath(root, relPath);
   if (!resolved.ok) throw new WorkspaceReadError(resolved.code);
-  const before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
+  let before: BigIntStats | undefined;
+  try {
+    before = lstatSync(resolved.absolutePath, { throwIfNoEntry: false, bigint: true });
+  } catch (error) {
+    // Windows can deny traversal of a newly substituted junction before open.
+    // Recheck only to classify the denial. Never retry the read.
+    const checked = validateAndResolveWorkspacePath(root, relPath);
+    if (!checked.ok) throw new WorkspaceReadError(checked.code);
+    throw error;
+  }
   if (!before?.isFile()) throw new WorkspaceReadError("workspace_file_missing");
   if (!prefixOnly && before.size > BigInt(maxBytes)) throw new WorkspaceReadError("workspace_file_too_large");
   const flags = process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
@@ -133,10 +143,19 @@ export function readWorkspaceFile(root: string, relPath: string) {
   }
 }
 
-export function listWorkspaceFilePaths(
-  root: string,
-  options: { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean } = {},
-): string[] {
+type PathListing = { directory?: string; mayRead?: (relativePath: string) => boolean; mayWalk?: (relativePath: string) => boolean };
+
+export function listWorkspaceFilePaths(root: string, options: PathListing = {}): string[] {
+  return enumeratePaths(root, options, MAX_ENTRIES);
+}
+
+// Host index maintenance only. No recursion, file content or model exposure.
+// Abort before returning a partial set: reconciliation treats absence as deletion.
+export function listWikiTopicPaths(root: string, mayRead: (path: string) => boolean): string[] {
+  return enumeratePaths(root, { directory: "wiki/topics", mayWalk: () => false, mayRead }, 2048);
+}
+
+function enumeratePaths(root: string, options: PathListing, limit: number): string[] {
   try {
     const base = validateWorkspaceReadRoot(root);
     const directory = options.directory ?? "";
@@ -153,7 +172,7 @@ export function listWorkspaceFilePaths(
       const dir = opendirSync(current?.absolutePath ?? validateWorkspaceReadRoot(base));
       try {
         for (let item; (item = dir.readSync()) !== null;) {
-          if (++entries > MAX_ENTRIES) throw new WorkspaceReadError("workspace_list_too_many_entries");
+          if (++entries > limit) throw new WorkspaceReadError("workspace_list_too_many_entries");
           const relPath = relDir ? relDir + "/" + item.name : item.name;
           if (item.isDirectory()) {
             if (options.mayWalk && !options.mayWalk(relPath)) continue;
@@ -224,4 +243,46 @@ export function listWorkspaceFiles(
     if (error instanceof WorkspaceReadError) throw error;
     throw new WorkspaceReadError("workspace_list_failed");
   }
+}
+
+// Short-lived, bounded pool. Only this module restores handle identity from
+// its own readers. No policy decisions, database or host secrets in workers.
+type FileRead = { file: ReturnType<typeof readWorkspaceFile>; identity: string };
+export function workspaceReaders(root: string, count: number) {
+  const workers: Worker[] = [];
+  let failed = false;
+  function run(worker: Worker, paths: string[]) {
+    return new Promise<(FileRead | null)[]>((resolve, reject) => {
+      function cleanup() {
+        worker.off("message", done);
+        worker.off("error", fail);
+        worker.off("exit", fail);
+      }
+      function fail() { cleanup(); reject(new WorkspaceReadError("workspace_read_failed")); }
+      function done(rows: (FileRead | null)[]) { cleanup(); resolve(rows); }
+      worker.once("message", done).once("exit", fail).once("error", fail);
+      worker.postMessage(paths);
+    });
+  }
+  return {
+    async read(paths: string[]) {
+      if (failed) throw new WorkspaceReadError("workspace_read_failed");
+      while (workers.length < count) {
+        const worker = new Worker(new URL("./read-worker.ts", import.meta.url), {
+          workerData: root, env: {}, execArgv: [],
+        });
+        worker.on("error", () => { failed = true; }).on("exit", () => { failed = true; });
+        workers.push(worker);
+      }
+      const groups = await Promise.all(workers.map((worker, i) =>
+        run(worker, paths.filter((_, j) => j % count === i))));
+      return paths.map((name, i) => {
+        const row = groups[i % count]![Math.floor(i / count)];
+        if (!row || row.file.relPath !== name) return null;
+        workspaceIdentities.set(row.file, row.identity);
+        return row.file;
+      });
+    },
+    async close() { await Promise.all(workers.map(worker => worker.terminate())); },
+  };
 }

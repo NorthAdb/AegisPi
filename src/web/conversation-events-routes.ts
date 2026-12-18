@@ -94,6 +94,7 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
       stream.onAbort(() => {
         unsubscribe();
       });
+      let heartbeatAt = 0;
       try {
         for (;;) {
           if (isWebClosing()) break;
@@ -141,6 +142,12 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
             }
           }
           if (subscriber.closed) break;
+          if (Date.now() >= heartbeatAt) {
+            // A single SSE comment line flushes the connection without
+            // creating a frame, advancing the cursor or dispatching data.
+            await stream.write(": keepalive\n");
+            heartbeatAt = Date.now() + 15_000;
+          }
           await new Promise<void>((resolve) => {
             const t = setTimeout(resolve, 100);
             subscriber.wake = () => {

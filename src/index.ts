@@ -33,7 +33,7 @@ import {
   type StageEgressPolicy,
   resolveConsoleCredentials,
 } from "./governance/credentials.ts";
-import { dayAccountIdFor, formatChargeDay, getBudgetAccount, setBudgetAccountLimit, taskAccountIdFor } from "./governance/budget.ts";
+import { applyProductionLimits } from "./governance/budget.ts";
 import { writeAuditEvent } from "./governance/db.ts";
 import {
   createSaltedMarkerCommitments,
@@ -949,8 +949,8 @@ const host = await AegisHostRuntime.start({
   ...(stage === 3 && Number.isSafeInteger(trustedConfig?.dreamingStaleDays) &&
     trustedConfig!.dreamingStaleDays! > 0 ? { dreamingStaleDays: trustedConfig!.dreamingStaleDays } : {}),
   l0RequiresDisclosure: stageTwo,
-  defaultTaskLimitMu: activePreferences?.taskLimitMu ?? taskLimitMu,
-  defaultDayLimitMu: activePreferences?.dayLimitMu ?? dayLimitMu,
+  get defaultTaskLimitMu() { return operatorSettings?.get().active.taskLimitMu ?? taskLimitMu; },
+  get defaultDayLimitMu() { return operatorSettings?.get().active.dayLimitMu ?? dayLimitMu; },
   approvalTtlMs,
   pauseOutboxDelivery: pauseOutbox,
   managedWorkspaceImporter: managedImporter,
@@ -977,27 +977,11 @@ const host = await AegisHostRuntime.start({
         operations: ["read"], constraints: { allowedRelPaths: readPaths }, now: Date.now(),
       });
     }
-    if (stage === 3 && activePreferences?.dayLimitMu !== undefined && operatorSettings?.hasBudgetOverride("dayLimitMu")) {
-      const now = Date.now();
-      const accountId = dayAccountIdFor(formatChargeDay(now));
-      if (getBudgetAccount(readyHost.govDb, accountId)?.limit_mu !== activePreferences.dayLimitMu) {
-        setBudgetAccountLimit(readyHost.govDb, { accountId, kind: "DAY", limitMu: activePreferences.dayLimitMu, now, approvedBy: defaultPrincipalId });
-      }
-    }
-    if (stage === 3 && activePreferences?.taskLimitMu !== undefined && operatorSettings?.hasBudgetOverride("taskLimitMu")) {
-      const limitMu = activePreferences.taskLimitMu;
-      const bindings = readyHost.govDb.prepare(`
-        SELECT DISTINCT b.owner_task_id FROM budget_task_bindings b
-        JOIN conversation_scopes s USING (runtime_epoch, conversation_id)
-        WHERE b.runtime_epoch = ? AND s.principal_id = ? AND s.scope_id = 'scope:default'
-      `).all(readyHost.runtimeEpoch, defaultPrincipalId);
-      for (const row of bindings) {
-        const accountId = taskAccountIdFor(String(row.owner_task_id));
-        const account = getBudgetAccount(readyHost.govDb, accountId);
-        if (account && account.limit_mu !== limitMu) setBudgetAccountLimit(readyHost.govDb, {
-          accountId, kind: "TASK", limitMu, now: Date.now(), approvedBy: defaultPrincipalId,
-        });
-      }
+    if (stage === 3 && activePreferences && operatorSettings) {
+      applyProductionLimits(readyHost.govDb, readyHost.runtimeEpoch, defaultPrincipalId, {
+        dayLimitMu: operatorSettings.hasBudgetOverride("dayLimitMu") ? activePreferences.dayLimitMu : undefined,
+        taskLimitMu: operatorSettings.hasBudgetOverride("taskLimitMu") ? activePreferences.taskLimitMu : undefined,
+      }, () => {});
     }
     if (operatorConnections) synchronizeOperatorReadGrants(readyHost.govDb, defaultPrincipalId, operatorConnections.active);
     // W2-S6: Record dynamic verification of scrubbed startup secret env vars on live process.env
@@ -1583,6 +1567,8 @@ const web = await startWebServer({
   defaultPrincipalId,
   ...(operatorSettings ? {
     operatorSettings,
+    ...(stage === 3 ? { hotApplyBudget: (next: OperatorPreferences, persist: () => void) =>
+      applyProductionLimits(host.govDb, host.runtimeEpoch, defaultPrincipalId, next, persist) } : {}),
     ...(stage === 3 ? { hotApplyWorkspace: (next: OperatorWorkspace | null, persist: () => void) => {
       const previous = operatorWorkspace();
       try {
@@ -1761,15 +1747,22 @@ if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbac
 
 function requestRestart() {
   if (closing || restartTask) return;
+  let restartPhase = "close";
   restartTask = (async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 250));
     if (closing) return;
     const listenPort = running.port;
     await running.close();
     if (closing) return;
+    restartPhase = "start";
     running = await runHost(listenPort);
-  })().catch(() => {
-    process.stderr.write("Could not apply operator settings.\n");
+  })().catch((error: unknown) => {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const reason = typeof code === "string" && /^(?:EADDRINUSE|EACCES|EPERM|EBUSY|ENOENT|ENOSPC|ERR_SQLITE_ERROR|SQLITE_BUSY)$/u.test(code)
+      ? code : error instanceof TypeError ? "type_error" : "host_error";
+    const message = "Could not apply operator settings (" + restartPhase + ", " + reason + ").\n";
+    if (startupErrorFile) try { writeFileSync(startupErrorFile, message, "utf8"); } catch { /* stderr remains */ }
+    process.stderr.write(message);
     process.exit(1);
   }).finally(() => {
     restartTask = undefined;

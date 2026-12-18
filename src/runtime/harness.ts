@@ -627,7 +627,15 @@ export class AegisHostRuntime {
    */
   runBudgetSettlementSweep(): string[] {
     if (this.#closed) return [];
-    return chargeBoundExpiredReservations(this.govDb, { now: this.#now() });
+    const expired = chargeBoundExpiredReservations(this.govDb, { now: this.#now() });
+    for (const id of expired) this.#notifyBudgetChange(id);
+    return expired;
+  }
+
+  #notifyBudgetChange(requestId: string) {
+    const row = this.govDb.prepare("SELECT conversation_id FROM budget_reservations WHERE request_id=? AND runtime_epoch=?")
+      .get(requestId, this.runtimeEpoch);
+    if (row) this.emitConversationChange({ conversationId: String(row.conversation_id), kind: "governance" });
   }
 
   /**
@@ -640,7 +648,7 @@ export class AegisHostRuntime {
     evidenceRef: string;
     actorId: string;
   }) {
-    return correctChargedBoundReservation(this.govDb, {
+    const result = correctChargedBoundReservation(this.govDb, {
       requestId: params.requestId,
       actualMu: params.actualMu,
       billEventKey: params.billEventKey,
@@ -648,6 +656,8 @@ export class AegisHostRuntime {
       actorId: params.actorId,
       now: this.#now(),
     });
+    if (!result.duplicate) this.#notifyBudgetChange(params.requestId);
+    return result;
   }
 
   /**
@@ -665,6 +675,8 @@ export class AegisHostRuntime {
     });
     const effectiveConfig: AegisHostConfig = {
       ...config,
+      get defaultTaskLimitMu() { return config.defaultTaskLimitMu; },
+      get defaultDayLimitMu() { return config.defaultDayLimitMu; },
       get workspaceReadRoot() { return config.workspaceReadRoot; },
       get workspaceReadPaths() { return config.workspaceReadPaths; },
       strictPlainTextEmail: effectiveStrictPlainTextEmail,
@@ -1083,8 +1095,8 @@ export class AegisHostRuntime {
             ...resolveScopeRow(owner.conversationId) }, attachmentDestination(slot), textOnly)),
         now: nowFn,
         zone: config.zone,
-        defaultTaskLimitMu: config.defaultTaskLimitMu,
-        defaultDayLimitMu: config.defaultDayLimitMu,
+        get defaultTaskLimitMu() { return config.defaultTaskLimitMu; },
+        get defaultDayLimitMu() { return config.defaultDayLimitMu; },
         settleTimeoutMs: config.settleTimeoutMs,
         shouldFailBeforeTransport: config.shouldFailBeforeTransport,
         injectFaultAfterFirstAccount: config.injectFaultAfterFirstAccount,
@@ -2282,7 +2294,8 @@ export class AegisHostRuntime {
         host.#dreaming = new DreamingPoller({
           db: govDb, epoch: () => epochBox.current, now: nowFn,
           hours: config.dreamingQuietHours ?? { zone: config.zone ?? "Asia/Hong_Kong", start: "01:00", end: "05:00" },
-          taskLimitMu: config.defaultTaskLimitMu, dayLimitMu: config.defaultDayLimitMu,
+          get taskLimitMu() { return config.defaultTaskLimitMu; },
+          get dayLimitMu() { return config.defaultDayLimitMu; },
           budgetZone: config.zone ?? DEFAULT_TIME_ZONE, checkpoint: config.onDreamingReserved,
           staleDays: config.dreamingStaleDays,
           summarize: config.dreamingSummary ? summarizeDreaming : undefined,
@@ -3616,7 +3629,7 @@ export class AegisHostRuntime {
       if (this.#closed || this.#health !== "READY") return;
       try {
         const now = this.#now();
-        chargeBoundExpiredReservations(this.govDb, { now });
+        this.runBudgetSettlementSweep();
         expireOverdueBusinessDecisions(this.govDb, now);
       } catch {
         // ignore transient contention / shutdown race

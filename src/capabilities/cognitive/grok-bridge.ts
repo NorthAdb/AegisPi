@@ -19,7 +19,7 @@ export function isGrokBriefing(text: string) {
     /https?:\/\/(?:www\.)?(?:x\.com|github\.com)\//iu.test(sample);
 }
 
-export function parseGrokBriefing(input: string, normalizeUrl: (value: string) => string): CaptureEntry[] {
+export function parseGrokBriefing(input: string, normalizeUrl: (value: string) => string, allowParagraphs = false): CaptureEntry[] {
   if (Buffer.byteLength(input) > 256 * 1024) throw new Error("capture_size_invalid");
   if (classifyVaultPrivacy(input) !== "normal") throw new Error("grok_mail_quarantined");
   const text = input.replace(/\r\n?/g, "\n").trim();
@@ -65,6 +65,16 @@ export function parseGrokBriefing(input: string, normalizeUrl: (value: string) =
     else if (!isGrokBriefing(line)) intro.push(line);
   }
   append();
+  // Only an explicitly pasted briefing opts into unstructured paragraphs.
+  // Keep mailbox detection, preamble scanning and per-entry limits unchanged.
+  if (!entries.length && allowParagraphs) {
+    for (const paragraph of intro.join("\n").split(/\n[ \t]*\n+/u)) {
+      const [title, ...body] = paragraph.trim().split("\n");
+      if (!title || /^#{1,6}\s/u.test(title) && !body.length) continue;
+      current = { title, lines: body };
+      append();
+    }
+  }
   if (!entries.length) throw new Error("capture_count_invalid");
   const preamble = scanMemoryText(intro.join("\n"), { capacityChars: 256 * 1024 });
   if (!preamble.clean) {

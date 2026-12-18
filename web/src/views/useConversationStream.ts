@@ -16,7 +16,16 @@ export function useConversationStream(
     const id = conversationId;
     let stream: EventSource | undefined;
     let request: AbortController | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let delay = 1000;
+    function reconnect() {
+      stream?.close();
+      clearTimeout(retry);
+      retry = setTimeout(() => void load(), delay);
+      delay = Math.min(15000, delay * 2);
+    }
     function stop() {
+      clearTimeout(retry);
       selectionGenRef.current++;
       request?.abort();
       stream?.close();
@@ -33,8 +42,9 @@ export function useConversationStream(
       setSseStatus("加载快照...");
       const result = await api.getSnapshot(id, epoch, signal).catch(() => null);
       if (signal.aborted) return false;
-      if (!result) {
-        setSseStatus("无法连接本机，请重试。");
+      if (!result || result.status >= 500 || result.status === 429) {
+        reconnect();
+        setSseStatus("无法连接本机，正在重试…");
         setChatError("无法加载会话。连接恢复后可点「刷新快照」。");
         return false;
       }
@@ -54,8 +64,8 @@ export function useConversationStream(
       const es = new EventSource(`/api/conversations/${encodeURIComponent(id)}/events?${qs}`);
       stream = es;
       setSseStatus("正在连接…");
-      es.onopen = () => { if (!signal.aborted) setSseStatus("已连接"); };
-      es.onerror = () => { if (!signal.aborted) setSseStatus("正在重新连接…"); };
+      es.onopen = () => { if (!signal.aborted) { delay = 1000; setSseStatus("已连接"); } };
+      es.onerror = () => { if (!signal.aborted) { setSseStatus("正在重新连接…"); reconnect(); } };
       es.addEventListener("resync", () => { if (!signal.aborted) void load(); });
 
       const update = (event: MessageEvent) => {

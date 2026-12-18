@@ -80,7 +80,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
       delegated.memoryRecallTool,
       delegated.mailReadLatestTool,
       delegated.githubReadFileTool,
-      delegated.workspaceWriteManagedTool,
+      ...(options.workspaceWriteHandler ? [delegated.workspaceWriteManagedTool] : []),
       githubWriteFileTool,
       delegated.skillReadBodyTool,
       delegated.skillRunScriptTool,

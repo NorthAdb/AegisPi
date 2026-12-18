@@ -352,7 +352,7 @@ try {
   await run(webJob("/approved"), [{ tool: "web", index: 1 }], "missing_source", 1, 0);
   await run(webJob("/redirect"), [read, finish], "missing_source", 2, 1);
   for (const suffix of ["/restricted", "/instruction"]) {
-    const denied = await run(webJob(suffix), [read, finish], "unauthorized", 1, 1, "blocked");
+    const denied = await run(webJob(suffix), [read, finish], "evidence_blocked", 1, 1, "blocked");
     assert.equal(denied.task.report, null);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM research_snapshots WHERE task_id=?").get(denied.key.taskId)?.n, 0);
   }

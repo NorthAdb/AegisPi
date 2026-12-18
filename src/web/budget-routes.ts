@@ -1,5 +1,6 @@
 import {
   availableMu,
+  correctedBillSql,
   BUDGET_POOLS,
   dayAccountIdFor,
   DEFAULT_TIME_ZONE,
@@ -35,14 +36,18 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
     const ownReservation = stageThree ? " AND coalesce(b.principal_id, cs.principal_id) = ?" : "";
     const ownerArgs = stageThree ? [principalId] : [];
     const todayReservations = config.host.govDb
-      .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner}
+      .prepare(`SELECT r.*, CASE WHEN r.state='CHARGED_BOUND' THEN ${correctedBillSql("r")}
+          ELSE 0 END corrected FROM budget_reservations r ${reservationOwner}
         WHERE r.day_account IN (${dayIds.map(() => "?").join(",")})${ownReservation}`)
-      .all(...dayIds, ...ownerArgs) as unknown as BudgetReservationRow[];
+      .all(...dayIds, ...ownerArgs) as unknown as (BudgetReservationRow & { corrected: number })[];
     const reservations = config.host.govDb
-      .prepare(`SELECT r.* FROM budget_reservations r ${reservationOwner} WHERE r.runtime_epoch = ?${ownReservation}
+      .prepare(`SELECT r.*, CASE WHEN r.state='CHARGED_BOUND' THEN ${correctedBillSql("r")}
+          ELSE 0 END corrected FROM budget_reservations r ${reservationOwner} WHERE r.runtime_epoch = ?${ownReservation}
         ORDER BY r.reserved_at DESC LIMIT 100`)
-      .all(activeEpoch, ...ownerArgs) as unknown as BudgetReservationRow[];
+      .all(activeEpoch, ...ownerArgs) as unknown as (BudgetReservationRow & { corrected: number })[];
 
+    // Normalize only the reporting projection. Original ledger state is immutable.
+    for (const row of todayReservations) if (row.corrected) row.state = "SETTLED";
     const canViewSharedAccount = !stageThree || principalId === defaultPrincipalId;
     const dayAccount = canViewSharedAccount ? accounts.find((a) => a.account_id === dayAccountId) ?? null : null;
     const ownTaskAccounts = new Map(reservations.map(r => [r.task_account, r]));
@@ -57,6 +62,9 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
     }
     const taskAccounts = accounts.filter((a) => a.kind === "TASK" && (!stageThree || ownTaskAccounts.has(a.account_id)));
 
+    let settledCount = 0;
+    let correctedCount = 0;
+    let accountedTokens = 0;
     let settledMu = 0;
     let chargedBoundMu = 0;
     let chargedBoundCount = 0;
@@ -68,6 +76,9 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
       const bucket = byPurpose[r.purpose] ?? { count: 0, chargedMu: 0, heldMu: 0, boundMu: 0 };
       bucket.count++;
       if (r.state === "SETTLED") {
+        settledCount++;
+        correctedCount += r.corrected;
+        accountedTokens += (r.input_tokens ?? 0) + (r.output_tokens ?? 0) + (r.cache_read_tokens ?? 0) + (r.cache_write_tokens ?? 0);
         settledMu += r.actual_mu ?? 0;
         bucket.chargedMu += r.actual_mu ?? 0;
       } else if (r.state === "CHARGED_BOUND") {
@@ -134,6 +145,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
         frozen: a.frozen === 1,
       })),
       totals: {
+        settledCount, correctedCount, accountedTokens,
         settledMu,
         chargedBoundMu,
         chargedBoundCount,
@@ -152,7 +164,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
         outputTokens: r.output_tokens,
         cacheReadTokens: r.cache_read_tokens,
         cacheWriteTokens: r.cache_write_tokens,
-        state: r.state,
+        state: r.state, corrected: Boolean(r.corrected),
         reservedAt: r.reserved_at,
       })),
     });

@@ -14,7 +14,7 @@ const decimal = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,6})?$/u;
 
 export function parseWatchRule(input: unknown): WatchRule {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
-      Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) return invalid();
+      Object.keys(input).length !== keys.length + Number(Object.hasOwn(input, "documentSubject")) || !keys.every(key => Object.hasOwn(input, key))) return invalid();
   const { subject, scope, metric, operator, threshold, unit } = input as WatchRule;
   if (typeof subject !== "string" || subject.length > 96 || !label.test(subject) ||
       typeof scope !== "string" || scope.length > 128 || scope && !label.test(scope) ||
@@ -25,6 +25,12 @@ export function parseWatchRule(input: unknown): WatchRule {
       typeof unit !== "string" || !unitLabel.test(unit)) return invalid();
   if (metric === "主版本" && (unit !== "版" || !release.test(subject) || !scope || !Number.isInteger(threshold))) {
     return invalid();
+  }
+  if (Object.hasOwn(input, "documentSubject")) {
+    const { documentSubject } = input as WatchRule;
+    if (typeof documentSubject !== "string" || documentSubject.length > 96 || !label.test(documentSubject) ||
+        typeof threshold !== "string" || release.exec(subject)?.[1]?.toLowerCase() !== metric.toLowerCase()) return invalid();
+    return { subject, scope, metric, operator, threshold, unit, documentSubject };
   }
   return { subject, scope, metric, operator, threshold, unit };
 }
@@ -229,10 +235,13 @@ const empty = new Set(["", "area", "base", "br", "col", "embed", "hr", "img", "i
   "param", "source", "track", "wbr"]);
 const nonBody = /\s(?:hidden\b|aria-hidden\s*=\s*["']?true\b|role\s*=\s*["']?(?:heading|navigation|banner|note|code)\b)|(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu;
 
-export function watchHtmlWitness(html: string): (quote: string, repeated?: boolean) => boolean {
+type HtmlWitness = ((quote: string, repeated?: boolean) => boolean) & { structured?: string };
+
+export function watchHtmlWitness(html: string): HtmlWitness {
   // Preserve a short inline command name when prose outside the code
   // supplies the requirement. Code blocks and code-only assertions stay excluded.
   html = html.replace(/<code>([\w.-]+(?: [\w.-]+){0,4})<\/code>(?=\s*(?:命令需要|command requires?)\s)/giu, "$1");
+  html = html.replace(/((?:需要|requires?)\s+)<code>([\w.-]+(?:\s*(?:&gt;=|>=)\s*[\d.]+| [\d.]+\+)?)<\/code>/giu, "$1$2");
   const phrases: string[] = [];
   let start = 0, excluded = "", depth = 0;
   function block(end: number) {
@@ -259,14 +268,24 @@ export function watchHtmlWitness(html: string): (quote: string, repeated?: boole
   }
   if (excluded) return () => false;
   block(html.length);
-  return (quote, repeated) => phrases.includes(quote) && (repeated || phrases.indexOf(quote) === phrases.lastIndexOf(quote));
+  const witness: HtmlWitness = (quote, repeated) => phrases.includes(quote) &&
+    (repeated || phrases.indexOf(quote) === phrases.lastIndexOf(quote));
+  // The generic reader flattens blocks. Restore separators only when the
+  // leading H1 and every byte position can be checked against the snapshot.
+  const heading = /<h1\b[^<>]*>([^<>]+)<\/h1>/iu.exec(html);
+  if (heading && !nonBody.test(heading[0]) && html.match(/<h1\b/giu)?.length === 1) {
+    const lines = cleanWebText(html.replace(/\s+/gu, " "), false, true).text
+      .split(/\n+/u).map(line => line.trim()).filter(Boolean);
+    if (lines[0] === cleanWebText(heading[0]).text) witness.structured = lines.join("\n");
+  }
+  return witness;
 }
 
 // Requirements and upper bounds are statements about a limit, never measurements.
 // Require an exact document subject and an independent HTML witness. Retain
 // the original sentence and reject conflicting values or local qualifications.
 function documentedLimit(rule: WatchRule, content: string): Observation | undefined {
-  const subject = rule.subject.toLowerCase();
+  const subject = (rule.documentSubject ?? rule.subject).toLowerCase();
   const title = content.split("\n", 1)[0]!.toLowerCase();
   if (!(title === subject || title.startsWith(subject + " - ") ||
       title.startsWith(subject + " ") && /^\d+(?:\.\d+)+$/u.test(title.slice(subject.length + 1)))) return;
@@ -282,7 +301,8 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
       if (caveats.some(re => re.test(plain)) || /不需要|无需|preview|beta/iu.test(plain)) return;
       const value = minimumVersion(rule, row.text);
       if (!value) {
-        if (rule.scope && !plain.includes(rule.scope)) continue;
+        if (rule.scope && !plain.toLowerCase().includes(rule.scope.toLowerCase())) continue;
+        if (/^(?:recommended|推荐版本?)\s*[:：]\s*[\w.-]+ [\d.]+\+?[。.]?$/iu.test(row.text)) continue;
         // Independently scoped requirements do not establish a global floor.
         if (!rule.scope && /^.+(?:命令|command)\s*(?:需要|requires?)\s/iu.test(row.text)) continue;
         // A clipped subordinate clause can contradict a full statement,
@@ -290,14 +310,16 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
         const tail = row.text.split(/[;；]/u).at(-1)!.trim().replace(/[,，]$/u, "");
         const repeated = minimumVersion(rule, tail);
         if (repeated) fragments.add(repeated);
-        else if (/\d+\.\d+/u.test(row.text) && /需要|requires?|\+|>=/iu.test(row.text)) return;
+        else if (/\d+\.\d+|最低|minimum|需要|requires?|>=/iu.test(row.text)) return;
         continue;
       }
+      const lead = content.slice(0, row.start).trimEnd().split("\n").at(-1) ?? "";
+      if (/^(?:recommended|example|optional|legacy|preview|推荐|示例|可选|历史|预览)(?:\s+(?:versions?|requirements?))?[:：]?$/iu.test(lead)) return;
       const before = content.slice(0, row.start).split(/\n\s*\n/u).at(-1)?.trim() ?? "";
       if (caveats.some(re => re.test(before.replace(/\brequires?\b/giu, ""))) || /preview|beta/iu.test(before)) return;
-      const after = content.slice(row.end).split(/\n\s*\n/u)[0]?.trim() ?? "";
+      const after = content.slice(row.end).trimStart();
       if (/^(?:however|but|unless|only|except|not|if|但|除非|仅|不|如果)/iu.test(after)) return;
-      if (best && best.value !== value) return;
+      if (best && !versionMeets({ ...rule, operator: "eq", threshold: best.value }, value)) return;
       best ??= { row, value };
     }
     if ([...fragments].some(value => value !== best?.value)) return;
@@ -327,14 +349,16 @@ function documentedLimit(rule: WatchRule, content: string): Observation | undefi
 }
 
 export function judgeWatch(input: WatchRule, content: string, candidate?: unknown,
-  witness?: (quote: string, repeated?: boolean) => boolean): WatchJudgment {
+  witness?: HtmlWitness): WatchJudgment {
   const rule = parseWatchRule(input);
   if (typeof content !== "string" || !content.trim() || content.length > 64 * 1024 ||
       /[\u0000\uFFFD\uD800-\uDFFF\u202A-\u202E\u2066-\u2069]|\x60{3}|~{3}/u.test(content)) return unknown("invalid_source");
   const proposed = candidate === undefined ? undefined : suggestion(candidate, content);
   if (proposed === null) return unknown("ambiguous_candidate");
   const denials: Release[] = [];
-  const limit = witness && documentedLimit(rule, content);
+  const lines = witness?.structured;
+  const document = typeof rule.threshold === "string" && lines?.replaceAll("\n", " ") === content ? lines : content;
+  const limit = witness && documentedLimit(rule, document);
   if (!limit && typeof rule.threshold === "string") return unknown("no_scoped_observation");
   let found: Observation | undefined = limit;
   for (const row of limit ? [] : sentences(content)) {
@@ -363,6 +387,7 @@ export function judgeWatch(input: WatchRule, content: string, candidate?: unknow
   if (proposed !== undefined && proposed !== quote && proposed !== quote.replace(/[。.]$/u, "")) {
     return unknown("quote_mismatch");
   }
+  if (content.slice(row.start, row.end) !== quote) return unknown("quote_mismatch");
   const startByte = Buffer.byteLength(content.slice(0, row.start));
   const endByte = startByte + Buffer.byteLength(quote);
   const met = typeof value === "string" ? versionMeets(rule, value) : !!limit || compare(rule, value);

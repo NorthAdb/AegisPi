@@ -1,3 +1,5 @@
+import { requestedScope } from "../../src/capabilities/cognitive/research-scope.ts";
+import { researchClaims } from "../../src/capabilities/cognitive/research-claims.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -44,6 +46,20 @@ db.exec('INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principa
   "INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('fixture-epoch','trace','ACTIVE');");
 const owner = { ...subject, vaultBinding: vaultWorkspace.binding(db, subject).id };
 
+{
+  const intro = "Beginning with version 3.2.1, Maple supports incremental reads.";
+  const content = [...Array.from({ length: 60 }, (_, i) => "Maple requires Linux for option " + i + "."), intro].join("\n");
+  const source = { kind: "web" as const, id: "https://example.org/maple", sourceId: randomUUID(),
+    versionId: randomUUID(), contentSha256: hash(content) };
+  const result = researchClaims(db, owner, [{ ...source, source, content, capturedAt: Date.now(),
+    basis: "archived_body", parents: [], restriction: "normal", coverage: "extracted" }],
+    "Maple 最初支持增量读取的版本", [], Date.now());
+  assert.deepEqual(result.unchecked, [source.id]);
+  assert.equal(result.checked.length, 0);
+  assert.equal(result.claims[0]?.text, intro);
+  assert.ok(result.claims.every(row => row.assessment.support === "needs_review"));
+}
+
 const hits: string[] = [];
 const server = createServer((req, res) => {
   hits.push(req.url!);
@@ -82,6 +98,10 @@ function open() {
 }
 let evidence = open();
 const blocked = /research_evidence_blocked/u;
+for (const question of ["核对晨帆 2.0 在 6 月 8 日的变化", "比较晨帆 2.0 June 8 与 June 1 的记录"]) {
+  assert.deepEqual(requestedScope(question).targets, [{ subject: "晨帆", version: "2.0" }]);
+}
+assert.deepEqual(requestedScope("Node 22").targets, [{ subject: "Node", version: "22" }]);
 const bytes = new Map<string, string>();
 function page(body: string) {
   const path = "wiki/topics/" + randomUUID() + ".md";

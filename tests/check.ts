@@ -51,7 +51,7 @@ export const checks = {
     "tests/wiki/lint-pagination.ts",
   ],
   browser: ["浏览器 · 检索与跨阶段交互（先构建 web）",
-    "tests/browser/search-interactions.ts", "tests/suites/knowledge-workflows.ts --views"],
+    "tests/browser/search-interactions.ts", "tests/research/comparison-browser.ts", "tests/suites/knowledge-workflows.ts --views"],
   docker: ["容器 · 两套资源回收与隔离（需 Docker 和本机基础镜像）",
     "tests/sandbox/lifecycle.ts", "tests/sandbox/cleanup-isolation.ts"],
   watchdog: ["循环熔断 · 全部功能与配对性能（空闲时单独执行）", "tests/performance/watchdog.ts"],

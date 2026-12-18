@@ -1,6 +1,6 @@
 import { subscribeAppEvents } from "../client/events";
 import { Button, Card } from "@earendil-works/elanor-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { radarApi } from "../client/radar";
 import { cognitiveApi } from "../client/api";
 
@@ -10,18 +10,33 @@ export function RadarInbox({ onToast }: { onToast: (message: string) => void }) 
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [compiling, setCompiling] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
+  const generation = useRef(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const refresh = useCallback(async () => {
+    const id = ++generation.current;
+    try {
       const { data } = await radarApi.inbox();
-      if (active && data.ok) setInbox(data);
-      return data.ok;
-    };
-    const load = () => { void refresh().catch(() => undefined); };
-    load();
-    const off = subscribeAppEvents(["open", "cognitive_snapshot", "radar_briefing_updated", "sentinel_alert"], load);
-    return () => { active = false; off(); };
+      if (!data.ok) throw new Error("radar_inbox_unavailable");
+      if (id === generation.current) {
+        setInbox(data);
+        setLoadFailed(false);
+      }
+      return data;
+    } catch {
+      if (id === generation.current) setLoadFailed(true);
+      return null;
+    }
   }, []);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A batch produces several events per item. Re-read once per burst.
+    const off = subscribeAppEvents(["open", "cognitive_snapshot", "cognitive_item_updated",
+      "radar_briefing_updated", "sentinel_alert"], () => {
+      timer ??= setTimeout(() => { timer = undefined; void refresh(); }, 120);
+    });
+    void refresh();
+    return () => { generation.current++; clearTimeout(timer); off(); };
+  }, [refresh]);
   async function compile(id: string) {
     setCompiling(id);
     try {
@@ -30,7 +45,10 @@ export function RadarInbox({ onToast }: { onToast: (message: string) => void }) 
     } catch { onToast("暂时无法编译该条目。"); }
     finally { setCompiling(null); }
   }
-  if (!inbox) return null;
+  if (loadFailed) return <p role="alert">早报列表读取失败。
+    <Button type="button" hierarchy="tertiary" onClick={() => void refresh()}>重新读取列表</Button>
+  </p>;
+  if (!inbox) return <p role="status">正在读取早报…</p>;
 
   const refreshBtn = (
     <Button type="button" hierarchy="tertiary" className="btn-framed px-3 py-1.5 rounded-lg text-xs" disabled={refreshing} onClick={async () => {
@@ -38,9 +56,9 @@ export function RadarInbox({ onToast }: { onToast: (message: string) => void }) 
       try {
         const { data } = await radarApi.refreshBriefing();
         if (!data.ok) throw new Error("briefing_refresh_failed");
-        const next = await radarApi.inbox();
-        if (next.data.ok) setInbox(next.data);
-        onToast(next.data.briefing ? "已刷新今日早报。" : "暂无可汇入今日早报的条目。");
+        const next = await refresh();
+        if (!next) return onToast("汇总请求已完成，请重新读取列表核对结果。");
+        onToast(next.briefing ? "已刷新今日早报。" : "暂无可汇入今日早报的条目。");
       } catch { onToast("早报刷新失败，请检查 Vault、预算和模型连接。"); }
       finally { setRefreshing(false); }
     }}>{refreshing ? "刷新中…" : "立即刷新早报"}</Button>
@@ -58,6 +76,13 @@ export function RadarInbox({ onToast }: { onToast: (message: string) => void }) 
         </Card>)}
       </section>}
 
+      {!!inbox.imports?.length && <section className="rounded-xl border border-line p-3 text-xs">
+        <h3 className="font-semibold">今日导入（最近 20 条）</h3>
+        <ul>{inbox.imports.map(item => <li key={item.id} className="break-words">
+          {item.title} · {item.ready ? "已消化" : "请在资料页查看进度"}
+        </li>)}</ul>
+        <p>刷新早报会重新汇总已消化的资料，可能产生模型费用。</p>
+      </section>}
       {!inbox.briefing ? (
         <details className="rounded-xl border border-line bg-surface px-4 py-3 text-xs" data-radar-briefing>
           <summary className="cursor-pointer flex items-center justify-between gap-2 font-medium text-muted">

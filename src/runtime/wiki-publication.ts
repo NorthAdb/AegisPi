@@ -8,7 +8,7 @@ import { sourceCard, verifyWikiDraft } from "../capabilities/cognitive/wiki-clai
 import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import type { CognitiveDisclosure } from "./cognitive-disclosure.ts";
-import { matchingTargets } from "./wiki-compiler.ts";
+import { isolatedNote, matchingTargets } from "./wiki-compiler.ts";
 
 export function projectProposal(proposal: WikiProposal) {
   return { id: proposal.proposal_id, originKind: proposal.origin_kind, summary: proposal.index_summary,
@@ -71,10 +71,11 @@ export function createWikiReview(options: {
       }
     }
     if (row.status === "PENDING" || row.status === "WRITING") {
-      if (!published && matchingTargets(knowledge, source.content, target,
+      if (!published && !isolatedNote(origin, source.content, target) && matchingTargets(knowledge, source.content, target,
         origin.canonical_url && !JSON.parse(origin.connections_json ?? "[]").length ? origin.title : undefined).length) return stale();
       const draft = typeof data.excerptHeading === "string"
-        ? sourceCard({ title: origin.title, target, source, previous, pasted: !origin.canonical_url,
+        ? sourceCard({ title: origin.title, canonicalUrl: origin.canonical_url, target, source, previous, pasted: !origin.canonical_url,
+          quote: typeof data.quote === "string" ? data.quote : undefined,
           takeaways: JSON.parse(origin.triage_json ?? "{}")?.takeaways as string[] | undefined }, data.excerptHeading) ?? stale()
         : verifyWikiDraft({ title: origin.title, target, source, previous, pasted: data.pasted === true && !origin.canonical_url,
         recordOrigins: wikiRecordOrigins(db, owner, target, previous),

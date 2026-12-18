@@ -17,7 +17,7 @@ import {
   listRoutineDraftsForConversation,
 } from "../runtime/console-facade.ts";
 import { isPrincipalAuthorizedForScope, type ProposalRow, type ScopeRow } from "../governance/approvals.ts";
-import { listBudgetDenialsForConversation, type BudgetAccountRow, type BudgetReservationRow } from "../governance/budget.ts";
+import { correctedBillSql, listBudgetDenialsForConversation, type BudgetAccountRow, type BudgetReservationRow } from "../governance/budget.ts";
 import { chatCommandUiStatusLabel, listChatCommandsForConversation } from "../governance/chat-commands.ts";
 import { listBusinessDecisionsForPrincipal } from "../governance/decisions.ts";
 import { listConversationRunsForPrincipal } from "../governance/runs.ts";
@@ -123,6 +123,7 @@ export interface WebServerConfig {
   defaultPrincipalId?: string;
   operatorSettings?: ReturnType<typeof openOperatorSettings>;
   hotApplyModelSettings?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[1];
+  hotApplyBudget?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[3];
   hotApplyWorkspace?: Parameters<ReturnType<typeof openOperatorSettings>["update"]>[2];
   configuredWorkspaceReadPaths?: readonly string[];
   operatorConnections?: ReturnType<typeof openOperatorConnections>;
@@ -321,15 +322,15 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       boundTask
         ? config.host.govDb
             .prepare(
-              `SELECT * FROM budget_reservations
-                WHERE runtime_epoch = ? AND (conversation_id = ? OR owner_task_id = ?)
+              `SELECT b.*, CASE WHEN b.state='CHARGED_BOUND' THEN ${correctedBillSql("b")} ELSE 0 END corrected
+                FROM budget_reservations b WHERE runtime_epoch = ? AND (conversation_id = ? OR owner_task_id = ?)
                 ORDER BY reserved_at ASC`,
             )
             .all(targetEpoch, convIdStr, boundTask)
         : config.host.govDb
             .prepare(
-              `SELECT * FROM budget_reservations
-                WHERE runtime_epoch = ? AND conversation_id = ?
+              `SELECT b.*, CASE WHEN b.state='CHARGED_BOUND' THEN ${correctedBillSql("b")} ELSE 0 END corrected
+                FROM budget_reservations b WHERE runtime_epoch = ? AND conversation_id = ?
                 ORDER BY reserved_at ASC`,
             )
             .all(targetEpoch, convIdStr)
@@ -739,7 +740,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   registerBudget(app, services);
   registerConversationEvents(app, services);
 
-  const server = await new Promise<ServerType>((resolve, reject) => {
+  const listen = () => new Promise<ServerType>((resolve, reject) => {
     const srv = serve(
       {
         fetch: config.requestOperatorRestart ? (request) => {
@@ -760,6 +761,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       reject(err);
     };
     srv.once("error", onErr);
+  });
+  const server = await listen().catch(async (error: NodeJS.ErrnoException) => {
+    if (!config.requestOperatorRestart || error.code !== "EADDRINUSE") throw error;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return listen();
   });
   if ("keepAliveTimeout" in server) {
     (server as { keepAliveTimeout: number; headersTimeout: number }).keepAliveTimeout = 65_000;

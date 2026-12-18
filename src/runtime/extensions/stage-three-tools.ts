@@ -41,12 +41,16 @@ export function createStageThreeTools(
     name,
     description: name === "workspace_read_file"
       ? "Read an authorized UTF-8 file. For a bound Obsidian Vault use vault:<relative path>, e.g. vault:wiki/topics/SQLite.md or vault:raw/2026/source.md."
-      : "List authorized workspace files. For a bound Obsidian Vault use vault: to list its directories or vault:wiki to list the wiki directory.",
+      : "List authorized workspace files. For Obsidian use path vault:wiki and a short nameContains for each requested topic, e.g. SQLite. Vault pages return at most 8 matches. If full, pass the last relPath as afterPath to continue.",
     replay: "safe",
     ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: { type: "object", properties: { path: { type: "string", description: name === "workspace_read_file"
       ? "Workspace-relative path or vault:<relative path> for an authorized file in the bound Vault."
-      : "Workspace-relative directory, vault: for the bound Vault, or a directory such as vault:wiki." } },
+      : "Workspace-relative directory, vault: for the bound Vault, or a directory such as vault:wiki." },
+      ...(name === "workspace_list_files" ? {
+        nameContains: { type: "string", description: "Vault only. Literal filename fragment, not a glob or file contents." },
+        afterPath: { type: "string", description: "Vault only. Continue after this vault: path." },
+      } : {}) },
       ...(name === "workspace_read_file" ? { required: ["path"] } : {}) },
     async execute(args, api): Promise<ToolExecutionResult> {
       const auth = stageThreeAuthority(String(api.conversationId), name);
@@ -57,10 +61,17 @@ export function createStageThreeTools(
       }
       const vault = options.vaultWorkspace;
       const vaultPath = argument?.replaceAll("\\", "/");
+      const { nameContains, afterPath } = args as { nameContains?: string; afterPath?: string };
+      if ((nameContains !== undefined || afterPath !== undefined) &&
+          (name !== "workspace_list_files" || !vaultPath?.startsWith(VAULT_TOOL_PREFIX) ||
+           (nameContains !== undefined && (typeof nameContains !== "string" || !nameContains.trim() || nameContains.length > 128)) ||
+           (afterPath !== undefined && (typeof afterPath !== "string" || !afterPath.startsWith(VAULT_TOOL_PREFIX) || afterPath.length > 512)))) {
+        return { isError: true, output: [{ type: "text", text: "workspace_read_denied" }] };
+      }
       if (vault?.configured() && vaultPath?.startsWith(VAULT_TOOL_PREFIX)) {
         try {
           const result = vault.execute(options.govDb, auth, { toolPath: vaultPath, listing: name === "workspace_list_files",
-            destination: options.resolveWorkspaceDestination?.(auth.conversationId), now: nowFn(),
+            nameContains, afterPath, destination: options.resolveWorkspaceDestination?.(auth.conversationId), now: nowFn(),
             markers: options.vault?.registeredSlotMarkersForAudit() ?? [] });
           return { isError: result.denied, output: [{ type: "text", text: result.text }] };
         } catch (error) {

@@ -1,3 +1,4 @@
+import { streamIdleGuard } from "./pi-sdk/stream-idle.ts";
 import type { DatabaseSync } from "node:sqlite";
 import {
   createAssistantMessageEventStream,
@@ -28,7 +29,7 @@ import {
   getBudgetPoolBinding,
   releaseBudgetReservation,
   reserveBudget,
-  settleBudgetReservation,
+  settleProviderUsage,
   type BudgetPool,
   type BudgetPurpose,
 } from "../governance/budget.ts";
@@ -1256,29 +1257,42 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const beforeSend = () => {
       if (!authorized()) throw new Error("disclosure_denied");
     };
-    const transport = config.fetchImpl ?? (slot.standardCatalog
-      ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
-        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, beforeSend) : globalThis.fetch);
+    const idle = streamIdleGuard(options?.signal);
+    const pinned = !config.fetchImpl && slot.standardCatalog;
     let dispatched = false;
+    let attempted = false;
     let closedBeforeSend = false;
+    const dispatch = () => {
+      if (closedBeforeSend || idle.signal.aborted || dispatched) throw new Error("model_send_cancelled");
+      beforeSend();
+      dispatched = true;
+    };
+    // Pinned transports resolve DNS and buffer the body before their final
+    // synchronous send gate. An abort during that preparation is provably unsent.
+    const transport = config.fetchImpl ?? (pinned
+      ? createPinnedModelFetch(new URL(effectiveBaseUrl).origin, slot.allowLoopback === true,
+        slot.allowLoopback === true && slotApiKey === LOCAL_MODEL_CREDENTIAL, dispatch) : globalThis.fetch);
     // Seal the fetch gate before releasing. A deferred SDK fetch must never
     // be able to spend a reservation after its terminal callback.
     const releaseUnsent = () => {
-      if (!cognitive || dispatched || closedBeforeSend) return;
+      if (dispatched || closedBeforeSend) return;
       closedBeforeSend = true;
       try {
         releaseBudgetReservation(config.govDb, {
-          requestId, reason: "cognitive_not_dispatched",
-          evidenceRef: "pre_transport_abort:" + requestId, now: nowFn(),
+          requestId, reason: fetchBoundaryOutcome?.kind === "wire_contract_violation"
+            ? "model_wire_contract_violation" : cognitive ? "cognitive_not_dispatched" : "model_not_dispatched",
+          evidenceRef: (fetchBoundaryOutcome?.kind === "wire_contract_violation" ? "wire_contract_violation:" : "pre_transport_abort:") +
+            requestId, now: nowFn(),
         });
       } catch { /* closed database retains the conservative hold */ }
     };
     const guardedFetch = createGuardedModelFetch(
       (input, init) => {
-        if (closedBeforeSend || (cognitive && options?.signal?.aborted)) throw new Error("cognitive_send_cancelled");
-        beforeSend();
-        if (research && dispatched) throw new Error("research_duplicate_transport");
-        dispatched = true;
+        if (closedBeforeSend || idle.signal.aborted) throw new Error("cognitive_send_cancelled");
+        if (attempted) throw new Error("model_duplicate_transport");
+        attempted = true;
+        if (pinned) beforeSend();
+        else dispatch();
         return transport(input, init);
       },
       config.onHttpFetchAttempt,
@@ -1309,11 +1323,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       cacheRetention,
       sessionId,
       fetch: guardedFetch,
+      signal: idle.signal,
     };
     const streamStartedAt = performance.now();
     const underlyingStream = (() => {
       try { return modelsForRequest.streamSimple(model, ctx, enforcedOptions); }
-      catch (error) { releaseUnsent(); throw error; }
+      catch (error) { idle.close(); releaseUnsent(); throw error; }
     })();
 
     // Non-invasive streaming delta tap + S2-P0-4 authoritative host-side error reducer
@@ -1327,6 +1342,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     ], {
       mayPublish: hasVaultSources ? authorized : undefined,
       onEvent(event) {
+        if ((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta) idle.progress();
         if (event.type === "error" && event.error) {
           event.error.errorMessage = reduceAuthoritativeModelErrorCode(
             fetchBoundaryOutcome,
@@ -1375,12 +1391,13 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // Missing usage or transport error leaves reservation HELD for CHARGED_BOUND timeout!
     void underlyingStream.result().then(
       (finalMsg) => {
+        idle.close();
         const totalMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isTerminalError = finalMsg.stopReason === "error" || finalMsg.stopReason === "aborted";
         const reducedErrCode = isTerminalError
-          ? reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
+          ? idle.timedOut() ? "model_stream_idle" : reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
           : null;
-        if (isTerminalError && fetchBoundaryOutcome?.kind !== "wire_contract_violation") releaseUnsent();
+        if (isTerminalError) releaseUnsent();
         if (owner.purpose !== "compaction") config.onStreamFinished?.({
           conversationId: owner.conversationId,
           ownerTaskId: owner.ownerTaskId,
@@ -1390,22 +1407,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           stopReason: finalMsg.stopReason,
           errorCode: reducedErrCode,
         });
-        if (isTerminalError) {
-          if (fetchBoundaryOutcome?.kind === "wire_contract_violation") {
-            // Provably failed BEFORE any HTTP byte hit the wire -> release reservation cleanly
-            try {
-              releaseBudgetReservation(config.govDb, {
-                requestId,
-                reason: "model_wire_contract_violation",
-                evidenceRef: `wire_contract_violation:${requestId}`,
-                now: nowFn(),
-              });
-            } catch {
-              // ignore if closed
-            }
-          }
-          return;
-        }
+        if (isTerminalError) return;
         const actualMu = slot.priceSchedule
           ? computeActualMu(finalMsg, slot.priceSchedule, effectiveBaseUrl, model, slot.standardCatalog)
           : null;
@@ -1414,7 +1416,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           return;
         }
         try {
-          settleBudgetReservation(config.govDb, {
+          settleProviderUsage(config.govDb, {
             requestId,
             actualMu,
             usage: finalMsg.usage,
@@ -1427,6 +1429,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         }
       },
       () => {
+        idle.close();
         // A dispatched rejection remains HELD conservatively.
         releaseUnsent();
       },

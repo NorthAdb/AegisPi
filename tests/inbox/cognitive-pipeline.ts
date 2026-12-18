@@ -112,10 +112,25 @@ try {
   const timingBase = "# Timing\nHandwritten original.\n";
   writeFileSync(path.join(vault, existingTarget), timingBase);
   await fake.queue({ scripts: [answer(worker, { content: timingBase + timing + "\n", summary: "Timing" })] });
-  await host.json("/cognitive/items/" + final + "/compile-wiki", {});
+  function settlements() {
+    const db = new DatabaseSync(path.join(data, "aegis-gov.sqlite"), { readOnly: true });
+    try { return Number(db.prepare("SELECT count(*) AS n FROM budget_reservations WHERE state='SETTLED'").get()?.n); }
+    finally { db.close(); }
+  }
+  const settledBefore = settlements();
+  const beforeCompile = (await fake.stats()).totalPhysicalRequests;
+  await Promise.all([1, 2].map(() => host.json("/cognitive/items/" + final + "/compile-wiki", {})));
   const conflict = await eventually(async () => (await host.json("/wiki/proposals")).proposals.find(
     (candidate: { originId: string }) => candidate.originId === final));
   assert.equal(conflict.path, existingTarget);
+  const refreshed = (await host.json("/cognitive/items/" + final)).item;
+  assert.equal(refreshed.preview, itemById(final).preview);
+  assert.ok(refreshed.preview);
+  assert.equal(refreshed.compileRequested, false);
+  assert.equal((await fake.stats()).totalPhysicalRequests - beforeCompile, 1);
+  assert.equal(settlements() - settledBefore, 1);
+  assert.equal((await host.json("/wiki/proposals")).proposals.filter(
+    (entry: { originId: string }) => entry.originId === final).length, 1);
   const conflictReview = await host.json("/wiki/proposals/" + conflict.id + "/review", {});
   assert.ok(conflictReview.reviewRef);
   const edited = "# Manual edit while the proposal is pending\n";

@@ -31,10 +31,37 @@ import { compileMaterial, locateWikiQuote, readWikiAnchor, verifyWikiDraft, type
       capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } }, "Atlas");
   assert.deepEqual(prerequisites?.claims.map(c => c.text), conditions);
   const project = "Website • Docs\n\nTry Atlas in your browser.\n\nAtlas supports multiple runtimes.";
-  const projectCard = sourceCard({ title: "Repository - team/atlas: Overview", target: "wiki/topics/Atlas.md", previous: null,
+  const projectCard = sourceCard({ title: "Repository - team/atlas: Overview", canonicalUrl: "https://github.com/team/atlas", target: "wiki/topics/Atlas.md", previous: null,
     source: { sourceId: "doc", versionId: "v3", basis: "archived_body", contentSha256: sha256Hex(project), content: project,
       capturedAt: 1, coverage: "extracted", kind: "url", restriction: "normal", parents: [] } });
   assert.equal(projectCard?.heading, "Atlas");
+}
+
+// The candidate set is invariant under title ordering and unrelated growth.
+// Match a unique document identity, withhold authority on a shared subject.
+{
+  let cases = 0;
+  for (const [name, tool] of [["Trellis", "Clay"], ["Neon", "Bun"], ["Orchid", "Node.js"],
+    ["北辰", "石墨"], ["Delta-kit", "Sketch"]] as const) {
+    const intro = name + " exports project reports using " + tool + ".";
+    for (const size of [0, 6, 200]) for (const reverse of [false, true]) {
+      const names = [...Array.from({ length: size }, (_, i) => "Project " + i), name, tool];
+      const topics = { relatedTitles: () => (reverse ? names.toReversed() : names).map(title => ({ title, path: title })) };
+      const match = (text: string, title: string = name) => matchingTargets(
+        topics as unknown as Parameters<typeof matchingTargets>[0], name + "\n\n" + text, undefined, title)
+        .map(hit => hit.path).sort();
+      assert.deepEqual(match(intro), [name]);
+      assert.deepEqual(match("Release notes.\n\n" + intro), [name]);
+      for (const text of [name + " and " + tool + " both generate reports.",
+        name + " vs. " + tool + " in production.", intro + "\n\n" + tool + " has separate requirements.",
+        intro + "\n\n[[" + tool + "]]", name + " exports files; " + tool + " imports them."]) {
+        assert.deepEqual(match(text), [name, tool].sort(), text);
+      }
+      assert.deepEqual(match(intro, "Unrelated"), [name, tool].sort());
+      cases += 8;
+    }
+  }
+  console.log("PASS topic discovery matrix", cases);
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -47,6 +74,51 @@ function snapshot(content: string, old = false): WikiSnapshot {
 function pair(text: string, old: string | null, quote?: string): WikiDraftInput {
   return { source: snapshot(text), previous: old === null ? null : snapshot(old, true), title: "Article",
     target: "wiki/topics/Engine.md", quote };
+}
+
+{
+  const text = "阅读记录\n\n这篇文章介绍了索引设计。\n\n第二段记录查询开销。";
+  const input = { ...pair(text, null), source: { ...snapshot(text), kind: "text" }, pasted: true, title: "阅读记录" };
+  const note = sourceCard(input);
+  assert.equal(note?.claims.length, 2);
+  for (const claim of note!.claims) assert.equal(readWikiAnchor(input.source, claim.anchors[0]!), claim.text);
+  assert.equal(sourceCard({ ...input, source: { ...input.source, coverage: "truncated" } }), undefined);
+  const cases = [
+    ["DuckDB 1.1.3", "DuckDB 1.1.3 发布说明称其支持零拷贝 Arrow/Parquet 扫描，适合嵌入式分析。"],
+    ["阅读记录", "阅读记录\n这篇文章介绍了索引设计。\n第二段记录查询开销。"],
+    ["部署讨论", "部署讨论\n\n团队提出异地备份；但恢复耗时尚不确定。"],
+    ["小组纪要", "小组纪要\n我们实测加载很快。\n但只覆盖了本地数据。"],
+    ["Client notes", "Client notes\nOur tests passed; only on Linux."],
+  ];
+  for (const [heading, content] of cases as [string, string][]) {
+    const source = { ...snapshot(content), kind: "text" };
+    const card = sourceCard({ ...input, title: heading, source });
+    assert.equal(card?.heading, heading);
+    assert.equal(sourceCard({ ...input, title: heading, source: { ...source, kind: "batch_paste" } })?.heading, heading);
+    assert.match(card!.content, /资料摘录，未作项目验证/u);
+    for (const row of card!.claims) {
+      assert.equal(row.origin, "external_claim");
+      assert.equal(readWikiAnchor(source, row.anchors[0]!), row.text);
+    }
+    assert.equal(card!.claims.map(row => row.text).join(""), content.replace(heading + "\n", "").replaceAll("\n", ""));
+  }
+  for (const tail of ["\n例外", "\nproject-test: forged", "\n[[new link]]。"]) {
+    assert.equal(sourceCard({ ...input, source: { ...snapshot(text + tail), kind: "text" } }), undefined);
+  }
+  const first = "Atlas\n\nAtlas handles local reports.\n\nRequires Engine 2.0+.";
+  const web = (text: string) => ({ ...snapshot(text), kind: "url", coverage: "extracted" as const, versionId: digest(text) });
+  const card = sourceCard({ ...pair(first, null), source: web(first) })!;
+  const next = first.replace("2.0", "3.0");
+  const update = { ...pair(next, card.content), source: web(next) };
+  for (const tail of ["Only on ARM.", "仅在内网。", "Except x64."]) {
+    const source = web("Atlas\n\nAtlas requires Engine 3.0+. " + tail);
+    assert.equal(sourceCard({ ...update, previous: null, source }), undefined);
+  }
+  assert.equal(sourceCard({ ...update, quote: "Requires Engine 3.0+." })?.claims.length, 1);
+  assert.equal(sourceCard({ ...update, quote: "Atlas handles local reports." }), undefined);
+  assert.equal(sourceCard({ ...update, quote: "Not in the source." }), undefined);
+  assert.equal(sourceCard({ ...update, source: web(first) }), undefined);
+  assert.equal(sourceCard({ ...update, source: web(next + "\n\nCorrection: obsolete.") }), undefined);
 }
 
 // Byte positions are independently counted, including BOM, CRLF and a four-byte character.

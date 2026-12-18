@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useHostSnapshot } from "./useHostSnapshot";
 import { researchApi, researchError, taskRef, type ResearchAction, type ResearchDetail, type ResearchSummary,
   type TaskRef } from "../client/research";
+import { ResearchPrivacyLink } from "./ResearchMaterials";
 import { ResearchReport } from "./ResearchReport";
 import type { WatchDraft } from "../client/watch";
 
@@ -27,6 +28,7 @@ const reasons: Record<string, string> = {
   capacity: "已达安全输入上限", scope_complete: "已查完约定范围", missing_source: "缺少可用来源", step_unknown: "上一次调用结果未核清，不自动重发",
   watchdog: "看门狗已停止调度", deadline: "已到截止时间", model_limit: "模型调用次数已用完",
   tool_limit: "工具次数已用完", cost_limit: "剩余额度不足", no_progress: "没有取得新证据",
+  evidence_blocked: "资料未通过安全或隐私检查，请核对正文、页头和网页最终地址。",
   invalid_action: "无法采用下一步建议", unauthorized: "权限不足", input_changed: "来源或配置已变化",
   model_unavailable: "目标模型不可用", execution_failed: "步骤执行失败", user_cancelled: "已按要求取消",
   user_paused: "已按要求暂停", interrupted: "本机服务中断，等待核对检查点",
@@ -181,7 +183,7 @@ function chargeLabel(mu: (value: number) => string, { state, actualMu, upperMu, 
   if (state === "RELEASED") return "已释放，计费 0";
   if (state === "SETTLED" && actualMu !== null) return "已结算 " + mu(actualMu);
   if (state === "CHARGED_BOUND") {
-    return corrected && actualMu !== null ? "已校正 " + mu(actualMu) : "保守计费 " + mu(upperMu);
+    return corrected && actualMu !== null ? "已校正 " + mu(actualMu) : "保守占用 " + mu(upperMu);
   }
   return (state === "HELD" ? "预留 " : "计费上界 ") + mu(upperMu);
 }
@@ -211,7 +213,12 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
           Array.from(task.question).slice(0, 46).join("") + "…"}</h2>
         {task.question.length > 60 && <details data-question><summary>完整问题</summary>{task.question}</details>}
         {reason && <p className={status === "completed" ? "research-note" : "research-warning"} data-research-reason>
-          {reasons[reason] ?? "本轮已停止，请核对执行记录。"}
+          {reason === "missing_source" && report?.checked.length && !report.unchecked.length
+            ? "已查阅所列来源，现有依据仍不足以回答全部问题。"
+            : reasons[reason] ?? "本轮已停止，请核对执行记录。"}
+          {(reason === "unauthorized" || reason === "evidence_blocked") && <>
+            仅本地资料不能送模。若使用私密资料，请先确认版本和目标模型。<ResearchPrivacyLink slot={task.slotName} />
+          </>}
         </p>}
         {status === "running" && task.pauseRequested && <p role="status">已请求暂停，等待当前步骤结束并保存进度。</p>}
         {active(task) && current && <p data-research-current>{stepStates[current.status]} · {current.purpose || stepKinds[current.kind]}</p>}
@@ -222,7 +229,7 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
       <div className="research-meter" data-research-usage>
         <span>已结算 <strong>{mu(usage.settledMu)}</strong></span>
         <span>预留 {mu(usage.heldMu)}</span>
-        <span>保守计费 {mu(usage.conservativeMu)}</span>
+        <span>保守占用 {mu(usage.conservativeMu)}</span>
         <span>剩余 <strong>{mu(usage.remainingMu)}</strong></span>
         {usage.unresolved > 0 && <span className="research-warning">未核清 {usage.unresolved} 项</span>}
       </div>

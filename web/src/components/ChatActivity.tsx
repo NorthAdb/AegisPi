@@ -99,6 +99,16 @@ export function chatTurns(snapshot: ConversationSnapshot | null): Turn[] {
       turn.answers.push(message);
     }
   }
+  // An interrupted turn may end long after its last visible tool or token.
+  // Keep its original receipt duration when a new turn starts.
+  for (const previous of turns) {
+    const entry = previous.user?.entryId;
+    const receipt = entry == null ? undefined : snapshot.runs?.find(item => item.firstEntryId === entry);
+    if (receipt?.endedAt != null) {
+      previous.started = receipt.startedAt;
+      previous.ended = receipt.endedAt;
+    }
+  }
   const run = snapshot.runs?.[0];
   turn.live = Boolean(!snapshot.foreground?.compacting && (snapshot.foreground?.running || snapshot.livePartial));
   if (run && turn.user && run.startedAt >= (turn.user.timestamp ?? 0)) {

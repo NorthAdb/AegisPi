@@ -10,7 +10,7 @@ import {
   CaptureComposer,
   COGNITIVE_VIEW_LABELS,
   ITEM_ERROR_LABELS,
-  PROGRESS_LABELS,
+  itemProgress, itemError,
   PROPOSAL_STATE_LABELS,
   RELATION_LABELS,
   VERDICT_LABELS,
@@ -46,6 +46,7 @@ function WatchHint({ todo }: { todo: PersonalTodoView }) {
 export type InboxTab = "items" | "proposals" | "todos" | "briefing" | "rules" | "approvals";
 
 interface ApprovalsViewProps {
+  vaultEnabled: boolean;
   principalId: string;
   reminders: PersonalTodoView[];
   onFollowUpTodo: (todoId: string) => Promise<void>;
@@ -68,7 +69,7 @@ interface ApprovalsViewProps {
 
 export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   principalId,
-  reminders: alerts,
+  vaultEnabled, reminders: alerts,
   onFollowUpTodo,
   onJumpToConversation,
   onGlobalRefresh,
@@ -135,6 +136,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   const [pendingWikiCount, setPendingWikiCount] = useState(0);
   const urgentGovCount = pending.length + pendingDecisions.length;
 
+  const pinnedId = useRef(cognitiveItemId);
+  pinnedId.current = cognitiveItemId;
   const reloadCognitive = useCallback(() => setCogRefresh((v) => v + 1), []);
 
   const governanceSeq = useRef(0);
@@ -172,6 +175,10 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   }, [loadGovernance]);
 
   useEffect(() => {
+    if (!vaultEnabled) {
+      setItems([]); setProposals([]); setCogVisible(false); setCogChecked(true); setCanCapture(false);
+      return;
+    }
     let active = true;
     void Promise.all([
       cognitiveApi.items(itemPage * 20, cogView, hideSkipped),
@@ -190,7 +197,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       onPendingWiki?.(count);
       setCogChecked(true);
       setSelectedItemId((prev) => {
-        if (prev && (prev === cognitiveItemId || nextItems.some((item) => item.id === prev))) return prev;
+        if (prev && (prev === pinnedId.current || nextItems.some((item) => item.id === prev))) return prev;
         return nextItems[0]?.id ?? null;
       });
       setSelectedProposalId((prev) => {
@@ -201,7 +208,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       if (active) setCogChecked(true);
     });
     return () => { active = false; };
-  }, [cogRefresh, itemPage, proposalPage, settingsOpen, cogView, hideSkipped, cognitiveItemId, onPendingWiki]);
+  }, [vaultEnabled, cogRefresh, itemPage, proposalPage, settingsOpen, cogView, hideSkipped, onPendingWiki]);
 
   useEffect(() => {
     if (!inboxTab) return;
@@ -220,7 +227,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   }, [cognitiveItemId]);
 
   useEffect(() => {
-    if (!cognitiveItemId) return;
+    if (!vaultEnabled || !cognitiveItemId || items.some(item => item.id === cognitiveItemId)) {
+      setPinnedItem(undefined);
+      setPinFailed(false);
+      return;
+    }
     let active = true;
     function update(item?: CognitiveItemView) {
       if (!active) return;
@@ -231,7 +242,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
       update(data.ok ? data.item : undefined);
     }).catch(() => update());
     return () => { active = false; };
-  }, [cognitiveItemId, cogRefresh, settingsOpen]);
+  }, [vaultEnabled, cognitiveItemId, items, settingsOpen]);
 
   useEffect(() => {
     if (captureRequest > 0) {
@@ -255,7 +266,10 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     );
   }, [reloadCognitive]);
 
+  const submitting = useRef(new Set<string>());
   const performCognitive = async (key: string, action: () => Promise<void>) => {
+    if (submitting.current.has(key)) return;
+    submitting.current.add(key);
     setBusyIds((prev) => new Set(prev).add(key));
     try {
       await action();
@@ -263,6 +277,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     } catch {
       onToast("操作未完成，请稍后重试。");
     } finally {
+      submitting.current.delete(key);
       setBusyIds((prev) => new Set([...prev].filter((id) => id !== key)));
     }
   };
@@ -338,7 +353,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         </div>
         {displayedApprovals.length === 0 ? (
           <div className="bg-surface border border-line rounded-xl p-4 text-xs text-muted">
-            {history ? "暂无审批历史" : "当前没有待处理的 外部操作审批"}
+            {history ? "暂无审批历史" : "当前没有待处理的外部操作审批"}
           </div>
         ) : (
           <div className="space-y-3">
@@ -526,13 +541,20 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     });
   };
 
+  function changePage(delta: number) {
+    onNavigate?.("items");
+    setSelectedItemId(null);
+    setItemPage(page => page + delta);
+    if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
+  }
+
   const stepSelection = (delta: -1 | 1) => {
     if (activeTab === "items" && displayItems.length > 0) {
       const next = displayItems[Math.max(0, Math.min(displayItems.length - 1, activeItemIndex + delta))];
-      if (next) setSelectedItemId(next.id);
+      if (next) { setSelectedItemId(next.id); onNavigate?.("items", next.id); }
     } else if (activeTab === "proposals" && proposals.length > 0) {
       const next = proposals[Math.max(0, Math.min(proposals.length - 1, activeProposalIndex + delta))];
-      if (next) setSelectedProposalId(next.id);
+      if (next) { setSelectedProposalId(next.id); onNavigate?.("proposals", next.id); }
     }
   };
 
@@ -687,7 +709,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   const tone = isQuarantined ? "critical" : item.status === "FAILED" ? "caution" : (item.verdict ? VERDICT_TONES[item.verdict] ?? "muted" : "muted");
                   const summaryText = item.preview && item.preview !== item.title
                     ? item.preview
-                    : item.triage?.takeaways?.[0] ?? (item.errorCode ? ITEM_ERROR_LABELS[item.errorCode] : "");
+                    : item.triage?.takeaways?.[0] ?? itemError(item);
                   return (
                     <button
                       key={item.id}
@@ -709,7 +731,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <strong className="text-[13px] font-semibold text-ink line-clamp-2 break-words">{item.title}</strong>
-                        <span className="shrink-0 text-xs text-muted">{isQuarantined ? "已隔离" : PROGRESS_LABELS[item.status]}</span>
+                        <span className="shrink-0 text-xs text-muted">{isQuarantined ? "已隔离" : itemProgress(item)}</span>
                       </div>
                       {summaryText && (
                         <p className="text-xs text-muted line-clamp-1 break-words">{summaryText}</p>
@@ -718,7 +740,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                         <span className="inline-flex items-center gap-1.5">
                           <span className="verdict-dot" data-tone={tone} aria-hidden="true" />
                           <span className={isQuarantined ? "text-critical font-medium" : isSelected ? "text-accent font-medium" : ""}>
-                            {isQuarantined ? "已隔离" : item.verdict ? VERDICT_LABELS[item.verdict] ?? item.verdict : PROGRESS_LABELS[item.status]}
+                            {isQuarantined ? "已隔离" : item.verdict ? VERDICT_LABELS[item.verdict] ?? item.verdict : itemProgress(item)}
                           </span>
                         </span>
                         {item.triage && <span>· 阅读 {item.triage.readMinutes} 分钟</span>}
@@ -731,13 +753,13 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
             </div>
 
             <footer className="inbox-list-footer" data-inbox-page-footer>
-              <span>✓ 本页 {displayItems.length} 条资料{itemPage > 0 ? `（第 ${itemPage + 1} 页）` : ""}</span>
+              <span>✓ 本页 {items.length} 条资料{itemPage > 0 ? `（第 ${itemPage + 1} 页）` : ""}</span>
               {(itemPage > 0 || items.length === 20) && (
                 <nav aria-label="资料分页" className="flex gap-1.5">
                   <Button hierarchy="tertiary" type="button" className="btn-framed px-2 py-0.5 text-xs" disabled={!itemPage}
-                    onClick={() => setItemPage((p) => p - 1)}>上一页</Button>
+                    onClick={() => changePage(-1)}>上一页</Button>
                   <Button hierarchy="tertiary" type="button" className="btn-framed px-2 py-0.5 text-xs" disabled={items.length < 20}
-                    onClick={() => setItemPage((p) => p + 1)}>下一页</Button>
+                    onClick={() => changePage(1)}>下一页</Button>
                 </nav>
               )}
             </footer>
@@ -824,7 +846,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <div className="inbox-list-scroll custom-scroll">
             <div className="lg:hidden"><RememberedRules rules={rules} onUpdated={loadGovernance} onToast={onToast} /></div>
             <div className="hidden lg:block text-xs text-muted p-1">
-              当前生效 {rules.length} 条 自动审批规则，可在右侧按需撤销。
+              当前生效 {rules.length} 条自动审批规则，可在右侧按需撤销。
             </div>
           </div>
         )}
@@ -880,7 +902,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                           ? "critical" : activeItem.verdict ? VERDICT_TONES[activeItem.verdict] ?? "muted" : "muted"}
                         aria-hidden="true"
                       />
-                      {activeItem.errorCode === "cognitive_injection_quarantined" ? "已隔离" : activeItem.verdict ? VERDICT_LABELS[activeItem.verdict] ?? activeItem.verdict : PROGRESS_LABELS[activeItem.status]}
+                      {activeItem.errorCode === "cognitive_injection_quarantined" ? "已隔离" : activeItem.verdict ? VERDICT_LABELS[activeItem.verdict] ?? activeItem.verdict : itemProgress(activeItem)}
                     </span>
                     <span className="text-muted" aria-hidden="true">|</span>
                     <span className="text-muted">
@@ -894,7 +916,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   <h2 className="inbox-detail-title">{activeItem.title}</h2>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                    <span>状态：{activeItem.errorCode === "cognitive_injection_quarantined" ? "已隔离" : PROGRESS_LABELS[activeItem.status]}</span>
+                    <span>状态：{activeItem.errorCode === "cognitive_injection_quarantined" ? "已隔离" : itemProgress(activeItem)}</span>
                     {activeItem.triage && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -910,11 +932,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   (activeItem.injectionWarnings.length > 0 || activeItem.errorCode) && (
                   <div role="alert" className="rounded-xl border border-line bg-critical-surface p-4 space-y-1.5 text-xs">
                     <div className="font-semibold text-critical">
-                      ⚠ {!activeItem.errorCode ? "资料覆盖范围" : activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : "处理受限或失败"}
+                      ⚠ {!activeItem.errorCode ? "资料覆盖范围" : activeItem.errorCode === "cognitive_injection_quarantined" ? "安全扫描隔离告警" : itemProgress(activeItem)}
                     </div>
                     <details><summary>技术详情</summary><code>{[activeItem.errorCode, ...activeItem.injectionWarnings].filter(Boolean).join("、")}</code></details>
                     {activeItem.errorCode && (
-                      <p className="text-ink">{ITEM_ERROR_LABELS[activeItem.errorCode] ?? "处理未完成，请检查来源后重试。"}</p>
+                      <p className="text-ink">{itemError(activeItem)}</p>
                     )}
                     {canCapture && activeItem.summarySourceSha256 && <div>
                       <p>{activeItem.injectionWarnings.includes("removed_uv_installer")
@@ -935,7 +957,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                         ? activeItem.triage ? "已完成只读摘要，原资料仍隔离。" : "禁止自动送模与知识库写入；可选择忽略。"
                         : activeItem.errorCode === "cognitive_disclosure_required"
                           ? "该内容包含仅本地隐私限制，仅可在本地查看，禁止发送给模型。"
-                          : !activeItem.errorCode ? "网页可能包含未归档的结构标记，长文可能截断。请核对原文覆盖范围。" : "请检查网络、模型设置或手动补充正文后重试。"}
+                          : !activeItem.errorCode ? "网页可能包含未归档的结构标记，长文可能截断。请核对原文覆盖范围。" : null}
                     </p>
                   </div>
                 )}
@@ -1215,7 +1237,12 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   className="btn-framed px-3 py-2 rounded-lg text-xs"
                   disabled={busyIds.has(activeItem.id) || activeItem.compileRequested}
                   onClick={() => void performCognitive(activeItem.id, async () => {
-                    if (!(await cognitiveApi.compile(activeItem.id)).data.ok) throw new Error("compile_failed");
+                    const { data } = await cognitiveApi.compile(activeItem.id);
+                    if (!data.ok) throw new Error("compile_failed");
+                    const merge = (item: CognitiveItemView) => item.id === data.item.id ? { ...item, ...data.item } : item;
+                    setPinnedItem(current => current && merge(current));
+                    setItems(current => current.map(merge));
+                    setReceipt(data.item.compileRequested ? "已提交编译，可离开此页等待结果。" : "已有提案或已写入，无需重复编译。");
                   })}
                 >
                   {activeItem.compileRequested ? "编译中…" : activeItem.errorCode ? "重新编译进 Wiki" : "编译进 Wiki"}

@@ -240,6 +240,7 @@ export interface ChatMessage {
   entryId?: number;
   canBranch?: true;
   failed?: boolean;
+  stopped?: boolean;
   truncated?: boolean;
   timestamp?: number;
   durationMs?: number;
@@ -312,6 +313,8 @@ export interface ConversationSnapshot {
     purpose: string;
     upper_mu: number;
     actual_mu: number | null;
+    output_tokens?: number | null;
+    corrected?: number;
     state: string;
     reserved_at: number;
   }>;
@@ -319,6 +322,7 @@ export interface ConversationSnapshot {
     seq: number;
     occurredAt: number;
     code: string;
+    upperMu?: number; availableMu?: number;
     message: string;
     sourceType?: string;
   }>;
@@ -744,6 +748,7 @@ export interface BudgetSummary {
     frozen: boolean;
   }>;
   totals: {
+    settledCount?: number; correctedCount?: number; accountedTokens?: number;
     settledMu: number;
     chargedBoundMu: number;
     chargedBoundCount: number;
@@ -758,6 +763,7 @@ export interface BudgetSummary {
     chargeDay: string;
     upperMu: number;
     actualMu: number | null;
+    corrected?: boolean;
     inputTokens: number | null;
     outputTokens: number | null;
     cacheReadTokens: number | null;
@@ -904,6 +910,8 @@ export const cognitiveApi = {
     costs: Record<"router" | "worker", number> }>("/api/v3/cognitive/costs"),
   lintStatus: () => reqJson<{ ok: boolean; start: string; end: string; zone: string; lastRunAt: number | null; canRun?: boolean }>("/api/v3/wiki/lint/status"),
   runLint: () => reqJson<{ ok: boolean }>("/api/v3/wiki/lint/run", { method: "POST" }),
+  materials: (offset: number, query: string, signal: AbortSignal) => reqJson<{ ok: boolean; items: CognitiveItemView[] }>(
+    "/api/v3/cognitive/items/search?limit=20&offset=" + offset, { method: "POST", body: JSON.stringify({ query }), signal }),
   items: (offset = 0, view: CognitiveView = "active", hideSkipped = false) => reqJson<{ ok: boolean; error?: string; canCapture: boolean; items: CognitiveItemView[] }>(
     `/api/v3/cognitive/items?limit=20&offset=${offset}&view=${view}&hideSkipped=${hideSkipped ? 1 : 0}`),
   dismiss: (id: string, dismissed: boolean) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/dismiss",
@@ -913,7 +921,7 @@ export const cognitiveApi = {
   retry: (id: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/retry", { method: "POST" }),
   dismissSkipped: () => reqJson<{ ok: boolean; count: number }>("/api/v3/cognitive/items/dismiss-skipped", { method: "POST" }),
   capture: (text: string, preview = false, mode: CaptureMode = "auto") => reqJson<{
-    ok: boolean; error?: string; count?: number; items?: Array<{ id: string; duplicate: boolean }>;
+    ok: boolean; error?: string; count?: number; links?: number; items?: Array<{ id: string; duplicate: boolean }>;
   }>("/api/v3/cognitive/capture-batch", { method: "POST", body: JSON.stringify({ text, preview, mode }) }),
   item: (id: string) => reqJson<{ ok: boolean; item: CognitiveItemView & { source: string | null } }>(
     "/api/v3/cognitive/items/" + encodeURIComponent(id)),
@@ -931,7 +939,7 @@ export const cognitiveApi = {
     reqJson<{ ok: boolean; proposal: WikiProposalView; error?: string }>(
       "/api/v3/wiki/proposals/" + encodeURIComponent(id) + "/" + action,
       { method: "POST", body: reviewRef ? JSON.stringify({ reviewRef }) : undefined }),
-  tree: (directory?: string, titles = false) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number; title?: string }> }>(
+  tree: (directory?: string, titles = false) => reqJson<{ ok: boolean; files: Array<{ relPath: string; sizeBytes: number; title?: string; privacy?: string }> }>(
     "/api/v3/wiki/tree?" + new URLSearchParams({
       ...(directory ? { directory } : {}), ...(titles ? { titles: "1" } : {}),
     }).toString()),
@@ -951,9 +959,9 @@ export const api = {
       body: JSON.stringify({ token }),
     }),
   logout: () => reqJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
-  listConversations: () =>
+  listConversations: (id?: string) =>
     reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "standard" | "read" | "none"; conversationManagement?: boolean }>(
-      "/api/conversations",
+      id === undefined ? "/api/conversations" : `/api/conversations?conversationId=${encodeURIComponent(id)}`,
     ),
   searchConversations: (query: string, signal: AbortSignal) =>
     reqJson<{ ok: boolean; results?: ConversationSearchResult[] }>(`/api/conversations/search?q=${encodeURIComponent(query)}`, { signal }),

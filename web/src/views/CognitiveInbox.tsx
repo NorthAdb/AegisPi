@@ -1,7 +1,7 @@
 import { SelectField } from "../components/SelectField";
 import { Button } from "@earendil-works/elanor-react";
 import { useEffect, useState } from "react";
-import { cognitiveApi, type CaptureMode, type CognitiveView } from "../client/api";
+import { cognitiveApi, type CaptureMode, type CognitiveItemView, type CognitiveView } from "../client/api";
 
 export const VERDICT_LABELS: Record<string, string> = {
   must_read: "必读",
@@ -33,6 +33,25 @@ export const PROGRESS_LABELS = {
   READY: "已消化",
   FAILED: "处理失败",
 } as const;
+
+export function itemProgress(item: CognitiveItemView) {
+  if (item.compileRequested) return "编译中";
+  if (!item.errorCode) return PROGRESS_LABELS[item.status];
+  if (item.errorCode === "cognitive_disclosure_required") return item.rawPath ? "已归档 · 仅本地" : "仅本地";
+  if (item.status === "FAILED" && item.rawPath) return item.triage ? "已归档 · 关联未完成" : "已归档 · 摘要未完成";
+  if (item.status !== "READY") return PROGRESS_LABELS[item.status];
+  if (item.errorCode === "cognitive_link_unavailable") return "已消化 · 关联跳过";
+  if (item.errorCode === "cognitive_cancelled") return "已取消";
+  return item.triage ? "已消化 · 编译未完成" : "已归档 · 处理未完成";
+}
+
+export function itemError(item: CognitiveItemView) {
+  if (!item.errorCode) return "";
+  if (item.status === "READY" && item.triage && ["cognitive_model_output_invalid", "cognitive_model_json_invalid"].includes(item.errorCode)) {
+    return "原文已归档，阅读要点已保留。模型返回的提案格式不符合要求，请核对原文后重新编译。";
+  }
+  return ITEM_ERROR_LABELS[item.errorCode] ?? "处理未完成，请检查来源后重试。";
+}
 
 export const ITEM_ERROR_LABELS: Record<string, string> = {
   cognitive_compile_failed: "未生成 Wiki 提案。请核对原文是否有明确结论、完整条件及可用标题，再重新编译。",
@@ -87,17 +106,17 @@ export function CaptureComposer({
 }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<CaptureMode>("auto");
-  const [count, setCount] = useState<number>();
+  const [preview, setPreview] = useState<string>();
   const [feedback, setFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    setCount(undefined);
+    setPreview(undefined);
     if (!canCapture || !text.trim()) return;
     let current = true;
     const timer = window.setTimeout(() => {
       void cognitiveApi.capture(text, true, mode).then(({ data }) => {
-        if (current) setCount(data.ok ? data.count : undefined);
+        if (current) setPreview(data.ok ? "已识别 " + data.count + " 条内容，其中 " + data.links + " 条网页链接" : undefined);
       }).catch(() => {});
     }, 300);
     return () => {
@@ -141,7 +160,7 @@ export function CaptureComposer({
             const duplicates = data.items!.filter((item) => item.duplicate).length;
             setFeedback(`已接收 ${data.items!.length - duplicates} 条，去重 ${duplicates} 条。`);
             setText("");
-            setCount(undefined);
+            setPreview(undefined);
             onSubmitted("已接收 " + (data.items!.length - duplicates) + " 条，去重 " + duplicates + " 条，提交失败 0 条。后台处理结果请查看列表。");
           }).catch(() => {
             setFeedback("网络中断，投递结果未确认，请先刷新列表再决定是否重试。");
@@ -179,7 +198,7 @@ export function CaptureComposer({
             <option value="batch">普通批量投递</option>
           </SelectField>
           <span role="status" className="text-xs text-muted">
-            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || (count !== undefined ? `已识别 ${count} 条内容` : "")}
+            {!canCapture ? "绑定 Vault 并启用标准信任档后可投递。" : feedback || preview}
           </span>
         </div>
       </form>

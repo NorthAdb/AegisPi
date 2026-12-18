@@ -11,7 +11,6 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
 import type { InboxTab } from "./views/ApprovalsView";
-import { ChatView } from "./views/ChatView";
 import type { WatchDraft } from "./client/watch";
 import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
@@ -22,6 +21,8 @@ function LoadFailed({ onClose }: { onClose?: () => void }) {
   </div>;
 }
 
+const ChatView = React.lazy(() => import("./views/ChatView")
+  .then(module => ({ default: module.ChatView })).catch(() => ({ default: () => <LoadFailed /> })));
 const ApprovalsView = React.lazy(() => import("./views/ApprovalsView")
   .then(module => ({ default: module.ApprovalsView })).catch(() => ({ default: () => <LoadFailed /> })));
 const AuditLogDrawer = React.lazy(() => import("./components/AuditLogDrawer")
@@ -78,7 +79,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [canManageSettings, setCanManageSettings] = useState(false);
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
   const [workspaceWarning, setWorkspaceWarning] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | null>(null);
+  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | "privacy-router" | "privacy-worker" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [pinRequest, setPinRequest] = useState(0);
@@ -94,6 +95,8 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
   // Only transient host identities cross views. Reports and drafts never enter navigation storage.
+  const [vaultAccess, setVaultAccess] = useState<"standard" | "read" | "none">("none");
+  const [focusSearch, setFocusSearch] = useState(0);
   const [canCapture, setCanCapture] = useState(false);
   const [probeResearch, setProbeResearch] = useState(false);
   const [canResearch, setCanResearch] = useState(false);
@@ -155,6 +158,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const selectionSeqRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   const creatingConversationRef = useRef(false);
+  const [creatingConversation, setCreatingConversation] = useState(false);
 
   const changeDraft = (key: string, content: string, expected?: string) => {
     if (retired()) return;
@@ -257,7 +261,8 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     ]);
     if (retired() || myRefreshSeq !== refreshSeqRef.current) return;
     const access = cRes.data.cognitiveAccess;
-    const wiki = access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
+    setVaultAccess(cRes.status === 200 ? access ?? "read" : "none");
+    const wiki = cRes.status !== 200 || access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
     if (retired() || myRefreshSeq !== refreshSeqRef.current) return;
     // Older consoles omit cognitiveAccess. Let the research endpoint
     // advertise its own capability, without exposing an unbound capture form.
@@ -298,7 +303,10 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     setPendingWikiCount(wiki?.data.pendingCount ?? 0);
   }, [refreshBudget]);
 
-  const restoreNavigation = (owner: string) => {
+  const restoreNavigation = (owner: string, allowPrivacy = false) => {
+    if (allowPrivacy && (location.hash === "#workspace/privacy-worker" || location.hash === "#workspace/privacy-router")) {
+      setSettingsSection(location.hash.endsWith("-worker") ? "privacy-worker" : "privacy-router");
+    }
     const { view } = readNavigation(owner);
     setActiveView(views.find(item => item.id === location.hash.slice(1).split("/")[0])?.id ??
       views.find(item => item.id === view)?.id ?? "chat");
@@ -347,6 +355,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   };
 
   const changeView = (view: ViewId) => {
+    if (view !== "workspace") setFocusSearch(0);
     setPinRequest(0);
     setResearchTarget(undefined);
     setWatchTarget(undefined);
@@ -404,7 +413,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         setCanManageSettings(Boolean(me.data.canManageSettings));
         setCanManageWorkspace(Boolean(me.data.canManageWorkspace));
         setActiveRuntimeEpoch(me.data.activeRuntimeEpoch ?? "");
-        restoreNavigation(me.data.principalId);
+        restoreNavigation(me.data.principalId, Boolean(me.data.canManageWorkspace));
         await refreshGlobalData(me.data.principalId);
       } catch {
         setLoginError("无法连接本机控制台，请确认服务已启动后重试。");
@@ -466,7 +475,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       setCanManageSettings(Boolean(res.data.canManageSettings));
       setCanManageWorkspace(Boolean(res.data.canManageWorkspace));
       setTokenInput("");
-      restoreNavigation(res.data.principalId);
+      restoreNavigation(res.data.principalId, Boolean(res.data.canManageWorkspace));
       await refreshGlobalData(res.data.principalId);
     } catch {
       setLoginError("无法连接本机控制台，请稍后重试。");
@@ -490,6 +499,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const handleCreateConversation = async (draft?: string, title?: string, paths?: string[]) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
+    setCreatingConversation(true);
     try {
       const res = await api.createConversation("router", title);
       if (retired()) return;
@@ -515,7 +525,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
               ],
         );
         openConversation(id);
-        await refreshGlobalData();
+        void refreshBudget().catch(() => {});
       } else if (res.status === 409 && canManageSettings) {
         setSettingsSection("models");
       } else {
@@ -525,6 +535,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       showToast("无法连接本机，创建结果请在会话列表中确认。");
     } finally {
       creatingConversationRef.current = false;
+      setCreatingConversation(false);
     }
   };
 
@@ -570,6 +581,12 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const openCognitiveItem = (id: string) => { navigateInbox("items", id); changeView("approvals"); };
   const commands: Command[] = [
     ...views.map(({ id, label }) => ({ id: `view-${id}`, title: label, group: "视图", keywords: id, run: () => changeView(id) })),
+    ...(canCapture ? [{ id: "capture", title: "投递资料", group: "知识库", keywords: "capture", run: () => {
+      navigateInbox("items"); setCaptureRequest(v => v + 1); changeView("approvals");
+    } }] : []),
+    ...(canManageWorkspace && vaultAccess === "standard" ? [{ id: "wiki-search", title: "检索知识库正文", group: "知识库", keywords: "wiki search 搜索", run: () => {
+      setVaultPath(undefined); setFocusSearch(v => v + 1); changeView("workspace");
+    } }] : []),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },
     { id: "audit", title: "操作记录", group: "控制台", keywords: "审计 audit", run: () => openAuditLog() },
     ...(canManageSettings ? [{ id: "settings", title: "打开设置", group: "控制台", keywords: "settings", run: () => setSettingsSection("models") }] : []),
@@ -632,35 +649,46 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         onWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
         onAudit={() => openAuditLog()} onCommands={() => setCommandsOpen(true)} onLogout={() => void handleLogout()}>
         {activeView === "chat" && (
-          <ChatView settingsOpen={!!settingsSection}
-            key={chatDraftKey} initialPaths={retry?.key === chatDraftKey ? retry.paths : undefined} onConsumePaths={() => setRetry(undefined)}
-            principalId={principalId}
-            activeRuntimeEpoch={activeRuntimeEpoch}
-            conversations={conversations}
-            selectedConversationId={selectedConversationId}
-            draft={typeof chatDraft === "string" ? chatDraft : ""}
-            onDraftChange={(content, expected) => changeDraft(chatDraftKey, content, expected)}
-            onCreateConversation={handleCreateConversation}
-            onBranchCreated={(from, id) => {
-              if (selectedIdRef.current === from) openConversation(id);
-              void refreshGlobalData().catch(() => showToast("会话已创建，列表稍后刷新。"));
-            }}
-            onToast={showToast}
-            onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
-            onOpenMemory={() => changeView("memory")}
-            onResearch={canResearch ? () => setResearchDraft({}) : undefined}
-            onOpenCapture={canCapture ? () => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); } : undefined}
-            onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
-            onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
-            onThinking={setChatThinking}
-            onOpenAuditLog={openAuditLog}
-            runTarget={runTarget}
-            onGlobalRefresh={refreshGlobalData}
-          />
+          <React.Suspense fallback={<span role="status">正在加载对话…</span>}>
+            <ChatView settingsOpen={!!settingsSection}
+              key={chatDraftKey} initialPaths={retry?.key === chatDraftKey ? retry.paths : undefined} onConsumePaths={() => setRetry(undefined)}
+              principalId={principalId}
+              activeRuntimeEpoch={activeRuntimeEpoch}
+              conversations={conversations}
+              selectedConversationId={selectedConversationId}
+              draft={typeof chatDraft === "string" ? chatDraft : ""}
+              onDraftChange={(content, expected) => changeDraft(chatDraftKey, content, expected)}
+              onCreateConversation={handleCreateConversation}
+              onBranchCreated={(from, id) => {
+                if (selectedIdRef.current === from) openConversation(id);
+                void refreshGlobalData().catch(() => showToast("会话已创建，列表稍后刷新。"));
+              }}
+              onToast={showToast}
+              onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
+              onOpenMemory={() => changeView("memory")}
+              onResearch={canResearch ? () => setResearchDraft({}) : undefined}
+              onOpenCapture={canCapture ? () => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); } : undefined}
+              onOpenConnectors={canManageSettings ? () => setSettingsSection("connectors") : undefined}
+              onOpenModelSettings={canManageSettings ? () => setSettingsSection("models") : undefined}
+              onThinking={setChatThinking}
+              onOpenAuditLog={openAuditLog}
+              runTarget={runTarget}
+              creatingConversation={creatingConversation}
+              onSubmitted={async (id, epoch) => {
+                const { data } = await api.listConversations(id);
+                if (retired() || data.activeRuntimeEpoch !== epoch || data.principalId !== principalId) return;
+                const item = data.conversations?.find(c => c.conversationId === id && c.runtimeEpoch === epoch);
+                if (item) setConversations(current => current.map(c =>
+                  c.conversationId === id && c.runtimeEpoch === epoch ? item : c));
+              }}
+              onBudgetRefresh={refreshBudget}
+              onGlobalRefresh={refreshGlobalData}
+            />
+          </React.Suspense>
         )}
         {activeView === "workspace" && (
           <React.Suspense fallback={<span role="status">正在加载…</span>}>
-            <WorkspaceView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
+            <WorkspaceView vaultAccess={vaultAccess} focusSearch={focusSearch} key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
               onToast={showToast}
               onJumpToConversation={openConversation}
               research={canResearch ? {
@@ -691,7 +719,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         )}
         {activeView === "approvals" && (
           <React.Suspense fallback={<span role="status">正在加载…</span>}>
-            <ApprovalsView
+            <ApprovalsView vaultEnabled={vaultAccess !== "none"}
               principalId={principalId}
               onOpenVaultFile={openVaultFile}
               onResearch={canResearch ? (itemId) => setResearchDraft({ itemId }) : undefined}
@@ -712,7 +740,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
           </React.Suspense>
         )}
         {activeView === "memory" && <React.Suspense fallback={<span role="status">正在加载…</span>}>
-          <MemoryView key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
+          <MemoryView vaultEnabled={vaultAccess !== "none"} key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
         </React.Suspense>}
       </ConsoleShell>
       {researchDraft && (
@@ -738,7 +766,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
             }} />
         </React.Suspense>
       )}
-      <CommandPalette commands={commands} open={commandsOpen} onOpenChange={researchDraft || watchDraft ? () => {} : setCommandsOpen}
+      <CommandPalette vaultEnabled={vaultAccess !== "none"} commands={commands} open={commandsOpen} onOpenChange={researchDraft || watchDraft ? () => {} : setCommandsOpen}
         conversationSearch={conversationManagement} onConversation={openConversation}
         onVaultFile={openVaultFile} onCognitiveItem={openCognitiveItem} />
       {conversationDialog && <ConversationDialog {...conversationDialog} onClose={() => setConversationDialog(undefined)}
@@ -758,7 +786,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       )}
       {settingsSection && (
         <React.Suspense fallback={<span role="status">正在加载…</span>}>
-          <SettingsPanel initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
+          <SettingsPanel onBudgetRefresh={refreshBudget} initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
             onOpenConversation={(id) => {
               setSettingsSection(null);
               openConversation(id);

@@ -1267,7 +1267,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             { kind: "text", text: "Sequential update 1 installed." },
           ],
         });
-        await fetch(`${hostCrash2.baseUrl}/api/conversations/${seqConv.conversationId}/chat`, {
+        const firstWrite = await fetch(`${hostCrash2.baseUrl}/api/conversations/${seqConv.conversationId}/chat`, {
           method: "POST",
           headers: { "content-type": "application/json", cookie: cookie2, origin: hostCrash2.baseUrl },
           body: JSON.stringify({
@@ -1276,7 +1276,9 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             runtimeEpoch: seqConv.runtimeEpoch,
           }),
         });
+        assert.ok(firstWrite.ok, `Sequential write 1 rejected (HTTP ${firstWrite.status})`);
         const seq1Deadline = Date.now() + 25_000;
+        let turn1Finished = false;
         let seq1Imp: { state: string; installCount: number } | undefined;
         while (Date.now() < seq1Deadline) {
           const sp = (await (
@@ -1288,13 +1290,14 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             messages?: Array<{ role: string; content: unknown }>;
           };
           seq1Imp = sp.fileImports.find((f) => f.targetRelPath === "reports/seq-update.md");
-          const turn1Finished = Boolean(
+          turn1Finished = Boolean(
             sp.messages?.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("Sequential update 1 installed")),
           );
           if (seq1Imp && turn1Finished) break;
           await new Promise((r) => setTimeout(r, 120));
         }
         assert.equal(seq1Imp?.state, "INSTALLED");
+        assert.ok(turn1Finished, "First write installed but assistant completion missing before second write");
         assert.equal(sha256FileIfExists(path.join(formalWorkspace, "reports", "seq-update.md")), sequentialV1Sha);
 
         // Command #2 sequentially in SAME conversation -> MUST capture latest V1 baseline & install V2 cleanly!
@@ -1312,7 +1315,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             { kind: "text", text: "Sequential update 2 installed." },
           ],
         });
-        await fetch(`${hostCrash2.baseUrl}/api/conversations/${seqConv.conversationId}/chat`, {
+        const secondWrite = await fetch(`${hostCrash2.baseUrl}/api/conversations/${seqConv.conversationId}/chat`, {
           method: "POST",
           headers: { "content-type": "application/json", cookie: cookie2, origin: hostCrash2.baseUrl },
           body: JSON.stringify({
@@ -1321,6 +1324,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
             runtimeEpoch: seqConv.runtimeEpoch,
           }),
         });
+        assert.ok(secondWrite.ok, `Sequential write 2 rejected (HTTP ${secondWrite.status})`);
         const seq2Deadline = Date.now() + 20_000;
         let seqImports: Array<{ targetRelPath: string; state: string; installCount: number; baseSha256: string | null; artifactSha256: string }> = [];
         while (Date.now() < seq2Deadline) {
@@ -1341,7 +1345,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
           if (seqImports.length >= 2) break;
           await new Promise((r) => setTimeout(r, 120));
         }
-        assert.equal(seqImports.length, 2);
+        assert.equal(seqImports.length, 2, `Second write admitted but snapshot has ${seqImports.length} imports`);
         assert.equal(seqImports[0]!.state, "INSTALLED");
         assert.equal(seqImports[0]!.baseSha256, null);
         assert.equal(seqImports[1]!.state, "INSTALLED", "W2-S3: Sequential command #2 in same conversation MUST install cleanly without CONFLICT_SAVED");

@@ -4,8 +4,22 @@ import path from "node:path";
 import { withScratch } from "../../evals/cognition/support.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { classifyVaultPrivacy } from "../../src/governance/vault-privacy.ts";
+import { listWorkspaceFilePaths, listWikiTopicPaths } from "../../src/capabilities/workspace/reader.ts";
 import { createWikiIndex } from "../../src/capabilities/cognitive/wiki-index.ts";
 import { createWikiHttp } from "../../src/runtime/wiki-http.ts";
+
+// Index maintenance sees only direct topic names and must never return
+// a partial listing on overflow. Workspace enumeration keeps the 256 cap.
+await withScratch(async root => {
+  const folder = path.join(root, "wiki/topics");
+  mkdirSync(path.join(folder, "sub"), { recursive: true });
+  writeFileSync(path.join(folder, "sub", "nested.md"), "hidden");
+  for (let i = 0; i < 257; i++) writeFileSync(path.join(folder, i + ".md"), "");
+  assert.throws(() => listWorkspaceFilePaths(root, { directory: "wiki/topics" }), /too_many_entries/);
+  assert.equal(listWikiTopicPaths(root, name => name.endsWith(".md")).length, 257);
+  for (let i = 257; i < 2048; i++) writeFileSync(path.join(folder, i + ".md"), "");
+  assert.throws(() => listWikiTopicPaths(root, () => true), /too_many_entries/);
+});
 
 // Change A after its admission, while the real index is visiting B.
 for (const change of ["delete", "replace", "deny", "scan", "restrict"]) {
@@ -41,7 +55,7 @@ for (const change of ["delete", "replace", "deny", "scan", "restrict"]) {
       assert.equal(first.anchorByte, Buffer.byteLength("# SyntheticNeedle secret title\n"));
       armed = true;
       const result = change === "delete"
-        ? createWikiHttp(db, Date.now).search({ owner, ...wiki }, "session", "SyntheticNeedle", 1)
+        ? await createWikiHttp(db, Date.now).search({ owner, ...wiki }, "session", "SyntheticNeedle", 1, () => {})
         : search();
       assert.ok(changed);
       assert.deepEqual(result.hits.map(hit => hit.title), ["Public"], change);
@@ -129,5 +143,43 @@ await withScratch(async root => {
     assert.equal(wiki.search("sealed0").hits.length, 1);
     console.log(JSON.stringify({ status:"PASS", ftsQueryWrites:0, restricted:headers.length,
       blockedScan:1, blockedSize:1, repeated:3, restartAfterAbort:true, refresh }));
+  } finally { db.close(); }
+});
+
+// Use the HTTP path on a corpus large enough for multiple reader batches.
+await withScratch(async root => {
+  const folder = path.join(root, "wiki/topics");
+  mkdirSync(folder, { recursive: true });
+  for (let i = 0; i < 72; i++) writeFileSync(path.join(folder, i + ".md"), "# Topic " + i + "\nQuartz 微信 " + i);
+  const { db } = openGovernanceDb(path.join(root, "large.sqlite"));
+  try {
+    const owner = { principalId: "p", scopeId: "s", vaultBinding: "v" };
+    const wiki = createWikiIndex({ db, owner, root, guard() {}, mayDisclose: () => false });
+    wiki.reconcile();
+    for (const query of ["Quartz 微信", "missingxyz"]) {
+      assert.deepEqual(await wiki.searchManual(query, 5, () => {}), wiki.search(query));
+    }
+    const http = createWikiHttp(db, Date.now);
+    const service = { owner, ...wiki };
+    let checks = 0;
+    await assert.rejects(http.search(service, "session", "Quartz", 5, () => {
+      if (++checks === 2) db.exec("UPDATE vault_policy SET revision=revision+1");
+    }), /wiki_access_changed/);
+    const original = wiki.search("Quartz").hits[0]!;
+    checks = 0;
+    const result = await http.search(service, "session", "Quartz", 5, () => {
+      if (++checks === 6) unlinkSync(path.join(root, original.path));
+    });
+    assert.equal(result.hits.length, 5);
+    assert.ok(result.hits.every(hit => hit.path !== original.path));
+    assert.equal(typeof http.locate(service, "session", result.hits[0]!.ref), "object");
+    assert.equal(result.indexVersion, wiki.search("Quartz").indexVersion);
+    const first = wiki.searchManual("Quartz", 1, () => {});
+    const second = wiki.searchManual("Quartz", 1, () => {});
+    await assert.rejects(wiki.searchManual("Quartz", 1, () => {}), /wiki_search_busy/);
+    assert.deepEqual(await first, await second);
+    const recovered = await wiki.searchManual("Quartz", 5, () => {});
+    assert.deepEqual(recovered, wiki.search("Quartz"));
+    console.log(JSON.stringify({ parallel: "PASS", pages: 72, policyRevoked: true, deletedDuringSearch: true, poolsRecovered: true }));
   } finally { db.close(); }
 });

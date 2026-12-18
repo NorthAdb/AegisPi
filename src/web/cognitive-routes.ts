@@ -32,6 +32,8 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
       try { return await action(c, service); }
       catch (error) {
         const code = error instanceof Error ? error.message : "";
+        if (code === "wiki_search_busy") return c.json({ ok: false, error: code }, 429);
+        if (code === "wiki_access_changed") return c.json({ ok: false, error: code }, 409);
         if (["capture_count_invalid", "capture_size_invalid", "invalid_web_url", "web_sensitive_data_blocked",
           "cognitive_sensitive_data_blocked", "cognitive_filter_invalid", "radar_source_invalid", "radar_content_blocked",
           "radar_url_private_blocked", "radar_dns_unavailable"].includes(code)) {
@@ -80,7 +82,7 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
           return ctx.json(result);
         } catch (error) {
           const code = error instanceof Error ? error.message : "";
-          if (code === "watch_invalid") return ctx.json({ ok: false, error: code }, 400);
+          if (code === "watch_invalid" || code === "watch_address_blocked") return ctx.json({ ok: false, error: code }, 400);
           if (code === "watch_not_found") return ctx.json({ ok: false, error: code }, 404);
           if (["watch_stale", "watch_busy", "watch_rate_limited", "watch_receipt_conflict"].includes(code)) {
             return ctx.json({ ok: false, error: code }, 409);
@@ -125,7 +127,7 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
     if (typeof body?.text !== "string") return c.json({ ok: false, error: "capture_size_invalid" }, 400);
     const mode = body.mode ?? "auto";
     if (mode !== "auto" && mode !== "briefing" && mode !== "batch" && mode !== "note") throw new Error("cognitive_filter_invalid");
-    if (body.preview === true) return c.json({ ok: true, count: service.preview(body.text, mode) });
+    if (body.preview === true) return c.json({ ok: true, ...service.preview(body.text, mode) });
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
     return c.json({ ok: true, items: service.capture(body.text, mode) }, 202);
   }));
@@ -142,6 +144,16 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
     if (!view) throw new Error("cognitive_filter_invalid");
     return c.json({ ok: true, canCapture: service.canCapture, items: service.items({
       ...cognitivePagination(c), status, verdict, sourceKind, view, hideSkipped: c.req.query("hideSkipped") === "1",
+    }) });
+  }));
+  // Search text belongs in the request body, outside URL histories and logs.
+  app.post("/api/v3/cognitive/items/search", bodyLimit({ maxSize: 2048 }), withCognitive(async (c, service) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.query !== "string" || body.query.length > 128 || /[\u0000-\u001f]/u.test(body.query)) {
+      throw new Error("cognitive_filter_invalid");
+    }
+    return c.json({ ok: true, items: service.items({
+      ...cognitivePagination(c), view: "all", materialQuery: body.query.trim(),
     }) });
   }));
   app.get("/api/v3/cognitive/items/:id", withCognitive((c, service) => {
@@ -248,12 +260,22 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
       const input = await wikiRequest(operation, c.req.raw);
       const session = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], nowFn());
       if (!session) return c.json({ error: "unauthorized" }, 401);
-      return withCognitive((ctx, service) => {
+      return withCognitive(async (ctx, service) => {
         if (!service.canCapture) return ctx.json({ ok: false, error: "cognitive_forbidden" }, 403);
         if (!input || Object.keys(ctx.req.query()).some(key => key !== "scopeId")) {
           return ctx.json({ ok: false, error: "invalid_request" }, 400);
         }
-        if (input.operation === "search") return ctx.json(wikiHttp.search(service, session.tokenDigest, input.query, input.limit));
+        if (input.operation === "search") {
+          const token = parseCookieHeader(ctx.req.header("cookie"))[cookieName];
+          return ctx.json(await wikiHttp.search(service, session.tokenDigest, input.query, input.limit, () => {
+            const current = validateWebSession(config.host.govDb, token, nowFn());
+            if (ctx.req.raw.signal.aborted || current?.tokenDigest !== session.tokenDigest ||
+                current.principalId !== service.owner.principalId ||
+                !hasActiveScopeAccess(config.host.govDb, service.owner.scopeId, current.principalId)) {
+              throw new Error("wiki_access_changed");
+            }
+          }));
+        }
         const result = wikiHttp.locate(service, session.tokenDigest, input.ref);
         if (typeof result === "string") return ctx.json({ ok: false, error: result }, result === "not_found" ? 404 : 409);
         return ctx.json(result);

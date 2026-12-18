@@ -36,14 +36,33 @@ function sourceLabel(url: URL) {
   return url.hostname === "github.com" && repo ? repo[1]! : url.hostname;
 }
 
+// Keep balanced parentheses inside a URL, including Markdown destinations.
+function linkTokens(text: string) {
+  const tokens = [];
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"“”‘’，。（）【】《》；：！？]+/giu)) {
+    let depth = 0, end = match[0].length;
+    for (let i = 0; i < end; i++) {
+      if (match[0][i] === "(") depth++;
+      if (match[0][i] === ")" && --depth < 0) { end = i; break; }
+    }
+    const closed = text[match.index - 1] === "<" && text[match.index + end] === ">" ||
+      text[match.index - 1] === "(" && match[0][end] === ")";
+    const value = match[0].slice(0, end);
+    const raw = closed ? value : value.replace(/[.,;']+$/u, "");
+    tokens.push({ raw, start: match.index, end: match.index + raw.length });
+  }
+  return tokens;
+}
+
 export function captureLinks(text: string) {
   const links = new Map<string, { label: string; url: string }>();
-  for (const match of text.matchAll(/\[([^\]\n]{1,60})\]\((https?:\/\/[^)\s”’，。）】》；：！？]+)\)|(https?:\/\/[^\s<>\[\]()”’，。）】》；：！？]+)/giu)) {
+  for (const token of linkTokens(text)) {
     try {
-      const url = canonicalCaptureUrl((match[2] ?? match[3]!).replace(/[.,;，。；！？”’）"']+$/u, ""));
+      const url = canonicalCaptureUrl(token.raw);
       const parsed = new URL(url);
       const leaf = parsed.pathname.split("/").filter(Boolean).pop();
-      links.set(url, { label: match[1] ?? (sourceLabel(parsed) + (leaf ? " · " + leaf : "")), url });
+      const label = text[token.end] === ")" && /\[([^\]\n]{1,60})\]\($/u.exec(text.slice(Math.max(0, token.start - 63), token.start));
+      links.set(url, { label: label ? label[1]! : sourceLabel(parsed) + (leaf ? " · " + leaf : ""), url });
     } catch { /* Malformed links remain in the original text. */ }
   }
   return [...links.values()];
@@ -56,9 +75,9 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
   if (mode === "note" || classifyVaultPrivacy(input) !== "normal") {
     const text = input.replace(/\r\n?/g, "\n").normalize("NFC").trim();
     if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
-    return [{ text, title: captureTitle(text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
+    return [{ text, title: captureTitle(mode === "note" ? text.split("\n", 1)[0]! : text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
   }
-  if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl);
+  if (mode === "briefing" || mode === "auto" && isGrokBriefing(input)) return parseGrokBriefing(input, canonicalCaptureUrl, mode === "briefing");
   const entries: CaptureEntry[] = [];
   let pending: string[] = [];
   let group: string[] = [];
@@ -102,22 +121,27 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
       group.push(value);
       continue;
     }
-    const markdown = /^\[([^\]\n]{1,512})\]\((https?:\/\/\S+)\)$/i.exec(value);
-    const bare = /^(?:(.{1,512}?)\s+)?<?(https?:\/\/[^\s<>]+)>?$/i.exec(value);
-    const quoted = /^(?:[\p{Script=Han}\s：:]{1,24})?[“‘《【（]?(https?:\/\/[^\s<>”’，。）】》；：！？]+)[”’，。）】》；：！？]/iu.exec(value);
-    if (quoted && /^[\p{L}\p{M}\p{P}\s\d]{0,96}$/u.test(value.slice(quoted[0].length)) && !group.length && !pending.length && !/https?:/iu.test(value.slice(quoted[0].length))) {
-      const url = canonicalCaptureUrl(quoted[1]!);
+    const tokens = linkTokens(value);
+    if (tokens.length !== 1 || (value.match(/https?:\/\//giu)?.length ?? 0) > 1) { pending.push(value); continue; }
+    const token = tokens[0]!;
+    const prefix = value.slice(0, token.start), suffix = value.slice(token.end);
+    const markdown = /^\)[.,;，。；！？]*$/u.test(suffix) && /^\[([^\]\n]{1,512})\]\($/u.exec(prefix);
+    const bare = /^>?[.,;，。；！？]*$/u.test(suffix) && /^(?:(.{1,512}?)\s+)?<?$/u.exec(prefix);
+    const quoted = /^(?:[\p{Script=Han}\s：:]{1,24})?[“‘《【（"'(]?$/u.test(prefix) &&
+      /^[”’，。）】》；：！？"'),.;][\p{L}\p{M}\p{P}\s\d]{0,96}$/u.test(suffix);
+    if (quoted && !group.length && !pending.length) {
+      const url = canonicalCaptureUrl(token.raw);
       add(sourceLabel(new URL(url)), url, null);
-      if (value.slice(quoted[0].length).trim() || !/^参考链接|^[“‘《【（]/u.test(value)) entries.at(-1)!.note = value;
+      if (/[\p{L}\d]/u.test(suffix) || !/^参考链接|^[“‘《【（"'(]/u.test(prefix)) entries.at(-1)!.note = value;
       continue;
     }
-    if (markdown || bare) {
+    const match = markdown || bare;
+    if (match) {
       let preceding = "";
       if (pending.length === 1 && pending[0]!.length <= 180) {
         preceding = pending.pop()!;
       } else flush();
-      const match = markdown ?? bare!;
-      const url = canonicalCaptureUrl(match[2]!.replace(/[，。；！？”’）"']+$/u, ""));
+      const url = canonicalCaptureUrl(token.raw);
       const title = match[1] ?? (preceding || sourceLabel(new URL(url)));
       if (group.length) {
         add(title, url, [...group, value].join("\n"));

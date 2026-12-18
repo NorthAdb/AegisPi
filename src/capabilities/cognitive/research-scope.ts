@@ -194,7 +194,9 @@ function requestedVersions(question: string) {
   for (const { value, offset, length } of wikiTerms(question)) {
     if (!/^v?\d+(?:\.\d+)*$/u.test(value)) continue;
     const prefix = question.slice(0, offset);
-    const subject = /(?:^|[^\p{L}\p{N}_+.-])([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+$/u.exec(prefix)?.[1];
+    if (/^\d+$/u.test(value) && (/^\s*[年月日号]/u.test(question.slice(offset + length)) ||
+        /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+$/iu.test(prefix))) continue;
+    const subject = /(?:^|[^\p{L}\p{N}_+.-])([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+$/u.exec(prefix)?.[1]?.replace(/^(?:请)?(?:核对|比较|对比|检查|验证|研究)(?=\p{L})/u, "");
     if (!subject && !value.includes(".") && !value.startsWith("v")) continue;
     const suffix = /^-[a-z0-9-]+(?:\.[a-z0-9-]+)*/iu.exec(question.slice(offset + length))?.[0] ?? "";
     targets.push({ subject, version: value.replace(/^v/u, "") + suffix });

@@ -1,5 +1,5 @@
 {
   "src/capabilities/web/document.ts": "6d4867de1f8d9da219a34c892edb1927af018d313499ec3e7d04c8a8427be321",
   "src/runtime/pi-sdk/vault-history.ts": "8b449e083ee0693f6a5c2920b35cd645a8c2b3098044675ea0aecd78a776d601",
-  "src/capabilities/cognitive/research-web.ts": "b24c19a8ac761b68f0d32ebe3b8a012b00a002fdd48860448513f9507770fb85"
+  "src/capabilities/cognitive/research-web.ts": "5adeefb69d23fb8fda329ae8523fd31f2be3333599db7df2f855967caaa8a8e9"
 }
