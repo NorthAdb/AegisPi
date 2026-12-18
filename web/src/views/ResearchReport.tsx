@@ -93,6 +93,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
   const primary = claims.map(c => c.quotes?.length > 1 ? c.quotes[0]! : c.text);
   const replacement = /替代|替换|取代|互换|replace|substitut|interchangeable/iu.test(question);
   const comparison = replacement || /比较|对比|顺序|选型|先后|权衡|互补|compare|alternative/iu.test(question);
+  const quantities = comparison && /样本|页数|次数|等待时间|耗时|延迟|吞吐|时长|latency|throughput|sample size/iu.test(question);
   const inScope = new Set(report.comparisonClaims);
   const relevant = (i: number) => !comparison || !report.comparisonClaims || inScope.has(claims[i]!.claimId);
   const platforms = new Set(question.match(/\b(?:windows|linux|macos|android|ios)\b/giu) ?? []);
@@ -110,7 +111,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
     claims[i]!.appliesTo.polarity === "no" || claims[i]!.assessment.support === "refuted" ||
     (claims[i]!.assessment.support === "needs_review" && !claims[i]!.gaps.includes("scope_incomplete")) ||
     claims[i]!.gaps.some(g => g !== "scope_incomplete") ||
-    /requires?|minimum|>=|under \d|dependencies|runtime|依赖|需要|最低|限制|环境|不支持|不兼容|\b(?:not|unsupported|never|cannot)\b/iu.test(primary[i]!);
+    /requires?|minimum|>=|under \d|dependencies|runtime|依赖|需要|最低|限制|环境|不能|无法|不支持|不兼容|\b(?:not|unsupported|never|cannot)\b/iu.test(primary[i]!);
   const capabilities = answer?.capabilities.filter(id => {
     const index = order.get(id)! - 1;
     return relevant(index) && complete(index) && !limits(index);
@@ -123,7 +124,12 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
     const main = eligible.find(i => capabilities.includes(claims[i]!.claimId) && !conflictIds.has(claims[i]!.claimId)) ??
       eligible.find(i => !limits(i) && !conflictIds.has(claims[i]!.claimId));
     const constraint = eligible.find(i => answer?.limitations.includes(claims[i]!.claimId)) ?? eligible.find(limits);
-    return { main, constraint };
+    // Present quoted measurements even when qualified. They never enter
+    // the capability set or justify a trial/replacement verdict.
+    const figures = quantities ? eligible.filter(i =>
+      /\d\s*(?:毫秒|秒|分钟|次|页|条|个样本|ms\b|seconds?\b|requests?\b)/iu.test(primary[i]!)
+    ).slice(0, 3) : [];
+    return { main, constraint, figures };
   });
   // Compare like-for-like platform statements only. Never turn project
   // records, document leads, or a missing assertion into a denial.
@@ -221,11 +227,17 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
         {!conflicts.length && platformMismatch && [...platformMismatch.yes, ...platformMismatch.no].map(reference)}</p>}
       {comparison && sourceRows.size > 1 && <section>
         <h4>按来源对照</h4>
-        {evidence.map(({ main, constraint }, index) =>
+        {evidence.map(({ main, constraint, figures }, index) =>
           <div key={index}><strong>来源 {index + 1}</strong>
-            {main === undefined ? <p>缺少可单独核对的能力说明。</p> :
+            {figures.map(i => <p key={i} data-quoted-measurement>
+              {label(claims[i]!)} · {primary[i]} {reference(i)}
+              <small> · {citationNote(i)}</small>
+              {claims[i]!.quotes.slice(1).map((q, n) => <span key={n}>　附带条件或更正　{q} </span>)}
+            </p>)}
+            {figures.length ? null : main === undefined ? <p>缺少可单独核对的能力说明。</p> :
               <p>能力线索　{label(claims[main]!)} · {primary[main]} {reference(main)}</p>}
-            {constraint === undefined ? <p>运行条件待核对。</p> :
+            {constraint === undefined ? (figures.length ? null : <p>运行条件待核对。</p>) :
+              figures.includes(constraint) || figures.some(i => claims[i]!.quotes.slice(1).includes(primary[constraint]!)) ? null :
               <p>前提与限制　{primary[constraint]} {reference(constraint)}
                 {claims[constraint]!.gaps.length > 0 && <small> · {citationNote(constraint)}</small>}</p>}
           </div>)}
@@ -234,7 +246,7 @@ export function ResearchReport({ question, report, task, onDenied, onWatch }: {
         {relevantPlatform < 0 ? "先补齐目标环境的兼容性说明，再决定是否试跑。" :
           <>先核对 {Array.from(platforms).join("、")} 的适用条件 {reference(relevantPlatform)}，
             满足条件后再安排隔离试跑，记录成功标准与结果。</>}</p>}
-      {answer ? <>
+      {answer && !(sourceRows.size > 1 && !trial && !replacement && evidence.every(row => row.figures.length)) ? <>
         <p><strong>{answer.verdict === "trial" && !conflicts.length && !platformMismatch && capabilities.length ? "建议先做隔离试跑" : "建议暂缓采用，先核对限制"}</strong>{" "}
           {[...capabilities, ...answer.limitations].map(id => order.get(id)! - 1).filter(relevant).map(reference)}</p>
         {capabilities.length > 1 && comparison && !conflicts.length && <p>建议验证顺序　{capabilities.map(id =>

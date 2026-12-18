@@ -213,7 +213,9 @@ function TaskView({ task, pending, onControl, onRevise, onWatch, onDenied }: {
           Array.from(task.question).slice(0, 46).join("") + "…"}</h2>
         {task.question.length > 60 && <details data-question><summary>完整问题</summary>{task.question}</details>}
         {reason && <p className={status === "completed" ? "research-note" : "research-warning"} data-research-reason>
-          {reasons[reason] ?? "本轮已停止，请核对执行记录。"}
+          {reason === "missing_source" && report?.checked.length && !report.unchecked.length
+            ? "已查阅所列来源，现有依据仍不足以回答全部问题。"
+            : reasons[reason] ?? "本轮已停止，请核对执行记录。"}
           {(reason === "unauthorized" || reason === "evidence_blocked") && <>
             仅本地资料不能送模。若使用私密资料，请先确认版本和目标模型。<ResearchPrivacyLink slot={task.slotName} />
           </>}

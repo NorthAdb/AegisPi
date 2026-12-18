@@ -28,6 +28,12 @@ const verify = "请在目标项目和环境中复验，补齐版本、平台、�
 function scoped(f: Fact): Fact {
   if (f.record || f.gaps.length) return f;
   const line = f.unit.text;
+  // A sample size can match the generic "product 1" release grammar.
+  // Never construct a release watch from an explicit counted sample.
+  const sample = /^(\p{L}+)\s+(\d+)\s*(?:页|条|个|份|组|次)\s*(?:的)?(?:样本|记录|文档|数据|测试|请求)/u.exec(line);
+  if (sample && !f.polarity && sample[1] === f.subject && sample[2] === f.version) {
+    return { ...f, subject: "", version: null };
+  }
   const suffix = /\s+(\w+)(?=[。.!！]*$)/u.exec(line);
   const parsed = suffix && architecture.test(suffix[1]!) && !f.polarity
     ? parseFact({ ...f.unit, text: line.slice(0, suffix.index) }, f.context) : f;

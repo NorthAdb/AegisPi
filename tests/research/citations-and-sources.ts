@@ -2,6 +2,8 @@ import { evidencePool, synthesis } from "../../src/runtime/research-synthesis.ts
 import assert from "node:assert/strict";
 
 const pool = evidencePool([{claimId: "frozen", quotes: ["Atlas supports Linux."]}]);
+const caveat = evidencePool([{ claimId: "limited", quotes: ["两组没有控制缓存状态，不能断言页数造成差异。"] }]);
+assert.equal(caveat[0]?.limitationOnly, true);
 const answer = {verdict: "trial", next: "installation", capabilities: [1], limitations: []};
 assert.deepEqual(synthesis(answer, pool)?.capabilities, ["frozen"]);
 assert.equal(synthesis({...answer, capabilities: [2]}, pool), undefined);

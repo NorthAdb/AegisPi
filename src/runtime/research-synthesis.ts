@@ -48,7 +48,7 @@ export function evidencePool(rows: Evidence[], question = "") {
     const limitationOnly = row.origin === "personal_judgment" || row.appliesTo?.polarity === "no" ||
       row.assessment?.support === "refuted" || row.assessment?.support === "needs_review" && !lead ||
       !!row.gaps?.some(gap => gap !== "scope_incomplete") ||
-      /没有在我的|尚未实测|未验证|不支持|暂不|不兼容|需要|最低|\b(?:cannot|not|never|unsupported|requires?|minimum|incompatible|doesn't)\b|>=/iu.test(quote);
+      /没有在我的|尚未实测|未验证|不能|无法|不支持|暂不|不兼容|需要|最低|\b(?:cannot|not|never|unsupported|requires?|minimum|incompatible|doesn't)\b|>=/iu.test(quote);
     return [{ id: i + 1, quote, claimId: row.claimId, rank, source: source.number, limitationOnly, lead }];
   }).sort((a,b) => a.rank - b.rank).slice(0, 18).map(({rank, ...entry}) => entry);
 }
