@@ -2,6 +2,8 @@
 
 [快速启动](../../README.md#双端快速启动) · [使用与升级](GUIDE.md) · [系统设计与代码入口](ARCHITECTURE.md) · [终审记录](FINAL-REVIEW.md) · [开发手册](DEVELOPMENT.md)
 
+[4.0.1 体验审计](QUALITY-AUDIT-4.0.1.md) · [知识与研究验证](QUALITY-CD-4.0.1.md) · [检索性能与使用体验验证](QUALITY-E-4.0.1.md)
+
 **M0 至 M4 已完成技术签收。** [PR #3](https://github.com/NorthAdb/AegisPi/pull/3) 合并于 `c90fd9f`，治理库 v24。查看[签收范围、复验结果和回退步骤](M3-M4-FINAL-REPORT.md)。R06 独立终审通过，见 [v4.0.0 发布说明与已知边界](RELEASE-NOTES.md)。长期个人收益仍需自然任务对照。
 
 <a id="next"></a>
