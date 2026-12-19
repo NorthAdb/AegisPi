@@ -6,9 +6,9 @@
 
 ## 用户可以完成的操作
 
-- 从归档详情或「对话」[发起研究](M3-USER-GUIDE.md)。先核对材料、工具、模型、费用和时间。关闭浏览器后可在工作台回看。授权变化、执行中断或未知账务可能阻止继续。
+- 从归档详情或「对话」[发起研究](../../M3-USER-GUIDE.md)。先核对材料、工具、模型、费用和时间。关闭浏览器后可在工作台回看。授权变化、执行中断或未知账务可能阻止继续。
 - 查看只读报告里的原话、证据缺口、费用和复验建议。已完成表示约定范围已查，外部声明不能代替项目实测。历史报告保留原判断，旧结论涉及撤回或环境范围时，重新确认材料后新建修订。
-- 从已采纳结论或明确的复验项[建立关注](M4-USER-GUIDE.md)，核对首次记录、最近检查和提醒。若需修订 Wiki，仍从原采集条目核对依据与 Diff，手改冲突保留原页。
+- 从已采纳结论或明确的复验项[建立关注](../../M4-USER-GUIDE.md)，核对首次记录、最近检查和提醒。若需修订 Wiki，仍从原采集条目核对依据与 Diff，手改冲突保留原页。
 
 ## 验收依据
 
@@ -18,9 +18,9 @@
 | R04–R06 | 授权范围、原话定位、项目实测条件、只读报告与合法提案分离 | 通过。未开放计算或报告直接写回 |
 | H01–H02 | 基线、同文、变化、重放、取消、规则复判与未知状态 | 通过。模型只建议引文，宿主判定条件 |
 | H03–H04 | 旧证据、过期与手改、隔离恢复、切换模型和重建索引 | 通过。保留缺失项和在途任务 |
-| H05 | [三臂计分](../../evals/v4-m4/README.md)及无样本状态 | 计分验证通过。自然任务收益未签收 |
+| H05 | [三臂计分](../../../../evals/follow/README.md)及无样本状态 | 计分验证通过。自然任务收益未签收 |
 
-固定输入见 [R01–R06](../../evals/v4-m3/acceptance-contract.json) 和 [H01–H05](../../evals/v4-m4/acceptance-contract.json)。[M3 过程记录](M3-RESULTS.md)、[M4 过程记录](M4-RESULTS.md)、[原始八帧对照](INTEGRATION-AUDIT.md)和[云端交接归档](history/m3-m4/CLOUD-DELIVERY.md)仅描述各自受审版本。
+固定输入见 [R01–R06](../../../../evals/research/acceptance-contract.json) 和 [H01–H05](../../../../evals/follow/acceptance-contract.json)。[M3 过程记录](M3-RESULTS.md)、[M4 过程记录](M4-RESULTS.md)、[原始八帧对照](INTEGRATION-AUDIT.md)和[云端交接归档](CLOUD-DELIVERY.md)仅描述各自受审版本。
 
 ### 独立反例与回归
 
@@ -38,7 +38,7 @@
 - [首轮修复 23ee94d](https://github.com/NorthAdb/AegisPi/actions/runs/49232433976) 在两端暴露英文问句回归。Windows G05 等待检索命中超时，Linux Watchdog 增量 p95 为 34.16 ms，同机 M2 对照为 22.54 ms，均超过 20 ms。后两项未确定唯一根因，验收阈值保持原样。
 - [最终候选 6132b89](https://github.com/NorthAdb/AegisPi/actions/runs/49233592206) 首轮 10/10。Linux 与 Windows 的 M3 必跑命令分别为 20、51 条，M4 分别为 18、20 条，合计 109 条退出 0，共采集 816 张截图。Linux Watchdog 候选和后置 M2 对照为 10.45、5.08 ms。另列的旧 M2 Windows 对照有 6 项浏览器诊断失败。部分原始 CDP 字体样本为空，保留独立字形核验。截图数量不代表逐张人工确认。
 - Windows 本机 `node tests/stage3/run-all.ts --evidence-dir <独立证据目录>` 退出 0，覆盖 49 项专项、演示及 8 组历史回归。运行从 `23ee94d` 开始，期间应用了问句修正。修正后另跑 M3、M4 证据测试与范围重放，均退出 0。固定最终 SHA 的本机完整 Stage 3 重跑为 NOT_RUN。
-- [合并提交 CI](https://github.com/NorthAdb/AegisPi/actions/runs/49238428718) 与候选分开保留。首轮 Linux M3 在登录前等待浏览器调试接口超时，未生成研究截图。复跑情况见该运行的尝试记录。命令、平台和计分方法见[测试说明](../../tests/README.md)。共享浏览器选择、字体输入和 PNG 采集，保留各阶段的预登记分母和独立断言。
+- [合并提交 CI](https://github.com/NorthAdb/AegisPi/actions/runs/49238428718) 与候选分开保留。首轮 Linux M3 在登录前等待浏览器调试接口超时，未生成研究截图。复跑情况见该运行的尝试记录。命令、平台和计分方法见[测试说明](../../../../tests/README.md)。共享浏览器选择、字体输入和 PNG 采集，保留各阶段的预登记分母和独立断言。
 
 ## 合并后体验复核
 

@@ -114,6 +114,6 @@ sequenceDiagram
 - **治理库** `aegis-gov.sqlite` 保存业务记录，使用 WAL、FULL 和外键检查。检索索引可以重建，来源、授权和账务需要保留。
 - **执行库** `pi-durable.sqlite` 使用 WAL 和 NORMAL，由 Pi 持有。运行时通过适配器接入，业务模块不直接读取私有表。
 
-先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](GUIDE.md#升级与恢复)在隔离副本中核对两库配对、恢复权限和未决账务。旧版程序与新版数据库不可随意混用。
+先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。旧版程序与新版数据库不可随意混用。
 
 [双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [候选版审查记录](FINAL-REVIEW.md)

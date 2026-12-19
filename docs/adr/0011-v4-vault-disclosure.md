@@ -4,7 +4,7 @@
 
 ## 为什么要改
 
-[Vault 工具](../../src/runtime/vault-workspace.ts) 用一个布尔值表示敏感性。[v3 测试](../../tests/v3/run-trust-profile-and-vault-writer.ts)证明，指定版本的 `sensitivity: local-only` 可以经授权发给模型。工具列目录还会返回未获准文件名和大小。[归档](../../src/capabilities/cognitive/capture.ts)只存 `sensitive`，旧记录无法区分“禁止披露”和“可询问授权”。只扩充键名会保留这三个问题。
+[Vault 工具](../../src/runtime/vault-workspace.ts) 用一个布尔值表示敏感性。[v3.1.1 测试](https://github.com/NorthAdb/AegisPi/blob/v3.1.1/tests/v3/run-trust-profile-and-vault-writer.ts)证明，指定版本的 `sensitivity: local-only` 可以经授权发给模型。工具列目录还会返回未获准文件名和大小。[归档](../../src/capabilities/cognitive/capture.ts)只存 `sensitive`，旧记录无法区分“禁止披露”和“可询问授权”。只扩充键名会保留这三个问题。
 
 另一条路径经[认知流水线](../../src/runtime/cognitive-pipeline.ts)和[雷达](../../src/capabilities/cognitive/radar.ts)发送 [Wiki 索引摘要](../../src/capabilities/cognitive/wiki-store.ts)。即使删除某个搜索命中，标题和摘要也可能从这里进入请求。披露判断必须跟随来源，覆盖整个出站载荷。
 
@@ -60,4 +60,4 @@
 | 接入新索引与发送前 | 为新路径重复适用反例。添加足以占满前五且改变词频的受限页，比较可见标题、排名、窗口、计数、覆盖和版本。再查同一页的本地正例。扫描拒绝和容量超限分列。检查实际模型载荷连同工具错误、摘要和文件名均无禁发标记 |
 | C2 集成后 | 经真实同源 HTTP 完成搜索、定位、改版、撤权、重授和跨会话重放。对照过期索引及缓存，验证 404 与 409。用户可本地看到仅本地页，同次相关模型请求不含该页。另测无权限用户、非同源和旧引用 |
 
-先通过前两行及 G01、G04 才可接入新路径。新增路径在隔离夹具通过第三行后方可启用。最后一行与前三行合并签收完整 K05。详见 [M1 交接](../v4/M1-HANDOFF.md)。本 ADR 不解冻既有路径，不变更依赖、锁文件、扫描规则或凭据边界。
+先通过前两行及 G01、G04 才可接入新路径。新增路径在隔离夹具通过第三行后方可启用。最后一行与前三行合并签收完整 K05。详见 [M1 交接](../v4/history/m1/M1-HANDOFF.md)。本 ADR 不解冻既有路径，不变更依赖、锁文件、扫描规则或凭据边界。

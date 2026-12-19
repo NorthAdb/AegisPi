@@ -1,6 +1,6 @@
 # AegisPi v2 · R-01 真实 DeepSeek 阶段三全链联调与 R-02 前置核对报告
 
-> **记录口径**：本报告严格遵守 [AGENTS.md](../../../AGENTS.md) 第 5 条与 [TASKBOOK-3-STAGE3.md 第十节](../TASKBOOK-3-STAGE3.md#十合并后真实服务联调与总签收独立执行) 要求。本轮仅针对 **真实 DeepSeek（`deepseek-flash`）** 取得显式授权并独立执行，**未启用**真实 Gmail 与真实 GitHub MCP；所有真实 API Key 仅由所有者在本机通过 Windows DPAPI 录入，零凭据、零真实隐私正文进入本仓库或日志。本报告所列均为 **v2 本次实测结果**，与历史 v1 基线（`327/327`、`selfuse 31/31`）及阶段三本地替身门禁成绩严格分列。
+> **记录口径**：本报告严格遵守 [AGENTS.md](../../../AGENTS.md) 第 5 条与 [TASKBOOK-3-STAGE3.md 第十节](https://github.com/NorthAdb/AegisPi/blob/v2-zero-trust-runtime-baseline/docs/v2/TASKBOOK-3-STAGE3.md) 要求。本轮仅针对 **真实 DeepSeek（`deepseek-flash`）** 取得显式授权并独立执行，**未启用**真实 Gmail 与真实 GitHub MCP；所有真实 API Key 仅由所有者在本机通过 Windows DPAPI 录入，零凭据、零真实隐私正文进入本仓库或日志。本报告所列均为 **v2 本次实测结果**，与历史 v1 基线（`327/327`、`selfuse 31/31`）及阶段三本地替身门禁成绩严格分列。
 
 ---
 

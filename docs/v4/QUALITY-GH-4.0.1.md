@@ -1,5 +1,7 @@
 # v4.0.1 G、H 批联合复验
 
+> 历史记录，保留当时的版本、结论和未验证项。当前状态见 [v4.0.1 发布说明](RELEASE-NOTES-4.0.1.md)。
+
 本轮以 63beb2d 为基准，在 Windows 11、Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi SDK 1.10.0 上复验。计费与流式发布的约束见 [ADR-0022](../adr/0022-budget-and-latency.md)。
 
 ## 对话速度

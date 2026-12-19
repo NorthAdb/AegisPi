@@ -1,6 +1,6 @@
 # AegisPi v4 M1 最终交付与独立签收报告
 
-> 历史归档 · 保留原提交的结论及复跑条件。当前状态见[正式签收](../../M1-FINAL-REPORT.md)。
+> 历史归档 · 保留原提交的结论及复跑条件。当前状态见[正式签收](M1-FINAL-REPORT.md)。
 
 本报告面向架构负责人独立复核，汇总 `codex/v4` 在交接提交 `0c9d95b` 之后完成的全部 M1 剩余开发、遗留问题排查修复、G05 全站前端重构、双端实测与 GitHub Actions 验证结果。当前严格停留在 **M1**，未启动 M2。
 
@@ -9,7 +9,7 @@
 ## 1. 仓库状态、提交序列与回退点
 
 - **分支**：`codex/v4`（基线起点：`v3.1.1` / `ac333f0`；本批交接起点：`0c9d95b`）
-- **首轮候选** `83471ad` 和报告 `218a94e` 保留追溯。首轮测试未覆盖 A01、A02 的竞态，A03 部分证据不足。以下第 1～6 节原始数字按标注提交解读，整改后的实测见[审计复验](../../M1-AUDIT-RETEST.md)。
+- **首轮候选** `83471ad` 和报告 `218a94e` 保留追溯。首轮测试未覆盖 A01、A02 的竞态，A03 部分证据不足。以下第 1～6 节原始数字按标注提交解读，整改后的实测见[审计复验](M1-AUDIT-RETEST.md)。
 - **审计后候选** `61a38c3` 恢复命中重读，`0107595` 隔离搜索批次，`b7f3f15` 修复回执提示并补充 G05，`38f3e59` 增补 Linux 门禁。
 - **工作区与历史纪律**：
   - 未修改 `package.json`、`package-lock.json`、`web/package.json`、`web/package-lock.json`、`src/governance/approvals.ts`、`src/governance/effects.ts`、`evals/v4-m0/b02-v3-baseline.json`、`docs/v4/M1-K06.json`
@@ -114,7 +114,7 @@
 | **G02** | `83471ad` | Win + Linux | `node tests/stage3/run-shadow-replay.ts` | 0 | 影子回放 5 题录制匹配，生产 9 表增量 `0`，外部替身 `0` | `tests/stage3/run-shadow-replay.ts`、CI `49071557273` | **PASS** |
 | **G03** | `83471ad` | Win + Linux | 全部替身/隔离合成套件 + `eval:cognitive-bench:ci` | 0 | 0 次真实付费模型调用，0 真实外网写入，隔离目录自动清理 | CI `49071557273` | **PASS** |
 | **G04** | `83471ad` | Win + Linux | `typecheck`（两端）、`build --prefix web`、`test:sdk-compat`、`run-all.ts --check-foundation`、`run-g04-cli-boundary.ts`、`run-docker-lifecycle.ts`、`run-ux-crash-e2e.ts` | 0 | 分层 14/14 夹具通过；冻结路径与锁文件哈希 0 漂移；SDK 金丝雀全过；三断点强杀恢复 `smtp=0` | CI `49071557273` | **PASS** |
-| **G05** | `83471ad` | Windows 和 Linux 各按实跑范围 | `tests/v4/run-g05-browser-e2e.ts`、收件箱与浏览器兼容套件 | 0 | 初版 34+34 张截图，键盘路径含鼠标步骤，未测真人误点 | [审计补测](../../M1-AUDIT-RETEST.md) | 首轮证据不足 |
+| **G05** | `83471ad` | Windows 和 Linux 各按实跑范围 | `tests/v4/run-g05-browser-e2e.ts`、收件箱与浏览器兼容套件 | 0 | 初版 34+34 张截图，键盘路径含鼠标步骤，未测真人误点 | [审计补测](M1-AUDIT-RETEST.md) | 首轮证据不足 |
 | **G06** | *(终交)* | Win + Linux | 文档审校 + 最终提交 CI 验证 | 0 | `README.md`、`M1-RESULTS.md`、`tests/README.md`、`M1-FINAL-REPORT.md`、`k06-final-windows.jsonl`、`scale-benchmark.json` 齐全 | `docs/v4/` | **PASS** |
 
 ---
@@ -236,7 +236,7 @@
 | **检索与同源接口（K01–K06 / C2）** | 待复核 | 单次读取仅适用于无变化对账。普通查询对命中候选重读核验。双预算成绩与开销见审计复验。 |
 | **G05 全站前端重构** | 待复核 | 保留改版前后截图。补测乱序响应、撤权、连续键盘、丢回执、触控、焦点和缩放。 |
 | **工程质量（G02–G04 / G06）** | 待复核 | 依赖、锁文件、冻结基线维持原值。各次运行按实际命令及提交区分。 |
-| **M1 整体结论** | 提交独立复审 | 以[整改后复验](../../M1-AUDIT-RETEST.md)为准，维持 M1，未启动 M2。 |
+| **M1 整体结论** | 提交独立复审 | 以[整改后复验](M1-AUDIT-RETEST.md)为准，维持 M1，未启动 M2。 |
 
 ### 明确未覆盖范围（诚实标注 `NOT_RUN`）
 

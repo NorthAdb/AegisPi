@@ -1,10 +1,10 @@
 # M1 分段实测
 
-> 历史归档 · 保留原提交的结论及复跑条件。当前状态见[正式签收](../../M1-FINAL-REPORT.md)。
+> 历史归档 · 保留原提交的结论及复跑条件。当前状态见[正式签收](M1-FINAL-REPORT.md)。
 
-**最新候选**　[审计复验](../../M1-AUDIT-RETEST.md)记录 `218a94e` 后的修复与重测。下文 `83471ad` 的搜索缓存实现及其延迟只用于历史比较。原始 B02、M1-K06 和首轮证据均保留。
+**最新候选**　[审计复验](M1-AUDIT-RETEST.md)记录 `218a94e` 后的修复与重测。下文 `83471ad` 的搜索缓存实现及其延迟只用于历史比较。原始 B02、M1-K06 和首轮证据均保留。
 
-以 [交接单](../../M1-HANDOFF.md) 为判据。以下本机记录均为 Windows x64，Node 22.23.5、npm 10.9.9、SQLite 3.54.1，使用临时 Vault、合成资料和回环替身。未用真实模型。未列为通过的项目不能据此签收。
+以 [交接单](M1-HANDOFF.md) 为判据。以下本机记录均为 Windows x64，Node 22.23.5、npm 10.9.9、SQLite 3.54.1，使用临时 Vault、合成资料和回环替身。未用真实模型。未列为通过的项目不能据此签收。
 
 ## C1 与首批 K05
 
@@ -117,9 +117,9 @@ K04 失败作业原样复跑成功。后续 [K06 首轮 CI](https://github.com/N
 | G02、G03 | 通过 | 影子回放与隔离合成夹具，未调用付费模型 |
 | G04 | 通过 | 分层、冻结及完整性、构建、SDK、Docker 与浏览器回归 |
 | G05 | NOT_RUN（交接时）→ PASS（见下方终验） | 交接时单独拆出；下方收尾阶段已完成全站重构、前后对照与双端浏览器 E2E |
-| G06 | 已提交 | 本文、JSON、[最终报告](../../M1-FINAL-REPORT.md)与 tests/README.md 的复跑命令 |
+| G06 | 已提交 | 本文、JSON、[最终报告](M1-FINAL-REPORT.md)与 tests/README.md 的复跑命令 |
 
-建议复核 C1、M1 检索接口与 G05 前端重构，整体见[M1 最终交付报告](../../M1-FINAL-REPORT.md)。公开合成测试不代表真实 Vault 的质量和开销。
+建议复核 C1、M1 检索接口与 G05 前端重构，整体见[M1 最终交付报告](M1-FINAL-REPORT.md)。公开合成测试不代表真实 Vault 的质量和开销。
 
 ## 最终收尾：遗留问题处理、G05 前端重构与双端复验
 
@@ -129,4 +129,4 @@ K04 失败作业原样复跑成功。后续 [K06 首轮 CI](https://github.com/N
 - **K04 重复读盘消除与规模实测（`8ed24bd`、`408cf64`）**：在 `src/capabilities/workspace/reader.ts` 新增 `listWorkspaceFilePaths()`，`src/capabilities/cognitive/wiki-index.ts` 的 `reconcile()` 改用路径枚举（对账 21 页无变化读取由 `42 次 / 66,754 B` 降至 `21 次 / 33,377 B`，严格每文件 1 次含权限/扫描/TOCTOU 核验的读取），`search()` 同步复用当次调用 `visible` 缓存消除命中页二次读盘。新增 `evals/v4-m1/bench-scale.ts` 实测 21/50/100/200 合成页线性读盘、查询 0 FTS 写入与单页增改删固定 `14/27/13` 次 SQLite 变更，结果见 [scale-benchmark.json](../../evidence/M1/scale-benchmark.json)。
 - **G05 改版前基线截图与全站重构（`408cf64`、`20b50ac`、`64f8d8b`、`05da5e5`、`83471ad`）**：在改动任何生产前端文件前，于未改构建 `0c9d95b` 上采集 34 张同数据基线截图至 `docs/v4/evidence/M1/before/`；随后完成石墨深色/冷白浅色主题、斜切品牌标志、钴蓝选中态、PWA `aegispi-static-v2` 升级、`#0f1218` 主题色、无首屏闪烁主题切换、“等你处理”两栏主从结构与“工作台”独立 C2 全文搜索/定位、四视图统一打磨及 R14B 币种选择器显式标记修复，于 `05da5e5` 采集 34 张改版后同数据截图至 `docs/v4/evidence/M1/after/`（全部 `overflow: 0`、零控制台/CSP/外链报错）。新增 `tests/v4/run-g05-browser-e2e.ts` 并接入 `.github/workflows/ci.yml`。
 - **最终冻结候选 `run-k06.ts --full`（`83471ad`）**：Windows 实测另存为 [k06-final-windows.jsonl](../../evidence/M1/k06-final-windows.jsonl)，`status: "PASS"`，`comparable` 与 `product` 质量指标与 `M1-K06.json` 逐项完全一致（全量 Recall `0.9875`、MRR `1.0000`、覆盖 `39/40`、首条 `39/40`、保留集 `17/17`、无答案误报 `0/6`）。同轮对照中，无变化对账由 `k04` 的 `42 次 / 66,754 B / 171.2 ms` 降至 `21 次 / 33,377 B / 101.0 ms`；冷启动端到端 p50 由 `408.3 ms` 降至 `266.8 ms`；暖查询 p50 为 `100.3 ms`（`product` `99.9 ms`），较同轮 v3 `207.8 ms` 降约 51.7%，查询 FTS 写入保持 `0`。
-- **双端全量 CI 验证**：推送 `83471ad` 触发的 Linux GitHub Actions [49071557273](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273) 四项作业（`historical-m0`、`typecheck-build-sdk`、`linux-core-and-v3-gates`、`linux-docker-and-browser-e2e`）首次全部成功。完整签收汇总与证据索引见 [M1-FINAL-REPORT.md](../../M1-FINAL-REPORT.md)。
+- **双端全量 CI 验证**：推送 `83471ad` 触发的 Linux GitHub Actions [49071557273](https://github.com/NorthAdb/AegisPi/actions/runs/49071557273) 四项作业（`historical-m0`、`typecheck-build-sdk`、`linux-core-and-v3-gates`、`linux-docker-and-browser-e2e`）首次全部成功。完整签收汇总与证据索引见 [M1-FINAL-REPORT.md](M1-FINAL-REPORT.md)。

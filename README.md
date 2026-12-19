@@ -7,7 +7,7 @@
 
 **查资料，核对原文，维护你的 Obsidian 笔记。**
 
-[快速启动](#双端快速启动) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [文档](docs/README.md)
+[快速启动](#双端快速启动) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [文档中心](docs/README.md)
 
 <a href="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4"><img alt="v4 CI" src="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=v4"></a> <img alt="Node.js 22.23.5" src="https://img.shields.io/badge/Node.js-22.23.5-276749"> <img alt="Windows 和 Linux" src="https://img.shields.io/badge/Windows_%C2%B7_Linux-3154AB">
 
@@ -108,10 +108,12 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 
 ## 双端快速启动
 
-准备 Git、Node.js **22.23.5**（内置 SQLite **3.54.1**）与 npm **10.9.9**。首次体验建议用独立数据目录和空的 `AegisWiki` 文件夹。完整沙箱与浏览器测试另需 Docker 和 Edge 或 Chromium。
+**已有数据？** 先看[升级清单](docs/v4/OPERATIONS.md#upgrade)。旧教程的 `AegisPi-v4` 和 Windows 默认的 `AegisPi` 是两个目录。请沿用原目录，避免在同一端口看到一个空白实例。
+
+以下只适用于**首次安装**。准备 Git、Node.js **22.23.5**（SQLite **3.54.1**）与 npm **10.9.9**。普通 Standard 笔记操作无需 Docker。完整沙箱和浏览器测试另需 Docker、Edge 或 Chromium。
 
 ```sh
-git clone --branch v4 https://github.com/NorthAdb/AegisPi.git
+git clone --branch v4.0.1 https://github.com/NorthAdb/AegisPi.git
 cd AegisPi
 node -p "process.versions.node + ' / SQLite ' + process.versions.sqlite"
 npm --version
@@ -120,22 +122,30 @@ npm ci --prefix web
 npm run build --prefix web
 ```
 
-**Windows · PowerShell**　前台启动，打开浏览器并将登录口令复制到剪贴板。
+克隆标签会进入分离 HEAD，适合运行固定版本。请保留当前页面以便查阅更新后的部署说明。版本不符或任一步失败时先停止。Windows PowerShell 可将 `npm` 换成 `npm.cmd`。选择下面一个平台，在仓库根目录操作。已有同名目录时先核对用途。
+
+**Windows · PowerShell**　后台启动，登录前把口令复制到剪贴板。
 
 ```powershell
-.\scripts\start-local.ps1 -NodeExe (Get-Command node.exe).Source -DataDir "$env:LOCALAPPDATA\AegisPi-v4" -OpenBrowser -CopyConsoleToken
+$node = (Get-Command node.exe).Source
+$data = Join-Path $env:LOCALAPPDATA 'AegisPi'
+.\scripts\manage-local.ps1 -Action start -NodeExe $node -DataDir $data -Port 4310
 ```
 
-**Linux · Bash**　后台启动，默认生成的登录口令保存在当前用户的[私有运行目录](docs/v4/GUIDE.md#登录与启停)。
+确认启动成功后执行 `.\scripts\manage-local.ps1 -Action copy-token -DataDir $data`。粘贴登录后清理剪贴板。[日常启停和自启](docs/v4/OPERATIONS.md#windows)
+
+**Linux · Bash**　后台启动，使用独立于代码目录的数据路径。
 
 ```bash
-export AEGISPI_STAGE=3
+export AEGISPI_STAGE=3 AEGISPI_PORT=4310
 export AEGISPI_DATA_DIR="$HOME/.local/share/aegispi-v4"
 bash scripts/manage-local.sh start
 bash scripts/manage-local.sh status
 ```
 
-打开 [本机控制台](http://127.0.0.1:4310)。在「设置 → 工作区与预算」选择 **Standard**，绑定已创建的 `AegisWiki` 目录，设置预算。再到「设置 → 模型」选择供应商并配置凭据。[如何找到登录口令和停止宿主](docs/v4/GUIDE.md#登录与启停)
+[找到 Linux 登录口令及管理同一实例](docs/v4/OPERATIONS.md#linux)。新终端需恢复同一组变量。
+
+打开 [本机控制台](http://127.0.0.1:4310)。在「设置 → 工作区与预算」选择 **Standard**，绑定已创建的 `AegisWiki` 目录，设置预算。再到「设置 → 模型」选择供应商并配置凭据。[配置模型、输出上限和预算](docs/v4/GUIDE.md#models)
 
 **试一次投递**　在「等你处理 → 投递资料」粘贴下面两段公开示例，保留中间的空行。
 
@@ -188,13 +198,13 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 相关页排在首位，返回的片段仍可能缺少关键限定语。例如有一问找到了中文背景页，却漏掉了没有查询原词的英文直接证据。无答案问题误报 **0 / 6**。这些结果衡量检索表现，个人长期使用收益仍待[自然任务对照](evals/follow/README.md)。
 
-[冻结快照](evals/retrieval/frozen-results.json) · [逐阶段对照与例外](docs/v4/history/m1/M1-RESULTS.md#k06-首次冻结与逐题复核) · [终审记录与未覆盖项](docs/v4/FINAL-REVIEW.md)
+[冻结快照](evals/retrieval/frozen-results.json) · [逐阶段对照与例外](docs/v4/history/m1/M1-RESULTS.md#k06-首次冻结与逐题复核) · [v4.0.1 验收与限制](docs/v4/RELEASE-NOTES-4.0.1.md)
 
 ### 继续探索
 
 | 如果你想 | 推荐阅读 |
 | --- | --- |
-| 日常使用，排查异常或迁移数据 | [使用指南](docs/v4/GUIDE.md) · [研究](docs/v4/M3-USER-GUIDE.md) · [关注](docs/v4/M4-USER-GUIDE.md) |
+| 日常使用，排查异常或迁移数据 | [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [研究](docs/v4/M3-USER-GUIDE.md) · [关注](docs/v4/M4-USER-GUIDE.md) |
 | 理解设计取舍 | [架构导读](docs/v4/ARCHITECTURE.md) · [产品蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决议](docs/README.md) |
 | 修改代码或复现问题 | [仓库约束](AGENTS.md) · [开发手册](docs/v4/DEVELOPMENT.md) · [测试命令](tests/README.md) · [阶段签收](docs/v4/README.md#m0-results) |
 

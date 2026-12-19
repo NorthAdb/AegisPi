@@ -1,6 +1,6 @@
 # M2 可信知识修订 · 签收记录
 
-2026-12-13，`codex/v4`，产品提交 `1527c37`，治理库 v22。**通过 M2 合成验收。** 保留 [开工基线](M2-HANDOFF.md)、[云端后端阶段记录](M2-CORE-RESULTS.md)和 [C3、C5、E01～E07 契约](DEVELOPMENT.md#m2)。未开始 M3、M4。
+2026-12-13，`codex/v4`，产品提交 `1527c37`，治理库 v22。**通过 M2 合成验收。** 保留 [开工基线](M2-HANDOFF.md)、[云端后端阶段记录](M2-CORE-RESULTS.md)和 [C3、C5、E01～E07 契约](../../DEVELOPMENT.md#m2)。未开始 M3、M4。
 
 ## 交付与裁决
 
@@ -14,7 +14,7 @@
 | `caad045`、`14be7e7` | 同源额外四例独立断言，原 PR 合并，保留原有历史提交 |
 | `5b56625`、`da43af2`、`1527c37` | 接入双边审阅、重建和工作台，新增浏览器 CI、来源定位及核对信息 |
 
-审计包的独立脚本为本机临时复验，未发布重复夹具。三个脚本在原候选分别退出 1，修复后分别退出 0。原有场景及新增断言的复现入口均已纳入[仓库测试](../../tests/README.md)。
+审计包的独立脚本为本机临时复验，未发布重复夹具。三个脚本在原候选分别退出 1，修复后分别退出 0。原有场景及新增断言的复现入口均已纳入[仓库测试](../../../../tests/README.md)。
 
 ## 功能验收
 
@@ -43,7 +43,7 @@
 
 进入 **等你处理 → 提案 → 核对依据**。对照新旧原句和适用范围，在「来源与位置」核对快照、定位、UTF-8 半开区间和判定方式，再读局部 Diff。只有可写入的采集修订拿到同会话审阅引用才可批准。切换、刷新、重建和过期清除引用。巡检沿用单独的受控入口。结果未知时先人工核对，避免重复提交。
 
-[只读错稿](evidence/M2/browser/needs-review.png) · [浅色双边审阅](evidence/M2/browser/bilateral.png) · [深色审阅](evidence/M2/browser/dark.png) · [手机 390×844](evidence/M2/browser/mobile.png)
+[只读错稿](../../evidence/M2/browser/needs-review.png) · [浅色双边审阅](../../evidence/M2/browser/bilateral.png) · [深色审阅](../../evidence/M2/browser/dark.png) · [手机 390×844](../../evidence/M2/browser/mobile.png)
 
 浏览器实测一次错稿重建，原版失效，批准 1、拒绝 1、上游变化阻断 1、手改冲突副本 1。工作台可查看冲突副本。引用未进入地址、页面文本或浏览器持久存储。首轮扩展测试在关联索引尚未收录新增页时失败，改成启动前准备夹具。后续发现被手改页兼为另一引用的上游，旧修订安全失效。测试直接核对依赖记录，将此情形保留为拒绝反例，同时用独立目标验证冲突副本。未放宽来源校验。
 
@@ -66,16 +66,16 @@
 
 ## 检索回归
 
-Windows `node evals/v4-m1/run-k06.ts --full` 退出 0。comparable 和 product 两套结果分别与 [M1 冻结结果](M1-K06.json) 的 rows 逐行深比较，各 46/46 一致。Recall@5 为 39.5/40，MRR 为 40/40，原文覆盖与首条直接支持均 39/40，保留集 17/17，无答案误报 0/6，冷暖查询 FTS 写入 0。既有跨语种缺口仍在。
+Windows `node evals/v4-m1/run-k06.ts --full` 退出 0。comparable 和 product 两套结果分别与 [M1 冻结结果](../../M1-K06.json) 的 rows 逐行深比较，各 46/46 一致。Recall@5 为 39.5/40，MRR 为 40/40，原文覆盖与首条直接支持均 39/40，保留集 17/17，无答案误报 0/6，冷暖查询 FTS 写入 0。既有跨语种缺口仍在。
 
 本轮 product 首查 p50/p95 为 404.2/414.1 ms，暖查 379.1/422.7 ms。同机并行执行回归，较此前单独计时偏慢，不能据此归因于代码改动。未重测单机独占规模上限。
 
 ## 环境、命令与证据
 
-Windows x64，Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Edge 158.0.4370.61、Docker 29.9.2。常规依赖和锁文件未改。用本地锁定 Node，在仓库根目录执行。以下按实际阶段分列，命令详情与脱敏计数见 [Windows 记录](evidence/M2/windows.json)。
+Windows x64，Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Edge 158.0.4370.61、Docker 29.9.2。常规依赖和锁文件未改。用本地锁定 Node，在仓库根目录执行。以下按实际阶段分列，命令详情与脱敏计数见 [Windows 记录](../../evidence/M2/windows.json)。
 
 - 后端修复和合并期间分批执行专项、Week 1/2 和相关回归。Week 2 启动时提交为 `caad045`，执行期间切入集成树，不能视作单一提交的独立复测。Docker 清理 5 个容器和 5 个卷，无残留。
 - 前端集成执行 `npm run build --prefix web`、`npm run typecheck`，退出 0。构建保留 Vite 大块提示。首轮及最终生产构建均用浏览器实测。最终执行 `node tests/v4/run-m2-browser.ts`，可选环境变量 `AEGIS_M2_SCREENSHOTS` 仅控制截图保存。
 - 候选 `da43af2` 启动 M2 重测和 K06，后续 `1527c37` 只补来源信息展示及其浏览器断言，未改服务端或检索。Windows 整套 `tests/stage3/run-all.ts`、整套 UX-Next 与真实模型本轮 NOT_RUN，按受影响范围复跑分项。完整 Linux 工作流与本地分项分别报告。
-- Linux `ubuntu-latest`，同版 Node、npm、SQLite，命令见 [CI 配置](../../.github/workflows/ci.yml)。[修复 PR](https://github.com/NorthAdb/AegisPi/actions/runs/49107445056)、[合并](https://github.com/NorthAdb/AegisPi/actions/runs/49108103322)、[浏览器门禁](https://github.com/NorthAdb/AegisPi/actions/runs/49109237902)、[最终产品](https://github.com/NorthAdb/AegisPi/actions/runs/49109587241) 均通过 4/4 作业。以各次运行中单命令步骤的 success 记录退出 0，不推算组合步骤的内部退出码。
+- Linux `ubuntu-latest`，同版 Node、npm、SQLite，命令见 [CI 配置](../../../../.github/workflows/ci.yml)。[修复 PR](https://github.com/NorthAdb/AegisPi/actions/runs/49107445056)、[合并](https://github.com/NorthAdb/AegisPi/actions/runs/49108103322)、[浏览器门禁](https://github.com/NorthAdb/AegisPi/actions/runs/49109237902)、[最终产品](https://github.com/NorthAdb/AegisPi/actions/runs/49109587241) 均通过 4/4 作业。以各次运行中单命令步骤的 success 记录退出 0，不推算组合步骤的内部退出码。
 - [合并后的改动范围](https://github.com/NorthAdb/AegisPi/compare/7e77829...1527c37)包括后端、CI、合成测试、审阅 UI 和证据。对比 `7e77829`，根目录与前端依赖清单、锁文件、M0 冻结材料、M1-K06.json 均无变动。

@@ -1,5 +1,7 @@
 # AegisPi v4.0.0 · 终审记录
 
+> 历史记录，保留当时的版本、结论和未验证项。当前状态见 [v4.0.1 发布说明](RELEASE-NOTES-4.0.1.md)。
+
 2026-12-16，R06 独立实机终审对 `ca20876b` 给出 **GO，0 项 GA 阻断**。详见[发布说明、工程门禁与维护计划](RELEASE-NOTES.md)。下文保留早期候选版当时的结论及复验范围。
 
 ## 历史记录 · v4.0.0-rc.1
@@ -61,6 +63,6 @@ Windows x64，Node 22.23.5，npm 10.9.9，SQLite 3.54.1，Edge 158.0.4370.61，D
 
 [修复版运行记录](https://github.com/NorthAdb/AegisPi/actions/runs/49273715754) 对应 `9c9469e`，在最后的采集依赖整理之前。最终提交以 [codex/v4 分支运行记录](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Acodex%2Fv4) 中相同 SHA 为准。[工作流](../../.github/workflows/ci.yml)保留历史 M0、Linux 核心与浏览器、两端研究与复查、Watchdog 配对测量。两端覆盖分工不同。
 
-本轮 **NOT_RUN** 包括真实付费模型、个人 Vault 升级、移动真机、真人可用性和 [H05 自用收益](../../evals/v4-m4/README.md)。Windows 本机没有重跑每一条历史命令。真实资料与人工标注留在仓库外。没有自然重复任务时保留“尚无证据”，不以历史 v3 成绩或合成演练替代。
+本轮 **NOT_RUN** 包括真实付费模型、个人 Vault 升级、移动真机、真人可用性和 [H05 自用收益](../../evals/follow/README.md)。Windows 本机没有重跑每一条历史命令。真实资料与人工标注留在仓库外。没有自然重复任务时保留“尚无证据”，不以历史 v3 成绩或合成演练替代。
 
 回退前暂停任务并停机，按[升级与恢复](GUIDE.md#升级与恢复)保留双库与 Vault。`c628290` 是本轮修复前的比较点，退回它会恢复上述误判，旧报告仍须人工核对。

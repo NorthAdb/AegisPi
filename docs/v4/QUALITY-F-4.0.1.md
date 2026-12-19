@@ -1,5 +1,7 @@
 # v4.0.1 候选验收 · 首轮
 
+> 历史记录，保留当时的版本、结论和未验证项。当前状态见 [v4.0.1 发布说明](RELEASE-NOTES-4.0.1.md)。
+
 **暂缓签收。** [草稿 PR #7](https://github.com/NorthAdb/AegisPi/pull/7) 以 v4 为基线。先完成[另一轮独立体验](4.0.1-PILOT.md)，再合并问题、修复并对最终提交重验。本文不替代发布说明。沿用 [A+B](QUALITY-AUDIT-4.0.1.md)、[C+D](QUALITY-CD-4.0.1.md)、[E](QUALITY-E-4.0.1.md) 的编号。
 
 ## 环境和证据

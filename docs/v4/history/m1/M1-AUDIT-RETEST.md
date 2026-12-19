@@ -1,6 +1,6 @@
 # M1 审计整改与复验
 
-基于 `codex/v4` 的 `218a94e`。本记录修订[首轮报告](history/m1/DELIVERY.md)中关于命中核验、键盘、触控和 CI 覆盖面的结论。最终裁定见[M1 正式签收](M1-FINAL-REPORT.md)。
+基于 `codex/v4` 的 `218a94e`。本记录修订[首轮报告](DELIVERY.md)中关于命中核验、键盘、触控和 CI 覆盖面的结论。最终裁定见[M1 正式签收](M1-FINAL-REPORT.md)。
 
 **复验结论**　A01、A02、A03 的新增回归通过。Windows 清单 51 条命令均退出 0，Week 2 清理本轮 5 个容器、5 个卷，均无残留。Linux 扩充门禁后 4/4 作业通过。建议复审 C1/K05 的失效处理、C2/K04 的候选重读和 G05 的交错操作。保留 Windows 规模性能风险。
 
@@ -8,14 +8,14 @@
 
 | 提交 | 失败证据 | 修复及回归 |
 |---|---|---|
-| `61a38c3` A01 | 在 B 页检查期间删除已准入的 A 页，旧搜索仍以 A 为首条。新断言在原实现失败 | [索引](../../src/capabilities/cognitive/wiki-index.ts)首次准入只保留文档记录。FTS 匹配后重新打开文件，检查路径、读取权限、扫描、来源链或披露许可、版本及摘要。失效项从可见版本集合移除，在评分、截断、取窗和签发引用前淘汰。[五个用例](../../tests/v4/run-wiki-index.ts)分别删除、替换、撤读权、加入扫描风险、升级仅本地限制，均由有效候选补位。删除用例经过 HTTP 服务适配层，完整网络请求另测 |
-| `0107595` A02 | 暂缓真实搜索响应，旧构建仍显示 2 个应清除的节点，旧定位可跨批次显示 | [工作台](../../web/src/views/WikiSearchPanel.tsx)先清屏，新请求使旧批次失效。定位只接受当前命中对象，核对批次和定位序号。测试缓冲真实响应，故意在新结果显示后再放行旧定位。拒绝和版本变化均清除旧内容 |
-| `b7f3f15` A03 | 旧键盘流程中途使用鼠标和脚本聚焦。丢回执用例首次运行未显示未确认提示，原因是预览计数优先于提交反馈 | [投递框](../../web/src/views/CognitiveInbox.tsx)优先显示提交结果，编辑后清除旧提示。[浏览器测试](../../tests/v4/run-g05-browser-e2e.ts)分开验证键盘、回执、撤权、缩放和触控 |
-| `38f3e59` | 首轮 Linux 工作流未明确执行报告提及的部分兼容项 | [CI](../../.github/workflows/ci.yml)显式加入 PWA HTTPS、R14B、UX 浏览器、影子回放与规模测试 |
+| `61a38c3` A01 | 在 B 页检查期间删除已准入的 A 页，旧搜索仍以 A 为首条。新断言在原实现失败 | [索引](../../../../src/capabilities/cognitive/wiki-index.ts)首次准入只保留文档记录。FTS 匹配后重新打开文件，检查路径、读取权限、扫描、来源链或披露许可、版本及摘要。失效项从可见版本集合移除，在评分、截断、取窗和签发引用前淘汰。[五个用例](https://github.com/NorthAdb/AegisPi/blob/v4.0.0/tests/v4/run-wiki-index.ts)分别删除、替换、撤读权、加入扫描风险、升级仅本地限制，均由有效候选补位。删除用例经过 HTTP 服务适配层，完整网络请求另测 |
+| `0107595` A02 | 暂缓真实搜索响应，旧构建仍显示 2 个应清除的节点，旧定位可跨批次显示 | [工作台](../../../../web/src/views/WikiSearchPanel.tsx)先清屏，新请求使旧批次失效。定位只接受当前命中对象，核对批次和定位序号。测试缓冲真实响应，故意在新结果显示后再放行旧定位。拒绝和版本变化均清除旧内容 |
+| `b7f3f15` A03 | 旧键盘流程中途使用鼠标和脚本聚焦。丢回执用例首次运行未显示未确认提示，原因是预览计数优先于提交反馈 | [投递框](../../../../web/src/views/CognitiveInbox.tsx)优先显示提交结果，编辑后清除旧提示。[浏览器测试](https://github.com/NorthAdb/AegisPi/blob/v4.0.0/tests/v4/run-g05-browser-e2e.ts)分开验证键盘、回执、撤权、缩放和触控 |
+| `38f3e59` | 首轮 Linux 工作流未明确执行报告提及的部分兼容项 | [CI](../../../../.github/workflows/ci.yml)显式加入 PWA HTTPS、R14B、UX 浏览器、影子回放与规模测试 |
 
 ## G05 浏览器实测
 
-使用生产构建、合成 Vault、同源服务和环回替身。Windows 与 [Linux 浏览器作业](https://github.com/NorthAdb/AegisPi/actions/runs/49078764468)均通过。另存 [38f3e59 双端输出](evidence/M1/g05-audit.json)。
+使用生产构建、合成 Vault、同源服务和环回替身。Windows 与 [Linux 浏览器作业](https://github.com/NorthAdb/AegisPi/actions/runs/49078764468)均通过。另存 [38f3e59 双端输出](../../evidence/M1/g05-audit.json)。
 
 - 登录后从未选会话开始，依次 Tab 17、1、15、10、4、1 次。按 Enter 进入投递、提交、进入工作台、执行搜索、定位、返回。记录到 6 次预期激活、0 次指针按下。文本用 CDP 插入。返回后焦点回到触发定位按钮。投递用合成笔记，命中依据是预置 Wiki 原文。
 - 单独模拟宿主已返回 202 但客户端未收到回执。界面提示未确认，刷新前后数据库均为 2 条，刷新后实际提交 POST 为 0。未模拟物理断网。关闭阅读没有增加模型请求。
@@ -30,7 +30,7 @@ Windows 披露套件的 9 次实际替身请求中，13 类禁发标记泄露 0�
 
 ## K06 与规模
 
-执行 `node evals/v4-m1/run-k06.ts --full`，使用 B02 原 21 页、46 问、dev 26 和 holdout 20。Windows 在 `0107595` 冻结检索代码，Linux 在 `38f3e59` 复测。两提交间 `src/` 和 `evals/` 零差异。双端退出 0。将 [Windows](evidence/M1/k06-audit-windows.jsonl) 和 [Linux](evidence/M1/k06-audit-linux.jsonl) 中 current 的 comparable、product 全部 metrics 做深度比较，与 [M1-K06](M1-K06.json) 的 Windows 对应组一致。
+执行 `node evals/v4-m1/run-k06.ts --full`，使用 B02 原 21 页、46 问、dev 26 和 holdout 20。Windows 在 `0107595` 冻结检索代码，Linux 在 `38f3e59` 复测。两提交间 `src/` 和 `evals/` 零差异。双端退出 0。将 [Windows](../../evidence/M1/k06-audit-windows.jsonl) 和 [Linux](../../evidence/M1/k06-audit-linux.jsonl) 中 current 的 comparable、product 全部 metrics 做深度比较，与 [M1-K06](../../M1-K06.json) 的 Windows 对应组一致。
 
 | 组别 | Recall@5 | MRR@5 | 相关页 | 标题 | 覆盖 | 首条支持 | 无答案误报 |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -50,7 +50,7 @@ Windows 此轮与其他回归并行，绝对耗时明显高于首轮。无法从
 
 `node evals/v4-m1/bench-scale.ts` 每个规模测 5 问 × 3 轮，双端均退出 0。查询置于 SQLite 只读模式，以下各组写入均为 0。
 
-| 合成页数 | [Windows p50 / p95，ms](evidence/M1/scale-audit-windows.json) | [Linux p50，ms](evidence/M1/scale-audit-linux.json) |
+| 合成页数 | [Windows p50 / p95，ms](../../evidence/M1/scale-audit-windows.json) | [Linux p50，ms](../../evidence/M1/scale-audit-linux.json) |
 |---:|---:|---:|
 | 21 | 750.90 / 949.86 | 17.17 |
 | 50 | 1919.41 / 3423.81 | 36.28 |
@@ -64,5 +64,5 @@ Windows 此轮与其他回归并行，绝对耗时明显高于首轮。无法从
 Node 22.23.5、npm 10.9.9、SQLite 3.54.1。Windows x64 使用仓库指定 Node，浏览器来自本机 Edge。Linux 使用 ubuntu-latest 和工作流选择的 Chromium 系浏览器。
 
 - [A01/A02](https://github.com/NorthAdb/AegisPi/actions/runs/49078364031)、[A03](https://github.com/NorthAdb/AegisPi/actions/runs/49078764468)、[扩充门禁](https://github.com/NorthAdb/AegisPi/actions/runs/49078943122) 各 4/4 成功。最后一轮含[历史 M0](https://github.com/NorthAdb/AegisPi/actions/runs/49078943122/job/150969316744)、[构建](https://github.com/NorthAdb/AegisPi/actions/runs/49078943122/job/150969316971)、[核心与 Docker](https://github.com/NorthAdb/AegisPi/actions/runs/49078943122/job/150969516970)、[浏览器](https://github.com/NorthAdb/AegisPi/actions/runs/49078943122/job/150969516973)。Linux 命令逐项见工作流及作业日志。
-- Windows 首次复现失败均保留在上方反例中。整改后命令和退出码见[复跑清单](evidence/M1/audit-windows.json)，其中后端专项自 `61a38c3` 起代码相同，最终 UI 构建对应 `b7f3f15`。旧版本 M0 统一入口本轮由 Linux 隔离检出执行。
+- Windows 首次复现失败均保留在上方反例中。整改后命令和退出码见[复跑清单](../../evidence/M1/audit-windows.json)，其中后端专项自 `61a38c3` 起代码相同，最终 UI 构建对应 `b7f3f15`。旧版本 M0 统一入口本轮由 Linux 隔离检出执行。
 - NOT_RUN 包括真实付费模型、个人 Vault、移动真机、真人观察、物理断网、重新拍摄整套前后对照图及 Windows 隔离 M0 全套。无数据迁移变更，仍按 ADR-0011 执行恢复。
