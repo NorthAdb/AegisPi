@@ -1,6 +1,6 @@
 # AegisPi 文档中心 · v4.0.1
 
-[第一次安装](../README.md#双端快速启动) · [已有数据，先看升级与回退](v4/OPERATIONS.md#upgrade) · [本版改了什么](v4/RELEASE-NOTES-4.0.1.md)
+[安装](../README.md#双端快速启动) · [升级与回退](v4/OPERATIONS.md#upgrade) · [本版改了什么](v4/RELEASE-NOTES-4.0.1.md)
 
 ## 日常使用
 
@@ -39,6 +39,4 @@
 
 ## 历史版本
 
-- **v3**　[总蓝图](v3/AEGISPI-V3-MASTER-BLUEPRINT.md) · [方向调研](v3/DIRECTION-RESEARCH-REPORT.md) · [基础验收](v3/audit/TB-V3-0-ACCEPTANCE.md) · [v3.0](v3/audit/V3-FINAL-ACCEPTANCE.md) · [v3.1](v3/audit/V3.1-ACCEPTANCE.md) · [认知评测](v3/eval-reports/COGNITIVE-BENCH-REPORT.md)
-- **v2**　[阶段三清单](v2/stage3-audit/STAGE3-ACCEPTANCE-CHECKLIST.md) · [模型联调](v2/stage3-audit/R01-DEEPSEEK-LIVE-REPORT.md) · [R-14 实机验收](v2/stage3-audit/R14-ACCEPTANCE-REPORT.md)
-- **历史原件**　[安全基线与标签](../README.md#历史安全基线与封存-tag) · [v3 自用指南、演示、交接单及任务书原件](https://github.com/NorthAdb/AegisPi/tree/v4.0.1/docs/v3)。离线可用 `git ls-tree -r --name-only v4.0.1 -- docs/v3` 查路径，再用 `git show v4.0.1:docs/v3/SELF-USE-GUIDE.md` 读取，无需切换代码。
+[安全基线与标签](../README.md#历史安全基线与封存-tag) · [v3 蓝图](v3/AEGISPI-V3-MASTER-BLUEPRINT.md) · [方向调研](v3/DIRECTION-RESEARCH-REPORT.md) · [历次验收原件](v4/README.md#m0-results)

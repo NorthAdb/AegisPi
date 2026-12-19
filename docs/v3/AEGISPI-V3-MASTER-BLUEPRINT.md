@@ -2,7 +2,7 @@
 
 > **总纲摘要（2 句话）**：AegisPi v3 将现有 v2 零信任持久运行时重塑为 **「跨平台（Windows + Linux）、基于 `pi-durable` 的持久化非对称安全个人认知与情报引擎（Governed LLM Wiki & Tech Radar）」**，通过 **100% 宿主自持数据（Obsidian Markdown + `aegis-gov.sqlite`）+ `standard/strict` 双信任档位 + Grok Bot 云边早报联动 + GitHub Actions Linux CI + 三合一量化评测**，同时实现日常真实可用与春招双项目（配合 Java 项目 `LinkForge`）互补。底座核验结论为：**锁定 `@earendil-works/pi-*@1.6.0` 作为隔离可替换的执行引擎，不盲追上游实验性小版本，并通过薄防腐蚀层与 4 项金丝雀探针封堵已审计出的 6 处 P0 隐式耦合。**
 >
-> **基线与实施状态**：2026-12-05 封存 v2 至只读 Tag `v2-zero-trust-runtime-baseline`（`6e5315c`）并切出 `v3`；**本蓝图规划的 `TB-V3-0` 至 `TB-V3-4` 已全部验收落地（Tag `v3.0.0` `73477cd`）**，并在 `v3.1` / `v3.1.1` 完成 [ADR-0010](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) 加固。最新交付与实测证据见 [v3.1 验收报告](audit/V3.1-ACCEPTANCE.md)，前期调研见 [v3 方向调研报告](DIRECTION-RESEARCH-REPORT.md)。
+> **基线与实施状态**：2026-12-05 封存 v2 至只读 Tag `v2-zero-trust-runtime-baseline`（`6e5315c`）并切出 `v3`；**本蓝图规划的 `TB-V3-0` 至 `TB-V3-4` 已全部验收落地（Tag `v3.0.0` `73477cd`）**，并在 `v3.1` / `v3.1.1` 完成 [ADR-0010](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) 加固。最新交付与实测证据见 [v3.1 验收报告](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v3/audit/V3.1-ACCEPTANCE.md)，前期调研见 [v3 方向调研报告](DIRECTION-RESEARCH-REPORT.md)。
 
 ---
 

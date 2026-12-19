@@ -71,7 +71,7 @@ node tests/check.ts docker --run
 node tests/sandbox/download-and-execute.ts
 ```
 
-三个镜像分别供工作区与导出、受限下载和断网执行使用。测试镜像只改标签，历史镜像可以保留。不要并行跑重负载、浏览器对照和计时门禁。归属与退出码见 [CI 盘点](CI-AUDIT.md)。历史签收命令在对应提交执行，迁移依据见 [ADR-0016](../docs/adr/0016-functional-test-layout.md)。
+三个镜像分别供工作区与导出、受限下载和断网执行使用。测试镜像只改标签，历史镜像可以保留。不要并行跑重负载、浏览器对照和计时门禁。作业范围与退出条件见 [CI 工作流](../.github/workflows/ci.yml)。历史签收命令在对应提交执行，迁移依据见 [ADR-0016](../docs/adr/0016-functional-test-layout.md)。
 
 ### 在 Docker Desktop 辨认测试资源
 
@@ -85,6 +85,8 @@ node tests/sandbox/download-and-execute.ts
 
 两阶段的 mount 保持临时卷挂载，export 只读导出，output 是卷。末尾随机串或摘要用于区分并发任务。回收仍核对归属标签和资源身份，不能按名称前缀删除。非测试任务与老实例保留原命名，避免干扰崩溃恢复。
 
-Pi 版本对照使用 `node tests/performance/pi-host.ts <可信源码根目录>`。每个目录先按该版本的锁安装依赖。脚本在临时双库运行合成会话，phases 依次记录创建、提交、等待空闲的毫秒数。跨版恢复用 `node tests/migration/pi-upgrade.ts <已安装依赖的 b1c6a59 目录>`。两个命令都会加载目标目录中的代码。详见 [升级报告](../docs/v4/PI-SDK-UPGRADE.md)。
+[工作区回收器](sandbox/resources.ts)与[隔离沙箱回收器](sandbox/cleanup.ts)使用不同归属标签。父进程被强杀、Docker 失联或子进程延迟创建资源时，按本次运行标识复核残留，见[隔离测试](sandbox/cleanup-isolation.ts)。回归报告用 `--evidence-dir` 放在仓库外，显式指定的目录由调用者管理。
+
+Pi 版本对照使用 `node tests/performance/pi-host.ts <可信源码根目录>`。每个目录先按该版本的锁安装依赖。脚本在临时双库运行合成会话，phases 依次记录创建、提交、等待空闲的毫秒数。跨版恢复用 `node tests/migration/pi-upgrade.ts <已安装依赖的 b1c6a59 目录>`。两个命令都会加载目标目录中的代码。详见 [升级报告](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v4/PI-SDK-UPGRADE.md)。
 
 性能对照输出 `performance-comparison.json`。五轮暖沙箱每轮 ≤60 秒，Watchdog 60 对增量 p50 ≤20 毫秒且 p95 ≤100 毫秒。详见 [ADR-0017](../docs/adr/0017-performance-targets.md)。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。

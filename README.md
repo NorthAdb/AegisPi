@@ -28,7 +28,7 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
 <sub>工作台 · 研究详情。本文界面截图来自生产构建，使用合成资料和替身模型。Quartz 与 Cobalt 是两个独立示例。</sub>
 
 > [!IMPORTANT]
-> **[v4.0.1 发布说明](docs/v4/RELEASE-NOTES-4.0.1.md)** · 升级涉及 Pi 执行库迁移，请先停机并验证双库配对备份。正式版本以 Git 标签为准。已有数据请先看[升级与恢复](docs/v4/GUIDE.md#升级与恢复)。使用远程模型时，符合披露条件的资料可能发往供应商并产生费用。
+> **[v4.0.1 发布说明](docs/v4/RELEASE-NOTES-4.0.1.md)** · 使用远程模型时，符合披露条件的资料可能发往供应商并产生费用。
 
 ## 从收藏到复查
 
@@ -108,9 +108,9 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 
 ## 双端快速启动
 
-**已有数据？** 先看[升级清单](docs/v4/OPERATIONS.md#upgrade)。旧教程的 `AegisPi-v4` 和 Windows 默认的 `AegisPi` 是两个目录。请沿用原目录，避免在同一端口看到一个空白实例。
+**先看有没有要沿用的数据。** 没有就按下文安装。已有会话、笔记或配置，换版本前先[备份并升级](docs/v4/OPERATIONS.md#upgrade)。只想打开已经装好的工作台，直接看[日常启停](docs/v4/OPERATIONS.md)。
 
-以下只适用于**首次安装**。准备 Git、Node.js **22.23.5**（SQLite **3.54.1**）与 npm **10.9.9**。普通 Standard 笔记操作无需 Docker。完整沙箱和浏览器测试另需 Docker、Edge 或 Chromium。
+准备 Git、Node.js **22.23.5**（SQLite **3.54.1**）与 npm **10.9.9**。普通 Standard 笔记操作无需 Docker。完整沙箱和浏览器测试另需 Docker、Edge 或 Chromium。
 
 ```sh
 git clone --branch v4.0.1 https://github.com/NorthAdb/AegisPi.git
@@ -122,7 +122,7 @@ npm ci --prefix web
 npm run build --prefix web
 ```
 
-克隆标签会进入分离 HEAD，适合运行固定版本。请保留当前页面以便查阅更新后的部署说明。版本不符或任一步失败时先停止。Windows PowerShell 可将 `npm` 换成 `npm.cmd`。选择下面一个平台，在仓库根目录操作。已有同名目录时先核对用途。
+克隆标签会进入分离 HEAD，适合运行固定版本。版本不符或任一步失败时先停止。Windows PowerShell 可将 `npm` 换成 `npm.cmd`。选择下面一个平台，在仓库根目录操作。已有同名目录时先核对用途。
 
 **Windows · PowerShell**　后台启动，登录前把口令复制到剪贴板。
 
@@ -198,7 +198,7 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 相关页排在首位，返回的片段仍可能缺少关键限定语。例如有一问找到了中文背景页，却漏掉了没有查询原词的英文直接证据。无答案问题误报 **0 / 6**。这些结果衡量检索表现，个人长期使用收益仍待[自然任务对照](evals/follow/README.md)。
 
-[冻结快照](evals/retrieval/frozen-results.json) · [逐阶段对照与例外](docs/v4/history/m1/M1-RESULTS.md#k06-首次冻结与逐题复核) · [v4.0.1 验收与限制](docs/v4/RELEASE-NOTES-4.0.1.md)
+[冻结快照](evals/retrieval/frozen-results.json) · [v4.0.1 验收与限制](docs/v4/RELEASE-NOTES-4.0.1.md)
 
 ### 继续探索
 
@@ -215,6 +215,6 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 | 版本 | 历史记录 |
 | --- | --- |
 | `v1-zero-trust-baseline` · `3a88b68` | 327/327 |
-| `v2-zero-trust-runtime-baseline` · `6e5315c` | [Stage 1–3 与 R-14](docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) |
-| `v3.0.0` · `73477cd` | [交付验收](docs/v3/audit/V3-FINAL-ACCEPTANCE.md) · [含真实模型的三轴评测](docs/v3/eval-reports/COGNITIVE-BENCH-REPORT.md) |
-| `v3.1.1` · `ac333f0` | [v4 起点与跨平台记录](docs/v3/audit/V3.1-ACCEPTANCE.md) |
+| `v2-zero-trust-runtime-baseline` · `6e5315c` | [Stage 1–3 与 R-14](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v2/stage3-audit/R14-ACCEPTANCE-REPORT.md) |
+| `v3.0.0` · `73477cd` | [交付验收](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v3/audit/V3-FINAL-ACCEPTANCE.md) · [含真实模型的三轴评测](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v3/eval-reports/COGNITIVE-BENCH-REPORT.md) |
+| `v3.1.1` · `ac333f0` | [v4 起点与跨平台记录](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v3/audit/V3.1-ACCEPTANCE.md) |

@@ -116,4 +116,4 @@ sequenceDiagram
 
 先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。旧版程序与新版数据库不可随意混用。
 
-[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [候选版审查记录](FINAL-REVIEW.md)
+[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [本版验收范围](RELEASE-NOTES-4.0.1.md)

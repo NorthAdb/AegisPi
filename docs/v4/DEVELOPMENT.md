@@ -10,7 +10,7 @@
 
 ## M0　基线与反例
 
-**先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。查看 [M0 签收记录](README.md#m0-results)和 [M1 签收记录](history/m1/M1-FINAL-REPORT.md)。
+**先让失败可以重现。** 在正式评测中固定检索与错误提案反例，保留正例和未评项。本阶段不动生产行为。见[验收与基线](README.md#m0-results)。
 
 从 B01 开始。复用[现有夹具](../../evals/cognition/quality-fixtures.ts)和历史 JSON，自动检查样本 ID、分支和计分单位。B02 供 K01～K06 前后对照，B03 供 E02～E04 重放，B04 供 G01、R04 复用。同步补 [G04](#gates) 的现有 CLI 分层检查。无需私人文章或真实模型。
 
@@ -58,7 +58,7 @@ node docs/v4/examples/replay-v3.mjs
 | `node tests/security/trust-profile-and-vault-writer.ts` | 0 | 总审复跑。v3 支持针对具体版本与端点授权含 `sensitivity: local-only` 的页面。v4 所需变化见 [C1](#access) |
 | `node tests/migration/governance-v19.ts` | 0 | 总审复跑。v18 升至 v19，重复打开保持 v19，恢复后回到 v18，备份与恢复字节一致 |
 
-上述脚本各自的输入和结论不同。过往真实模型样本来自[历史评测](../v3/eval-reports/axis-a-live.json)。该轮未调用真实模型，未测试个人 Vault、真实微信、Linux CI 或生产环境。过往结果见 [v3](../v3/audit/V3-FINAL-ACCEPTANCE.md) 和 [v3.1](../v3/audit/V3.1-ACCEPTANCE.md)。原型点击成功不计入以下任何一项。
+上述脚本各自的输入和结论不同。过往真实模型样本来自[历史评测](../v3/eval-reports/axis-a-live.json)。该轮未调用真实模型，未测试个人 Vault、真实微信、Linux CI 或生产环境。过往结果见 [v3](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v3/audit/V3-FINAL-ACCEPTANCE.md) 和 [v3.1](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v3/audit/V3.1-ACCEPTANCE.md)。原型点击成功不计入以下任何一项。
 
 <a id="observations"></a>
 
@@ -105,7 +105,7 @@ node docs/v4/examples/replay-v3.mjs
 
 ## M1　找到原文
 
-**准入。** M0 已签收，[ADR-0011](../adr/0011-v4-vault-disclosure.md) 已裁定。M1 已[签收](history/m1/M1-FINAL-REPORT.md)。历史实施按 [M1 交接单](history/m1/M1-HANDOFF.md)从 C1 安全修正与首批 K05 开始。核对[迁移边界](#storage)，新隐私键与旧授权的安全修正独立提交，未通过相关 K05 反例前不得启用新索引或向模型提供新结果。K01 单独测去污染，分词和排序另验。
+**准入。** M0 已签收，[ADR-0011](../adr/0011-v4-vault-disclosure.md) 已裁定。核对[迁移边界](#storage)，新隐私键与旧授权的安全修正独立提交，未通过相关 K05 反例前不得启用新索引或向模型提供新结果。K01 单独测去污染，分词和排序另验。
 
 改动入口为 [`cognitive-pipeline.ts` 的自动关联调用](../../src/runtime/cognitive-pipeline.ts)和 [`createWikiStore.retrieveRelatedWikiPages`](../../src/capabilities/cognitive/wiki-store.ts)。
 
@@ -209,8 +209,6 @@ type LocateResult = WindowText & { ok: true };
 <a id="m2"></a>
 
 ## M2　可信知识修订
-
-[M2 签收记录](history/m2/M2-FINAL-REPORT.md) · [开工时的 B03 基线和旧提案兼容要求](history/m2/M2-HANDOFF.md) · [M1 签收记录](history/m1/M1-FINAL-REPORT.md)。
 
 **把双边证据核对和最后一次写入检查分开。** 拒绝无依据草稿，同时保证正确的局部增补可以落盘。 实施前确认[修订与快照的键及兼容方案](#storage)。
 

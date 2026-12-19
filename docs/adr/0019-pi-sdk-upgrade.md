@@ -1,6 +1,6 @@
 # ADR-0019 · Pi 执行引擎升级与成对回退
 
-2026-12-17 采纳。范围限独立开发分支，发布仍须通过双平台门禁。[评估及试验](../v4/PI-SDK-UPGRADE.md)。
+2026-12-17 采纳。范围限独立开发分支，发布仍须通过双平台门禁。[评估及试验](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v4/PI-SDK-UPGRADE.md)。
 
 将根包 chord、pi-ai、pi-codemode、pi-durable、pi-mcp、pi-telemetry 从 1.6.0 同步精确锁定 1.10.0，替代 AGENTS 中旧版本约束。保留 Node、npm、Web 锁、宿主治理库 v24 和产品版本。更新根锁、直接依赖完整性记录及 regression 摘要。维持四层边界与凭据隔离。选择原生迁移和单版本适配，避免长期维护两套运行时。此次不引入应用 SDK，不启用延迟注册或扩大工具权限。
 
