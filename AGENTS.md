@@ -1,12 +1,37 @@
-# AGENTS · AegisPi v4 开发与仓库工程约束
+# AegisPi v4 工程约束
 
-`v4`（原 `codex/v4`）从 `v3.1.1`（`ac333f0`）开始。先看[当前任务](docs/v4/README.md)，按[开发与验收手册](docs/v4/DEVELOPMENT.md)对应阶段实施，提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。产品范围与顺序以[总蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)为准。M0 仅固化基线、反例和分层检查，保持生产行为不变。规划、评审和样机不能代替实现或验收。
+AegisPi 在本机处理个人资料、知识修订、研究和持续关注。先看[当前任务](docs/v4/README.md)和当前分支。产品方向见[蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)，现有行为查[架构与源码](docs/v4/ARCHITECTURE.md)和[发行限制](docs/v4/RELEASE-NOTES-4.0.1.md)。范围讨论稿、样机、评审意见不能代替开发授权、实现或验收。
 
-以下 v3 工程约束在 v4 继续生效，适用于新增数据和运行路径。架构决策沿用 [ADR-0001 至 ADR-0010](docs/README.md)。[v3 蓝图](docs/v3/AEGISPI-V3-MASTER-BLUEPRINT.md)、[方向调研](docs/v3/DIRECTION-RESEARCH-REPORT.md)与[历史标签](README.md#历史安全基线与封存-tag)用于追溯。
+## 1. 开发环境
 
-1. **跨平台工具链与纯 TypeScript 约束**。支持 **Windows + Linux（含 GitHub Actions `ubuntu-latest`）** 双端运行与验收，统一锁定 Node `22.23.5`（内置 SQLite `3.54.1`；Windows 本机存在 `D:\AegisPi\tools\node-v22.23.5\node.exe` 时优先显式调用，Linux/CI 使用同版本 `node`）与 npm `10.9.9`。所有直接依赖禁止 `^` / `~`，按 [ADR-0019](docs/adr/0019-pi-sdk-upgrade.md) 锁定 exact `1.10.0` 的 `@earendil-works/pi-*` 家族包，不盲追上游实验性小版本，直接依赖 `@earendil-works/chord` 同步锁定 1.10.0，不引入应用 SDK；提交真实 `package-lock.json` 与依赖完整性记录。后端坚持 Node 22 原生可擦除 TypeScript：相对导入必须带 `.ts` 扩展名，启用 `allowImportingTsExtensions`、`verbatimModuleSyntax`、`erasableSyntaxOnly`，通过 `tsc --noEmit` 校验。
-2. **四层单向依赖与单点 Pi SDK 防腐蚀边界**。严格遵守 `src/web/` (L4) -> `src/runtime/` (L3) -> `src/capabilities/` (L2) -> `src/governance/` (L1) 的单向依赖。全仓业务源码仅允许 `src/runtime/` 导入 `@earendil-works/*`；v3 新增运行期编排须走 `src/runtime/pi-sdk/` 薄适配边界与独立模块，严禁继续往 `harness.ts` 或 `aegis-policy.ts` 单体中堆砌业务胶水，严禁在 `src/runtime/` 之外直接读写 `pi-durable.sqlite` 私有表或文件头。
-3. **双库物理分权与 v3 业务数据宿主自持铁律**。Pi 独占执行轨迹库 `pi-durable.sqlite`（`WAL + NORMAL`），宿主独占治理与认知业务库 `aegis-gov.sqlite`（`WAL + FULL + foreign_keys=ON`）。**v3 全部长期业务资产**（Obsidian `raw/`、`wiki/`、`briefings/`、`_conflicts/` 与 `cognitive_items`、`wiki_proposals`、`radar_sources`、`cognitive_briefings`）必须 **100% 存储在宿主 Markdown 与 `aegis-gov.sqlite`**，严禁写入 `pi-durable.sqlite` 私有文档，确保 `pi-durable` 始终为可替换的执行引擎。
-4. **非对称零信任治理与凭据零接触**。支持 `trustProfile: "standard" | "strict"`：`standard` 档面向日常个人认知工作台，在 `<Vault>/AegisWiki/` 内免弹窗热加载、免 Docker 原子写（附 V03 并发冲突保留 `_conflicts/`），支持 Pi SDK 官方 API Key 模型目录与受宿主 DNS Pin/SSRF 保护的自定义 OpenAI 兼容端点（保存即时热切换，环回需显式勾选），同时 7×24 保持 Path Jail、防 SSRF、13 类提示词注入扫描、微美元三池预算硬顶、Watchdog 熔断与 `raw/` 硬只读；改写正式 `wiki/` 概念页走非破坏性 Diff 审阅卡，不可逆外部写入走两次 CAS 与 `UNKNOWN` 防重发。`strict` 档完整兼容 v2 已核验模型合同与全部历史安全回归套件。密钥仅驻留宿主内存（Windows DPAPI / Linux `AES-256-GCM 0600` 或 `.env` 注入），严禁进入双库、WAL、日志、prompt、SSE、URL 或检查点配置。
-5. **敏感内容、诚实证据与跨平台门禁**。本仓库公开。人工标注、Bad Case 私有样本、真实账号数据与 `.env` 只留本地，入库仅放合成或脱敏夹具。每项验收附实际命令、退出码、环境版本与脱敏证据；v1（`327/327`）、v2（Stage 1–3 + R-14）历史成绩与 v3 / v3.1 实测（含真实模型 Eval 与 Linux CI 结果）分列呈现，禁止混写。
-6. **分阶段演进与门禁纪律**。`TB-V3-0` 至 `TB-V3-4`（`v3.0.0`）与 `v3.1` 均已验收签收；后续变更涉及修改锁文件、解冻旧路径或调整安全边界须先经 ADR 裁决并刷新 `tests/suites/regression.ts` 与完整性清单，确保既有安全、Week 2 Docker 生命周期（`ADR-0009`）与崩溃恢复回归门禁持续通过。
+- Windows 与 Linux（含 GitHub Actions `ubuntu-latest`）双端运行与验收。锁定 Node `22.23.5`、内置 SQLite `3.54.1`、npm `10.9.9`。Windows 本机有 `D:\AegisPi\tools\node-v22.23.5\node.exe` 时优先显式调用，Linux 与 CI 使用同版本 `node`。
+- 直接依赖用精确版本，禁止 `^` 与 `~`。按 [ADR-0019](docs/adr/0019-pi-sdk-upgrade.md) 将 `@earendil-works/pi-*` 和 `@earendil-works/chord` 同步锁定 `1.10.0`，不跟随实验性小版本自动升级，不引入应用 SDK。提交真实 `package-lock.json` 和依赖完整性记录。
+- 后端使用 Node 22 原生可擦除 TypeScript。相对导入带 `.ts` 扩展名，开启 `allowImportingTsExtensions`、`verbatimModuleSyntax`、`erasableSyntaxOnly`，以 `tsc --noEmit` 校验。
+
+## 2. 代码与模型边界
+
+- 单向依赖为 `src/web/`（L4）→ `src/runtime/`（L3）→ `src/capabilities/`（L2）→ `src/governance/`（L1）。`src/cli/` 作为外层入口，不能直连能力层，内层不能反向导入 CLI。
+- 业务源码仅 `src/runtime/` 可导入 `@earendil-works/*`。运行期编排经 `src/runtime/pi-sdk/` 薄适配器与独立模块接入，不向 `harness.ts` 或 `aegis-policy.ts` 继续堆业务逻辑。模型请求遵循 [ADR-0020](docs/adr/0020-model-egress.md)，新增 SDK 方法不自动开放。
+
+## 3. 数据归属与恢复
+
+- Pi 独占执行轨迹库 `pi-durable.sqlite`（WAL + NORMAL）。禁止在 `src/runtime/` 之外直接读写其私有表或文件头。宿主独占 `aegis-gov.sqlite`（WAL + FULL + foreign_keys=ON）。
+- 长期业务资产全部由宿主 Markdown 和治理库保存，包括 Obsidian 的 `raw/`、`wiki/`、`briefings/`、`_conflicts/` 和 `cognitive_items`、`wiki_proposals`、`radar_sources`、`cognitive_briefings`。禁止写进 Pi 私有文档，保证执行引擎可替换。
+- 迁移和回退依照[配对备份与恢复](docs/v4/OPERATIONS.md#backup)。隔离演练不得使用正式目录。旧版禁止直接打开升级后的执行库，未核实的外部副作用不得自动重发。
+
+## 4. 权限、凭据与外部写入
+
+- 支持 `trustProfile: "standard" | "strict"`。标准档在 `<Vault>/AegisWiki/` 内允许免弹窗热加载、免 Docker 原子写。并发冲突按 V03 保留 `_conflicts/` 副本。改写正式 `wiki/` 概念页须经非破坏性 Diff 审阅。
+- 标准档支持 Pi SDK 官方 API Key 模型目录和受宿主 DNS Pin、SSRF 防护的自定义 OpenAI 兼容端点。保存后即时热切换，环回需显式勾选。严格档完整兼容 v2 已核验模型合同和全部历史安全回归。
+- 两档始终保持 Path Jail、防 SSRF、13 类提示词注入扫描、微美元三池预算硬顶、Watchdog 熔断与 `raw/` 硬只读。分开核验本地读取、索引和模型披露，执行 [ADR-0011](docs/adr/0011-v4-vault-disclosure.md)。不可逆外部写入走两次 CAS，以 `UNKNOWN` 防重发。
+- 密钥明文仅驻留宿主内存，通过 Windows DPAPI、Linux `AES-256-GCM 0600` 或 `.env` 注入。严禁进入双库、WAL、日志、prompt、SSE、URL 或检查点配置。
+
+## 5. 测试与证据
+
+- 按[开发手册](docs/v4/DEVELOPMENT.md)选择功能用例，按[测试指南](tests/README.md)执行。提交前核对[通用门禁](docs/v4/DEVELOPMENT.md#gates)。重负载串行，检查可用内存，只回收本轮能确认归属的 Docker 资源。
+- 仓库公开。人工标注、Bad Case 私有样本、真实账号数据与 `.env` 只留本地，入库仅用合成或脱敏夹具。真实模型及外部调用按授权范围执行。
+- 每项验收附提交、实际命令、退出码、环境版本和脱敏证据，列明未验证项。分开记录首次失败与重试、本机与 CI、合成与真实模型。v1（327/327）、v2（Stage 1–3 + R-14）、v3 与 v3.1 的历史成绩分列，不计入当前验收。
+
+## 6. 变更前的决策
+
+架构、依赖和安全边界变化先讨论并形成[架构决策记录](docs/README.md#架构决策)。修改锁文件、解冻旧路径或调整安全边界须先经 ADR 裁决，并刷新 `tests/suites/regression.ts` 与完整性清单。持续验证安全边界、[Docker 生命周期](docs/adr/0009-week2-docker-test-lifecycle.md)和崩溃恢复。历史决议中的单次授权不自动延续。推送、合并、发布与部署按当次授权执行。
