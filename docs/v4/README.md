@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-在 [v4.1.0 任务计划](NEXT-4.0.1-to-4.1.md) 中归并问题和讨论范围。处理每项问题时先复现，再决定是否修改。确认验收标准与回退条件后再分批实施。
+在 [v4.1.0 任务计划](../planning/NEXT-4.0.1-to-4.1.md) 中归并问题和讨论范围。处理每项问题时先复现，再决定是否修改。确认验收标准与回退条件后再分批实施。
 
 ### 修改前
 
@@ -14,21 +14,22 @@
 2. 按[安装说明](../../README.md#双端快速启动)准备锁定工具链与两套依赖。开发使用分支，复现已发布行为使用对应标签。治理库 v24，Pi SDK 1.10.0，升级与回退见 [ADR-0019](../adr/0019-pi-sdk-upgrade.md)。
 3. 从[测试目录](../../tests/README.md)选择对应回归，提交前核对[通用门禁](DEVELOPMENT.md#gates)。区分本地与 CI、合成与真实、首败与重试，提交脱敏证据。
 
-## 按手头的任务跳转
+## 按功能查开发与验收
 
-| 我在做什么 | 只看这一节 | 验收编号 |
+先用[架构图和源码入口](ARCHITECTURE.md)确认谁负责鉴权、执行和持久化。下表中的编号用于查找回归用例，开发顺序由当轮确认的范围决定。
+
+| 改动涉及 | 实现约束与反例 | 验收编号 |
 |---|---|---|
-| 复现问题，固定评测数据 | [M0 基线与反例](DEVELOPMENT.md#m0) | B01～B04 |
-| 找对资料，返回命中原文 | [M1 检索与定位](DEVELOPMENT.md#m1) | K01～K06 |
-| 重构全部界面，完成投递与阅读体验 | [M1 收尾 · 前端重构](DEVELOPMENT.md#ui) | G05 单独验收 |
-| 对照新旧依据，安全更新 Obsidian | [M2 知识修订](DEVELOPMENT.md#m2) | E01～E07 |
-| 委托研究，控制预算和恢复 | [M3 异步研究](DEVELOPMENT.md#m3) | R01～R06 |
-| 复查历史决定，验证使用收益 | [M4 持续维护](DEVELOPMENT.md#m4) | H01～H05 |
+| 身份、数据来源、撤权与双库恢复 | [授权与来源](DEVELOPMENT.md#access) · [存储与迁移](DEVELOPMENT.md#storage) | G01、G03、H04 |
+| 对话、模型出口、费用与中断 | [请求与恢复](DEVELOPMENT.md#conversation) · [运行时决议](../README.md#运行时模型与依赖) | G01～G04 |
+| 重现问题、固定输入与计算分母 | [基线与反例](DEVELOPMENT.md#m0) · [计分](DEVELOPMENT.md#scoring) | B01～B04 |
+| 找到原文，返回命中窗口 | [检索与定位](DEVELOPMENT.md#m1) | K01～K06 |
+| 投递与阅读体验、导航、主题和交互 | [工作台与浏览器](DEVELOPMENT.md#ui) | G05 |
+| 新旧依据与 Obsidian 写入 | [知识修订](DEVELOPMENT.md#m2) | E01～E07 |
+| 委托范围、恢复与只读报告 | [研究任务](DEVELOPMENT.md#m3) · [接口契约](DEVELOPMENT.md#research-api) | R01～R06 |
+| 持续关注、复查与实际收益 | [规则与历史](DEVELOPMENT.md#m4) | H01～H05 |
 
-**共用规则**　[仓库工程约束](../../AGENTS.md) · [授权与来源](DEVELOPMENT.md#access) · [验收计分](DEVELOPMENT.md#scoring)。
-
-**按需打开**　[产品与架构蓝图](AEGISPI-V4-MASTER-BLUEPRINT.md) · [七个演练场景](AEGISPI-V4-MASTER-BLUEPRINT.md#scenarios) · [总审裁决](AEGISPI-V4-MASTER-BLUEPRINT.md#final-review)。
-
+产品设计见[蓝图](AEGISPI-V4-MASTER-BLUEPRINT.md)，可用[七个演练场景](AEGISPI-V4-MASTER-BLUEPRINT.md#scenarios)理解取舍。真实操作、验收和设计演示各自标明范围。
 
 <a id="m0-results"></a>
 

@@ -1,6 +1,8 @@
-# AegisPi 的系统设计
+# AegisPi v4.0.1 系统架构
 
-[项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md) · [测试入口](../../tests/README.md)
+[项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md#架构决策) · [测试入口](../../tests/README.md)
+
+本文按实际请求路径说明 v4.0.1 的实现。设计取舍见[产品蓝图](AEGISPI-V4-MASTER-BLUEPRINT.md)，需要修改代码时查[开发手册](DEVELOPMENT.md)。
 
 假设你在 Obsidian 里手改了一页笔记，同时，浏览器里还开着一份基于旧内容的提案。现在点击批准，谁知道文件已经变了？如果模型已经读过旧稿，撤销许可还能阻止什么？理解 AegisPi，可以先看**谁持有原文、谁有权发出请求、谁决定写入**。
 
@@ -23,6 +25,16 @@
 [服务端入口](../../src/web/server.ts)先注册 Host、Origin 和会话校验，再依次注册各组受保护路由。每组通过 [RouteServices](../../src/web/route-services.ts) 声明所需的服务。研究、追踪和 Wiki 请求进入[认知路由](../../src/web/cognitive-routes.ts)，设置和工作区文件另有[操作员权限检查](../../src/web/settings-routes.ts)。
 
 [会话快照和审批](../../src/web/conversation-sources.ts)会复查同一任务下关联会话的来源授权。关联会话的撤权会影响展示，来源列表只列当前会话的授权记录。[会话事件流](../../src/web/conversation-events-routes.ts)在发送前继续检查会话、权限和撤权状态。浏览器的[对话订阅](../../web/src/views/useConversationStream.ts)在切换会话时取消旧快照请求、关闭旧连接，发现序号跳跃或流实例变更时重新取快照。
+
+## 对话、后台任务与记忆
+
+用户可以在一个对话里提问、交给后台处理，再回来查看结果。排查时先区分三类记录。
+
+| 要查什么 | 代码入口 | 判断依据 |
+|---|---|---|
+| 本轮收到了什么，界面能否继续展示 | [会话事件](../../src/web/conversation-events-routes.ts) · [运行记录](../../src/governance/runs.ts) | 断线后核对已保存正文和当前读权。收到推理事件不能证明用户已经看到正文 |
+| 委托执行到了哪一步 | [后台任务](../../src/runtime/background-workers.ts) · [研究循环](../../src/runtime/research-loop.ts) | 分开核对执行状态、回执和结果送达。未核实的请求不能靠重试消除不确定性 |
+| 下一轮依据什么回答 | [对话交接](../../src/runtime/conversation-handoff.ts) · [上下文装配](../../src/runtime/extensions/aegis-context.ts) · [记忆召回](../../src/capabilities/memory/store.ts) | 交接提供上下文，来源权限与当前版本仍须复查。保存一条记忆不等于批准改写 Wiki |
 
 ## 从一次搜索看到原文
 
@@ -100,13 +112,13 @@ sequenceDiagram
 
 **一个简化的账单例子**　研究上限为 20,000 微美元，某次调用预留 500 微美元。若可信账单显示实际用了 60 微美元，结算后释放其余 440 微美元。在没有其他开销或约束时，本次研究剩余 19,940 微美元。若回执丢失，界面可能保留预留或按上界保守计费。暂停、取消和刷新都不能抹掉已经发送的请求。
 
-[研究预算关联](../../src/governance/research-budget.ts) · [研究任务状态与收费](M3-USER-GUIDE.md#状态与费用) · [披露矩阵](../adr/0011-v4-vault-disclosure.md#权限决策) · [模型端点](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md)
+[研究预算关联](../../src/governance/research-budget.ts) · [研究任务状态与收费](RESEARCH.md#状态与费用) · [披露矩阵](../adr/0011-v4-vault-disclosure.md#权限决策) · [模型端点](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md)
 
 ## 关注怎样跨过多次检查
 
 [来源绑定](../../src/capabilities/cognitive/watch-origins.ts)把关注绑定到已采纳结论或可复验项。[调度器](../../src/runtime/radar-scheduler.ts)在宿主运行时检查到期项，[复查运行时](../../src/runtime/watch-runtime.ts)核对版本和范围，再按[条件规则](../../src/capabilities/cognitive/watch-condition.ts)比较有明确单位的观测。你可以从[历史记录](../../src/governance/watch-history.ts)理解当时为什么提醒。
 
-同一页面上“有更新”和“改变判断”是两件事。只改页脚、信息缺失、从未满足变为满足，处理各不相同。取消后，迟到的结果不能重新启动这条关注。[对照具体输入与结果](M4-USER-GUIDE.md#一条可复核的例子)
+同一页面上“有更新”和“改变判断”是两件事。只改页脚、信息缺失、从未满足变为满足，处理各不相同。取消后，迟到的结果不能重新启动这条关注。[对照具体输入与结果](WATCH.md#一条可复核的例子)
 
 ## 换机器前要带走什么
 
