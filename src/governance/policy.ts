@@ -499,7 +499,9 @@ export function markDreamingSuggestionInvalid(db: DatabaseSync, id: string, now:
     SELECT json_extract(details_json, '$.noteId') AS noteId FROM audit_events
       WHERE entity_type = 'dreaming_suggestion' AND entity_id = ? AND event_key = 'DECIDED'
   `).get(id)?.noteId;
-  if (typeof noteId !== "string") return;
+  // Archiving returns the original note's id. Invalidation may tombstone
+  // only the derived output created for this particular suggestion.
+  if (noteId !== "dream:" + id) return;
   db.prepare("UPDATE memory_notes SET deleted_at = COALESCE(deleted_at, ?) WHERE note_id = ?").run(now, noteId);
   db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(noteId);
   db.prepare("INSERT OR IGNORE INTO memory_tombstones(note_id, deleted_at, reason) VALUES (?, ?, 'dreaming_source_invalidated')")
