@@ -51,6 +51,7 @@
 | [0006 只读 Code Mode](adr/0006-read-only-code-mode.md) | 现行有效 | 限定启用条件与只读能力。不会给研究任务自动增加工具。 |
 | [0007 工具图片校验](adr/0007-tool-image-persistence-boundary.md) | 现行有效 | 检查持久化前的图片边界。 |
 | [0022 用量回执与对话等待](adr/0022-budget-and-latency.md) | 现行有效 | 处理未发送、已发未知、可信迟到回执和流式等待。取消金额预算仍在讨论。 |
+| [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | 开发中有效 | 治理库 v25。新发送路径须另验撤权。 |
 | [0023 Wiki 索引容量](adr/0023-wiki-index-enumeration.md) | 现行有效 | 主题目录单独设限，禁止按部分列表对账或跨请求复用授权。 |
 
 ### 网页、研究与资料处理
