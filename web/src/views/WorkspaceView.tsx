@@ -23,6 +23,7 @@ import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-draft
 import { WorkspaceFiles } from "./WorkspaceFiles";
 import { ResearchPanel, type ResearchNavigation } from "./ResearchPanel";
 import { WatchPanel, type WatchNavigation } from "./WatchPanel";
+import { ProjectPanel } from "./ProjectPanel";
 
 interface WorkspaceViewProps {
   principalId: string;
@@ -42,6 +43,7 @@ interface WorkspaceViewProps {
 
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
   const [radarVisited, setRadarVisited] = useState(false);
+  const [topics, setTopics] = useState(false);
   const advancedRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (pinRequest && advancedRef.current) {
@@ -147,14 +149,17 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
     >
       <div className="governance-content">
         {!pinRequest && <><PageHeader.Root className="governance-heading">
-          <PageHeader.Row>
+          <PageHeader.Row className="project-header">
             <PageHeader.Title level={1}>工作台</PageHeader.Title>
-            {research && <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
+            <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
+              data-action="open-topics" aria-expanded={topics} onClick={() => setTopics(!topics)}>我的项目</Button>
+            {research && <Button type="button" hierarchy="tertiary" className="btn-framed"
               data-action="open-research" onClick={() => research.onTarget("list")}>研究任务</Button>}
             {watch && <Button type="button" hierarchy="tertiary" className="btn-framed"
               data-action="open-watch" onClick={() => watch.onTarget("list")}>关注与复查</Button>}
           </PageHeader.Row>
         </PageHeader.Root>
+        {topics && <ProjectPanel key={principalId} />}
 
         {onOpenWorkspaceSettings && (
           <>
@@ -178,7 +183,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
           </details>
         )}
 
-        <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。要复查某项决定，请用「关注与复查」。例程用于定时执行任务。</p>
+        {vaultAccess === "standard" && <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。
+          {watch && "要复查某项决定，请用「关注与复查」。"}例程用于定时执行任务。</p>}
         </>}
         {!!pinRequest && <h1>高级设置 · 工具、技能与例程</h1>}
         <details ref={advancedRef} className="rounded-xl border border-line bg-canvas p-4" data-advanced-workspace open={onOpenWorkspaceSettings ? undefined : true}>

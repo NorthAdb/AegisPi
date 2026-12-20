@@ -55,6 +55,7 @@ import { registerConnectors } from "./connectors-routes.ts";
 import { registerSkills } from "./skills-routes.ts";
 import { registerWorkflows } from "./workflows-routes.ts";
 import { registerCognitive } from "./cognitive-routes.ts";
+import { registerProjects } from "./project-routes.ts";
 import { registerAppEvents } from "./app-events-routes.ts";
 import { registerTodos } from "./todos-routes.ts";
 import { registerAudit } from "./audit-routes.ts";
@@ -731,6 +732,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   registerSkills(app, services);
   registerWorkflows(app, services);
   registerCognitive(app, services);
+  registerProjects(app, services, principalCredentials.map(credential => credential.token));
   registerAppEvents(app, services);
   registerTodos(app, services);
   registerAudit(app, services);
