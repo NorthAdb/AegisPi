@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-当前代码候选 `3346521`。B3 已修复，P0 本地业务闭环已验。原句发送未实现，完整 CI 与同候选独立复审尚未签收。先看[交付清单与剩余事项](../planning/V4.1.0-IMPLEMENTATION.md#status)。批次 8 的 Windows 全组结果属于 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+当前代码候选 `d136b01`。B3 已修复，P0 本地业务闭环和 [ADR-0025 一次性原句核对](../adr/0025-project-quote-check.md) 已验。完整 CI 与同候选独立复审尚未签收。先看[交付清单与剩余事项](../planning/V4.1.0-IMPLEMENTATION.md#status)。批次 8 的 Windows 全组结果属于 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 
