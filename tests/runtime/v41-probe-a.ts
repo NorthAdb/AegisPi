@@ -5,10 +5,16 @@ import { checkConversationModelDisclosure, grantModelDisclosure, registerWorkspa
 import { createHostModelsEgress, resolveOperatorModel } from "../../src/runtime/models.ts";
 import { installStreamPipeline } from "../../src/runtime/pi-sdk/stream-pipeline.ts";
 import { HostPhaseTelemetry } from "../../src/runtime/telemetry.ts";
+import { projectPublication } from "../../src/runtime/pi-sdk/project-publication.ts";
 
-// Baseline probe, not a passing security contract. Replace the observed gaps
-// with denial assertions once the project authority is wired in batch 5.
-for (const profile of ["strict", "standard"] as const) {
+// Check real project denials separately from the transport controls. Only
+// synthetic non-project records may use the wildcard in the latter.
+const groups = [
+  ["normal","dispatch","stream","retry","guarded"],
+  ["complete","queued"],
+  ["consumer","result","accepted","midstream"],
+];
+for (const modes of groups) for (const profile of ["strict", "standard"] as const) {
   const { db } = openGovernanceDb(":memory:");
   const runtimeEpoch = "fixture";
   const auth = { runtimeEpoch, principalId: "one", scopeId: "scope-a", now: Date.now() };
@@ -35,16 +41,25 @@ for (const profile of ["strict", "standard"] as const) {
     recordConversationSource(db, { ...auth, conversationId, sourceType, sourceId: sourceType === "vault_read" ? "vault:sample.md" : "item",
       versionRef: "v1", title: "Sample", contentDigest: "a".repeat(64), parentSourceIds });
   const parent = add("other", "vault_read");
-  add("parent", "project_context", [parent.record_id]);
-  add("pure", "project_context");
+  const pure = add("project", "project_context");
+  add("project-parent", "project_context", [parent.record_id]);
+  add("inherited", "fixture", [pure.record_id]);
+  add("project-mixed", "vault_read");
+  add("project-mixed", "project_context", [parent.record_id]);
+  add("parent", "fixture", [parent.record_id]);
+  add("pure", "fixture");
   add("direct", "vault_read");
   add("mixed", "vault_read");
-  add("mixed", "project_context", [parent.record_id]);
+  add("mixed", "fixture", [parent.record_id]);
   for (const slotName of ["worker", "router", "compaction"]) {
     grantModelDisclosure(db, { ...auth, ...target, slotName, sourceType: "*", sourceId: "*" });
   }
   const check = (conversationId: string, overrides = {}) =>
     checkConversationModelDisclosure(db, { ...auth, ...target, conversationId, slotName: "router", ...overrides }).ok;
+  for (const id of ["project","project-parent","inherited","project-mixed"]) {
+    for (const slotName of ["worker","router","compaction"]) assert.equal(check(id,{slotName}),false);
+    db.prepare("INSERT INTO conversation_scopes VALUES(?,?,?,?,?)").run(runtimeEpoch,id,auth.scopeId,auth.principalId,auth.now);
+  }
   for (const id of ["pure", "direct", "parent", "mixed"]) {
     assert.ok(check(id));
     assert.equal(check(id, { principalId: "two" }), false);
@@ -53,7 +68,7 @@ for (const profile of ["strict", "standard"] as const) {
     db.prepare("INSERT INTO conversation_scopes VALUES(?,?,?,?,?)").run(runtimeEpoch, id, auth.scopeId, auth.principalId, auth.now);
   }
   live = false;
-  assert.equal(check("parent"), true, "baseline parent destination omitted");
+  assert.equal(check("parent"), false, "parent must recheck the actual destination");
   assert.equal(check("direct"), false);
   assert.equal(check("mixed"), false);
   live = true;
@@ -86,7 +101,7 @@ for (const profile of ["strict", "standard"] as const) {
           const send = (s: string) => controller.enqueue(new TextEncoder().encode(s));
           send(frame({ content: "prefix" }));
           setTimeout(() => {
-            if ((phase === "stream" || phase === "guarded")) revoke();
+            if (["stream","guarded","complete","midstream","result"].includes(phase)) revoke();
             send(frame({ content: "probe_text" }) + frame({ reasoning_content: "probe_reason" }) +
               frame({ tool_calls: [{ index: 0, id: "call_probe", type: "function",
                 function: { name: "probe_tool", arguments: "{}" } }] }) + frame({}, "tool_calls") + "data: [DONE]\n\n");
@@ -100,43 +115,73 @@ for (const profile of ["strict", "standard"] as const) {
     let events = "";
     const result = await telemetry.startSpan({ name: "pi.durable.phase", attributes: { "task.id": 1, "task.name": "fixture", phase: "request" } },
       async span => {
+        const gate = projectPublication(() => check(conversationId,{slotName:purpose}));
+        if (phase === "complete" || phase === "result") {
+          const pending = models.completeSimple(models.getModel(provider, modelId)!, {
+            messages: [{ role: "user", timestamp: auth.now, content: "probe_input" }],
+          }, { telemetry: span });
+          return phase==="result" ? gate.result(pending) : pending;
+        }
         const stream = models.streamSimple(models.getModel(provider, modelId)!, {
           messages: [{ role: "user", timestamp: auth.now, content: "probe_input" }],
         }, { telemetry: span });
         // Probe only: add a second publication gate, leaving the original guarded stream intact.
-        if (phase === "guarded") installStreamPipeline(stream, [], {
+        if (["guarded","queued","consumer"].includes(phase)) installStreamPipeline(stream, [], {
           mayPublish: () => check(conversationId, { slotName: purpose }), onEvent() {}, onResult() {},
         });
+        // Publication and consumption are separate. Let Pi enqueue everything,
+        // then revoke before the first iterator read and the second result().
+        if (["consumer","accepted","midstream"].includes(phase)) gate.stream(stream);
+        if (phase === "queued" || phase === "consumer") {
+          await stream.result();
+          revoke();
+        }
         for await (const event of stream) events += JSON.stringify(event);
         return stream.result();
       });
     return { result, events };
   };
+  for (const id of ["project","project-parent","inherited","project-mixed"]) {
+    conversationId = id;
+    for (const slot of ["router","worker","compaction"] as const) {
+      purpose = slot;
+      for (const mode of ["normal","complete"]) {
+        phase = mode;
+        const {result,events} = await request();
+        assert.equal(calls,0);
+        assert.equal(result.content.length,0);
+        assert.doesNotMatch(events,/probe_text|probe_reason|probe_tool/);
+      }
+    }
+  }
+  let attempts = 0;
   for (const id of ["pure", "parent", "direct", "mixed"]) {
     conversationId = id;
     for (const slot of ["router", "worker", "compaction"] as const) {
       purpose = slot;
-      for (const mode of ["normal", "dispatch", "stream", "retry", "guarded"]) {
+      for (const mode of modes) {
         if (mode === "guarded" && (id === "mixed" || id === "direct")) continue;
         phase = mode;
+        attempts++;
         if (mode !== "retry") {
           live = true;
           db.exec("UPDATE model_disclosure_grants SET revoked_at=NULL");
         }
         const previous = calls;
         const { result, events } = await request();
-        const sent = mode === "normal" || mode === "stream" || mode === "guarded";
-        const visible = mode === "normal" || (mode === "stream" && (id === "pure" || id === "parent"));
+        const sent = !["dispatch","retry"].includes(mode);
+        const visible = mode === "normal" || mode === "queued" || mode === "accepted" ||
+          (["stream","complete"].includes(mode) && (id === "pure" || id === "parent"));
         const label = [profile, id, slot, mode, result.errorMessage].join("/");
         assert.equal(calls - previous, Number(sent), label);
         for (const token of ["probe_text", "probe_reason", "probe_tool"]) {
-          assert.equal(events.includes(token), visible, label + token);
+          assert.equal(events.includes(token), mode !== "complete" && visible, label + token);
           assert.equal(JSON.stringify(result.content).includes(token), visible, label + token);
         }
         if (sent && !visible) assert.equal(result.stopReason, "aborted");
       }
     }
   }
-  console.log(profile, "54 attempts", calls, "mock dispatches");
+  console.log(profile, "24 project denials, transport controls", attempts, calls, "mock dispatches");
   db.close();
 }

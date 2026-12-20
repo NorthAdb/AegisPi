@@ -571,6 +571,13 @@ export function checkRecordedSourceReadStillAuthorized(
   visited.add(params.source.record_id);
 
   const src = params.source;
+  // ADR-0024: a local project link is never a disclosure grant. Keep both
+  // direct and inherited references closed until publication is guarded.
+  if (src.source_type === "project_context") {
+    return { ok: false, code: "source_read_revoked",
+      blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
+      reason: "Project context authority unavailable." };
+  }
   const meta = JSON.parse(src.metadata_json || "{}") as Record<string, unknown>;
 
   if (src.source_type === "memory") {
@@ -727,6 +734,7 @@ export function checkRecordedSourceReadStillAuthorized(
       scopeId: params.scopeId,
       source: parentRow,
       visited,
+      vaultDestination: params.vaultDestination,
       now: params.now,
     });
     if (!parentCheck.ok) {
