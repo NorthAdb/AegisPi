@@ -428,7 +428,7 @@ export class AegisHostRuntime {
   #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
   readonly #now: () => number;
-  readonly #liveStreamOverlay: Map<string, { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
+  readonly #liveStreamOverlay: Map<string, { chars: number; thinking?: string }>;
   readonly #lastStreamMetrics: Map<
     string,
     {
@@ -473,7 +473,7 @@ export class AegisHostRuntime {
       }>
     >;
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
-    liveStreamOverlay: Map<string, { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }>;
+    liveStreamOverlay: Map<string, { chars: number; thinking?: string }>;
     attachments?: ConversationAttachments;
     customMcp?: CustomMcpRegistry;
     lastStreamMetrics: Map<
@@ -1055,7 +1055,7 @@ export class AegisHostRuntime {
 
       const liveStreamOverlay = new Map<
         string,
-        { text: string; thinking?: string; attempt: number; firstTokenMs: number; updatedAt: number }
+        { chars: number; thinking?: string }
       >();
       const lastStreamMetrics = new Map<
         string,
@@ -1121,11 +1121,8 @@ export class AegisHostRuntime {
         },
         onStreamTextDelta: (info) => {
           liveStreamOverlay.set(info.conversationId, {
-            text: info.accumulatedText,
+            chars: info.accumulatedText.length,
             thinking: info.accumulatedThinking,
-            attempt: 1,
-            firstTokenMs: info.firstTokenMs,
-            updatedAt: nowFn(),
           });
           emitChange({
             conversationId: info.conversationId,
@@ -3446,7 +3443,7 @@ export class AegisHostRuntime {
     if (!Number.isFinite(cid)) {
       return { messages, livePartial: null, activeTools: [], workerTasks };
     }
-    let livePartial: { text: string; thinking?: string; attempt: number } | null = null;
+    let livePartial: ConversationLiveSummary["livePartial"] = null;
     let foreground: ConversationLiveSummary["foreground"];
     const activeTools: Array<{ callId: string; name: string; status: string }> = [];
     try {
@@ -3486,9 +3483,11 @@ export class AegisHostRuntime {
     }
     const overlay = this.#liveStreamOverlay.get(conversationId);
     if (overlay && !foreground?.compacting) {
-      const text = (livePartial?.text.length ?? 0) > overlay.text.length ? livePartial!.text : overlay.text;
+      // Pi abort promotes only the committed partial. Never present the
+      // provider's pending tail as reply text, even if it is longer.
+      const text = livePartial?.text ?? "";
       const thinking = (livePartial?.thinking?.length ?? 0) > (overlay.thinking?.length ?? 0) ? livePartial!.thinking : overlay.thinking;
-      livePartial = { text, thinking, attempt: livePartial?.attempt ?? overlay.attempt };
+      livePartial = { text, thinking, attempt: livePartial?.attempt ?? 1, pendingText: overlay.chars > text.length };
     }
     return { messages, livePartial, activeTools, workerTasks, foreground, contextTokens };
   }

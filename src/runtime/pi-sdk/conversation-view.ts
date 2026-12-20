@@ -18,7 +18,7 @@ export interface ConversationLiveSummary {
     toolResult?: { callId: string; name: string; failed: boolean };
     usage?: { modelId: string; input: number; output: number; cacheRead: number; cacheWrite: number };
   }>;
-  livePartial: { text: string; thinking?: string; attempt: number } | null;
+  livePartial: { text: string; thinking?: string; attempt: number; pendingText?: boolean } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
   workerTasks: Array<{

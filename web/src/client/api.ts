@@ -327,7 +327,7 @@ export interface ConversationSnapshot {
     sourceType?: string;
   }>;
   messages: ChatMessage[];
-  livePartial: { text: string; thinking?: string; attempt: number } | null;
+  livePartial: { text: string; thinking?: string; attempt: number; pendingText?: boolean } | null;
   thinking?: ConversationThinking | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
