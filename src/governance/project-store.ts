@@ -3,6 +3,7 @@ import { hasActiveScopeAccess } from "./access.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx } from "./db.ts";
 import { scanMemoryText } from "./scanner.ts";
+import { addLink, detach, readLinks, type SourceAccess } from "./project-links.ts";
 
 export interface ProjectOwner { principalId: string; scopeId: string }
 export interface DecisionMatch {
@@ -31,6 +32,10 @@ export type ProjectCommand = { receipt: string } & (
     | ({ action: "edit" } & Metadata)
     | { action: "archive" | "restore" }
     | { action: "entries"; entries: ProjectEntryInput[] }
+    | { action: "link"; source: {kind:string; id:string; version:string}; excerpt?:string }
+    | { action: "unlink"; linkId:string }
+    | { action: "alerts"; enabled:boolean }
+    | { action: "handle"; impactId:string; disposition:"kept"|"ignored" }
   ))
 );
 export type ProjectAction = ProjectCommand["action"] | "read" | "list";
@@ -52,12 +57,30 @@ function field(value: string, max: number, empty = false) {
 }
 function validate(command: ProjectCommand) {
   check(command && typeof command.receipt === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(command.receipt));
-  check(["create", "edit", "archive", "restore", "entries"].includes(command.action));
+  check(["create", "edit", "archive", "restore", "entries","link","unlink","alerts","handle"].includes(command.action));
   // Reject source-bearing payloads rather than silently losing their dependencies.
   const keys = ["action", "receipt"];
   if (command.action !== "create") keys.push("projectId", "expectedRevision");
   if (command.action === "create" || command.action === "edit") keys.push("name", "goal");
   if (command.action === "entries") keys.push("entries");
+  if (command.action === "link") {
+    keys.push("source","excerpt");
+    const s = command.source;
+    check(s && Object.keys(s).length === 3 && ["conversation","material","wiki","watch","research"].includes(s.kind));
+    field(s.id, 512);
+    field(s.version, 512);
+    if (command.excerpt !== undefined) {
+      check(["conversation","material"].includes(s.kind));
+      field(command.excerpt, 1200);
+    }
+  }
+  if (command.action === "unlink") { keys.push("linkId"); field(command.linkId, 128); }
+  if (command.action === "alerts") { keys.push("enabled"); check(typeof command.enabled === "boolean"); }
+  if (command.action === "handle") {
+    keys.push("impactId","disposition");
+    field(command.impactId, 128);
+    check(["ignored","kept"].includes(command.disposition));
+  }
   check(Object.keys(command).every(k => keys.includes(k)));
   if (command.action !== "create") {
     field(command.projectId, 128);
@@ -100,6 +123,8 @@ function validate(command: ProjectCommand) {
 }
 
 interface Project extends Metadata {
+  alertsEnabled: number;
+  binding: string | null;
   projectId: string;
   status: "active" | "archived";
   revision: number;
@@ -110,23 +135,26 @@ type Entry = Omit<ProjectEntryInput, "expectedVersion" | "match"> & {
   entryId: string; version: number; revision: number; createdAt: number; matchJson: string | null;
 };
 // Even detached dependencies prevent a downgrade to manual text.
-const pure = `SELECT project_id projectId,name,goal,status,state_revision revision,
-  created_at createdAt,updated_at updatedAt FROM projects p WHERE principal_id=? AND scope_id=?
-  AND vault_binding IS NULL AND NOT EXISTS (SELECT 1 FROM project_sources s WHERE s.project_id=p.project_id)`;
+const owned = `SELECT project_id projectId,name,goal,status,state_revision revision,alerts_enabled alertsEnabled,
+  vault_binding binding,created_at createdAt,updated_at updatedAt FROM projects p WHERE principal_id=? AND scope_id=?`;
+const pure = owned + ` AND vault_binding IS NULL AND NOT EXISTS (SELECT 1 FROM project_sources s WHERE s.project_id=p.project_id)`;
 
-export function createProjectStore(db: DatabaseSync, authorize: Authorize) {
+export function createProjectStore(db: DatabaseSync, authorize: Authorize, access?: SourceAccess) {
+  const select = access ? owned : pure;
   function requireAccess(owner: ProjectOwner, action: ProjectAction, id: string | null) {
     if (!hasActiveScopeAccess(db, owner.scopeId, owner.principalId) || authorize(owner, action, id) !== true)
       throw new ProjectError(403, "project_forbidden");
   }
   function find(owner: ProjectOwner, id: string) {
-    const row = db.prepare(pure + " AND project_id=?").get(owner.principalId, owner.scopeId, id) as Project | undefined;
+    const row = db.prepare(select + " AND project_id=?").get(owner.principalId, owner.scopeId, id) as Project | undefined;
     if (!row) throw new ProjectError(404, "project_unavailable");
     return row;
   }
   function append(id: string, revision: number, e: ProjectEntryInput, now: number) {
     const entryId = e.entryId ?? mintId("entry");
     if (e.entryId) {
+      if (db.prepare("SELECT 1 FROM project_sources WHERE project_id=? AND entry_id=?").get(id,entryId))
+        throw new ProjectError(409,"linked_entry");
       const old = db.prepare(`SELECT version,kind FROM project_entries WHERE project_id=? AND entry_id=?
         ORDER BY version DESC LIMIT 1`).get(id, entryId);
       if (!old || old.version !== e.expectedVersion || old.kind !== e.kind)
@@ -138,28 +166,33 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize) {
       origin,body,reason,conditions,match_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, entryId, (e.expectedVersion ?? 0) + 1, e.expectedVersion ?? null, revision, e.kind, e.status,
         e.origin, e.body, e.reason ?? null, e.conditions ?? null, e.match ? canonicalJson(e.match) : null, now);
+    return entryId;
   }
   return {
     list(owner: ProjectOwner) {
       return withImmediateTx(db, () => {
         requireAccess(owner, "list", null);
-        const rows = db.prepare(pure + " ORDER BY updated_at DESC,project_id")
+        const rows = db.prepare(select + " ORDER BY updated_at DESC,project_id")
           .all(owner.principalId, owner.scopeId) as unknown as Project[];
-        return rows.filter(p => authorize(owner, "read", p.projectId) === true);
+        return rows.filter(p => authorize(owner, "read", p.projectId) === true).map(({binding,...p}) => p);
       });
     },
     get(owner: ProjectOwner, projectId: string) {
       return withImmediateTx(db, () => {
         requireAccess(owner, "read", projectId);
-        const project = find(owner, projectId);
+        const {binding,...project} = find(owner, projectId);
+        const links = access ? readLinks(db, projectId, access) : null;
+        const linked = new Set(db.prepare("SELECT entry_id FROM project_sources WHERE project_id=? AND entry_id IS NOT NULL")
+          .all(projectId).map(r => String(r.entry_id)));
         const rows = db.prepare(`SELECT entry_id entryId,version,revision,kind,status,origin,body,reason,
           conditions,match_json matchJson,created_at createdAt FROM project_entries
           WHERE project_id=? ORDER BY revision DESC,rowid`).all(projectId) as unknown as Entry[];
-        const history = rows.map(({ matchJson, ...e }) => ({ ...e,
+        const history = rows.filter(e => !linked.has(e.entryId) || links?.visibleEntries.has(e.entryId))
+          .map(({ matchJson, ...e }) => ({ ...e, linked: linked.has(e.entryId),
           match: matchJson ? JSON.parse(matchJson) as DecisionMatch : null }));
         const seen = new Set<string>();
         const entries = history.filter(e => !seen.has(e.entryId) && seen.add(e.entryId));
-        return { ...project, entries, history };
+        return { ...project, entries, history, sources: links?.sources ?? [], impacts: links?.impacts ?? [] };
       });
     },
     save(owner: ProjectOwner, command: ProjectCommand) {
@@ -180,22 +213,51 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize) {
         }
         const now = Date.now();
         const projectId = action === "create" ? mintId("project") : command.projectId;
-        const revision = action === "create" ? 1 : command.expectedRevision + 1;
+        const revision = action === "create" ? 1 : command.expectedRevision + (action === "handle" ? 0 : 1);
         if (action === "create") {
-          db.prepare(`INSERT INTO projects(project_id,principal_id,scope_id,name,goal,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?)`).run(projectId, principalId, scopeId, command.name, command.goal, now, now);
+          db.prepare(`INSERT INTO projects(project_id,principal_id,scope_id,name,goal,created_at,updated_at,alerts_enabled)
+            VALUES(?,?,?,?,?,?,?,0)`).run(projectId, principalId, scopeId, command.name, command.goal, now, now);
         } else {
           const old = find(owner, projectId);
           if (old.revision !== command.expectedRevision || (action === "restore") !== (old.status === "archived"))
             throw new ProjectError(409, "project_changed");
+          if (action === "handle") {
+            if (!access || !readLinks(db,projectId,access).impacts.some(i => i.impactId === command.impactId))
+              throw new ProjectError(409,"impact_changed");
+            db.prepare("UPDATE project_impacts SET disposition=?,handled_at=? WHERE project_id=? AND impact_id=? AND disposition='open'")
+              .run(command.disposition, now, projectId, command.impactId);
+          } else {
           const meta = action === "edit" ? command : old;
-          const result = db.prepare(`UPDATE projects SET name=?,goal=?,status=?,updated_at=?,state_revision=?
+          const source = action === "link" ? access?.resolve(command.source.kind,command.source.id,command.source.version) : null;
+          if (action === "link" && (!source || source.version !== command.source.version ||
+            (command.excerpt && !source.text.includes(command.excerpt)))) throw new ProjectError(409,"source_changed");
+          const binding = action === "alerts" && command.enabled ? access?.binding() : source?.binding;
+          if ((action === "alerts" && command.enabled && !binding) || (binding && old.binding && binding !== old.binding))
+            throw new ProjectError(403,"project_forbidden");
+          const result = db.prepare(`UPDATE projects SET name=?,goal=?,status=?,updated_at=?,state_revision=?,
+            vault_binding=coalesce(vault_binding,?),alerts_enabled=?
             WHERE project_id=? AND state_revision=?`).run(meta.name, meta.goal, action === "archive" ? "archived" : "active",
-              now, revision, projectId, old.revision);
+              now, revision, binding ?? null, action === "alerts" ? Number(command.enabled) : old.alertsEnabled, projectId, old.revision);
           if (result.changes !== 1) throw new ProjectError(409, "project_changed");
           if (action === "entries") for (const e of command.entries) append(projectId, revision, e, now);
-          if (action === "archive") db.prepare(`UPDATE project_impacts SET disposition='invalid',handled_at=?
+          if (action === "link" && source) {
+            if (source.kind === "conversation" && db.prepare(`SELECT 1 FROM project_sources WHERE kind='conversation'
+              AND runtime_epoch=? AND source_id=? AND detached_at IS NULL AND project_id<>?`)
+              .get(source.epoch,source.id,projectId)) throw new ProjectError(409,"already_linked");
+            if (!command.excerpt && db.prepare(`SELECT 1 FROM project_sources WHERE kind=? AND source_id=?
+              AND detached_at IS NULL AND entry_id IS NULL AND substr(link_id,1,5)='link_'
+              AND (project_id=? OR (kind='conversation' AND runtime_epoch=?))`)
+              .get(source.kind,source.id,projectId,source.epoch)) throw new ProjectError(409,"already_linked");
+            const entry = command.excerpt ? append(projectId,revision,{ kind:"progress", status:"proposed",
+              origin:"external_claim",body:command.excerpt },now) : null;
+            addLink(db,projectId,source,now,entry);
+          }
+          if (action === "unlink" && (!command.linkId.startsWith("link_") || !detach(db,projectId,command.linkId,now)))
+            throw new ProjectError(409,"source_changed");
+          if (action === "archive" || (action === "alerts" && !command.enabled))
+            db.prepare(`UPDATE project_impacts SET disposition='invalid',handled_at=?
             WHERE project_id=? AND disposition='open'`).run(now, projectId);
+          }
         }
         db.prepare(`INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at)
           VALUES(?,?,?,?,?,?,?,?)`).run(principalId, scopeId, receipt, digest, projectId, revision, action, now);

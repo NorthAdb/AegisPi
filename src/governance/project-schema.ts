@@ -4,7 +4,12 @@ import type { withImmediateTx } from "./db.ts";
 // ADR-0024. No inferred owners or delivery evidence for historical holds.
 export function migrateProjects(db: DatabaseSync, transaction: typeof withImmediateTx) {
   const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
-  if (version() === 25) return;
+  if (version() === 25) {
+    // Also support isolated development databases from before batch 4.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='project_policy_revoked'").get())
+      transaction(db, () => installQueue(db));
+    return;
+  }
   transaction(db, () => {
     if (version() === 25) return;
     if (version() !== 24) throw new Error("Project migration requires schema 24");
@@ -115,5 +120,60 @@ export function migrateProjects(db: DatabaseSync, transaction: typeof withImmedi
       CREATE INDEX project_evidence ON project_observations(project_id,impact_id);
       PRAGMA user_version=25;
     `);
+    installQueue(db);
   });
+}
+
+// Queue identifiers only. Both triggers commit with their producer. Taking a
+// snapshot of the revision prevents late work from targeting a newer decision.
+function installQueue(db: DatabaseSync) {
+  const revoke = (where:string) => `
+    UPDATE project_sources SET detached_at=unixepoch()*1000 WHERE detached_at IS NULL
+      AND project_id IN (SELECT project_id FROM projects WHERE ${where});
+    UPDATE project_impacts SET disposition='invalid',handled_at=unixepoch()*1000 WHERE disposition='open'
+      AND project_id IN (SELECT project_id FROM projects WHERE ${where});
+    DELETE FROM project_pending WHERE project_id IN (SELECT project_id FROM projects WHERE ${where});
+  `;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS project_pending (
+      seq INTEGER PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects,
+      revision INTEGER NOT NULL, kind TEXT NOT NULL, source_id TEXT NOT NULL,
+      expected TEXT NOT NULL, created_at INTEGER NOT NULL,
+      UNIQUE(project_id,kind,source_id,expected)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS project_listening ON projects(principal_id,scope_id,vault_binding)
+      WHERE status='active' AND alerts_enabled=1;
+    CREATE TRIGGER IF NOT EXISTS project_policy_revoked AFTER UPDATE ON vault_policy
+      WHEN NEW.binding IS NOT OLD.binding OR NEW.revision<>OLD.revision
+    BEGIN
+      ${revoke("principal_id=OLD.principal_id AND scope_id=OLD.scope_id AND vault_binding=OLD.binding")}
+    END;
+    CREATE TRIGGER IF NOT EXISTS project_scope_revoked AFTER UPDATE ON scopes
+      WHEN NEW.scope_epoch<>OLD.scope_epoch OR NEW.cancelled<>OLD.cancelled
+        OR NEW.allowed_principals_json<>OLD.allowed_principals_json
+    BEGIN
+      ${revoke("scope_id=OLD.scope_id")}
+    END;
+    CREATE TRIGGER IF NOT EXISTS project_archive_event AFTER UPDATE OF status ON cognitive_items
+      WHEN NEW.status='READY' AND OLD.status<>'READY' AND NEW.injection_warnings_json='[]'
+        AND NEW.content_sha256 IS NOT NULL
+    BEGIN
+      INSERT INTO project_pending(project_id,revision,kind,source_id,expected,created_at)
+        SELECT project_id,state_revision,'material',NEW.item_id,NEW.content_sha256,NEW.updated_at
+        FROM projects WHERE principal_id=NEW.principal_id AND scope_id=NEW.scope_id
+          AND vault_binding=NEW.vault_binding AND status='active' AND alerts_enabled=1
+        ON CONFLICT DO NOTHING;
+    END;
+    CREATE TRIGGER IF NOT EXISTS project_watch_event AFTER INSERT ON watch_events
+      WHEN NEW.kind<>'rule' AND NEW.previous_version_id<>NEW.version_id
+    BEGIN
+      INSERT INTO project_pending(project_id,revision,kind,source_id,expected,created_at)
+        SELECT project_id,state_revision,'watch',NEW.event_id,NEW.version_id,NEW.created_at
+        FROM watches w JOIN projects p USING(principal_id,scope_id,vault_binding)
+        JOIN watch_checks c USING(watch_id)
+        WHERE w.watch_id=NEW.watch_id AND c.check_id=NEW.check_id AND c.outcome IN ('met','unmet')
+          AND p.status='active' AND p.alerts_enabled=1
+        ON CONFLICT DO NOTHING;
+    END;
+  `);
 }
