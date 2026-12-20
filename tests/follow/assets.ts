@@ -134,7 +134,7 @@ function read<T>(directory: string, fn: (db: DatabaseSync) => T) {
   const db = new DatabaseSync(join(directory, gov), { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout=5000; PRAGMA query_only=ON;");
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 24);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 25);
     assert.equal(db.prepare("PRAGMA quick_check").get()?.quick_check, "ok");
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     return fn(db);

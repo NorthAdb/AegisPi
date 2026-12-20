@@ -155,16 +155,16 @@ function check(entry: string, report: Report) {
   switch (entry) {
     case "tests/follow/migration.ts":
       assert.deepEqual([report.schema, report.direct, report.blank, report.interrupted, report.collision, report.reopenedAfterKill],
-        [[22, 23, 24, 24], [22, 24], [24, 24], 23, 23, 2]);
+        [[22, 23, 25, 25], [22, 25], [25, 25], 23, 23, 2]);
       break;
     case "tests/follow/migration.ts --paired":
       assert.deepEqual([report.schema, report.paired, report.oldRefsReadable, report.laterRevocation, report.vaultEdit,
         report.restoredMu, report.afterBackupMuOnlyInRollbackCopy, report.automaticReconciliation],
-        [24, "restored", false, "retained", "untouched", 37, 41, false]);
+        [25, "restored", false, "retained", "untouched", 37, 41, false]);
       break;
     case "tests/follow/store.ts":
       assert.deepEqual([report.schema, report.returnTrip, report.retrigger, report.killPoints, report.reopensPerPoint],
-        [24, [3, 2, 1], 2, 4, 2]);
+        [25, [3, 2, 1], 2, 4, 2]);
       counts(report, ["delayedConfirmation", "observations", "versions", "races"], 1);
       assert.deepEqual(report.factIdentity, { cases: 16, events: 19, reminders: 11, delayed: 4, replayed: 16, duplicates: 0 });
       assert.deepEqual(report.watchHints, { sameInstant: 2, projected: 2, delivered: 2, afterRegrant: 0, ordinary: 1, stored: 0 });

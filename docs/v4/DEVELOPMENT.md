@@ -60,6 +60,7 @@ v4.0.1 的治理库为 **v24**。从 [`openGovernanceDb`](../../src/governance/d
 | [v22](../../src/governance/wiki-revision-schema.ts) | 结论、锚点和修订历史属于权威记录。以主体、项目、Vault、真实来源类型及 ID、规范目标路径识别提案序列。新增修订记录，按序列和修订号唯一，每版有独立 ID。基线、候选、证据与授权版本相同的重试复用结果。原待审失效与追加新版本在同一事务内完成，旧决定只读。旧提案按原 ID 兼容读取，旧审批接口不得绕过新版本校验 |
 | [v23](../../src/governance/research-schema.ts) | 宿主保存任务修订、步骤、成本、停止原因和报告引用，Pi 持有执行检查点。不能仅靠进程内 Map 恢复 |
 | [v24](../../src/governance/watch-schema.ts) | 普通采集继续按 URL 或内容去重。显式复查独立记录来源版本，以主体、项目、Vault、来源及版本号唯一，绑定检查 ID、父版本和内容指纹。重复检查幂等，相同正文可复用，A→B→A 仍保留三次观测和两次变化的历史。按变更事件去重提醒，不能仅用正文哈希 |
+| [v25](../../src/governance/project-schema.ts) | 开发版按 [ADR-0024](../adr/0024-project-context-and-usage.md) 保存项目修订、条目历史、来源、影响与处理记录、补贴正文关联及用量归属。旧预留新增列保持空值。用 [中断恢复](../../tests/migration/projects.ts) 和 [配对回退](../../tests/migration/v41-restore.ts) 验证。 |
 
 **迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开迁移后的执行库。
 

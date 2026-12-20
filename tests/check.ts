@@ -32,6 +32,8 @@ export const checks = {
     "tests/architecture/cli-boundary.ts",
     "tests/runtime/sdk-compat.ts",
     "tests/migration/governance-v19.ts",
+    "tests/migration/v41-restore.ts",
+    "tests/migration/projects.ts",
     "tests/vault/ledger.ts",
     "tests/migration/wiki-index.ts",
     "tests/wiki/revisions.ts",

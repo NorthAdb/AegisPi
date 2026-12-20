@@ -11,7 +11,7 @@
 ### 修改前
 
 1. 在仓库根目录执行 `git status -sb`，从 `v4` 建独立分支。先查[工程约束](../../AGENTS.md)、[架构与代码入口](ARCHITECTURE.md)、[决策索引](../README.md#架构决策)与[开发手册](DEVELOPMENT.md)。
-2. 按[安装说明](../../README.md#双端快速启动)准备锁定工具链与两套依赖。开发使用分支，复现已发布行为使用对应标签。治理库 v24，Pi SDK 1.10.0，升级与回退见 [ADR-0019](../adr/0019-pi-sdk-upgrade.md)。
+2. 按[安装说明](../../README.md#双端快速启动)准备锁定工具链与两套依赖。开发分支治理库 [v25](../adr/0024-project-context-and-usage.md)，发行对照 v4.0.1 使用 v24，均为 Pi SDK 1.10.0。开发只用隔离实例，升级与回退见 [ADR-0019](../adr/0019-pi-sdk-upgrade.md)。
 3. 从[测试目录](../../tests/README.md)选择对应回归，提交前核对[通用门禁](DEVELOPMENT.md#gates)。区分本地与 CI、合成与真实、首败与重试，提交脱敏证据。
 
 ## 按功能查开发与验收

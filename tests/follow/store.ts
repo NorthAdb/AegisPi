@@ -27,7 +27,7 @@ const unknown: WatchJudgment = { value: null, quote: null, startByte: null, endB
   status: "unknown", reason: "suggestion_unavailable" };
 function setup(file = ":memory:", authorized = true) {
   const { db } = openGovernanceDb(file);
-  assert.equal(schema(db), 24);
+  assert.equal(schema(db), 25);
   identity(db);
   if (authorized) authorizeFixture(db);
   const task = report(db), repo = createWatchStore(db);
@@ -885,7 +885,7 @@ else {
     financial();
     for (const mode of ["same", "trigger", "commit"] as const) await race(root, mode);
     for (const cut of cuts) await interruption(root, cut);
-    console.log(JSON.stringify({ status: "PASS", schema: 24, delayedConfirmation: 3, observations: 5,
+    console.log(JSON.stringify({ status: "PASS", schema: 25, delayedConfirmation: 3, observations: 5,
       versions: 3, returnTrip: [3, 2, 1], retrigger: 2, races: 3, killPoints: cuts.length,
       reopensPerPoint: 2, watchHints: hints, factIdentity: impact, ...platform }));
   } finally { await rmDirWithRetry(root); }

@@ -124,7 +124,7 @@ async function migration(root: string) {
   for (let pass = 0; pass < 2; pass++) {
     const { db } = openGovernanceDb(blank);
     try {
-      assert.equal(schema(db), 24);
+      assert.equal(schema(db), 25);
       assert.equal(db.prepare("SELECT count(*) AS n FROM watches").get()?.n, 0);
       clean(db);
     } finally { db.close(); }
@@ -165,14 +165,20 @@ async function migration(root: string) {
         failed.exec("DROP TABLE watch_reminders");
       } finally { failed.close(); }
     }
+    const tables = direct ? tables22 : tables23;
+    // v25 adds nullable usage metadata. Every pre-existing value must survive unchanged.
+    for (const reservation of before[tables.indexOf("budget_reservations")]!) {
+      Object.assign(reservation, { principal_id: null, scope_id: null, root_conversation_id: null,
+        usage_kind: null, send_evidence: null });
+    }
     for (let pass = 0; pass < 2; pass++) {
       const { db, pragmas } = openGovernanceDb(file);
       try {
-        assert.equal(schema(db), 24);
+        assert.equal(schema(db), 25);
         assert.equal(pragmas.synchronous, 2);
         assert.equal(pragmas.foreignKeys, 1);
         assert.equal(pragmas.journalMode, "wal");
-        assert.deepEqual(take(db, direct ? tables22 : tables23), before);
+        assert.deepEqual(take(db, tables), before);
         assert.equal(listPersonalTodos(db, owner).length, 1);
         assert.deepEqual(fireDueTodoReminders(db, now + minute), []);
         assert.equal(createWikiRevisions(db).appliedEvidence(owner, decision.proposalId, decision.versionId)
@@ -189,7 +195,7 @@ async function migration(root: string) {
       } finally { db.close(); }
     }
   }
-  console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 24, 24], direct: [22, 24], blank: [24, 24],
+  console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 25, 25], direct: [22, 25], blank: [25, 25],
     interrupted: 23, collision: 23, reopenedAfterKill: 2, preservedTables: [tables22.length, tables23.length],
     retained: { heldMu: 100, settledMu: 37, oldReminders: 1, published: 1, running: 1, completed: 1 }, ...platform }));
 }
@@ -249,7 +255,7 @@ async function paired(root: string) {
   } finally { archived.close(); }
   const restored = openGovernanceDb(gov).db;
   try {
-    assert.equal(schema(restored), 24);
+    assert.equal(schema(restored), 25);
     authorizeFixture(restored);
     assert.equal(readFileSync(note, "utf8"), "manual edit");
     rotateVaultBinding(restored, synthetic.principalId, synthetic.scopeId, synthetic.vaultBinding);
@@ -267,7 +273,7 @@ async function paired(root: string) {
     assert.deepEqual(fireDueTodoReminders(restored, now + 2 * minute), []);
     clean(restored);
   } finally { restored.close(); }
-  console.log(JSON.stringify({ status: "PASS", schema: 24, paired: "restored", oldRefsReadable: false,
+  console.log(JSON.stringify({ status: "PASS", schema: 25, paired: "restored", oldRefsReadable: false,
     laterRevocation: "retained", watchChecks: 2, watchReminders: 1, vaultEdit: "untouched", restoredMu: 37,
     afterBackupMuOnlyInRollbackCopy: 41, automaticReconciliation: false, ...platform }));
 }

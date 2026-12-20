@@ -11,11 +11,12 @@ import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
 
 const baselineVersion = Number(process.argv[3] ?? 12);
 const baselines: Record<number, string> = {
+  20: "10a0589", 24: "ae1b43e",
   12: "3b9d215", 14: "ddeba96", 15: "6a6cea8f6a40237a92edd9953d02a78e042b0760", 16: "4ad0ae9", 17: "dd1188d",
 };
 const baseline = baselines[baselineVersion];
 assert.ok(baseline);
-const expected = Number(process.argv[2] ?? 24);
+const expected = Number(process.argv[2] ?? 25);
 const forwardRef = process.argv[4];
 // Resolve locked dependencies through the repository even when Windows blocks junction traversal.
 const root = mkdtempSync(path.resolve(".tmp-legacy-aegispi-r08d-migration-"));
@@ -91,6 +92,7 @@ try {
   await legacy.close();
   open = undefined;
   maintenance(oldEntry, "--paired-backup");
+  maintenance(oldEntry, "--verify-paired-backup");
   let currentEntry = path.resolve("src/index.ts");
   let ForwardHost = AegisHostRuntime;
   if (forwardRef) {
@@ -107,14 +109,32 @@ try {
 
   for (const [label, version] of [["forward", expected], ["rollback", baselineVersion]] as const) {
     if (label === "rollback") {
-      maintenance(currentEntry, "--restore-paired-backup");
-      assert.deepEqual(hashes(dataDir), snapshots);
+      // v20+ recovery writes a Vault authority merge audit. Use the matching
+      // program on an empty target, never open the migrated pair with old code.
+      if (baselineVersion >= 20) {
+        config.dataDir = path.join(root, "restored");
+        mkdirSync(config.dataDir);
+        run(LOCKED_NODE_EXE, [oldEntry, "--stage", "3", "--data-dir", config.dataDir, "--restore-paired-backup", backup]);
+        assert.equal(hashes(config.dataDir)[1], snapshots[1]);
+      } else {
+        maintenance(currentEntry, "--restore-paired-backup");
+        assert.deepEqual(hashes(dataDir), snapshots);
+      }
       assert.deepEqual(hashes(backup), snapshots);
     }
     const host = open = label === "forward" ? await ForwardHost.start(config) : await BaselineHost.start(config);
     assert.equal(schema(host), version);
+    if (label === "rollback" && baselineVersion >= 20) {
+      assert.equal(host.govDb.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked, 1);
+      assert.ok(host.govDb.prepare("SELECT 1 FROM audit_events WHERE event_type='vault_authority_merged'").get());
+    }
     const tokenColumns = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"];
     const reservationSchema = host.govDb.prepare("PRAGMA table_info(budget_reservations)").all() as Array<{ name: string }>;
+    for (const column of ["principal_id","scope_id","root_conversation_id","usage_kind","send_evidence"]) {
+      assert.equal(reservationSchema.some(field => field.name === column), version >= 25);
+      if (version >= 25) assert.equal(host.govDb.prepare(
+        "SELECT 1 FROM budget_reservations WHERE " + column + " IS NOT NULL").get(), undefined);
+    }
     for (const column of tokenColumns) {
       assert.equal(reservationSchema.some((field) => field.name === column), version >= 17);
     }
@@ -170,7 +190,8 @@ try {
   assert.equal((await model.stats()).totalPhysicalRequests, 3);
   console.log(JSON.stringify({ schema: [baselineVersion, expected, baselineVersion], baseline, forward: forwardRef ?? "working-tree",
     commands, snapshots, physicalRequests: 3,
-    titleAndSearchWritten: expected >= 15, attachmentWritten: expected >= 16 && baselineVersion === 15, restoredPairByteIdentical: true,
+    titleAndSearchWritten: expected >= 15, attachmentWritten: expected >= 16 && baselineVersion === 15,
+    restoredPairByteIdentical: baselineVersion < 20, vaultRecoveryBlocked: baselineVersion >= 20,
     preserved: ["memory", "ledger", "epoch", "Pi trace", "single-session shadow"], node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await open?.close();
