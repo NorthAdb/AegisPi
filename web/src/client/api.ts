@@ -838,6 +838,8 @@ export type CognitiveView = "active" | "dismissed" | "failed" | "all";
 export type CaptureMode = "auto" | "briefing" | "batch" | "note";
 
 export interface CognitiveItemView {
+  sourceKind: string;
+  supplementOrigins?: string[];
   canonicalUrl?: string | null;
   note?: string;
   id: string;
@@ -918,6 +920,8 @@ export const cognitiveApi = {
     { method: "POST", body: JSON.stringify({ dismissed }) }),
   reviewSummary: (id: string, digest: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) +
     "/review-summary", { method: "POST", body: JSON.stringify({ digest }) }),
+  supplement: (id: string, text: string) => reqJson<{ ok: boolean; id: string; duplicate: boolean }>(
+    "/api/v3/cognitive/items/" + encodeURIComponent(id) + "/supplement", { method: "POST", body: JSON.stringify({ text }) }),
   retry: (id: string) => reqJson<{ ok: boolean }>("/api/v3/cognitive/items/" + encodeURIComponent(id) + "/retry", { method: "POST" }),
   dismissSkipped: () => reqJson<{ ok: boolean; count: number }>("/api/v3/cognitive/items/dismiss-skipped", { method: "POST" }),
   capture: (text: string, preview = false, mode: CaptureMode = "auto") => reqJson<{

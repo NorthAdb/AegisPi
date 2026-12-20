@@ -973,6 +973,17 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </section>
                 )}
 
+                {canCapture && activeItem.status === "FAILED" && activeItem.canonicalUrl && !activeItem.rawPath &&
+                  !activeItem.injectionWarnings.length && ["batch_paste","url"].includes(activeItem.sourceKind) &&
+                  <Supplement key={activeItem.id} id={activeItem.id} open={id => {
+                    setSelectedItemId(id); onNavigate?.("items", id);
+                  }} />}
+                {!!activeItem.supplementOrigins?.length && <div className="flex flex-wrap items-center gap-2 text-sm">
+                  人工摘录
+                  {activeItem.supplementOrigins.map((id,i) => <Button key={id} hierarchy="tertiary" onClick={() => {
+                    setSelectedItemId(id); onNavigate?.("items", id);
+                  }}>查看原链接{activeItem.supplementOrigins!.length > 1 ? i + 1 : ""}</Button>)}
+                </div>}
                 {(activeItem.preview || activeItem.rawPath || (activeItem.links && activeItem.links.length > 0)) && (
                   <section className="space-y-2">
                     <h3 className="text-sm font-semibold text-ink">原文摘录与来源</h3>
@@ -1340,3 +1351,27 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     </section>
   );
 };
+
+function Supplement({ id, open }: { id: string; open: (id: string) => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function submit() {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    try {
+      const { data, status } = await cognitiveApi.supplement(id, text);
+      if (data.ok) { open(data.id); return; }
+      setMessage(status === 409 ? "原链接或相同正文当前不可用，未新增摘录。" : "无法接收，请核对权限、正文大小和安全限制。");
+    } catch { setMessage("未收到保存结果，请先检查收件箱。"); }
+    finally { setBusy(false); }
+  }
+  return <details className="reading-analysis space-y-3" data-supplement>
+    <summary>补贴正文</summary>
+    <p className="text-sm text-muted">整篇作为一份人工摘录，按现有规则扫描、归档和整理。保留原链接，不会重新抓取。</p>
+    <textarea aria-label="人工摘录正文" className="w-full min-h-32 rounded-lg border border-line bg-canvas p-3 text-sm"
+      disabled={busy} value={text} onChange={e => { setText(e.target.value); setMessage(""); }} />
+    {message && <p role="alert">{message}</p>}
+    <Button hierarchy="primary" type="button" disabled={busy || !text.trim()} onClick={submit}>{busy ? "正在提交…" : "提交人工摘录"}</Button>
+  </details>;
+}

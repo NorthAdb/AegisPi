@@ -498,11 +498,12 @@ export function createCognitivePipeline(options: {
         if (!material && item.raw_rel_path && item.status !== "FETCHING") {
           try { material = archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
         }
-        const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
+        const links = captureLinks([repository.originalLink(item), material].filter(Boolean).join("\n"));
         const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
           .replace(/https?:\/\/[^\s<>]+/giu, "");
         const clipped = clipWebText(preview, 360);
-        return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
+        return { ...projectItem(item), note: repository.note(item), supplementOrigins: repository.supplementOrigins(owner, item.item_id),
+          preview: clipped === preview ? clipped :
           (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
       }
       return {
@@ -524,6 +525,25 @@ export function createCognitivePipeline(options: {
           });
           kick();
           return result;
+        },
+        supplement(failedId: string, text: string) {
+          if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
+          const entry = parseCaptureBatch(text, "note")[0]!;
+          if (!entry.text || !entry.hash) throw new Error("capture_size_invalid");
+          const material = entry.title + "\n" + entry.text;
+          guard(material);
+          if (!scanMemoryText(material, { capacityChars: 70 * 1024 }).clean) throw new Error("cognitive_retry_quarantined");
+          const prior = repository.byDigest(owner, entry.hash);
+          if (prior) {
+            if (prior.status !== "READY" || !prior.raw_rel_path || prior.injection_warnings_json !== "[]")
+              throw new Error("cognitive_item_not_ready");
+            try { archiveBody(owner, prior); } catch { throw new Error("cognitive_item_not_ready"); }
+          }
+          const { item, duplicate } = repository.enqueue(owner, { ...entry, kind: "text", now: host().config.now?.() },
+            { failedId, verifiedId: prior?.item_id });
+          emit(owner, "cognitive_item_updated", item.item_id);
+          if (!duplicate) kick();
+          return { id: item.item_id, duplicate };
         },
         items(filters: Parameters<typeof repository.listItems>[1]) {
           if (filters.materialQuery === undefined) return repository.listItems(owner, filters).map(item => describe(item));

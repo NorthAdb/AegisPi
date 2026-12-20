@@ -110,13 +110,49 @@ export function createCognitiveStore(db: DatabaseSync) {
         ORDER BY created_at DESC, item_id LIMIT 100 OFFSET ?`)
         .all(...ownerArgs(owner), since, until, offset) as CognitiveItem[];
     },
-    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; recapture?: boolean; note?: string; warnings?: readonly string[]; now?: number }) {
+    supplementOrigins(owner: CognitiveOwner, excerptId: string) {
+      return db.prepare(`SELECT item_id FROM cognitive_items JOIN cognitive_supplements ON item_id=failed_item_id
+        WHERE ${ownerWhere} AND excerpt_id=? ORDER BY cognitive_supplements.created_at, item_id`)
+        .all(...ownerArgs(owner), excerptId).map(row => String(row.item_id));
+    },
+    originalLink(item: CognitiveItem) {
+      if (item.canonical_url || item.status !== "FAILED") return item.canonical_url;
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='cognitive_capture_history'").get()) return null;
+      // A later explicit recapture moves the URL to history. It stays a
+      // display-only link, never a new fetch target or a fresh authority.
+      const row = db.prepare(`SELECT url FROM cognitive_capture_history h JOIN cognitive_supplements s
+        ON s.failed_item_id=h.item_id WHERE h.item_id=? LIMIT 1`).get(item.item_id);
+      return typeof row?.url === "string" ? row.url : null;
+    },
+    byDigest(owner: CognitiveOwner, digest: string) {
+      return db.prepare("SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND content_sha256=?")
+        .get(...ownerArgs(owner), digest) as CognitiveItem | undefined;
+    },
+    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; recapture?: boolean; note?: string; warnings?: readonly string[]; now?: number },
+      supplement?: { failedId: string; verifiedId?: string }) {
       return withImmediateTx(db, () => {
+        if (supplement) {
+          const failed = getItem(owner, supplement.failedId);
+          if (input.kind !== "text" || input.url || input.recapture || !input.hash || !input.text ||
+              failed?.status !== "FAILED" || !failed.canonical_url || failed.raw_rel_path ||
+              !["batch_paste","url"].includes(failed.source_kind) || failed.injection_warnings_json !== "[]")
+            throw new Error("cognitive_item_not_ready");
+        }
+        function attach(id: string) {
+          if (supplement) db.prepare(`INSERT INTO cognitive_supplements VALUES(?,?,?)
+            ON CONFLICT(failed_item_id,excerpt_id) DO NOTHING`).run(supplement.failedId, id, input.now ?? Date.now());
+        }
         const existing = db.prepare(
           "SELECT * FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND (canonical_url = ? OR content_sha256 = ?)",
         ).get(owner.principalId, owner.scopeId, input.warnings?.length ? null : input.url, input.hash) as CognitiveItem | undefined;
         if (existing) {
           if (existing.vault_binding !== owner.vaultBinding) throw new Error("capture_vault_binding_changed");
+          if (supplement) {
+            if (existing.item_id !== supplement.verifiedId || existing.status !== "READY" ||
+                existing.injection_warnings_json !== "[]") throw new Error("cognitive_item_not_ready");
+            attach(existing.item_id);
+            return { item: existing, duplicate: true };
+          }
           if (!input.recapture || existing.status !== "FAILED" || !existing.canonical_url ||
               !["batch_paste","url"].includes(existing.source_kind)) return { item: existing, duplicate: true };
           remember(existing);
@@ -134,6 +170,7 @@ export function createCognitiveStore(db: DatabaseSync) {
           now, now, JSON.stringify(input.warnings ?? []));
         const item = getItem(owner, id)!;
         if (input.note) remember(item, input.note);
+        attach(id);
         return { item, duplicate: false };
       });
     },
