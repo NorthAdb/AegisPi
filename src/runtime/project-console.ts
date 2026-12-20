@@ -7,6 +7,7 @@ import { projectSources } from "./project-sources.ts";
 import { describeSource } from "../governance/project-links.ts";
 import { processPending } from "../governance/project-impacts.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
+import type { HandoffAction } from "./project-handoff.ts";
 
 export { ProjectError };
 
@@ -23,7 +24,8 @@ export function startProjectUpdates(host:AegisHostRuntime) {
   return () => clearInterval(timer);
 }
 
-const actions: Record<"list" | "detail" | "save" | "search" | "highlight", ProjectAction[]> = {
+const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff", ProjectAction[]> = {
+  handoff: ["read"],
   list: ["list", "read"],
   detail: ["read"],
   save: ["create", "edit", "archive", "restore", "entries", "read", "link","unlink","alerts","handle"],
@@ -32,7 +34,8 @@ const actions: Record<"list" | "detail" | "save" | "search" | "highlight", Proje
 };
 
 export function projectConsole(host: AegisHostRuntime, principalId: string, current: () => boolean,
-  consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown) {
+  consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown,
+  handoff: HandoffAction) {
   const owner = { principalId, scopeId: host.config.defaultScopeId ?? "scope:default" };
   const access = projectSources(host,owner);
   const store = createProjectStore(host.govDb, (target, action) =>
@@ -93,6 +96,14 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       if (value.includes(CREDENTIAL_REDACTION) || sanitizeConversationText(value, []) !== value)
         throw new ProjectError(400, "project_sensitive_data");
     }
+  }
+  if (operation==="handoff") {
+    const fields = input as Record<string,unknown>;
+    if (typeof fields.projectId!=="string") throw invalid();
+    guard(fields.target);
+    const result = handoff(store.get(owner,fields.projectId),fields);
+    if (!current()) throw new ProjectError(403,"project_forbidden");
+    return result;
   }
   guard(input);
   return store.save(owner, input as ProjectCommand);

@@ -64,6 +64,16 @@ try {
         assert.equal(project.history.length, 1);
         assert.equal(project.revision, 2);
         assert.equal(project.entries[0].body, "完成本地验证");
+        const plan = {projectId,expectedRevision:2,target:"Editor",purpose:"review",fields:["goal",project.entries[0].entryId],fourLines:true};
+        const preview = await (await post("projects/handoff",plan,cookie)).json();
+        assert.match(preview.text,/独立评审/);
+        assert.match(preview.text,/完成本地验证/);
+        const copy = {...plan,confirm:preview.confirmation};
+        assert.equal((await post("projects/handoff",copy,await login(token))).status,409);
+        assert.equal((await post("projects/handoff",{...copy,target:"Other"},cookie)).status,409);
+        assert.equal((await (await post("projects/handoff",copy,cookie)).json()).text,preview.text);
+        assert.equal((await post("projects/handoff",copy,cookie)).status,409);
+        assert.equal((await post("projects/handoff",{...plan,fields:["not-visible"]},cookie)).status,403);
         assert.equal((await post("auth/logout", {}, cookie)).status, 200);
         assert.equal((await save(create)).status, 401);
         const expired = await login(token);

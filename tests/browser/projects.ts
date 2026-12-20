@@ -64,6 +64,54 @@ async function projectAction(page: MinimalCdpClient, title: string) {
   await clickConsole(page, selector);
 }
 
+async function verifyHandoff(page: MinimalCdpClient, title: string) {
+  // Intercept only this page's clipboard boundary. Never overwrite the operator's clipboard.
+  await page.evalJs(`(() => {
+    window.testClipboard = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => {
+        if (window.testDenyCopy) throw new DOMException("fixture", "NotAllowedError");
+        window.testClipboard.push(text);
+      }
+    }});
+  })()`);
+  await clickConsole(page, "[data-project-handoff] summary");
+  await input(page, "[data-handoff-target]", "合成评审工具");
+  await nextOption(page, "[data-handoff-purpose]");
+  assert.equal(await page.evalJs("document.querySelector('[data-handoff-preview]').disabled"), true);
+  assert.equal(await page.evalJs("document.querySelectorAll('[data-handoff-field]:checked').length"), 0);
+  const count = await page.evalJs<number>("document.querySelectorAll('[data-handoff-field]').length");
+  assert.equal(count, 6);
+  for (let i = 0; i < count; i++) await clickConsole(page, "[data-handoff-field]:not(:checked)");
+  await clickConsole(page, "[data-handoff-lines]");
+  await clickConsole(page, "[data-handoff-preview]");
+  const first = await page.waitFor<string>("document.querySelector('[data-handoff-text]')?.textContent");
+  for (const heading of ["目标阶段", "核实进展", "确认决定及原因", "有效限制", "待核实与下一步", "依据指针", title, "不得联网", "缓存大小"]) {
+    assert.ok(first.includes(heading), heading);
+  }
+  await nextOption(page, "[data-handoff-purpose]");
+  await page.waitFor("!document.querySelector('[data-handoff-text]')");
+  await clickConsole(page, "[data-handoff-preview]");
+  const review = await page.waitFor<string>("document.querySelector('[data-handoff-text]')?.textContent");
+  assert.ok(review.includes("独立评审"));
+  assert.equal(await page.evalJs("window.testClipboard.length"), 0);
+  await page.evalJs("window.testDenyCopy = true");
+  await clickConsole(page, "[data-handoff-copy]");
+  await page.waitFor("document.querySelector('[data-handoff-notice]')?.innerText.includes('复制失败')");
+  assert.equal(await page.evalJs("document.querySelector('[data-handoff-text]').textContent"), review);
+  assert.equal(await page.evalJs("document.querySelector('[data-handoff-copy]').disabled"), true);
+  await reviewConsoleThemes(page, evidenceDir, "projects-handoff", "[data-handoff-text]");
+  await page.evalJs("window.testDenyCopy = false");
+  await clickConsole(page, "[data-handoff-preview]");
+  await clickConsole(page, "[data-handoff-copy]:enabled");
+  await page.waitFor("document.querySelector('[data-handoff-notice]')?.innerText.includes('已复制')");
+  assert.deepEqual(await page.evalJs("window.testClipboard"), [review]);
+  assert.equal(await page.evalJs("JSON.stringify([location.href, localStorage, sessionStorage, history.state]).includes('合成评审工具')"), false);
+  await page.evalJs("delete navigator.clipboard; delete window.testClipboard; delete window.testDenyCopy");
+  await clickConsole(page, "[data-project-handoff] summary");
+  console.log("Handoff PASS: six fields, purpose invalidation, clipboard rejection, re-confirmed page-local copy");
+}
+
 try {
   host = await AegisHostRuntime.start({
     dataDir, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
@@ -95,6 +143,7 @@ try {
   console.log("Four lines, 1 field focus, 1 text insertion, 2 explicit choices, 1 confirmation, automated ms",
     Math.round(performance.now() - start));
   await reviewConsoleThemes(cdp, evidenceDir, "projects-detail", ".project-panel");
+  await verifyHandoff(cdp, "北斗离线检索");
   await clickConsole(cdp, "[data-project-edit]");
   await input(cdp, "[data-project-goal]", "保留本地索引，优先支持中文");
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
 import { projectPost as post, projectsChanged, useProjectRefresh, type Impact, type SourceLink, type Summary } from "../client/projects";
 import { ProjectActivity } from "./ProjectActivity";
+import { ProjectHandoff } from "./ProjectHandoff";
 import "./projects.css";
 
 const kinds = { progress: "进展", decision: "决定", constraint: "限制", pending: "待决", next: "下一步" };
@@ -13,7 +14,7 @@ type Entry = {
   origin: keyof typeof origins; body: string; reason: string | null; conditions: string | null;
   match: { subject: string; aliases: string[]; type: "locked" | "minimum" | "capability"; value: string; platform: string; channel: string } | null;
 };
-type Project = Summary & { entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
+export type Project = Summary & { entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
 type Draft = Omit<Entry, "entryId" | "version"> & { selected: boolean; entryId?: string; expectedVersion?: number };
 function split(text: string): Draft[] {
   if (!text.trim()) return [];
@@ -272,6 +273,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       {!!project.history.length && <details><summary>历程 · {project.history.length} 条记录</summary>
         {project.history.map(e => <p key={e.entryId+e.version}>{kinds[e.kind]} v{e.version} · {states[e.status]}　{e.body}</p>)}
       </details>}
+      {active && !dirty && !busy && <ProjectHandoff key={project.projectId + project.revision} project={project} />}
       {!dirty && <ProjectActivity key={project.projectId + project.revision} vault={vault} links={project.sources ?? []}
         active={active} openSource={openSource} save={save} />}
     </>)}
