@@ -222,6 +222,20 @@ try {
     await clickConsole(page, "[data-project-new]");
     await input(page, "[data-project-name]", "发布条件核对");
     await clickConsole(page, "[data-project-save]");
+    for (const [sentence, expected] of [
+      ["Windows 平台正式版最低要求 Python（别名：CPython、Py）3.12", ["minimum","Python","3.12","windows","正式版","CPython,Py"]],
+      ["Linux 预览版要求 Orion 必须支持 TLS", ["capability","Orion","TLS","linux","预览版",""]],
+      ["采用 Delta 2.0 和 Atlas 4.0", ["locked","","","","",""]],
+      ["不采用 Delta 3.0", ["locked","","","","",""]],
+    ] as const) {
+      await input(page, "[data-project-quick]", "新决定："+sentence);
+      await clickConsole(page, boxes);
+      await clickConsole(page, ".project-entry details summary");
+      await clickConsole(page, ".project-entry details input[type=checkbox]");
+      assert.deepEqual(await page.evalJs("Array.from(document.querySelectorAll('[data-match-type],[data-match-field]'),e=>e.value)"),expected);
+      await clickConsole(page, ".project-entry details input[type=checkbox]");
+      assert.equal(await page.evalJs("document.querySelectorAll('[data-match-field]').length"),0);
+    }
     await input(page, "[data-project-quick]", "新决定：采用 Quartz 2.0");
     await clickConsole(page, boxes);
     await clickConsole(page, ".project-entry details summary");
@@ -409,6 +423,16 @@ try {
     await page.send("Page.reload");
     await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('"+answer+"')");
     await clickConsole(page,"[data-chat-project] summary");
+    const beforePage = (await fake.stats()).totalPhysicalRequests;
+    await clickConsole(page,"[data-project-page]:enabled");
+    await page.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.includes('仅关联')");
+    assert.equal((await fake.stats()).totalPhysicalRequests,beforePage);
+    assert.equal(await page.evalJs("document.querySelector('[data-chat-stream]').innerText.includes('"+answer+"')"),false);
+    await clickConsole(page,"[data-chat-project] summary");
+    await clickConsole(page,"[data-project-review]:enabled");
+    await page.waitFor("document.querySelector('[data-project-payload]')?.textContent.includes('Quartz')");
+    await clickConsole(page,"[data-project-consent]");
+    await page.waitFor("!!document.querySelector('[data-project-revoke]')");
     await sendChunks(["重新核对","暂缓处理","禁止推送尾段"]);
     await clickConsole(page,"[data-project-revoke]");
     await page.waitFor("document.body.innerText.includes('已撤销背景授权')");

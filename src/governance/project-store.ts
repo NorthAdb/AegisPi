@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { hasActiveScopeAccess } from "./access.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
-import { withImmediateTx } from "./db.ts";
+import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { scanMemoryText } from "./scanner.ts";
 import { addLink, detach, readLinks, type SourceAccess } from "./project-links.ts";
 
@@ -32,7 +32,7 @@ export type ProjectCommand = { receipt: string } & (
     | ({ action: "edit" } & Metadata)
     | { action: "archive" | "restore" }
     | { action: "entries"; entries: ProjectEntryInput[] }
-    | { action: "link"; source: {kind:string; id:string; version:string}; excerpt?:string }
+    | { action: "link"; source: {kind:string; id:string; version:string}; excerpt?:string; fromLinkId?:string }
     | { action: "unlink"; linkId:string }
     | { action: "alerts"; enabled:boolean }
     | { action: "handle"; impactId:string; disposition:"kept"|"ignored" }
@@ -69,6 +69,11 @@ function validate(command: ProjectCommand) {
     check(s && Object.keys(s).length === 3 && ["conversation","material","wiki","watch","research"].includes(s.kind));
     field(s.id, 512);
     field(s.version, 512);
+    if (command.fromLinkId !== undefined) {
+      keys.push("fromLinkId");
+      check(s.kind === "conversation" && command.excerpt === undefined &&
+        typeof command.fromLinkId === "string" && /^link_[a-f0-9]{32}$/.test(command.fromLinkId));
+    }
     if (command.excerpt !== undefined) {
       check(["conversation","material"].includes(s.kind));
       field(command.excerpt, 1200);
@@ -250,7 +255,19 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
               .get(source.kind,source.id,projectId,source.epoch)) throw new ProjectError(409,"already_linked");
             const entry = command.excerpt ? append(projectId,revision,{ kind:"progress", status:"proposed",
               origin:"external_claim",body:command.excerpt },now) : null;
-            addLink(db,projectId,source,now,entry);
+            const child = addLink(db,projectId,source,now,entry);
+            if (command.fromLinkId) {
+              const parent = db.prepare(`SELECT source_id,version_ref FROM project_sources WHERE project_id=?
+                AND link_id=? AND kind='conversation' AND runtime_epoch=? AND detached_at IS NULL`)
+                .get(projectId, command.fromLinkId, source.epoch);
+              if (!parent || parent.source_id === source.id || source.version !== "empty" ||
+                  access?.resolve("conversation",source.id)?.version !== "empty" ||
+                  !access?.resolve("conversation",String(parent.source_id),String(parent.version_ref)))
+                throw new ProjectError(409,"source_changed");
+              // Reference links only. Never copy history, consent or a model destination.
+              writeAuditEvent(db,{entityType:"project_page",entityId:projectId,eventKey:child,
+                eventType:"project_page_linked",occurredAt:now,details:{from:command.fromLinkId}});
+            }
           }
           if (action === "unlink" && (!command.linkId.startsWith("link_") || !detach(db,projectId,command.linkId,now)))
             throw new ProjectError(409,"source_changed");

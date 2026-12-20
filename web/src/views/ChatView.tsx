@@ -71,7 +71,8 @@ interface ChatViewProps {
   onDraftChange: (content: string, expected?: string) => void;
   initialPaths?: string[];
   onConsumePaths: () => void;
-  onCreateConversation: (draft?: string, title?: string, paths?: string[]) => Promise<void>;
+  onCreateConversation: (draft?: string, title?: string, paths?: string[],
+    project?:{projectId:string;revision:number;fromLinkId:string}) => Promise<void>;
   onBranchCreated: (from: string | null, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
@@ -664,7 +665,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {foreground && selectedConversationId && snapshotConversationId===selectedConversationId && !modelTest &&
           <ChatProject key={JSON.stringify([principalId,activeRuntimeEpoch,selectedConversationId])}
-            conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject} disabled={!canChangeHistory} />}
+            conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
+            nextPage={(projectId,revision,fromLinkId)=>void onCreateConversation(undefined,undefined,undefined,{projectId,revision,fromLinkId})}
+            disabled={!canChangeHistory || creatingConversation} />}
         {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 
         {/* Stream Body */}
@@ -1122,12 +1125,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark className="inline-flex items-center gap-2"
                 title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
                 上下文约 {contextPercent}%{contextPercent >= 75 ? (snapshot?.handoffAvailable
-                  ? " · 可继续，压缩或翻页会调用模型" : " · 可继续，压缩会调用模型") : ""}
+                  ? " · 可继续，压缩或摘要翻页会调用模型" : " · 可继续，压缩会调用模型") : ""}
                 <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
               </span>}
               {snapshot?.handoffAvailable && Boolean(turns.length) &&
                 <Button hierarchy="secondary" data-action="conversation-handoff" disabled={!canChangeHistory}
-                  onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "翻页到新对话"}</Button>}
+                  onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "摘要翻页到新对话"}</Button>}
             </Composer.Footer>
             <div className="composer-status" role="status">
               {!foreground?.running && snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token title="上次模型请求，可能包含思考">首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}

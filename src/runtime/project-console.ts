@@ -120,7 +120,7 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       } catch { throw new ProjectError(400, "project_sensitive_data"); }
       // Generated IDs contain 32 hexadecimal characters and are not prose.
       if ((key === "projectId" && /^project_[a-f0-9]{32}$/.test(value)) ||
-          (["linkId","impactId"].includes(key) && /^(link|impact)_[a-f0-9]{32}$/.test(value)) ||
+          (["linkId","fromLinkId","impactId"].includes(key) && /^(link|impact)_[a-f0-9]{32}$/.test(value)) ||
           (depth===2 && ["id","version"].includes(key) && /^[a-zA-Z0-9:_./-]{1,512}$/.test(value)) ||
           (key === "entryId" && /^entry_[a-f0-9]{32}$/.test(value))) return;
       if (value.includes(CREDENTIAL_REDACTION) || sanitizeConversationText(value, []) !== value)

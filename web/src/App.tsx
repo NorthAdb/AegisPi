@@ -503,7 +503,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
   const handleCreateConversation = async (draft?: string, title?: string, paths?: string[],
-    project?:{projectId:string;revision:number}) => {
+    project?:{projectId:string;revision:number;fromLinkId?:string}) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     setCreatingConversation(true);
@@ -519,7 +519,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
             if (retired()) return;
             if (!source || epoch!==activeRuntimeEpoch) throw 409;
             await projectPost("save",{action:"link",receipt:crypto.randomUUID(),projectId:project.projectId,
-              expectedRevision:project.revision,source:sourceRef(source)});
+              expectedRevision:project.revision,source:sourceRef(source),fromLinkId:project.fromLinkId});
             projectsChanged();
             if (!retired()) showToast("已仅关联项目。展开对话顶部可核对并授权背景。");
           } catch {

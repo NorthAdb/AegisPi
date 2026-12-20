@@ -57,6 +57,15 @@ export function readLinks(db: DatabaseSync, project: string, access: SourceAcces
     if (!automatic) sources.push({ ...describeSource(c), linkId, linkedAt: Number(row.linked_at),
       activities: access.activities?.(c) ?? [] });
   }
+  // Both links must still be visible in this exact project, even after re-linking.
+  const pages = new Map(sources.map(s => [s.linkId,s]));
+  for (const row of db.prepare(`SELECT event_key, json_extract(details_json,'$.from') parent
+    FROM audit_events WHERE entity_type='project_page' AND entity_id=? AND event_type='project_page_linked'
+    ORDER BY seq`).all(project)) {
+    const parent = pages.get(String(row.parent)), child = pages.get(String(row.event_key));
+    if (parent && child) parent.activities.unshift({label:"项目翻页到 " + child.title,
+      at:child.linkedAt,version:child.id});
+  }
   const impacts = [];
   const shown = new Set<string>();
   for (const row of db.prepare(`SELECT i.impact_id,i.entry_id,i.level,i.reason,o.link_id,o.start_byte,o.end_byte,

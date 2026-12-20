@@ -1,3 +1,4 @@
+import type { ConversationId } from "@earendil-works/pi-durable";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
 mkdirSync(path.join(root,"vault"));
 const fake = await startFakeModelServer(path.join(root,"fake"));
 try {
+  let saved: { id:string; entries:string; projectId:string; entryId:string; revision:number } | undefined;
   let beforeSend: (()=>void)|undefined;
   const fixture = await openCognitiveFixture(path.join(root,"data"),path.join(root,"vault"),fake.baseUrl,
     undefined,{strict,now:Date.now(),onReservationRecorded:()=>beforeSend?.()});
@@ -191,7 +193,42 @@ try {
         assert.equal(compact.code,"compacted");
         assert.equal((await fake.stats()).records.at(-1)?.markerHits?.[marker],1);
         assert.equal((await turn(8))?.[marker],1);
-        assert.equal((await context()).context.disclosure.active,true);
+        const parent = (await context()).context;
+        assert.equal(parent.disclosure.active,true);
+        const original = JSON.stringify(await conversation.entries({order:"ascending"},200,undefined,BACKGROUND_CONTEXT));
+        const child = await host.createManagedConversation();
+        const id = String(child.id);
+        const page = {action:"link",receipt:"page",projectId,expectedRevision:revision,
+          fromLinkId:parent.linkId,source:{kind:"conversation",id,version:"empty"}};
+        const requests = (await fake.stats()).totalPhysicalRequests;
+        assert.equal((await post("projects/save",{...page,fromLinkId:"link_"+"0".repeat(32)})).status,409);
+        await save(page);
+        await save(page);
+        revision++;
+        const detail = async () => (await call("projects/detail",{projectId})).project;
+        const activity = (await detail()).sources.find((s:{linkId:string})=>s.linkId===parent.linkId).activities;
+        assert.equal(activity.filter((e:{version:string})=>e.version===id).length,1);
+        const next = (extra={}) => call("projects/context",{runtimeEpoch,conversationId:id,...extra});
+        const preview = (await next()).context;
+        assert.equal(preview.disclosure.active,false);
+        assert.equal((await post("projects/context",{runtimeEpoch,conversationId:id,confirm})).status,409);
+        assert.equal((await fake.stats()).totalPhysicalRequests,requests);
+        await next({confirm:preview.disclosure.fingerprint});
+        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"核对新页"}]});
+        await call("conversations/"+id+"/chat",{runtimeEpoch,chatKey:"page-chat",content:"请核对新页"});
+        await child.waitForIdle(BACKGROUND_CONTEXT);
+        const statsAfter = await fake.stats();
+        assert.equal(statsAfter.totalPhysicalRequests,requests+1);
+        assert.equal(statsAfter.records.at(-1)?.markerHits?.[marker],1);
+        assert.equal(statsAfter.records.at(-1)?.markerHits?.["aegis-project-context"],1);
+        const entryId = preview.entries[0].entryId;
+        await save({action:"entries",receipt:"correct",projectId,expectedRevision:revision++,entries:[
+          {entryId,expectedVersion:1,kind:"constraint",origin:"personal_judgment",status:"confirmed",body:marker+" 修订后"}]});
+        assert.equal(check(),false);
+        assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,id,owner),false);
+        assert.equal(JSON.stringify(await conversation.entries({order:"ascending"},200,undefined,BACKGROUND_CONTEXT)),original);
+        saved = { id:conversationId,entries:original,projectId,entryId,revision };
+        console.log("PASS E09 local page, parent confirmation rejected, one new payload, both pages invalidated");
       } else {
         assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
         assert.doesNotMatch(entries,/末段内容|NEVER_SAVE/);
@@ -204,7 +241,26 @@ try {
       }
       console.log("PASS",mode);
     }
+    assert.ok(saved);
+    saved.revision = revision;
   } finally {await fixture.close();}
+  const reopened = await openCognitiveFixture(path.join(root,"data"),path.join(root,"vault"),fake.baseUrl,
+    undefined,{strict,now:Date.now()});
+  try {
+    const {host,origin} = reopened;
+    const login = await fetch(origin+"/api/auth/login",{method:"POST",headers:{origin,"content-type":"application/json"},
+      body:JSON.stringify({token:tokens.owner})});
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const result = await fetch(origin+"/api/projects/handoff",{method:"POST",headers:{cookie,origin,"content-type":"application/json"},
+      body:JSON.stringify({projectId:saved.projectId,expectedRevision:saved.revision,target:"Editor",
+        purpose:"continue",fields:["goal",saved.entryId],fourLines:false})});
+    assert.equal(result.status,200);
+    assert.match((await result.json()).text,/RULE_VISIBLE_42 修订后/);
+    const previous = await host.harness.conversation(Number(saved.id) as ConversationId,BACKGROUND_CONTEXT);
+    assert.ok(previous);
+    assert.equal(JSON.stringify(await previous.entries({order:"ascending"},200,undefined,BACKGROUND_CONTEXT)),saved.entries);
+    console.log("PASS E06 restart, corrected handoff, original history unchanged");
+  } finally {await reopened.close();}
 } finally {
   await fake.stop();
   removeTestScratch(root,"aegis-project-disclosure-");

@@ -27,6 +27,28 @@ function split(text: string): Draft[] {
     ? parsed.map(m => draft(keys[m![1] as keyof typeof keys], m![2]!.trim()))
     : [draft("progress", text.trim())];
 }
+// Suggestions are editable and only created after explicit opt-in. Ambiguous
+// versions or conflicting scopes require manual input.
+function suggestMatch(body: string, conditions: string | null): NonNullable<Entry["match"]> {
+  const text = body + " " + (conditions ?? "");
+  const unique = (pattern: RegExp) => {
+    const matches = new Set(text.toLowerCase().match(pattern));
+    return matches.size === 1 ? [...matches][0]! : "";
+  };
+  const platform = unique(/\b(?:windows|macos|linux|android|ios|freebsd|darwin|ubuntu|win32|wasm|arm64|x86_64)\b/gi);
+  const channel = unique(/正式版|预览版|测试版|\b(?:stable|preview|alpha|beta|nightly|rc)\b/gi);
+  const base = { platform, channel, aliases: [] as string[], subject: "", value: "" };
+  const type = /最低|至少|不低于|>=|≥|\bminimum\b|\d\+/i.test(text) ? "minimum" : "locked";
+  if (/不采用|不使用|不锁定|不支持|低于|至多|最高|[<≤]/.test(body.replaceAll("不低于",""))) return {...base,type};
+  const clean = body.replace(/(?:采用|使用|要求|依赖|保留|需要)(?=[a-z])/gi," ");
+  const capability = /([a-z][\w.-]*)\s*(?:需支持|必须支持|所需能力|能力)\s*[:：]?\s*([^，。；,;\n]+)/i.exec(clean);
+  if (capability) return {...base,type:"capability",subject:capability[1]!,value:capability[2]!.trim()};
+  const versions = [...clean.matchAll(/([a-z][\w.-]{0,119})(?=[\s（(最至不锁版>=≥])\s*(?:[（(](?:别名|又名)\s*[:：]?\s*([^()（）]+)[)）]\s*)?(?:(?:最低版本|最低|至少|不低于|锁定|版本|>=|≥|=)\s*)*v?(\d+(?:\.\d+){0,3})(?![\w.-])/gi)];
+  if (versions.length !== 1) return {...base,type};
+  const [,subject,aliases,value] = versions[0]!;
+  return {...base,type,subject:subject!,value:value!,aliases:aliases?.split(/[,，、]/).map(a=>a.trim()).filter(Boolean) ?? []};
+}
+
 function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>) => void }) {
   const m = row.match;
   return <div className="project-entry">
@@ -47,17 +69,16 @@ function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>
       <label>适用条件<input value={row.conditions ?? ""} onChange={e => change({ conditions: e.target.value })} /></label>
       {row.kind === "decision" && <>
         <label><input type="checkbox" checked={!!m} onChange={e => {
-          const parts = /([\p{L}][\p{L}\d_.-]*)\s+v?(\d+(?:\.\d+)+)/u.exec(row.body);
-          change({ match: e.target.checked ? { subject: parts?.[1] ?? "", aliases: [], type: "locked",
-            value: parts?.[2] ?? "", platform: "", channel: "" } : null });
+          change({ match: e.target.checked ? suggestMatch(row.body, row.conditions) : null });
         }} /> 保存匹配条件</label>
         {m && <>
-          <label>约束<select value={m.type} onChange={e => change({ match: { ...m, type: e.target.value as typeof m.type } })}>
+          <p className="text-xs text-muted">请核对预填条件。修改正文后请同步修改条件，取消勾选可清空。</p>
+          <label>约束<select data-match-type value={m.type} onChange={e => change({ match: { ...m, type: e.target.value as typeof m.type } })}>
             <option value="locked">锁定版本</option><option value="minimum">最低版本</option><option value="capability">能力</option>
           </select></label>
           {(["subject","value","platform","channel"] as const).map((key,i) => <label key={key}>
-            {["对象","约束值","平台","发布通道"][i]}<input value={m[key]} onChange={e => change({ match: { ...m, [key]: e.target.value } })} /></label>)}
-          <label>别名（逗号分隔）<input value={m.aliases.join(",")} onChange={e => change({ match: { ...m, aliases: e.target.value.split(/[,，]/) } })} /></label>
+            {["对象","约束值","平台","发布通道"][i]}<input data-match-field={key} value={m[key]} onChange={e => change({ match: { ...m, [key]: e.target.value } })} /></label>)}
+          <label>别名（逗号分隔）<input data-match-field="aliases" value={m.aliases.join(",")} onChange={e => change({ match: { ...m, aliases: e.target.value.split(/[,，]/) } })} /></label>
         </>}
       </>}
     </details>}
