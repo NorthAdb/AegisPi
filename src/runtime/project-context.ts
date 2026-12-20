@@ -15,7 +15,7 @@ const slotGenerations = new WeakMap<object,string>();
 export function projectContext(project: Project) {
   const entries = project.entries
     .filter(e => !e.linked && e.origin !== "external_claim" && e.status === "confirmed" &&
-      (e.kind === "constraint" || e.kind === "decision"))
+      (e.kind === "constraint" || (e.kind === "decision" && e.origin !== "plan")))
     .sort((a,b) => a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0)
     .map(({entryId,version,kind,body,reason,conditions,match}) =>
       ({entryId,version,kind,body,reason,conditions,match}));

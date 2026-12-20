@@ -68,6 +68,8 @@ function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>
       <label>原因<input value={row.reason ?? ""} onChange={e => change({ reason: e.target.value })} /></label>
       <label>适用条件<input value={row.conditions ?? ""} onChange={e => change({ conditions: e.target.value })} /></label>
       {row.kind === "decision" && <>
+        {(row.origin === "external_claim" || row.origin === "plan") &&
+          <p className="text-xs text-muted">外部声明和计划不会作为当前决定参与自动比对或带入对话。</p>}
         <label><input type="checkbox" checked={!!m} onChange={e => {
           change({ match: e.target.checked ? suggestMatch(row.body, row.conditions) : null });
         }} /> 保存匹配条件</label>
@@ -199,6 +201,25 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     setPreview(undefined);
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".project-panel details[open] textarea")?.focus());
   }
+  async function visit(source: SourceLink, top: number) {
+    if (!project || busy || dirty) return;
+    const token = ++generation.current;
+    setBusy(true);
+    try {
+      const {project: current} = await post<{project: Project}>("detail",{projectId:project.projectId});
+      if (generation.current !== token) return;
+      const visible = current.sources.find(s => s.linkId === source.linkId && s.id === source.id &&
+        s.kind === source.kind && s.version === source.version);
+      if (!visible) {
+        setProject(current);
+        setNotice("来源版本或权限已变化，请重新核对关联活动。");
+        return;
+      }
+      returnLink.current = {linkId:visible.linkId,top};
+      openSource(visible);
+    } catch (e) { if (generation.current === token) { hide(); failure(e); } }
+    finally { if (generation.current === token) setBusy(false); }
+  }
   async function inspect(impact: Impact) {
     if (!project) return;
     const token = ++generation.current;
@@ -314,10 +335,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       </details>}
       {active && !dirty && !busy && <ProjectHandoff key={"handoff:" + project.projectId + ":" + project.revision} project={project} />}
       {!dirty && <ProjectActivity key={project.projectId + project.revision} vault={vault} links={project.sources ?? []}
-        active={active} restrictions={restrictions} openSource={(source, top) => {
-          returnLink.current = { linkId: source.linkId, top };
-          openSource(source);
-        }} save={save} />}
+        active={active} restrictions={restrictions} openSource={visit} save={save} />}
     </>)}
   </fieldset>;
 }

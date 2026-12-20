@@ -105,9 +105,11 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
       {context.entries.map(e=><p key={e.entryId} className="my-1 whitespace-pre-wrap">
         {e.kind==="constraint"?"限制":"决定"} · {e.body}{e.reason && " · "+e.reason}{e.conditions && " · "+e.conditions}
       </p>)}
+      <div className="flex flex-wrap gap-2 mt-2">
       <Button hierarchy="secondary" onClick={()=>open(context.projectId)}>查看项目</Button>
       <Button hierarchy="secondary" data-project-page disabled={busy || disabled}
         onClick={()=>nextPage(context.projectId,context.revision,context.linkId)}>按项目翻页</Button>
+      </div>
       <p className="my-2">项目翻页仅关联新对话，不调用摘要模型，也不复制聊天记录。请在新页核对决定和限制，重新授权后才会带入。</p>
       {disclosure?.active ? <>
         <p>本会话对话和压缩使用 {disclosure.destination.modelId}。撤销后将停止后续披露，需在新对话中继续。</p>

@@ -39,10 +39,12 @@ export function createHandoffs() {
         if (kind === "constraint" || kind === "decision" || pending) throw denied();
         continue;
       }
-      const index = pending ? 4 : kind === "constraint" ? 3 : kind === "decision" ? 2 : 1;
-      const label = pending ? kind === "pending" ? "待核实" : "下一步" :
+      // A confirmed plan is still prospective. Never drop an explicit hard constraint.
+      const plan = origin === "plan" && kind !== "constraint";
+      const index = pending || plan ? 4 : kind === "constraint" ? 3 : kind === "decision" ? 2 : 1;
+      const label = plan ? "计划" : pending ? kind === "pending" ? "待核实" : "下一步" :
         kind === "constraint" ? "限制" : kind === "decision" ? "用户决定" :
-        origin === "implemented" ? "用户记录已实施" : origin === "plan" ? "计划" : "用户记录";
+        origin === "implemented" ? "用户记录已实施" : "用户记录";
       const match = entry.match;
       const rule = match && [match.subject, {locked:"锁定",minimum:"最低版本",capability:"所需能力"}[match.type],
         match.value, match.platform, match.channel].filter(Boolean).map(plain).join(" ");

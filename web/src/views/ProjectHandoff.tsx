@@ -29,7 +29,7 @@ function HandoffForm({ project }: { project: Project }) {
   const choices = [{ id: "goal", label: "项目名与目标", body: [project.name, project.goal].filter(Boolean).join(" · "), required: false },
     ...project.entries.filter(e => !e.linked && e.origin !== "external_claim" &&
       (e.status === "confirmed" || (e.status === "proposed" && (e.kind === "pending" || e.kind === "next"))))
-      .map(e => ({ id: e.entryId, label: labels[e.kind], body: e.body, required: e.kind !== "progress" }))];
+      .map(e => ({ id: e.entryId, label: e.origin === "plan" && e.kind !== "constraint" ? "计划" : labels[e.kind], body: e.body, required: e.kind !== "progress" }))];
   const ready = !!target.trim() && !!purpose && !!fields.length && choices.every(c => !c.required || fields.includes(c.id));
 
   function invalidate() {

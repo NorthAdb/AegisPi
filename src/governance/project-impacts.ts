@@ -48,7 +48,8 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
     const now = Date.now();
     const link = addLink(db,project,source,Number(row.created_at),null,true);
     const decisions = db.prepare(`SELECT entry_id,version,match_json FROM project_entries e WHERE project_id=?
-      AND kind='decision' AND status='confirmed' AND match_json IS NOT NULL
+      AND kind='decision' AND status='confirmed' AND origin IN ('personal_judgment','implemented')
+      AND match_json IS NOT NULL
       AND NOT EXISTS(SELECT 1 FROM project_entries n WHERE n.project_id=e.project_id AND n.entry_id=e.entry_id
         AND n.version>e.version)`).all(project);
     const observe = db.prepare(`INSERT INTO project_observations(project_id,event_id,link_id,impact_id,start_byte,end_byte,

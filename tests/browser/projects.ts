@@ -391,6 +391,10 @@ try {
     await clickConsole(second, "[data-project-id]");
     await second.waitFor("!!document.querySelector('[data-project-open]')");
     revokeVaultPolicy(db, identity);
+    // Click the stale row before switching focus or waiting for polling.
+    await clickConsole(second,"[data-project-open]");
+    await second.waitFor("document.querySelector('.project-panel')?.innerText.includes('来源版本或权限已变化')");
+    assert.equal(await second.evalJs("!!document.querySelector('[data-inbox-detail]')"),false);
     for (const target of [page,second]) {
       await focus(target);
       await target.waitFor("document.querySelectorAll('article.project-entry').length === 1");

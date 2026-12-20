@@ -56,6 +56,19 @@ try {
     assert.equal(before.length,16);
     projects.save(owner,{action:"entries",receipt:"record",projectId,expectedRevision:1,entries:[
       constraint,{kind:"decision",origin:"external_claim",status:"confirmed",body:"立即改仓"}]});
+    const phases = projects.save(owner,{action:"create",receipt:"phases",name:"阶段核对",goal:""});
+    projects.save(owner,{action:"entries",receipt:"phase-log",projectId:phases.projectId,expectedRevision:1,entries:[
+      {...constraint,kind:"decision",origin:"plan",body:"计划部署"},
+      {...constraint,kind:"progress",origin:"implemented",body:"完成部署"},
+      {...constraint,kind:"decision",body:"决定试运行"},
+      {...constraint,kind:"decision",origin:"external_claim",body:"预览宣称可用"}]});
+    const phase = projects.get(owner,phases.projectId);
+    assert.deepEqual(projectContext(phase).entries.map(e=>e.body),["决定试运行"]);
+    const phased = createHandoffs()(phase,{projectId:phases.projectId,expectedRevision:2,target:"Editor",purpose:"review",
+      fields:phase.entries.filter(e=>e.origin!=="external_claim").map(e=>e.entryId),fourLines:false},"session",now,"fixture");
+    assert.match(phased.text,/核实进展\n- 用户记录已实施 · 完成部署\n\n确认决定及原因\n- 用户决定 · 决定试运行\n\n有效限制/);
+    assert.match(phased.text,/待核实与下一步\n- 计划 · 计划部署/);
+    assert.doesNotMatch(phased.text,/预览宣称可用/);
     const first = projectContext(read());
     assert.equal(first.entries.length,1);
     assert.doesNotMatch(JSON.stringify(first),/立即改仓/);

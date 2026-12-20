@@ -71,7 +71,9 @@ export function readLinks(db: DatabaseSync, project: string, access: SourceAcces
   for (const row of db.prepare(`SELECT i.impact_id,i.entry_id,i.level,i.reason,o.link_id,o.start_byte,o.end_byte,
     s.linked_at FROM project_impacts i JOIN project_observations o USING(project_id,impact_id)
     JOIN project_sources s USING(project_id,link_id)
+    JOIN project_entries e ON e.project_id=i.project_id AND e.entry_id=i.entry_id AND e.version=i.entry_version
     WHERE i.project_id=? AND disposition='open' AND s.detached_at IS NULL
+      AND e.origin IN ('personal_judgment','implemented')
     ORDER BY level DESC,s.linked_at DESC,o.rowid DESC`).all(project)) {
     const linkId = String(row.link_id);
     const c = valid.get(linkId);

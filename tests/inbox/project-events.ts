@@ -58,8 +58,18 @@ try {
         archive("private","---\nsensitivity: local-only\n---\n停止支持 Ruby 3.1。");
         drain();
         assert.equal((await post("highlight",{})).highlight,null);
+        const other = (await post("save",{action:"create",name:"核对外部方案",goal:"",receipt:"create-other"})).projectId;
+        await post("save",{projectId:other,action:"entries",entries:[
+          {...decision,origin:"external_claim",body:"供应商预览公告"},
+          {...decision,origin:"plan",body:"计划评估 Ruby 3.1"},
+          {...decision,status:"proposed",body:"备选配置"},
+        ],expectedRevision:1,receipt:"claims"});
+        await post("save",{projectId:other,action:"alerts",enabled:true,expectedRevision:2,receipt:"other-on"});
         archive("original","中文🧭\n停止支持 Ruby 3.1。");
         const card = await eventually(async () => (await post("highlight",{})).highlight || false,6000);
+        drain();
+        assert.equal((await post("detail",{projectId:other})).project.impacts.length,0,"external, planned or proposed");
+        await post("save",{projectId:other,action:"archive",expectedRevision:3,receipt:"other-off"});
         assert.equal(card.level,2);
         assert.equal(card.quote,"停止支持 Ruby 3.1。");
         assert.equal(card.startByte,Buffer.byteLength("中文🧭\n"));

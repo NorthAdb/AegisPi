@@ -37,6 +37,25 @@ try {
   const list = async () => (await api.json("/wiki/proposals")).proposals as { id: string; status: string; originId: string }[];
   const first = await eventually(async () => (await list()).find(row => row.originId === capture.items[0].id));
   assert.equal(first.status, "NEEDS_REVIEW");
+  // A rejected draft must not hide the archived, independently readable original.
+  const project = async (op:string, body:object) => {
+    const response = await fetch(api.origin+"/api/projects/"+op,{method:"POST",
+      headers:{origin:api.origin,cookie:api.cookie,"content-type":"application/json"},body:JSON.stringify(body)});
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const {projectId} = await project("save",{action:"create",name:"平台验证",goal:"",receipt:"create"});
+  const original = await eventually(async () =>
+    (await project("search",{kind:"material",exactId:first.originId})).sources[0]);
+  assert.ok(original.excerpt.includes(statement));
+  assert.ok(!original.excerpt.includes("只支持 Windows"));
+  await project("save",{projectId,action:"link",receipt:"link",expectedRevision:1,
+    source:{kind:"material",id:original.id,version:original.version}});
+  const linked = (await project("detail",{projectId})).project.sources;
+  assert.equal(linked.length,1);
+  assert.equal(linked[0].version,original.version);
+  assert.equal((await list()).find(row=>row.id===first.id)?.status,"NEEDS_REVIEW");
+  console.log("PASS NEEDS_REVIEW: original visible and linked, draft excluded");
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   const size = (width: number, height: number) => cdp.send("Emulation.setDeviceMetricsOverride",
