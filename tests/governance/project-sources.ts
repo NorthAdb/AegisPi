@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { archiveCapture, archivePath, parseCaptureBatch } from "../../src/capabilities/cognitive/capture.ts";
@@ -18,7 +18,7 @@ import { createHandoffs } from "../../src/runtime/project-handoff.ts";
 import { createResearchEvidence } from "../../src/runtime/research-evidence.ts";
 import { createWatchEvidence } from "../../src/runtime/watch-evidence.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { openCognitiveFixture, owner } from "../fakes/cognitive-fixture.ts";
+import { openCognitiveFixture, owner, tokens } from "../fakes/cognitive-fixture.ts";
 import { intent, observe } from "../follow/store-fixture.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
@@ -26,7 +26,94 @@ const root = mkdtempSync(path.join(tmpdir(), "aegis-project-sources-"));
 const vault = path.join(root, "vault");
 mkdirSync(vault);
 const server = await startFakeModelServer(path.join(root, "fake"));
+type Fixture = Awaited<ReturnType<typeof openCognitiveFixture>>;
+type Materials = {derived: string; private: string; local: string; normal: string};
+async function checkExports({host, origin}: Fixture, profile: "standard" | "strict", ids: Materials) {
+  const db = host.govDb;
+  const sources = projectSources(host, owner);
+  const actor = {...owner,vaultBinding:sources.binding()!};
+  const store = createCognitiveStore(db);
+  const raw = (id:string) => store.getItem(actor,id)!.raw_rel_path + "/source.md";
+  const {local: localId, derived: derivedId} = ids;
+  // A normal document inherits both a restricted parent and an ordinary one.
+  const parents = [localId,ids.normal].map(id=>sources.resolve("material",id)!.version);
+  observeVaultFile(db,actor,vault,readWorkspaceFile(vault,raw(derivedId)),parents);
+  const projects = createProjectStore(db, () => true, sources);
+  const {projectId} = projects.save(owner,{action:"create",receipt:profile,name:"离线交接",goal:"仅发送这个目标"});
+  const post = (endpoint: string, body: unknown, cookie = "") => fetch(origin+"/api/"+endpoint,{
+    method:"POST", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify(body) });
+  async function login(token: string) {
+    const result = await post("auth/login",{token});
+    assert.equal(result.status,200);
+    return result.headers.get("set-cookie")!.split(";")[0]!;
+  }
+  const cookie = await login(tokens.owner);
+  const observer = await login(tokens.observer);
+  const read = () => projects.get(owner,projectId);
+  const baseline = projectContext(read());
+  async function check() {
+    const detail = read();
+    assert.deepEqual(projectContext(detail),baseline);
+    for (const principalId of ["owner","observer"]) for (const scopeId of [owner.scopeId,"scope:other"]) {
+      if (principalId===owner.principalId && scopeId===owner.scopeId) continue;
+      const other = {principalId,scopeId};
+      const isolated = createProjectStore(db,()=>true,projectSources(host,other));
+      assert.deepEqual(isolated.list(other),[]);
+      assert.throws(()=>isolated.get(other,projectId),/project_unavailable/);
+    }
+    for (const target of ["Editor","Reviewer"]) {
+      const plan = {projectId,target,purpose:"review",fields:["goal"],fourLines:false,expectedRevision:detail.revision};
+      const preview = await post("projects/handoff",plan,cookie);
+      assert.equal(preview.status,200);
+      const {text,confirmation} = await preview.json();
+      assert.match(text,/仅发送这个目标/);
+      assert.doesNotMatch(text,/合成标记|source.md|local-only|private/);
+      for (const e of detail.entries) {
+        assert.ok(e.linked);
+        const denied = await post("projects/handoff",{...plan,fields:["goal",e.entryId]},cookie);
+        assert.equal(denied.status,403);
+        assert.doesNotMatch(await denied.text(),/合成标记/);
+      }
+      const copy = {...plan,confirm:confirmation};
+      assert.equal((await post("projects/handoff",copy,observer)).status,404);
+      assert.equal((await post("projects/handoff",{...copy,scopeId:"scope:other"},cookie)).status,400);
+      assert.equal((await (await post("projects/handoff",copy,cookie)).json()).text,text);
+    }
+  }
+  await check();
+  for (const id of [derivedId,ids.private,localId]) {
+    const item = sources.resolve("material",id);
+    assert.ok(item);
+    assert.equal(item.automatic,false);
+    const excerpt = item.text.match(/合成标记\S+/)![0];
+    projects.save(owner,{action:"link",receipt:profile+id,projectId,expectedRevision:read().revision,
+      source:{kind:"material",id,version:item.version},excerpt});
+    assert.ok(read().entries.some(e=>e.body===excerpt));
+    await check();
+  }
+  const filename = path.join(vault,raw(localId));
+  const bytes = readFileSync(filename);
+  const old = read().sources.find(s=>s.id===localId)!;
+  // Simulate external loss in this disposable vault. Never use a host write API.
+  unlinkSync(filename);
+  try {
+    assert.equal(sources.resolve("material",localId),null);
+    assert.equal(sources.resolve("material",derivedId),null);
+    assert.ok(!JSON.stringify(read()).includes(old.linkId));
+    assert.doesNotMatch(JSON.stringify(read()),/合成标记本地|合成标记派生/);
+  } finally { writeFileSync(filename,bytes,{flag:"wx"}); }
+  const restored = sources.resolve("material",localId)!;
+  assert.ok(restored);
+  assert.ok(!read().sources.some(s=>s.id===localId || s.id===derivedId));
+  assert.doesNotMatch(JSON.stringify(read()),/合成标记本地|合成标记派生/);
+  projects.save(owner,{action:"link",receipt:profile+"-renew",projectId,expectedRevision:read().revision,
+    source:{kind:"material",id:localId,version:restored.version},excerpt:"合成标记本地"});
+  assert.notEqual(read().sources.find(s=>s.id===localId)!.linkId,old.linkId);
+  await check();
+  console.log(profile,"PASS isolated metadata, handoff to two targets, deletion and identical restore");
+}
 try {
+  let restricted: Materials;
   const fixture = await openCognitiveFixture(path.join(root, "data"), vault, server.baseUrl);
   const { host } = fixture;
   const db = host.govDb;
@@ -182,11 +269,23 @@ try {
     db.prepare("UPDATE research_tasks SET read_revoked=1 WHERE task_id=?").run(task.taskId);
     assert.equal(access.resolve("research", task.taskId), null);
     assert.equal(access.resolve("watch-event", changed.eventId!), null);
+    restricted = {derived:archive("合成标记派生"),private:archive("---\nsensitivity: private\n---\n合成标记私密"),
+      local:archive("---\nsensitivity: local-only\n---\n合成标记本地"),normal:archive("合成标记普通")};
+    db.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json)
+      VALUES('scope:other',1,1,'["owner","observer"]');
+      UPDATE scopes SET allowed_principals_json='["owner","observer"]' WHERE scope_id='scope:default'`);
+    await checkExports(fixture,"standard",restricted);
     db.exec("UPDATE scopes SET cancelled=1");
     assert.equal(access.resolve("material", material), null);
     assert.equal(access.resolve("conversation", conversationId), null);
+    db.exec("UPDATE scopes SET cancelled=0");
     assert.equal((await server.stats()).totalPhysicalRequests, 0);
   } finally { await fixture.close(); }
+  const strict = await openCognitiveFixture(path.join(root,"data"),vault,server.baseUrl,undefined,{strict:true,now:Date.now()});
+  try {
+    await checkExports(strict,"strict",restricted);
+    assert.equal((await server.stats()).totalPhysicalRequests,0);
+  } finally { await strict.close(); }
 } finally { await server.stop(); }
 removeTestScratch(root, "aegis-project-sources-");
 console.log("PASS project sources: 5 kinds, pinned messages, local-only, Watch bytes, revoke, zero requests");

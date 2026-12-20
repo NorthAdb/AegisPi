@@ -1,10 +1,10 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { unlinkSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { openCognitiveFixture, owner, router, tokens, eventually } from "../fakes/cognitive-fixture.ts";
+import { openCognitiveFixture, owner, router, worker, tokens, eventually } from "../fakes/cognitive-fixture.ts";
 import { checkConversationModelDisclosure, projectToolAllowed, recordVaultReference } from "../../src/governance/policy.ts";
 import { forgetProjectConfirmation, projectRecord } from "../../src/governance/project-disclosure.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
@@ -38,8 +38,9 @@ try {
     const watchMarkers = [marker,external,"aegis-project-context"];
     const save = (body:unknown) => call("projects/save",body);
     const {projectId} = await save({action:"create",receipt:"start",name:"审计适配器",goal:"降低迁移成本"});
+    let stale: (()=>boolean) | undefined;
     let revision = 1;
-    for (const mode of ["policy","normal","abort","tool","mixed","dispatch","revision","logout"] as const) {
+    for (const mode of ["policy","normal","abort","tool","mixed","switch","renew","dispatch","revision","logout"] as const) {
       const conversation = await host.createManagedConversation();
       const conversationId = String(conversation.id);
       const identity = {conversationId,runtimeEpoch};
@@ -113,6 +114,43 @@ try {
         console.log("PASS",mode);
         continue;
       }
+      if (mode==="switch") {
+        // Exercise the slot replacement boundary without changing any real configuration.
+        const slots = host.config.modelSlots;
+        const index = slots.findIndex(slot=>slot.slotName==="router");
+        const old = slots[index]!;
+        assert.equal((await turn(13))?.[marker],1);
+        stale = check;
+        slots[index] = {...old,modelId:worker};
+        slots[index] = {...old};
+        assert.equal(check(),false);
+        assert.equal((await post("projects/context",{...identity,confirm})).status,403);
+        await post(endpoint+"chat",{runtimeEpoch,chatKey:"retry",content:"重试"});
+        await idle();
+        assert.equal((await fake.stats()).totalPhysicalRequests,before+1);
+        console.log("PASS switch away and back without intervening check");
+        continue;
+      }
+      if (mode==="renew") {
+        assert.equal((await turn(14))?.[marker],1);
+        await fake.queue({watchMarkers,scripts:[
+          {kind:"tool_call",modelId:router,toolCall:{id:"delegate",name:"run_worker",arguments:{prompt:marker}}},
+          {kind:"text",modelId:router,text:"结束"},
+        ]});
+        assert.equal(stale!(),false);
+        await chat("delegate");
+        await idle();
+        const delegated = await conversation.entries({order:"ascending"},200,undefined,BACKGROUND_CONTEXT);
+        assert.match(JSON.stringify(delegated),/后台 Worker 已受理/);
+        const status = host.govDb.prepare(`SELECT status FROM background_worker_bindings
+          WHERE parent_conversation_id=? AND runtime_epoch=?`);
+        await eventually(async()=>["FAILED","CANCELLED"].includes(String(status.get(conversationId,runtimeEpoch)?.status)),5000);
+        const arrivals = (await fake.stats()).records.slice(before);
+        assert.ok(arrivals.length>=2);
+        assert.ok(arrivals.every(r=>r.model===router));
+        console.log("PASS renewed, delegated",arrivals.length);
+        continue;
+      }
       if (mode==="mixed") {
         const reference = (name:string,content:string) => {
           const relative = "wiki/topics/"+name+".md";
@@ -130,7 +168,10 @@ try {
         }
         assert.ok(check());
         assert.equal((await turn(12))?.[marker],1);
-        writeFileSync(path.join(root,"vault","wiki/topics/public.md"),"# Changed\nNew version");
+        const file = path.join(root,"vault","wiki/topics/public.md");
+        unlinkSync(file);
+        assert.equal(check(),false);
+        writeFileSync(file,"# Changed\nNew version");
         assert.equal(check(),false);
         assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
         await post(endpoint+"chat",{runtimeEpoch,chatKey:"mixed-retry",content:"重试"});
@@ -186,7 +227,27 @@ try {
         assert.equal(ordinary.markerHits?.["aegis-project-context"],undefined);
         assert.equal(ordinary.markerHits?.[marker],undefined);
         assert.ok(host.getLastStreamMetrics(plainId)?.firstTokenMs!=null);
-        for(let i=5;i<8;i++) assert.equal((await turn(i))?.[marker],1);
+        // Identical synthetic usage and prompts on linked and plain conversations.
+        const full = JSON.stringify(disclosure.preview).slice(1,-1);
+        const usage = () => host.govDb.prepare(`SELECT SUM(input_tokens) i,SUM(cache_read_tokens) r,
+          SUM(cache_write_tokens) w FROM budget_reservations`).get()!;
+        for (const [target,id,expected] of [[plain,plainId,0],[conversation,conversationId,1]] as const) {
+          for (const hit of [0,40,40]) {
+            const prior = usage();
+            const start = (await fake.stats()).totalPhysicalRequests;
+            await fake.queue({watchMarkers:[...watchMarkers,full],scripts:[{kind:"text",modelId:router,
+              text:"继续",usage:{prompt_tokens:100,completion_tokens:20,prompt_cache_hit_tokens:hit}}]});
+            await call("conversations/"+id+"/chat",{runtimeEpoch,chatKey:"cache-"+start,content:"重复检查"});
+            await target.waitForIdle(BACKGROUND_CONTEXT);
+            const stats = await fake.stats();
+            assert.equal(stats.totalPhysicalRequests,start+1);
+            const markers = stats.records.at(-1)!.markerHits;
+            for(const key of [full,marker,"aegis-project-context"]) assert.equal(markers?.[key]??0,expected);
+            const after = usage();
+            assert.deepEqual(["i","r","w"].map(k=>Number(after[k])-Number(prior[k])),[100-hit,hit,0]);
+          }
+        }
+        console.log("PASS synthetic plain vs project cache read 0/40/40 write 0, stable extra chars",full.length);
         assert.ok((await snapshot()).messages.length>12);
         await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"压缩核对"}]});
         const compact = await call(endpoint+"compact",{runtimeEpoch});
