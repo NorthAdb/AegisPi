@@ -106,6 +106,7 @@ try {
     assert.equal((await api.json("/wiki/proposals/" + first.id + "/apply", { reviewRef: firstReview.reviewRef })).proposal.status, "APPLIED");
     await observe("wiki_proposal_updated");
     assert.equal((await api.json("/cognitive/items/search", { query: "raw/" })).items[0].id, first.originId);
+    assert.equal((await api.json("/cognitive/items/search", { query: "Stable Quartz concepts" })).items[0].id, first.originId);
     assert.equal((await api.json("/cognitive/items?status=READY&source_kind=batch_paste")).items.length, 1);
 
     await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Pulsar\nPulsar timing overview\n", summary: "Pulsar timing" })] });

@@ -12,6 +12,7 @@ export const checks = {
     "tests/runtime/sdk-compat.ts", "tests/security/trust-profile-and-vault-writer.ts",
     "tests/vault/ledger.ts", "tests/vault/cognitive-disclosure.ts"],
   inbox: ["收件箱 · 批量投递、归档与崩溃恢复",
+    "tests/inbox/material-search.ts", "tests/governance/project-store.ts",
     "tests/inbox/capture-batch.ts", "evals/inbox/intake.ts", "tests/inbox/cognitive-pipeline.ts"],
   search: ["检索 · 分词、搜索窗口、索引和引用",
     "tests/search/wiki-terms.ts", "tests/search/wiki-window.ts", "tests/search/archive-window.ts",

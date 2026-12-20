@@ -50,6 +50,33 @@ type ItemChanges = Partial<Pick<CognitiveItem, typeof itemFields[number]>>;
 const ownerArgs = (owner: CognitiveOwner) => [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
 
 export function createCognitiveStore(db: DatabaseSync) {
+  function page<T extends CognitiveItem | WikiProposal>(query: string, args: SQLInputValue[],
+    key: "item_id" | "proposal_id", limit: number, offset: number, visible?: (row: T) => boolean): T[] {
+    const order = " ORDER BY created_at DESC, " + key + " LIMIT ?";
+    if (!visible) return db.prepare(query + order + " OFFSET ?").all(...args, limit, offset) as T[];
+    // A visibility check can re-read local files and update their ledger.
+    // Close each bounded SELECT before checking. Advance by the raw sort key,
+    // but count only visible results toward either the offset or page size.
+    const next = db.prepare(query + " AND (created_at < ? OR (created_at = ? AND " + key + " > ?))" + order);
+    const rows: T[] = [];
+    const batch = Math.max(16, Math.min(64, limit));
+    let cursor: T | undefined;
+    let skip = offset;
+    while (rows.length < limit) {
+      const raw: T[] = (cursor
+        ? next.all(...args, cursor.created_at, cursor.created_at, "item_id" in cursor ? cursor.item_id : cursor.proposal_id, batch)
+        : db.prepare(query + order).all(...args, batch)) as T[];
+      for (const row of raw) {
+        if (!visible(row)) continue;
+        if (skip > 0) { skip--; continue; }
+        rows.push(row);
+        if (rows.length === limit) break;
+      }
+      if (raw.length < batch) break;
+      cursor = raw[raw.length - 1]!;
+    }
+    return rows;
+  }
   // Preserve both deduplication keys when a new network capture supersedes a failed one.
   function remember(item: CognitiveItem, note?: string) {
     db.exec("CREATE TABLE IF NOT EXISTS cognitive_capture_history(item_id TEXT PRIMARY KEY REFERENCES cognitive_items(item_id) ON DELETE CASCADE, url TEXT, digest TEXT, note TEXT)");
@@ -124,22 +151,23 @@ export function createCognitiveStore(db: DatabaseSync) {
       });
     },
     listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; view?: CognitiveView;
-      hideSkipped?: boolean; materialQuery?: string; offset: number; limit: number }) {
+      hideSkipped?: boolean; materialQuery?: string; offset: number; limit: number }, visible?: (item: CognitiveItem) => boolean) {
       const views = { active: "AND dismissed_at IS NULL", dismissed: "AND dismissed_at IS NOT NULL",
         failed: "AND status = 'FAILED' AND dismissed_at IS NULL", all: "" };
       const search = filters.materialQuery;
       const material = search === undefined ? "" : `AND raw_rel_path IS NOT NULL
         AND (status = 'READY' OR (status = 'FAILED' AND injection_warnings_json = '[]'))
-        AND (instr(lower(title), lower(?)) > 0 OR instr(lower(raw_rel_path), lower(?)) > 0)`;
-      return db.prepare(`
+        AND (instr(lower(title), lower(?)) > 0 OR instr(lower(raw_rel_path), lower(?)) > 0 OR EXISTS (
+          SELECT 1 FROM json_each(CASE WHEN json_valid(triage_json) THEN
+            CASE WHEN json_type(triage_json,'$.takeaways')='array' THEN json_extract(triage_json,'$.takeaways') END
+          END) AS point WHERE point.type='text' AND instr(lower(point.value),lower(?))>0))`;
+      return page<CognitiveItem>(`
         SELECT * FROM cognitive_items WHERE ${ownerWhere} ${views[filters.view ?? "active"]}
           AND (? IS NULL OR status = ?) AND (? IS NULL OR verdict = ?) AND (? IS NULL OR source_kind = ?)
           ${filters.hideSkipped ? "AND verdict IS NOT 'skip'" : ""}
-        ${material}
-        ORDER BY created_at DESC, item_id LIMIT ? OFFSET ?
-      `).all(...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
+        ${material}`, [...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
         filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null,
-        ...(search === undefined ? [] : [search, search]), filters.limit, filters.offset) as CognitiveItem[];
+        ...(search === undefined ? [] : [search, search, search])], "item_id", filters.limit, filters.offset, visible);
     },
     dismiss(owner: CognitiveOwner, id: string, dismissed: boolean) {
       db.prepare("UPDATE cognitive_items SET dismissed_at = " + (dismissed ? "coalesce(dismissed_at, ?)" : "?") +
@@ -187,31 +215,8 @@ export function createCognitiveStore(db: DatabaseSync) {
       origin?: WikiProposal["origin_kind"], visible?: (row: WikiProposal) => boolean) {
       const query = "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere +
         " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?)";
-      const order = " ORDER BY created_at DESC, proposal_id LIMIT ?";
-      const args = [...ownerArgs(owner), status, status, origin ?? null, origin ?? null];
-      if (!visible) return db.prepare(query + order + " OFFSET ?").all(...args, limit, offset) as WikiProposal[];
-      // A visibility check can re-read local files and update their ledger.
-      // Close each bounded SELECT before checking. Advance by the raw sort key,
-      // but count only visible results toward either the offset or page size.
-      const next = db.prepare(query + " AND (created_at < ? OR (created_at = ? AND proposal_id > ?))" + order);
-      const rows: WikiProposal[] = [];
-      const batch = Math.max(16, Math.min(64, limit));
-      let cursor: WikiProposal | undefined;
-      let skip = offset;
-      while (rows.length < limit) {
-        const raw: WikiProposal[] = (cursor
-          ? next.all(...args, cursor.created_at, cursor.created_at, cursor.proposal_id, batch)
-          : db.prepare(query + order).all(...args, batch)) as WikiProposal[];
-        for (const row of raw) {
-          if (!visible(row)) continue;
-          if (skip > 0) { skip--; continue; }
-          rows.push(row);
-          if (rows.length === limit) break;
-        }
-        if (raw.length < batch) break;
-        cursor = raw[raw.length - 1]!;
-      }
-      return rows;
+      return page<WikiProposal>(query, [...ownerArgs(owner), status, status, origin ?? null, origin ?? null],
+        "proposal_id", limit, offset, visible);
     },
     decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
       // A revision is applied only through the fingerprint-bound WRITING transition.

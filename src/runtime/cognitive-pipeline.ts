@@ -494,9 +494,9 @@ export function createCognitivePipeline(options: {
         return projectItem(get(id)!);
       };
       function describe(item: CognitiveItem, source?: string | null) {
-        let material = item.capture_text ?? "";
+        let material = source ? verifiedBody(item, source) : item.capture_text ?? "";
         if (!material && item.raw_rel_path && item.status !== "FETCHING") {
-          try { material = source ? verifiedBody(item, source) : archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
+          try { material = archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
         }
         const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
         const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
@@ -525,7 +525,19 @@ export function createCognitivePipeline(options: {
           kick();
           return result;
         },
-        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map(item => describe(item)),
+        items(filters: Parameters<typeof repository.listItems>[1]) {
+          if (filters.materialQuery === undefined) return repository.listItems(owner, filters).map(item => describe(item));
+          const verified = new WeakMap<CognitiveItem, ReturnType<typeof describe>>();
+          return repository.listItems(owner, filters, item => {
+            try {
+              if (binding(owner, false).id !== owner.vaultBinding) return false;
+              const source = knowledge.read(item.raw_rel_path + "/source.md").content;
+              if (!source) return false;
+              verified.set(item, describe(item, source));
+              return true;
+            } catch { return false; }
+          }).map(item => verified.get(item)!);
+        },
         item(id: string) {
           const item = get(id);
           if (!item) return null;
@@ -628,11 +640,28 @@ function reviewableOnly(item: CognitiveItem) {
     (item.source_kind === "url" || item.source_kind === "batch_paste");
 }
 
+// Only presentation tolerates corrupt legacy metadata. Keep raw evidence and
+// all model/disclosure validation independent of these fallbacks.
+function displayJson<T>(raw: string | null, parse: (value: unknown) => T, fallback: T): T {
+  try { return raw === null ? fallback : parse(JSON.parse(raw)); } catch { return fallback; }
+}
+
 function projectItem(item: CognitiveItem) {
   return { id: item.item_id, title: item.title, status: item.status, verdict: item.verdict as CognitiveVerdict | null,
     sourceKind: item.source_kind, canonicalUrl: item.canonical_url, rawPath: item.raw_rel_path,
-    triage: JSON.parse(item.triage_json ?? "null"), critique: JSON.parse(item.critique_json ?? "null"),
-    connections: JSON.parse(item.connections_json ?? "[]"), injectionWarnings: JSON.parse(item.injection_warnings_json),
+    triage: displayJson(item.triage_json, value => {
+      const { critique, ...summary } = triageResult(object(value));
+      return summary;
+    }, null),
+    critique: displayJson(item.critique_json, value => {
+      const row = object(value);
+      return { assumptions: stringList(row.assumptions), biases: stringList(row.biases), verifyPoints: stringList(row.verifyPoints) };
+    }, null),
+    connections: displayJson(item.connections_json, value => Array.isArray(value) ? value.map(entry => {
+      const row = object(entry);
+      return { path: textField(row.path, 160), relation: textField(row.relation, 16), evidence: textField(row.evidence, 600) };
+    }) : [], []),
+    injectionWarnings: displayJson(item.injection_warnings_json, stringList, ["invalid_warning_metadata"]),
     summarySourceSha256: reviewableOnly(item) && !item.triage_json && item.error_code === "cognitive_injection_quarantined" ? item.content_sha256 : null,
     errorCode: item.error_code, dismissedAt: item.dismissed_at, compileRequested: Boolean(item.compile_requested), createdAt: item.created_at, updatedAt: item.updated_at };
 }
