@@ -1,4 +1,7 @@
 import { readResearchSource } from "../capabilities/cognitive/research-sources.ts";
+import { factsOf } from "../capabilities/cognitive/wiki-facts.ts";
+import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
+import { observationGaps } from "../capabilities/cognitive/project-observation.ts";
 import { rejectWebSecret } from "../capabilities/web/reader.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
@@ -204,5 +207,59 @@ export function projectSources(host: AegisHostRuntime, owner: ProjectOwner) {
     }
     return page;
   }
-  return { search, resolve, binding };
+  // Derive navigation from host events. No message or report is copied into
+  // the timeline, and following a page turn never transfers disclosure rights.
+  function activities(c:Candidate) {
+    const events: {label:string; at:number; version:string}[] = [];
+    const keys = [owner.principalId,owner.scopeId] as const;
+    if (c.kind === "conversation") {
+      for (const r of db.prepare(`SELECT run_id,started_at FROM conversation_runs WHERE principal_id=?
+        AND scope_id=? AND runtime_epoch=? AND conversation_id=? ORDER BY started_at DESC LIMIT 20`)
+        .all(...keys,c.epoch,c.id)) events.push({label:"对话轮次",at:Number(r.started_at),version:String(r.run_id)});
+      for (const r of db.prepare(`SELECT occurred_at,json_extract(details_json,'$.conversationId') child
+        FROM audit_events WHERE entity_type='conversation_handoff' AND entity_id=?
+          AND event_type='conversation_handoff_created' AND json_extract(details_json,'$.runtimeEpoch')=?
+          AND json_extract(details_json,'$.principalId')=? AND json_extract(details_json,'$.scopeId')=?
+        ORDER BY seq DESC LIMIT 20`).all(c.id,c.epoch,...keys)) {
+        const child = resolve("conversation",String(r.child));
+        if (child) events.push({label:"翻页到 " + child.title,at:Number(r.occurred_at),version:child.id});
+      }
+    } else if (c.binding) {
+      const identity = {...owner,vaultBinding:c.binding};
+      if (c.kind === "watch") {
+        for (const r of db.prepare(`SELECT seq,finished_at,version_id FROM watch_checks WHERE watch_id=?
+          AND rule_version=? AND status='finished' AND version_id IS NOT NULL ORDER BY seq DESC LIMIT 20`)
+          .all(c.id,Number(c.version))) events.push({label:"关注检查 #"+r.seq,at:Number(r.finished_at),version:String(r.version_id)});
+      } else if (c.kind === "research") {
+        const task = getResearchTask(db,{taskId:c.id,revision:Number(c.version)});
+        if (task) events.push({label:"研究任务更新",at:task.updatedAt,version:c.version});
+      } else if (c.kind === "material") {
+        const item = store.getItem(identity,c.id);
+        if (item?.fetched_at) events.push({label:"资料归档",at:item.fetched_at,version:c.version});
+      } else if (c.kind === "wiki") {
+        const vault = active();
+        if (!vault || vault.id!==c.binding) return [];
+        const page = readResearchSource({db,owner:identity,root:vault.root,guard,now},"wiki",c.id);
+        if (page.versionId!==c.version) return [];
+        const origins = wikiRecordOrigins(db,identity,c.id,page);
+        for (const fact of factsOf(page,origins)) {
+          if (fact.origin!=="project_verified" || !fact.record || observationGaps(fact,now()).length) continue;
+          const record = fact.record;
+          events.push({label:"已验证 · "+record.project+" · "+record.claim,at:Date.parse(record.time!),version:record.commit!});
+        }
+      }
+      if (c.kind==="material" || c.kind==="wiki") {
+        const filter = c.kind==="material" ? "origin_kind='ingest' AND origin_id=?" : "target_rel_path=?";
+        for (const r of db.prepare(`SELECT proposal_id,decided_at,target_rel_path,proposed_content FROM wiki_all_proposals
+          WHERE principal_id=? AND scope_id=? AND vault_binding=? AND status='APPLIED' AND ${filter}
+          ORDER BY decided_at DESC LIMIT 20`).all(...keys,c.binding,c.id)) {
+          const page = resolve("wiki",String(r.target_rel_path));
+          if (page && page.text===r.proposed_content)
+            events.push({label:"已采纳修订 · "+page.title,at:Number(r.decided_at),version:String(r.proposal_id)});
+        }
+      }
+    }
+    return events.sort((a,b) => b.at-a.at);
+  }
+  return { search, resolve, binding, activities };
 }

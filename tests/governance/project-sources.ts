@@ -8,7 +8,7 @@ import { readWorkspaceFile } from "../../src/capabilities/workspace/reader.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { advanceConversationIndex, purgeConversationSearch } from "../../src/governance/conversation-metadata.ts";
-import { withImmediateTx } from "../../src/governance/db.ts";
+import { withImmediateTx, writeAuditEvent } from "../../src/governance/db.ts";
 import { createResearchTask, finishResearchTask, startResearchTask } from "../../src/governance/research.ts";
 import { createWatchStore } from "../../src/governance/watch.ts";
 import { projectSources } from "../../src/runtime/project-sources.ts";
@@ -43,6 +43,10 @@ try {
     index(2, "继续评审");
     assert.equal(access.resolve("conversation", conversationId)?.text, "继续评审");
     assert.deepEqual(access.resolve("conversation", conversationId, initial.version), initial);
+    const child = String((await host.createManagedConversation()).id);
+    writeAuditEvent(db,{entityType:"conversation_handoff",entityId:conversationId,eventKey:"fixture",
+      eventType:"conversation_handoff_created",occurredAt:now,details:{...session,conversationId:child}});
+    assert.equal(access.activities(initial).find(e=>e.label.startsWith("翻页"))?.version,child);
     purgeConversationSearch(db, session);
     assert.equal(access.resolve("conversation", conversationId, initial.version), null);
 
@@ -83,6 +87,15 @@ try {
     assert.notEqual(access.resolve("wiki", wiki)?.version, page.version);
     assert.equal(access.resolve("wiki", "../Maple.md"), null);
     assert.deepEqual(access.search("wiki", "", 0), []);
+    const claim = "Maple 4.3 supports Linux.";
+    const measured = {subject:"Maple",version:"4.3",platform:"Linux",claim,project:"Pine",time:"2025-01-01T10:00:00Z",
+      commit:"abc1234",inputSha256:sha256Hex("input"),command:"node verify.ts",environment:"Linux 6.8",exitCode:"0",
+      result:claim,resultSha256:sha256Hex(claim)};
+    for (const commit of ["","abc1234"]) {
+      writeFileSync(path.join(vault,wiki),"# Maple\nproject-test: "+JSON.stringify({...measured,commit})+"\n");
+      const evidence = access.activities(access.resolve("wiki",wiki)!);
+      assert.equal(evidence.some(e=>e.label.startsWith("已验证")),!!commit);
+    }
 
     const question = "Maple 4.2 在 Windows 下是否实测？";
     const task = createResearchTask(db, { ...actor, now, runtimeEpoch, receipt: "report", intentHash: sha256Hex(question),
@@ -92,6 +105,7 @@ try {
     const report = createResearchEvidence(host, actor).report(startResearchTask(db, task, now));
     finishResearchTask(db, task, { status: "partial", reason: "fixture", report: { ...report, question }, now });
     assert.equal(access.search("research", "Maple", 0)[0]?.id, task.taskId);
+    assert.equal(access.activities(access.resolve("research",task.taskId)!)[0]?.version,"1");
     const spec = intent(task);
     spec.origin.gapIndex = report.nextChecks.indexOf("待复验：Maple 4.2 Windows");
     const originSnapshot = createWatchEvidence(host, actor, () => {}).resolve(spec.origin);
@@ -111,6 +125,7 @@ try {
     assert.equal(event?.version, changed.versionId);
     assert.equal(event?.automatic, true);
     assert.equal(event.text, "公告 Requires JDK 18.0+.");
+    assert.equal(access.activities(access.resolve("watch",w.watchId)!)[0]?.version,changed.versionId);
     for (const other of [{ ...owner, principalId: "observer" }, { ...owner, scopeId: "scope:other" }]) {
       const blocked = projectSources(host, other);
       for (const kind of ["watch", "research", "wiki", "material", "conversation"]) assert.deepEqual(blocked.search(kind, "", 0), []);

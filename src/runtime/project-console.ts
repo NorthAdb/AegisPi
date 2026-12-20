@@ -3,22 +3,67 @@ import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
 import { createProjectStore, ProjectError, type ProjectAction, type ProjectCommand } from "../governance/project-store.ts";
 import { sanitizeConversationText } from "./conversation-transcript.ts";
 import type { AegisHostRuntime } from "./harness.ts";
+import { projectSources } from "./project-sources.ts";
+import { describeSource } from "../governance/project-links.ts";
+import { processPending } from "../governance/project-impacts.ts";
+import { hasActiveScopeAccess } from "../governance/access.ts";
 
 export { ProjectError };
 
-const actions: Record<"list" | "detail" | "save", ProjectAction[]> = {
+export function startProjectUpdates(host:AegisHostRuntime) {
+  const timer = setInterval(() => {
+    try {
+      for (let n=0; n<4; n++) if (!processPending(host.govDb,owner => projectSources(host,owner))) break;
+    } catch {
+      // A failed transaction retains the event for retry. Do not log source content.
+      console.warn("project_event_pending");
+    }
+  }, 1500);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+const actions: Record<"list" | "detail" | "save" | "search" | "highlight", ProjectAction[]> = {
   list: ["list", "read"],
   detail: ["read"],
-  save: ["create", "edit", "archive", "restore", "entries", "read"],
+  save: ["create", "edit", "archive", "restore", "entries", "read", "link","unlink","alerts","handle"],
+  search: ["read"],
+  highlight: ["list","read"],
 };
 
 export function projectConsole(host: AegisHostRuntime, principalId: string, current: () => boolean,
   consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown) {
   const owner = { principalId, scopeId: host.config.defaultScopeId ?? "scope:default" };
+  const access = projectSources(host,owner);
   const store = createProjectStore(host.govDb, (target, action) =>
-    target.principalId === principalId && target.scopeId === owner.scopeId && actions[operation].includes(action) && current());
+    target.principalId === principalId && target.scopeId === owner.scopeId && actions[operation].includes(action) && current(), access);
   const invalid = () => new ProjectError(400, "invalid_project_input");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
+  if (operation === "search") {
+    if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId)) throw new ProjectError(403,"project_forbidden");
+    const {kind,query,offset,exactId} = input as Record<string,unknown>;
+    if (typeof kind!=="string" || !["conversation","research","wiki","material","watch"].includes(kind)) throw invalid();
+    if (typeof exactId==="string" && exactId.length<=512 && Object.keys(input).length===2) {
+      const source = access.resolve(kind,exactId);
+      return {sources:source ? [describeSource(source)] : []};
+    }
+    if (typeof query!=="string" || query.length>256 || typeof offset!=="number" || !Number.isSafeInteger(offset)
+        || offset<0 || Object.keys(input).length!==3) throw invalid();
+    return {sources: access.search(kind,query,offset).map(describeSource)};
+  }
+  if (operation === "highlight") {
+    if (Object.keys(input).length) throw invalid();
+    const ids = new Set(host.govDb.prepare(`SELECT DISTINCT project_id FROM project_impacts JOIN projects USING(project_id)
+      WHERE principal_id=? AND scope_id=? AND disposition='open' AND status='active' AND alerts_enabled=1`)
+      .all(principalId,owner.scopeId).map(r => r.project_id));
+    const candidates = store.list(owner).filter(p => ids.has(p.projectId)).flatMap(({projectId,name}) => {
+      const p = store.get(owner,projectId);
+      const impact = p.impacts[0];
+      const entry = impact && p.entries.find(e => e.entryId===impact.entryId);
+      return impact && entry ? [{...impact,projectId,name,body:entry.body}] : [];
+    });
+    return {highlight:candidates.sort((a,b) => b.level-a.level || b.createdAt-a.createdAt)[0] ?? null};
+  }
   if (operation === "list") {
     if (Object.keys(input).length) throw invalid();
     return { projects: store.list(owner) };
@@ -42,6 +87,8 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       } catch { throw new ProjectError(400, "project_sensitive_data"); }
       // Generated IDs contain 32 hexadecimal characters and are not prose.
       if ((key === "projectId" && /^project_[a-f0-9]{32}$/.test(value)) ||
+          (["linkId","impactId"].includes(key) && /^(link|impact)_[a-f0-9]{32}$/.test(value)) ||
+          (depth===2 && ["id","version"].includes(key) && /^[a-zA-Z0-9:_./-]{1,512}$/.test(value)) ||
           (key === "entryId" && /^entry_[a-f0-9]{32}$/.test(value))) return;
       if (value.includes(CREDENTIAL_REDACTION) || sanitizeConversationText(value, []) !== value)
         throw new ProjectError(400, "project_sensitive_data");

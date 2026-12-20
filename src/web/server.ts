@@ -55,6 +55,7 @@ import { registerConnectors } from "./connectors-routes.ts";
 import { registerSkills } from "./skills-routes.ts";
 import { registerWorkflows } from "./workflows-routes.ts";
 import { registerCognitive } from "./cognitive-routes.ts";
+import { startProjectUpdates } from "../runtime/project-console.ts";
 import { registerProjects } from "./project-routes.ts";
 import { registerAppEvents } from "./app-events-routes.ts";
 import { registerTodos } from "./todos-routes.ts";
@@ -774,12 +775,14 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     (server as { keepAliveTimeout: number; headersTimeout: number }).headersTimeout = 66_000;
   }
 
+  const stopProjects = workflowEnabled ? startProjectUpdates(config.host) : undefined;
   return {
     server,
     port: boundPort,
     baseUrl: `http://${bindHost}:${boundPort}`,
     projectionHub,
     close: async () => {
+      stopProjects?.();
       closingMemoryStreams = true;
       reviewRefs.clear();
       for (const abort of todoStreams.keys()) abort();

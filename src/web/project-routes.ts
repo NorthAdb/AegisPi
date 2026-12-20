@@ -5,7 +5,7 @@ import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerProjects(app: WebApp, services: RouteServices, credentials: readonly string[]) {
   const { config, workflowEnabled, cookieName, nowFn, isWebClosing } = services;
-  for (const operation of ["list", "detail", "save"] as const) {
+  for (const operation of ["list", "detail", "save","search","highlight"] as const) {
     app.post("/api/projects/" + operation, bodyLimit({ maxSize: 128 * 1024,
       onError: c => c.json({ ok: false, error: "too_large" }, 413) }), async c => {
       c.header("cache-control", "no-store");

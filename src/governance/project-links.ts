@@ -8,6 +8,7 @@ export interface Candidate {
 export interface SourceAccess {
   binding(): string | null;
   resolve(kind: string, id: string, version?:string): Candidate | null;
+  activities?(source:Candidate): {label:string; at:number; version:string}[];
 }
 export function describeSource(c: Candidate) {
   return { kind: c.kind, id: c.id, title: c.title, version: c.version, excerpt: c.text.slice(0, 1200) };
@@ -53,7 +54,8 @@ export function readLinks(db: DatabaseSync, project: string, access: SourceAcces
     }
     valid.set(linkId, c);
     if (row.entry_id) visibleEntries.add(String(row.entry_id));
-    if (!automatic) sources.push({ ...describeSource(c), linkId, linkedAt: Number(row.linked_at) });
+    if (!automatic) sources.push({ ...describeSource(c), linkId, linkedAt: Number(row.linked_at),
+      activities: access.activities?.(c) ?? [] });
   }
   const impacts = [];
   const shown = new Set<string>();
