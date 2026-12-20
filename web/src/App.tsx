@@ -84,6 +84,8 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [pinRequest, setPinRequest] = useState(0);
   const [vaultPath, setVaultPath] = useState<string>();
+  const [projectId, setProjectId] = useState<string>();
+  const returnLink = useRef<string | undefined>(undefined);
   const [inboxTab, setInboxTab] = useState<InboxTab>("items");
   const [proposalId, setProposalId] = useState<string>();
   const navigateInbox = (tab: InboxTab, id?: string) => {
@@ -313,6 +315,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     const saved = history.state?.owner === owner ? history.state : undefined;
     const section = location.hash.split("/")[1];
     setPinRequest(section === "advanced" ? 1 : 0);
+    setProjectId(section === "projects" ? saved?.project : undefined);
     setResearchTarget(section === "research" ? saved?.research ?? "list" : undefined);
     setWatchTarget(section === "watch" ? saved?.watch ?? "list" : undefined);
     const tab = section && ["proposals", "todos", "briefing", "rules", "approvals"].includes(section)
@@ -339,13 +342,14 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     const chat = activeView === "chat" ? selectedConversationId : undefined;
     const tab = activeView === "approvals" ? inboxTab : undefined;
     const proposal = tab === "proposals" ? proposalId : undefined;
-    const section = research ? "/research" : watch ? "/watch" : activeView === "workspace" && pinRequest ? "/advanced"
+    const project = activeView === "workspace" && !research && !watch && !pinRequest ? projectId : undefined;
+    const section = research ? "/research" : watch ? "/watch" : project ? "/projects" : activeView === "workspace" && pinRequest ? "/advanced"
       : item ? "/item" : tab && tab !== "items" ? "/" + tab : "";
     const hash = "#" + activeView + section;
-    const state = { owner: principalId, research, watch, item, chat, tab, proposal };
+    const state = { owner: principalId, research, watch, item, chat, tab, proposal, project };
     if (!history.state?.owner || history.state.owner !== principalId) history.replaceState(state, "", hash);
     else if (location.hash !== hash || JSON.stringify(history.state) !== JSON.stringify(state)) history.pushState(state, "", hash);
-  }, [principalId, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId]);
+  }, [principalId, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId, projectId]);
 
   const rememberNavigation = (view: ViewId, conversationId: string | null) => {
     if (retired() || !principalId) return;
@@ -355,6 +359,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   };
 
   const changeView = (view: ViewId) => {
+    setProjectId(undefined);
     if (view !== "workspace") setFocusSearch(0);
     setPinRequest(0);
     setResearchTarget(undefined);
@@ -651,6 +656,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         {activeView === "chat" && (
           <React.Suspense fallback={<span role="status">正在加载对话…</span>}>
             <ChatView settingsOpen={!!settingsSection}
+              onProject={id => { changeView("workspace"); setProjectId(id); }}
               key={chatDraftKey} initialPaths={retry?.key === chatDraftKey ? retry.paths : undefined} onConsumePaths={() => setRetry(undefined)}
               principalId={principalId}
               activeRuntimeEpoch={activeRuntimeEpoch}
@@ -689,6 +695,17 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         {activeView === "workspace" && (
           <React.Suspense fallback={<span role="status">正在加载…</span>}>
             <WorkspaceView vaultAccess={vaultAccess} focusSearch={focusSearch} key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
+              projectId={projectId} onProject={setProjectId} returnLink={returnLink}
+              openSource={source => {
+                returnLink.current = source.linkId;
+                switch (source.kind) {
+                  case "material": openCognitiveItem(source.id); break;
+                  case "conversation": openConversation(source.id); break;
+                  case "wiki": openVaultFile(source.id); break;
+                  case "research": setResearchTarget({ taskId: source.id, revision: Number(source.version) }); break;
+                  case "watch": setWatchTarget({ watchId: source.id }); break;
+                }
+              }}
               onToast={showToast}
               onJumpToConversation={openConversation}
               research={canResearch ? {

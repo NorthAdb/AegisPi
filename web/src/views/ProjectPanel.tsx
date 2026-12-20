@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
-import { reqJson } from "../client/request";
+import { projectPost as post, projectsChanged, useProjectRefresh, type Impact, type SourceLink, type Summary } from "../client/projects";
+import { ProjectActivity } from "./ProjectActivity";
 import "./projects.css";
 
 const kinds = { progress: "进展", decision: "决定", constraint: "限制", pending: "待决", next: "下一步" };
 const states = { confirmed: "已确认", proposed: "待核实", abandoned: "已放弃", superseded: "已替代" };
 const origins = { external_claim: "外部声明", personal_judgment: "个人判断", plan: "计划", implemented: "已实施" };
 type Entry = {
+  linked?: boolean;
   entryId: string; version: number; kind: keyof typeof kinds; status: keyof typeof states;
   origin: keyof typeof origins; body: string; reason: string | null; conditions: string | null;
   match: { subject: string; aliases: string[]; type: "locked" | "minimum" | "capability"; value: string; platform: string; channel: string } | null;
 };
-type Summary = { projectId: string; name: string; goal: string; revision: number; status: "active" | "archived" };
-type Project = Summary & { entries: Entry[]; history: Entry[] };
+type Project = Summary & { entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
 type Draft = Omit<Entry, "entryId" | "version"> & { selected: boolean; entryId?: string; expectedVersion?: number };
 function split(text: string): Draft[] {
   if (!text.trim()) return [];
@@ -24,13 +25,6 @@ function split(text: string): Draft[] {
   return parsed.length <= 16 && parsed.every(m => m?.[2]?.trim())
     ? parsed.map(m => draft(keys[m![1] as keyof typeof keys], m![2]!.trim()))
     : [draft("progress", text.trim())];
-}
-async function post<T>(action: string, body: unknown) {
-  const { data, status } = await reqJson<T & { ok: boolean }>("/api/projects/" + action, {
-    method: "POST", cache: "no-store", body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
-  });
-  if (!data.ok) throw status;
-  return data;
 }
 function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>) => void }) {
   const m = row.match;
@@ -69,7 +63,10 @@ function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>
   </div>;
 }
 
-export function ProjectPanel() {
+export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLink }: {
+  returnLink: React.RefObject<string | undefined>;
+  vault: boolean; initialId?: string; onSelect: (id: string) => void; openSource: (source: SourceLink) => void;
+}) {
   const [list, setList] = useState<Summary[]>([]);
   const [project, setProject] = useState<Project>();
   const [mode, setMode] = useState<"view" | "create" | "edit" | "archive" | "restore">("view");
@@ -80,15 +77,20 @@ export function ProjectPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [latest, setLatest] = useState<Project>();
+  const [preview, setPreview] = useState<string>();
+  const [hidden, setHidden] = useState(false);
   const [notice, setNotice] = useState("");
   const attempt = useRef<{ hash: string; receipt: string } | undefined>(undefined);
   const lock = useRef(false);
   const generation = useRef(0);
   const dirty = mode !== "view" || rows.length > 0;
   function reset() {
-    setRows([]); setRaw(""); setMode("view"); setLatest(undefined); setError(""); attempt.current = undefined;
+    setRows([]); setRaw(""); setMode("view"); setLatest(undefined); setPreview(undefined); setError(""); attempt.current = undefined;
   }
   function failure(status: unknown) {
+    if (status === "source_changed") { setError("请重新查找来源，确认摘取的内容是同一版本的连续原文。"); return; }
+    if (status === "already_linked") { setError("已有相同关联，或此对话已属于其他项目。"); return; }
+    if (status === "impact_changed") { setError("依据已变化，请刷新后核对。"); setPreview(undefined); return; }
     if (status === 403 || status === 401 || status === 404) {
       reset(); setProject(undefined); setList([]); setError("项目不可用，请核对登录身份和访问权限。");
     } else setError(status === 400 ? "请检查必填项、内容长度及敏感信息。" : "暂时无法确认结果，请重新加载或重试。");
@@ -99,29 +101,57 @@ export function ProjectPanel() {
     try {
       const { projects } = await post<{ projects: Summary[] }>("list", {});
       const detail = id ? (await post<{ project: Project }>("detail", { projectId: id })).project : undefined;
-      if (token === generation.current) { reset(); setList(projects); setProject(detail); }
-    } catch (err) { if (token === generation.current) failure(err); }
+      if (token === generation.current) {
+        reset(); setList(projects); setProject(detail); setHidden(false);
+        if (detail) onSelect(detail.projectId);
+      }
+    } catch (err) { if (token === generation.current) { setHidden(true); failure(err); } }
     finally { if (token === generation.current) setBusy(false); }
   }
   useEffect(() => {
-    void load();
+    if (!project || project.projectId !== initialId) void load(initialId);
     return () => { generation.current++; };
-  }, []);
+  }, [initialId]);
   useEffect(() => {
-    const refresh = () => { if (!dirty && !busy && !lock.current) void load(project?.projectId); };
-    window.addEventListener("focus", refresh);
-    window.addEventListener("online", refresh);
-    return () => { window.removeEventListener("focus", refresh); window.removeEventListener("online", refresh); };
-  }, [dirty,busy,project]);
+    if (!project || hidden || busy || !returnLink.current) return;
+    const button = document.querySelector<HTMLButtonElement>('[data-project-open="' + CSS.escape(returnLink.current) + '"]');
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "center" });
+    returnLink.current = undefined;
+  }, [project, hidden, busy, returnLink]);
+  function hide() {
+    generation.current++; setHidden(true); setPreview(undefined); setBusy(lock.current);
+  }
+  async function refresh() {
+    if (busy || lock.current) return;
+    const token = ++generation.current;
+    try {
+      const { projects } = await post<{ projects: Summary[] }>("list", {});
+      const current = project ? (await post<{ project: Project }>("detail", { projectId: project.projectId })).project : undefined;
+      if (generation.current !== token) return;
+      setHidden(false); setList(projects);
+      if (!current) return;
+      if (JSON.stringify(project) !== JSON.stringify(current)) {
+        setPreview(undefined);
+        if (!dirty) setProject(current);
+        else {
+          // Preserve the draft's revision for CAS. Redraw source-backed fields with fresh permissions.
+          setProject({ ...current, revision: project!.revision });
+          if (latest) setLatest(current);
+        }
+      }
+    } catch (e) { if (generation.current === token) { hide(); failure(e); } }
+  }
+  useProjectRefresh(refresh, hide);
   async function save(action: string, fields = {}) {
-    if (lock.current || busy) return;
-    lock.current = true; setBusy(true); setError(""); setNotice("");
+    if (lock.current || busy || (dirty && !["create", "edit", "entries", "archive", "restore"].includes(action))) return;
+    generation.current++; lock.current = true; setBusy(true); setError(""); setNotice("");
     const command = { action, ...fields, ...(action === "create" ? {} : { projectId: project!.projectId, expectedRevision: project!.revision }) };
     const hash = JSON.stringify(command);
     if (attempt.current?.hash !== hash) attempt.current = { hash, receipt: crypto.randomUUID() };
     try {
       const saved = await post<{ projectId: string }>("save", { ...command, receipt: attempt.current.receipt });
-      reset(); setNotice("已保存"); await load(saved.projectId);
+      projectsChanged(); reset(); setNotice("已保存"); await load(saved.projectId);
     } catch (err) {
       if (err === 409 && project) {
         try { setLatest((await post<{ project: Project }>("detail", { projectId: project.projectId })).project); }
@@ -130,20 +160,38 @@ export function ProjectPanel() {
     } finally { setBusy(false); lock.current = false; }
   }
   const active = project?.status === "active";
+  function correct(entry: Entry) {
+    const { entryId, version, kind, status, origin, body, reason, conditions, match } = entry;
+    setRows([{ entryId, expectedVersion: version, kind, status, origin, body, reason, conditions, match, selected: true }]);
+    setPreview(undefined);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".project-panel details[open] textarea")?.focus());
+  }
+  async function inspect(impact: Impact) {
+    if (!project) return;
+    const token = ++generation.current;
+    try {
+      const { project: current } = await post<{ project: Project }>("detail", { projectId: project.projectId });
+      if (generation.current !== token) return;
+      setProject(current);
+      if (current.impacts.some(i => i.impactId === impact.impactId)) setPreview(impact.impactId);
+      else setNotice("依据或决定已变化，请重新核对。");
+    } catch (e) { if (token === generation.current) { hide(); failure(e); } }
+  }
   const selected = rows.filter(r => r.selected);
   return <fieldset disabled={busy} className="project-panel" aria-label="我的项目">
     <div className="project-actions">
       <strong>我的项目</strong>
-      <Button hierarchy="secondary" data-project-new disabled={dirty} onClick={() => { setName(""); setGoal(""); setMode("create"); setNotice(""); }}>新建项目</Button>
-      <Button hierarchy="tertiary" disabled={dirty} onClick={() => load(project?.projectId)}>刷新</Button>
+      <Button hierarchy="secondary" data-project-new disabled={dirty || hidden} onClick={() => { setName(""); setGoal(""); setMode("create"); setNotice(""); }}>新建项目</Button>
+      <Button hierarchy="tertiary" disabled={dirty && !hidden} onClick={() => hidden ? refresh() : load(project?.projectId)}>刷新</Button>
       <span role="status">{busy ? "正在处理…" : notice}</span>
     </div>
     {error && <p role="alert">{error}</p>}
     {!list.length && !error && !busy && mode === "view" && <p>建一个项目，记下目标、决定和限制。无需绑定知识库。</p>}
-    {!!list.length && <div className="project-actions">{list.map(p =>
+    {hidden && <p role="status">正在核对项目权限，离线时暂停显示。</p>}
+    {!hidden && !!list.length && <div className="project-actions">{list.map(p =>
       <Button key={p.projectId} disabled={dirty} data-project-id={p.projectId} hierarchy={p.projectId === project?.projectId ? "primary" : "tertiary"}
         onClick={() => { setNotice(""); void load(p.projectId); }}>{p.name}{p.status === "archived" && " · 已归档"}</Button>)}</div>}
-    {latest && <div role="alert" data-project-conflict>
+    {!hidden && latest && <div role="alert" data-project-conflict>
       <strong>另一窗口已修改项目。请核对最新内容，草稿仍在下方。</strong>
       <p>{latest.name} · 第 {latest.revision} 版</p><p>{latest.goal}</p>
       {latest.entries.map(e => <p key={e.entryId}>{kinds[e.kind]} · {e.body}</p>)}
@@ -152,7 +200,7 @@ export function ProjectPanel() {
         setProject(latest); setLatest(undefined); setNotice("请核对草稿后再次保存");
       }}>保留草稿，按第 {latest.revision} 版重新编辑</Button>}
     </div>}
-    {(mode === "create" || mode === "edit") ? <form onSubmit={e => { e.preventDefault(); void save(mode, { name: name.trim(), goal }); }}>
+    {!hidden && ((mode === "create" || mode === "edit") ? <form onSubmit={e => { e.preventDefault(); void save(mode, { name: name.trim(), goal }); }}>
       <label>项目名称<input autoFocus required maxLength={120} data-project-name value={name} onChange={e => setName(e.target.value)} /></label>
       <label>目标<textarea data-project-goal maxLength={2000} value={goal} onChange={e => setGoal(e.target.value)} /></label>
       <div className="project-actions"><Button type="submit" data-project-save hierarchy="primary" disabled={!name.trim() || !!latest}>保存项目</Button>
@@ -163,6 +211,37 @@ export function ProjectPanel() {
         <Button hierarchy="tertiary" disabled={dirty} onClick={() => setMode(active ? "archive" : "restore")}>{active ? "归档" : "恢复"}</Button>
       </div>
       <p>{project.goal || "尚未填写目标"}</p>
+      {active && !dirty && <>
+        <label><input type="checkbox" checked={!!project.alertsEnabled} disabled={!vault && !project.alertsEnabled}
+          data-project-alerts onChange={e => save("alerts", { enabled: e.target.checked })} /> 主动提示</label>
+        <p className="text-xs text-muted">{vault || project.alertsEnabled
+          ? "开启后绑定当前知识库，仅在本地比对新资料与关注变化。手动关联不会自动开启提示。"
+          : "绑定可用知识库后可开启主动提示。未绑定也能记录项目。"}</p>
+        {project.impacts?.map(i => {
+          const entry = project.entries.find(e => e.entryId === i.entryId);
+          if (!entry) return null;
+          return <section key={i.impactId} data-project-impact className="project-entry">
+            <strong>{i.level === 2 ? "优先核对" : "待核实"} · {i.title}</strong>
+            <div className="project-comparison">
+              <div><small>当前决定 · v{entry.version}</small><p>{entry.body}</p><p>{entry.conditions}</p></div>
+              <div><small>新原句 · 版本 {i.version} · 字节 {i.startByte}–{i.endByte}</small><blockquote>{i.quote}</blockquote></div>
+            </div>
+            <p>{i.reason}</p>
+            <div className="project-actions">
+              <Button hierarchy="secondary" onClick={() => correct(entry)}>编辑替代决定</Button>
+              <Button hierarchy="tertiary" onClick={() => save("handle", { impactId: i.impactId, disposition: "kept" })}>保留原决定</Button>
+              <Button hierarchy="tertiary" onClick={() => save("handle", { impactId: i.impactId, disposition: "ignored" })}>忽略本次</Button>
+              <Button hierarchy="tertiary" onClick={() => inspect(i)}>用原句核对</Button>
+            </div>
+            {preview === i.impactId && <div role="region" aria-label="本地核对预览">
+              <strong>本地预览 · 无可用发送目标</strong>
+              <p>仅核对这项决定和引用的原句。模型披露与流中撤权尚未验证，暂不能发送。</p>
+              <Button hierarchy="secondary" disabled>发送</Button>
+              <Button hierarchy="tertiary" onClick={() => setPreview(undefined)}>关闭预览</Button>
+            </div>}
+          </section>;
+        })}
+      </>}
       {mode !== "view" && <div className="project-actions">
         {active ? "归档后停止新增记录和提示，历史保留。" : "恢复后可继续记录，不补发旧提示。"}
         <Button hierarchy="secondary" disabled={!!latest} onClick={() => save(mode)}>{active ? "确认归档" : "确认恢复"}</Button>
@@ -183,10 +262,8 @@ export function ProjectPanel() {
       {project.entries.filter(e => !["superseded","abandoned"].includes(e.status)).map(e =>
         <article className="project-entry" key={e.entryId}>
           <div className="project-actions"><strong>{kinds[e.kind]}</strong><span>{states[e.status]} · {origins[e.origin]} · v{e.version}</span>
-            {active && <Button hierarchy="tertiary" disabled={dirty} onClick={() => {
-              const { entryId, version, kind, status, origin, body, reason, conditions, match } = e;
-              setRows([{ entryId, expectedVersion: version, kind, status, origin, body, reason, conditions, match, selected: true }]);
-            }}>纠正</Button>}</div>
+            {e.linked ? <span>来源摘录 · 解除关联后移除</span> :
+              active && <Button hierarchy="tertiary" disabled={dirty} onClick={() => correct(e)}>纠正</Button>}</div>
           <p>{e.body}</p>{e.reason && <p>原因　{e.reason}</p>}{e.conditions && <p>条件　{e.conditions}</p>}
           {e.match && <p>匹配条件　{[e.match.subject, ...e.match.aliases,
             ({ locked: "锁定版本", minimum: "最低版本", capability: "能力" })[e.match.type],
@@ -195,6 +272,8 @@ export function ProjectPanel() {
       {!!project.history.length && <details><summary>历程 · {project.history.length} 条记录</summary>
         {project.history.map(e => <p key={e.entryId+e.version}>{kinds[e.kind]} v{e.version} · {states[e.status]}　{e.body}</p>)}
       </details>}
-    </>}
+      {!dirty && <ProjectActivity key={project.projectId + project.revision} vault={vault} links={project.sources ?? []}
+        active={active} openSource={openSource} save={save} />}
+    </>)}
   </fieldset>;
 }

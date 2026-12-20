@@ -24,8 +24,13 @@ import { WorkspaceFiles } from "./WorkspaceFiles";
 import { ResearchPanel, type ResearchNavigation } from "./ResearchPanel";
 import { WatchPanel, type WatchNavigation } from "./WatchPanel";
 import { ProjectPanel } from "./ProjectPanel";
+import type { SourceLink } from "../client/projects";
 
 interface WorkspaceViewProps {
+  projectId?: string;
+  onProject: (id?: string) => void;
+  returnLink: React.RefObject<string | undefined>;
+  openSource: (source: SourceLink) => void;
   principalId: string;
   runtimeEpoch: string;
   onToast: (msg: string) => void;
@@ -41,9 +46,10 @@ interface WorkspaceViewProps {
   watch?: WatchNavigation;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProject, returnLink, openSource, vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
   const [radarVisited, setRadarVisited] = useState(false);
-  const [topics, setTopics] = useState(false);
+  const [topics, setTopics] = useState(!!projectId);
+  useEffect(() => { setTopics(!!projectId); }, [projectId]);
   const advancedRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (pinRequest && advancedRef.current) {
@@ -152,14 +158,15 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
           <PageHeader.Row className="project-header">
             <PageHeader.Title level={1}>工作台</PageHeader.Title>
             <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
-              data-action="open-topics" aria-expanded={topics} onClick={() => setTopics(!topics)}>我的项目</Button>
+              data-action="open-topics" aria-expanded={topics} onClick={() => { if (topics) onProject(); setTopics(!topics); }}>我的项目</Button>
             {research && <Button type="button" hierarchy="tertiary" className="btn-framed"
               data-action="open-research" onClick={() => research.onTarget("list")}>研究任务</Button>}
             {watch && <Button type="button" hierarchy="tertiary" className="btn-framed"
               data-action="open-watch" onClick={() => watch.onTarget("list")}>关注与复查</Button>}
           </PageHeader.Row>
         </PageHeader.Root>
-        {topics && <ProjectPanel key={principalId} />}
+        {topics && <ProjectPanel key={principalId} vault={vaultAccess === "standard"} initialId={projectId}
+          onSelect={onProject} openSource={openSource} returnLink={returnLink} />}
 
         {onOpenWorkspaceSettings && (
           <>

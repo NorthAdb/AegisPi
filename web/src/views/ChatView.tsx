@@ -1,3 +1,4 @@
+import { ProjectHighlight } from "./ProjectLinks";
 import { SelectField } from "../components/SelectField";
 import { Money, useMoney, exactMoney } from "../client/money";
 import { billLabel, hasBill } from "../client/billing";
@@ -72,6 +73,7 @@ interface ChatViewProps {
   onBranchCreated: (from: string, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
+  onProject: (id: string) => void;
   onOpenCapture?: () => void;
   onResearch?: () => void;
   settingsOpen?: boolean;
@@ -99,6 +101,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onBranchCreated,
   onToast,
   onOpenMemory,
+  onProject,
   onOpenCapture,
   onResearch,
   onOpenWorkspaceSettings, settingsOpen,
@@ -672,6 +675,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         >
           {!selectedConversationId && (
             <div className="chat-welcome max-w-lg mx-auto space-y-5">
+              <ProjectHighlight open={onProject} />
               <div className="space-y-1.5">
                 <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
                 <p className="text-sm text-muted leading-relaxed">

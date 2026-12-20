@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { archiveCapture, archivePath } from "../../src/capabilities/cognitive/capture.ts";
+import { sha256Hex } from "../../src/governance/canonical.ts";
+import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
+import { revokeVaultPolicy } from "../../src/governance/vault-ledger.ts";
+import { eventually, openCognitiveFixture, owner, tokens } from "../fakes/cognitive-fixture.ts";
+import { startFakeModelServer } from "../fakes/client.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
@@ -24,11 +30,11 @@ async function input(page: MinimalCdpClient, selector: string, text: string) {
   assert.equal(await page.evalJs(`document.querySelector('${selector}').value`), text);
 }
 
-async function navigate(page: MinimalCdpClient, login = false) {
+async function navigate(page: MinimalCdpClient, login = false, origin = web!.baseUrl, credential = token) {
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  await page.send("Page.navigate", { url: web!.baseUrl });
+  await page.send("Page.navigate", { url: origin });
   if (login) {
-    await input(page, "[data-login-token]", token);
+    await input(page, "[data-login-token]", credential);
     await clickConsole(page, "[data-action=login]");
   }
   await clickConsole(page, "[data-nav-view=workspace]");
@@ -40,6 +46,14 @@ async function navigate(page: MinimalCdpClient, login = false) {
 async function focus(page: MinimalCdpClient) {
   await page.send("Page.bringToFront");
   await page.waitFor("document.visibilityState === 'visible'");
+}
+
+async function nextOption(page: MinimalCdpClient, selector: string) {
+  await clickConsole(page, selector);
+  for (const key of ["ArrowDown","Enter"]) {
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: key === "Enter" ? 13 : 40 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key });
+  }
 }
 
 async function projectAction(page: MinimalCdpClient, title: string) {
@@ -70,6 +84,7 @@ try {
   await input(cdp, "[data-project-quick]", "已建好索引");
   await clickConsole(cdp, "[data-project-confirm]");
   await cdp.waitFor("document.querySelector('article.project-entry')?.innerText.includes('已建好索引')");
+  const start = performance.now();
   await input(cdp, "[data-project-quick]", "进展：完成首轮回归\n新决定：采用 Quartz 2.0\n新限制：不得联网\n待决：缓存大小");
   const boxes = ".project-entry > label > input[type=checkbox]";
   assert.deepEqual(await cdp.evalJs(`Array.from(document.querySelectorAll('${boxes}'), el => el.checked)`), [true, false, false, true]);
@@ -77,6 +92,8 @@ try {
   await clickConsole(cdp, boxes + ":not(:checked)");
   await clickConsole(cdp, "[data-project-confirm]");
   await cdp.waitFor("document.querySelectorAll('article.project-entry').length === 5");
+  console.log("Four lines, 1 field focus, 1 text insertion, 2 explicit choices, 1 confirmation, automated ms",
+    Math.round(performance.now() - start));
   await reviewConsoleThemes(cdp, evidenceDir, "projects-detail", ".project-panel");
   await clickConsole(cdp, "[data-project-edit]");
   await input(cdp, "[data-project-goal]", "保留本地索引，优先支持中文");
@@ -119,8 +136,120 @@ try {
   await projectAction(second, "确认恢复");
   await second.waitFor("!!document.querySelector('[data-project-quick]:enabled')");
   assert.equal(await second.evalJs("document.querySelectorAll('article.project-entry').length"), 5);
+  await focus(cdp);
+  await cdp.waitFor("document.querySelector('.project-panel')?.innerText.includes('第 6 版')");
+  await cdp.send("Network.enable");
+  const offline = (value: boolean) => cdp.send("Network.emulateNetworkConditions", {
+    offline: value, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+  });
+  await offline(true);
+  await cdp.waitFor("!document.querySelector('[data-project-quick]')");
+  await offline(false);
+  await cdp.waitFor("document.querySelectorAll('article.project-entry').length === 5");
   assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
   console.log("Projects PASS: no Vault, free text, four fields, stale edit, preserved draft, reopen, no reservations");
+  second.close();
+  await browser.close();
+  browser = undefined;
+  await web.close();
+  web = undefined;
+  await host.close();
+  host = undefined;
+
+  const fake = await startFakeModelServer(path.join(dataDir, "fake"));
+  const root = mkdtempSync(path.join(dataDir, "synthetic-vault-"));
+  let fixture: Awaited<ReturnType<typeof openCognitiveFixture>> | undefined;
+  try {
+    fixture = await openCognitiveFixture(path.join(dataDir, "with-vault"), root, fake.baseUrl);
+    const { host: runtime } = fixture;
+    const db = runtime.govDb;
+    const workspace = runtime.config.vaultWorkspace!;
+    const identity = { ...owner, vaultBinding: workspace.binding(db, owner).id };
+    const store = createCognitiveStore(db);
+    browser = await launchReliableHeadlessBrowser();
+    const page = browser.cdp;
+    await watchConsole(page);
+    await navigate(page, true, fixture.origin, tokens.owner);
+    await clickConsole(page, "[data-project-new]");
+    await input(page, "[data-project-name]", "应用兼容性验证");
+    await clickConsole(page, "[data-project-save]");
+    await input(page, "[data-project-quick]", "新决定：采用 Quartz 2.0");
+    await clickConsole(page, boxes);
+    await clickConsole(page, ".project-entry details summary");
+    await clickConsole(page, ".project-entry details input[type=checkbox]");
+    await clickConsole(page, "[data-project-confirm]");
+    await page.waitFor("document.querySelector('article.project-entry')?.innerText.includes('Quartz')");
+    await clickConsole(page, "[data-project-alerts]");
+    await page.waitFor("!!document.querySelector('[data-project-alerts]:enabled:checked')");
+    const text = "工具发布说明。BuildKit requires Quartz >= 3.0.";
+    const hash = sha256Hex(text);
+    const { item } = store.enqueue(identity, { kind: "batch_paste", title: "兼容性公告", text, hash, url: null });
+    const id = item.item_id;
+    const raw = archivePath(item, hash, "UTC");
+    assert.ok(store.updateItem(identity, id, "QUEUED", "FETCHING", { raw_rel_path: raw, fetched_at: Date.now() }));
+    archiveCapture(root, workspace.writer(db, owner, "UTC"), store.getItem(identity, id)!, false, "UTC");
+    assert.ok(store.updateItem(identity, id, "FETCHING", "TRIAGING", { capture_text: null }));
+    assert.ok(store.updateItem(identity, id, "TRIAGING", "LINKING", {}));
+    assert.ok(store.updateItem(identity, id, "LINKING", "READY", {}));
+    await eventually(async () => db.prepare("SELECT 1 FROM project_impacts").get(), 6000);
+    await clickConsole(page, "[data-nav-view=chat]");
+    await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
+    await clickConsole(page, "[data-project-highlight] button");
+    await page.waitFor("document.querySelector('[data-project-impact]')?.innerText.includes('Quartz')");
+    await clickConsole(page, "[data-project-impact] button", true);
+    await page.waitFor("!!document.querySelector('[data-project-impact] button:disabled')");
+    await reviewConsoleThemes(page, evidenceDir, "projects-impact", "[data-project-impact]");
+    await clickConsole(page, "[data-project-impact] button:nth-of-type(3)");
+    await page.waitFor("!document.querySelector('[data-project-impact]')");
+    await clickConsole(page, "[data-nav-view=approvals]");
+    await clickConsole(page, "[data-cognitive-item]");
+    await clickConsole(page, "[data-link-material]");
+    await nextOption(page, ".project-select");
+    await clickConsole(page, ".project-select + button");
+    await page.waitFor("document.querySelector('[data-inbox-detail]')?.innerText.includes('已关联到项目')");
+    await clickConsole(page, "[data-nav-view=workspace]");
+    await clickConsole(page, "[data-action=open-topics]");
+    await clickConsole(page, "[data-project-id]");
+    await clickConsole(page, "[data-project-open]");
+    await page.waitFor("!!document.querySelector('[data-inbox-detail]')");
+    await page.evalJs("history.back()");
+    await page.waitFor("document.activeElement?.hasAttribute('data-project-open')");
+    await clickConsole(page, "[data-project-unlink]");
+    await clickConsole(page, "[data-project-unlink-confirm]");
+    await page.waitFor("!document.querySelector('[data-project-open]')");
+    await clickConsole(page, "[data-project-picker] summary");
+    await nextOption(page, "[data-project-picker] select");
+    await clickConsole(page, "[data-project-picker] form button");
+    await clickConsole(page, "[data-project-result]");
+    await input(page, "[data-project-excerpt]", "BuildKit requires Quartz >= 3.0.");
+    await clickConsole(page, "[data-project-link]");
+    await page.waitFor("document.querySelector('article.project-entry')?.innerText.includes('外部声明')");
+    await reviewConsoleThemes(page, evidenceDir, "projects-linked", ".project-activity");
+    const tab = await fetch("http://127.0.0.1:" + browser.debugPort + "/json/new?about:blank", { method: "PUT" });
+    second = await MinimalCdpClient.connect((await tab.json()).webSocketDebuggerUrl);
+    await second.send("Page.enable");
+    await second.send("Runtime.enable");
+    await watchConsole(second);
+    await navigate(second, false, fixture.origin);
+    await clickConsole(second, "[data-project-id]");
+    await second.waitFor("!!document.querySelector('[data-project-open]')");
+    revokeVaultPolicy(db, identity);
+    for (const target of [page,second]) {
+      await focus(target);
+      await target.waitFor("document.querySelectorAll('article.project-entry').length === 1");
+      assert.equal(await target.evalJs("document.querySelector('.project-panel').textContent.includes('BuildKit')"), false);
+      assert.equal(await target.evalJs("!!document.querySelector('[data-project-open]')"), false);
+    }
+    assert.equal((await fake.stats()).totalPhysicalRequests, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
+    console.log("Projects PASS: synthetic material, one highlight, disabled send, ignore, link, back focus, unlink, excerpt, two-tab revocation");
+  } finally {
+    second?.close();
+    await browser?.close();
+    browser = undefined;
+    await fixture?.close();
+    await fake.stop();
+  }
 } finally {
   second?.close();
   await browser?.close();

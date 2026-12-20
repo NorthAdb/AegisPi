@@ -1,3 +1,4 @@
+import { MaterialProjectLink } from "./ProjectLinks";
 import { useTodoEditor } from "./useTodoEditor";
 import { SelectField } from "../components/SelectField";
 import { ArchiveDrawer, warningName } from "./ArchiveDrawer";
@@ -926,6 +927,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </div>
                 </header>
 
+                {activeItem.rawPath && activeItem.errorCode !== "cognitive_injection_quarantined" &&
+                  <MaterialProjectLink key={activeItem.id} id={activeItem.id} />}
                 {activeItem.note && <p>投递备注　{activeItem.note}</p>}
                 {activeItem.errorCode === "cognitive_link_unavailable" && !activeItem.injectionWarnings.length ?
                   <p role="status" className="text-xs text-muted">{ITEM_ERROR_LABELS.cognitive_link_unavailable}</p> :
