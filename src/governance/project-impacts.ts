@@ -38,6 +38,7 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
     const source = sources(owner).resolve(watch ? "watch-event" : "material",id);
     if (!source?.automatic || source.binding !== row.vault_binding || source.id !== id || source.kind !== row.kind) return true;
     const check = watch ? measurement(db,id) : null;
+    if (check && (check.startByte == null || check.endByte == null)) return true;
     if (watch ? (!check || source.version !== row.expected) :
       !db.prepare(`SELECT 1 FROM cognitive_items WHERE item_id=? AND content_sha256=? AND status='READY'
         AND principal_id=? AND scope_id=? AND vault_binding=? AND injection_warnings_json='[]'`)
@@ -55,11 +56,9 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
     for (const decision of decisions) {
       const entry = String(decision.entry_id), version = Number(decision.version);
       const match: DecisionMatch = JSON.parse(String(decision.match_json));
-      const hit = matchImpact(match,source.title,source.text);
-      // A changed Watch proves only the measured passage, never a second
-      // requirement elsewhere on the same page.
-      if (!hit || (check && (check.startByte == null || check.endByte == null ||
-          hit.startByte >= check.endByte || hit.endByte <= check.startByte))) continue;
+      const hit = matchImpact(match,source.title,source.text,
+        check ? { startByte: check.startByte!, endByte: check.endByte! } : undefined);
+      if (!hit) continue;
       const prior = db.prepare(`SELECT impact_id FROM project_impacts WHERE project_id=? AND entry_id=?
         AND entry_version=? AND topic=? ORDER BY rowid DESC LIMIT 1`).get(project,entry,version,hit.topic);
       // Only an ordered change on the same Watch can establish a recurrence.

@@ -44,6 +44,15 @@ assert.equal(find("不再要求 Engine 3.10。"), null);
 assert.equal(find("Engine 3.9 is no longer supported.")?.level, 2);
 assert.equal(find("Engine >= 3.10. However, only in preview.")?.level, 1);
 assert.equal(find("Optional: Requires Engine 4.0+.")?.level, 1);
+assert.notEqual(find("Optional: Requires Engine 3.10+.")?.topic, original.topic);
+assert.equal(find("不会取消支持 Engine 3.9。"), null);
+const earlier = "公告🧭 Requires Engine 4.0.\n";
+const statement = "Requires Engine 3.10+.";
+const measured = { startByte: Buffer.byteLength(earlier), endByte: Buffer.byteLength(earlier + statement) };
+assert.equal(matchImpact(rule, "", earlier + statement, measured)?.topic, original.topic);
+const partial = "Requires Database 2.0";
+assert.equal(matchImpact(rule, "", earlier + partial + ", requires Engine 3.10+.",
+  { ...measured, endByte: Buffer.byteLength(earlier + partial) }), null);
 assert.equal(matchImpact({ ...rule, type: "minimum" }, "", "Engine >= 3.10.")?.level, 1);
 assert.equal(matchImpact({ ...rule, type: "capability", value: "JIT" }, "", "Engine drops support for JIT.")?.level, 2);
 assert.equal(matchImpact({ ...rule, platform: "macOS" }, "Windows", "Engine >= 3.10."), null);

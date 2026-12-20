@@ -30,7 +30,7 @@ const request = /(?:\brequires?|\bminimum|needs?|最低要求|至少需要|需�
 const minimum = /^(?:minimum(?: version)?|version|最低(?:支持)?版本(?:要求)?|最低要求|最低|至少|要求)(?:\s*(?:从|由)\s*v?[\d.]+)?(?:\s*(?:is|为|提升到|提高到|升至|提高至|提升至|调整为))?\s*[:：]?\s*/i;
 const preview = /\b(?:preview|experimental|alpha|beta|nightly|rc\d*|pre-release|canary)\b|预览|实验性|测试版|候选版/i;
 const tentative = /\b(?:optional|recommended|may|might|could|proposed|plans?|if|unless|except|excluding|only)\b|可选|建议|可能|计划|拟|如果|例外|除外|仅限|尚未|暂定/i;
-const negative = /\b(?:not|never|without|false|incorrect|no longer requires?|doesn't|don't|won't|isn't|no requirement)\b|不需要|无需|不要求|不再要求|并非|尚未停止|没有停止|否认|并未|不会停止|仍然支持|仍支持|[?？]/i;
+const negative = /\b(?:not|never|without|false|incorrect|no longer requires?|doesn't|don't|won't|isn't|no requirement)\b|不需要|无需|不要求|不再要求|并非|(?:未|没有|不|不会)(?:停止|取消|移除)支持|否认|并未|仍然支持|仍支持|[?？]/i;
 const legacy = /\b(?:legacy|historical|obsolete|archived|previously|formerly)\b|历史版本|旧版本|旧版公告|已过时|已撤回|仅供回顾/i;
 const systems = /\b(?:windows|macos|linux|android|ios|freebsd|darwin|ubuntu|win32|wasm|arm64|x86_64)\b/gi;
 
@@ -64,7 +64,8 @@ function fact(match: DecisionMatch, before: string, after: string) {
   return { operator, value: incoming.join("."), excludes };
 }
 
-export function matchImpact(match: DecisionMatch, title: string, text: string): Impact | null {
+export function matchImpact(match: DecisionMatch, title: string, text: string,
+  measured?: { startByte: number; endByte: number }): Impact | null {
   if (!match.subject.trim() || !match.value.trim() || legacy.test(title) || negative.test(title)) return null;
   const names = [match.subject, ...match.aliases].filter(s => s.trim()).sort((a, b) => b.length - a.length);
   const target = new RegExp(names.map(term).join("|"), "gi");
@@ -72,10 +73,20 @@ export function matchImpact(match: DecisionMatch, title: string, text: string): 
   let candidate: Impact | null = null;
   // Keep indices in the unchanged text until a quote has been chosen.
   const sentences = /[^。！？!?;\n；]+?(?:[。！？!?;；\n]|\.(?=\s|$)|$)/gu;
+  let cursor = 0, offset = 0;
   for (const row of text.matchAll(sentences)) {
     const quote = row[0].trim();
     if (!quote || quote.length > 1200 || legacy.test(quote) || negative.test(quote)) continue;
     const at = row.index + row[0].indexOf(quote);
+    // A Watch may measure one clause in a sentence or just one sentence
+    // on a page. Require the whole assertion inside its verified byte range.
+    if (measured) {
+      offset += Buffer.byteLength(text.slice(cursor, at));
+      cursor = at;
+      if (offset >= measured.endByte) break;
+      if (offset < measured.startByte ||
+          offset + Buffer.byteLength(quote.replace(/[。.;；]$/u, "")) > measured.endByte) continue;
+    }
     const tail = text.slice(at + quote.length, at + quote.length + 160).trim();
     const caveat = /^(?:however|except|unless|but |only |not |仅|但|除|不过|并非|注意|例外)/i.test(tail)
       ? tail.split(/[。！？!?\n]/)[0]! : "";
@@ -100,7 +111,7 @@ export function matchImpact(match: DecisionMatch, title: string, text: string): 
       const reason = detail + " " + match.subject + " " + match.value +
         (match.type === "minimum" ? "，需核实项目实际使用版本" : level === 1 ? "，适用范围或发布条件仍待核实" : "，请核对当前决定");
       const topic = sha256Hex(JSON.stringify([fold(match.subject), match.type, fold(match.value), platform, channel,
-        change.operator, change.value, platforms, prerelease ? "preview" : "regular"]));
+        change.operator, change.value, platforms, prerelease ? "preview" : uncertain ? "conditional" : "regular"]));
       const startByte = Buffer.byteLength(text.slice(0, at));
       candidate = { level, reason, topic, startByte, endByte: startByte + Buffer.byteLength(quote) };
       if (level === 2) return candidate;

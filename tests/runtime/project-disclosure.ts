@@ -37,7 +37,7 @@ try {
     const save = (body:unknown) => call("projects/save",body);
     const {projectId} = await save({action:"create",receipt:"start",name:"审计适配器",goal:"降低迁移成本"});
     let revision = 1;
-    for (const mode of ["normal","abort","tool","mixed","dispatch","revision","logout"] as const) {
+    for (const mode of ["policy","normal","abort","tool","mixed","dispatch","revision","logout"] as const) {
       const conversation = await host.createManagedConversation();
       const conversationId = String(conversation.id);
       const identity = {conversationId,runtimeEpoch};
@@ -64,7 +64,20 @@ try {
       const {disclosure} = (await context()).context;
       assert.equal(disclosure.available,true);
       assert.equal(disclosure.active,false);
-      const confirm = disclosure.fingerprint;
+      let confirm = disclosure.fingerprint;
+      const changePolicy = () => host.govDb.prepare(
+        "UPDATE scopes SET policy_version=policy_version+1 WHERE scope_id=?").run(owner.scopeId);
+      if (mode==="policy") {
+        for (const action of ["archive","restore"])
+          await save({action,receipt:action,projectId,expectedRevision:revision++});
+        assert.equal((await post("projects/context",{...identity,confirm})).status,409);
+        confirm = (await context()).context.disclosure.fingerprint;
+        changePolicy();
+        assert.equal((await post("projects/context",{...identity,confirm})).status,409);
+        confirm = (await context()).context.disclosure.fingerprint;
+        await save({action:"entries",receipt:"timeline",projectId,expectedRevision:revision++,entries:[
+          {kind:"progress",origin:"personal_judgment",status:"proposed",body:"无关进展"}]});
+      }
       assert.equal((await post("projects/context",{...identity,confirm:"wrong"})).status,409);
       assert.equal((await context({confirm})).context.disclosure.active,true);
       const before = (await fake.stats()).totalPhysicalRequests;
@@ -75,6 +88,14 @@ try {
       for(const wrong of [{principalId:"observer"},{scopeId:"another"},{slotName:"worker"},
         {modelId:"another"},{baseUrl:"https://example.invalid"}]) assert.equal(check(wrong),false);
       assert.ok(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner));
+      if (mode==="policy") {
+        changePolicy();
+        assert.equal(check(),false);
+        assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
+        assert.equal((await fake.stats()).totalPhysicalRequests,before);
+        console.log("PASS",mode);
+        continue;
+      }
       if (mode==="dispatch") {
         const source = projectRecord(host.govDb,runtimeEpoch,conversationId)!;
         let triggered = false;
