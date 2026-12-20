@@ -1,6 +1,7 @@
+import { copyFixture } from "../support/copy-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { openCognitiveFixture, owner, tokens } from "../fakes/cognitive-fixture.ts";
@@ -59,26 +60,21 @@ try {
     attachmentId = file.attachmentId;
   } finally { await seed.close(); }
 
-  // cpSync on Windows can corrupt non-ASCII directory names with the locked Node.
-  function copyEntry(from: string, to: string) {
-    const stat = lstatSync(from);
-    if (stat.isDirectory()) {
-      mkdirSync(to, { recursive: true });
-      for (const name of readdirSync(from)) copyEntry(path.join(from, name), path.join(to, name));
-    } else {
-      assert.ok(stat.isFile());
-      mkdirSync(path.dirname(to), { recursive: true });
-      copyFileSync(from, to);
-    }
-  }
   function copyResources(from: string, to: string) {
-    for (const name of resources) copyEntry(path.join(from, name), path.join(to, name));
+    for (const name of resources) copyFixture(path.join(from, name), path.join(to, name));
   }
   const extras = path.join(root, "快照", "库外文件");
   copyResources(original, extras);
   const manifest = await recovery.createPairedBackupSnapshot(data(original), backup, inspect, sdk.checkpointPairedBackupTrace);
   assert.deepEqual(await recovery.verifyPairedBackupManifest(backup, inspect), manifest);
 
+  const damaged = path.join(root, "快照", "损坏对照");
+  copyFixture(backup, damaged);
+  assert.throws(()=>copyFixture(backup,damaged),{code:"EEXIST"});
+  assert.deepEqual(await current.verifyPairedBackupManifest(damaged, inspect), manifest);
+  writeFileSync(path.join(damaged,"paired-backup-manifest.json"),JSON.stringify({...manifest,trace_sha256:"0".repeat(64)}));
+  await assert.rejects(current.restorePairedBackupSnapshot(data(candidate),damaged,inspect),/digest mismatch/);
+  assert.deepEqual(await recovery.verifyPairedBackupManifest(backup, inspect), manifest);
   const create = { action: "create", receipt: "restore-create", name: "合成项目", goal: "验证配对恢复" } as const;
   let projectId: string;
   async function check(open: typeof openCognitiveFixture, dir: string, version: number, seedChanges = false) {

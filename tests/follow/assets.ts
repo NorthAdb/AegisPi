@@ -1,13 +1,14 @@
 // H04. Independent recovery inventory, not a backup utility. The only inputs
 // are this fixture's approved loopback page, temporary hosts and model servers.
 // Never open the execution engine's tables or infer authority from an index.
+import { copyFixture } from "../support/copy-fixture.ts";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBackupManifest } from "../../src/governance/recovery.ts";
 import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
@@ -292,7 +293,7 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
   // remove the live trace, reinterpret it or try to execute from half a pair.
   const original = join(root, "original-pair");
   const vaultBackup = join(root, "independent-vault");
-  cpSync(vault, vaultBackup, { recursive: true, errorOnExist: true, force: false });
+  copyFixture(vault, vaultBackup);
   await createPairedBackupSnapshot(live, original, inspect, checkpointPairedBackupTrace);
   const offline = join(root, "no-engine");
   mkdirSync(offline);
@@ -367,7 +368,7 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
   assert.deepEqual(restored.manifest, pair);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspect), pair);
   const files = join(root, "restored-vault");
-  cpSync(vaultBackup, files, { recursive: true, errorOnExist: true, force: false });
+  copyFixture(vaultBackup, files);
   assert.deepEqual(inventory(live, files, refs), before);
   read(live, db => {
     assert.deepEqual(indexSize(db), savedIndex);
@@ -386,8 +387,7 @@ async function exercise(a: FakeModelHandle, b: FakeModelHandle, origin: string) 
   // Missing-file control. Frozen excerpts, index rows and a valid knowledge
   // page are NOT replacements for the actual original archive.
   const partial = join(root, "missing-source");
-  cpSync(vaultBackup, partial, { recursive: true, errorOnExist: true, force: false,
-    filter: path => relative(vaultBackup, path) !== relative(vaultBackup, join(vaultBackup, refs.raw)) });
+  copyFixture(vaultBackup, partial, join(vaultBackup, refs.raw));
   const incomplete = inventory(live, partial, refs);
   const missing = categories.filter(key => incomplete[key] === null);
   assert.deepEqual(missing, ["original"]);

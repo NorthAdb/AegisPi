@@ -1,5 +1,6 @@
+import { copyFixture } from "../support/copy-fixture.ts";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -118,7 +119,7 @@ try {
   const manifest = await old.backup();
   // Tamper with a disposable copy. Never change the actual rollback pair.
   const damaged = path.join(root, "damaged");
-  cpSync(backup, damaged, { recursive: true });
+  copyFixture(backup, damaged);
   const manifestPath = path.join(damaged, "paired-backup-manifest.json");
   writeFileSync(manifestPath, JSON.stringify({ ...manifest, trace_sha256: "0".repeat(64) }));
   await assert.rejects(candidate.restore(damaged), /digest mismatch/);
