@@ -31,7 +31,7 @@ export const checks = {
     "tests/follow/evidence.ts", "tests/follow/conditions.ts", "tests/follow/projection.ts", "tests/follow/runtime.ts",
     "tests/follow/recovery.ts"],
   review: ["跨功能回归 · 文档、重试、引用与预算（含浏览器）",
-    "tests/governance/usage.ts", "tests/runtime/v41-probe-b.ts",
+    "tests/governance/usage.ts", "tests/runtime/v41-probe-b.ts", "tests/runtime/first-chat-recovery.ts",
     "tests/follow/document-and-watch.ts", "tests/inbox/long-text-retry.ts", "tests/security/document-scan.ts", "tests/research/citations-and-sources.ts", "tests/follow/conditions.ts", "tests/governance/dispatch-denial.ts",
     "tests/inbox/capture-batch.ts", "tests/wiki/evidence.ts", "tests/runtime/conversations.ts"],
   compatibility: ["跨平台兼容 · 迁移、权限、检索与知识库（完整 Git 历史，汇总所有失败）",

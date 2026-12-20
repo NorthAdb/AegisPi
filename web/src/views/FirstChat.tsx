@@ -58,6 +58,7 @@ export function FirstChat({ value, change, principal, epoch, disabled, open, set
         const missing = data.error === "model_setup_required";
         setSetup(missing);
         setError(missing ? "请先配置可用模型。" : status === 401 ? "登录已失效，请重新登录。" :
+          data.error === "creation_unconfirmed" ? "创建中断，请先在会话列表核对结果。原请求不会重复创建或发送。" :
           "会话创建结果待确认，请核对会话列表或用原消息重试。");
         return;
       }
