@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-以 [v4.1.0 实施任务书](../planning/V4.1.0-IMPLEMENTATION.md) 为范围和验收依据。当前待办为批次 0 的基线复现与 ADR-0024 评审。架构决策与开发授权仍待确认。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+按 [v4.1.0 实施任务书](../planning/V4.1.0-IMPLEMENTATION.md) 分批开发。批次 0 先复现基线并评审 ADR-0024。每批只跑相关测试，最终候选推送及 PR 阶段统一跑完整 CI。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 
