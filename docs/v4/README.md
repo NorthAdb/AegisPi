@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-批次 0～7 已本地集成，批次 8 代码候选为 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+批次 0～7 已本地集成，批次 8 本机整体验收基于 `8d1cad4`，追加 P1 手停修复后代码候选为 `9cb261f`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 
