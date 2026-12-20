@@ -74,6 +74,7 @@ export function createDelegatedTools(
       const grants = options.egressPolicy?.stage !== 3 ? undefined : destination?.outboundAuthorized
         ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];
       const res = recallMemory(options.govDb, {
+        forModel: true,
         canDisclose: grants && (note => grants.some(grant =>
           matchesMemoryDisclosureGrant(grant, "memory:" + note.note_id, "v" + note.version))),
         principalId: auth.principalId,

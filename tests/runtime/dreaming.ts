@@ -12,7 +12,7 @@ import { freezeDomainL0Snapshot, recallMemory, restoreArchivedMemory, saveOperat
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { dayAccountIdFor, ensureBudgetAccount, formatChargeDay } from "../../src/governance/budget.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
-import { withImmediateTx } from "../../src/governance/db.ts";
+import { withImmediateTx, writeAuditEvent } from "../../src/governance/db.ts";
 import { grantModelDisclosure, grantSourceRead, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { scanMemoryText, SCANNER_CLASSES } from "../../src/governance/scanner.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
@@ -292,6 +292,16 @@ try {
     form.querySelector('button[type="submit"]').click();
   })()`);
   await cdp.waitFor(`Array.from(document.querySelectorAll('[data-memory-note]')).some(n => n.textContent.includes('Browser fixture'))`, 10_000);
+  await cdp.evalJs(`Array.from(Array.from(document.querySelectorAll('[data-memory-note]'))
+    .find(n => n.textContent.includes('Browser fixture')).querySelectorAll('button')).find(b=>b.textContent==='编辑').click()`);
+  await cdp.waitFor("!!document.querySelector('[data-memory-editor] [role=combobox]:enabled')");
+  await cdp.evalJs("document.querySelector('[data-memory-editor] [role=combobox]').click()");
+  await cdp.waitFor("!!document.querySelector('[role=option][data-value=L0]')");
+  await cdp.evalJs("document.querySelector('[role=option][data-value=L0]').click()");
+  await cdp.waitFor("!!document.querySelector('[data-memory-resident]')");
+  await reviewConsoleThemes(cdp, evidenceDir, "memory-resident", "[data-memory-editor]");
+  await cdp.evalJs("document.querySelector('[data-memory-editor] button[type=submit]').click()");
+  await cdp.waitFor(`Array.from(document.querySelectorAll('[data-memory-note]')).some(n => n.textContent.includes('[L0] Browser fixture'))`);
   const panel = (domain: string) => `document.querySelector('[data-dreaming-id="${items.get(domain)!.id}"]')`;
   const click = (domain: string, label: string) => cdp.evalJs(
     `Array.from(${panel(domain)}.querySelectorAll('button')).find(b => b.textContent === ${JSON.stringify(label)}).click()`);
@@ -334,7 +344,11 @@ try {
     const old = seed(enhanced, "old", "a", quiet - 61 * 86_400_000, { body: "Ancientfixture" });
     const long = seed(enhanced, "index", "a", quiet, { tier: "L0", body: "Legacy fixture ".repeat(200) });
     const hot = seed(enhanced, "index", "b", quiet, { tier: "L2", body: "Hotfixture" });
+    const generation = () => db.prepare("SELECT generation FROM memory_dirty_queue WHERE note_id=?").get(hot)?.generation;
+    const initialGeneration = generation();
+    recallMemory(db, { ...actor, domain: "old", query: "Ancientfixture" });
     for (let i = 0; i < 3; i++) recallMemory(db, { ...actor, domain: "index", query: "Hotfixture" });
+    assert.equal(generation(), initialGeneration);
     assert.equal(db.prepare("SELECT recall_count FROM memory_notes WHERE note_id = ?").get(hot)?.recall_count, 3);
     assert.equal(freezeDomainL0Snapshot(db, { ...actor, domain: "index" }).notes.length, 0);
     assert.throws(() => saveOperatorMemory(db, actor, { tier: "L0", domain: "index", title: "New", body: "Entry" }),
@@ -354,7 +368,17 @@ try {
     assert.equal(recallMemory(db, { ...actor, domain: "old", query: "Ancientfixture" }).items[0]?.noteId, old);
     accept("DEMOTE_TO_L2");
     assert.equal(db.prepare("SELECT tier FROM memory_notes WHERE note_id = ?").get(long)?.tier, "L2");
-    accept("PROMOTE_TO_L0");
+    assert.ok(!suggestions.some(item => item.kind === "PROMOTE_TO_L0"));
+    writeAuditEvent(db,{entityType:"dreaming_suggestion",entityId:"legacy",eventKey:"PROPOSED",
+      eventType:"PROPOSED",occurredAt:quiet,details:{...actor,domain:"index",kind:"PROMOTE_TO_L0",revision:"legacy",sources:[]}});
+    assert.equal(listDreamingSuggestions(db,actor,quiet).find(s=>s.id==="legacy")?.state,"INVALIDATED");
+    assert.throws(()=>decideDreamingSuggestion(db,actor,"legacy",{action:"accept",revision:"legacy",now:quiet}),/conflict/);
+    const next = quiet + 86_400_000;
+    new DreamingPoller({ db, epoch: () => actor.runtimeEpoch, now: () => next, hours }).tick();
+    assert.ok(!listDreamingSuggestions(db,actor,next).some(item=>item.kind==="STALE_ARCHIVE" && item.state==="PENDING"));
+    saveOperatorMemory(db, actor, {noteId:old,expectedVersion:1,domain:"old",tier:"L1",title:"Updated",body:"Edited"});
+    assert.equal(db.prepare("SELECT deleted_at FROM memory_notes WHERE note_id=?").get(old)?.deleted_at,null);
+    saveOperatorMemory(db, actor, {noteId:hot,expectedVersion:1,domain:"index",tier:"L0",title:"Hot",body:"Hotfixture"});
     assert.equal(freezeDomainL0Snapshot(db, { ...actor, domain: "index" }).notes.length, 2);
   } finally { await enhanced.close(); }
 

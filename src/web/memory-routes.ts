@@ -12,6 +12,7 @@ import {
 import { sha256Hex } from "../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import {
+  checkSourceReadAuthorized,
   grantModelDisclosure,
   listDestinationDisclosureGrants,
   matchesMemoryDisclosureGrant,
@@ -23,6 +24,11 @@ import type { WebApp, RouteServices } from "./route-services.ts";
 export function registerMemory(app: WebApp, services: Pick<RouteServices,
   "config" | "nowFn" | "projectionHub" | "canManageSettings" | "checkOperatorSettings" | "memoryScope" | "stageThreeMemory" | "isMemoryClosing" | "activeRouterDestination">) {
   const { config, nowFn, projectionHub, canManageSettings, checkOperatorSettings, memoryScope, stageThreeMemory, isMemoryClosing, activeRouterDestination } = services;
+
+  const readable = (note: MemoryNoteRow, principalId: string, scopeId: string, now: number) =>
+    checkSourceReadAuthorized(config.host.govDb, { principalId, scopeId, sourceType: "memory",
+      resourceId: "memory:" + note.domain, operation: "read" }).ok &&
+    isNoteAccessible(config.host.govDb, note, { principalId, scopeId, now });
 
   const memoryDisclosureContext = (principalId: string) => {
     const stageThree = config.host.config.egressPolicy?.stage === 3;
@@ -40,7 +46,7 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
             AND deleted_at IS NULL AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)
           ORDER BY created_at DESC LIMIT 100
         `).all(principalId, scopeId, nowFn()) as unknown as MemoryNoteRow[])
-        .filter((note) => isNoteAccessible(config.host.govDb, note, { principalId, scopeId, now: nowFn() }))
+        .filter((note) => readable(note, principalId, scopeId, nowFn()))
         .map((note) => ({ noteId: note.note_id, title: note.title, version: note.version, contentDigest: note.content_digest, tier: note.tier }))
       : [];
     const notes = [...snapshot.notes.map((note) => ({ ...note, tier: "L0" })), ...additional].map((note) => {
@@ -229,7 +235,7 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
       notes = rawRows.filter((n) => {
         if (!stageThreeMemory && !n.note_id.startsWith("dream:")) return true;
         return hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId) &&
-          isNoteAccessible(config.host.govDb, n, { principalId: session.principalId, scopeId, now });
+          readable(n, session.principalId, scopeId, now);
       }).map((n) => ({
         noteId: n.note_id,
         domain: n.domain,

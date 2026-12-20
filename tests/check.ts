@@ -17,6 +17,7 @@ export const checks = {
     "tests/governance/project-match.ts", "tests/follow/project-watch.ts",
     "tests/inbox/capture-batch.ts", "evals/inbox/intake.ts", "tests/inbox/cognitive-pipeline.ts"],
   search: ["检索 · 分词、搜索窗口、索引和引用",
+    "tests/memory/v41-recall.ts", "tests/memory/v41-resident.ts",
     "tests/search/wiki-terms.ts", "tests/search/wiki-window.ts", "tests/search/archive-window.ts",
     "tests/search/wiki-index.ts", "tests/search/wiki-refresh.ts", "tests/search/wiki-references.ts"],
   wiki: ["知识库 · 提案、证据、审阅和写入恢复",
