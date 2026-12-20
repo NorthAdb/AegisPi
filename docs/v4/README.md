@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-按 [v4.1.0 实施任务书](../planning/V4.1.0-IMPLEMENTATION.md) 分批开发。批次 0～7 已本地集成，在第四轮末暂停。批次 5 仅开放经确认的主对话及同目标压缩，使用范围与复验缺口见 [ADR-0024](../adr/0024-project-context-and-usage.md) 和任务书 §2。三视角 Token 和四视图交互已在 Windows 隔离验证，批次 8 候选验收未开始。每批只跑相关测试，最终候选推送及 PR 阶段统一跑完整 CI。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+批次 0～7 已本地集成，批次 8 代码候选为 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 
