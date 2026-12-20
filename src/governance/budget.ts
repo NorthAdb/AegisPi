@@ -1,3 +1,4 @@
+import { usageOwner } from "./usage.ts";
 import { linkResearchReservation } from "./research-budget.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
@@ -224,6 +225,7 @@ function updateAccountLimit(
 }
 
 export interface ReserveBudgetParams {
+  localOperation?: "deterministic_dreaming";
   requestId: string;
   runtimeEpoch: string;
   conversationId: string;
@@ -398,6 +400,12 @@ export function reserveBudget(db: DatabaseSync, params: ReserveBudgetParams): Re
         params.now,
         settleDueAt,
       );
+
+      const owner = usageOwner(db, { runtime_epoch: params.runtimeEpoch, conversation_id: params.conversationId,
+        owner_task_id: params.ownerTaskId });
+      db.prepare(`UPDATE budget_reservations SET principal_id=?,scope_id=?,root_conversation_id=?,usage_kind=?
+        WHERE request_id=?`).run(owner?.principal ?? null, owner?.scope ?? null, owner?.root ?? null,
+          params.localOperation ? "local" : "model", params.requestId);
 
       const researchDenial = linkResearchReservation(db, params, poolBinding);
       if (researchDenial) {

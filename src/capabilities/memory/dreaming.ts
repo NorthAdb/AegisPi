@@ -420,7 +420,7 @@ export class DreamingPoller {
         VALUES (?, ?, ?, ?, 'summary')
       `).run(target.runtimeEpoch, ownerTaskId, target.principalId, target.scopeId);
       try {
-        reserveBudget(db, { requestId, ...target, ownerTaskId, purpose: "summary", upperMu: 1, now: at, zone: budgetZone ?? hours.zone,
+        reserveBudget(db, { localOperation: OPERATION, requestId, ...target, ownerTaskId, purpose: "summary", upperMu: 1, now: at, zone: budgetZone ?? hours.zone,
           conversationId: ownerTaskId, binding: { operation: OPERATION, window: window.key },
           defaultTaskLimitMu: this.#options.taskLimitMu, defaultDayLimitMu: this.#options.dayLimitMu });
       } catch (err) {

@@ -155,6 +155,7 @@ try {
   poller.tick();
   assert.equal(claims(active), 10);
   assert.equal(count(active, "SELECT count(*) AS n FROM budget_accounts WHERE account_id NOT LIKE 'acct:pool:summary:%'"), 0);
+  assert.equal(count(active, "SELECT count(*) AS n FROM budget_reservations WHERE usage_kind='local' AND principal_id IS NOT NULL AND root_conversation_id IS NULL"), 10);
   assert.equal(count(active, "SELECT count(*) AS n FROM budget_reservations WHERE purpose = 'summary' AND state = 'SETTLED' AND actual_mu = 0"), 10);
   assert.equal((await fake.stats()).totalPhysicalRequests - first, 0);
 

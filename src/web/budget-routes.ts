@@ -1,3 +1,5 @@
+import { hasConversationAccess } from "../governance/access.ts";
+import { summarizeUsage } from "../governance/usage.ts";
 import {
   availableMu,
   correctedBillSql,
@@ -15,6 +17,26 @@ import type { WebApp, RouteServices } from "./route-services.ts";
 export function registerBudget(app: WebApp, services: Pick<RouteServices,
   "config" | "nowFn" | "defaultPrincipalId">) {
   const { config, nowFn, defaultPrincipalId } = services;
+
+  app.get("/api/usage/summary", (c) => {
+    c.header("Cache-Control","private, no-store");
+    const principal = c.get("authSession").principalId;
+    const db = config.host.govDb;
+    const query = new URL(c.req.url).searchParams;
+    let target;
+    if (query.size) {
+      const conversationId = query.get("conversationId"), runtimeEpoch = query.get("runtimeEpoch");
+      if (!conversationId || !runtimeEpoch || query.size !== 2)
+        return c.json({ ok: false, error: "invalid_target" },400);
+      const row = db.prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch=? AND conversation_id=?")
+        .get(runtimeEpoch,conversationId);
+      if (!row || !hasConversationAccess(db,{ runtimeEpoch, conversationId, principalId: principal }))
+        return c.json({ ok: false, error: "unavailable" },404);
+      target = { conversationId, runtimeEpoch, scopeId: String(row.scope_id) };
+    }
+    const zone = config.host.config.zone ?? DEFAULT_TIME_ZONE;
+    return c.json({ ok: true, ...summarizeUsage(db,principal,formatChargeDay(nowFn(),zone),zone,target) });
+  });
 
   // S2-P1-4: Aggregate daily settled/charged-bound/held totals strictly across ALL rows of the current chargeDay
   // (day_account), then query recent historical rows separately with LIMIT 100!

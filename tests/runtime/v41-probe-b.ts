@@ -1,3 +1,4 @@
+import { summarizeUsage } from "../../src/governance/usage.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -37,6 +38,9 @@ try {
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl], allowedModelIds: [modelId],
     priceVersion: "fixture" }, "SYNTHETIC_USAGE_FIXTURE", egressPolicy);
   const row = (key: string) => db.prepare("SELECT * FROM budget_reservations WHERE owner_task_id=?").get(key)!;
+  db.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('scope',1,1);
+    INSERT INTO conversation_scopes VALUES('test','1','scope','fixture',0)`);
+  const report = () => summarizeUsage(db,"fixture","","",{ runtimeEpoch:"test", scopeId:"scope", conversationId:"1" }).current!;
   const tokens = (key: string) => {
     const r = row(key);
     return [r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens];
@@ -47,7 +51,7 @@ try {
     ["complete", full, known], ["missing", undefined, unknown],
     ["partial", { prompt_tokens: 6 }, [6, 0, 0, 0]],
     ["zero", { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }, unknown],
-    ["interrupted", undefined, unknown], ["compaction", full, known],
+    ["interrupted", undefined, unknown], ["compaction", full, known], ["retry", full, known],
     ["unsent", undefined, unknown], ["release-failed", undefined, unknown],
   ] as const) {
     events = [];
@@ -90,6 +94,7 @@ try {
     assert.equal(row(key).state, key === "unsent" ? "RELEASED" : expected === unknown ? "HELD" : "SETTLED");
     assert.deepEqual(tokens(key), expected);
   }
+  assert.deepEqual([report().known,report().total,report().pending,report().sentUnknown],[4,66,4,0]);
   const now = Date.now() + 600_000;
   assert.equal(chargeBoundExpiredReservations(db, { now }).length, 4);
   const late = (key: string, actualMu: number, output = 8) => settleProviderUsage(db, {
@@ -108,6 +113,7 @@ try {
   assert.equal(row("interrupted").actual_mu, 4);
   assert.deepEqual(tokens("interrupted"), unknown);
   assert.equal(row("release-failed").state, "CHARGED_BOUND");
+  assert.deepEqual([report().known,report().total,report().pending,report().sentUnknown],[5,86,3,0]);
   console.log("V41 B: late, duplicate, over-bound, prior correction and unsent timeout PASS");
 } finally {
   socket.close();
