@@ -31,6 +31,7 @@ interface WorkspaceViewProps {
   onProject: (id?: string) => void;
   returnLink: React.RefObject<string | undefined>;
   openSource: (source: SourceLink) => void;
+  continueProject: (id:string,revision:number)=>void;
   principalId: string;
   runtimeEpoch: string;
   onToast: (msg: string) => void;
@@ -46,7 +47,7 @@ interface WorkspaceViewProps {
   watch?: WatchNavigation;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProject, returnLink, openSource, vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProject, returnLink, openSource, continueProject, vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
   const [radarVisited, setRadarVisited] = useState(false);
   const [topics, setTopics] = useState(!!projectId);
   useEffect(() => { setTopics(!!projectId); }, [projectId]);
@@ -166,7 +167,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </PageHeader.Row>
         </PageHeader.Root>
         {topics && <ProjectPanel key={principalId} vault={vaultAccess === "standard"} initialId={projectId}
-          onSelect={onProject} openSource={openSource} returnLink={returnLink} />}
+          onSelect={onProject} openSource={openSource} returnLink={returnLink} continueProject={continueProject} />}
 
         {onOpenWorkspaceSettings && (
           <>

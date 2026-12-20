@@ -155,8 +155,8 @@ import {
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import { CustomMcpError, CustomMcpRegistry, isCustomMcpToolName } from "./custom-mcp-registry.ts";
+import { createProjectAwareEgress } from "./project-models.ts";
 import {
-  createHostModelsEgress,
   allowedModelImages,
   estimateModelSlotMaximumMu,
   type HostModelsController,
@@ -1070,7 +1070,7 @@ export class AegisHostRuntime {
       >();
 
       const explicitThinkingOff = new Set<string>();
-      const modelsController = createHostModelsEgress({
+      const modelsController = createProjectAwareEgress({
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         vault: config.vault,

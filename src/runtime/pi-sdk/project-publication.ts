@@ -27,10 +27,12 @@ export function projectPublication(allowed: () => boolean) {
     const iterator = source[Symbol.asyncIterator].bind(source);
     source.result = () => result(read());
     source[Symbol.asyncIterator] = async function* () {
-      // Only forward the terminal event. Partial objects can be mutated by
-      // the provider after delivery and held in a LiveDoc or an SSE buffer.
       for await (const event of { [Symbol.asyncIterator]: iterator }) {
-        if (event.type !== "done" && event.type !== "error") { live(); continue; }
+        // A provider can append to a partial object after publication.
+        if (event.type !== "done" && event.type !== "error") {
+          if (live()) yield structuredClone(event);
+          continue;
+        }
         const message = event.type === "done" ? event.message : event.error;
         if (live()) yield event;
         else yield { type:"error" as const, reason:"aborted" as const, error:check(message) };

@@ -64,7 +64,8 @@ function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>
   </div>;
 }
 
-export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLink }: {
+export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLink, continueProject }: {
+  continueProject:(id:string,revision:number)=>void;
   returnLink: React.RefObject<string | undefined>;
   vault: boolean; initialId?: string; onSelect: (id: string) => void; openSource: (source: SourceLink) => void;
 }) {
@@ -208,6 +209,8 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
         <Button type="button" hierarchy="tertiary" onClick={() => latest ? load(latest.projectId) : reset()}>取消</Button></div>
     </form> : project && <>
       <div className="project-actions"><h2>{project.name}</h2><span>第 {project.revision} 版</span>
+        {active && <Button hierarchy="secondary" data-project-continue disabled={dirty}
+          onClick={()=>continueProject(project.projectId,project.revision)}>新对话继续</Button>}
         {active && <Button hierarchy="tertiary" data-project-edit disabled={dirty} onClick={() => { setName(project.name); setGoal(project.goal); setMode("edit"); }}>编辑</Button>}
         <Button hierarchy="tertiary" disabled={dirty} onClick={() => setMode(active ? "archive" : "restore")}>{active ? "归档" : "恢复"}</Button>
       </div>

@@ -8,7 +8,8 @@ import { describeSource } from "../governance/project-links.ts";
 import { processPending } from "../governance/project-impacts.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import type { HandoffAction } from "./project-handoff.ts";
-import { projectContext } from "./project-context.ts";
+import { projectContext, projectDisclosure } from "./project-context.ts";
+import { forgetProjectConfirmation, projectRecord } from "../governance/project-disclosure.ts";
 
 export { ProjectError };
 
@@ -37,16 +38,19 @@ const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "han
 
 export function projectConsole(host: AegisHostRuntime, principalId: string, current: () => boolean,
   consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown,
-  handoff: HandoffAction) {
+  handoff: HandoffAction, session:string) {
   const owner = { principalId, scopeId: host.config.defaultScopeId ?? "scope:default" };
   const access = projectSources(host,owner);
   const store = createProjectStore(host.govDb, (target, action) =>
     target.principalId === principalId && target.scopeId === owner.scopeId && actions[operation].includes(action) && current(), access);
   const invalid = () => new ProjectError(400, "invalid_project_input");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
+  const config = host.config;
   if (operation === "context") {
-    const {conversationId,runtimeEpoch} = input as Record<string,unknown>;
-    if (Object.keys(input).length !== 2 || typeof conversationId !== "string" ||
+    const {conversationId,runtimeEpoch,confirm,revoke} = input as Record<string,unknown>;
+    if (Object.keys(input).length !== (confirm!==undefined || revoke!==undefined ? 3 : 2) ||
+        (confirm!==undefined && typeof confirm!=="string") || (revoke!==undefined && revoke!==true) ||
+        typeof conversationId !== "string" ||
         !/^\d{1,20}$/.test(conversationId) || runtimeEpoch !== host.runtimeEpoch) throw invalid();
     if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId) ||
         !access.resolve("conversation",conversationId)) throw new ProjectError(403,"project_forbidden");
@@ -54,12 +58,21 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       WHERE principal_id=? AND scope_id=? AND status='active' AND kind='conversation'
         AND source_id=? AND runtime_epoch=? AND detached_at IS NULL AND entry_id IS NULL`)
       .get(principalId,owner.scopeId,conversationId,host.runtimeEpoch);
-    if (!link) return {context:null};
+    if (!link) {
+      if (confirm!==undefined || revoke) throw new ProjectError(409,"project_changed");
+      return {context:null};
+    }
+    if (revoke) {
+      const record = projectRecord(host.govDb,host.runtimeEpoch,conversationId);
+      if (record) forgetProjectConfirmation(host.govDb,record.record_id);
+      return {context:null};
+    }
     const project = store.get(owner,String(link.project_id));
     const source = project.sources.find(s => s.linkId===link.link_id);
     if (!source || !current()) return {context:null};
     return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,
-      ...projectContext(project)}};
+      ...projectContext(project),disclosure:projectDisclosure(host,project,owner,conversationId,
+        source.linkId,current,guard,session,confirm)}};
   }
   if (operation === "search") {
     if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId)) throw new ProjectError(403,"project_forbidden");
@@ -95,9 +108,6 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
         !/^project_[a-f0-9]{32}$/.test(input.projectId)) throw invalid();
     return { project: store.get(owner, input.projectId) };
   }
-  const config = host.config;
-  const markers = [...config.vault.registeredSecretMarkersForAudit(), ...consoleSecrets,
-    ...(config.consoleCredentials?.values() ?? [])];
   function guard(value: unknown, key = "", depth = 0) {
     if (depth > 6) throw invalid();
     if (value && typeof value === "object") {
@@ -105,7 +115,8 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     } else if (typeof value === "string") {
       try {
         config.webSearch?.guard(value);
-        rejectWebSecret(value, markers);
+        rejectWebSecret(value, [...config.vault.registeredSecretMarkersForAudit(), ...consoleSecrets,
+          ...(config.consoleCredentials?.values() ?? [])]);
       } catch { throw new ProjectError(400, "project_sensitive_data"); }
       // Generated IDs contain 32 hexadecimal characters and are not prose.
       if ((key === "projectId" && /^project_[a-f0-9]{32}$/.test(value)) ||

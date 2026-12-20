@@ -1,4 +1,5 @@
 import { currentSession, retireSession } from "./client/request";
+import { projectPost, projectsChanged, searchSources, sourceRef } from "./client/projects";
 import { forwardAppEvents, subscribeAppEvents } from "./client/events";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, cognitiveApi, type ConversationItem, type ConversationThinking, type PersonalTodoView } from "./client/api";
@@ -501,7 +502,8 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   };
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
-  const handleCreateConversation = async (draft?: string, title?: string, paths?: string[]) => {
+  const handleCreateConversation = async (draft?: string, title?: string, paths?: string[],
+    project?:{projectId:string;revision:number}) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     setCreatingConversation(true);
@@ -511,6 +513,20 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
+        if (project) {
+          try {
+            const source = (await searchSources({kind:"conversation",exactId:id})).sources[0];
+            if (retired()) return;
+            if (!source || epoch!==activeRuntimeEpoch) throw 409;
+            await projectPost("save",{action:"link",receipt:crypto.randomUUID(),projectId:project.projectId,
+              expectedRevision:project.revision,source:sourceRef(source)});
+            projectsChanged();
+            if (!retired()) showToast("已仅关联项目。展开对话顶部可核对并授权背景。");
+          } catch {
+            if (!retired()) showToast("已创建空白对话，项目关联未确认，请在顶部核对。");
+          }
+          if (retired()) return;
+        }
         setRetry(paths && principalId ? { key: draftKey(principalId, epoch, id, "chat"), paths } : undefined);
         if (draft && principalId) changeDraft(draftKey(principalId, epoch, id, "chat"), draft);
         setConversations((current) =>
@@ -696,6 +712,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
           <React.Suspense fallback={<span role="status">正在加载…</span>}>
             <WorkspaceView vaultAccess={vaultAccess} focusSearch={focusSearch} key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} vaultPath={vaultPath} pinRequest={pinRequest}
               projectId={projectId} onProject={setProjectId} returnLink={returnLink}
+              continueProject={(projectId,revision)=>void handleCreateConversation(undefined,undefined,undefined,{projectId,revision})}
               openSource={source => {
                 returnLink.current = source.linkId;
                 switch (source.kind) {

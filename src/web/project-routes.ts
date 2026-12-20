@@ -30,7 +30,7 @@ export function registerProjects(app: WebApp, services: RouteServices, credentia
       if (!current()) return c.json({ ok: false, error: "unauthorized" }, 401);
       try {
         const result = projectConsole(config.host, session.principalId, current, [...credentials, token!], operation, input,
-          (project,fields,authority) => handoff(project,fields,session.tokenDigest,nowFn(),authority));
+          (project,fields,authority) => handoff(project,fields,session.tokenDigest,nowFn(),authority),session.tokenDigest);
         return c.json({ ok: true, ...result });
       } catch (error) {
         if (error instanceof ProjectError) return c.json({ ok: false, error: error.message }, error.status);

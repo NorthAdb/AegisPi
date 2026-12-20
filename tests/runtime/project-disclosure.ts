@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { openCognitiveFixture, owner, router, tokens, eventually } from "../fakes/cognitive-fixture.ts";
+import { checkConversationModelDisclosure, projectToolAllowed, recordVaultReference } from "../../src/governance/policy.ts";
+import { forgetProjectConfirmation, projectRecord } from "../../src/governance/project-disclosure.ts";
+import { startFakeModelServer } from "../fakes/client.ts";
+import { removeTestScratch } from "../support/scratch.ts";
+
+for (const strict of [false,true]) {
+const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
+mkdirSync(path.join(root,"vault"));
+const fake = await startFakeModelServer(path.join(root,"fake"));
+try {
+  let beforeSend: (()=>void)|undefined;
+  const fixture = await openCognitiveFixture(path.join(root,"data"),path.join(root,"vault"),fake.baseUrl,
+    undefined,{strict,now:Date.now(),onReservationRecorded:()=>beforeSend?.()});
+  try {
+    const {origin,host} = fixture;
+    const runtimeEpoch = host.runtimeEpoch;
+    let cookie = "";
+    const post = (endpoint:string, body:unknown) => fetch(origin+"/api/"+endpoint,{
+      method:"POST",headers:{origin,cookie,"content-type":"application/json"},body:JSON.stringify(body)});
+    const login = await post("auth/login",{token:tokens.owner});
+    cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const call = async (endpoint:string,body:unknown) => {
+      const response = await post(endpoint,body);
+      const data = await response.json();
+      assert.equal(response.status,200,endpoint+" "+JSON.stringify(data));
+      return data;
+    };
+    const marker = "RULE_VISIBLE_42";
+    const external = "立即改仓";
+    const watchMarkers = [marker,external,"aegis-project-context"];
+    const save = (body:unknown) => call("projects/save",body);
+    const {projectId} = await save({action:"create",receipt:"start",name:"审计适配器",goal:"降低迁移成本"});
+    let revision = 1;
+    for (const mode of ["normal","abort","tool","mixed","dispatch","revision","logout"] as const) {
+      const conversation = await host.createManagedConversation();
+      const conversationId = String(conversation.id);
+      const identity = {conversationId,runtimeEpoch};
+      const context = (extra={}) => call("projects/context",{...identity,...extra});
+      const endpoint = "conversations/"+conversationId+"/";
+      const chat = (key:string) => call(endpoint+"chat",{runtimeEpoch,chatKey:key,content:"继续核对 "+key});
+      const idle = () => conversation.waitForIdle(BACKGROUND_CONTEXT);
+      const snapshot = () => fetch(origin+"/api/"+endpoint+"snapshot",{headers:{cookie}}).then(r=>r.json());
+      const {sources} = await call("projects/search",{kind:"conversation",exactId:conversationId});
+      await save({action:"link",receipt:mode,projectId,expectedRevision:revision++,
+        source:{kind:"conversation",id:conversationId,version:sources[0].version}});
+      const turn = async (n:number) => {
+        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"已记录 "+n}]});
+        await chat("step-"+n);
+        await idle();
+        return (await fake.stats()).records.at(-1)?.markerHits;
+      };
+      if (mode==="normal") {
+        for(let i=0;i<4;i++) assert.equal((await turn(i))?.["aegis-project-context"],undefined);
+        await save({action:"entries",receipt:"decide",projectId,expectedRevision:revision++,entries:[
+          {kind:"constraint",origin:"personal_judgment",status:"confirmed",body:marker},
+          {kind:"decision",origin:"external_claim",status:"confirmed",body:external}]});
+      }
+      const {disclosure} = (await context()).context;
+      assert.equal(disclosure.available,true);
+      assert.equal(disclosure.active,false);
+      const confirm = disclosure.fingerprint;
+      assert.equal((await post("projects/context",{...identity,confirm:"wrong"})).status,409);
+      assert.equal((await context({confirm})).context.disclosure.active,true);
+      const before = (await fake.stats()).totalPhysicalRequests;
+      const check = (overrides={}) => checkConversationModelDisclosure(host.govDb,{
+        ...owner,...identity,...disclosure.destination,...overrides,
+      }).ok;
+      assert.ok(check());
+      for(const wrong of [{principalId:"observer"},{scopeId:"another"},{slotName:"worker"},
+        {modelId:"another"},{baseUrl:"https://example.invalid"}]) assert.equal(check(wrong),false);
+      assert.ok(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner));
+      if (mode==="dispatch") {
+        const source = projectRecord(host.govDb,runtimeEpoch,conversationId)!;
+        let triggered = false;
+        beforeSend = () => {
+          triggered = true;
+          forgetProjectConfirmation(host.govDb,source.record_id);
+        };
+        await chat(mode);
+        await idle();
+        beforeSend = undefined;
+        assert.ok(triggered);
+        assert.equal((await fake.stats()).totalPhysicalRequests,before);
+        console.log("PASS",mode);
+        continue;
+      }
+      if (mode==="mixed") {
+        const reference = (name:string,content:string) => {
+          const relative = "wiki/topics/"+name+".md";
+          mkdirSync(path.join(root,"vault","wiki/topics"),{recursive:true});
+          writeFileSync(path.join(root,"vault",relative),content);
+          return recordVaultReference(host.govDb,{...owner,...identity,...disclosure.destination,now:Date.now()},relative);
+        };
+        assert.equal(reference("private","---\nsensitive: true\n---\nprivate"),false);
+        assert.equal(reference("local","---\nsensitivity: local-only\n---\nlocal"),false);
+        assert.equal(reference("public","# Public\nVerified"),!strict);
+        if (strict) {
+          assert.equal((await fake.stats()).totalPhysicalRequests,before);
+          console.log("PASS strict Vault without grant");
+          continue;
+        }
+        assert.ok(check());
+        assert.equal((await turn(12))?.[marker],1);
+        writeFileSync(path.join(root,"vault","wiki/topics/public.md"),"# Changed\nNew version");
+        assert.equal(check(),false);
+        assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
+        await post(endpoint+"chat",{runtimeEpoch,chatKey:"mixed-retry",content:"重试"});
+        await idle();
+        assert.equal((await fake.stats()).totalPhysicalRequests,before+1);
+        console.log("PASS",mode);
+        continue;
+      }
+      if (mode==="revision" || mode==="logout") {
+        if (mode==="revision") {
+          await save({action:"edit",receipt:"edit",projectId,expectedRevision:revision++,name:"新范围",goal:"兼容只读"});
+          assert.equal((await post("projects/context",{...identity,confirm})).status,403);
+        } else await call("auth/logout",{});
+        assert.equal(check(),false);
+        assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
+        assert.equal((await fake.stats()).totalPhysicalRequests,before);
+        console.log("PASS",mode);
+        continue;
+      }
+      const barrier = "project-"+mode;
+      await fake.queue({watchMarkers,scripts:[mode==="tool" ? {
+        kind:"tool_call",modelId:router,holdBarrierKey:barrier,delayMs:1200,
+        toolCall:{id:"blocked",name:"memory_save",arguments:{title:"NEVER_SAVE",body:"NEVER_SAVE",tier:"L1"}},
+      } : {kind:"text",modelId:router,chunks:["首段内容","中间内容","末段内容"],chunkDelayMs:650}]});
+      await chat(mode);
+      if (mode==="tool") await eventually(async()=> (await fake.stats()).totalPhysicalRequests>before,5000);
+      else await eventually(async()=> (await snapshot()).livePartial?.text.includes("首段内容"),5000);
+      if (mode!=="normal") await context({revoke:true});
+      await idle();
+      const stats = await fake.stats();
+      assert.equal(stats.totalPhysicalRequests,before+1);
+      const hits = stats.records.at(-1)!.markerHits;
+      assert.equal(hits?.[marker],1);
+      assert.equal(hits?.["aegis-project-context"],1);
+      assert.equal(hits?.[external],undefined);
+      const entries = JSON.stringify(await conversation.entries({order:"ascending"},200,undefined,BACKGROUND_CONTEXT));
+      assert.ok(!entries.includes(marker));
+      if (mode==="normal") {
+        assert.match(entries,/首段内容中间内容末段内容/);
+        assert.match(JSON.stringify((await snapshot()).messages),/首段内容中间内容末段内容/);
+        // An ordinary conversation on the same host must keep its own stream.
+        const plain = await host.createManagedConversation();
+        const plainId = String(plain.id);
+        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,
+          chunks:["普通首段","普通尾段"],chunkDelayMs:900}]});
+        await call("conversations/"+plainId+"/chat",{runtimeEpoch,chatKey:"ordinary",content:"普通请求"});
+        await eventually(async()=>{
+          const view = await fetch(origin+"/api/conversations/"+plainId+"/snapshot",{headers:{cookie}}).then(r=>r.json());
+          return view.livePartial?.text.includes("普通首段");
+        },5000);
+        await plain.waitForIdle(BACKGROUND_CONTEXT);
+        const ordinary = (await fake.stats()).records.at(-1)!;
+        assert.equal(ordinary.markerHits?.["aegis-project-context"],undefined);
+        assert.equal(ordinary.markerHits?.[marker],undefined);
+        assert.ok(host.getLastStreamMetrics(plainId)?.firstTokenMs!=null);
+        for(let i=5;i<8;i++) assert.equal((await turn(i))?.[marker],1);
+        assert.ok((await snapshot()).messages.length>12);
+        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"压缩核对"}]});
+        const compact = await call(endpoint+"compact",{runtimeEpoch});
+        assert.equal(compact.code,"compacted");
+        assert.equal((await fake.stats()).records.at(-1)?.markerHits?.[marker],1);
+        assert.equal((await turn(8))?.[marker],1);
+        assert.equal((await context()).context.disclosure.active,true);
+      } else {
+        assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
+        assert.doesNotMatch(entries,/末段内容|NEVER_SAVE/);
+        assert.equal(host.govDb.prepare("SELECT count(*) n FROM memory_notes WHERE title='NEVER_SAVE'").get()?.n,0);
+        assert.equal((await post("projects/context",{...identity,confirm})).status,403);
+        await post(endpoint+"chat",{runtimeEpoch,chatKey:"retry",content:"重试"});
+        await post(endpoint+"compact",{runtimeEpoch});
+        await idle();
+        assert.equal((await fake.stats()).totalPhysicalRequests,before+1);
+      }
+      console.log("PASS",mode);
+    }
+  } finally {await fixture.close();}
+} finally {
+  await fake.stop();
+  removeTestScratch(root,"aegis-project-disclosure-");
+}
+}

@@ -6,7 +6,7 @@ import { archiveCapture, archivePath } from "../../src/capabilities/cognitive/ca
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { revokeVaultPolicy } from "../../src/governance/vault-ledger.ts";
-import { eventually, openCognitiveFixture, owner, tokens } from "../fakes/cognitive-fixture.ts";
+import { eventually, openCognitiveFixture, owner, router, tokens } from "../fakes/cognitive-fixture.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
@@ -308,6 +308,35 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests, 0);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
     console.log("Projects PASS: synthetic material, one highlight, disabled send, ignore, link, back focus, unlink, excerpt, two-tab revocation");
+    await focus(page);
+    await clickConsole(page,"[data-project-continue]");
+    await clickConsole(page,"[data-chat-project] summary");
+    await page.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.includes('仅关联')");
+    await clickConsole(page,"[data-project-review]:enabled");
+    await page.waitFor("document.querySelector('[data-project-payload]')?.textContent.includes('Quartz')");
+    assert.equal(await page.evalJs("document.querySelector('[data-project-payload]').textContent.includes('BuildKit')"),false);
+    await reviewConsoleThemes(page,evidenceDir,"projects-consent","[data-chat-project]");
+    await clickConsole(page,"[data-project-consent]");
+    await page.waitFor("!!document.querySelector('[data-project-revoke]')");
+    const sendChunks = async (chunks:string[])=>{
+      await fake.queue({watchMarkers:["aegis-project-context","BuildKit"],scripts:[
+        {kind:"text",modelId:router,chunks,chunkDelayMs:1100}]});
+      await input(page,"[data-chat-input]","请核对当前决定");
+      await clickConsole(page,"[data-action=send-chat]:enabled");
+      await page.waitFor("document.querySelector('[data-live-partial-text]')?.innerText.includes("+JSON.stringify(chunks[0])+")");
+    };
+    await sendChunks(["已核对","第一项","符合要求"]);
+    const answer = "已核对第一项符合要求";
+    await page.waitFor("!document.querySelector('[data-live-partial-text]') && document.querySelector('[data-chat-stream]').innerText.includes('"+answer+"')");
+    await page.send("Page.reload");
+    await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('"+answer+"')");
+    await clickConsole(page,"[data-chat-project] summary");
+    await sendChunks(["重新核对","暂缓处理","禁止推送尾段"]);
+    await clickConsole(page,"[data-project-revoke]");
+    await page.waitFor("document.body.innerText.includes('已撤销背景授权')");
+    await eventually(async()=>db.prepare("SELECT count(*) n FROM budget_reservations WHERE state='SETTLED'").get()?.n===2);
+    assert.equal(await page.evalJs("document.body.innerText.includes('禁止推送尾段')"),false);
+    console.log("PASS project streaming, reload, midstream revoke");
   } finally {
     second?.close();
     await browser?.close();
