@@ -3,7 +3,8 @@ import { createResearchTask, finishResearchTask, startResearchTask } from "../..
 import { createWatchStore } from "../../src/governance/watch.ts";
 import { createResearchEvidence } from "../../src/runtime/research-evidence.ts";
 import { createWatchEvidence } from "../../src/runtime/watch-evidence.ts";
-import { intent } from "../follow/store-fixture.ts";
+import { intent, observe } from "../follow/store-fixture.ts";
+import { reserveBudget, releaseBudgetReservation } from "../../src/governance/budget.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -216,11 +217,13 @@ try {
   host = undefined;
 
   // Drive the actual intake pipeline separately from the zero-request ACL fixture.
+  const started = performance.now();
+  const pipelineVault = mkdtempSync(path.join(dataDir,"intake-vault-"));
   const intake = await startFakeModelServer(path.join(dataDir, "intake-model"));
   let pipeline: Awaited<ReturnType<typeof openCognitiveFixture>> | undefined;
   try {
     pipeline = await openCognitiveFixture(path.join(dataDir, "pipeline"),
-      mkdtempSync(path.join(dataDir, "intake-vault-")), intake.baseUrl);
+      pipelineVault, intake.baseUrl);
     browser = await launchReliableHeadlessBrowser();
     const page = browser.cdp;
     await watchConsole(page);
@@ -263,12 +266,44 @@ try {
     await clickConsole(page, "#batch-paste");
     await page.send("Input.dispatchKeyEvent", {type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
     const db = pipeline.host.govDb;
+    const runtime = pipeline.host;
+    const actor = {...owner,vaultBinding:runtime.config.vaultWorkspace!.binding(db,owner).id};
+    const now = Date.now();
+    const question = "Maple 4.2 在 Windows 下是否实测？";
+    const task = createResearchTask(db, { ...actor, now, runtimeEpoch:runtime.runtimeEpoch, receipt:"report", intentHash:sha256Hex(question),
+      request:{entry:"chat", question, itemIds:[], pages:[], extraPages:[], materials:[], urls:[],
+        target:{provider:"fake-local",modelId:"fixture",baseUrl:intake.baseUrl,slotName:"router"},
+        tools:["locate"],maxTools:1,maxModels:1,maxCostMu:100,deadlineAt:now+60000}});
+    const report = createResearchEvidence(runtime,actor).report(startResearchTask(db,task,now));
+    finishResearchTask(db,task,{status:"partial",reason:"fixture",report:{...report,question},now});
+    const spec = intent(task);
+    spec.origin.gapIndex = report.nextChecks.indexOf("待复验：Maple 4.2 Windows");
+    const originSnapshot = createWatchEvidence(runtime,actor,()=>{}).resolve(spec.origin);
+    const watch = createWatchStore(db).create({...spec,now,originSnapshot,rule:{...spec.rule,subject:"Maple 4.2",scope:"",metric:"Quartz",unit:"版",threshold:"3.0"}});
+
     await eventually(async () => db.prepare("SELECT 1 FROM project_impacts").get());
     await clickConsole(page, "[data-nav-view=chat]");
     await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
     await clickConsole(page, "[data-project-highlight] button");
     await page.waitFor("document.querySelector('[data-project-impact] strong')?.innerText.includes('待核实')");
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"), announcement);
+    for (const [i,value] of ["2.0","3.0"].entries()) {
+      const quote = `Requires Quartz ${value}+.`;
+      const heading = "Preview release:\n";
+      observe(db,watch,"preview-"+i,{text:heading+quote,coverage:"extracted",now:now+(i+1)*60000,
+        assessment:{value,quote,startByte:Buffer.byteLength(heading),endByte:Buffer.byteLength(heading+quote),reason:"fixture",status:i?"met":"unmet"}});
+    }
+    await eventually(async()=>db.prepare("SELECT 1 FROM project_observations WHERE impact_id IS NOT NULL LIMIT 1 OFFSET 1").get(),6000);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM project_impacts").get()?.n,1);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM watch_reminders").get()?.n,1);
+    console.log("PASS matching material and Watch, two observations, one card and one Watch reminder");
+    await clickConsole(page, "[data-nav-view=chat]");
+    await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
+    await clickConsole(page, "[data-project-highlight] button");
+    await page.waitFor("document.querySelector('[data-project-impact] strong')?.innerText.includes('待核实')");
+    assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"),"Requires Quartz 3.0+.");
+    assert.equal(await page.evalJs("document.querySelectorAll('[data-project-impact]').length"),1);
+    assert.equal(await page.evalJs("document.querySelector('[data-project-impact]').innerText.includes('预览或实验版本')"),true);
     await clickConsole(page, "[data-project-impact] button");
     await input(page, ".project-entry details[open] textarea", "正式版仍采用 Quartz 2.0");
     await clickConsole(page, "[data-project-confirm]");
@@ -298,22 +333,18 @@ try {
     await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('已核对正式版')");
     await clickConsole(page,"[data-nav-view=memory]");
     await page.waitFor("document.querySelector('[data-usage=today] [data-tokens]')?.dataset.tokens === '130'");
+    for (const [view,n] of [["current","30"],["lifetime","130"]]) {
+      assert.equal(await page.evalJs(`document.querySelector('[data-usage=${view}] [data-tokens]').dataset.tokens`),n);
+    }
     assert.equal((await intake.stats()).totalPhysicalRequests,2);
-    console.log("PASS intake → correction → handoff → new chat → 130 tokens");
-    const runtime = pipeline.host;
-    const actor = {...owner,vaultBinding:runtime.config.vaultWorkspace!.binding(db,owner).id};
-    const now = Date.now();
-    const question = "Maple 4.2 在 Windows 下是否实测？";
-    const task = createResearchTask(db, { ...actor, now, runtimeEpoch:runtime.runtimeEpoch, receipt:"report", intentHash:sha256Hex(question),
-      request:{entry:"chat", question, itemIds:[], pages:[], extraPages:[], materials:[], urls:[],
-        target:{provider:"fake-local",modelId:"fixture",baseUrl:intake.baseUrl,slotName:"router"},
-        tools:["locate"],maxTools:1,maxModels:1,maxCostMu:100,deadlineAt:now+60000}});
-    const report = createResearchEvidence(runtime,actor).report(startResearchTask(db,task,now));
-    finishResearchTask(db,task,{status:"partial",reason:"fixture",report:{...report,question},now});
-    const spec = intent(task);
-    spec.origin.gapIndex = report.nextChecks.indexOf("待复验：Maple 4.2 Windows");
-    const originSnapshot = createWatchEvidence(runtime,actor,()=>{}).resolve(spec.origin);
-    createWatchStore(db).create({...spec,now,originSnapshot,rule:{...spec.rule,subject:"Maple 4.2",scope:"",metric:"JDK",unit:"版",threshold:"11.0"}});
+    const chat = db.prepare("SELECT conversation_id,owner_task_id FROM budget_reservations WHERE state='SETTLED' AND output_tokens=4").get()!;
+    reserveBudget(db,{requestId:"demo-gap",runtimeEpoch:runtime.runtimeEpoch,conversationId:String(chat.conversation_id),
+      ownerTaskId:String(chat.owner_task_id),purpose:"router",now:Date.now(),upperMu:1,binding:{}});
+    await clickConsole(page,"div:has(+ [data-testid=usage-summary]) > button");
+    await page.waitFor("document.querySelector('[data-usage=current]')?.innerText.includes('在途或发送未知 1 笔')");
+    assert.equal(await page.evalJs("document.querySelector('[data-usage=today] [data-tokens]').dataset.tokens"),"130");
+    releaseBudgetReservation(db,{requestId:"demo-gap",reason:"unsent",evidenceRef:"fixture-only",now:Date.now()});
+    console.log("PASS intake → correction → handoff → new chat → 130 tokens and 1 gap");
     await clickConsole(page, "[data-nav-view=workspace]");
     await clickConsole(page, "[data-action=open-topics]");
     await clickConsole(page, "[data-project-id]");
@@ -330,7 +361,7 @@ try {
         await clickConsole(page, "[data-project-result]");
         await clickConsole(page, "[data-project-link]");
       }
-      const link = await eventually(async()=>db.prepare("SELECT link_id FROM project_sources WHERE kind=? AND detached_at IS NULL").get(kind));
+      const link = await eventually(async()=>db.prepare("SELECT link_id FROM project_sources WHERE kind=? AND substr(link_id,1,5)='link_' AND detached_at IS NULL").get(kind));
       await verifyProjectReturn(page,String(link.link_id),viewer);
       console.log("PASS project return",kind);
     }
@@ -361,7 +392,98 @@ try {
     assert.equal(await page.evalJs("document.activeElement.hasAttribute('data-chat-entry')"),false);
     assert.equal((await intake.stats()).totalPhysicalRequests,4);
     console.log("PASS pinned conversation entry after later turn");
+    const inbox = pipeline.cognitive.console(owner.principalId,owner.scopeId);
+    assert.equal(inbox.capture(announcement,"auto")[0]?.duplicate,true);
+    const note = "独立笔记，不关联项目。";
+    await intake.queue({scripts:[{modelId:router,kind:"text",text:JSON.stringify(triage("skim"))}]});
+    const id = inbox.capture(note,"note")[0]!.id;
+    const independent = await eventually(async()=>inbox.item(id)?.status==="READY" && inbox.item(id));
+    assert.ok(independent);
+    assert.ok(independent.source?.includes(note));
+    assert.ok(independent.triage?.takeaways.includes("Stable Quartz concepts"));
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM wiki_all_proposals WHERE origin_id=?").get(id)?.n,0);
+    await clickConsole(page,"[data-nav-view=approvals]");
+    await clickConsole(page,'[data-cognitive-item="'+id+'"]');
+    await page.waitFor("document.querySelector('[data-inbox-detail]')?.innerText.includes('Stable Quartz concepts')");
+    // A later, distinct preview is inapplicable. Keep the corrected decision unchanged.
+    await intake.queue({scripts:[{modelId:router,kind:"text",text:JSON.stringify(triage("skim"))}]});
+    inbox.capture("Preview release requires Quartz 4.0+.","auto");
+    await eventually(async()=>db.prepare("SELECT 1 FROM project_impacts WHERE disposition='open'").get(),10000);
+    await clickConsole(page,"[data-nav-view=workspace]");
+    await clickConsole(page,"[data-action=open-topics]");
+    await clickConsole(page,"[data-project-id]");
+    await page.waitFor("document.querySelector('[data-project-impact] blockquote')?.innerText.includes('4.0')");
+    await clickConsole(page,"[data-project-impact] button:nth-of-type(2)");
+    await page.waitFor("!document.querySelector('[data-project-impact]')");
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM project_impacts WHERE disposition='kept'").get()?.n,1);
+    const projectId = String(db.prepare("SELECT project_id FROM projects").get()?.project_id);
+    type Project = ReturnType<ReturnType<typeof import("../../src/governance/project-store.ts").createProjectStore>["get"]>;
+    const submit = async <T extends object>(p:MinimalCdpClient, op:string, data:object, expected=200) => {
+      const result = await p.evalJs<{code:number;data:T & {error?:string}}>(`fetch('/api/projects/${op}',{method:'POST',
+        headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify(data)})})
+        .then(async r=>({code:r.status,data:await r.json()}))`);
+      assert.equal(result.code,expected,op+" "+result.data.error);
+      return result.data;
+    };
+    const detail = async (p:MinimalCdpClient) => (await submit<{project:Project}>(p,"detail",{projectId})).project;
+    const progress = {kind:"progress",status:"confirmed",origin:"implemented",body:"编译通过"};
+    await submit(page,"save",{projectId,expectedRevision:(await detail(page)).revision,action:"entries",receipt:"progress",
+      entries:[progress,{kind:"pending",status:"proposed",origin:"external_claim",body:"外部建议升级，待核实"}]});
+    const old = await detail(page);
+    const prior = old.entries.find(e=>e.kind==="progress");
+    assert.ok(prior);
+    assert.ok(old.entries.some(e=>e.origin==="external_claim" && e.status==="proposed"));
+    const tab = await fetch("http://127.0.0.1:"+browser.debugPort+"/json/new?about:blank",{method:"PUT"});
+    second = await MinimalCdpClient.connect((await tab.json()).webSocketDebuggerUrl);
+    await second.send("Page.enable");
+    await second.send("Runtime.enable");
+    await navigate(second,false,pipeline.origin);
+    assert.equal((await detail(second)).revision,old.revision);
+    const edit = {projectId,expectedRevision:old.revision,action:"entries",entries:[
+      {...progress,entryId:prior.entryId,expectedVersion:prior.version,body:"仅隔离构建通过"}]};
+    await submit(second,"save",{...edit,receipt:"correction"});
+    await submit(page,"save",{...edit,receipt:"stale"},409);
+    second.close();
+    second=undefined;
+    await browser.close();
+    browser=undefined;
+    await pipeline.close();
+    pipeline=undefined;
+    pipeline=await openCognitiveFixture(path.join(dataDir,"pipeline"),pipelineVault,intake.baseUrl);
+    browser=await launchReliableHeadlessBrowser();
+    const reopened = browser.cdp;
+    await navigate(reopened,true,pipeline.origin,tokens.owner);
+    const current = await detail(reopened);
+    assert.equal(current.history.filter(e=>e.entryId===prior.entryId).length,2);
+    assert.ok(current.history.some(e=>e.body===progress.body));
+    const plan = {projectId,expectedRevision:current.revision,purpose:"review",target:"Editor",fourLines:false,
+      fields:["goal",...current.entries.filter(e=>e.origin!=="external_claim").map(e=>e.entryId)]};
+    const preview = await submit<{text:string;confirmation:string}>(reopened,"handoff",plan);
+    for (const marker of ["仅隔离构建通过","仅在隔离环境验证","正式版仍采用"]) assert.ok(preview.text.includes(marker));
+    assert.doesNotMatch(preview.text,/外部建议升级/);
+    await clickConsole(reopened,"[data-project-id]");
+    await clickConsole(reopened,'[data-project-open="'+pinned.link_id+'"]');
+    await reopened.waitFor("document.activeElement?.innerText.includes('原会话依据') && document.activeElement.hasAttribute('data-chat-entry')");
+    assert.equal(await reopened.evalJs("document.querySelector('[data-chat-stream]').scrollHeight <= document.querySelector('[data-chat-stream]').clientHeight"),true);
+    await intake.queue({scripts:[{modelId:router,kind:"text",text:"继续验证。".repeat(400)+"验证结束"}]});
+    await input(reopened,"[data-chat-input]","继续");
+    await clickConsole(reopened,"[data-action=send-chat]:enabled");
+    await reopened.waitFor(`(() => { const s=document.querySelector('[data-chat-stream]');
+      return s.innerText.includes('验证结束') && s.scrollHeight>s.clientHeight && s.scrollHeight-s.clientHeight-s.scrollTop < 48 })()`);
+    await clickConsole(reopened,"[data-nav-view=workspace]");
+    await clickConsole(reopened,"[data-action=open-topics]");
+    await clickConsole(reopened,"[data-project-new]");
+    await input(reopened,"[data-project-name]","另一个项目");
+    await clickConsole(reopened,"[data-project-save]");
+    await reopened.waitFor("document.querySelector('.project-panel h2')?.innerText.includes('另一个项目')");
+    assert.equal(await reopened.evalJs("document.querySelector('.project-panel').innerText.includes('来源或权限已变化')"),false);
+    pipeline.host.govDb.exec("UPDATE scopes SET scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'");
+    await submit(reopened,"handoff",{...plan,confirm:preview.confirmation},409);
+    assert.equal((await intake.stats()).totalPhysicalRequests,7);
+    console.log("PASS same fixture duplicate, separate note, correction 409, restart, stale copy 409, automated ms",Math.round(performance.now()-started));
   } finally {
+    second?.close();
+    second=undefined;
     await browser?.close();
     browser = undefined;
     await pipeline?.close();

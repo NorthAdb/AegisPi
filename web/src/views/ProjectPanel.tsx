@@ -87,7 +87,7 @@ function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>
   </div>;
 }
 
-export type SourceReturn = React.RefObject<{ linkId: string; top: number } | undefined>;
+export type SourceReturn = React.RefObject<{ projectId: string; linkId: string; top: number } | undefined>;
 export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLink, continueProject, restrictions }: {
   continueProject:(id:string,revision:number)=>void;
   returnLink: SourceReturn;
@@ -141,8 +141,9 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
   }, [initialId]);
   useEffect(() => {
     if (!project || project.projectId !== initialId || hidden || busy || !returnLink.current) return;
-    const { linkId, top } = returnLink.current;
+    const { projectId, linkId, top } = returnLink.current;
     returnLink.current = undefined;
+    if (projectId !== project.projectId) return;
     const button = document.querySelector<HTMLButtonElement>('[data-project-open="' + CSS.escape(linkId) + '"]');
     if (!button || button.disabled) {
       setNotice("来源或权限已变化，请重新核对关联活动。");
@@ -216,7 +217,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
         setNotice("来源版本或权限已变化，请重新核对关联活动。");
         return;
       }
-      returnLink.current = {linkId:visible.linkId,top};
+      returnLink.current = {projectId:project.projectId,linkId:visible.linkId,top};
       openSource(visible);
     } catch (e) { if (generation.current === token) { hide(); failure(e); } }
     finally { if (generation.current === token) setBusy(false); }

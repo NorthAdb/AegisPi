@@ -194,6 +194,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       (event.target as HTMLElement).closest("button")) event.preventDefault();
   };
   const [showLatest, setShowLatest] = useState(false);
+  function syncFollowLatest(stream: HTMLDivElement) {
+    followLatest.current = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
+    setShowLatest(!followLatest.current);
+  }
   const selectedScope = selected?.scopeId;
   const modelTest = selectedScope?.startsWith("scope:model-test:") ?? false;
   const lastUserIndex = snapshot?.messages.map((message) => message.role).lastIndexOf("user") ?? -1;
@@ -245,10 +249,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       visitedTarget.current = runTarget;
       const entry = stream.querySelector<HTMLElement>('[data-chat-entry="' + runTarget.entryId + '"]');
       if (entry) {
-        followLatest.current = false;
         entry.tabIndex = -1;
         entry.focus({preventScroll:true});
         entry.scrollIntoView({block:"center",behavior:"instant"});
+        syncFollowLatest(stream);
         return;
       }
       onToast("当前对话未显示关联消息，请返回项目核对原摘录。");
@@ -688,11 +692,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           data-chat-stream
           ref={chatStream}
-          onScroll={(event) => {
-            const stream = event.currentTarget;
-            followLatest.current = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
-            setShowLatest(!followLatest.current);
-          }}
+          onScroll={event => syncFollowLatest(event.currentTarget)}
           className="chat-transcript flex-1 overflow-y-auto custom-scroll"
         >
           {!selectedConversationId && (

@@ -40,6 +40,7 @@ assert.notEqual(find("Engine > 3.10.")?.topic, original.topic);
 assert.equal(find("Engine > 3.9.")?.level, 2);
 assert.equal(find("Engine 最低版本要求从 3.9 提高到 3.10。")?.topic, original.topic);
 assert.equal(find("仅供预览：\nEngine >= 3.10.")?.level, 1);
+assert.match(find("仅供预览：\nEngine >= 3.10.")!.reason,/预览/);
 assert.equal(find("不再要求 Engine 3.10。"), null);
 assert.equal(find("Engine 3.9 is no longer supported.")?.level, 2);
 assert.equal(find("Engine >= 3.10. However, only in preview.")?.level, 1);

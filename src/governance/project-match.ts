@@ -108,7 +108,7 @@ export function matchImpact(match: DecisionMatch, title: string, text: string,
       const level = uncertain || match.type === "minimum" ? 1 : 2;
       if (candidate && candidate.level >= level) continue;
       const detail = change.operator === "drop" ? "原文提及停止支持" : "原文要求的版本高于";
-      const reason = detail + " " + match.subject + " " + match.value +
+      const reason = (prerelease ? "材料提及预览或实验版本，请核对是否适用。" : "") + detail + " " + match.subject + " " + match.value +
         (match.type === "minimum" ? "，需核实项目实际使用版本" : level === 1 ? "，适用范围或发布条件仍待核实" : "，请核对当前决定");
       const topic = sha256Hex(JSON.stringify([fold(match.subject), match.type, fold(match.value), platform, channel,
         change.operator, change.value, platforms, prerelease ? "preview" : uncertain ? "conditional" : "regular"]));

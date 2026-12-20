@@ -86,7 +86,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [pinRequest, setPinRequest] = useState(0);
   const [vaultPath, setVaultPath] = useState<string>();
   const [projectId, setProjectId] = useState<string>();
-  const returnLink = useRef<{linkId:string; top:number} | undefined>(undefined);
+  const returnLink = useRef<{projectId:string; linkId:string; top:number} | undefined>(undefined);
   const [inboxTab, setInboxTab] = useState<InboxTab>("items");
   const [proposalId, setProposalId] = useState<string>();
   const navigateInbox = (tab: InboxTab, id?: string) => {
