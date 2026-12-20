@@ -287,6 +287,14 @@ try {
     await clickConsole(page, "[data-project-highlight] button");
     await page.waitFor("document.querySelector('[data-project-impact] strong')?.innerText.includes('待核实')");
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"), announcement);
+    const originalQuote = await page.evalJs<{projectId:string;impactId:string;linkId:string;confirm:string}>(`(async()=>{
+      const post = async (op,body) => (await fetch('/api/projects/'+op,{method:'POST',
+        headers:{'content-type':'application/json'},body:JSON.stringify(body)})).json();
+      const {projectId,impactId,linkId} = (await post('highlight',{})).highlight;
+      const selected = {projectId,impactId,linkId};
+      return {...selected,confirm:(await post('quote',selected)).confirmation};
+    })()`);
+    assert.ok(originalQuote.confirm);
     for (const [i,value] of ["2.0","3.0"].entries()) {
       const quote = `Requires Quartz ${value}+.`;
       const heading = "Preview release:\n";
@@ -296,6 +304,8 @@ try {
     await eventually(async()=>db.prepare("SELECT 1 FROM project_observations WHERE impact_id IS NOT NULL LIMIT 1 OFFSET 1").get(),6000);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM project_impacts").get()?.n,1);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM watch_reminders").get()?.n,1);
+    assert.equal(await page.evalJs(`fetch('/api/projects/quote',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify(${JSON.stringify(originalQuote)})}).then(r=>r.status)`),409);
     console.log("PASS matching material and Watch, two observations, one card and one Watch reminder");
     await clickConsole(page, "[data-nav-view=chat]");
     await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
@@ -304,6 +314,9 @@ try {
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"),"Requires Quartz 3.0+.");
     assert.equal(await page.evalJs("document.querySelectorAll('[data-project-impact]').length"),1);
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact]').innerText.includes('预览或实验版本')"),true);
+    await clickConsole(page, "[data-project-impact] button", true);
+    await page.waitFor("!!document.querySelector('[data-quote-send]:disabled')");
+    assert.equal(await page.evalJs("document.querySelector('.project-quote').innerText.includes('关注观察不外发')"),true);
     await clickConsole(page, "[data-project-impact] button");
     await input(page, ".project-entry details[open] textarea", "正式版仍采用 Quartz 2.0");
     await clickConsole(page, "[data-project-confirm]");
@@ -530,8 +543,19 @@ try {
     await clickConsole(page, "[data-project-highlight] button");
     await page.waitFor("document.querySelector('[data-project-impact]')?.innerText.includes('Quartz')");
     await clickConsole(page, "[data-project-impact] button", true);
-    await page.waitFor("!!document.querySelector('[data-project-impact] button:disabled')");
+    await page.waitFor("!!document.querySelector('[data-quote-send]:enabled')");
+    assert.equal((await fake.stats()).totalPhysicalRequests, 0);
+    assert.ok(await page.evalJs("document.querySelector('.project-quote').innerText.includes('cognitive-fixture-router')"));
     await reviewConsoleThemes(page, evidenceDir, "projects-impact", "[data-project-impact]");
+    await fake.queue({watchMarkers:["应用兼容性验证","工具发布说明","兼容性公告","采用 Quartz 2.0","BuildKit","aegis-project-context"],
+      scripts:[{kind:"text",modelId:router,text:"最低要求可能高于现有版本，请检查适用范围。"}]});
+    await clickConsole(page,"[data-quote-send]");
+    await page.waitFor("!!document.querySelector('[data-quote-answer],.project-quote [role=alert]')");
+    assert.equal(await page.evalJs("document.querySelector('[data-quote-answer]')?.textContent"), "最低要求可能高于现有版本，请检查适用范围。");
+    assert.deepEqual((await fake.stats()).records[0]?.markerHits,{"采用 Quartz 2.0":1,BuildKit:1});
+    await reviewConsoleThemes(page,evidenceDir,"projects-quote-result",".project-quote");
+    assert.equal(await page.evalJs("JSON.stringify([location.href,localStorage,sessionStorage]).includes('BuildKit')"),false);
+    assert.equal(await page.evalJs("!!document.querySelector('[data-quote-send]')"),false);
     await clickConsole(page, "[data-project-impact] button");
     const editor = ".project-entry details[open] textarea";
     await input(page, editor, "采用 Quartz 3.0");
@@ -613,9 +637,9 @@ try {
       assert.equal(await target.evalJs("document.querySelector('.project-panel').textContent.includes('BuildKit')"), false);
       assert.equal(await target.evalJs("!!document.querySelector('[data-project-open]')"), false);
     }
-    assert.equal((await fake.stats()).totalPhysicalRequests, 0);
-    assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
-    console.log("Projects PASS: synthetic material, one highlight, disabled send, ignore, link, back focus, unlink, excerpt, two-tab revocation");
+    assert.equal((await fake.stats()).totalPhysicalRequests, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM budget_reservations WHERE owner_task_id NOT LIKE 'cognitive:quote:%'").get()?.n, 0);
+    console.log("Projects PASS: synthetic material, one highlight, confirmed single quote, ignore, link, back focus, unlink, excerpt, two-tab revocation");
     await focus(page);
     await clickConsole(page,"[data-project-continue]");
     await clickConsole(page,"[data-chat-project] summary");
@@ -652,7 +676,7 @@ try {
     await sendChunks(["重新核对","暂缓处理","禁止推送尾段"]);
     await clickConsole(page,"[data-project-revoke]");
     await page.waitFor("document.body.innerText.includes('已撤销背景授权')");
-    await eventually(async()=>db.prepare("SELECT count(*) n FROM budget_reservations WHERE state='SETTLED'").get()?.n===2);
+    await eventually(async()=>db.prepare("SELECT count(*) n FROM budget_reservations WHERE state='SETTLED' AND owner_task_id NOT LIKE 'cognitive:quote:%'").get()?.n===2);
     assert.equal(await page.evalJs("document.body.innerText.includes('禁止推送尾段')"),false);
     console.log("PASS project streaming, reload, midstream revoke");
   } finally {

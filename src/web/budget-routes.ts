@@ -77,7 +77,8 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
       const row = ownTaskAccounts.get(account);
       if (!row) return "历史任务";
       const owner = row.owner_task_id;
-      const kind = owner.startsWith("research:") ? "委托研究" : owner.startsWith("cognitive:radar:") ? "网页复查" :
+      const kind = owner.startsWith("research:") ? "委托研究" : owner.startsWith("cognitive:quote:") ? "原句核对" :
+        owner.startsWith("cognitive:radar:") ? "网页复查" :
         owner.startsWith("cognitive:") ? "资料整理" : row.purpose === "worker" ? "后台任务" :
         row.purpose === "compaction" ? "上下文压缩" : "对话";
       return kind + (/^\d+$/u.test(row.conversation_id) ? " #" + row.conversation_id : "") + " · " + row.charge_day;

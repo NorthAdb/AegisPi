@@ -15,7 +15,7 @@ export type Summary = { projectId: string; name: string; goal: string; revision:
 export async function projectPost<T>(action: string, body: unknown) {
   const session = currentSession();
   const { data, status } = await reqJson<T & { ok: boolean }>("/api/projects/" + action, {
-    method: "POST", cache: "no-store", body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+    method: "POST", cache: "no-store", body: JSON.stringify(body), signal: AbortSignal.timeout(action === "quote" ? 35000 : 15000),
   });
   if (session !== currentSession()) throw 401;
   if (!data.ok) {

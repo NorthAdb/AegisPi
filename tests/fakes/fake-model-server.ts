@@ -49,6 +49,7 @@ export interface ScriptedResponse {
   /** Optional progressive streaming chunks emitted sequentially with chunkDelayMs pauses. */
   chunks?: string[];
   chunkDelayMs?: number;
+  firstChunkBarrierKey?: string;
 }
 
 function parseArgs(argv: string[]): Record<string, string> {
@@ -440,6 +441,7 @@ const server = http.createServer(async (req, res) => {
               },
             ],
           });
+          if (i === 0 && script.firstChunkBarrierKey) notifyBarrierArrived(script.firstChunkBarrierKey);
           if (delayBetween > 0 && i < chunks.length - 1) {
             await new Promise((r) => setTimeout(r, delayBetween));
           }

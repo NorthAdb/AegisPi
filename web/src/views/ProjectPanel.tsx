@@ -3,6 +3,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { projectPost as post, projectsChanged, useProjectRefresh, type Impact, type SourceLink, type Summary } from "../client/projects";
 import { ProjectActivity, type SourceRestrictions } from "./ProjectActivity";
 import { ProjectHandoff } from "./ProjectHandoff";
+import { ProjectQuote } from "./ProjectQuote";
 import "./projects.css";
 
 const kinds = { progress: "进展", decision: "决定", constraint: "限制", pending: "待决", next: "下一步" };
@@ -295,12 +296,8 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
               <Button hierarchy="tertiary" disabled={dirty} onClick={() => inspect(i)}>用原句核对</Button>
               {dirty && <span>请先保存或放弃当前编辑，再处理提示。</span>}
             </div>
-            {preview === i.impactId && <div role="region" aria-label="本地核对预览">
-              <strong>本地预览 · 无可用发送目标</strong>
-              <p>请在本地核对决定和原句。项目背景授权不包含外部材料原句，暂不能发送。</p>
-              <Button hierarchy="secondary" disabled>发送</Button>
-              <Button hierarchy="tertiary" onClick={() => setPreview(undefined)}>关闭预览</Button>
-            </div>}
+            {!dirty && preview === i.impactId && <ProjectQuote key={i.linkId} projectId={project.projectId}
+              impact={i} decision={entry.body} close={() => setPreview(undefined)} />}
           </section>;
         })}
       </>}

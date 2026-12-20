@@ -7,6 +7,8 @@
 .project-panel :is(p,button) { white-space: pre-wrap; max-width: 100%; overflow-wrap: anywhere; height: auto; }
 .project-panel :is(h2,strong) { font-weight: 600; }
 .project-panel h2 { font-size: 20px; }
+.project-quote { display: grid; gap: 8px; min-width: 0; padding: 12px; background: var(--canvas);
+  border: 1px solid var(--line); border-radius: 10px; }
 .project-panel summary { cursor: pointer; color: var(--accent); }
 .project-panel :is(input:not([type=checkbox]),textarea,select) { display: block; margin-top: 4px; width: 100%; padding: 9px 12px;
   border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--canvas); }

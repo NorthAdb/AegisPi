@@ -12,6 +12,7 @@ import { archiveWindow } from "../capabilities/cognitive/archive-window.ts";
 import { clipWebText, rejectWebSecret } from "../capabilities/web/reader.ts";
 import { WebReadError } from "../capabilities/web/http.ts";
 import type { AegisHostRuntime } from "./harness.ts";
+import { createQuoteChecks } from "./project-quote.ts";
 import { createCognitiveJobAdapter, type CognitiveExecution, type CognitiveJobInput, type CognitivePhase } from "./pi-sdk/cognitive-job.ts";
 import type { createVaultWorkspace } from "./vault-workspace.ts";
 import { createCognitiveDisclosure, triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
@@ -454,6 +455,7 @@ export function createCognitivePipeline(options: {
     analyze: adapter.analyze,
   });
   return {
+    quoteCheck: createQuoteChecks(adapter.analyze),
     extension: adapter.extension, kick, startRadar: radar.start, pollRadar: radar.poll,
     stop() {
       stopping = true;

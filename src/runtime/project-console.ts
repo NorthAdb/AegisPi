@@ -10,6 +10,7 @@ import { hasActiveScopeAccess } from "../governance/access.ts";
 import type { HandoffAction } from "./project-handoff.ts";
 import { projectContext, projectDisclosure } from "./project-context.ts";
 import { forgetProjectConfirmation, projectRecord } from "../governance/project-disclosure.ts";
+import type { QuoteCheck } from "./project-quote.ts";
 
 export { ProjectError };
 
@@ -26,7 +27,8 @@ export function startProjectUpdates(host:AegisHostRuntime) {
   return () => clearInterval(timer);
 }
 
-const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context", ProjectAction[]> = {
+const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context" | "quote", ProjectAction[]> = {
+  quote: ["read"],
   context: ["read"],
   handoff: ["read"],
   list: ["list", "read"],
@@ -38,7 +40,7 @@ const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "han
 
 export function projectConsole(host: AegisHostRuntime, principalId: string, current: () => boolean,
   consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown,
-  handoff: HandoffAction, session:string) {
+  handoff: HandoffAction, session:string, quoteCheck?: QuoteCheck, signal?: AbortSignal) {
   const owner = { principalId, scopeId: host.config.defaultScopeId ?? "scope:default" };
   const access = projectSources(host,owner);
   const store = createProjectStore(host.govDb, (target, action) =>
@@ -46,6 +48,10 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
   const invalid = () => new ProjectError(400, "invalid_project_input");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
   const config = host.config;
+  if (operation === "quote") {
+    if (!quoteCheck) throw new ProjectError(403,"project_forbidden");
+    return quoteCheck({host, owner, session, current, guard, signal}, input as Record<string,unknown>);
+  }
   if (operation === "context") {
     const {conversationId,runtimeEpoch,confirm,revoke} = input as Record<string,unknown>;
     if (Object.keys(input).length !== (confirm!==undefined || revoke!==undefined ? 3 : 2) ||

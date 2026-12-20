@@ -20,6 +20,9 @@ type RadarRequest = { prompt: string; payload: string; signal: AbortSignal; auth
   // Host-generated identity of a persisted watch check. Unlike the legacy
   // radar path, H02 needs the exact response before any JSON extraction.
   watchRequestId?: string;
+  // Only the in-memory caller can bind a one-shot check to its actual session.
+  prepareQuote?: (conversationId: string) => void;
+  quoteConversation?: string;
   output?: { value: unknown; costMu: number } };
 
 type DisclosureCheck = (actual: VaultDestination) => void;
@@ -126,7 +129,12 @@ export function createCognitiveJobAdapter(options: {
         const model = slot && models.getModel(slot.provider, slot.modelId);
         if (request && !request.signal.aborted && slot && model &&
             request.authorized() && hasActiveScopeAccess(host.govDb, record.input.scopeId, record.input.principalId)) {
-          const budgetId = "cognitive:radar:" + record.input.requestId;
+          if (request.prepareQuote) {
+            // A repeated phase must not inherit the first attempt's in-memory permission.
+            if (request.quoteConversation !== String(record.conversationId)) throw new Error("quote_not_active");
+            delete request.quoteConversation;
+          }
+          const budgetId = (request.prepareQuote ? "cognitive:quote:" : "cognitive:radar:") + record.input.requestId;
           host.bindPiTaskBudgetOwner(Number(record.id), Number(record.conversationId), budgetId, "router");
           const signal = AbortSignal.any(context.abortSignal ? [request.signal, context.abortSignal] : [request.signal]);
           const check: DisclosureCheck = actual => {
@@ -144,7 +152,7 @@ export function createCognitiveJobAdapter(options: {
           if (response.stopReason === "stop" && request.authorized()) {
             try {
               const raw = response.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
-              const value: unknown = request.watchRequestId ? raw : JSON.parse(raw);
+              const value: unknown = request.watchRequestId || request.prepareQuote ? raw : JSON.parse(raw);
               const totals = host.govDb.prepare(`SELECT coalesce(sum(actual_mu), 0) AS cost FROM budget_reservations b
                 WHERE runtime_epoch = ? AND owner_task_id = ? AND
                   (state = 'SETTLED' OR (state = 'CHARGED_BOUND' AND ${correctedBillSql("b")}))`).get(host.runtimeEpoch, budgetId);
@@ -175,7 +183,7 @@ export function createCognitiveJobAdapter(options: {
   }
   return {
     extension: defineExtension({ name: kind, tasks: [task, radarTask, ...(options.research ? [options.research] : [])] }),
-    async analyze(owner: CognitiveOwner, input: Omit<RadarRequest, "output">) {
+    async analyze(owner: CognitiveOwner, input: Omit<RadarRequest, "output" | "quoteConversation">) {
       const host = options.host();
       const requestId = input.watchRequestId ?? randomUUID();
       if (radarRequests.has(requestId)) throw new Error("radar_request_busy");
@@ -183,7 +191,13 @@ export function createCognitiveJobAdapter(options: {
       const request: RadarRequest = { ...input, signal };
       radarRequests.set(requestId, request);
       try {
-        const conversation = await host.createManagedConversation({ ...owner, budgetTaskId: "cognitive:radar:" + requestId });
+        const budgetTaskId = (input.prepareQuote ? "cognitive:quote:" : "cognitive:radar:") + requestId;
+        const conversation = await host.createManagedConversation({ ...owner, budgetTaskId });
+        signal.throwIfAborted();
+        if (input.prepareQuote) {
+          input.prepareQuote(String(conversation.id));
+          request.quoteConversation = String(conversation.id);
+        }
         signal.throwIfAborted();
         const id = await host.harness.commit((tx) => tx.createTask(radarTask, { ...owner, requestId },
           { conversationId: conversation.id, ownership: { kind: "conversation" }, background: true, abandonOnRestart: true }), BACKGROUND_CONTEXT);

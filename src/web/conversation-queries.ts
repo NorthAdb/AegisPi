@@ -14,12 +14,13 @@ export function conversationVisibility(config: QueryConfig) {
   ).get());
   const conversationManagement = hasConversationMetadata && config.host.config.egressPolicy?.stage === 3;
   const conversationMetadataJoin = hasConversationMetadata ? "LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)" : "";
-  // A research conversation is an execution identity, never a chat thread
+  // A research or quote conversation is an execution identity, never a chat thread
   // or a second route to task metadata, live deltas or activity snapshots.
   const visibleConversation = (hasConversationMetadata ? "AND m.deleted_at IS NULL" : "") +
-    (config.cognitive ? " AND NOT EXISTS (SELECT 1 FROM budget_task_bindings b WHERE b.runtime_epoch=c.runtime_epoch " +
-      "AND b.binding_kind='CONVERSATION' AND b.binding_key=c.conversation_id AND (b.owner_task_id LIKE 'research:%' " +
-      "OR EXISTS (SELECT 1 FROM watch_checks wc WHERE wc.owner_task_id=b.owner_task_id)))" : "");
+    (config.cognitive || conversationManagement ? " AND NOT EXISTS (SELECT 1 FROM budget_task_bindings b WHERE b.runtime_epoch=c.runtime_epoch " +
+      "AND b.binding_kind='CONVERSATION' AND b.binding_key=c.conversation_id AND (b.owner_task_id LIKE 'cognitive:quote:%' " +
+      (config.cognitive ? "OR b.owner_task_id LIKE 'research:%' OR EXISTS (SELECT 1 FROM watch_checks wc WHERE wc.owner_task_id=b.owner_task_id)" : "") +
+      "))" : "");
   return { hasConversationMetadata, conversationManagement, conversationMetadataJoin, visibleConversation };
 }
 
@@ -30,6 +31,17 @@ export function registerConversationQueries(
   workflowEnabled: boolean,
 ) {
   const { hasConversationMetadata, conversationManagement, conversationMetadataJoin, visibleConversation } = visibility;
+  // A quote check is a private execution identity even if its budget label reveals the ID.
+  // Cover direct writes as well as reads that do not go through visibleConversation.
+  app.use("/api/conversations/:id/*", async (c, next) => {
+    const id = c.req.param("id");
+    if (conversationManagement && /^\d+$/.test(id)) {
+      const epoch = c.req.method === "GET" ? c.req.query("epoch") : undefined;
+      if (config.host.getConversationBudgetTaskId(id, epoch)?.startsWith("cognitive:quote:"))
+        return c.json({ ok: false, code: "forbidden" }, 403);
+    }
+    await next();
+  });
   app.get("/api/conversations", (c) => {
     const session = c.get("authSession");
     const activeEpoch = config.host.runtimeEpoch;

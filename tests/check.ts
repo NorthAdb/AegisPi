@@ -9,7 +9,7 @@ export const checks = {
     "tests/check-infrastructure.ts",
     "tests/architecture/cli-boundary.ts", "tests/vault/privacy.ts"],
   access: ["权限 · SDK、信任档、Vault 授权和模型披露",
-    "tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts",
+    "tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts", "tests/runtime/project-quote.ts",
     "tests/runtime/sdk-compat.ts", "tests/security/trust-profile-and-vault-writer.ts",
     "tests/vault/ledger.ts", "tests/vault/cognitive-disclosure.ts"],
   inbox: ["收件箱 · 批量投递、归档与崩溃恢复",
