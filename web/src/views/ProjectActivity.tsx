@@ -68,7 +68,7 @@ function SourcePicker({ save, vault }: Pick<Props, "save" | "vault">) {
     </div>}
     {selected && <div className="project-entry">
       <strong>{selected.title}</strong>
-      <small>版本 {selected.version}</small>
+      <small>{selected.kind === "conversation" && selected.version === "empty" ? "当前无可摘取消息" : "版本 " + selected.version}</small>
       <blockquote>{selected.excerpt}</blockquote>
       {allowExcerpt && <label>摘取进展（可选，粘贴连续原文）
         <textarea data-project-excerpt value={excerpt} maxLength={1200} onChange={e => setExcerpt(e.target.value)} /></label>}
@@ -90,7 +90,7 @@ export function ProjectActivity({ links, active, openSource, save, vault, restri
         <strong>{sourceLabels[link.kind]} · {link.title}</strong>
         <span>{new Date(link.linkedAt).toLocaleString()}</span>
       </div>
-      <small>版本 {link.version}</small>
+      <small>{link.kind === "conversation" && link.version === "empty" ? "关联时无可摘取消息" : "版本 " + link.version}</small>
       {link.excerpt && <blockquote>{link.excerpt}</blockquote>}
       {!!link.activities?.length && <details>
         <summary>查看活动 · {link.activities.length}</summary>

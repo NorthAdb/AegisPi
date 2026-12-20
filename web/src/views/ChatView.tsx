@@ -85,7 +85,7 @@ interface ChatViewProps {
   onOpenModelSettings?: () => void;
   onThinking: (state: { conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null) => void;
   onOpenAuditLog?: (target: { runId: string }) => void;
-  runTarget?: { runId?: string; triggerId?: string };
+  runTarget?: { runId?: string; triggerId?: string; entryId?: number };
   creatingConversation: boolean;
   onSubmitted: (id: string, epoch: string) => Promise<void>;
   onBudgetRefresh: () => Promise<void>;
@@ -237,10 +237,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => { active = false; };
   }, []);
 
+  const visitedTarget = useRef<typeof runTarget>(undefined);
   useLayoutEffect(() => {
     const stream = chatStream.current;
+    if (stream && runTarget?.entryId !== undefined && runTarget !== visitedTarget.current &&
+        snapshotConversationId && snapshotConversationId === selectedConversationId) {
+      visitedTarget.current = runTarget;
+      const entry = stream.querySelector<HTMLElement>('[data-chat-entry="' + runTarget.entryId + '"]');
+      if (entry) {
+        followLatest.current = false;
+        entry.tabIndex = -1;
+        entry.focus({preventScroll:true});
+        entry.scrollIntoView({block:"center",behavior:"instant"});
+        return;
+      }
+      onToast("当前对话未显示关联消息，请返回项目核对原摘录。");
+    }
     if (stream && followLatest.current) stream.scrollTop = stream.scrollHeight;
-  }, [snapshot]);
+  }, [snapshot, runTarget, selectedConversationId]);
 
   useEffect(() => {
     if (reservationStates) void onBudgetRefresh().catch(() => {});
@@ -749,7 +763,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="chat-compaction-body"><ChatMarkdown text={compactionSummary} /></div>
                 </details>
               ) : <>
-                <div className="chat-user-message" data-message-role="user">
+                <div className="chat-user-message" data-message-role="user" data-chat-entry={turn.user.entryId}>
                   {userRedacted ? (
                     <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span>
                   ) : userPlainText}
@@ -788,7 +802,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   : extractPlainMessageText(message.content);
                 if (!message.failed && !message.truncated && !content.trim()) return null;
                 const answerRedacted = content.trim() === REDACTED_MARKER;
-                return <div className="chat-answer" data-message-role={message.role} key={index}>
+                return <div className="chat-answer" data-message-role={message.role} data-chat-entry={message.entryId} key={index}>
                   {message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
                     message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :

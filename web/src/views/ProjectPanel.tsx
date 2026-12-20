@@ -140,7 +140,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     return () => { generation.current++; };
   }, [initialId]);
   useEffect(() => {
-    if (!project || hidden || busy || !returnLink.current) return;
+    if (!project || project.projectId !== initialId || hidden || busy || !returnLink.current) return;
     const { linkId, top } = returnLink.current;
     returnLink.current = undefined;
     const button = document.querySelector<HTMLButtonElement>('[data-project-open="' + CSS.escape(linkId) + '"]');
@@ -153,7 +153,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     const page = button.closest<HTMLElement>("[data-view-panel=workspace]");
     if (page) page.scrollTop += button.getBoundingClientRect().top - top;
     button.scrollIntoView({ block: "nearest", behavior: "instant" });
-  }, [project, hidden, busy, returnLink]);
+  }, [project, initialId, hidden, busy, returnLink]);
   function hide() {
     generation.current++; setHidden(true); setPreview(undefined); setBusy(lock.current);
   }
@@ -165,6 +165,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       const current = project ? (await post<{ project: Project }>("detail", { projectId: project.projectId })).project : undefined;
       if (generation.current !== token) return;
       setHidden(false); setList(projects);
+      if (hidden) setError("");
       if (!current) return;
       if (JSON.stringify(project) !== JSON.stringify(current)) {
         setPreview(undefined);
@@ -240,8 +241,8 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       <span role="status">{busy ? "正在处理…" : notice}</span>
     </div>
     {error && <p role="alert">{error}</p>}
-    {!list.length && !error && !busy && mode === "view" && <p>建一个项目，记下目标、决定和限制。无需绑定知识库。</p>}
-    {hidden && <p role="status">正在核对项目权限，离线时暂停显示。</p>}
+    {!hidden && !list.length && !error && !busy && mode === "view" && <p>建一个项目，记下目标、决定和限制。无需绑定知识库。</p>}
+    {hidden && !error && <p role="status">正在核对项目权限，离线时暂停显示。</p>}
     {!hidden && !!list.length && <div className="project-actions project-switcher" role="group" aria-label="切换项目">{list.map(p =>
       <Button key={p.projectId} disabled={dirty} data-project-id={p.projectId} aria-pressed={p.projectId === project?.projectId}
         hierarchy={p.projectId === project?.projectId ? "primary" : "tertiary"}

@@ -123,7 +123,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [modelChoices, setModelChoices] = useState<string[]>([]);
   const switchingModel = useRef(false);
   const [auditTarget, setAuditTarget] = useState<{ runId?: string; triggerId?: string }>();
-  const [runTarget, setRunTarget] = useState<{ runId?: string; triggerId?: string }>();
+  const [runTarget, setRunTarget] = useState<{ runId?: string; triggerId?: string; entryId?: number }>();
 
   const [activeView, setActiveView] = useState<ViewId>("chat");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -307,6 +307,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   }, [refreshBudget]);
 
   const restoreNavigation = (owner: string, allowPrivacy = false) => {
+    setRunTarget(target => target?.entryId === undefined ? target : undefined);
     if (allowPrivacy && (location.hash === "#workspace/privacy-worker" || location.hash === "#workspace/privacy-router")) {
       setSettingsSection(location.hash.endsWith("-worker") ? "privacy-worker" : "privacy-router");
     }
@@ -360,6 +361,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   };
 
   const changeView = (view: ViewId) => {
+    setRunTarget(target => target?.entryId === undefined ? target : undefined);
     setProjectId(undefined);
     if (view !== "workspace") setFocusSearch(0);
     setPinRequest(0);
@@ -370,7 +372,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     void refreshGlobalData().catch(() => showToast("连接未恢复，稍后可重试。"));
   };
 
-  const openConversation = (id: string, target?: { runId?: string; triggerId?: string }) => {
+  const openConversation = (id: string, target?: { runId?: string; triggerId?: string; entryId?: number }) => {
     selectionSeqRef.current += 1;
     selectedIdRef.current = id;
     setRunTarget(target);
@@ -716,7 +718,11 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
               openSource={source => {
                 switch (source.kind) {
                   case "material": openCognitiveItem(source.id); break;
-                  case "conversation": openConversation(source.id); break;
+                  case "conversation": {
+                    const entryId = Number(source.version.split(":")[0]);
+                    openConversation(source.id, Number.isSafeInteger(entryId) ? { entryId } : undefined);
+                    break;
+                  }
                   case "wiki": openVaultFile(source.id); break;
                   case "research": setResearchTarget({ taskId: source.id, revision: Number(source.version) }); break;
                   case "watch": setWatchTarget({ watchId: source.id }); break;

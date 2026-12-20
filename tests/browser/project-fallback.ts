@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { AegisHostRuntime } from "../../src/runtime/harness.ts";
+import { startWebServer } from "../../src/web/server.ts";
+import { startFakeModelServer } from "../fakes/client.ts";
+import { openCognitiveFixture, tokens } from "../fakes/cognitive-fixture.ts";
+import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+
+const { evidenceDir } = parseTestArgs(process.argv.slice(2));
+const root = mkdtempSync(path.join(tmpdir(), "aegis-project-fallback-"));
+const fake = await startFakeModelServer(path.join(root, "fake"));
+let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
+try {
+  browser = await launchReliableHeadlessBrowser();
+  const { cdp } = browser;
+  await watchConsole(cdp);
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument",{source:`(() => {
+    window.markerLogged = false;
+    for (const name of ["debug","info","log","warn","error"]) {
+      const original = console[name];
+      console[name] = (...args) => {
+        if (args.some(a => /严格档隔离标记|离线接续标记/.test(String(a)))) window.markerLogged = true;
+        original.apply(console,args);
+      };
+    }
+  })()`});
+  async function checkStorage() {
+    await cdp.waitFor("!!navigator.serviceWorker.controller", 20000);
+    assert.equal(await cdp.evalJs(`(async () => {
+      const names = await caches.keys();
+      if (!names.length || names.includes("aegispi-static-fixture-old") || window.markerLogged) return false;
+      const sensitive = /严格档隔离标记|离线接续标记/;
+      if (sensitive.test(JSON.stringify([decodeURI(location.href),history.state,localStorage,sessionStorage]))) return false;
+      for (const name of names) {
+        const cache = await caches.open(name);
+        for (const key of await cache.keys()) {
+          if (new URL(key.url).pathname.startsWith("/api/") || sensitive.test(decodeURI(key.url)) ||
+              sensitive.test(await (await cache.match(key)).text())) return false;
+        }
+      }
+      return true;
+    })()`),true);
+  }
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  const click = (selector: string) => clickConsole(cdp, selector);
+  const input = async (selector: string, text: string) => {
+    await click(selector);
+    await cdp.send("Input.insertText", { text });
+  };
+  async function projects() {
+    await click("[data-nav-view=workspace]");
+    await cdp.waitFor("!!document.querySelector('[data-action=open-topics]')");
+    if (!await cdp.evalJs("!!document.querySelector('.project-panel')")) await click("[data-action=open-topics]");
+  }
+  async function login(token: string) {
+    await input("[data-login-token]", token);
+    await click("[data-action=login]");
+    await projects();
+  }
+  async function create(title: string) {
+    await click("[data-project-new]:enabled");
+    await input("[data-project-name]", title);
+    await input("[data-project-goal]", "核对数据导出边界");
+    await click("[data-project-save]");
+    await cdp.waitFor("!!document.querySelector('[data-project-edit]:enabled')");
+    assert.equal(await cdp.evalJs("document.querySelector('[data-project-alerts]').disabled"), true);
+    await click("[data-project-picker] summary");
+    await cdp.waitFor("document.querySelector('[data-project-picker]')?.innerText.includes('当前可关联对话')");
+    assert.deepEqual(await cdp.evalJs("Array.from(document.querySelectorAll('[data-project-picker] option:enabled'), o=>o.value)"), ["conversation"]);
+    assert.equal(await cdp.evalJs("document.querySelectorAll('[data-project-picker] option:disabled').length"), 4);
+  }
+
+  mkdirSync(path.join(root,"vault"));
+  const strict = await openCognitiveFixture(path.join(root,"strict"),path.join(root,"vault"),fake.baseUrl,
+    undefined,{ strict:true, now:Date.now() });
+  try {
+    await cdp.send("Page.navigate", { url: strict.origin + "/offline.html" });
+    await cdp.waitFor("document.body?.innerText.includes('本机 AegisPi 服务离线')");
+    await cdp.evalJs("caches.open('aegispi-static-fixture-old').then(c=>c.put('/api/projects/detail',new Response('严格档隔离标记'))).then(()=>true)");
+    await cdp.send("Page.navigate", { url: strict.origin });
+    await login(tokens.owner);
+    await create("严格档隔离标记");
+    await reviewConsoleThemes(cdp, evidenceDir, "strict-project", "[data-project-picker]");
+    await click("[data-action=logout]");
+    await login(tokens.observer);
+    await checkStorage();
+    await cdp.waitFor("document.querySelector('.project-panel [role=alert]')?.innerText.includes('访问权限')");
+    assert.equal(await cdp.evalJs("!!document.querySelector('[data-project-new]:disabled')"), true);
+    assert.equal(await cdp.evalJs("document.body.innerText.includes('严格档隔离标记')"), false);
+    await reviewConsoleThemes(cdp, evidenceDir, "observer-denied", ".project-panel");
+    strict.host.govDb.prepare("UPDATE scopes SET allowed_principals_json=?,scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'")
+      .run(JSON.stringify(["owner","observer"]));
+    await click(".project-panel [data-project-new] + button");
+    await cdp.waitFor("!!document.querySelector('[data-project-new]:enabled')");
+    assert.equal(await cdp.evalJs("!!document.querySelector('.project-panel [role=alert], [data-project-id]')"), false);
+    await create("独立身份记录");
+    assert.equal(await cdp.evalJs("document.body.innerText.includes('严格档隔离标记')"), false);
+    assert.equal((await fake.stats()).totalPhysicalRequests, 0);
+    await click("[data-action=logout]");
+    await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+    console.log("PASS strict, observer denied then granted, isolated project, conversation only, 0 calls");
+  } finally { await strict.close(); }
+
+  const vault = new HostCredentialVault();
+  const router = "fallback-router", summary = "fallback-summary";
+  vault.registerSlot({ slotId:"fixture", provider:"fake-local", allowedBaseUrls:[fake.baseUrl],
+    allowedModelIds:[router,summary], priceVersion:"fixture" }, "SYNTHETIC_FALLBACK_MODEL");
+  const slot = { provider:"fake-local", baseUrl:fake.baseUrl, credentialSlotId:"fixture", outboundAuthorized:true,
+    contextWindow:8192, maxTokens:512, priceSchedule:{ priceVersion:"fixture", inputPerMTokMu:0, outputPerMTokMu:0,
+      syntheticFixedUpperMu:100, syntheticFixedActualMu:60 } };
+  const host = await AegisHostRuntime.start({ dataDir:path.join(root,"plain"), vault, egressPolicy:{stage:3},
+    smtpConfig:{host:"127.0.0.1",port:9,fromAddress:"fixture@local.test"},
+    modelSlots:[{...slot,slotName:"router",modelId:router},{...slot,slotName:"summary",modelId:summary,pool:"summary"}] });
+  try {
+    const web = await startWebServer({ host, uiMode:"stage2", port:0, consoleToken:tokens.owner });
+    try {
+      await cdp.send("Page.navigate", { url:web.baseUrl });
+      await login(tokens.owner);
+      const marker = "离线接续标记";
+      await create(marker);
+      await input("[data-project-quick]", "已完成本地格式检查");
+      await click("[data-project-confirm]");
+      await cdp.waitFor("document.querySelector('article.project-entry')?.innerText.includes('已完成本地格式检查')");
+      await click("[data-project-continue]");
+      await cdp.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.includes('仅关联')");
+      await fake.queue({watchMarkers:[marker,"aegis-project-context"], scripts:[
+        {kind:"text",modelId:router,text:"本轮回复保留"},
+        {kind:"text",modelId:summary,text:"invalid-summary-json"}]});
+      await input("[data-chat-input]", "本轮对话测试");
+      await click("[data-action=send-chat]:enabled");
+      await cdp.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('本轮回复保留')");
+      await cdp.evalJs("window.confirm = () => true");
+      await click("[data-action=conversation-handoff]:enabled");
+      await cdp.waitFor("document.body.innerText.includes('未能生成交接，可在当前对话继续')");
+      assert.equal(await cdp.evalJs("document.querySelector('[data-chat-stream]').innerText.includes('本轮回复保留')"),true);
+      assert.equal(host.govDb.prepare("SELECT count(*) n FROM audit_events WHERE event_type='conversation_handoff_created'").get()?.n,0);
+      await projects();
+      await click("[data-project-id]:enabled");
+      await click("[data-project-handoff] summary");
+      await input("[data-handoff-target]", "本地合成助手");
+      await click("[data-handoff-purpose]");
+      for (const key of ["ArrowDown","Enter"]) {
+        await cdp.send("Input.dispatchKeyEvent",{type:"keyDown",key,code:key,windowsVirtualKeyCode:key==="Enter"?13:40});
+        await cdp.send("Input.dispatchKeyEvent",{type:"keyUp",key,code:key});
+      }
+      for (let i=0;i<2;i++) await click("[data-handoff-field]:not(:checked)");
+      await click("[data-handoff-preview]");
+      const preview = await cdp.waitFor<string>("document.querySelector('[data-handoff-text]')?.textContent");
+      for (const part of [marker,"已完成本地格式检查","目标阶段","核实进展","确认决定及原因","有效限制","待核实与下一步","依据指针","未包含"]) assert.ok(preview.includes(part),part);
+      assert.doesNotMatch(preview,/本轮回复保留|invalid-summary-json/);
+      await cdp.evalJs("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.testCopy=text}}}); true");
+      await click("[data-handoff-copy]:enabled");
+      await cdp.waitFor("document.querySelector('[data-handoff-notice]')?.innerText.includes('已复制')");
+      assert.equal(await cdp.evalJs("window.testCopy"), preview);
+      await reviewConsoleThemes(cdp,evidenceDir,"summary-fallback","[data-handoff-notice]");
+      await checkStorage();
+      const stats = await fake.stats();
+      assert.deepEqual(stats.records.map(r=>r.model),[router,summary]);
+      assert.ok(stats.records.every(r=>!r.markerHits?.[marker] && !r.markerHits?.["aegis-project-context"]));
+      console.log("PASS E11 malformed summary, original retained, six fields copied locally, router 1 summary 1 export 0");
+    } finally { await browser.close(); browser = undefined; await web.close(); }
+  } finally { await host.close(); }
+} finally {
+  await browser?.close();
+  await fake.stop();
+  await rmDirWithRetry(root);
+}

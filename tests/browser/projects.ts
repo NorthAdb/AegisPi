@@ -1,3 +1,9 @@
+import { verifyProjectReturn } from "../support/project-viewer.ts";
+import { createResearchTask, finishResearchTask, startResearchTask } from "../../src/governance/research.ts";
+import { createWatchStore } from "../../src/governance/watch.ts";
+import { createResearchEvidence } from "../../src/runtime/research-evidence.ts";
+import { createWatchEvidence } from "../../src/runtime/watch-evidence.ts";
+import { intent } from "../follow/store-fixture.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,7 +70,7 @@ async function projectAction(page: MinimalCdpClient, title: string) {
   await clickConsole(page, selector);
 }
 
-async function verifyHandoff(page: MinimalCdpClient, title: string) {
+async function verifyHandoff(page: MinimalCdpClient, title: string, expected = ["不得联网", "缓存大小"], fieldCount = 6) {
   // Intercept only this page's clipboard boundary. Never overwrite the operator's clipboard.
   await page.evalJs(`(() => {
     window.testClipboard = [];
@@ -78,18 +84,18 @@ async function verifyHandoff(page: MinimalCdpClient, title: string) {
   assert.equal(await page.evalJs("document.querySelectorAll('[data-project-handoff]').length"), 1);
   await clickConsole(page, "[data-project-handoff] summary");
   await page.waitFor("!!document.querySelector('[data-project-handoff][open]')", 2000);
-  await reviewConsoleThemes(page, evidenceDir, "projects-handoff-form", "[data-project-handoff]");
+  await reviewConsoleThemes(page, evidenceDir, fieldCount===6 ? "projects-handoff-form" : "pipeline-form", "[data-project-handoff]");
   await input(page, "[data-handoff-target]", "合成评审工具");
   await nextOption(page, "[data-handoff-purpose]");
   assert.equal(await page.evalJs("document.querySelector('[data-handoff-preview]').disabled"), true);
   assert.equal(await page.evalJs("document.querySelectorAll('[data-handoff-field]:checked').length"), 0);
   const count = await page.evalJs<number>("document.querySelectorAll('[data-handoff-field]').length");
-  assert.equal(count, 6);
+  assert.equal(count, fieldCount);
   for (let i = 0; i < count; i++) await clickConsole(page, "[data-handoff-field]:not(:checked)");
   await clickConsole(page, "[data-handoff-lines]");
   await clickConsole(page, "[data-handoff-preview]");
   const first = await page.waitFor<string>("document.querySelector('[data-handoff-text]')?.textContent");
-  for (const heading of ["目标阶段", "核实进展", "确认决定及原因", "有效限制", "待核实与下一步", "依据指针", title, "不得联网", "缓存大小"]) {
+  for (const heading of ["目标阶段", "核实进展", "确认决定及原因", "有效限制", "待核实与下一步", "依据指针", title, ...expected]) {
     assert.ok(first.includes(heading), heading);
   }
   await nextOption(page, "[data-handoff-purpose]");
@@ -103,7 +109,7 @@ async function verifyHandoff(page: MinimalCdpClient, title: string) {
   await page.waitFor("document.querySelector('[data-handoff-notice]')?.innerText.includes('复制失败')");
   assert.equal(await page.evalJs("document.querySelector('[data-handoff-text]').textContent"), review);
   assert.equal(await page.evalJs("document.querySelector('[data-handoff-copy]').disabled"), true);
-  await reviewConsoleThemes(page, evidenceDir, "projects-handoff", "[data-handoff-text]");
+  await reviewConsoleThemes(page, evidenceDir, fieldCount===6 ? "projects-handoff" : "pipeline-handoff", "[data-handoff-text]");
   await page.evalJs("window.testDenyCopy = false");
   await clickConsole(page, "[data-handoff-preview]");
   await clickConsole(page, "[data-handoff-copy]:enabled");
@@ -270,7 +276,91 @@ try {
     await clickConsole(page, "[data-nav-view=memory]");
     await page.waitFor("document.querySelector('[data-usage=today] [data-tokens]')?.dataset.tokens === '100'");
     assert.equal((await intake.stats()).totalPhysicalRequests, 1);
-    console.log("PASS browser intake → preview notice → corrected decision → 100 tokens, one triage only");
+    await clickConsole(page, "[data-nav-view=workspace]");
+    await clickConsole(page, "[data-action=open-topics]");
+    await clickConsole(page, "[data-project-id]");
+    await input(page,"[data-project-quick]","新限制：仅在隔离环境验证");
+    await clickConsole(page,boxes);
+    await clickConsole(page,"[data-project-confirm]");
+    await page.waitFor("document.querySelector('.project-panel')?.innerText.includes('仅在隔离环境验证') && !document.querySelector('[data-project-confirm]')");
+    await verifyHandoff(page, "发布条件核对", ["正式版仍采用 Quartz 2.0","仅在隔离环境验证"],3);
+    await clickConsole(page, "[data-project-continue]");
+    await clickConsole(page, "[data-chat-project] summary");
+    await clickConsole(page, "[data-project-review]:enabled");
+    await page.waitFor("document.querySelector('[data-project-payload]')?.textContent.includes('正式版仍采用 Quartz 2.0')");
+    assert.equal(await page.evalJs("document.querySelector('[data-project-payload]').textContent.includes('仅在隔离环境验证')"),true);
+    assert.equal(await page.evalJs("document.querySelector('[data-project-payload]').textContent.includes('Preview release')"),false);
+    await clickConsole(page, "[data-project-consent]");
+    await page.waitFor("!!document.querySelector('[data-project-revoke]')");
+    await intake.queue({scripts:[{modelId:router,kind:"text",text:"已核对正式版",usage:{prompt_tokens:26,completion_tokens:4}}]});
+    await input(page,"[data-chat-input]","继续核对");
+    await clickConsole(page,"[data-action=send-chat]:enabled");
+    await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('已核对正式版')");
+    await clickConsole(page,"[data-nav-view=memory]");
+    await page.waitFor("document.querySelector('[data-usage=today] [data-tokens]')?.dataset.tokens === '130'");
+    assert.equal((await intake.stats()).totalPhysicalRequests,2);
+    console.log("PASS intake → correction → handoff → new chat → 130 tokens");
+    const runtime = pipeline.host;
+    const actor = {...owner,vaultBinding:runtime.config.vaultWorkspace!.binding(db,owner).id};
+    const now = Date.now();
+    const question = "Maple 4.2 在 Windows 下是否实测？";
+    const task = createResearchTask(db, { ...actor, now, runtimeEpoch:runtime.runtimeEpoch, receipt:"report", intentHash:sha256Hex(question),
+      request:{entry:"chat", question, itemIds:[], pages:[], extraPages:[], materials:[], urls:[],
+        target:{provider:"fake-local",modelId:"fixture",baseUrl:intake.baseUrl,slotName:"router"},
+        tools:["locate"],maxTools:1,maxModels:1,maxCostMu:100,deadlineAt:now+60000}});
+    const report = createResearchEvidence(runtime,actor).report(startResearchTask(db,task,now));
+    finishResearchTask(db,task,{status:"partial",reason:"fixture",report:{...report,question},now});
+    const spec = intent(task);
+    spec.origin.gapIndex = report.nextChecks.indexOf("待复验：Maple 4.2 Windows");
+    const originSnapshot = createWatchEvidence(runtime,actor,()=>{}).resolve(spec.origin);
+    createWatchStore(db).create({...spec,now,originSnapshot,rule:{...spec.rule,subject:"Maple 4.2",scope:"",metric:"JDK",unit:"版",threshold:"11.0"}});
+    await clickConsole(page, "[data-nav-view=workspace]");
+    await clickConsole(page, "[data-action=open-topics]");
+    await clickConsole(page, "[data-project-id]");
+    for (const [kind,viewer] of [
+      ["conversation","document.querySelector('[data-chat-stream]')?.innerText.includes('已核对正式版')"],
+      ["research","document.querySelector('[data-research-status]')?.innerText.includes('Maple 4.2')"],
+      ["watch","document.querySelector('[data-watch-detail]')?.innerText.includes('Maple 4.2')"]
+    ] as const) {
+      if (kind !== "conversation") {
+        await clickConsole(page, "[data-project-picker] summary");
+        await page.evalJs(`(() => { const select = document.querySelector('[data-project-picker] select');
+          select.value='${kind}'; select.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+        await clickConsole(page, "[data-project-picker] form button");
+        await clickConsole(page, "[data-project-result]");
+        await clickConsole(page, "[data-project-link]");
+      }
+      const link = await eventually(async()=>db.prepare("SELECT link_id FROM project_sources WHERE kind=? AND detached_at IS NULL").get(kind));
+      await verifyProjectReturn(page,String(link.link_id),viewer);
+      console.log("PASS project return",kind);
+    }
+    assert.equal((await intake.stats()).totalPhysicalRequests,2);
+    // Link a non-empty conversation, then advance its tail before navigating from the project.
+    await clickConsole(page,"[data-nav-view=chat]");
+    await clickConsole(page,"[data-action=new-conversation]");
+    await page.waitFor("!!document.querySelector('[data-chat-input]') && !document.querySelector('[data-chat-stream]')?.innerText.includes('已核对正式版')");
+    const message = async (answer:string) => {
+      await intake.queue({scripts:[{modelId:router,kind:"text",text:answer}]});
+      await input(page,"[data-chat-input]","核对"+answer);
+      await clickConsole(page,"[data-action=send-chat]:enabled");
+      await page.waitFor(`Array.from(document.querySelectorAll('.chat-answer[data-chat-entry]')).some(el=>el.innerText.includes('${answer}'))`);
+    };
+    await message("原会话依据");
+    await clickConsole(page,"[data-chat-project] summary");
+    await clickConsole(page,"[data-chat-choose]");
+    await clickConsole(page,"[data-chat-link]");
+    const pinned = await eventually(async()=>db.prepare("SELECT link_id,version_ref FROM project_sources WHERE kind='conversation' AND version_ref<>'empty' AND detached_at IS NULL").get());
+    await message("后来追加的记录");
+    await clickConsole(page,"[data-nav-view=workspace]");
+    await clickConsole(page,"[data-action=open-topics]");
+    await clickConsole(page,"[data-project-id]");
+    await verifyProjectReturn(page,String(pinned.link_id),
+      `document.activeElement.dataset.chatEntry==='${String(pinned.version_ref).split(":")[0]}' && document.activeElement.innerText.includes('原会话依据')`);
+    await clickConsole(page,"[data-nav-view=chat]");
+    await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('后来追加的记录')");
+    assert.equal(await page.evalJs("document.activeElement.hasAttribute('data-chat-entry')"),false);
+    assert.equal((await intake.stats()).totalPhysicalRequests,4);
+    console.log("PASS pinned conversation entry after later turn");
   } finally {
     await browser?.close();
     browser = undefined;
