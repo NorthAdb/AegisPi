@@ -86,7 +86,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [pinRequest, setPinRequest] = useState(0);
   const [vaultPath, setVaultPath] = useState<string>();
   const [projectId, setProjectId] = useState<string>();
-  const returnLink = useRef<string | undefined>(undefined);
+  const returnLink = useRef<{linkId:string; top:number} | undefined>(undefined);
   const [inboxTab, setInboxTab] = useState<InboxTab>("items");
   const [proposalId, setProposalId] = useState<string>();
   const navigateInbox = (tab: InboxTab, id?: string) => {
@@ -163,10 +163,10 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const creatingConversationRef = useRef(false);
   const [creatingConversation, setCreatingConversation] = useState(false);
 
-  const changeDraft = (key: string, content: string, expected?: string) => {
+  const changeDraft = (key: string, content: string, expected?: string, persist = true) => {
     if (retired()) return;
     if (expected !== undefined && (readDraft<string>(key) ?? "") !== expected) return;
-    if (content) writeDraft(key, content);
+    if (content) writeDraft(key, content, persist);
     else clearDraft(key);
     updateDraftView((value) => value + 1);
   };
@@ -679,7 +679,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
               conversations={conversations}
               selectedConversationId={selectedConversationId}
               draft={typeof chatDraft === "string" ? chatDraft : ""}
-              onDraftChange={(content, expected) => changeDraft(chatDraftKey, content, expected)}
+              onDraftChange={(content, expected) => changeDraft(chatDraftKey, content, expected, selectedConversationId !== null)}
               onCreateConversation={handleCreateConversation}
               onBranchCreated={(from, id) => {
                 if (selectedIdRef.current === from) openConversation(id);
@@ -714,7 +714,6 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
               projectId={projectId} onProject={setProjectId} returnLink={returnLink}
               continueProject={(projectId,revision)=>void handleCreateConversation(undefined,undefined,undefined,{projectId,revision})}
               openSource={source => {
-                returnLink.current = source.linkId;
                 switch (source.kind) {
                   case "material": openCognitiveItem(source.id); break;
                   case "conversation": openConversation(source.id); break;
@@ -774,7 +773,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
           </React.Suspense>
         )}
         {activeView === "memory" && <React.Suspense fallback={<span role="status">正在加载…</span>}>
-          <MemoryView vaultEnabled={vaultAccess !== "none"} key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
+          <MemoryView selectedId={selectedConversationId} selectedEpoch={draftEpoch} vaultEnabled={vaultAccess !== "none"} key={activeRuntimeEpoch} principalId={principalId} runtimeEpoch={activeRuntimeEpoch} onToast={showToast} />
         </React.Suspense>}
       </ConsoleShell>
       {researchDraft && (

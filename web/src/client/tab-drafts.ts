@@ -31,11 +31,11 @@ function containsCredential(value: unknown): boolean {
   return value !== null && typeof value === "object" && Object.values(value).some(containsCredential);
 }
 
-export function writeDraft(key: string, value: unknown) {
+export function writeDraft(key: string, value: unknown, persist = true) {
   memory.set(key, value);
   try {
     const raw = JSON.stringify(value);
-    if (raw.length <= 128 * 1024 && !containsCredential(value)) sessionStorage.setItem(key, raw);
+    if (persist && raw.length <= 128 * 1024 && !containsCredential(value)) sessionStorage.setItem(key, raw);
     else sessionStorage.removeItem(key);
   } catch { /* The in-memory draft remains available. */ }
 }

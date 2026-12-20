@@ -1,0 +1,139 @@
+import { reserveBudget } from "../../src/governance/budget.ts";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { openCognitiveFixture, router, tokens } from "../fakes/cognitive-fixture.ts";
+import { startFakeModelServer } from "../fakes/client.ts";
+import { captureConsole, clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+
+const { evidenceDir } = parseTestArgs(process.argv.slice(2));
+const dataDir = mkdtempSync(path.join(tmpdir(), "aegis-usage-"));
+const fake = await startFakeModelServer(path.join(dataDir, "fake"));
+let fixture: Awaited<ReturnType<typeof openCognitiveFixture>> | undefined;
+let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
+try {
+  fixture = await openCognitiveFixture(path.join(dataDir, "host"), mkdtempSync(path.join(dataDir, "vault-")), fake.baseUrl);
+  const { host, origin } = fixture;
+  browser = await launchReliableHeadlessBrowser();
+  const page = browser.cdp;
+  await watchConsole(page);
+  await page.send("Emulation.setDeviceMetricsOverride", { width:1280, height:800, deviceScaleFactor:1, mobile:false });
+  await page.send("Page.navigate", { url:origin });
+  const login = async () => {
+    await clickConsole(page, "[data-login-token]");
+    await page.send("Input.insertText", { text:tokens.owner });
+    await clickConsole(page, "[data-action=login]");
+    await page.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+  };
+  await login();
+  await page.send("Page.reload");
+  await page.waitFor("!!document.querySelector('[data-action=empty-new-conversation]')");
+  const { cookies } = await page.send<{cookies:{expires:number;httpOnly:boolean;sameSite:string}[]}>("Network.getCookies", {urls:[origin]});
+  const cookie = cookies.find(c => c.httpOnly && c.sameSite === "Strict");
+  assert.ok(cookie && Math.abs(cookie.expires - Date.now()/1000 - 30*86400) < 120);
+  await page.send("Page.navigate", { url:"about:blank" });
+  await page.waitFor("location.href==='about:blank'");
+  await page.send("Page.navigate", { url:origin });
+  await page.waitFor("!!document.querySelector('[data-action=empty-new-conversation]')");
+  await page.send("Emulation.setEmulatedMedia", { features:[
+    {name:"prefers-color-scheme",value:"dark"}, {name:"prefers-reduced-motion",value:"reduce"},
+  ] });
+  await page.evalJs("window.aegisTheme.set('system')");
+  assert.equal((await captureConsole(page, evidenceDir, "usage-system")).theme, "dark");
+  await page.send("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:1, mobile:true });
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled:true });
+  const point = await page.waitFor<{x:number;y:number}>(`(() => {
+    const r = document.querySelector('[data-open-drawer]').getBoundingClientRect();
+    return r.width && {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()`);
+  await page.send("Input.dispatchTouchEvent", { type:"touchStart",touchPoints:[point] });
+  await page.send("Input.dispatchTouchEvent", { type:"touchEnd",touchPoints:[] });
+  await page.waitFor("!!document.querySelector('[data-mobile-drawer]')");
+  await clickConsole(page, "[data-close-drawer]");
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled:false });
+  await page.send("Emulation.setDeviceMetricsOverride", { width:1280, height:800, deviceScaleFactor:1, mobile:false });
+  console.log("PASS session TTL, reopen, system theme and touch");
+  await clickConsole(page, "[data-nav-view=memory]");
+  await page.waitFor("document.querySelector('[data-testid=usage-summary]')?.innerText.includes('未选择')");
+  await clickConsole(page, "[data-nav-view=chat]");
+  assert.equal(await page.evalJs("document.querySelectorAll('.chat-composer').length"),0);
+  await reviewConsoleThemes(page,evidenceDir,"usage-empty");
+  await fake.queue({scripts:[{kind:"text",modelId:router,chunks:["收到合成测试"],usage:{prompt_tokens:127,completion_tokens:29}}]});
+  const marker = "SYNTHETIC_USAGE_".repeat(9);
+  await clickConsole(page, "[data-action=empty-chat-input]");
+  await page.send("Input.insertText", { text:marker });
+  await clickConsole(page,"[data-nav-view=workspace]");
+  await clickConsole(page,"[data-nav-view=chat]");
+  await page.waitFor(`document.querySelector('[data-action=empty-chat-input]')?.value === ${JSON.stringify(marker)}`);
+  assert.equal(await page.evalJs("JSON.stringify([location.href,localStorage,sessionStorage,history.state]).includes('SYNTHETIC_USAGE_')"), false);
+  // Let the host commit the first creation, but lose its acknowledgement once.
+  await page.evalJs(`(() => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (args[1]?.method === 'POST' && new URL(response.url).pathname === '/api/conversations' && response.ok) {
+        await new Promise(resolve => { window.releaseAck = resolve; });
+        window.fetch = original;
+        throw new TypeError('synthetic lost acknowledgement');
+      }
+      return response;
+    };
+  })()`);
+  await clickConsole(page,"[data-action=empty-chat-input]");
+  await page.send("Input.dispatchKeyEvent", { type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
+  await page.send("Input.dispatchKeyEvent", { type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
+  await page.waitFor("!!window.releaseAck");
+  await page.send("Input.dispatchKeyEvent", { type:"keyDown",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
+  await page.send("Input.dispatchKeyEvent", { type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
+  await page.evalJs("window.releaseAck()");
+  await page.waitFor("document.body.innerText.includes('结果待确认')");
+  assert.equal((await fake.stats()).totalPhysicalRequests,0);
+  await clickConsole(page,"[data-action=empty-send-chat]:enabled");
+  await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('收到合成测试')",15000);
+  assert.equal((await fake.stats()).totalPhysicalRequests,1);
+  assert.equal(await page.evalJs("document.querySelectorAll('[data-conversation-item]').length"),1);
+  console.log("PASS repeated first send");
+  for (const view of ["chat","workspace","approvals","memory"]) {
+    await clickConsole(page, "[data-nav-view=" + view + "]");
+    await reviewConsoleThemes(page, evidenceDir, "usage-" + view);
+    console.log("PASS", view);
+  }
+  const summary = await page.waitFor<string>("document.querySelector('[data-testid=usage-summary]')?.innerText");
+  console.log(summary);
+  for (const view of ["current","today","lifetime"]) {
+    assert.equal(await page.evalJs(`document.querySelector('[data-usage=${view}] [data-tokens]')?.dataset.tokens`),"156");
+  }
+  await clickConsole(page,"[data-usage=current] summary");
+  await page.waitFor("document.querySelector('[data-usage=current] details[open]')?.innerText.includes('127')");
+  await reviewConsoleThemes(page,evidenceDir,"usage-detail","[data-testid=usage-summary]");
+  await page.send("Emulation.setPageScaleFactor", { pageScaleFactor:1.5 });
+  await captureConsole(page,evidenceDir,"usage-zoom");
+  await page.send("Emulation.setPageScaleFactor", { pageScaleFactor:1 });
+  const original = host.govDb.prepare("SELECT * FROM budget_reservations WHERE state='SETTLED'").get()!;
+  reserveBudget(host.govDb,{ requestId:"gap", runtimeEpoch:host.runtimeEpoch, conversationId:String(original.conversation_id),
+    ownerTaskId:String(original.owner_task_id), purpose:"router", now:Date.now(), upperMu:1, binding:{} });
+  await page.evalJs("document.querySelector('[data-testid=usage-summary]').previousElementSibling.querySelector('button').click()");
+  await page.waitFor("document.querySelector('[data-usage=current]')?.innerText.includes('在途或发送未知 1 笔')");
+  assert.equal(await page.evalJs("document.querySelector('[data-usage=current] [data-tokens]').dataset.tokens"),"156");
+  await clickConsole(page, "[data-action=logout]");
+  await page.waitFor("!!document.querySelector('[data-login-token]')");
+  assert.equal(await page.evalJs("!!document.querySelector('[data-testid=usage-summary]')"),false);
+  await login();
+  host.govDb.prepare("UPDATE sessions SET expires_at=? WHERE revoked_at IS NULL").run(Date.now()-1000);
+  await page.send("Page.reload");
+  await page.waitFor("!!document.querySelector('[data-login-token]')");
+  await login();
+  await browser.close();
+  browser = undefined;
+  browser = await launchReliableHeadlessBrowser();
+  await browser.cdp.send("Page.navigate",{url:origin});
+  await browser.cdp.waitFor("!!document.querySelector('[data-login-token]')");
+  console.log("PASS logout, expiry and fresh browser profile isolation");
+} finally {
+  await browser?.close();
+  await fixture?.close();
+  await fake.stop();
+  await rmDirWithRetry(dataDir);
+}

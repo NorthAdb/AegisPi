@@ -23,13 +23,13 @@ import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-draft
 import { WorkspaceFiles } from "./WorkspaceFiles";
 import { ResearchPanel, type ResearchNavigation } from "./ResearchPanel";
 import { WatchPanel, type WatchNavigation } from "./WatchPanel";
-import { ProjectPanel } from "./ProjectPanel";
+import { ProjectPanel, type SourceReturn } from "./ProjectPanel";
 import type { SourceLink } from "../client/projects";
 
 interface WorkspaceViewProps {
   projectId?: string;
   onProject: (id?: string) => void;
-  returnLink: React.RefObject<string | undefined>;
+  returnLink: SourceReturn;
   openSource: (source: SourceLink) => void;
   continueProject: (id:string,revision:number)=>void;
   principalId: string;
@@ -50,6 +50,7 @@ interface WorkspaceViewProps {
 export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProject, returnLink, openSource, continueProject, vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
   const [radarVisited, setRadarVisited] = useState(false);
   const [topics, setTopics] = useState(!!projectId);
+  const [wikiRequest, setWikiRequest] = useState(0);
   useEffect(() => { setTopics(!!projectId); }, [projectId]);
   const advancedRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -167,12 +168,22 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </PageHeader.Row>
         </PageHeader.Root>
         {topics && <ProjectPanel key={principalId} vault={vaultAccess === "standard"} initialId={projectId}
-          onSelect={onProject} openSource={openSource} returnLink={returnLink} continueProject={continueProject} />}
+          restrictions={{
+            ...(!research && { research: "当前身份无法打开研究任务。" }),
+            ...(!watch && { watch: "当前身份无法打开关注记录。" }),
+            ...(!onOpenWorkspaceSettings && { wiki: "当前身份无法浏览知识库文件。" }),
+            ...(vaultAccess === "none" && { material: "请先连接知识库。", wiki: "请先连接知识库。" }),
+          }}
+          onSelect={onProject} openSource={source => {
+            if (source.kind === "wiki") setWikiRequest(n => n + 1);
+            openSource(source);
+          }} returnLink={returnLink} continueProject={continueProject} />}
 
         {onOpenWorkspaceSettings && (
           <>
             {vaultAccess === "standard" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
-            {vaultAccess !== "none" ? <VaultBrowser selectedPath={vaultPath} /> :
+            {vaultAccess !== "none" ? <VaultBrowser key={wikiRequest} selectedPath={vaultPath}
+              focusSelection={wikiRequest > 0 && !projectId} /> :
               <p className="text-sm text-muted">绑定知识库后，可在这里浏览资料和检索 Wiki 正文。</p>}
           </>
         )}

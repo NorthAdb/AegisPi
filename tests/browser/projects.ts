@@ -181,6 +181,7 @@ try {
   }
   assert.ok(!saved.includes(draft));
   await projectAction(second, "归档");
+  await second.waitFor("document.querySelector('.project-panel').innerText.includes('不会删除原始资料或撤销来源授权')");
   await projectAction(second, "确认归档");
   await second.waitFor("document.querySelector('[data-project-id]:enabled')?.innerText.includes('已归档')");
   assert.equal(await second.evalJs("!!document.querySelector('[data-project-quick]')"), false);
@@ -275,6 +276,22 @@ try {
     await clickConsole(page, "[data-nav-view=workspace]");
     await clickConsole(page, "[data-action=open-topics]");
     await clickConsole(page, "[data-project-id]");
+    await page.waitFor("!!document.querySelector('[data-project-open]:enabled')");
+    const sourceTop = await page.evalJs<number>(`(() => {
+      const button = document.querySelector('[data-project-open]');
+      button.focus();
+      button.scrollIntoView({block: 'center', behavior: 'instant'});
+      button.closest('[data-view-panel=workspace]').scrollTop -= 70;
+      return button.getBoundingClientRect().top;
+    })()`);
+    assert.equal(await page.evalJs("document.activeElement?.hasAttribute('data-project-open')"),true);
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter" });
+    await page.waitFor("!!document.querySelector('[data-inbox-detail]')");
+    await page.evalJs("history.back()");
+    await page.waitFor("document.activeElement?.hasAttribute('data-project-open')");
+    assert.ok(Math.abs(await page.evalJs<number>("document.activeElement.getBoundingClientRect().top") - sourceTop) <= 2,
+      "return should restore the linked material's viewport position");
     await clickConsole(page, "[data-project-open]");
     await page.waitFor("!!document.querySelector('[data-inbox-detail]')");
     await page.evalJs("history.back()");

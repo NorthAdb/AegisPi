@@ -30,7 +30,9 @@ function markdownParts(content: string) {
   }) };
 }
 
-export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
+export function VaultBrowser({ selectedPath, focusSelection = false }: { selectedPath?: string; focusSelection?: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const pendingFocus = useRef(focusSelection);
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<typeof sections[number]>("wiki");
   const [rootFiles, setRootFiles] = useState<string[]>([]);
@@ -41,6 +43,16 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
   const [loadingTree, setLoadingTree] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
+
+  useEffect(() => {
+    if (!focusSelection) pendingFocus.current = false;
+    if (!pendingFocus.current || !heading.current || file?.relPath !== selectedPath) return;
+    pendingFocus.current = false;
+    if (document.activeElement === document.body) {
+      heading.current.focus({ preventScroll: true });
+      heading.current.scrollIntoView({ block: "start" });
+    }
+  }, [focusSelection, file, selectedPath]);
 
   useEffect(() => {
     if (!open) return;
@@ -143,7 +155,7 @@ export function VaultBrowser({ selectedPath }: { selectedPath?: string }) {
         </div>
         {!file && <p className="rounded-lg border border-line p-3 text-sm text-muted">选择文件查看内容。</p>}
         {file && <article className="min-w-0 space-y-2">
-          <h3 className="break-all text-sm font-semibold">{file.relPath}</h3>
+          <h3 ref={heading} tabIndex={-1} className="break-all text-sm font-semibold">{file.relPath}</h3>
           {archive && <div className="flex gap-2">
             <Button hierarchy="tertiary" className={button} onClick={() => void select(archive + "/source.md")}>原文</Button>
             <Button hierarchy="tertiary" className={button} disabled={!rootFiles.includes(archive + "/critique.json")}

@@ -10,14 +10,18 @@ import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-draft
 import { BudgetCharts } from "../components/BudgetCharts";
 import { SortableTable } from "../components/SortableTable";
 
+import { UsagePanel } from "./UsagePanel";
+
 interface MemoryViewProps {
+  selectedId: string | null;
+  selectedEpoch: string;
   vaultEnabled: boolean;
   principalId: string;
   runtimeEpoch: string;
   onToast: (msg: string) => void;
 }
 
-export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, principalId, runtimeEpoch }) => {
+export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, principalId, runtimeEpoch, selectedId, selectedEpoch }) => {
   const money = useMoney();
   const editorRef = useRef<HTMLFormElement>(null);
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
@@ -459,6 +463,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
             </div>
           </div>
 
+          <UsagePanel key={JSON.stringify([principalId,selectedEpoch,selectedId])} id={selectedId} epoch={selectedEpoch} />
           <h2>预算与成本</h2>
           <div className="space-y-5 min-w-0">
             {budget?.poolTotals && (

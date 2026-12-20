@@ -1,4 +1,5 @@
 import { ProjectHighlight } from "./ProjectLinks";
+import { FirstChat, RecentProjects } from "./FirstChat";
 import { ChatProject } from "./ChatProject";
 import { SelectField } from "../components/SelectField";
 import { Money, useMoney, exactMoney } from "../client/money";
@@ -71,7 +72,7 @@ interface ChatViewProps {
   initialPaths?: string[];
   onConsumePaths: () => void;
   onCreateConversation: (draft?: string, title?: string, paths?: string[]) => Promise<void>;
-  onBranchCreated: (from: string, id: string) => void;
+  onBranchCreated: (from: string | null, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
   onProject: (id: string) => void;
@@ -679,13 +680,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
         >
           {!selectedConversationId && (
             <div className="chat-welcome max-w-lg mx-auto space-y-5">
-              <ProjectHighlight open={onProject} />
               <div className="space-y-1.5">
                 <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
                 <p className="text-sm text-muted leading-relaxed">
-                  新建对话开始提问，或把链接和摘录投递到知识收件箱。
+                  直接提问，或把链接和摘录投递到知识收件箱。
                 </p>
               </div>
+              <FirstChat value={chatInput} change={setChatInput} principal={principalId} epoch={activeRuntimeEpoch}
+                disabled={creatingConversation} open={id => onBranchCreated(null, id)} settings={onOpenModelSettings} />
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                 <Button
                   type="button"
@@ -722,6 +724,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </Button>
                 )}
               </div>
+              <RecentProjects open={onProject} />
+              <ProjectHighlight open={onProject} />
             </div>
           )}
 
@@ -916,7 +920,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         {/* Composer */}
-        <div className="chat-composer" data-attachment-drop={draggingFiles || undefined} onPointerDown={keepComposerFocus}
+        {selectedConversationId && <div className="chat-composer" data-attachment-drop={draggingFiles || undefined} onPointerDown={keepComposerFocus}
           onDragOver={(event) => {
             if (!attachmentEnabled || !event.dataTransfer.types.includes("Files")) return;
             event.preventDefault();
@@ -1131,7 +1135,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 snapshot?.messages.at(-1)?.role !== "assistant" && <span>{chatFeedback}</span>}
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       <ActivityPanel turn={focusedActivity} onClose={() => setActivityTurn(undefined)}

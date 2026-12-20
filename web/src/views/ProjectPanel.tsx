@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
 import { projectPost as post, projectsChanged, useProjectRefresh, type Impact, type SourceLink, type Summary } from "../client/projects";
-import { ProjectActivity } from "./ProjectActivity";
+import { ProjectActivity, type SourceRestrictions } from "./ProjectActivity";
 import { ProjectHandoff } from "./ProjectHandoff";
 import "./projects.css";
 
@@ -64,9 +64,11 @@ function EntryForm({ row, change }: { row: Draft; change: (value: Partial<Draft>
   </div>;
 }
 
-export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLink, continueProject }: {
+export type SourceReturn = React.RefObject<{ linkId: string; top: number } | undefined>;
+export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLink, continueProject, restrictions }: {
   continueProject:(id:string,revision:number)=>void;
-  returnLink: React.RefObject<string | undefined>;
+  returnLink: SourceReturn;
+  restrictions: SourceRestrictions;
   vault: boolean; initialId?: string; onSelect: (id: string) => void; openSource: (source: SourceLink) => void;
 }) {
   const [list, setList] = useState<Summary[]>([]);
@@ -116,10 +118,18 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
   }, [initialId]);
   useEffect(() => {
     if (!project || hidden || busy || !returnLink.current) return;
-    const button = document.querySelector<HTMLButtonElement>('[data-project-open="' + CSS.escape(returnLink.current) + '"]');
-    button?.focus({ preventScroll: true });
-    button?.scrollIntoView({ block: "center" });
+    const { linkId, top } = returnLink.current;
     returnLink.current = undefined;
+    const button = document.querySelector<HTMLButtonElement>('[data-project-open="' + CSS.escape(linkId) + '"]');
+    if (!button || button.disabled) {
+      setNotice("来源或权限已变化，请重新核对关联活动。");
+      document.querySelector<HTMLButtonElement>('[data-action="open-topics"]')?.focus();
+      return;
+    }
+    button.focus({ preventScroll: true });
+    const page = button.closest<HTMLElement>("[data-view-panel=workspace]");
+    if (page) page.scrollTop += button.getBoundingClientRect().top - top;
+    button.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [project, hidden, busy, returnLink]);
   function hide() {
     generation.current++; setHidden(true); setPreview(undefined); setBusy(lock.current);
@@ -239,7 +249,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
             </div>
             {preview === i.impactId && <div role="region" aria-label="本地核对预览">
               <strong>本地预览 · 无可用发送目标</strong>
-              <p>仅核对这项决定和引用的原句。模型披露与流中撤权尚未验证，暂不能发送。</p>
+              <p>请在本地核对决定和原句。项目背景授权不包含外部材料原句，暂不能发送。</p>
               <Button hierarchy="secondary" disabled>发送</Button>
               <Button hierarchy="tertiary" onClick={() => setPreview(undefined)}>关闭预览</Button>
             </div>}
@@ -247,7 +257,8 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
         })}
       </>}
       {mode !== "view" && <div className="project-actions">
-        {active ? "归档后停止新增记录和提示，历史保留。" : "恢复后可继续记录，不补发旧提示。"}
+        {active ? "归档后暂停记录和提示，保留历史与来源关联。可随时恢复，归档不会删除原始资料或撤销来源授权。"
+          : project.alertsEnabled ? "恢复后可继续记录，并按原设置核对新变化。不补发旧提示。" : "恢复后可继续记录，主动提示仍关闭。"}
         <Button hierarchy="secondary" disabled={!!latest} onClick={() => save(mode)}>{active ? "确认归档" : "确认恢复"}</Button>
         <Button hierarchy="tertiary" onClick={reset}>取消</Button>
       </div>}
@@ -278,7 +289,10 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       </details>}
       {active && !dirty && !busy && <ProjectHandoff key={"handoff:" + project.projectId + ":" + project.revision} project={project} />}
       {!dirty && <ProjectActivity key={project.projectId + project.revision} vault={vault} links={project.sources ?? []}
-        active={active} openSource={openSource} save={save} />}
+        active={active} restrictions={restrictions} openSource={(source, top) => {
+          returnLink.current = { linkId: source.linkId, top };
+          openSource(source);
+        }} save={save} />}
     </>)}
   </fieldset>;
 }

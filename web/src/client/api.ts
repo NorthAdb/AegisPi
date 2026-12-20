@@ -715,6 +715,15 @@ export function formatPromptCache(cache: PromptCacheSummary): string {
   return `输入 ${cache.inputTokens.toLocaleString()} Token · 缓存命中 ${percent} · 低命中 ${cache.lowHitRequests} 笔`;
 }
 
+export interface UsageTotals {
+  input: number; output: number; cacheRead: number; cacheWrite: number; total: number;
+  known: number; sentUnknown: number; pending: number; local: number; independent: number;
+  pools: Record<"prod" | "summary" | "shadow", number>;
+}
+export interface UsageSummary {
+  current: UsageTotals | null; today: UsageTotals; lifetime: UsageTotals; chargeDay: string; zone: string;
+}
+
 export interface BudgetSummary {
   lowCacheCost?: { chargedMu: number; lowHitMu: number; percent: number | null };
   promptCache: PromptCacheSummary;
@@ -977,10 +986,11 @@ export const api = {
       { method: "DELETE" }),
   conversationExportUrl: (item: ConversationItem) =>
     `/api/conversations/${encodeURIComponent(item.conversationId)}/export?epoch=${encodeURIComponent(item.runtimeEpoch)}`,
-  createConversation: (slotName: "router" | "worker" = "router", title?: string) =>
-    reqJson<{ ok: boolean; conversationId: string; runtimeEpoch: string }>("/api/conversations", {
+  createConversation: (slotName: "router" | "worker" = "router", title?: string,
+    first?: { firstChatKey: string; runtimeEpoch: string }) =>
+    reqJson<{ ok: boolean; conversationId: string; runtimeEpoch: string; error?: string }>("/api/conversations", {
       method: "POST",
-      body: JSON.stringify({ slotName, title }),
+      body: JSON.stringify({ slotName, title, ...first }),
     }),
   getSnapshot: (conversationId: string, epoch?: string, signal?: AbortSignal) =>
     reqJson<ConversationSnapshot>(
@@ -1257,6 +1267,9 @@ export const api = {
       `/api/memory/${encodeURIComponent(noteId)}/forget`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
+  getUsage: (conversationId: string | null, runtimeEpoch: string) =>
+    reqJson<{ ok: boolean } & UsageSummary>("/api/usage/summary" +
+      (conversationId ? "?" + new URLSearchParams({ conversationId, runtimeEpoch }) : "")),
   getBudgetSummary: () => reqJson<{ ok: boolean } & BudgetSummary>("/api/budget/summary"),
   listDecisions: (params?: { conversationId?: string; onlyPending?: boolean }) => {
     const q = new URLSearchParams();

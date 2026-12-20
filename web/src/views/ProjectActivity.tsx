@@ -3,9 +3,11 @@ import { Button } from "@earendil-works/elanor-react";
 import { searchSources, sourceLabels, sourceRef, useProjectRefresh,
   type ProjectSource, type SourceKind, type SourceLink } from "../client/projects";
 
+export type SourceRestrictions = Partial<Record<SourceKind, string>>;
 type Props = {
+  restrictions: SourceRestrictions;
   vault: boolean;
-  openSource: (source: SourceLink) => void;
+  openSource: (source: SourceLink, top: number) => void;
   links: SourceLink[];
   active: boolean;
   save: (action: string, fields: object) => void;
@@ -77,7 +79,7 @@ function SourcePicker({ save, vault }: Pick<Props, "save" | "vault">) {
   </details>;
 }
 
-export function ProjectActivity({ links, active, openSource, save, vault }: Props) {
+export function ProjectActivity({ links, active, openSource, save, vault, restrictions }: Props) {
   const [remove, setRemove] = useState<string>();
   useEffect(() => { setRemove(undefined); }, [links]);
   return <section className="project-activity" aria-label="关联活动">
@@ -98,7 +100,9 @@ export function ProjectActivity({ links, active, openSource, save, vault }: Prop
         </div>)}
       </details>}
       <div className="project-actions">
-        <Button data-project-open={link.linkId} hierarchy="secondary" onClick={() => openSource(link)}>查看来源</Button>
+        <Button data-project-open={link.linkId} hierarchy="secondary" disabled={!!restrictions[link.kind]}
+          onClick={event => openSource(link, event.currentTarget.getBoundingClientRect().top)}>查看来源</Button>
+        {restrictions[link.kind] && <span className="text-xs text-muted">{restrictions[link.kind]}</span>}
         {active && (remove !== link.linkId
           ? <Button data-project-unlink hierarchy="tertiary" onClick={() => setRemove(link.linkId)}>解除关联</Button>
           : <>
