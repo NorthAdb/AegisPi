@@ -1,4 +1,5 @@
 import { ProjectHighlight } from "./ProjectLinks";
+import { ChatProject } from "./ChatProject";
 import { SelectField } from "../components/SelectField";
 import { Money, useMoney, exactMoney } from "../client/money";
 import { billLabel, hasBill } from "../client/billing";
@@ -660,6 +661,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         </div>
 
+        {foreground && selectedConversationId && snapshotConversationId===selectedConversationId && !modelTest &&
+          <ChatProject key={JSON.stringify([principalId,activeRuntimeEpoch,selectedConversationId])}
+            conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject} disabled={!canChangeHistory} />}
         {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 
         {/* Stream Body */}
@@ -1111,7 +1115,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {settledMu !== undefined && <span>会话已结算 <Money mu={settledMu} /></span>}
               {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark className="inline-flex items-center gap-2"
                 title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
-                上下文 {contextPercent}%{contextPercent >= 75 ? " · 建议翻页" : ""}
+                上下文约 {contextPercent}%{contextPercent >= 75 ? (snapshot?.handoffAvailable
+                  ? " · 可继续，压缩或翻页会调用模型" : " · 可继续，压缩会调用模型") : ""}
                 <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
               </span>}
               {snapshot?.handoffAvailable && Boolean(turns.length) &&

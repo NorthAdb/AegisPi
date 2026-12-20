@@ -71,7 +71,6 @@ try {
         const copy = {...plan,confirm:preview.confirmation};
         assert.equal((await post("projects/handoff",copy,await login(token))).status,409);
         assert.equal((await post("projects/handoff",{...copy,target:"Other"},cookie)).status,409);
-        assert.equal((await (await post("projects/handoff",copy,cookie)).json()).text,preview.text);
         assert.equal((await post("projects/handoff",copy,cookie)).status,409);
         assert.equal((await post("projects/handoff",{...plan,fields:["not-visible"]},cookie)).status,403);
         const again = async () => {
@@ -79,6 +78,12 @@ try {
           assert.equal(result.status,200);
           return {...plan,confirm:(await result.json()).confirmation};
         };
+        const fresh = await again();
+        assert.equal((await (await post("projects/handoff",fresh,cookie)).json()).text,preview.text);
+        assert.equal((await post("projects/handoff",fresh,cookie)).status,409);
+        const previousScope = await again();
+        host.govDb.exec("UPDATE scopes SET scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'");
+        assert.equal((await post("projects/handoff",previousScope,cookie)).status,409);
         const timed = await again();
         now += 300_001;
         assert.equal((await post("projects/handoff",timed,cookie)).status,409);

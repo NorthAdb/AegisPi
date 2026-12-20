@@ -8,6 +8,7 @@ import { describeSource } from "../governance/project-links.ts";
 import { processPending } from "../governance/project-impacts.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import type { HandoffAction } from "./project-handoff.ts";
+import { projectContext } from "./project-context.ts";
 
 export { ProjectError };
 
@@ -24,7 +25,8 @@ export function startProjectUpdates(host:AegisHostRuntime) {
   return () => clearInterval(timer);
 }
 
-const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff", ProjectAction[]> = {
+const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "handoff" | "context", ProjectAction[]> = {
+  context: ["read"],
   handoff: ["read"],
   list: ["list", "read"],
   detail: ["read"],
@@ -42,6 +44,23 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     target.principalId === principalId && target.scopeId === owner.scopeId && actions[operation].includes(action) && current(), access);
   const invalid = () => new ProjectError(400, "invalid_project_input");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid();
+  if (operation === "context") {
+    const {conversationId,runtimeEpoch} = input as Record<string,unknown>;
+    if (Object.keys(input).length !== 2 || typeof conversationId !== "string" ||
+        !/^\d{1,20}$/.test(conversationId) || runtimeEpoch !== host.runtimeEpoch) throw invalid();
+    if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId) ||
+        !access.resolve("conversation",conversationId)) throw new ProjectError(403,"project_forbidden");
+    const link = host.govDb.prepare(`SELECT project_id,link_id FROM project_sources JOIN projects USING(project_id)
+      WHERE principal_id=? AND scope_id=? AND status='active' AND kind='conversation'
+        AND source_id=? AND runtime_epoch=? AND detached_at IS NULL AND entry_id IS NULL`)
+      .get(principalId,owner.scopeId,conversationId,host.runtimeEpoch);
+    if (!link) return {context:null};
+    const project = store.get(owner,String(link.project_id));
+    const source = project.sources.find(s => s.linkId===link.link_id);
+    if (!source || !current()) return {context:null};
+    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,
+      ...projectContext(project)}};
+  }
   if (operation === "search") {
     if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId)) throw new ProjectError(403,"project_forbidden");
     const {kind,query,offset,exactId} = input as Record<string,unknown>;
@@ -109,7 +128,11 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       for (const e of project.entries) if (selected.has(e.entryId))
         guard([e.body,e.reason,e.conditions,e.match]);
     }
-    const result = handoff(project,fields);
+    const scope = host.govDb.prepare("SELECT scope_epoch,policy_version FROM scopes WHERE scope_id=?").get(owner.scopeId);
+    if (!scope) throw new ProjectError(403,"project_forbidden");
+    const authority = JSON.stringify([host.runtimeEpoch,owner,scope,config.modelSlots.map(
+      ({slotName,provider,modelId,baseUrl}) => [slotName,provider,modelId,baseUrl])]);
+    const result = handoff(project,fields,authority);
     if (!current()) throw new ProjectError(403,"project_forbidden");
     return result;
   }

@@ -12,6 +12,9 @@ import { withImmediateTx, writeAuditEvent } from "../../src/governance/db.ts";
 import { createResearchTask, finishResearchTask, startResearchTask } from "../../src/governance/research.ts";
 import { createWatchStore } from "../../src/governance/watch.ts";
 import { projectSources } from "../../src/runtime/project-sources.ts";
+import { createProjectStore } from "../../src/governance/project-store.ts";
+import { projectContext } from "../../src/runtime/project-context.ts";
+import { createHandoffs } from "../../src/runtime/project-handoff.ts";
 import { createResearchEvidence } from "../../src/runtime/research-evidence.ts";
 import { createWatchEvidence } from "../../src/runtime/watch-evidence.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
@@ -43,6 +46,38 @@ try {
     index(2, "继续评审");
     assert.equal(access.resolve("conversation", conversationId)?.text, "继续评审");
     assert.deepEqual(access.resolve("conversation", conversationId, initial.version), initial);
+    const projects = createProjectStore(db, () => true,access);
+    const {projectId} = projects.save(owner,{action:"create",receipt:"local",name:"灰度迁移",goal:"保留旧格式"});
+    const read = () => projects.get(owner,projectId);
+    const constraint = {kind:"constraint",origin:"personal_judgment",status:"confirmed",body:"保留旧格式"} as const;
+    for (let i=3; i<=16; i++) index(i,i===7 ? constraint.body : "记录 "+i);
+    const transcript = () => db.prepare("SELECT entry_id,message FROM conversation_messages_fts WHERE conversation_id=? ORDER BY entry_id").all(conversationId);
+    const before = transcript();
+    assert.equal(before.length,16);
+    projects.save(owner,{action:"entries",receipt:"record",projectId,expectedRevision:1,entries:[
+      constraint,{kind:"decision",origin:"external_claim",status:"confirmed",body:"立即改仓"}]});
+    const first = projectContext(read());
+    assert.equal(first.entries.length,1);
+    assert.doesNotMatch(JSON.stringify(first),/立即改仓/);
+    const source = {kind:"conversation",id:conversationId,version:initial.version} as const;
+    projects.save(owner,{action:"link",receipt:"attach",projectId,expectedRevision:2,source});
+    assert.deepEqual(projectContext(read()),first);
+    const otherProject = projects.save(owner,{action:"create",receipt:"second",name:"独立项目",goal:""});
+    assert.throws(()=>projects.save(owner,{action:"link",receipt:"repeat",projectId:otherProject.projectId,
+      expectedRevision:1,source}),/already_linked/);
+    const entryId = first.entries[0]!.entryId;
+    const handoff = createHandoffs();
+    const fields = {projectId,target:"Editor",purpose:"review",fields:[entryId],fourLines:false,expectedRevision:3};
+    const old = handoff(read(),fields,"session",now,"fixture");
+    assert.doesNotMatch(old.text,/立即改仓/);
+    projects.save(owner,{action:"entries",receipt:"revise",projectId,expectedRevision:3,
+      entries:[{...constraint,entryId,expectedVersion:1,body:"仅保留只读兼容"}]});
+    assert.throws(()=>handoff(read(),{...fields,confirm:old.confirmation},"session",now,"fixture"),/project_changed/);
+    const corrected = handoff(read(),{...fields,expectedRevision:4},"session",now,"fixture");
+    assert.match(corrected.text,/仅保留只读兼容/);
+    assert.doesNotMatch(corrected.text,/保留旧格式|立即改仓/);
+    assert.notEqual(projectContext(read()).digest,first.digest);
+    assert.deepEqual(transcript(),before);
     const child = String((await host.createManagedConversation()).id);
     writeAuditEvent(db,{entityType:"conversation_handoff",entityId:conversationId,eventKey:"fixture",
       eventType:"conversation_handoff_created",occurredAt:now,details:{...session,conversationId:child}});

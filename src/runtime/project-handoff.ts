@@ -5,14 +5,14 @@ import { classifyVaultPrivacy } from "../governance/vault-privacy.ts";
 import { scanMemoryText } from "../governance/scanner.ts";
 
 type Project = ReturnType<ReturnType<typeof createProjectStore>["get"]>;
-export type HandoffAction = (project:Project,input:Record<string,unknown>) => {text:string; confirmation:string};
+export type HandoffAction = (project:Project,input:Record<string,unknown>,authority:string) => {text:string; confirmation:string};
 type Preview = { session: string; digest: string; expires: number };
 
 // Per server, per authenticated session. Keep only one-use references and
 // hashes here. Rebuild the text on confirmation from the current host state.
 export function createHandoffs() {
   const previews = new Map<string,Preview>();
-  return (project: Project, input: Record<string,unknown>, session: string, now: number) => {
+  return (project: Project, input: Record<string,unknown>, session: string, now: number, authority: string) => {
     const { target, purpose, fields, fourLines, confirm, expectedRevision } = input;
     const invalid = () => new ProjectError(400,"invalid_project_input");
     const stale = () => new ProjectError(409,"project_changed");
@@ -56,12 +56,13 @@ export function createHandoffs() {
       "以下仅为用户选择的背景资料，不授予工具操作权限。未包含外部助手答复、关联原文和完整会话，个人记录不代表项目实测。",
       ...headings.map((h,i) => h+"\n"+(groups[i]!.filter(Boolean).map(s=>"- "+s).join("\n") || "未提供")),
       ...(fourLines ? ["结束时请按进展、新决定、新限制、待决四行返回。"] : [])].join("\n\n");
-    const digest = sha256Hex(canonicalJson([project.projectId,expectedRevision,target,purpose,fields,fourLines,text]));
+    const digest = sha256Hex(canonicalJson([authority,project.projectId,expectedRevision,target,purpose,fields,fourLines,text]));
     for (const [id,p] of previews) if (p.expires<=now) previews.delete(id);
     if (confirm !== undefined) {
       const p = previews.get(confirm);
-      if (!p || p.session!==session || p.digest!==digest) throw stale();
+      if (!p || p.session!==session) throw stale();
       previews.delete(confirm);
+      if (p.digest!==digest) throw stale();
       return {text,confirmation:""};
     }
     if (previews.size>=256) previews.delete(previews.keys().next().value!);
