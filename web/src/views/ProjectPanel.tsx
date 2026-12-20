@@ -200,9 +200,12 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     {error && <p role="alert">{error}</p>}
     {!list.length && !error && !busy && mode === "view" && <p>建一个项目，记下目标、决定和限制。无需绑定知识库。</p>}
     {hidden && <p role="status">正在核对项目权限，离线时暂停显示。</p>}
-    {!hidden && !!list.length && <div className="project-actions">{list.map(p =>
-      <Button key={p.projectId} disabled={dirty} data-project-id={p.projectId} hierarchy={p.projectId === project?.projectId ? "primary" : "tertiary"}
-        onClick={() => { setNotice(""); void load(p.projectId); }}>{p.name}{p.status === "archived" && " · 已归档"}</Button>)}</div>}
+    {!hidden && !!list.length && <div className="project-actions project-switcher" role="group" aria-label="切换项目">{list.map(p =>
+      <Button key={p.projectId} disabled={dirty} data-project-id={p.projectId} aria-pressed={p.projectId === project?.projectId}
+        hierarchy={p.projectId === project?.projectId ? "primary" : "tertiary"}
+        onClick={() => { setNotice(""); void load(p.projectId); }}>
+        <span className="truncate" title={p.name}>{p.name}</span>{p.status === "archived" && " · 已归档"}
+      </Button>)}</div>}
     {!hidden && latest && <div role="alert" data-project-conflict>
       <strong>另一窗口已修改项目。请核对最新内容，草稿仍在下方。</strong>
       <p>{latest.name} · 第 {latest.revision} 版</p><p>{latest.goal}</p>
@@ -242,10 +245,11 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
             </div>
             <p>{i.reason}</p>
             <div className="project-actions">
-              <Button hierarchy="secondary" onClick={() => correct(entry)}>编辑替代决定</Button>
-              <Button hierarchy="tertiary" onClick={() => save("handle", { impactId: i.impactId, disposition: "kept" })}>保留原决定</Button>
-              <Button hierarchy="tertiary" onClick={() => save("handle", { impactId: i.impactId, disposition: "ignored" })}>忽略本次</Button>
-              <Button hierarchy="tertiary" onClick={() => inspect(i)}>用原句核对</Button>
+              <Button hierarchy="secondary" disabled={dirty} onClick={() => correct(entry)}>编辑替代决定</Button>
+              <Button hierarchy="tertiary" disabled={dirty} onClick={() => save("handle", { impactId: i.impactId, disposition: "kept" })}>保留原决定</Button>
+              <Button hierarchy="tertiary" disabled={dirty} onClick={() => save("handle", { impactId: i.impactId, disposition: "ignored" })}>忽略本次</Button>
+              <Button hierarchy="tertiary" disabled={dirty} onClick={() => inspect(i)}>用原句核对</Button>
+              {dirty && <span>请先保存或放弃当前编辑，再处理提示。</span>}
             </div>
             {preview === i.impactId && <div role="region" aria-label="本地核对预览">
               <strong>本地预览 · 无可用发送目标</strong>

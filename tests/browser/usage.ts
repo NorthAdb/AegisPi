@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openCognitiveFixture, router, tokens } from "../fakes/cognitive-fixture.ts";
+import { openCognitiveFixture, owner, router, tokens } from "../fakes/cognitive-fixture.ts";
+import { createProjectStore } from "../../src/governance/project-store.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { captureConsole, clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
@@ -60,6 +61,26 @@ try {
   await clickConsole(page, "[data-nav-view=chat]");
   assert.equal(await page.evalJs("document.querySelectorAll('.chat-composer').length"),0);
   await reviewConsoleThemes(page,evidenceDir,"usage-empty");
+  const projects = createProjectStore(host.govDb, actor => actor.principalId === owner.principalId);
+  for (let i = 0; i < 24; i++) {
+    projects.save(owner, { action:"create", receipt:"dense-" + i,
+      name:"兼容性验证 " + i + " " + "SyntheticProject".repeat(6), goal:"核对平台和依赖版本".repeat(12) });
+  }
+  await page.send("Page.reload");
+  const recent = 'section[aria-label="我的项目"] button';
+  await page.waitFor(`document.querySelectorAll('${recent}').length === 2`);
+  await reviewConsoleThemes(page,evidenceDir,"usage-recent");
+  await clickConsole(page,recent);
+  await page.waitFor("document.querySelectorAll('[data-project-id]').length === 24 && !!document.querySelector('[data-project-quick]')");
+  await reviewConsoleThemes(page,evidenceDir,"usage-dense",".project-panel");
+  assert.equal(await page.evalJs(`(() => {
+    const group = document.querySelector('.project-switcher');
+    return group.scrollHeight > group.clientHeight && group.clientHeight <= innerHeight / 4 + 1 &&
+      group.scrollWidth === group.clientWidth && group.querySelectorAll('[aria-pressed=true]').length === 1;
+  })()`), true);
+  await clickConsole(page,"[data-nav-view=chat]");
+  await page.waitFor("!!document.querySelector('[data-action=empty-chat-input]')");
+  console.log("PASS dense projects, long titles and recent navigation");
   await fake.queue({scripts:[{kind:"text",modelId:router,chunks:["收到合成测试"],usage:{prompt_tokens:127,completion_tokens:29}}]});
   const marker = "SYNTHETIC_USAGE_".repeat(9);
   await clickConsole(page, "[data-action=empty-chat-input]");

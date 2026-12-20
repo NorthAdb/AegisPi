@@ -6,7 +6,7 @@ import { archiveCapture, archivePath } from "../../src/capabilities/cognitive/ca
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { revokeVaultPolicy } from "../../src/governance/vault-ledger.ts";
-import { eventually, openCognitiveFixture, owner, router, tokens } from "../fakes/cognitive-fixture.ts";
+import { eventually, openCognitiveFixture, owner, router, tokens, triage } from "../fakes/cognitive-fixture.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
@@ -209,6 +209,60 @@ try {
   await host.close();
   host = undefined;
 
+  // Drive the actual intake pipeline separately from the zero-request ACL fixture.
+  const intake = await startFakeModelServer(path.join(dataDir, "intake-model"));
+  let pipeline: Awaited<ReturnType<typeof openCognitiveFixture>> | undefined;
+  try {
+    pipeline = await openCognitiveFixture(path.join(dataDir, "pipeline"),
+      mkdtempSync(path.join(dataDir, "intake-vault-")), intake.baseUrl);
+    browser = await launchReliableHeadlessBrowser();
+    const page = browser.cdp;
+    await watchConsole(page);
+    await navigate(page, true, pipeline.origin, tokens.owner);
+    await clickConsole(page, "[data-project-new]");
+    await input(page, "[data-project-name]", "发布条件核对");
+    await clickConsole(page, "[data-project-save]");
+    await input(page, "[data-project-quick]", "新决定：采用 Quartz 2.0");
+    await clickConsole(page, boxes);
+    await clickConsole(page, ".project-entry details summary");
+    await clickConsole(page, ".project-entry details input[type=checkbox]");
+    await clickConsole(page, "[data-project-confirm]");
+    await page.waitFor("document.querySelector('article.project-entry')?.innerText.includes('Quartz')");
+    await clickConsole(page, "[data-project-alerts]");
+    await page.waitFor("!!document.querySelector('[data-project-alerts]:enabled:checked')");
+    await intake.queue({scripts:[{modelId:router, kind:"text", text:JSON.stringify(triage("skim")),
+      usage:{prompt_tokens:87,completion_tokens:13}}]});
+    await clickConsole(page, "[data-nav-view=approvals]");
+    await page.waitFor("!!document.querySelector('[data-action=open-capture]')");
+    if (!await page.evalJs("!!document.querySelector('#batch-paste')")) await clickConsole(page, "[data-action=open-capture]");
+    const announcement = "Preview release requires Quartz 3.0+.";
+    await input(page, "#batch-paste", announcement);
+    await page.waitFor("document.querySelector('#batch-paste').closest('form').textContent.includes('已识别 1 条内容')");
+    await clickConsole(page, "[data-action=submit-capture]");
+    await page.waitFor("document.querySelector('[data-capture-receipt]')?.textContent.includes('已接收 1 条')");
+    await clickConsole(page, "#batch-paste");
+    await page.send("Input.dispatchKeyEvent", {type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+    const db = pipeline.host.govDb;
+    await eventually(async () => db.prepare("SELECT 1 FROM project_impacts").get());
+    await clickConsole(page, "[data-nav-view=chat]");
+    await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
+    await clickConsole(page, "[data-project-highlight] button");
+    await page.waitFor("document.querySelector('[data-project-impact] strong')?.innerText.includes('待核实')");
+    assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"), announcement);
+    await clickConsole(page, "[data-project-impact] button");
+    await input(page, ".project-entry details[open] textarea", "正式版仍采用 Quartz 2.0");
+    await clickConsole(page, "[data-project-confirm]");
+    await page.waitFor("!document.querySelector('[data-project-impact]') && document.querySelector('article.project-entry')?.innerText.includes('正式版仍采用')");
+    await clickConsole(page, "[data-nav-view=memory]");
+    await page.waitFor("document.querySelector('[data-usage=today] [data-tokens]')?.dataset.tokens === '100'");
+    assert.equal((await intake.stats()).totalPhysicalRequests, 1);
+    console.log("PASS browser intake → preview notice → corrected decision → 100 tokens, one triage only");
+  } finally {
+    await browser?.close();
+    browser = undefined;
+    await pipeline?.close();
+    await intake.stop();
+  }
   const fake = await startFakeModelServer(path.join(dataDir, "fake"));
   const root = mkdtempSync(path.join(dataDir, "synthetic-vault-"));
   let fixture: Awaited<ReturnType<typeof openCognitiveFixture>> | undefined;
@@ -252,6 +306,13 @@ try {
     await clickConsole(page, "[data-project-impact] button", true);
     await page.waitFor("!!document.querySelector('[data-project-impact] button:disabled')");
     await reviewConsoleThemes(page, evidenceDir, "projects-impact", "[data-project-impact]");
+    await clickConsole(page, "[data-project-impact] button");
+    const editor = ".project-entry details[open] textarea";
+    await input(page, editor, "采用 Quartz 3.0");
+    assert.equal(await page.evalJs("document.querySelectorAll('[data-project-impact] button:enabled').length"), 0);
+    await clickConsole(page, "[data-project-confirm] + button");
+    await page.waitFor("document.querySelector('[data-project-impact] button:enabled') && !document.querySelector('.project-entry details[open] textarea')");
+    assert.ok(await page.evalJs("document.querySelector('[data-project-impact]').innerText.includes('Quartz 2.0')"));
     await clickConsole(page, "[data-project-impact] button:nth-of-type(3)");
     await page.waitFor("!document.querySelector('[data-project-impact]')");
     await clickConsole(page, "[data-nav-view=chat]");
