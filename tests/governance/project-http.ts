@@ -74,7 +74,22 @@ try {
         assert.equal((await (await post("projects/handoff",copy,cookie)).json()).text,preview.text);
         assert.equal((await post("projects/handoff",copy,cookie)).status,409);
         assert.equal((await post("projects/handoff",{...plan,fields:["not-visible"]},cookie)).status,403);
+        const again = async () => {
+          const result = await post("projects/handoff",plan,cookie);
+          assert.equal(result.status,200);
+          return {...plan,confirm:(await result.json()).confirmation};
+        };
+        const timed = await again();
+        now += 300_001;
+        assert.equal((await post("projects/handoff",timed,cookie)).status,409);
+        const old = await again();
+        const edit = {action:"edit",receipt:"change",projectId,expectedRevision:2,name:create.name,goal:"调整构建范围"};
+        if (reopen) {
+          assert.equal((await save(edit)).status,200);
+          assert.equal((await post("projects/handoff",old,cookie)).status,409);
+        }
         assert.equal((await post("auth/logout", {}, cookie)).status, 200);
+        assert.equal((await post("projects/handoff",old,cookie)).status,401);
         assert.equal((await save(create)).status, 401);
         const expired = await login(token);
         now += 365 * 86400_000;

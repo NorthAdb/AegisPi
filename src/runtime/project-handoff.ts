@@ -43,8 +43,11 @@ export function createHandoffs() {
       const label = pending ? kind === "pending" ? "待核实" : "下一步" :
         kind === "constraint" ? "限制" : kind === "decision" ? "用户决定" :
         origin === "implemented" ? "用户记录已实施" : origin === "plan" ? "计划" : "用户记录";
+      const match = entry.match;
+      const rule = match && [match.subject, {locked:"锁定",minimum:"最低版本",capability:"所需能力"}[match.type],
+        match.value, match.platform, match.channel].filter(Boolean).map(plain).join(" ");
       groups[index]!.push([label+" · "+plain(entry.body),entry.reason && "原因 "+plain(entry.reason),
-        entry.conditions && "适用条件 "+plain(entry.conditions)].filter(Boolean).join("，"));
+        entry.conditions && "适用条件 "+plain(entry.conditions),rule && "匹配条件 "+rule].filter(Boolean).join("，"));
       groups[5]!.push(label+" · "+entryId+" v"+version);
     }
     if (selected.size) throw denied();

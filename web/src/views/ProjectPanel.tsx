@@ -273,7 +273,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       {!!project.history.length && <details><summary>历程 · {project.history.length} 条记录</summary>
         {project.history.map(e => <p key={e.entryId+e.version}>{kinds[e.kind]} v{e.version} · {states[e.status]}　{e.body}</p>)}
       </details>}
-      {active && !dirty && !busy && <ProjectHandoff key={project.projectId + project.revision} project={project} />}
+      {active && !dirty && !busy && <ProjectHandoff key={"handoff:" + project.projectId + ":" + project.revision} project={project} />}
       {!dirty && <ProjectActivity key={project.projectId + project.revision} vault={vault} links={project.sources ?? []}
         active={active} openSource={openSource} save={save} />}
     </>)}

@@ -101,7 +101,15 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     const fields = input as Record<string,unknown>;
     if (typeof fields.projectId!=="string") throw invalid();
     guard(fields.target);
-    const result = handoff(store.get(owner,fields.projectId),fields);
+    const project = store.get(owner,fields.projectId);
+    // Credentials may have changed since the fields were saved or previewed.
+    if (Array.isArray(fields.fields)) {
+      const selected = new Set(fields.fields);
+      if (selected.has("goal")) guard([project.name,project.goal]);
+      for (const e of project.entries) if (selected.has(e.entryId))
+        guard([e.body,e.reason,e.conditions,e.match]);
+    }
+    const result = handoff(project,fields);
     if (!current()) throw new ProjectError(403,"project_forbidden");
     return result;
   }

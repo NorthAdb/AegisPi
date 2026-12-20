@@ -75,7 +75,10 @@ async function verifyHandoff(page: MinimalCdpClient, title: string) {
       }
     }});
   })()`);
+  assert.equal(await page.evalJs("document.querySelectorAll('[data-project-handoff]').length"), 1);
   await clickConsole(page, "[data-project-handoff] summary");
+  await page.waitFor("!!document.querySelector('[data-project-handoff][open]')", 2000);
+  await reviewConsoleThemes(page, evidenceDir, "projects-handoff-form", "[data-project-handoff]");
   await input(page, "[data-handoff-target]", "合成评审工具");
   await nextOption(page, "[data-handoff-purpose]");
   assert.equal(await page.evalJs("document.querySelector('[data-handoff-preview]').disabled"), true);
