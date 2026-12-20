@@ -15,12 +15,13 @@
 
 ## 开发与规划
 
-`v4/` 说明当前版本的使用、设计和维护。`planning/` 收录下一版尚在讨论的需求与取舍。已发布的行为变化写回对应指南和发布说明，避免长期维护两份操作步骤。
+`v4/` 说明当前版本的使用、设计和维护。`planning/` 收录下一版的实施任务书和设计取舍。已发布的行为变化写回对应指南和发布说明，避免长期维护两份操作步骤。
 
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
-| 为什么这样设计，哪些选择仍待验证 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [v4.1.0 范围讨论稿](planning/NEXT-4.0.1-to-4.1.md) |
+| v4.1.0 做什么、怎样验收和回退 | [v4.1.0 实施任务书](planning/V4.1.0-IMPLEMENTATION.md) |
+| 为什么这样设计，哪些选择曾经讨论过 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [设计讨论记录](planning/V4.1.0-DESIGN-NOTES.md) · [原范围稿](planning/NEXT-4.0.1-to-4.1.md) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
 | 这版验证过什么 | [发布说明与已知限制](v4/RELEASE-NOTES-4.0.1.md) · [版本与验收记录](v4/README.md#m0-results) |
 
