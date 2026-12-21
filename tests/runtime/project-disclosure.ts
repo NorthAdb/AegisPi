@@ -282,6 +282,16 @@ try {
         assert.equal(statsAfter.totalPhysicalRequests,requests+1);
         assert.equal(statsAfter.records.at(-1)?.markerHits?.[marker],1);
         assert.equal(statsAfter.records.at(-1)?.markerHits?.["aegis-project-context"],1);
+        // The previous page remains confirmed when the child loses its grant.
+        forgetProjectConfirmation(host.govDb,projectRecord(host.govDb,runtimeEpoch,id)!.record_id);
+        const reservationCount = () => host.govDb.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n;
+        const count = reservationCount();
+        await call("conversations/"+id+"/chat",{runtimeEpoch,chatKey:"revoked-child",content:"重试"});
+        await child.waitForIdle(BACKGROUND_CONTEXT);
+        assert.equal((await fake.stats()).totalPhysicalRequests,requests+1);
+        assert.equal(reservationCount(),count);
+        const blocked = await fetch(origin+"/api/conversations/"+id+"/snapshot",{headers:{cookie}}).then(r=>r.json());
+        assert.deepEqual(blocked.budgetDenials.map((d:{code:string})=>d.code),["disclosure_denied"]);
         const entryId = preview.entries[0].entryId;
         await save({action:"entries",receipt:"correct",projectId,expectedRevision:revision++,entries:[
           {entryId,expectedVersion:1,kind:"constraint",origin:"personal_judgment",status:"confirmed",body:marker+" 修订后"}]});

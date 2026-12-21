@@ -1,4 +1,6 @@
 import type { Api, Context, Model, Models, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
+import { mintId } from "../governance/canonical.ts";
+import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { hasProjectConfirmations, liveProject, projectRecord } from "../governance/project-disclosure.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import { createHostModelsEgress, type HostModelsConfig } from "./models.ts";
@@ -23,13 +25,24 @@ export function createProjectAwareEgress(config:HostModelsConfig) {
     if (!source) return;
     const auth = config.resolveConversationAuth?.(conversationId);
     const project = auth && liveProject(db,source,auth);
-    if (!project || !auth || !["router","compaction"].includes(owner.purpose)) throw Error("disclosure_denied");
+    // This preflight runs before the frozen egress controller owns the request.
+    const deny = (): never => {
+      const requestId = mintId("mreq");
+      withImmediateTx(db, () => writeAuditEvent(db, {
+        entityType:"budget_denial", entityId:requestId, eventKey:"deny:"+requestId, eventType:"budget_denied",
+        occurredAt:config.now?.() ?? Date.now(),
+        details:{code:"disclosure_denied", message:"Project disclosure authorization is unavailable.",
+          runtimeEpoch:config.getRuntimeEpoch(), conversationId, ownerTaskId:owner.ownerTaskId, purpose:owner.purpose},
+      }));
+      throw Error("disclosure_denied");
+    };
+    if (!project || !auth || !["router","compaction"].includes(owner.purpose)) return deny();
     const {runtimeEpoch,destination,payload} = project;
     const allowed = () => config.getRuntimeEpoch()===runtimeEpoch &&
       record(conversationId)?.record_id===source.record_id &&
       checkConversationModelDisclosure(db,{...auth,runtimeEpoch,conversationId,...destination,
         slotName:owner.purpose,now:config.now?.() ?? Date.now()}).ok;
-    if (!allowed()) throw Error("disclosure_denied");
+    if (!allowed()) return deny();
     // Never persist an artificial user turn. Only this request sees the data.
     const input:Context = {...context,messages:[
       {role:"user",timestamp:source.created_at,content:payload},...context.messages,
