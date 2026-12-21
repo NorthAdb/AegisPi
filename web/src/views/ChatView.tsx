@@ -115,6 +115,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   runTarget,
   creatingConversation, onSubmitted, onBudgetRefresh, onGlobalRefresh,
 }) => {
+  // A revoke triggers SSE resync and temporarily unmounts the snapshot controls.
+  const projectKey = JSON.stringify([principalId,activeRuntimeEpoch,selectedConversationId]);
+  const [revokedProjectKey,setRevokedProjectKey] = useState<string>();
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const selected = conversations.find((c) => c.conversationId === selectedConversationId);
@@ -682,10 +685,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         {foreground && selectedConversationId && snapshotConversationId===selectedConversationId && !modelTest &&
-          <ChatProject key={JSON.stringify([principalId,activeRuntimeEpoch,selectedConversationId])}
+          (revokedProjectKey === projectKey
+          ? <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>
+          : <ChatProject key={projectKey} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
             nextPage={(projectId,revision,fromLinkId)=>void onCreateConversation(undefined,undefined,undefined,{projectId,revision,fromLinkId})}
-            disabled={!canChangeHistory || creatingConversation} />}
+            disabled={!canChangeHistory || creatingConversation} />)}
         {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 
         {/* Stream Body */}

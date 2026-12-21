@@ -9,7 +9,8 @@ type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
     destination:{provider:string;modelId:string;baseUrl:string}};
 };
 
-export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disabled }: {
+export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disabled, onRevoked }: {
+  onRevoked: () => void;
   nextPage:(projectId:string,revision:number,fromLinkId:string)=>void;
   conversationId:string; runtimeEpoch:string; open:(id:string)=>void; disabled:boolean;
 }) {
@@ -18,7 +19,6 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [review,setReview] = useState("");
-  const [revoked,setRevoked] = useState(false);
   const generation = useRef(0);
   function hide() {
     generation.current++;
@@ -81,10 +81,10 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
       const response = await projectPost<{context:Context|null}>("context",{
         conversationId,runtimeEpoch,...(revoke ? {revoke:true} : {confirm:review}),
       });
+      if (revoke) onRevoked();
       if (id!==generation.current) return;
       setReview("");
       setContext(response.context);
-      setRevoked(revoke);
       projectsChanged();
     } catch {
       if (id===generation.current) {
@@ -95,7 +95,6 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, disa
       }
     } finally { if (id===generation.current) setBusy(false); }
   }
-  if (revoked) return <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>;
   if (context===undefined) return null;
   return <details className="border-b border-line px-4 py-1 text-xs shrink-0 max-h-[30vh] overflow-auto break-words" data-chat-project>
     <summary className="cursor-pointer">{context ? (disclosure?.active ? "已带背景 · " : "仅关联 · ")+context.name : "关联项目"}</summary>
