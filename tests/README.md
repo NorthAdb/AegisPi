@@ -16,6 +16,12 @@ node tests/wiki/approval.ts
 
 Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行。涉及页面时先构建 web。所有默认入口用合成数据。不要在测试中连接个人 Vault 或注入真实凭据。
 
+<a id="v41-access"></a>
+
+## v4.1 候选版授权与恢复专项
+
+单项运行 `node tests/runtime/source-replay.ts`（SSE 回放与活跃流）、`node tests/runtime/conversations.ts`（后台资格和普通会话）、`node tests/runtime/project-disclosure.ts`（并发拒绝）、`node tests/runtime/project-quote.ts`（一次确认生命周期）或 `node tests/memory/v41-resident.ts`（域读权）。涉及浏览器先执行 `npm.cmd --prefix web run build`，按需串行运行 `node tests/browser/workspace-and-memory.ts`、`node tests/browser/project-fallback.ts`、`node tests/browser/projects.ts`。详细覆盖与未验证项见[第一批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-1)。
+
 ## 从改动找到测试
 
 | 改了什么 | 快速分组或单独命令 | 继续定位 |

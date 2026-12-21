@@ -336,6 +336,10 @@ type LocateResult = WindowText & { ok: true };
 | 导航与治理 | [Elanor 浏览器辅助模块](../../tests/support/browser-evidence.ts) 的受影响调用套件及 [UX 回归](../../tests/browser/streaming.ts) 覆盖 `data-nav-view`、`data-view-panel`、`data-approval-card`、`data-action="open-audit-log"` 与 `logout`。保留可访问名称、键盘操作和禁用状态 |
 | 投递和阅读 | [收件箱 E2E](../../tests/inbox/delivery-browser.ts) 覆盖 `#batch-paste`、`data-cognitive-item`、`data-wiki-proposal`。若抽屉改变 `#batch-paste ~ div` 的结构，同批改为用户可见的控件定位或稳定标记，仍需验证真实提交与结果 |
 
+### v4.1 候选版授权回归
+
+修改会话授权时同时验证交互入口、后台任务、快照及旧游标回放。改动项目绑定时保留历史复合外键，验证原目录往返和新项目隔离。记忆编辑器须在返回重复回执前检查域读权。见[专项命令](../../tests/README.md#v41-access)。
+
 <a id="gates"></a>
 
 ## 提交前　通用门禁

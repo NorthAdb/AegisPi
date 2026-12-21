@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-当前代码候选 `d136b01`。B3 已修复，P0 本地业务闭环和 [ADR-0025 一次性原句核对](../adr/0025-project-quote-check.md) 已验。完整 CI 与同候选独立复审尚未签收。先看[交付清单与剩余事项](../planning/V4.1.0-IMPLEMENTATION.md#status)。批次 8 的 Windows 全组结果属于 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+审计后第一批代码 `5d9c9be`，8 项 Windows 专项通过，GEM-017 按决定暂缓。下一批为核心业务与数据质量，见[修复对账](../planning/V4.1.0-GEMINI-REVIEW.md#batch-1)。完整 CI 与同候选独立复审尚未签收。先看[交付清单与剩余事项](../planning/V4.1.0-IMPLEMENTATION.md#status)。批次 8 的 Windows 全组结果属于 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 
