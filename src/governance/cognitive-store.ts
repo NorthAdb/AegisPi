@@ -193,6 +193,7 @@ export function createCognitiveStore(db: DatabaseSync) {
         failed: "AND status = 'FAILED' AND dismissed_at IS NULL", all: "" };
       const search = filters.materialQuery;
       const material = search === undefined ? "" : `AND raw_rel_path IS NOT NULL
+        AND error_code IS NOT 'cognitive_injection_quarantined'
         AND (status = 'READY' OR (status = 'FAILED' AND injection_warnings_json = '[]'))
         AND (instr(lower(title), lower(?)) > 0 OR instr(lower(raw_rel_path), lower(?)) > 0 OR EXISTS (
           SELECT 1 FROM json_each(CASE WHEN json_valid(triage_json) THEN
@@ -204,7 +205,16 @@ export function createCognitiveStore(db: DatabaseSync) {
           ${filters.hideSkipped ? "AND verdict IS NOT 'skip'" : ""}
         ${material}`, [...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
         filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null,
-        ...(search === undefined ? [] : [search, search, search])], "item_id", filters.limit, filters.offset, visible);
+        ...(search === undefined ? [] : [search, search, search])], "item_id", filters.limit, filters.offset,
+        search === undefined ? visible : item => {
+          // A combined title/body scan can quarantine even when the individual warnings are empty.
+          if (item.error_code === "cognitive_injection_quarantined") return false;
+          try {
+            const warnings: unknown = JSON.parse(item.injection_warnings_json);
+            if (!Array.isArray(warnings) || warnings.some(w => typeof w !== "string")) return false;
+          } catch { return false; }
+          return visible?.(item) ?? true;
+        });
     },
     dismiss(owner: CognitiveOwner, id: string, dismissed: boolean) {
       db.prepare("UPDATE cognitive_items SET dismissed_at = " + (dismissed ? "coalesce(dismissed_at, ?)" : "?") +

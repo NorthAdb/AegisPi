@@ -42,6 +42,13 @@ try {
     assert.equal(first?.critique, null);
     assert.deepEqual(first?.connections, []);
     assert.deepEqual(first?.triage?.takeaways, ["合成要点"]);
+    db.exec(`UPDATE cognitive_items SET status='FAILED', error_code='cognitive_injection_quarantined' WHERE item_id='20';
+      UPDATE cognitive_items SET status='FAILED', injection_warnings_json='{' WHERE item_id='21';
+      UPDATE cognitive_items SET status='FAILED', error_code='cognitive_model_json_invalid' WHERE item_id='22';
+      UPDATE cognitive_items SET injection_warnings_json='[{}]' WHERE item_id='23'`);
+    assert.deepEqual(search("Title").map(x=>x.id), ["22","24"]);
+    assert.deepEqual(search("Title", 1).map(x=>x.id), ["24"]);
+    assert.equal(service.items({ view:"failed", offset:0, limit:1 })[0]?.id, "20");
     db.exec("UPDATE scopes SET cancelled=1 WHERE scope_id='scope:default'");
     assert.deepEqual(search("Title"), []);
     assert.equal((await fake.stats()).totalPhysicalRequests, 0);
