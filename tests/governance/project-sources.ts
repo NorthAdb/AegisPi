@@ -12,6 +12,7 @@ import { withImmediateTx, writeAuditEvent } from "../../src/governance/db.ts";
 import { createResearchTask, finishResearchTask, startResearchTask } from "../../src/governance/research.ts";
 import { createWatchStore } from "../../src/governance/watch.ts";
 import { projectSources } from "../../src/runtime/project-sources.ts";
+import { processPending } from "../../src/governance/project-impacts.ts";
 import { createProjectStore } from "../../src/governance/project-store.ts";
 import { projectContext } from "../../src/runtime/project-context.ts";
 import { createHandoffs } from "../../src/runtime/project-handoff.ts";
@@ -57,11 +58,25 @@ async function unknownHistory() {
   mkdirSync(home);
   const first = await openCognitiveFixture(data, home, server.baseUrl);
   let eventId: string;
+  let projectId: string;
+  function assertCards(host: Fixture["host"]) {
+    const access = projectSources(host, owner);
+    while (processPending(host.govDb, actor => projectSources(host, actor))) { /* drain the isolated queue */ }
+    const cards = createProjectStore(host.govDb, () => true, access).get(owner, projectId).impacts;
+    assert.deepEqual(cards.map(c => c.quote).sort(), ["Requires JDK 18.0+.", "Requires JDK 19.0+.", "Requires JDK 9.0+."]);
+  }
   try {
     const {host} = first;
     const db = host.govDb;
     const access = projectSources(host, owner);
     const { w } = newWatch(host);
+    const projects = createProjectStore(db, () => true, access);
+    projectId = projects.save(owner, { action: "create", name: "Maple", goal: "", receipt: "create" }).projectId;
+    projects.save(owner, { projectId, action: "entries", expectedRevision: 1, receipt: "pin", entries: [
+      { kind: "decision", body: "Pin JDK 8", status: "confirmed", origin: "implemented",
+        match: { subject: "JDK", aliases: [], type: "locked", value: "8.0", platform: "", channel: "stable" } },
+    ] });
+    projects.save(owner, { projectId, action: "alerts", expectedRevision: 2, receipt: "on", enabled: true });
     let tick = 0;
     function sample(value: string | null, body?: string) {
       const quote = "Requires JDK " + value + "+.";
@@ -93,11 +108,13 @@ async function unknownHistory() {
     const unmet = sample("9.0");
     eventId = unmet.eventId!;
     assert.equal(resolve(eventId)?.automatic, true, "unmet after unknown");
+    assertCards(host);
   } finally { await first.close(); }
   const second = await openCognitiveFixture(data, home, server.baseUrl);
   try {
     const access = projectSources(second.host, owner);
     assert.equal(access.resolve("watch-event", eventId)?.automatic, true, "reopen");
+    assertCards(second.host);
     const db = second.host.govDb;
     const watches = createWatchStore(db);
     const actor = { ...owner, vaultBinding: access.binding()! };
