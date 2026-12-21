@@ -16,6 +16,14 @@ node tests/wiki/approval.ts
 
 Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行。涉及页面时先构建 web。所有默认入口用合成数据。不要在测试中连接个人 Vault 或注入真实凭据。
 
+<a id="v41-ci"></a>
+
+## v4.1 候选版双端新增回归
+
+在完整 Git 历史和锁定依赖下先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。当前每端 25 个新增入口及两条 `schema-upgrades.ts` 参数组合（`25 20`、`25 24`）。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 对照 v4.0.1 至 HEAD 的新增测试文件和参数，新增入口需显式登记。该组不替代完整 CI。
+
+单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`，影子归属用 `runtime/shadow-replay`（需 Docker CLI，连接脚本内的本机替身）。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-4)。
+
 <a id="v41-access"></a>
 
 ## v4.1 候选版授权与恢复专项
@@ -72,7 +80,7 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 - `node tests/suites/regression.ts --check-foundation` 只检查分层、文件完整性与冻结路径。
 - `node tests/suites/regression.ts --evidence-dir <新的绝对路径>` 串行运行基础检查、运行时、浏览器、沙箱、演示和兼容回归。总表为 `regression-summary.json`，按功能列出 `functionalSuites`、`workflow-demo` 和 `historicalRegressions`。单项结果为 `<功能>-result.json`，子套件另写 `<功能>-evidence.json` 或 `<功能>-summary.json`。故障定位看 command 和 stderrTail。
-- `node tests/check.ts compatibility --run` 独立运行 Windows CI 的兼容检查。研究控制器不再嵌套执行这组命令。
+- `node tests/check.ts compatibility --run` 保留本机 22 项兼容检查。Windows CI 的 `compatibility-ci` 单跑其中 20 项，另外两项迁移由双端 `v41` 执行。研究控制器不再嵌套执行这组命令。
 - `node tests/suites/research.ts --baseline <知识库签收检出> --out <新目录>` 对照 `fe8f8232d09785f55d68a9df51518ed5129d9c50`。
 - `node tests/suites/follow.ts --baseline <研究签收检出> --out <新目录>` 对照 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`，含跨功能工作流。
 - 双检出必须干净、各自安装两套锁定依赖并构建 web。Windows 验证 Edge 和 Chrome，Linux 要有中日韩字体。截图自动校验不能代替真人评审。

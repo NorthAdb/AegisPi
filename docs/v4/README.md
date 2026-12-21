@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-审计后第三批界面 `86d8e6e`，测试 `b127ab3`，累计 24 项 Windows 专项通过，GEM-017 按决定暂缓。下一批为模型、用量与工程收尾，见[修复对账](../planning/V4.1.0-GEMINI-REVIEW.md#batch-3)。完整 CI 与同候选独立复审尚未签收。先看[交付清单与剩余事项](../planning/V4.1.0-IMPLEMENTATION.md#status)。批次 8 的 Windows 全组结果属于 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+四批审计处置已对账，业务代码 `9898f5e`，CI 接入 `f93ec5f`。31 项完成本地处置，GEM-017 按决定暂缓。Windows 本机[新增清单](../../tests/README.md#v41-ci)实跑 27/27 通过。见[第四批验证及限制](../planning/V4.1.0-GEMINI-REVIEW.md#batch-4)。全面回归、候选差异复审、完整 CI 与独立复审尚未签收。先看[交付清单与剩余事项](../planning/V4.1.0-IMPLEMENTATION.md#status)。批次 8 的 Windows 全组结果属于 `8d1cad4`。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。本地验证完成后交叉审计，待单独授权推送及创建 PR 后核对同一候选的完整 CI。尚未批准发布或升级。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 
