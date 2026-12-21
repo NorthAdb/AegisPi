@@ -318,6 +318,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     setCanCapture(false);
     setProbeResearch(false);
     setPendingWikiCount(0);
+    projectsChanged();
     void refreshGlobalData().catch(() => showToast("设置已保存，权限刷新失败，请重新打开当前视图。"));
   }
 

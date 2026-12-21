@@ -71,6 +71,7 @@ try {
     const fetch = window.fetch.bind(window);
     window.fetch = async (...args) => {
       const response = await fetch(...args);
+      if (new URL(response.url).pathname === '/api/projects/list') window.projectLists = (window.projectLists ?? 0) + 1;
       if (new URL(response.url).pathname === '/api/conversations') {
         if (!window.releaseOld) await new Promise(resolve => { window.releaseOld = resolve; });
         else window.freshAccess = (await response.clone().json()).cognitiveAccess;
@@ -103,9 +104,11 @@ try {
   await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", modifiers: 2, commands: ["selectAll"] });
   await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2 });
   await cdp.send("Input.insertText", { text: b });
+  await cdp.evalJs("window.projectLists = 0");
   await click("form:has(input[placeholder=AegisWiki]) button[type=submit]");
   await close();
   assert.equal(operatorSettings.get().active.vaultRoot, b);
+  await cdp.waitFor("window.projectLists > 0", 5000);
   assert.equal(await cdp.evalJs("document.querySelector('[data-project-name]')?.value"), "保留合成草稿");
   assert.equal(await cdp.evalJs("document.body.innerText.includes('first.md')"), false);
   await click("[data-vault-toggle]");

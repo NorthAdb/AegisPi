@@ -76,7 +76,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
   const [files, setFiles] = useState<WorkspaceDisclosure["files"]>();
   const [inventory, setInventory] = useState<WorkspaceFilesResponse>();
 
+  const loadSequence = useRef(0);
   const loadAll = async () => {
+    const sequence = ++loadSequence.current;
     const [cRes, pRes, sRes, rRes, filesRes, inventoryRes] = await Promise.all([
       api.getConnectorsStatus(),
       api.getMcpPins(),
@@ -85,6 +87,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
       onOpenWorkspaceSettings ? api.getWorkspaceDisclosure() : undefined,
       onOpenWorkspaceSettings ? api.getWorkspaceFiles() : undefined,
     ]);
+    if (sequence !== loadSequence.current) return;
     if (cRes.data.ok) setConnectors(cRes.data.status);
     if (pRes.data.ok) setPins({ servers: pRes.data.servers, tools: pRes.data.tools });
     if (sRes.data.ok) {
@@ -99,6 +102,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
   const showingTasks = Boolean(research?.target || watch?.target);
   useEffect(() => {
     if (!settingsOpen && !showingTasks) void loadAll().catch(() => onToast("无法加载工作台，请检查本机连接。"));
+    return () => { loadSequence.current++; };
   }, [settingsOpen, showingTasks]);
 
   const handleTestConnectivity = async (target: "gmail" | "github_mcp" | "all") => {
