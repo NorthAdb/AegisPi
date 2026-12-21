@@ -28,6 +28,89 @@ mkdirSync(vault);
 const server = await startFakeModelServer(path.join(root, "fake"));
 type Fixture = Awaited<ReturnType<typeof openCognitiveFixture>>;
 type Materials = {derived: string; private: string; local: string; normal: string};
+function newWatch(host: Fixture["host"]) {
+  const { govDb: db, runtimeEpoch } = host;
+  const access = projectSources(host, owner);
+  const actor = { ...owner, vaultBinding: access.binding()! };
+  const now = Date.now();
+  const question = "Maple 4.2 在 Windows 下是否实测？";
+  const task = createResearchTask(db, { ...actor, now, runtimeEpoch, receipt: "report", intentHash: sha256Hex(question),
+    request: { entry: "chat", question, itemIds: [], pages: [], extraPages: [], materials: [], urls: [],
+      target: { provider: "fake-local", modelId: "fixture", baseUrl: server.baseUrl, slotName: "router" },
+      tools: ["locate"], maxTools: 1, maxModels: 1, maxCostMu: 100, deadlineAt: now + 60_000 } });
+  const report = createResearchEvidence(host, actor).report(startResearchTask(db, task, now));
+  finishResearchTask(db, task, { status: "partial", reason: "fixture", report: { ...report, question }, now });
+  assert.equal(access.search("research", "Maple", 0)[0]?.id, task.taskId);
+  assert.equal(access.activities(access.resolve("research",task.taskId)!)[0]?.version,"1");
+  const spec = intent(task);
+  spec.origin.gapIndex = report.nextChecks.indexOf("待复验：Maple 4.2 Windows");
+  const originSnapshot = createWatchEvidence(host, actor, () => {}).resolve(spec.origin);
+  const w = createWatchStore(db).create({ ...spec, now, originSnapshot,
+    rule: { ...spec.rule, subject: "Maple 4.2", scope: "", metric: "JDK", unit: "版", threshold: "11.0" } });
+  assert.equal(access.search("watch", "Maple", 0)[0]?.id, w.watchId);
+  return { task, w };
+}
+
+async function unknownHistory() {
+  const data = path.join(root, "history");
+  const home = path.join(root, "watch-vault");
+  mkdirSync(home);
+  const first = await openCognitiveFixture(data, home, server.baseUrl);
+  let eventId: string;
+  try {
+    const {host} = first;
+    const db = host.govDb;
+    const access = projectSources(host, owner);
+    const { w } = newWatch(host);
+    let tick = 0;
+    function sample(value: string | null, body?: string) {
+      const quote = "Requires JDK " + value + "+.";
+      const text = body ?? (value ? quote : "Pending " + tick);
+      const now = Date.now() + ++tick * 60_000;
+      return observe(db, w, "sample" + tick, { text, coverage: "extracted", now,
+        assessment: value ? { status: Number(value) >= 11 ? "met" : "unmet", quote, value,
+          startByte: 0, endByte: Buffer.byteLength(quote), reason: "reviewed" } :
+          { status: "unknown", value: null, quote: null, startByte: null, endByte: null, reason: "unknown" } }).check;
+    }
+    sample("8.0");
+    const gap = sample(null);
+    sample(null);
+    const met = sample("18.0");
+    const resolve = (id: string) => access.resolve("watch-event", id);
+    assert.equal(resolve(met.eventId!)?.automatic, true, "met after two unknown bodies");
+    const parent = db.prepare("UPDATE watch_versions SET parent_version_id=? WHERE version_id=?");
+    parent.run(gap.versionId, met.versionId);
+    assert.equal(resolve(met.eventId!), null, "skipped parent");
+    parent.run(met.previousVersionId, met.versionId);
+    db.prepare("UPDATE watch_checks SET previous_version_id=NULL WHERE check_id=?").run(gap.checkId);
+    assert.equal(resolve(met.eventId!), null, "broken observation chain");
+    db.prepare("UPDATE watch_checks SET previous_version_id=? WHERE check_id=?").run(gap.previousVersionId, gap.checkId);
+    sample(null);
+    assert.equal(resolve(sample("18.0").eventId!), null, "unchanged measurement");
+    sample(null, "Requires JDK 19.0+.");
+    assert.equal(resolve(sample("19.0").eventId!)?.automatic, true, "confirmed on identical body");
+    sample(null);
+    const unmet = sample("9.0");
+    eventId = unmet.eventId!;
+    assert.equal(resolve(eventId)?.automatic, true, "unmet after unknown");
+  } finally { await first.close(); }
+  const second = await openCognitiveFixture(data, home, server.baseUrl);
+  try {
+    const access = projectSources(second.host, owner);
+    assert.equal(access.resolve("watch-event", eventId)?.automatic, true, "reopen");
+    const db = second.host.govDb;
+    const watches = createWatchStore(db);
+    const actor = { ...owner, vaultBinding: access.binding()! };
+    const watch = watches.get(actor, String(db.prepare("SELECT watch_id FROM watch_events WHERE event_id=?").get(eventId)?.watch_id))!;
+    const now = Date.now() + 30 * 60_000;
+    const revised = watches.revise(watch, { ...watch, rule: { ...watch.rule, threshold: "12.0" }, now });
+    const quote = "Requires JDK 21.0+.";
+    const next = observe(db, revised, "revised", { now, text: quote, coverage: "extracted",
+      assessment: { status: "met", quote, value: "21.0", startByte: 0, endByte: quote.length, reason: "reviewed" } });
+    assert.equal(access.resolve("watch-event", next.check.eventId!), null, "changed rule");
+    console.log("PASS Watch unknown, confirmed, unchanged, broken links, restart, rule edit");
+  } finally { await second.close(); }
+}
 async function checkExports({host, origin}: Fixture, profile: "standard" | "strict", ids: Materials) {
   const db = host.govDb;
   const sources = projectSources(host, owner);
@@ -113,6 +196,7 @@ async function checkExports({host, origin}: Fixture, profile: "standard" | "stri
   console.log(profile,"PASS isolated metadata, handoff to two targets, deletion and identical restore");
 }
 try {
+  await unknownHistory();
   let restricted: Materials;
   const fixture = await openCognitiveFixture(path.join(root, "data"), vault, server.baseUrl);
   const { host } = fixture;
@@ -232,21 +316,7 @@ try {
       assert.equal(evidence.some(e=>e.label.startsWith("已验证")),!!commit);
     }
 
-    const question = "Maple 4.2 在 Windows 下是否实测？";
-    const task = createResearchTask(db, { ...actor, now, runtimeEpoch, receipt: "report", intentHash: sha256Hex(question),
-      request: { entry: "chat", question, itemIds: [], pages: [], extraPages: [], materials: [], urls: [],
-        target: { provider: "fake-local", modelId: "fixture", baseUrl: server.baseUrl, slotName: "router" },
-        tools: ["locate"], maxTools: 1, maxModels: 1, maxCostMu: 100, deadlineAt: now + 60_000 } });
-    const report = createResearchEvidence(host, actor).report(startResearchTask(db, task, now));
-    finishResearchTask(db, task, { status: "partial", reason: "fixture", report: { ...report, question }, now });
-    assert.equal(access.search("research", "Maple", 0)[0]?.id, task.taskId);
-    assert.equal(access.activities(access.resolve("research",task.taskId)!)[0]?.version,"1");
-    const spec = intent(task);
-    spec.origin.gapIndex = report.nextChecks.indexOf("待复验：Maple 4.2 Windows");
-    const originSnapshot = createWatchEvidence(host, actor, () => {}).resolve(spec.origin);
-    const w = createWatchStore(db).create({ ...spec, now, originSnapshot,
-      rule: { ...spec.rule, subject: "Maple 4.2", scope: "", metric: "JDK", unit: "版", threshold: "11.0" } });
-    assert.equal(access.search("watch", "Maple", 0)[0]?.id, w.watchId);
+    const { task, w } = newWatch(host);
     const check = (value: string, tick: number) => {
       const quote = "Requires JDK " + value + "+.";
       const text = "公告 " + quote;

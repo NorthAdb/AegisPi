@@ -108,11 +108,39 @@ export function projectSources(host: AegisHostRuntime, owner: ProjectOwner) {
         a.endByte > Buffer.byteLength(snapshot.text) ||
         Buffer.from(snapshot.text).subarray(a.startByte, a.endByte).toString("utf8") !== a.quote) return null;
     guard(snapshot.text);
-    const previous = db.prepare(`SELECT check_id FROM watch_checks WHERE watch_id=? AND seq<? AND status='finished'
-      AND outcome IN ('baseline','unchanged','met','unmet') ORDER BY seq DESC LIMIT 1`).get(w.watchId, check.seq);
-    const prior = previous && repo.check(w, String(previous.check_id));
-    if (!prior?.assessment || !prior.versionId || !repo.snapshot(w, prior.versionId) ||
-        prior.versionId !== row.previous_version_id || prior.ruleVersion !== check.ruleVersion) return null;
+    // A content event names the last body, a confirmation the last known
+    // measurement. Follow this Watch's checks (siblings can share a URL).
+    const history = db.prepare(`SELECT check_id,seq,rule_version,previous_version_id,version_id,outcome
+      FROM watch_checks WHERE watch_id=? AND seq<? ORDER BY seq DESC`).iterate(w.watchId, check.seq);
+    let expected = check.previousVersionId;
+    let seq = check.seq;
+    let prior: ReturnType<typeof repo.check> = null;
+    for (const step of history) {
+      if (step.seq !== --seq || step.rule_version !== check.ruleVersion || !expected) return null;
+      if (step.version_id !== null) {
+        if (step.version_id !== expected || !repo.snapshot(w, expected)) return null;
+        if (step.outcome !== "unknown") {
+          prior = repo.check(w, String(step.check_id));
+          break;
+        }
+      } else if (step.previous_version_id !== expected ||
+          (step.outcome !== "unknown" && step.outcome !== "interrupted")) return null;
+      expected = step.previous_version_id as string | null;
+    }
+    if (!prior?.assessment || prior.assessment.value === null ||
+        row.previous_version_id !== (row.kind === "confirmed" ? prior.versionId : check.previousVersionId)) return null;
+    // Validate the shared version lineage without reading sibling bodies.
+    let version = snapshot.version;
+    let cursor = snapshot.versionId;
+    const chain = db.prepare(`SELECT version_id,version,parent_version_id FROM watch_versions
+      WHERE principal_id=? AND scope_id=? AND vault_binding=? AND source_id=? AND version<=?
+      ORDER BY version DESC`).iterate(w.principalId, w.scopeId, w.vaultBinding, w.sourceId, version);
+    for (const v of chain) {
+      if (v.version !== version-- || v.version_id !== cursor) return null;
+      if (cursor === prior.versionId) break;
+      cursor = String(v.parent_version_id);
+    }
+    if (cursor !== prior.versionId) return null;
     const priorValue = prior.assessment.value;
     const same = typeof priorValue === "string" && typeof a.value === "string"
       ? versionMeets({ ...check.rule, threshold: priorValue, operator: "eq" }, a.value) : priorValue === a.value;
