@@ -7,6 +7,13 @@ interface Binding {
   owner_task_id: string;
 }
 
+// The pool alone does not prove replay ownership. Match the actual fork and task.
+function isShadowReplay(db: DatabaseSync, r: Binding, principal: string, scope: string) {
+  return r.owner_task_id.startsWith("shadow:") && !!db.prepare(`SELECT 1 FROM shadow_runs
+    WHERE runtime_epoch=? AND shadow_conversation_id=? AND budget_owner_task_id=?
+    AND principal_id=? AND scope_id=?`).get(r.runtime_epoch,r.conversation_id,r.owner_task_id,principal,scope);
+}
+
 // Both worker registries are keyed by epoch and child. Never join a reservation
 // to the many task observations recorded for one conversation.
 export function usageOwner(db: DatabaseSync, r: Binding) {
@@ -22,7 +29,7 @@ export function usageOwner(db: DatabaseSync, r: Binding) {
   if (child && !matches(child)) return null;
   const identity = { principal: String(owner.principal_id), scope: String(owner.scope_id) };
   const independent = { ...identity, root: null };
-  if (!child || /^(research|cognitive|dreaming):/.test(r.owner_task_id)) return independent;
+  if (!child || isShadowReplay(db,r,identity.principal,identity.scope) || /^(research|cognitive|dreaming):/.test(r.owner_task_id)) return independent;
   const seen = new Set<string>();
   while (!seen.has(id)) {
     seen.add(id);
@@ -111,6 +118,8 @@ export function summarizeUsage(db: DatabaseSync, principal: string, chargeDay: s
     const owner = r.usage_kind === null ? usageOwner(db,r) :
       { principal: r.principal_id, scope: r.scope_id, root: r.root_conversation_id };
     if (owner?.principal !== principal || !owner.scope) continue;
+    // Early v25 builds persisted the private fork as a chat root.
+    if (r.usage_kind !== null && owner.root && isShadowReplay(db,r,principal,owner.scope)) owner.root = null;
     add(lifetime,r,!owner.root);
     if (r.charge_day === chargeDay && r.zone === zone) add(today,r,!owner.root);
     if (target && current && r.runtime_epoch === target.runtimeEpoch && owner.root === target.conversationId &&

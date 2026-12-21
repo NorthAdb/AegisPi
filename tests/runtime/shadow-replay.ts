@@ -16,6 +16,7 @@ import { createRegistry, defineExtension, defineTool, Harness, MemoryStorage, wr
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { hasProductionConversation } from "../../src/governance/conversation-authority.ts";
+import { summarizeUsage } from "../../src/governance/usage.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { createHash } from "node:crypto";
 import { grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
@@ -312,6 +313,33 @@ if (process.argv[2] === "--crash-child") {
     assert.deepEqual((await parent.entries({}, 100, undefined, context)).items, parentBefore);
     const productionBudget = Number(host.govDb.prepare("SELECT count(*) AS n FROM budget_accounts WHERE account_id NOT LIKE 'acct:pool:shadow:%'").get()?.n ?? 0);
     assert.equal(productionBudget, 0);
+    const ledger = host.govDb.prepare(`SELECT charge_day,zone,count(*) n,
+      sum(input_tokens+output_tokens+cache_read_tokens+cache_write_tokens) tokens
+      FROM budget_reservations WHERE state!='RELEASED' GROUP BY charge_day,zone`).all();
+    assert.ok(ledger.length);
+    for (const day of ledger) {
+      const usage = summarizeUsage(host.govDb,principalId,String(day.charge_day),String(day.zone),
+        { runtimeEpoch:host.runtimeEpoch, conversationId:String(parent.id), scopeId });
+      assert.equal(usage.current?.known,0);
+      assert.equal(usage.today.independent,day.n);
+      assert.equal(usage.today.pools.shadow,day.tokens);
+      assert.equal(usage.lifetime.independent,ledger.reduce((sum,r)=>sum+Number(r.n),0));
+      assert.equal(usage.lifetime.total,usage.lifetime.pools.shadow);
+      assert.ok(usage.lifetime.total>0);
+      console.log("Shadow attribution",usage.lifetime.independent,usage.lifetime.total);
+    }
+    assert.equal(host.govDb.prepare("SELECT count(*) n FROM budget_reservations WHERE root_conversation_id IS NOT NULL").get()?.n,0);
+    // Simulate both older v25 attribution and pre-v25 receipts without changing replay state.
+    host.govDb.exec("SAVEPOINT old_usage");
+    try {
+      host.govDb.exec("UPDATE budget_reservations SET root_conversation_id=conversation_id");
+      const day = ledger[0]!;
+      const read = () => summarizeUsage(host!.govDb,principalId,String(day.charge_day),String(day.zone));
+      const saved = read();
+      assert.equal(saved.lifetime.independent,ledger.reduce((sum,r)=>sum+Number(r.n),0));
+      host.govDb.exec("UPDATE budget_reservations SET usage_kind=NULL,root_conversation_id=NULL,principal_id=NULL,scope_id=NULL");
+      assert.deepEqual(read(),saved);
+    } finally { host.govDb.exec("ROLLBACK TO old_usage; RELEASE old_usage"); }
     const governanceOnly = await parent.fork(entry, { ownership: { kind: "ownerless" } }, context);
     host.govDb.prepare(`
       INSERT INTO shadow_runs(shadow_run_id,runtime_epoch,shadow_conversation_id,parent_conversation_id,fork_entry_id,
