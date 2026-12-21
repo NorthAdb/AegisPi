@@ -36,6 +36,16 @@ try {
   await cdp.send("Network.setCookie", { url: origin, name: cookie[0], value: cookie[1], httpOnly: true });
   await cdp.send("Page.navigate", { url: origin });
   await clickConsole(cdp, "[data-nav-view=approvals]");
+  const filter = async (view: string) => {
+    await clickConsole(cdp, '[aria-label="筛选消化条目"]');
+    await clickConsole(cdp, '[role=option][data-value="' + view + '"]');
+    await cdp.waitFor("!document.querySelector('[role=option][data-value]')");
+  };
+  const cards = "[...document.querySelectorAll('[data-cognitive-item]')].map(el=>el.dataset.cognitiveItem)";
+  await cdp.waitFor(`${cards}.length === 2`);
+  await filter("active");
+  assert.deepEqual(await cdp.evalJs(cards), ["first", "second"]);
+  await filter("failed");
   await clickConsole(cdp, "[data-cognitive-item=first]");
   await clickConsole(cdp, "[data-supplement] summary");
   await clickConsole(cdp, "[data-supplement] textarea");
@@ -48,6 +58,55 @@ try {
   const file = path.join(vault, String(excerpt.raw_rel_path), "source.md");
   assert.ok(readFileSync(file,"utf8").includes(text));
   await cdp.waitFor("document.body.innerText.includes('查看原链接')");
+  await filter("failed");
+  assert.equal(await cdp.evalJs(`${cards}[0]`), excerpt.item_id);
+  await filter("dismissed");
+  await cdp.waitFor("!history.state.item && location.hash === '#approvals'");
+  assert.deepEqual(await cdp.evalJs(cards), []);
+  await cdp.evalJs("history.back()");
+  await cdp.waitFor("document.body.innerText.includes('查看原链接')");
+  assert.deepEqual(await cdp.evalJs(cards), [excerpt.item_id]);
+  await filter("failed");
+  await cdp.waitFor(`${cards}.includes('second')`);
+  assert.deepEqual(await cdp.evalJs(cards), ["first","second"]);
+  // Delay a real response until a filter change has removed the original detail.
+  const hold = (suffix: string) => cdp.evalJs(`(() => {
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (new URL(response.url).pathname.endsWith(${JSON.stringify(suffix)})) {
+        window.fetch = original;
+        await new Promise(resolve => window.releaseDetail = resolve);
+      }
+      return response;
+    };
+  })()`);
+  const release = async () => {
+    await cdp.evalJs("window.releaseDetail(); delete window.releaseDetail");
+    await cdp.evalJs("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  };
+  await hold("/cognitive/items/" + excerpt.item_id);
+  await cdp.evalJs("history.back()");
+  await cdp.waitFor("typeof window.releaseDetail === 'function'");
+  await filter("all");
+  await cdp.waitFor(`${cards}.length === 3`);
+  await filter("failed");
+  await cdp.waitFor(`${cards}.length === 2`);
+  await release();
+  assert.deepEqual(await cdp.evalJs(cards), ["first", "second"]);
+  await hold("/cognitive/items/second/supplement");
+  await clickConsole(cdp, "[data-cognitive-item=second]");
+  await clickConsole(cdp, "[data-supplement] summary");
+  await clickConsole(cdp, "[data-supplement] textarea");
+  await cdp.send("Input.insertText", { text });
+  await clickConsole(cdp, "[data-supplement] button");
+  await cdp.waitFor("typeof window.releaseDetail === 'function'");
+  await filter("dismissed");
+  await cdp.waitFor("!history.state.item && location.hash === '#approvals'");
+  await release();
+  assert.equal(await cdp.evalJs("location.hash"), "#approvals");
+  assert.deepEqual(await cdp.evalJs(cards), []);
+  console.log("PASS repeated filters, supplement pin, browser back and late detail/supplement exclusion");
   for (let i=0; i<2; i++) assert.deepEqual(service.supplement("second", text), { id: excerpt.item_id, duplicate: true });
   assert.equal(service.item(String(excerpt.item_id))?.supplementOrigins.length, 2);
   assert.equal(db.prepare("SELECT count(*) n FROM cognitive_items WHERE status='FAILED' AND canonical_url IS NOT NULL").get()?.n, 2);
