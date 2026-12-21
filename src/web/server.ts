@@ -22,8 +22,7 @@ import { chatCommandUiStatusLabel, listChatCommandsForConversation } from "../go
 import { listBusinessDecisionsForPrincipal } from "../governance/decisions.ts";
 import { listConversationRunsForPrincipal } from "../governance/runs.ts";
 import type { openOperatorSettings } from "../governance/operator-settings.ts";
-import { reviewConversationSources } from "./conversation-sources.ts";
-import { getSourceReadRevocationWatermark } from "../governance/policy.ts";
+import { reviewConversationSources, conversationRevocationWatermark } from "./conversation-sources.ts";
 import type { AegisHostRuntime } from "../runtime/harness.ts";
 import type { listOperatorModelCatalog } from "../runtime/models.ts";
 import type { openOperatorConnections } from "../runtime/operator-connections.ts";
@@ -288,7 +287,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
     const { boundTask, relatedConvIds, authorizedSources, revokedSourceCount } = reviewConversationSources(config.host, {
       runtimeEpoch: targetEpoch, conversationId: convIdStr, principalId, scopeId: convScope.scope_id,
-    });
+    }, now);
 
     const proposalRows = config.host.govDb
       .prepare(
@@ -468,13 +467,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   const projectionHub = new ConversationProjectionHub<Record<string, unknown>>({
     buildSnapshot: buildAuthoritativeSnapshot,
-    getRevocationWatermark: ({ principalId, runtimeEpoch, conversationId }) => {
-      const convScopeRow = config.host.govDb
-        .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
-        .get(runtimeEpoch, conversationId) as { scope_id: string } | undefined;
-      const scopeId = convScopeRow?.scope_id ?? "scope:default";
-      return getSourceReadRevocationWatermark(config.host.govDb, principalId, scopeId);
-    },
+    getRevocationWatermark: scope => conversationRevocationWatermark(config.host, scope, nowFn()),
     attachPiObserver: async ({ runtimeEpoch, conversationId, onUpdate, onEnd }) => {
       // Only attach live Pi observer for the active epoch
       if (runtimeEpoch !== config.host.runtimeEpoch) {
