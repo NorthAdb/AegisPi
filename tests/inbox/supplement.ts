@@ -106,6 +106,15 @@ try {
   await release();
   assert.equal(await cdp.evalJs("location.hash"), "#approvals");
   assert.deepEqual(await cdp.evalJs(cards), []);
+  assert.equal(await cdp.evalJs("document.body.innerText.includes('已复用已有摘录')"), false);
+  await filter("failed");
+  await clickConsole(cdp, "[data-cognitive-item=second]");
+  await clickConsole(cdp, "[data-supplement] summary");
+  await clickConsole(cdp, "[data-supplement] textarea");
+  await cdp.send("Input.insertText", { text });
+  await clickConsole(cdp, "[data-supplement] button");
+  await cdp.waitFor("document.body.innerText.includes('查看原链接')");
+  assert.equal(await cdp.evalJs("document.querySelector('[data-toast]')?.innerText.includes('已复用已有摘录')"), true);
   console.log("PASS repeated filters, supplement pin, browser back and late detail/supplement exclusion");
   for (let i=0; i<2; i++) assert.deepEqual(service.supplement("second", text), { id: excerpt.item_id, duplicate: true });
   assert.equal(service.item(String(excerpt.item_id))?.supplementOrigins.length, 2);

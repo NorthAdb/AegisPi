@@ -982,7 +982,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
                 {canCapture && activeItem.status === "FAILED" && activeItem.canonicalUrl && !activeItem.rawPath &&
                   !activeItem.injectionWarnings.length && ["batch_paste","url"].includes(activeItem.sourceKind) &&
-                  <Supplement key={activeItem.id} id={activeItem.id} open={id => {
+                  <Supplement key={activeItem.id} id={activeItem.id} open={(id, duplicate) => {
+                    if (duplicate) onToast("正文相同，已复用已有摘录。");
                     setSelectedItemId(id); onNavigate?.("items", id);
                   }} />}
                 {!!activeItem.supplementOrigins?.length && <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1359,7 +1360,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   );
 };
 
-function Supplement({ id, open }: { id: string; open: (id: string) => void }) {
+function Supplement({ id, open }: { id: string; open: (id: string, duplicate: boolean) => void }) {
   const panel = useRef<HTMLDetailsElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1370,7 +1371,7 @@ function Supplement({ id, open }: { id: string; open: (id: string) => void }) {
     try {
       const { data, status } = await cognitiveApi.supplement(id, text);
       if (data.ok) {
-        if (panel.current) open(data.id);
+        if (panel.current) open(data.id, data.duplicate);
         return;
       }
       setMessage(status === 409 ? "原链接或相同正文当前不可用，未新增摘录。" : "无法接收，请核对权限、正文大小和安全限制。");
