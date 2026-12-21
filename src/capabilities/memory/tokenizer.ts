@@ -22,6 +22,18 @@ const words = new Intl.Segmenter("zh", { granularity: "word" });
 const han = /\p{Script=Han}/u;
 const normalize = (s: string) => s.normalize("NFKC").toLowerCase().trim();
 
+// Chinese text and identifier separators (go.mod, go-kit) may touch an ASCII word.
+function containsTerm(text: string, term: string) {
+  if (!term) return false;
+  const left = /^[a-z0-9]/.test(term), right = /[a-z0-9]$/.test(term);
+  for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+    if (left && /[a-z0-9]/.test(text.charAt(i - 1))) continue;
+    if (right && /[a-z0-9]/.test(text.charAt(i + term.length))) continue;
+    return true;
+  }
+  return false;
+}
+
 export function memoryQuery(raw: string) {
   const query = normalize(raw.slice(0, 1000));
   const terms = new Set<string>();
@@ -40,15 +52,15 @@ export function memoryQuery(raw: string) {
     score(title: string, body: string, fts: boolean) {
       const label = normalize(title), text = normalize(body);
       if (label === query) return 10000;
-      if (query.length >= 2 && (label.includes(query) || text.includes(query))) return 5000;
+      if (query.length >= 2 && (containsTerm(label, query) || containsTerm(text, query))) return 5000;
       let score = 0;
       for (const term of terms) {
         const weight = han.test(term) ? 2 : 5;
-        if (label.includes(term)) score += weight * 3;
-        else if (text.includes(term)) score += weight;
+        if (containsTerm(label, term)) score += weight * 3;
+        else if (containsTerm(text, term)) score += weight;
       }
       let partial = 0;
-      for (const term of fragments) if (label.includes(term) || text.includes(term)) partial++;
+      for (const term of fragments) if (containsTerm(label, term) || containsTerm(text, term)) partial++;
       return score || partial >= 2 || fts ? score + partial + Number(fts) : 0;
     },
   };

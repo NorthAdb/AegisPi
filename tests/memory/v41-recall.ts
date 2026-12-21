@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { memoryQuery } from "../../src/capabilities/memory/tokenizer.ts";
 import { addMemoryReference, recallMemory, upsertMemoryNote, type RecalledMemoryItem } from "../../src/capabilities/memory/store.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { grantModelDisclosure, grantSourceRead, listConversationSources, revokeSourceReadGrant } from "../../src/governance/policy.ts";
@@ -43,6 +44,16 @@ try {
   }
   for (const q of ["请帮我看看这个项目有哪些？", "明天的天气怎么样？", "!!!", "无关的火星勘测","项目","需要"]) assert.deepEqual(find(q), [], q);
   assert.deepEqual(find("Quartz"), ["Quartz"]);
+  const go = memoryQuery("Go");
+  for (const title of ["Cargo", "gold", "Go2", "2go", "govern"]) assert.equal(go.score(title, title, false), 0, title);
+  for (const title of ["学习Ｇｏ语言", "Cargo / Go", "go-kit", "go.mod", "go_test"]) assert.equal(go.score(title, "", false), 5000, title);
+  assert.equal(memoryQuery("go kit").score("cargo kitten", "", false), 0);
+  assert.equal(memoryQuery("go kit").score("go kit2", "", false), 15);
+  seed("cargo", "Cargo", "构建工具");
+  assert.deepEqual(find("Go"), []);
+  seed("golang", "开发语言", "采用Go开发");
+  assert.deepEqual(find("Go 语言"), ["golang"]);
+  assert.equal(db.prepare("SELECT recall_count FROM memory_notes WHERE note_id='cargo'").get()?.recall_count, 0);
   const allow = (id: string) => grantModelDisclosure(db, { ...owner, ...destination, sourceType: "memory", sourceId: "memory:" + id });
   const ref = (fromNoteId: string, toNoteId: string) => addMemoryReference(db, { fromNoteId, toNoteId });
   seed("root", "Albatross", "入口");
