@@ -105,6 +105,30 @@ try {
   const returned = db.prepare(`SELECT note_id FROM memory_notes WHERE recall_count>0 AND
     (note_id IN ('root','other','denied','hidden') OR note_id LIKE 'neighbor%') ORDER BY note_id`).all();
   assert.deepEqual(returned.map(r => r.note_id), ids);
+  seed("undisclosed", "查库", "查库");
+  // Sparse Chinese hits must not require disclosure checks on every unrelated note.
+  for (const size of [100, 2000]) {
+    db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<${size})
+      INSERT OR IGNORE INTO memory_notes(note_id, principal_id, scope_id, domain, tier, title, body,
+        version, content_digest, quarantined, quarantine_reasons_json, created_at, updated_at)
+      SELECT 'bulk'||i,'one','scope','default','L2','备份记录'||i,'正常完成',1,'fixture',0,'[]',1,1 FROM n`);
+    db.exec(`INSERT INTO memory_notes_fts(note_id,title,body)
+      SELECT note_id,title,body FROM memory_notes WHERE note_id LIKE 'bulk%'
+      AND note_id NOT IN (SELECT note_id FROM memory_notes_fts)`);
+    let checks = 0;
+    const times = [];
+    for (let i=0; i<4; i++) {
+      checks = 0;
+      const start = performance.now();
+      const hits = recallMemory(db, { ...owner, domain: "default", query: "查库", forModel: true, limit: 1,
+        canDisclose: note => { checks++; return note.note_id === "short"; } });
+      times.push(performance.now()-start);
+      assert.deepEqual(hits.items.map(row => row.noteId), ["short"]);
+    }
+    console.log("sparse recall", size, "median ms", times.slice(1).sort((a,b)=>a-b)[1], "checks", checks);
+    assert.equal(checks, 2);
+    assert.equal(db.prepare("SELECT recall_count FROM memory_notes WHERE note_id='undisclosed'").get()?.recall_count, 0);
+  }
   db.exec("UPDATE scopes SET cancelled=1");
   assert.deepEqual(find("Quartz"), []);
   console.log("PASS E02-E04 top1 4/4 + held-out 4/4, unrelated 0/6, 8 returned and registered, zero hidden");

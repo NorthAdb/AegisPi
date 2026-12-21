@@ -533,7 +533,8 @@ export function recallMemory(
           params.now,
           -1,
         ) as unknown as MemoryNoteRow[];
-      seedRows = seedRows.filter(eligible);
+      // Chinese queries always merge FTS hits into the substring pass below.
+      if (!query.chinese) seedRows = seedRows.filter(eligible);
     } catch {
       seedRows = [];
     }
@@ -561,9 +562,10 @@ export function recallMemory(
         params.now,
       ) as unknown as MemoryNoteRow[];
     const fts = new Set(seedRows.map(r=>r.note_id));
-    seedRows = allEligible.filter(eligible)
-      .map(note => ({note, score:query.score(note.title,note.body,fts.has(note.note_id))}))
-      .filter(r=>r.score>0).sort((a,b)=>b.score-a.score).map(r=>r.note);
+    // Reject lexical misses locally. Check provenance, scanner and disclosure
+    // on every positive candidate before ranking or applying any result limit.
+    seedRows = allEligible.map(note => ({note, score:query.score(note.title,note.body,fts.has(note.note_id))}))
+      .filter(r=>r.score>0 && eligible(r.note)).sort((a,b)=>b.score-a.score).map(r=>r.note);
   }
 
   const visited = new Set<string>();
