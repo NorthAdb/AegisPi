@@ -22,6 +22,12 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 单项运行 `node tests/runtime/source-replay.ts`（SSE 回放与活跃流）、`node tests/runtime/conversations.ts`（后台资格和普通会话）、`node tests/runtime/project-disclosure.ts`（并发拒绝）、`node tests/runtime/project-quote.ts`（一次确认生命周期）或 `node tests/memory/v41-resident.ts`（域读权）。涉及浏览器先执行 `npm.cmd --prefix web run build`，按需串行运行 `node tests/browser/workspace-and-memory.ts`、`node tests/browser/project-fallback.ts`、`node tests/browser/projects.ts`。详细覆盖与未验证项见[第一批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-1)。
 
+<a id="v41-quality"></a>
+
+## v4.1 核心业务与数据质量专项
+
+按影响逐项执行 `node tests/<路径>.ts`。提示规则用 `governance/project-match`，队列和复发用 `follow/project-watch`，真实来源与重开用 `governance/project-sources`，HTTP 和撤权用 `inbox/project-events`。记忆用 `memory/v41-recall`，材料分页和待审原典用 `inbox/material-search`、`wiki/review-browser`，单篇投递用 `inbox/capture-batch` 和 `inbox/cognitive-pipeline`。模型外层终态与用量用 `runtime/project-disclosure`。见[第二批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-2)。
+
 ## 从改动找到测试
 
 | 改了什么 | 快速分组或单独命令 | 继续定位 |
