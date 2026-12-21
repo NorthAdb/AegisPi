@@ -74,6 +74,7 @@ export function parseCaptureBatch(input: string, mode: CaptureMode = "auto"): Ca
   // captures (including URLs) before evaluating its properties.
   if (mode === "note" || classifyVaultPrivacy(input) !== "normal") {
     const text = input.replace(/\r\n?/g, "\n").normalize("NFC").trim();
+    if (!text) throw new Error("capture_count_invalid");
     if (Buffer.byteLength(text) > CAPTURE_TEXT_BYTES) throw new Error("capture_size_invalid");
     return [{ text, title: captureTitle(mode === "note" ? text.split("\n", 1)[0]! : text), url: null, hash: sha256Hex(text), ...(mode === "note" ? { kind: "text" as const } : {}) }];
   }

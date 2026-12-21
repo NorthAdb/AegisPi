@@ -49,6 +49,10 @@ import { rmDirWithRetry } from "../support/cli-helpers.ts";
   const note = "备忘参考：“https://example.org/guide”，用于 TypeScript 校验对比；请核对。";
   assert.equal(parseCaptureBatch(note)[0]?.note, note);
   assert.equal(parseCaptureBatch(note + "\n\n第二段", "note")[0]?.text, note + "\n\n第二段");
+  for (const empty of ["", "  ", "\r\n\t\u3000", "\u00a0"]) {
+    assert.throws(() => parseCaptureBatch(empty, "note"), /capture_count_invalid/);
+  }
+  assert.deepEqual(parseCaptureBatch(" 第一段\r\n\r\n第二段 ", "note").map(e => e.text), ["第一段\n\n第二段"]);
 }
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aegis-capture-")));

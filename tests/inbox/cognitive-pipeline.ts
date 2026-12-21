@@ -34,6 +34,13 @@ const timing = "A new timing concept.";
 try {
   let host = await start();
   const initialEpoch = host.epoch;
+  for (const preview of [false, true]) {
+    const response = await host.call("/cognitive/capture-batch", { mode: "note", text: " \r\n\t\u3000", preview });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "capture_count_invalid");
+  }
+  assert.deepEqual((await host.json("/cognitive/items")).items, []);
+  assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   await fake.queue({ watchMarkers: ["untrusted_external_web_data", "SYNTHETIC_ARCHIVE_SENTINEL"], scripts: [
     { ...answer(router, triage()), kind: "hold_then_text", holdBarrierKey: "phase-one" },
   ] });
