@@ -1,5 +1,6 @@
 import { hasInteractiveAccess } from "../governance/conversation-authority.ts";
-import { summarizeUsage } from "../governance/usage.ts";
+import { parseCookieHeader, validateWebSession } from "./auth.ts";
+import { readUsageSummary } from "../governance/usage.ts";
 import {
   availableMu,
   correctedBillSql,
@@ -15,10 +16,10 @@ import { summarizeLowCacheCost } from "../governance/runs.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerBudget(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "defaultPrincipalId">) {
+  "config" | "nowFn" | "defaultPrincipalId" | "cookieName" | "isWebClosing">) {
   const { config, nowFn, defaultPrincipalId } = services;
 
-  app.get("/api/usage/summary", (c) => {
+  app.get("/api/usage/summary", async (c) => {
     c.header("Cache-Control","private, no-store");
     const principal = c.get("authSession").principalId;
     const db = config.host.govDb;
@@ -35,13 +36,22 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
       target = { conversationId, runtimeEpoch, scopeId: String(row.scope_id) };
     }
     const zone = config.host.config.zone ?? DEFAULT_TIME_ZONE;
+    let summary;
     try {
-      return c.json({ ok: true, ...summarizeUsage(db,principal,formatChargeDay(nowFn(),zone),zone,target) });
+      summary = await readUsageSummary(db,c.req.raw.signal,principal,formatChargeDay(nowFn(),zone),zone,target);
     } catch (error) {
-      if (error instanceof RangeError && error.message === "usage_total_overflow")
-        return c.json({ ok: false, error: "usage_total_overflow" },422);
-      throw error;
+      if (c.req.raw.signal.aborted || services.isWebClosing()) return c.json({ok:false,error:"unavailable"},503);
+      if (!(error instanceof RangeError && error.message === "usage_total_overflow")) throw error;
     }
+    if (services.isWebClosing()) return c.json({ok:false,error:"unavailable"},503);
+    const token = parseCookieHeader(c.req.header("cookie"))[services.cookieName];
+    const live = validateWebSession(db,token,nowFn());
+    if (live?.principalId !== principal || live.tokenDigest !== c.get("authSession").tokenDigest)
+      return c.json({ ok:false, error:"unauthorized" },401);
+    if (target && !hasInteractiveAccess(db,{...target,principalId:principal}))
+      return c.json({ ok:false, error:"unavailable" },404);
+    if (!summary) return c.json({ ok:false, error:"usage_total_overflow" },422);
+    return c.json({ ok:true, ...summary });
   });
 
   // S2-P1-4: Aggregate daily settled/charged-bound/held totals strictly across ALL rows of the current chargeDay
