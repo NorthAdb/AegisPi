@@ -454,11 +454,13 @@ export function createCognitivePipeline(options: {
     },
     analyze: adapter.analyze,
   });
+  const quoteCheck = createQuoteChecks(adapter.analyze);
   return {
-    quoteCheck: createQuoteChecks(adapter.analyze),
+    quoteCheck,
     extension: adapter.extension, kick, startRadar: radar.start, pollRadar: radar.poll,
     stop() {
       stopping = true;
+      quoteCheck.stop();
       clearInterval(refreshTimer);
       research.stop();
       return radar.stop();

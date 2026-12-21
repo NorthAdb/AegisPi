@@ -76,8 +76,26 @@ function snapshot(ctx: Context, selected: Selection) {
 }
 
 export function createQuoteChecks(analyze: Analyze) {
-  const pending = new Map<string, { expires: number; digest: string; slot: object }>();
-  return async (ctx: Context, input: Record<string, unknown>) => {
+  const pending = new Map<string, { session: string; expires: number; digest: string; slot: object }>();
+  const running = new Map<string, { session: string; controller: AbortController }>();
+  let stopped = false;
+
+  // Removing pending tokens and aborting every consumed token advances the
+  // authorization boundary even when the profile immediately switches back.
+  function clear(session?: string, token?: string) {
+    for (const [key, value] of pending) {
+      if ((session === undefined || value.session === session) && (token === undefined || key === token)) pending.delete(key);
+    }
+    for (const [key, value] of running) {
+      if ((session === undefined || value.session === session) && (token === undefined || key === token)) value.controller.abort();
+    }
+  }
+
+  async function quote(ctx: Context, input: Record<string, unknown>) {
+    if (typeof input.cancel === "string" && Object.keys(input).length === 1) {
+      clear(ctx.session, input.cancel);
+      return { available: false };
+    }
     const { host, owner, guard } = ctx;
     const { projectId, impactId, linkId, confirm } = input;
     if (Object.keys(input).length !== (confirm === undefined ? 3 : 4) ||
@@ -90,7 +108,7 @@ export function createQuoteChecks(analyze: Analyze) {
     for (const [key, value] of pending) if (value.expires <= now) pending.delete(key);
     const permit = confirm === undefined ? undefined : pending.get(confirm);
     if (confirm !== undefined && !pending.delete(confirm)) changed();
-    const preview = snapshot(ctx, selected);
+    const preview = stopped ? undefined : snapshot(ctx, selected);
     if (!preview) {
       if (permit) changed();
       return { available: false };
@@ -99,11 +117,14 @@ export function createQuoteChecks(analyze: Analyze) {
     if (!permit) {
       if (pending.size >= 256) pending.delete(pending.keys().next().value!);
       const confirmation = randomUUID();
-      pending.set(confirmation, { expires: now + 120_000, digest, slot });
+      pending.set(confirmation, { session: ctx.session, expires: now + 120_000, digest, slot });
       return { available: true, confirmation, destination, decision, quote };
     }
     if (permit.digest !== digest || permit.slot !== slot) changed();
 
+    const controller = new AbortController();
+    const signal = ctx.signal ? AbortSignal.any([controller.signal, ctx.signal]) : controller.signal;
+    ctx = { ...ctx, signal };
     const db = host.govDb, runtimeEpoch = host.runtimeEpoch;
     let bound: string | undefined;
     const check = (actual: VaultDestination) => {
@@ -118,22 +139,31 @@ export function createQuoteChecks(analyze: Analyze) {
           src.version_ref !== version.versionId || src.content_digest !== version.digest ||
           !checkConversationModelDisclosure(db, { ...owner, ...destination, runtimeEpoch, conversationId: bound }).ok) changed();
     };
-    const result = await analyze(preview.identity, {
-      prompt, payload, signal: ctx.signal ?? AbortSignal.timeout(30_000),
-      prepareQuote(conversationId) {
-        if (bound || snapshot(ctx, selected)?.digest !== digest || !recordVaultReference(db,
-          { ...owner, ...destination, runtimeEpoch, conversationId, now: Date.now() }, version.path)) changed();
-        bound = conversationId;
-        check(destination);
-      },
-      authorized: () => ctx.current() && Date.now() < permit.expires,
-      check,
-    });
-    check(destination);
-    const answer = result.value;
-    if (typeof answer !== "string" || !answer.trim() || answer.length > 8192 || !scanMemoryText(answer).clean) changed();
-    guard(answer);
-    return { answer };
-  };
+    running.set(confirm!, { session: ctx.session, controller });
+    try {
+      const result = await analyze(preview.identity, {
+        prompt, payload, signal,
+        prepareQuote(conversationId) {
+          if (bound || snapshot(ctx, selected)?.digest !== digest || !recordVaultReference(db,
+            { ...owner, ...destination, runtimeEpoch, conversationId, now: Date.now() }, version.path)) changed();
+          bound = conversationId;
+          check(destination);
+        },
+        authorized: () => !signal.aborted && ctx.current() && Date.now() < permit.expires,
+        check,
+      });
+      check(destination);
+      const answer = result.value;
+      if (typeof answer !== "string" || !answer.trim() || answer.length > 8192 || !scanMemoryText(answer).clean) changed();
+      guard(answer);
+      return { answer };
+    } finally {
+      running.delete(confirm!);
+    }
+  }
+  return Object.assign(quote, {
+    clear,
+    stop() { stopped = true; clear(); },
+  });
 }
 export type QuoteCheck = ReturnType<typeof createQuoteChecks>;

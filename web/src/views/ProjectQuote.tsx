@@ -14,29 +14,44 @@ export function ProjectQuote({ projectId, impact, decision, close }: {
   const [answer, setAnswer] = useState("");
   const [sending, setSending] = useState(false);
   const used = useRef(false);
+  const sendingRequest = useRef<AbortController | null>(null);
   useEffect(() => {
     let active = true;
+    let confirmation: string | undefined;
+    function cancel() {
+      if (confirmation) void projectPost("quote", { cancel: confirmation }).catch(() => {});
+      confirmation = undefined;
+    }
     function stale() { if (active) setMessage("预览已失效，请关闭后重新核对来源和权限。"); }
     void projectPost<Preview>("quote", { projectId, impactId, linkId }).then(result => {
-      if (!active) return;
+      if (result.available) confirmation = result.confirmation;
+      if (!active) return cancel();
       if (result.available && (result.quote !== quote || result.decision !== decision)) return stale();
       setPreview(result);
     }).catch(stale);
     const timer = window.setTimeout(() => { if (!used.current) stale(); }, 120_000);
-    return () => { active = false; window.clearTimeout(timer); };
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      sendingRequest.current?.abort();
+      cancel();
+    };
   }, [projectId, impactId, linkId, quote, decision]);
 
   async function send() {
     if (used.current || !preview?.available || message) return;
     used.current = true;
+    const controller = new AbortController();
+    sendingRequest.current = controller;
     setSending(true);
     try {
       const result = await projectPost<{ answer: string }>("quote",
-        { projectId, impactId, linkId, confirm: preview.confirmation });
-      setAnswer(result.answer);
+        { projectId, impactId, linkId, confirm: preview.confirmation }, controller.signal);
+      if (!controller.signal.aborted) setAnswer(result.answer);
     } catch {
+      if (controller.signal.aborted) return;
       setMessage("未取得可显示的结果。请求可能已发出，请检查权限、来源和用量后重新预览。");
-    } finally { setSending(false); }
+    } finally { if (!controller.signal.aborted) setSending(false); }
   }
 
   return <div role="region" aria-label="原句核对预览" className="project-quote">

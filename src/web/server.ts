@@ -613,6 +613,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!matchedPrincipal) {
       return c.json({ error: "invalid_credentials" }, 401);
     }
+    const previous = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], now);
+    if (previous) config.cognitive?.quoteCheck.clear(previous.tokenDigest);
     const session = createWebSession(config.host.govDb, {
       principalId: matchedPrincipal,
       now,
@@ -669,6 +671,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   app.post("/api/auth/logout", (c) => {
     const session = c.get("authSession");
+    config.cognitive?.quoteCheck.clear(session.tokenDigest);
     wikiHttp.logout(session.tokenDigest);
     reviewRefs.logout(session.tokenDigest);
     revokeWebSession(config.host.govDb, session.tokenDigest, nowFn());
@@ -775,6 +778,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     baseUrl: `http://${bindHost}:${boundPort}`,
     projectionHub,
     close: async () => {
+      config.cognitive?.quoteCheck.stop();
       stopProjects?.();
       closingMemoryStreams = true;
       reviewRefs.clear();

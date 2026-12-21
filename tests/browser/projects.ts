@@ -547,6 +547,22 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests, 0);
     assert.ok(await page.evalJs("document.querySelector('.project-quote').innerText.includes('cognitive-fixture-router')"));
     await reviewConsoleThemes(page, evidenceDir, "projects-impact", "[data-project-impact]");
+    await page.evalJs(`(() => {
+      const original = window.fetch;
+      window.fetch = async (url, init) => {
+        const response = await original(url,init);
+        if (url === '/api/projects/quote' && JSON.parse(init.body).cancel) {
+          window.fetch = original;
+          window.quoteClosed = response.ok;
+        }
+        return response;
+      };
+    })()`);
+    await clickConsole(page, ".project-quote button:last-child");
+    await page.waitFor("window.quoteClosed === true && !document.querySelector('.project-quote')");
+    await clickConsole(page, "[data-project-impact] button", true);
+    await page.waitFor("!!document.querySelector('[data-quote-send]:enabled')");
+    assert.equal((await fake.stats()).totalPhysicalRequests, 0);
     await fake.queue({watchMarkers:["应用兼容性验证","工具发布说明","兼容性公告","采用 Quartz 2.0","BuildKit","aegis-project-context"],
       scripts:[{kind:"text",modelId:router,text:"最低要求可能高于现有版本，请检查适用范围。"}]});
     await clickConsole(page,"[data-quote-send]");

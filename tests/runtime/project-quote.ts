@@ -18,18 +18,19 @@ const root = mkdtempSync(path.join(tmpdir(), "quote-check-"));
 
 const fake = await startFakeModelServer(path.join(root, "model"));
 try {
-  for (const mode of ["file","parent","send"] as const) {
+  for (const mode of ["file","parent","send","lifecycle","stop","close"] as const) {
     const vault = path.join(root, mode);
     mkdirSync(vault);
     let beforeSend: (() => void) | undefined;
     const profile = {now:Date.now(),strict:false,onReservationRecorded:()=>beforeSend?.()};
     const app = await openCognitiveFixture(path.join(root,"data-"+mode),vault,fake.baseUrl,undefined,profile);
+    let closed = false;
     try {
       const {origin,host} = app;
       const db = host.govDb;
       const owner = app.cognitive.console("owner","scope:default").owner;
       const request = (endpoint:string, body:object, cookie = "") => fetch(origin + "/api/" + endpoint, {
-        method:"POST", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify(body)});
+        method:"POST", headers:{origin,cookie,"content-type":"application/json",connection:"close"}, body:JSON.stringify(body)});
       const login = async (token:string=tokens.owner) => (await request("auth/login",{token})).headers.get("set-cookie")!.split(";")[0]!;
       const cookie = await login(), second = await login();
       async function post(op:string, body:object, status=200, session=cookie) {
@@ -69,7 +70,40 @@ try {
         assert.equal(data.destination.modelId,router);
         return {...selected,confirm:data.confirmation};
       };
-      if (mode !== "send") {
+      if (mode === "stop" || mode === "close") {
+        const pending = await preview();
+        const running = await preview();
+        await fake.queue({scripts:[{kind:"text",modelId:router,firstChunkBarrierKey:mode,
+          chunks:["禁止展示首段","禁止展示尾段"],chunkDelayMs:1000}]});
+        const response = request("projects/quote",running,cookie);
+        assert.ok((await fake.waitBarrier(mode)).arrived);
+        if (mode === "stop") {
+          await app.cognitive.stop();
+          await post("quote",pending,409);
+          assert.equal((await post("quote",selected)).available,false);
+          assert.equal((await post("highlight",{})).highlight.linkId,linkId);
+        } else {
+          await app.closeWeb();
+          const ctx = {host,owner,session:"test",current:()=>true,guard:()=>{}};
+          assert.deepEqual(await app.cognitive.quoteCheck(ctx,selected),{available:false});
+        }
+        const late = await response;
+        assert.ok(!late.ok);
+        assert.doesNotMatch(await late.text(),/禁止展示/);
+        if (mode === "close") {
+          await app.close();
+          closed = true;
+          const restarted = await openCognitiveFixture(path.join(root,"data-"+mode),vault,fake.baseUrl,undefined,profile);
+          try {
+            const ctx = {host:restarted.host,owner,session:"test",current:()=>true,guard:()=>{}};
+            await assert.rejects(restarted.cognitive.quoteCheck(ctx,pending),/impact_changed/);
+            assert.equal((await restarted.cognitive.quoteCheck(ctx,selected)).available,true);
+          } finally { await restarted.close(); }
+        }
+        console.log("PASS disabled and discarded late answer",mode);
+        continue;
+      }
+      if (mode === "file" || mode === "parent") {
         const stale = await preview();
         const target = mode === "file" ? file : path.join(vault,parent);
         const old = readFileSync(target);
@@ -96,6 +130,35 @@ try {
       const stale = await preview();
       await post("quote",stale,409,second);
       await post("quote",stale,409);
+      async function setProfile(trustProfile: "standard" | "strict") {
+        const response = await fetch(origin+"/api/operator-settings", {
+          method:"PATCH", headers:{origin,cookie,"content-type":"application/json"}, body:JSON.stringify({trustProfile}) });
+        assert.equal(response.status,200,await response.text());
+        profile.strict = trustProfile === "strict";
+      }
+      if (mode === "lifecycle") {
+        for (const reason of ["profile","cancel","logout"]) {
+          const ticket = await preview();
+          await fake.queue({scripts:[{kind:"text",modelId:router,firstChunkBarrierKey:reason,
+            chunks:["禁止展示首段","禁止展示尾段"],chunkDelayMs:900}]});
+          const late = request("projects/quote",ticket,cookie);
+          assert.ok((await fake.waitBarrier(reason)).arrived);
+          if (reason === "profile") {
+            await setProfile("strict");
+            await setProfile("standard");
+          } else if (reason === "cancel") await post("quote",{cancel:ticket.confirm});
+          else assert.ok((await request("auth/logout",{},cookie)).ok);
+          const discarded = await late;
+          assert.ok(!discarded.ok);
+          assert.doesNotMatch(await discarded.text(),/禁止展示/);
+          console.log("PASS discarded late answer",reason);
+        }
+        continue;
+      }
+      const roundTrip = await preview();
+      await setProfile("strict");
+      await setProfile("standard");
+      await post("quote",roundTrip,409);
       const strict = await preview();
       profile.strict = true;
       assert.equal((await post("quote",selected)).available,false);
@@ -116,7 +179,15 @@ try {
       assert.equal((await fake.stats()).totalPhysicalRequests,0);
       assert.equal(db.prepare("SELECT count(*) n FROM budget_reservations").get()?.n,0);
 
+      const cancelled = await preview();
+      await post("quote",{cancel:cancelled.confirm});
+      await post("quote",cancelled,409);
+      const switched = await preview();
+      assert.ok((await request("auth/login",{token:tokens.observer},cookie)).ok);
+      await post("quote",switched,409);
       const first = await preview();
+      await post("quote",{cancel:first.confirm},200,second);
+      assert.ok((await request("auth/logout",{},second)).ok);
       await fake.queue({scripts:[{kind:"text",modelId:router,text:"版本不兼容。"}]});
       const raced = await Promise.all([1,2].map(() => request("projects/quote",first,cookie)));
       assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
@@ -176,7 +247,7 @@ try {
       assert.equal((await fake.stats()).records[3]?.stream,true);
       assert.equal(db.prepare("SELECT count(*) n FROM conversation_messages_fts").get()?.n,0);
       console.log("PASS quote: session isolation, single use, exact vault source, pre-send and in-flight revocation");
-    } finally { await app.close(); }
+    } finally { if (!closed) await app.close(); }
   }
 } finally { await fake.stop(); }
 removeTestScratch(root,"quote-check-");

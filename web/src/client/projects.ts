@@ -10,17 +10,18 @@ export type Impact = {
   impactId: string; entryId: string; level: number; reason: string; quote: string; title: string;
   version: string; startByte: number; endByte: number; createdAt: number; linkId: string;
 };
-export type Summary = { projectId: string; name: string; goal: string; revision: number; status: "active" | "archived" };
+export type Summary = { vaultUnavailable?: boolean; projectId: string; name: string; goal: string; revision: number; status: "active" | "archived" };
 
-export async function projectPost<T>(action: string, body: unknown) {
+export async function projectPost<T>(action: string, body: unknown, signal?: AbortSignal) {
   const session = currentSession();
+  const timeout = AbortSignal.timeout(action === "quote" ? 35000 : 15000);
   const { data, status } = await reqJson<T & { ok: boolean }>("/api/projects/" + action, {
-    method: "POST", cache: "no-store", body: JSON.stringify(body), signal: AbortSignal.timeout(action === "quote" ? 35000 : 15000),
+    method: "POST", cache: "no-store", body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
   if (session !== currentSession()) throw 401;
   if (!data.ok) {
     const error = (data as { error?: string }).error;
-    if (error === "source_changed" || error === "already_linked" || error === "impact_changed") throw error;
+    if (error === "project_vault_mismatch" || error === "source_changed" || error === "already_linked" || error === "impact_changed") throw error;
     throw status;
   }
   return data;

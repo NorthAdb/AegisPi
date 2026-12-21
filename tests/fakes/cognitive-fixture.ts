@@ -61,6 +61,10 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
       gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot },
     modelChoices: roles.map(([, id]) => id), outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
+    validateVaultRoot: value => {
+      if (value !== vaultRoot) throw Error("invalid_vault_root");
+      return vaultRoot;
+    },
   });
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
@@ -83,7 +87,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   cognitive.kick();
   const web = await startWebServer({ host, cognitive, operatorSettings, uiMode: "stage2", port: 0, consoleToken: tokens.owner,
     consoleTokens: { observer: tokens.observer } });
-  return { host, cognitive, origin: web.baseUrl,
+  return { host, cognitive, closeWeb: web.close, origin: web.baseUrl,
     async tick(now: number) { time = now; await cognitive.pollRadar(); },
     async close() {
       await cognitive.stop();
