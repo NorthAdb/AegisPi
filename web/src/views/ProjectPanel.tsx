@@ -101,6 +101,8 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [raw, setRaw] = useState("");
+  const [edited, setEdited] = useState(false);
+  const [replacement, setReplacement] = useState<string>();
   const [rows, setRows] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -113,6 +115,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
   const generation = useRef(0);
   const dirty = mode !== "view" || rows.length > 0;
   function reset() {
+    setEdited(false); setReplacement(undefined);
     setRows([]); setRaw(""); setMode("view"); setLatest(undefined); setPreview(undefined); setError(""); attempt.current = undefined;
   }
   function failure(status: unknown) {
@@ -176,7 +179,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
         else {
           // Preserve the draft's revision for CAS. Redraw source-backed fields with fresh permissions.
           setProject({ ...current, revision: project!.revision });
-          if (latest) setLatest(current);
+          if (latest || (rows.length && current.status === "archived")) setLatest(current);
         }
       }
     } catch (e) { if (generation.current === token) { hide(); failure(e); } }
@@ -193,13 +196,18 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       projectsChanged(); reset(); setNotice("已保存"); await load(saved.projectId);
     } catch (err) {
       if (err === 409 && project) {
-        try { setLatest((await post<{ project: Project }>("detail", { projectId: project.projectId })).project); }
-        catch (readError) { failure(readError); }
+        try {
+          const current = (await post<{ project: Project }>("detail", { projectId: project.projectId })).project;
+          setPreview(undefined);
+          setProject({ ...current, revision: project.revision });
+          setLatest(current);
+        } catch (readError) { hide(); failure(readError); }
       } else failure(err);
     } finally { setBusy(false); lock.current = false; }
   }
   const active = project?.status === "active";
   function correct(entry: Entry) {
+    generation.current++;
     const { entryId, version, kind, status, origin, body, reason, conditions, match } = entry;
     setRows([{ entryId, expectedVersion: version, kind, status, origin, body, reason, conditions, match, selected: true }]);
     setPreview(undefined);
@@ -236,6 +244,13 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     } catch (e) { if (token === generation.current) { hide(); failure(e); } }
   }
   const selected = rows.filter(r => r.selected);
+  const correction = rows.find(r => r.entryId);
+  const latestEntry = latest?.entries.find(e => e.entryId === correction?.entryId);
+  const changed = correction && latestEntry?.version !== correction.expectedVersion;
+  const pending = replacement !== undefined && replacement !== raw;
+  function parseQuick(text: string) {
+    setRaw(text); setRows(split(text)); setNotice(""); setEdited(false); setReplacement(undefined);
+  }
   return <fieldset disabled={busy} className="project-panel" aria-label="我的项目">
     <div className="project-actions">
       <strong>我的项目</strong>
@@ -257,7 +272,10 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       <p>{latest.name} · 第 {latest.revision} 版</p><p>{latest.goal}</p>
       {latest.entries.map(e => <p key={e.entryId}>{kinds[e.kind]} · {e.body}</p>)}
       <Button hierarchy="secondary" onClick={() => load(latest.projectId)}>放弃草稿，打开最新版</Button>
-      {mode === "edit" && latest.status === "active" && <Button hierarchy="tertiary" onClick={() => {
+      {changed && <p>正在纠正的条目已从 v{correction.expectedVersion} 变为{latestEntry ? " v" + latestEntry.version : "不可用"}。请复制草稿中要保留的内容，再打开最新版核对，不能直接覆盖。</p>}
+      {latest.status === "archived" && rows.length > 0 && <p>项目已归档。请复制需要保留的草稿，恢复项目后再记入。</p>}
+      {(mode === "edit" || (rows.length > 0 && !changed)) && latest.status === "active" && <Button data-project-rebase hierarchy="tertiary" onClick={() => {
+        generation.current++;
         setProject(latest); setLatest(undefined); setNotice("请核对草稿后再次保存");
       }}>保留草稿，按第 {latest.revision} 版重新编辑</Button>}
     </div>}
@@ -282,7 +300,9 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
           : vault || project.alertsEnabled
           ? "开启后绑定当前知识库，仅在本地比对新资料与关注变化。手动关联不会自动开启提示。"
           : "绑定可用知识库后可开启主动提示。未绑定也能记录项目。"}</p>
-        {project.impacts?.map(i => {
+      </>}
+      {active && (!dirty || correction) && project.impacts?.map(i => {
+          if (correction && correction.entryId !== i.entryId) return null;
           const entry = project.entries.find(e => e.entryId === i.entryId);
           if (!entry) return null;
           return <section key={i.impactId} data-project-impact className="project-entry">
@@ -303,23 +323,33 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
               impact={i} decision={entry.body} close={() => setPreview(undefined)} />}
           </section>;
         })}
-      </>}
       {mode !== "view" && <div className="project-actions">
         {active ? "归档后暂停记录和提示，保留历史与来源关联。可随时恢复，归档不会删除原始资料或撤销来源授权。"
           : project.vaultUnavailable ? "恢复后可继续手动记录。原知识库不可用，主动提示暂停。" : project.alertsEnabled ? "恢复后可继续记录，并按原设置核对新变化。不补发旧提示。" : "恢复后可继续记录，主动提示仍关闭。"}
         <Button hierarchy="secondary" disabled={!!latest} onClick={() => save(mode)}>{active ? "确认归档" : "确认恢复"}</Button>
         <Button hierarchy="tertiary" onClick={reset}>取消</Button>
       </div>}
-      {active && mode === "view" && <>
-        {!rows.some(r => r.entryId) && <label>记入项目
-          <textarea data-project-quick value={raw} placeholder="写下进展，或分行粘贴进展、新决定、新限制、待决。每行标签后加冒号。"
-            onChange={e => { setRaw(e.target.value); setRows(split(e.target.value)); setNotice(""); }} /></label>}
-        {rows.map((row,i) => <EntryForm key={i} row={row} change={patch => setRows(rows.map((r,j) => i===j ? { ...r, ...patch } : r))} />)}
+      {(active || rows.length > 0) && mode === "view" && <>
+        {!correction && <label>记入项目
+          <textarea data-project-quick value={replacement ?? raw} placeholder="写下进展，或分行粘贴进展、新决定、新限制、待决。每行标签后加冒号。"
+            onChange={e => {
+              if (!dirty) generation.current++;
+              if (edited) setReplacement(e.target.value);
+              else parseQuick(e.target.value);
+            }} /></label>}
+        {pending && <div className="project-actions" role="alert">
+          <span>原文已修改。重新解析会清除下方的勾选、原因和匹配条件等编辑。</span>
+          <Button data-project-reparse hierarchy="secondary" onClick={() => parseQuick(replacement)}>重新解析</Button>
+          <Button hierarchy="tertiary" onClick={() => setReplacement(undefined)}>撤销原文修改</Button>
+        </div>}
+        {rows.map((row,i) => <EntryForm key={i} row={row} change={patch => {
+          setEdited(true); setRows(rows.map((r,j) => i===j ? { ...r, ...patch } : r));
+        }} />)}
         {!!rows.length && <div className="project-actions">
-          <Button hierarchy="primary" data-project-confirm disabled={!selected.length || !!latest} onClick={() => save("entries", {
+          <Button hierarchy="primary" data-project-confirm disabled={!selected.length || !!latest || pending || !active} onClick={() => save("entries", {
             entries: selected.map(({ selected, ...r }) => ({ ...r, match: r.match && { ...r.match, aliases: r.match.aliases.map(a => a.trim()).filter(Boolean) } })),
           })}>确认记入 {selected.length} 条</Button>
-          <Button hierarchy="tertiary" onClick={reset}>放弃草稿</Button>
+          <Button hierarchy="tertiary" onClick={() => latest ? load(latest.projectId) : reset()}>放弃草稿</Button>
         </div>}
       </>}
       {project.entries.filter(e => !["superseded","abandoned"].includes(e.status)).map(e =>
