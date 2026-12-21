@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openCognitiveFixture, owner, router, worker, tokens, eventually } from "../fakes/cognitive-fixture.ts";
 import { checkConversationModelDisclosure, projectToolAllowed, recordVaultReference } from "../../src/governance/policy.ts";
 import { forgetProjectConfirmation, projectRecord } from "../../src/governance/project-disclosure.ts";
+import { createProjectAwareEgress } from "../../src/runtime/project-models.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
@@ -40,7 +41,7 @@ try {
     const {projectId} = await save({action:"create",receipt:"start",name:"审计适配器",goal:"降低迁移成本"});
     let stale: (()=>boolean) | undefined;
     let revision = 1;
-    for (const mode of ["policy","normal","abort","tool","mixed","switch","renew","dispatch","revision","logout"] as const) {
+    for (const mode of ["policy","normal","complete","abort","tool","mixed","switch","renew","dispatch","revision","logout"] as const) {
       const conversation = await host.createManagedConversation();
       const conversationId = String(conversation.id);
       const identity = {conversationId,runtimeEpoch};
@@ -97,6 +98,49 @@ try {
         assert.equal(projectToolAllowed(host.govDb,runtimeEpoch,conversationId,owner),false);
         assert.equal((await fake.stats()).totalPhysicalRequests,before);
         console.log("PASS",mode);
+        continue;
+      }
+      if (mode==="complete") {
+        const {govDb,telemetry,config} = host;
+        const source = projectRecord(govDb,runtimeEpoch,conversationId)!;
+        for (const revoke of [false,true]) {
+          const ownerTaskId = "complete-"+String(revoke);
+          let finished = false;
+          const {models} = createProjectAwareEgress({
+            govDb,telemetry,getRuntimeEpoch:()=>runtimeEpoch,vault:config.vault,
+            egressPolicy:config.egressPolicy!,slots:config.modelSlots,
+            resolveBudgetOwner:()=>({ownerTaskId,conversationId,purpose:"router"}),
+            resolveTaskConversation:()=>conversationId,resolveConversationAuth:()=>owner,
+            // Revoke after the inner terminal message is accepted, before
+            // the outer completeSimple consumer receives the result.
+            onStreamFinished() {
+              finished = true;
+              if (revoke) forgetProjectConfirmation(govDb,source.record_id);
+            },
+          });
+          await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"terminal_answer",
+            usage:{prompt_tokens:100,completion_tokens:20}}]});
+          const message = await telemetry.startSpan({name:"pi.durable.phase",
+            attributes:{"task.id":1,"task.name":"fixture",phase:"request"}}, span =>
+              models.completeSimple(models.getModel("fake-local",router)!, {
+                messages:[{role:"user",timestamp:Date.now(),content:"继续核对"}],
+              },{telemetry:span}));
+          assert.ok(finished,message.errorMessage);
+          assert.equal((await fake.stats()).records.at(-1)?.markerHits?.[marker],1);
+          assert.equal(check(),!revoke);
+          if (revoke) {
+            assert.equal(message.stopReason,"aborted");
+            assert.equal(message.errorMessage,"disclosure_denied");
+            assert.deepEqual(message.content,[]);
+          } else assert.match(JSON.stringify(message.content),/terminal_answer/);
+          assert.equal(message.usage.input,100);
+          assert.equal(message.usage.output,20);
+          const rows = govDb.prepare(`SELECT input_tokens,output_tokens,actual_mu FROM budget_reservations
+            WHERE owner_task_id=? AND conversation_id=?`).all(ownerTaskId,conversationId);
+          assert.deepEqual(rows.map(row=>[row.input_tokens,row.output_tokens,row.actual_mu]),[[100,20,60]]);
+        }
+        assert.equal((await fake.stats()).totalPhysicalRequests,before+2);
+        console.log("PASS completeSimple terminal revocation and usage");
         continue;
       }
       if (mode==="dispatch") {
