@@ -126,6 +126,13 @@ try {
   await clickConsole(page,"[data-action=empty-send-chat]:enabled");
   await page.waitFor("document.body.innerText.includes('合成首发失败')");
   assert.equal(await page.evalJs(draft), marker);
+  // A navigation refresh now sees the committed conversation. It must not
+  // replace the first-message editor before the user retries.
+  await clickConsole(page,"[data-nav-view=workspace]");
+  await page.waitFor("document.querySelectorAll('[data-conversation-item]').length === 1");
+  await clickConsole(page,"[data-nav-view=chat]");
+  await page.waitFor("!!document.querySelector('[data-action=empty-chat-input], .chat-composer')");
+  assert.equal(await page.evalJs(draft), marker);
   assert.equal((await fake.stats()).totalPhysicalRequests,0);
   await clickConsole(page,"[data-action=empty-send-chat]:enabled");
   await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('收到合成测试')",15000);

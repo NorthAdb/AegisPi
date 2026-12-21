@@ -285,7 +285,12 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         return incoming;
       });
       setActiveRuntimeEpoch(cRes.data.activeRuntimeEpoch);
+      // Creation can succeed before the first message does. Keep its editor
+      // reachable on refresh until sent, cleared or explicitly navigated away.
+      const owner = restoreFor ?? principalId;
+      const firstDraft = owner && readDraft<string>(draftKey(owner, cRes.data.activeRuntimeEpoch, "new", "chat"));
       setSelectedConversationId((prev) => {
+        if (!prev && firstDraft) return null;
         if (selectionChangedInFlight && prev) {
           selectedIdRef.current = prev;
           return prev;
@@ -305,7 +310,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     const pendingDec = dRes.status === 200 && dRes.data.ok ? dRes.data.decisions.length : 0;
     setPendingApprovalCount(pendingApr + pendingDec);
     setPendingWikiCount(wiki?.data.pendingCount ?? 0);
-  }, [refreshBudget]);
+  }, [refreshBudget, principalId]);
 
   function workspaceSaved(vaultChanged: boolean) {
     if (retired()) return;
