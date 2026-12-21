@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { rotateVaultBinding, vaultPolicyRevision } from "../../src/governance/vault-ledger.ts";
+import { createQuoteChecks } from "../../src/runtime/project-quote.ts";
 import { startWebServer, type WebServerConfig } from "../../src/web/server.ts";
 import { createWikiReviewRefs } from "../../src/web/wiki-review.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
@@ -83,6 +84,7 @@ async function transport() {
   const host = { govDb: db, isAcceptingCommands: true, config: { egressPolicy: { stage: 3 } },
     onConversationChange: () => () => {} } as unknown as WebServerConfig["host"];
   const cognitive = {
+    quoteCheck: createQuoteChecks(async () => assert.fail("Wiki transport must not request quote analysis")),
     console(principalId: string, scopeId: string) {
       return {
         owner: { principalId, scopeId, vaultBinding: binding }, canCapture: standard,
