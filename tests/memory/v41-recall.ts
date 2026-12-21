@@ -56,6 +56,21 @@ try {
   assert.equal(db.prepare("SELECT recall_count FROM memory_notes WHERE note_id='cargo'").get()?.recall_count, 0);
   const allow = (id: string) => grantModelDisclosure(db, { ...owner, ...destination, sourceType: "memory", sourceId: "memory:" + id });
   const ref = (fromNoteId: string, toNoteId: string) => addMemoryReference(db, { fromNoteId, toNoteId });
+  grant("work");
+  seed("anchor", "Polaris", "入口");
+  seed("peer", "同域", "同域内容");
+  seed("remote", "异域", "其他内容", "work");
+  ref("anchor", "peer");
+  ref("anchor", "remote");
+  ref("anchor", "hidden");
+  const scoped = (domain?: string) => recallMemory(db, { ...owner, domain, query: "Polaris" })
+    .items.map(i => i.noteId).sort();
+  assert.deepEqual(scoped(), ["anchor", "peer", "remote"]);
+  assert.deepEqual(scoped("work"), []);
+  assert.deepEqual(scoped("default"), ["anchor", "peer"]);
+  seed("short", "运维", "先查库再核对");
+  assert.deepEqual(find("查库"), ["short"]);
+  assert.deepEqual(find("查表"), []);
   seed("root", "Albatross", "入口");
   allow("root");
   ref("root", "hidden");

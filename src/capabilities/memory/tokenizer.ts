@@ -46,6 +46,8 @@ export function memoryQuery(raw: string) {
     }
     if (terms.size >= 24) break;
   }
+  // Segmenter can split a two-character query into two discarded singletons.
+  if (!terms.size && /^\p{Script=Han}{2}$/u.test(query) && !stop.has(query)) terms.add(query);
   return {
     terms: [...terms],
     chinese: han.test(query),

@@ -638,6 +638,7 @@ export function recallMemory(
           filteredCounts.principalOrScopeExcluded++;
           continue;
         }
+        if (params.domain && target.domain !== params.domain) continue;
         if (params.canDisclose && !params.canDisclose(target)) continue;
         const hopDomainAuth = checkSourceReadAuthorized(db, {
           principalId: params.principalId,
