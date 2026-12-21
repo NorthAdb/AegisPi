@@ -132,6 +132,19 @@ for (const trustProfile of ["standard","strict"] as const) {
     db.exec("UPDATE budget_reservations SET usage_kind=NULL,principal_id=NULL,scope_id=NULL WHERE request_id='local'");
     assert.equal(summarizeUsage(db,"owner",formatChargeDay(now+5000,zone),zone).today.total,5);
     assert.equal(summarizeUsage(db,"owner",formatChargeDay(now,zone),zone).today.local,1);
+    record("sum-overflow","invalid",1);
+    db.exec("UPDATE budget_reservations SET input_tokens=9007199254740991,output_tokens=1 WHERE request_id='sum-overflow'");
+    const malformed = await (await get(query)).json();
+    for (const key of ["current","today","lifetime"]) {
+      assert.deepEqual(malformed[key],{...summary[key],pending:summary[key].pending+1});
+    }
+    db.exec("UPDATE budget_reservations SET send_evidence='response' WHERE request_id='sum-overflow'");
+    const evidenced = await (await get(query)).json();
+    assert.deepEqual(evidenced.lifetime,{...summary.lifetime,sentUnknown:summary.lifetime.sentUnknown+1});
+    db.exec("UPDATE budget_reservations SET output_tokens=0 WHERE request_id='sum-overflow'");
+    const overflow = await get(query);
+    assert.equal(overflow.status,422);
+    assert.deepEqual(await overflow.json(),{ok:false,error:"usage_total_overflow"});
     db.prepare("UPDATE scopes SET cancelled=1 WHERE scope_id=?").run(scope);
     assert.equal((await get(query)).status,404);
     console.log(trustProfile,"PASS three pools 60 / legacy 10, current 177, lifetime 188, gaps, epochs, scopes");

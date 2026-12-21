@@ -79,9 +79,9 @@ function add(t: Totals, r: Reservation, independent: boolean) {
   }
   if (independent) t.independent++;
   const values = [r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens];
-  if (r.settled && values.every((v): v is number => v !== null && Number.isSafeInteger(v) && v >= 0) &&
-    values.some(v => v > 0)) {
-    const amount = values.reduce((a,b) => a+b, 0);
+  const amount = r.settled && values.every((v): v is number => v !== null && Number.isSafeInteger(v) && v >= 0)
+    ? values.reduce((a,b) => a+b, 0) : 0;
+  if (amount > 0 && Number.isSafeInteger(amount)) {
     if (!Number.isSafeInteger(t.total + amount)) throw new RangeError("usage_total_overflow");
     t.known++;
     t.total += amount;

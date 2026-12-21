@@ -32,27 +32,27 @@ function UsageCard({ title, name, value }: { title: string; name: string; value:
 
 export function UsagePanel({ id, epoch }: { id: string | null; epoch: string }) {
   const [data,setData] = useState<UsageSummary | null>(null);
-  const [failed,setFailed] = useState(false);
+  const [failure,setFailure] = useState("");
+  const unavailable = "用量暂不可用，请检查连接和会话权限。";
   const [version,reload] = useState(0);
   useEffect(() => {
     let current = true;
-    setFailed(false);
+    setFailure("");
     setData(null);
-    void api.getUsage(id,epoch).then(({data}) => {
+    void api.getUsage(id,epoch).then(({data,status}) => {
       if (current) {
         if (data.ok) setData(data);
-        else setFailed(true);
+        else setFailure(status === 422 ? "累计 Token 超出可精确显示的范围。" : unavailable);
       }
-    }).catch(() => { if (current) setFailed(true); });
+    }).catch(() => { if (current) setFailure(unavailable); });
     return () => { current = false; };
   },[id,epoch,version]);
   return <>
     <h2>Token 用量</h2>
     <div className="min-w-0 space-y-3 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <span role="status">{failed ? "用量暂不可用，请检查连接和会话权限。" :
-          data ? data.chargeDay + " · " + data.zone : "正在读取用量…"}</span>
-        <Button disabled={!failed && !data} onClick={() => reload(n => n+1)}>刷新用量</Button>
+        <span role="status">{failure || (data ? data.chargeDay + " · " + data.zone : "正在读取用量…")}</span>
+        <Button disabled={!failure && !data} onClick={() => reload(n => n+1)}>刷新用量</Button>
       </div>
       {data && <div data-testid="usage-summary" className="grid gap-3 xl:grid-cols-3">
         <UsageCard name="current" title="当前对话" value={data.current} />

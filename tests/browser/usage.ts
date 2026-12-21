@@ -138,6 +138,11 @@ try {
   await page.evalJs("document.querySelector('[data-testid=usage-summary]').previousElementSibling.querySelector('button').click()");
   await page.waitFor("document.querySelector('[data-usage=current]')?.innerText.includes('在途或发送未知 1 笔')");
   assert.equal(await page.evalJs("document.querySelector('[data-usage=current] [data-tokens]').dataset.tokens"),"156");
+  host.govDb.exec("UPDATE budget_reservations SET state='SETTLED',input_tokens=9007199254740991,output_tokens=0,cache_read_tokens=0,cache_write_tokens=0 WHERE request_id='gap'");
+  await clickConsole(page,"div:has(+ [data-testid=usage-summary]) > button");
+  await page.waitFor("document.body.innerText.includes('累计 Token 超出可精确显示的范围')");
+  assert.equal(await page.evalJs("!!document.querySelector('[data-testid=usage-summary]')"),false);
+  console.log("PASS cumulative overflow reported without rounded totals");
   await clickConsole(page, "[data-action=logout]");
   await page.waitFor("!!document.querySelector('[data-login-token]')");
   assert.equal(await page.evalJs("!!document.querySelector('[data-testid=usage-summary]')"),false);

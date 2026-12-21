@@ -35,7 +35,13 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
       target = { conversationId, runtimeEpoch, scopeId: String(row.scope_id) };
     }
     const zone = config.host.config.zone ?? DEFAULT_TIME_ZONE;
-    return c.json({ ok: true, ...summarizeUsage(db,principal,formatChargeDay(nowFn(),zone),zone,target) });
+    try {
+      return c.json({ ok: true, ...summarizeUsage(db,principal,formatChargeDay(nowFn(),zone),zone,target) });
+    } catch (error) {
+      if (error instanceof RangeError && error.message === "usage_total_overflow")
+        return c.json({ ok: false, error: "usage_total_overflow" },422);
+      throw error;
+    }
   });
 
   // S2-P1-4: Aggregate daily settled/charged-bound/held totals strictly across ALL rows of the current chargeDay
