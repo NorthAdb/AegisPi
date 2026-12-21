@@ -79,6 +79,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [loginError, setLoginError] = useState<string | null>(null);
   const [canManageSettings, setCanManageSettings] = useState(false);
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
+  const [workspaceRevision, setWorkspaceRevision] = useState(0);
   const [workspaceWarning, setWorkspaceWarning] = useState(false);
   const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | "privacy-router" | "privacy-worker" | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
@@ -179,7 +180,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       if (current) setWorkspaceWarning(data.workspaceWarning === "invalid_workspace_root");
     }).catch(() => {});
     return () => { current = false; };
-  }, [principalId, canManageWorkspace]);
+  }, [principalId, canManageWorkspace, workspaceRevision]);
 
   useEffect(() => {
     if (!commandsOpen || !canManageSettings) return;
@@ -264,13 +265,13 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     ]);
     if (retired() || myRefreshSeq !== refreshSeqRef.current) return;
     const access = cRes.data.cognitiveAccess;
-    setVaultAccess(cRes.status === 200 ? access ?? "read" : "none");
     const wiki = cRes.status !== 200 || access === "none" ? null : await cognitiveApi.proposals().catch(() => null);
     if (retired() || myRefreshSeq !== refreshSeqRef.current) return;
+    setVaultAccess(cRes.status === 200 ? access ?? "read" : "none");
     // Older consoles omit cognitiveAccess. Let the research endpoint
     // advertise its own capability, without exposing an unbound capture form.
     setProbeResearch(cRes.status === 200 && (access === undefined || access === "standard"));
-    setCanCapture(access === "standard" && !!wiki?.data.ok);
+    setCanCapture(cRes.status === 200 && access === "standard" && !!wiki?.data.ok);
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
       setConversationManagement(Boolean(cRes.data.conversationManagement));
@@ -305,6 +306,20 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     setPendingApprovalCount(pendingApr + pendingDec);
     setPendingWikiCount(wiki?.data.pendingCount ?? 0);
   }, [refreshBudget]);
+
+  function workspaceSaved(vaultChanged: boolean) {
+    if (retired()) return;
+    setWorkspaceRevision(value => value + 1);
+    if (!vaultChanged) return;
+    // Invalidate even standard -> standard when the root changed. Keep the
+    // view mounted so unrelated project and conversation drafts survive.
+    setVaultAccess("none");
+    setVaultPath(undefined);
+    setCanCapture(false);
+    setProbeResearch(false);
+    setPendingWikiCount(0);
+    void refreshGlobalData().catch(() => showToast("设置已保存，权限刷新失败，请重新打开当前视图。"));
+  }
 
   const restoreNavigation = (owner: string, allowPrivacy = false) => {
     setRunTarget(target => target?.entryId === undefined ? target : undefined);
@@ -825,7 +840,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       )}
       {settingsSection && (
         <React.Suspense fallback={<span role="status">正在加载…</span>}>
-          <SettingsPanel onBudgetRefresh={refreshBudget} initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
+          <SettingsPanel onWorkspaceSaved={workspaceSaved} onBudgetRefresh={refreshBudget} initialSection={settingsSection} onClose={() => setSettingsSection(null)} dayLimitMu={todayLimitMu}
             onOpenConversation={(id) => {
               setSettingsSection(null);
               openConversation(id);
