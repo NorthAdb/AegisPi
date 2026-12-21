@@ -61,6 +61,7 @@ export const checks = {
   browser: ["浏览器 · 检索与跨阶段交互（先构建 web）",
     "tests/browser/usage.ts", "tests/browser/manual-stop.ts",
     "tests/browser/projects.ts", "tests/browser/project-fallback.ts", "tests/inbox/supplement.ts",
+    "tests/browser/settings-refresh.ts",
     "tests/browser/search-interactions.ts", "tests/research/comparison-browser.ts", "tests/suites/knowledge-workflows.ts --views"],
   docker: ["容器 · 两套资源回收与隔离（需 Docker 和本机基础镜像）",
     "tests/sandbox/lifecycle.ts", "tests/sandbox/cleanup-isolation.ts"],
