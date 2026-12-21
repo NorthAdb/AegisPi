@@ -22,8 +22,13 @@ try {
       }
       db.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json)
         VALUES('scope',1,1,'["one","other"]')`);
+      for (const tier of ["L0","L1","L2"] as const) {
+        assert.throws(()=>saveOperatorMemory(db,actor,{...initial,tier}),/domain_forbidden/);
+      }
+      assert.equal(db.prepare("SELECT count(*) n FROM memory_notes").get()?.n,0);
       const read = grantSourceRead(db,{...actor,sourceType:"memory",resourceId:"memory:work",operations:["read"]});
       const noteId = saveOperatorMemory(db,actor,initial).note.note_id;
+      assert.throws(()=>saveOperatorMemory(db,{...actor,principalId:"other"},initial),/domain_forbidden/);
       const edit = {...initial,noteId,expectedVersion:1,title:"Edited"};
       const old = grantModelDisclosure(db,{...actor,sourceType:"memory",sourceId:"memory:"+noteId+"@v2",
         provider:"fixture",modelId:"fixture",baseUrl:"http://127.0.0.1:9",slotName:"router"});
@@ -47,6 +52,7 @@ try {
       assert.throws(()=>saveOperatorMemory(db,actor,update),/budget_exceeded/);
       revokeSourceReadGrant(db,{grantId:read.grant_id,now:actor.now,reason:"fixture"});
       assert.throws(()=>saveOperatorMemory(db,actor,update),/forbidden/);
+      assert.throws(()=>saveOperatorMemory(db,actor,{...initial,deduplicate:true}),/domain_forbidden/);
       assert.equal(db.prepare("SELECT tier FROM memory_notes WHERE note_id=? AND version=1").get(last)?.tier,"L2");
       grantSourceRead(db,{...actor,sourceType:"memory",resourceId:"memory:work",operations:["read"]});
     } finally { db.close(); }

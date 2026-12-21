@@ -88,6 +88,11 @@ function persistNote(db: DatabaseSync, params: AuthorizedMemoryWrite, editing: b
     ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
   }) : params.operator ? hasActiveScopeAccess(db, params.scopeId, params.principalId) : !requiresStoredMemorySources(db);
   if (!authorized) throw new MemoryWriteError(403, "production_authority_required");
+  // Check before deduplication, which can return an existing note's receipt.
+  if (editing && !checkSourceReadAuthorized(db, { principalId: params.principalId, scopeId: params.scopeId,
+    sourceType: "memory", resourceId: "memory:" + params.domain, operation: "read" }).ok) {
+    throw new MemoryWriteError(403, "memory_domain_forbidden");
+  }
   if (params.rejectUnclean && isQuarantined) throw new MemoryWriteError(400, "memory_scan_blocked");
   if (params.rejectUnclean && params.deduplicate && params.expectedVersion === undefined) {
     const duplicate = db.prepare(`SELECT * FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND domain = ? AND tier = ?
@@ -107,9 +112,7 @@ function persistNote(db: DatabaseSync, params: AuthorizedMemoryWrite, editing: b
     if (previous && previous.tier !== params.tier && (!editing || params.tier !== "L0")) {
       throw new MemoryWriteError(403, "memory_forbidden");
     }
-    if (previous && editing && (!isNoteAccessible(db, previous, params) ||
-        !checkSourceReadAuthorized(db, { principalId: params.principalId, scopeId: params.scopeId,
-          sourceType: "memory", resourceId: "memory:" + previous.domain, operation: "read" }).ok)) {
+    if (previous && editing && !isNoteAccessible(db, previous, params)) {
       throw new MemoryWriteError(403, "memory_forbidden");
     }
     if (previous) invalidateDreamingReferences(db, { noteId: params.noteId }, params.now);

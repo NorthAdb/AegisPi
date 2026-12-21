@@ -89,6 +89,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
         onToast((data as { duplicate?: boolean }).duplicate ? "已存在相同内容的记忆，未重复保存。" : success);
       } else {
         onToast(data.error === "memory_l0_budget_exceeded" ? "常驻记忆超过条数或字符上限。请缩短内容或先整理已有记忆。" :
+          data.error === "memory_domain_forbidden" ? "没有此记忆域的读取权限，请选择有权读取的域。" :
           status === 409 ? "记录已变化，请复核刷新后的状态。" :
           data.error === "memory_scan_blocked" ? "内容未通过安全扫描，请修改后再保存。" : "操作未完成，请检查输入和权限。");
       }

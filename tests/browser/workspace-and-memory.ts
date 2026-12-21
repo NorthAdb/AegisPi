@@ -186,6 +186,10 @@ try {
   await clickConsole(cdp, '[data-nav-view="workspace"]');
   await clickConsole(cdp, '[data-nav-view="memory"]');
   await cdp.waitFor("Boolean(document.querySelector('[data-memory-editor] textarea'))");
+  await sendKeys(cdp, "[data-memory-editor] input[maxlength='160']", "Denied domain");
+  await clickConsole(cdp, "[data-memory-editor] button[type=submit]");
+  await cdp.waitFor("document.body.innerText.includes('没有此记忆域的读取权限')");
+  assert.equal(host.govDb.prepare("SELECT count(*) n FROM memory_notes WHERE title='Denied domain'").get()?.n, 0);
   assert.equal(await cdp.evalJs("document.querySelector('[data-memory-editor] textarea').value"), "Synthetic memory draft");
   assert.equal(await cdp.evalJs("window.vaultRequests"), 0, "unbound navigation must not probe Vault endpoints");
 
