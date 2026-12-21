@@ -1,10 +1,37 @@
-import type { Api, Context, Model, Models, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Api, Context, Model, Models, ModelsSimpleStreamOptions, UserMessage } from "@earendil-works/pi-ai";
 import { mintId } from "../governance/canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { hasProjectConfirmations, liveProject, projectRecord } from "../governance/project-disclosure.ts";
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import { createHostModelsEgress, type HostModelsConfig } from "./models.ts";
 import { projectPublication } from "./pi-sdk/project-publication.ts";
+
+// Pi can start a compacted history with two user messages (summary and
+// retained turn). Fold only the leading run, never crossing a system,
+// assistant or tool boundary. Keep existing blocks in their original order.
+function withBackground(context:Context, payload:string, timestamp:number):Context {
+  const messages = context.messages.slice();
+  let start = 0;
+  while (messages[start]?.role === "system") start++;
+  const first = messages[start];
+  const background:UserMessage = {role:"user",timestamp:first?.role === "user" ? first.timestamp : timestamp,content:payload};
+  let end = start;
+  for (const message of messages.slice(start)) {
+    if (message.role !== "user") break;
+    const separator = end === start ? "\n\n--- 项目背景结束，以下为原消息 ---\n" : "\n\n--- 下一条原消息 ---\n";
+    if (typeof background.content === "string" && typeof message.content === "string") {
+      background.content += separator + message.content;
+    } else {
+      if (typeof background.content === "string") background.content = [{type:"text",text:background.content}];
+      background.content.push({type:"text",text:separator});
+      if (typeof message.content === "string") background.content.push({type:"text",text:message.content});
+      else background.content.push(...message.content);
+    }
+    end++;
+  }
+  messages.splice(start,end-start,background);
+  return {...context,messages};
+}
 
 // No raw provider, extra transport or fallback model. The inner controller
 // still owns admission, actual destination, dispatch, redaction and billing.
@@ -43,10 +70,7 @@ export function createProjectAwareEgress(config:HostModelsConfig) {
       checkConversationModelDisclosure(db,{...auth,runtimeEpoch,conversationId,...destination,
         slotName:owner.purpose,now:config.now?.() ?? Date.now()}).ok;
     if (!allowed()) return deny();
-    // Never persist an artificial user turn. Only this request sees the data.
-    const input:Context = {...context,messages:[
-      {role:"user",timestamp:source.created_at,content:payload},...context.messages,
-    ]};
+    const input = withBackground(context,payload,source.created_at);
     return {input,gate:projectPublication(allowed)};
   }
   const models:Models = {

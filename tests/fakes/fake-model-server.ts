@@ -12,6 +12,8 @@ export interface ModelArrivalRecord {
   model: string | null;
   stream: boolean;
   messageCount: number;
+  roles?: string[];
+  backgroundRole?: string;
   hasAuthHeader: boolean;
   authHeaderDigestPrefix: string | null;
   authHeaderSha256Prefix?: string | null;
@@ -26,6 +28,7 @@ export interface ModelArrivalRecord {
 }
 
 export interface ScriptedResponse {
+  rejectAdjacentUsers?: boolean;
   modelId?: string;
   kind: "text" | "tool_call" | "http_error" | "stream_error" | "missing_usage" | "hold_then_text" | "redirect";
   text?: string;
@@ -235,10 +238,13 @@ const server = http.createServer(async (req, res) => {
         messages?: Array<{ role?: string; content?: unknown }>;
       };
       const scriptIndex = scriptedQueue.findIndex((item) => !item.modelId || item.modelId === body["model"]);
-      const script = scriptIndex === -1 ? defaultScript : scriptedQueue.splice(scriptIndex, 1)[0]!;
+      const requested = scriptIndex === -1 ? defaultScript : scriptedQueue.splice(scriptIndex, 1)[0]!;
       const modelName = typeof body.model === "string" ? body.model : "fake-model";
       const isStream = body.stream !== false;
       const messages = Array.isArray(body.messages) ? body.messages : [];
+      const roles = requested.rejectAdjacentUsers ? messages.map(m => m.role ?? "") : undefined;
+      const script: ScriptedResponse = roles?.some((role,i) => role === "user" && roles[i-1] === role)
+        ? { kind:"http_error",httpStatus:400,errorMessage:"consecutive user messages" } : requested;
       const lastUser = [...messages].reverse().find((m) => m.role === "user");
       const lastUserText =
         typeof lastUser?.content === "string"
@@ -286,6 +292,8 @@ const server = http.createServer(async (req, res) => {
         model: modelName,
         stream: isStream,
         messageCount: messages.length,
+        roles,
+        backgroundRole: roles && messages.find(m=>JSON.stringify(m.content)?.includes("aegis-project-context"))?.role,
         hasAuthHeader: authHeader.length > 0,
         authHeaderDigestPrefix: authHeader.length > 0 ? `len:${authHeader.length}` : null,
         authHeaderSha256Prefix,

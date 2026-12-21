@@ -1,4 +1,5 @@
 import type { ConversationId } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { unlinkSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,10 +55,17 @@ try {
       await save({action:"link",receipt:mode,projectId,expectedRevision:revision++,
         source:{kind:"conversation",id:conversationId,version:sources[0].version}});
       const turn = async (n:number) => {
-        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"已记录 "+n}]});
+        await fake.queue({watchMarkers:[...watchMarkers,"压缩核对","下一条原消息","继续核对 step-"+n],
+          scripts:[{kind:"text",modelId:router,text:"已记录 "+n,rejectAdjacentUsers:true}]});
         await chat("step-"+n);
         await idle();
-        return (await fake.stats()).records.at(-1)?.markerHits;
+        const record = (await fake.stats()).records.at(-1)!;
+        assert.equal(record.statusCode,200,JSON.stringify(record.roles));
+        if (n===8) {
+          assert.equal(record.backgroundRole,"user");
+          for (const key of ["压缩核对","下一条原消息","继续核对 step-8"]) assert.equal(record.markerHits?.[key],1,key);
+        }
+        return record.markerHits;
       };
       if (mode==="normal") {
         for(let i=0;i<4;i++) assert.equal((await turn(i))?.["aegis-project-context"],undefined);
@@ -103,8 +111,9 @@ try {
       if (mode==="complete") {
         const {govDb,telemetry,config} = host;
         const source = projectRecord(govDb,runtimeEpoch,conversationId)!;
-        for (const revoke of [false,true]) {
-          const ownerTaskId = "complete-"+String(revoke);
+        for (const scenario of ["plain","tool","revoke"]) {
+          const revoke = scenario === "revoke";
+          const ownerTaskId = "complete-"+scenario;
           let finished = false;
           const {models} = createProjectAwareEgress({
             govDb,telemetry,getRuntimeEpoch:()=>runtimeEpoch,vault:config.vault,
@@ -118,13 +127,32 @@ try {
               if (revoke) forgetProjectConfirmation(govDb,source.record_id);
             },
           });
-          await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"terminal_answer",
+          const ctx:Context = {messages:[{role:"user",timestamp:Date.now(),content:"继续核对"}]};
+          if (scenario === "tool") {
+            // Synthetic tool continuation through the same outer controller.
+            ctx.messages = [
+              {role:"user",timestamp:1,content:[{type:"text",text:"原始请求正文"}]},
+              {role:"assistant",timestamp:2,provider:"fake-local",api:"openai-completions",model:router,
+                content:[{type:"toolCall",name:"lookup",id:"call_1",arguments:{}}],stopReason:"toolUse",
+                usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}},
+              {role:"toolResult",timestamp:3,toolName:"lookup",toolCallId:"call_1",isError:false,
+                content:[{type:"text",text:"原始工具结果"}]},
+            ];
+          }
+          const original = structuredClone(ctx);
+          await fake.queue({watchMarkers:[...watchMarkers,"原始请求正文","原始工具结果","项目背景结束","继续核对"],
+            scripts:[{kind:"text",modelId:router,text:"terminal_answer",rejectAdjacentUsers:true,
             usage:{prompt_tokens:100,completion_tokens:20}}]});
           const message = await telemetry.startSpan({name:"pi.durable.phase",
             attributes:{"task.id":1,"task.name":"fixture",phase:"request"}}, span =>
-              models.completeSimple(models.getModel("fake-local",router)!, {
-                messages:[{role:"user",timestamp:Date.now(),content:"继续核对"}],
-              },{telemetry:span}));
+              models.completeSimple(models.getModel("fake-local",router)!,ctx,{telemetry:span}));
+          assert.deepEqual(ctx,original);
+          const wire = (await fake.stats()).records.at(-1)!;
+          assert.equal(wire.statusCode,200);
+          assert.equal(wire.backgroundRole,"user");
+          assert.deepEqual(wire.roles,scenario === "tool" ? ["user","assistant","tool"] : ["user"]);
+          assert.equal(wire.markerHits?.["项目背景结束"],1);
+          for (const key of scenario === "tool" ? ["原始请求正文","原始工具结果"] : ["继续核对"]) assert.equal(wire.markerHits?.[key],1,key);
           assert.ok(finished,message.errorMessage);
           assert.equal((await fake.stats()).records.at(-1)?.markerHits?.[marker],1);
           assert.equal(check(),!revoke);
@@ -139,8 +167,8 @@ try {
             WHERE owner_task_id=? AND conversation_id=?`).all(ownerTaskId,conversationId);
           assert.deepEqual(rows.map(row=>[row.input_tokens,row.output_tokens,row.actual_mu]),[[100,20,60]]);
         }
-        assert.equal((await fake.stats()).totalPhysicalRequests,before+2);
-        console.log("PASS completeSimple terminal revocation and usage");
+        assert.equal((await fake.stats()).totalPhysicalRequests,before+3);
+        console.log("PASS completeSimple strict roles, tool continuation, terminal revocation and usage");
         continue;
       }
       if (mode==="dispatch") {
@@ -279,22 +307,27 @@ try {
           for (const hit of [0,40,40]) {
             const prior = usage();
             const start = (await fake.stats()).totalPhysicalRequests;
-            await fake.queue({watchMarkers:[...watchMarkers,full],scripts:[{kind:"text",modelId:router,
+            await fake.queue({watchMarkers:[...watchMarkers,full],scripts:[{kind:"text",modelId:router,rejectAdjacentUsers:true,
               text:"继续",usage:{prompt_tokens:100,completion_tokens:20,prompt_cache_hit_tokens:hit}}]});
             await call("conversations/"+id+"/chat",{runtimeEpoch,chatKey:"cache-"+start,content:"重复检查"});
             await target.waitForIdle(BACKGROUND_CONTEXT);
             const stats = await fake.stats();
             assert.equal(stats.totalPhysicalRequests,start+1);
+            assert.equal(stats.records.at(-1)!.statusCode,200,JSON.stringify(stats.records.at(-1)!.roles));
+            assert.equal(stats.records.at(-1)!.backgroundRole,expected ? "user" : undefined);
             const markers = stats.records.at(-1)!.markerHits;
             for(const key of [full,marker,"aegis-project-context"]) assert.equal(markers?.[key]??0,expected);
             const after = usage();
             assert.deepEqual(["i","r","w"].map(k=>Number(after[k])-Number(prior[k])),[100-hit,hit,0]);
           }
         }
-        console.log("PASS synthetic plain vs project cache read 0/40/40 write 0, stable extra chars",full.length);
+        console.log("PASS synthetic plain vs project cache read 0/40/40 write 0, stable escaped payload chars",full.length);
         assert.ok((await snapshot()).messages.length>12);
-        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"压缩核对"}]});
+        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"压缩核对",rejectAdjacentUsers:true}]});
         const compact = await call(endpoint+"compact",{runtimeEpoch});
+        const compactRecord = (await fake.stats()).records.at(-1)!;
+        assert.equal(compactRecord.statusCode,200,JSON.stringify(compactRecord.roles));
+        assert.equal(compactRecord.backgroundRole,"user");
         assert.equal(compact.code,"compacted");
         assert.equal((await fake.stats()).records.at(-1)?.markerHits?.[marker],1);
         assert.equal((await turn(8))?.[marker],1);
@@ -319,11 +352,13 @@ try {
         assert.equal((await post("projects/context",{runtimeEpoch,conversationId:id,confirm})).status,409);
         assert.equal((await fake.stats()).totalPhysicalRequests,requests);
         await next({confirm:preview.disclosure.fingerprint});
-        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"核对新页"}]});
+        await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"核对新页",rejectAdjacentUsers:true}]});
         await call("conversations/"+id+"/chat",{runtimeEpoch,chatKey:"page-chat",content:"请核对新页"});
         await child.waitForIdle(BACKGROUND_CONTEXT);
         const statsAfter = await fake.stats();
         assert.equal(statsAfter.totalPhysicalRequests,requests+1);
+        assert.equal(statsAfter.records.at(-1)!.statusCode,200,JSON.stringify(statsAfter.records.at(-1)!.roles));
+        assert.equal(statsAfter.records.at(-1)!.backgroundRole,"user");
         assert.equal(statsAfter.records.at(-1)?.markerHits?.[marker],1);
         assert.equal(statsAfter.records.at(-1)?.markerHits?.["aegis-project-context"],1);
         // The previous page remains confirmed when the child loses its grant.
