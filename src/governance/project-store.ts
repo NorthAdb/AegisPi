@@ -262,7 +262,7 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
             const child = addLink(db,projectId,source,now,entry);
             if (command.fromLinkId) {
               const parent = db.prepare(`SELECT source_id,version_ref FROM project_sources WHERE project_id=?
-                AND link_id=? AND kind='conversation' AND runtime_epoch=? AND detached_at IS NULL`)
+                AND link_id=? AND kind='conversation' AND entry_id IS NULL AND runtime_epoch=? AND detached_at IS NULL`)
                 .get(projectId, command.fromLinkId, source.epoch);
               if (!parent || parent.source_id === source.id || source.version !== "empty" ||
                   access?.resolve("conversation",source.id)?.version !== "empty" ||

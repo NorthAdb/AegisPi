@@ -15,6 +15,21 @@ try {
   const fails = (status: number, run: () => unknown) =>
     assert.throws(run, err => err instanceof ProjectError && err.status === status);
   const create = { action: "create", receipt: "first", name: "Compiler", goal: "Small binaries" } as const;
+  db.exec("INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('fixture','trace','ACTIVE')");
+  const links = createProjectStore(db, () => true, {
+    binding: () => null,
+    resolve: (kind, id) => ({ kind, id, title: id, text: id === "1" ? "excerpt" : "",
+      version: id === "1" ? "v1" : "empty", epoch: "fixture", automatic: false, binding: null }),
+  });
+  const page = links.save(owner, { ...create, receipt: "page" });
+  const link = { action: "link", projectId: page.projectId, receipt: "excerpt", expectedRevision: 1,
+    source: { kind: "conversation", id: "1", version: "v1" } } as const;
+  links.save(owner, { ...link, excerpt: "excerpt" });
+  const fromLinkId = String(db.prepare("SELECT link_id FROM project_sources WHERE project_id=?")
+    .get(page.projectId)?.link_id);
+  fails(409, () => links.save(owner, { ...link, fromLinkId, receipt: "child", expectedRevision: 2,
+    source: { kind: "conversation", id: "2", version: "empty" } }));
+  assert.equal(links.get(owner, page.projectId).revision, 2);
   const first = store.save(owner, create);
   const { projectId } = first;
   assert.deepEqual(store.save(owner, create), first);
