@@ -50,6 +50,34 @@ assert.equal(find("不会取消支持 Engine 3.9。"), null);
 const earlier = "公告🧭 Requires Engine 4.0.\n";
 const statement = "Requires Engine 3.10+.";
 const measured = { startByte: Buffer.byteLength(earlier), endByte: Buffer.byteLength(earlier + statement) };
+for (const mark of ["。", ".", ";", "；"]) {
+  const body = "停止支持 Engine 3.9";
+  const text = earlier + body + mark;
+  const endByte = Buffer.byteLength(earlier + body);
+  for (const extra of [0, 1, Buffer.byteLength(mark)]) {
+    const hit = matchImpact(rule, "", text, { ...measured, endByte: endByte + extra })!;
+    assert.equal(hit.startByte, measured.startByte);
+    assert.ok(hit.endByte <= endByte + extra, mark);
+    assert.equal(Buffer.from(text).subarray(hit.startByte, hit.endByte).toString(),
+      extra === Buffer.byteLength(mark) ? body + mark : body);
+  }
+  assert.equal(matchImpact(rule, "", text, { ...measured, endByte: endByte - 1 }), null);
+}
+for (const text of ["停止支持 Engine 3 系列。", "Engine 3.x is no longer supported.",
+  "Drops support for Engine 3.x.", "Engine 3 及以下版本不再受支持。", "停止支持 Engine 3.10 及以下。",
+  "Engine 3.9 and earlier are no longer supported."]) assert.equal(find(text)?.level, 2, text);
+for (const text of ["停止支持 Engine 3。", "停止支持 Engine 3 系列，3.9 除外。",
+  "Engine 3.x is no longer supported except on Linux.", "除 3.9 外，停止支持 Engine 3 系列。"])
+  assert.equal(find(text)?.level, 1, text);
+for (const text of ["停止支持 Engine 3.8 及以下。", "停止支持 Engine 3.0 系列。",
+  "Engine 2.x is no longer supported.", "Engine 3.x is still supported.", "不会停止支持 Engine 3 系列。",
+  "Engine 3 系列停止支持 JIT。"])
+  assert.equal(find(text), null, text);
+const jit = { ...rule, type: "capability" as const, value: "JIT" };
+assert.equal(matchImpact(jit, "", "Engine 不再支持 JIT。")?.level, 2);
+assert.equal(matchImpact(jit, "", "Engine JIT is no longer supported.")?.level, 2);
+assert.equal(matchImpact(jit, "", "Engine JIT 仍受支持。"), null);
+assert.equal(matchImpact(jit, "", "Engine drops support for JIT-Pro."), null);
 assert.equal(matchImpact(rule, "", earlier + statement, measured)?.topic, original.topic);
 const partial = "Requires Database 2.0";
 assert.equal(matchImpact(rule, "", earlier + partial + ", requires Engine 3.10+.",
