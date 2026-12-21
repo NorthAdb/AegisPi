@@ -40,7 +40,7 @@
 |---|---|---|
 | 本轮收到了什么，界面能否继续展示 | [会话事件](../../src/web/conversation-events-routes.ts) · [运行记录](../../src/governance/runs.ts) | 断线后核对已保存正文和当前读权。收到推理事件不能证明用户已经看到正文 |
 | 委托执行到了哪一步 | [后台任务](../../src/runtime/background-workers.ts) · [研究循环](../../src/runtime/research-loop.ts) | 分开核对执行状态、回执和结果送达。未核实的请求不能靠重试消除不确定性 |
-| 下一轮依据什么回答 | [对话交接](../../src/runtime/conversation-handoff.ts) · [上下文装配](../../src/runtime/extensions/aegis-context.ts) · [记忆召回](../../src/capabilities/memory/store.ts) | 交接提供上下文，来源权限与当前版本仍须复查。保存一条记忆不等于批准改写 Wiki |
+| 下一轮依据什么回答 | [对话交接](../../src/runtime/conversation-handoff.ts) · [上下文装配](../../src/runtime/extensions/aegis-context.ts) · [记忆召回](../../src/capabilities/memory/store.ts) | 交接提供上下文，来源权限与当前版本仍须复查。指定记忆域约束种子和每跳关联。中文混排先排除词面不匹配的记录，命中项在排序前核验派生来源、扫描和适用的披露许可。保存一条记忆不等于批准改写 Wiki |
 
 ## 从一次搜索看到原文
 
