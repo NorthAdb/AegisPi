@@ -253,10 +253,25 @@ try {
     await captureConsole(cdp,evidenceDir,"draft-conflict");
     await click("[data-project-conflict] button");
     await cdp.waitFor("document.querySelector('article.project-entry')?.innerText.includes('新决定') && !document.querySelector('[data-project-conflict]')");
+    // An unrelated append advances the project revision only. Reconfirm the same decision.
+    await click(correct);
+    await replace(cdp,editor,"核对后纠正");
+    await focus(second);
+    await replace(second,quick,"补充无关进展");
+    await clickConsole(second,confirm);
+    await second.waitFor("document.querySelectorAll('article.project-entry').length===4");
+    await focus(cdp);
+    await click(confirm);
+    await cdp.waitFor("document.querySelector('[data-project-conflict]')?.innerText.includes('补充无关进展')");
+    await click("[data-project-rebase]");
+    assert.equal(await cdp.evalJs(`document.querySelector('${editor}').value`),"核对后纠正");
+    await click(confirm);
+    await cdp.waitFor("document.querySelector('article.project-entry')?.innerText.includes('核对后纠正')");
+    assert.equal(await cdp.evalJs("document.querySelectorAll('article.project-entry').length"),4);
     assert.equal((await fake.stats()).totalPhysicalRequests,0);
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
-    console.log("PASS GEM-028 two tabs, new entry retry and stale correction blocked, 0 calls");
+    console.log("PASS GEM-028 two tabs, new entry retry, stale correction blocked and unchanged target retried, 0 calls");
   } finally { second?.close(); await drafts.close(); }
 
   mkdirSync(path.join(root,"vault"));
