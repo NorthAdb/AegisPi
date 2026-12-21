@@ -31,7 +31,7 @@ const request = /(?:\brequires?|\bminimum|needs?|最低要求|至少需要|需�
 const minimum = /^(?:minimum(?: version)?|version|最低(?:支持)?版本(?:要求)?|最低要求|最低|至少|要求)(?:\s*(?:从|由)\s*v?[\d.]+)?(?:\s*(?:is|为|提升到|提高到|升至|提高至|提升至|调整为))?\s*[:：]?\s*/i;
 const preview = /\b(?:preview|experimental|alpha|beta|nightly|rc\d*|pre-release|canary)\b|预览|实验性|测试版|候选版/i;
 const tentative = /\b(?:optional|recommended|may|might|could|proposed|plans?|if|unless|except|excluding|only)\b|可选|建议|可能|计划|拟|如果|例外|除外|除[^，。]*外|仅限|尚未|暂定/i;
-const negative = /\b(?:not|never|without|false|incorrect|no longer requires?|doesn't|don't|won't|isn't|no requirement)\b|不需要|无需|不要求|不再要求|并非|(?:未|没有|不|不会)(?:停止|取消|移除)支持|否认|并未|仍然支持|仍支持|[?？]/i;
+const negative = /\b(?:not|never|without|false|incorrect|no longer requires?|doesn't|don't|won't|isn't|no requirement)\b|不需要|无需|不要求|不再要求|并非|(?:未|没有|不|不会|勿|不要)(?:停止|取消|移除)支持|否认|并未|仍然支持|仍支持|[?？]/i;
 const legacy = /\b(?:legacy|historical|obsolete|archived|previously|formerly)\b|历史版本|旧版本|旧版公告|已过时|已撤回|仅供回顾/i;
 const systems = /\b(?:windows|macos|linux|android|ios|freebsd|darwin|ubuntu|win32|wasm|arm64|x86_64)\b/gi;
 
@@ -55,7 +55,10 @@ function fact(match: DecisionMatch, before: string, after: string) {
   if (/^(?:[<>≤≥|/%~]|or\s+v?\d|或\s*v?\d|(?:ms|kb|mb|gb|seconds?|days?)\b|天|秒|分钟|个)/i.test(rest)) return null;
   const incoming = version(found[2]!)!;
   const range = through.exec(rest);
-  if (stops || dropped.test(rest.slice(range?.[0].length ?? 0))) {
+  const suffix = rest.slice(range?.[0].length ?? 0);
+  if (stops || dropped.test(suffix)) {
+    // A feature of a release can lose support while the release remains supported.
+    if (stops && !/^(?:$|[，,]|except\b|excluding\b|unless\b|除外)/i.test(suffix)) return null;
     if (found[1] || /^(?:\+|or later|及以上|以下|之前|以前)/i.test(rest)) return null;
     // Compare only stated components. A bare major could denote a single
     // release or a whole series, so a different patch needs human review.

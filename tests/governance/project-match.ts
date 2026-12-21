@@ -71,7 +71,8 @@ for (const text of ["停止支持 Engine 3。", "停止支持 Engine 3 系列，
   assert.equal(find(text)?.level, 1, text);
 for (const text of ["停止支持 Engine 3.8 及以下。", "停止支持 Engine 3.0 系列。",
   "Engine 2.x is no longer supported.", "Engine 3.x is still supported.", "不会停止支持 Engine 3 系列。",
-  "Engine 3 系列停止支持 JIT。"])
+  "Engine 3 系列停止支持 JIT。", "停止支持 Engine 3 系列中的 JIT。", "请勿停止支持 Engine 3 系列。",
+  "Drops support for Engine 3.x plugins.", "停止支持 Engine 3.9 及以下版本的插件。"])
   assert.equal(find(text), null, text);
 const jit = { ...rule, type: "capability" as const, value: "JIT" };
 assert.equal(matchImpact(jit, "", "Engine 不再支持 JIT。")?.level, 2);
