@@ -179,13 +179,16 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
         requireAccess(owner, "list", null);
         const rows = db.prepare(select + " ORDER BY updated_at DESC,project_id")
           .all(owner.principalId, owner.scopeId) as unknown as Project[];
-        return rows.filter(p => authorize(owner, "read", p.projectId) === true).map(({binding,...p}) => p);
+        const visible = rows.filter(p => authorize(owner, "read", p.projectId) === true);
+        const active = visible.some(p => p.binding) ? access?.binding() : null;
+        return visible.map(({binding,...p}) => ({ ...p, vaultUnavailable: !!binding && binding !== active }));
       });
     },
     get(owner: ProjectOwner, projectId: string) {
       return withImmediateTx(db, () => {
         requireAccess(owner, "read", projectId);
         const {binding,...project} = find(owner, projectId);
+        const vaultUnavailable = !!binding && binding !== access?.binding();
         const links = access ? readLinks(db, projectId, access) : null;
         const linked = new Set(db.prepare("SELECT entry_id FROM project_sources WHERE project_id=? AND entry_id IS NOT NULL")
           .all(projectId).map(r => String(r.entry_id)));
@@ -197,7 +200,7 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
           match: matchJson ? JSON.parse(matchJson) as DecisionMatch : null }));
         const seen = new Set<string>();
         const entries = history.filter(e => !seen.has(e.entryId) && seen.add(e.entryId));
-        return { ...project, entries, history, sources: links?.sources ?? [], impacts: links?.impacts ?? [] };
+        return { ...project, vaultUnavailable, entries, history, sources: links?.sources ?? [], impacts: links?.impacts ?? [] };
       });
     },
     save(owner: ProjectOwner, command: ProjectCommand) {
@@ -237,7 +240,8 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
           if (action === "link" && (!source || source.version !== command.source.version ||
             (command.excerpt && !source.text.includes(command.excerpt)))) throw new ProjectError(409,"source_changed");
           const binding = action === "alerts" && command.enabled ? access?.binding() : source?.binding;
-          if ((action === "alerts" && command.enabled && !binding) || (binding && old.binding && binding !== old.binding))
+          if (binding && old.binding && binding !== old.binding) throw new ProjectError(403,"project_vault_mismatch");
+          if (action === "alerts" && command.enabled && !binding)
             throw new ProjectError(403,"project_forbidden");
           const result = db.prepare(`UPDATE projects SET name=?,goal=?,status=?,updated_at=?,state_revision=?,
             vault_binding=coalesce(vault_binding,?),alerts_enabled=?

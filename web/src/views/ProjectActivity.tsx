@@ -58,7 +58,7 @@ function SourcePicker({ save, vault }: Pick<Props, "save" | "vault">) {
         placeholder={kind === "material" ? "标题、路径或阅读要点" : "输入关键词"} /></label>
       <Button type="submit" hierarchy="secondary">搜索</Button>
     </form>
-    {!vault && <span className="text-xs text-muted">当前可关联对话。标准档绑定知识库后可查找资料、知识修订、研究与关注。</span>}
+    {!vault && <span className="text-xs text-muted">当前可关联对话。查找资料、知识修订、研究与关注需在标准档使用项目对应的知识库。</span>}
     {notice && <p role="status">{notice}</p>}
     {page && <div className="project-actions">
       {page.sources.map(s => <Button key={s.id + s.version} data-project-result hierarchy={selected?.id === s.id ? "primary" : "tertiary"}

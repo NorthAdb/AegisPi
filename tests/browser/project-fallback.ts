@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
-import { openCognitiveFixture, tokens } from "../fakes/cognitive-fixture.ts";
+import { createProjectStore } from "../../src/governance/project-store.ts";
+import { projectSources } from "../../src/runtime/project-sources.ts";
+import { openCognitiveFixture, owner, tokens } from "../fakes/cognitive-fixture.ts";
 import { clickConsole, reviewConsoleThemes, watchConsole } from "../support/browser-evidence.ts";
 import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
@@ -73,6 +75,68 @@ try {
     assert.deepEqual(await cdp.evalJs("Array.from(document.querySelectorAll('[data-project-picker] option:enabled'), o=>o.value)"), ["conversation"]);
     assert.equal(await cdp.evalJs("document.querySelectorAll('[data-project-picker] option:disabled').length"), 4);
   }
+
+  // Reopen the same disposable data directory against A, B, then the original A.
+  const data = path.join(root,"switch");
+  let oldId = "", newId = "";
+  for (const phase of ["original","other","return"]) {
+    const vault = path.join(root,phase === "other" ? "B" : "A");
+    mkdirSync(vault,{recursive:true});
+    const fixture = await openCognitiveFixture(data,vault,fake.baseUrl);
+    try {
+      const access = projectSources(fixture.host,owner);
+      const db = fixture.host.govDb;
+      const store = createProjectStore(db,()=>true,access);
+      const save = (command: Parameters<typeof store.save>[1]) => store.save(owner,command);
+      const page = "wiki/topics/Test.md";
+      if (phase !== "return") writeFileSync(path.join(vault,page),"Synthetic " + phase);
+      const wiki = access.resolve("wiki",page)!;
+      assert.ok(wiki);
+      const source = {kind:"wiki",id:page,version:wiki.version};
+      if (phase === "original") oldId = save({action:"create",name:"Original",goal:"",receipt:"first"}).projectId;
+      const enable = {action:"alerts",enabled:true,receipt:"enable",projectId:oldId,expectedRevision:1} as const;
+      assert.equal(save(enable).revision,2);
+      if (phase === "original") {
+        save({action:"link",projectId:oldId,source,receipt:"first-link",expectedRevision:2});
+        assert.equal(store.get(owner,oldId).sources.length,1);
+        continue;
+      }
+      const old = store.get(owner,oldId);
+      assert.equal(old.revision,3);
+      assert.equal(old.sources.length,0);
+      assert.equal(old.vaultUnavailable,phase === "other");
+      if (phase === "other") {
+        assert.throws(()=>save({...enable,expectedRevision:3,receipt:"retry"}),/project_vault_mismatch/);
+        assert.throws(()=>save({action:"link",source,projectId:oldId,expectedRevision:3,receipt:"wrong"}),/project_vault_mismatch/);
+        await cdp.send("Page.navigate",{url:fixture.origin});
+        await login(tokens.owner);
+        await click("[data-project-id]");
+        await cdp.waitFor("document.querySelector('.project-panel')?.innerText.includes('切回原目录')");
+        await click("[data-project-picker] summary");
+        assert.deepEqual(await cdp.evalJs("Array.from(document.querySelectorAll('[data-project-picker] option:enabled'),o=>o.value)"),["conversation"]);
+        await click("[data-project-new]:enabled");
+        await input("[data-project-name]","Second");
+        await click("[data-project-save]");
+        await cdp.waitFor("document.querySelectorAll('[data-project-id]').length===2");
+        newId = store.list(owner).find(p=>p.name==="Second")!.projectId;
+        await click("[data-project-alerts]:enabled");
+        await cdp.waitFor("document.querySelector('[data-project-alerts]')?.checked");
+        save({action:"link",projectId:newId,source,expectedRevision:2,receipt:"second-link"});
+        assert.equal(store.get(owner,newId).sources.length,1);
+        await click("[data-action=logout]");
+        await cdp.waitFor("!!document.querySelector('[data-login-token]')");
+      } else {
+        assert.equal(store.get(owner,newId).vaultUnavailable,true);
+        assert.equal(store.get(owner,newId).sources.length,0);
+        save({action:"link",projectId:oldId,source,expectedRevision:3,receipt:"fresh"});
+        assert.equal(store.get(owner,oldId).sources.length,1);
+        assert.equal(db.prepare("SELECT count(*) n FROM project_sources WHERE detached_at IS NOT NULL").get()?.n,2);
+        assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+      }
+    } finally { await fixture.close(); }
+  }
+  assert.equal((await fake.stats()).totalPhysicalRequests,0);
+  console.log("PASS GEM-005 A/B/A, two projects, replay, manual relink, 0 calls");
 
   mkdirSync(path.join(root,"vault"));
   const strict = await openCognitiveFixture(path.join(root,"strict"),path.join(root,"vault"),fake.baseUrl,

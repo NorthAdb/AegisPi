@@ -66,6 +66,7 @@ export function MaterialProjectLink({ id }: { id: string }) {
     } catch (e) {
       if (token !== request.current) return;
       if (e === "already_linked") { close(); setNotice("这份资料已经关联。"); }
+      else if (e === "project_vault_mismatch") { close(); setNotice("请切回项目原知识库，或在当前知识库新建项目。"); }
       else if (e === 409 || e === 403 || e === 404 || e === "source_changed") { close(); setNotice("项目或资料已变化，请重新选择。"); }
       else setNotice("结果未确认，可重试。");
     } finally { if (token === request.current) setBusy(false); }
@@ -76,7 +77,7 @@ export function MaterialProjectLink({ id }: { id: string }) {
         <select className="project-select" aria-label="选择项目" value={selected} disabled={busy}
           onChange={e => { setSelected(e.target.value); receipt.current = crypto.randomUUID(); }}>
           <option value="">选择项目</option>
-          {projects.map(p => <option key={p.projectId} value={p.projectId}>{p.name} · {p.goal || p.projectId.slice(-6)}</option>)}
+          {projects.map(p => <option key={p.projectId} disabled={p.vaultUnavailable} value={p.projectId}>{p.name}{p.vaultUnavailable && "（原知识库不可用）"} · {p.goal || p.projectId.slice(-6)}</option>)}
         </select>
         <Button hierarchy="secondary" disabled={busy || !selected} onClick={link}>仅本地关联</Button>
       </> : <p>请先在工作台新建项目。</p>}

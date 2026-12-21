@@ -116,6 +116,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
     setRows([]); setRaw(""); setMode("view"); setLatest(undefined); setPreview(undefined); setError(""); attempt.current = undefined;
   }
   function failure(status: unknown) {
+    if (status === "project_vault_mismatch") { setError("知识库已切换，请刷新项目并核对原绑定。"); return; }
     if (status === "source_changed") { setError("请重新查找来源，确认摘取的内容是同一版本的连续原文。"); return; }
     if (status === "already_linked") { setError("已有相同关联，或此对话已属于其他项目。"); return; }
     if (status === "impact_changed") { setError("依据已变化，请刷新后核对。"); setPreview(undefined); return; }
@@ -249,7 +250,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       <Button key={p.projectId} disabled={dirty} data-project-id={p.projectId} aria-pressed={p.projectId === project?.projectId}
         hierarchy={p.projectId === project?.projectId ? "primary" : "tertiary"}
         onClick={() => { setNotice(""); void load(p.projectId); }}>
-        <span className="truncate" title={p.name}>{p.name}</span>{p.status === "archived" && " · 已归档"}
+        <span className="truncate" title={p.name}>{p.name}</span>{p.vaultUnavailable && " · 原库不可用"}{p.status === "archived" && " · 已归档"}
       </Button>)}</div>}
     {!hidden && latest && <div role="alert" data-project-conflict>
       <strong>另一窗口已修改项目。请核对最新内容，草稿仍在下方。</strong>
@@ -274,9 +275,11 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       </div>
       <p>{project.goal || "尚未填写目标"}</p>
       {active && !dirty && <>
-        <label><input type="checkbox" checked={!!project.alertsEnabled} disabled={!vault && !project.alertsEnabled}
+        <label><input type="checkbox" checked={!!project.alertsEnabled} disabled={(!vault || project.vaultUnavailable) && !project.alertsEnabled}
           data-project-alerts onChange={e => save("alerts", { enabled: e.target.checked })} /> 主动提示</label>
-        <p className="text-xs text-muted">{vault || project.alertsEnabled
+        <p className="text-xs text-muted">{project.vaultUnavailable
+          ? "原知识库不可用，当前无法接收主动提示。可继续手动记录。切回原目录后请重新关联资料，或在当前知识库新建项目。"
+          : vault || project.alertsEnabled
           ? "开启后绑定当前知识库，仅在本地比对新资料与关注变化。手动关联不会自动开启提示。"
           : "绑定可用知识库后可开启主动提示。未绑定也能记录项目。"}</p>
         {project.impacts?.map(i => {
@@ -303,7 +306,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       </>}
       {mode !== "view" && <div className="project-actions">
         {active ? "归档后暂停记录和提示，保留历史与来源关联。可随时恢复，归档不会删除原始资料或撤销来源授权。"
-          : project.alertsEnabled ? "恢复后可继续记录，并按原设置核对新变化。不补发旧提示。" : "恢复后可继续记录，主动提示仍关闭。"}
+          : project.vaultUnavailable ? "恢复后可继续手动记录。原知识库不可用，主动提示暂停。" : project.alertsEnabled ? "恢复后可继续记录，并按原设置核对新变化。不补发旧提示。" : "恢复后可继续记录，主动提示仍关闭。"}
         <Button hierarchy="secondary" disabled={!!latest} onClick={() => save(mode)}>{active ? "确认归档" : "确认恢复"}</Button>
         <Button hierarchy="tertiary" onClick={reset}>取消</Button>
       </div>}
@@ -333,7 +336,7 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
         {project.history.map(e => <p key={e.entryId+e.version}>{kinds[e.kind]} v{e.version} · {states[e.status]}　{e.body}</p>)}
       </details>}
       {active && !dirty && !busy && <ProjectHandoff key={"handoff:" + project.projectId + ":" + project.revision} project={project} />}
-      {!dirty && <ProjectActivity key={project.projectId + project.revision} vault={vault} links={project.sources ?? []}
+      {!dirty && <ProjectActivity key={project.projectId + project.revision + String(project.vaultUnavailable)} vault={vault && !project.vaultUnavailable} links={project.sources ?? []}
         active={active} restrictions={restrictions} openSource={visit} save={save} />}
     </>)}
   </fieldset>;
