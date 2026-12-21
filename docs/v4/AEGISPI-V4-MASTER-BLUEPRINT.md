@@ -6,7 +6,7 @@
 >
 > 首先把微信里来不及看的资料整理到 Obsidian。遇到可能改变旧判断的新信息，找出两边原话，核对版本和条件，只在确有必要时请你决定。你也可以直接委托它查一件事，给它材料范围和预算，回来查看结果。
 
-**如何使用本文**　要操作已发布的功能，读[使用指南](GUIDE.md)和[已知限制](RELEASE-NOTES-4.0.1.md)。要核对实现，查[系统架构](ARCHITECTURE.md)与[开发手册](DEVELOPMENT.md)。七个[样机情景](#scenarios)只解释设计。下一版范围、验收和回退见 [v4.1.0 实施任务书](../planning/V4.1.0-IMPLEMENTATION.md)，须经确认后再实施。
+**如何使用本文**　要操作已发布的功能，读[使用指南](GUIDE.md)和[已知限制](RELEASE-NOTES-4.0.1.md)。要核对实现，查[系统架构](ARCHITECTURE.md)与[开发手册](DEVELOPMENT.md)。七个[样机情景](#scenarios)只解释设计。候选版范围、验收和回退见 [v4.1.0 实施任务书](../planning/V4.1.0-IMPLEMENTATION.md#status)。
 
 ## 1　产品承诺与取舍
 

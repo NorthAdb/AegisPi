@@ -1,6 +1,8 @@
-# AegisPi 文档中心 · v4.0.1
+# AegisPi 文档中心
 
-[安装](../README.md#双端快速启动) · [升级与回退](v4/OPERATIONS.md#upgrade) · [本版改了什么](v4/RELEASE-NOTES-4.0.1.md)
+**正式版 v4.0.1**　[安装](../README.md#双端快速启动) · [升级与回退](v4/OPERATIONS.md#upgrade) · [发布说明](v4/RELEASE-NOTES-4.0.1.md)
+
+**候选版 v4.1.0**　[使用变化和限制](v4/RELEASE-NOTES-4.1.0.md) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 ## 日常使用
 
@@ -15,19 +17,20 @@
 
 ## 开发与规划
 
-`v4/` 说明当前版本的使用、设计和维护。`planning/` 收录下一版的实施任务书和设计取舍。已发布的行为变化写回对应指南和发布说明，避免长期维护两份操作步骤。
+`v4/` 存放产品和工程手册，候选功能单独标注。`planning/` 只保留实施任务书和审计记录。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
 
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
-| v4.1.0 做什么、怎样验收和回退 | [v4.1.0 实施任务书](planning/V4.1.0-IMPLEMENTATION.md) |
-| 为什么这样设计，哪些选择曾经讨论过 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [设计讨论记录](planning/V4.1.0-DESIGN-NOTES.md) · [原范围稿](planning/NEXT-4.0.1-to-4.1.md) |
+| v4.1.0 做什么、哪些延期、怎么验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
+| 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
+| 设计目标和工程取舍 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
 | 这版验证过什么 | [发布说明与已知限制](v4/RELEASE-NOTES-4.0.1.md) · [版本与验收记录](v4/README.md#m0-results) |
 
 ## 架构决策
 
-以下按 v4.0.1 的适用范围索引。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+已发布的决议以 v4.0.1 为基线。标为「候选版有效」的决议适用于 v4.1.0。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 
@@ -50,10 +53,10 @@
 | [0004 工作区与沙箱](adr/0004-stage3-workspace-and-boundaries.md) | 现行有效 | 冻结输入、隔离可写卷、写入前核验。Windows 路径复核见 0021，性能口径见 0017。 |
 | [0006 只读 Code Mode](adr/0006-read-only-code-mode.md) | 现行有效 | 限定启用条件与只读能力。不会给研究任务自动增加工具。 |
 | [0007 工具图片校验](adr/0007-tool-image-persistence-boundary.md) | 现行有效 | 检查持久化前的图片边界。 |
-| [0022 用量回执与对话等待](adr/0022-budget-and-latency.md) | 现行有效 | 处理未发送、已发未知、可信迟到回执和流式等待。取消金额预算仍在讨论。 |
-| [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | 开发中有效 | 治理库 v25。新发送路径须另验撤权。 |
-| [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | 开发中有效 | 独立确认、原典登记与撤权。 |
+| [0022 用量回执与对话等待](adr/0022-budget-and-latency.md) | 现行有效 | 处理未发送、已发未知、可信迟到回执和流式等待。v4.1.0 保留三池金额硬顶。 |
 | [0023 Wiki 索引容量](adr/0023-wiki-index-enumeration.md) | 现行有效 | 主题目录单独设限，禁止按部分列表对账或跨请求复用授权。 |
+| [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | 候选版有效 | 治理库 v25。新发送路径须另验撤权。 |
+| [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | 候选版有效 | 独立确认、原典登记与撤权。 |
 
 ### 网页、研究与资料处理
 
