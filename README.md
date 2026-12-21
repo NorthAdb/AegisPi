@@ -7,7 +7,7 @@
 
 **查资料，核对原文，维护你的 Obsidian 笔记。**
 
-[快速启动](#双端快速启动) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [文档中心](docs/README.md)
+[快速启动](#双端快速启动) · [功能全景](docs/v4/FEATURES.md) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [文档中心](docs/README.md)
 
 <a href="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4"><img alt="v4 CI" src="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=v4"></a> <img alt="Node.js 22.23.5" src="https://img.shields.io/badge/Node.js-22.23.5-276749"> <img alt="Windows 和 Linux" src="https://img.shields.io/badge/Windows_%C2%B7_Linux-3154AB">
 

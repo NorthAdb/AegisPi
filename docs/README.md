@@ -1,5 +1,7 @@
 # AegisPi 文档中心
 
+[产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
+
 **正式版 v4.0.1**　[安装](../README.md#双端快速启动) · [升级与回退](v4/OPERATIONS.md#upgrade) · [发布说明](v4/RELEASE-NOTES-4.0.1.md)
 
 **候选版 v4.1.0**　[使用变化和限制](v4/RELEASE-NOTES-4.1.0.md) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)

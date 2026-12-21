@@ -10,6 +10,7 @@
 
 | 要查什么 | 入口 |
 |---|---|
+| 现有功能、典型场景、演示与版本差异 | [产品功能全景与使用场景](FEATURES.md) |
 | 使用变化、已知限制、数据升级 | [候选说明](RELEASE-NOTES-4.1.0.md) |
 | 已交付、暂缓及未验证事项 | [实施任务书](../planning/V4.1.0-IMPLEMENTATION.md#status) · [验收门禁](../planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
 | 39 项意见、各批修复和验证 | [审计记录](../planning/V4.1.0-GEMINI-REVIEW.md) · [本地回归](../planning/V4.1.0-GEMINI-REVIEW.md#rc-local) · [独立复审与浏览器操作](../planning/V4.1.0-GEMINI-REVIEW.md#rc-independent) |

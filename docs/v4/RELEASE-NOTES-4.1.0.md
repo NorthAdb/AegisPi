@@ -2,6 +2,8 @@
 
 尚未发布。正式版仍为 [v4.0.1](RELEASE-NOTES-4.0.1.md)。[候选验收](../planning/V4.1.0-IMPLEMENTATION.md#rc-gates)已通过，见[双端 CI 首败与复验](../planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)。
 
+[v4.0 到 v4.1 功能对比](FEATURES.md#versions) · [项目接续与交接演示](FEATURES.md#demo)
+
 ## 使用变化
 
 - 撤权后旧游标会要求重新同步，后台执行会话不能用于聊天或关联待办。新建记忆先检查域读权。项目更换知识库后需切回原目录重新关联，或在新目录另建项目。信任档往返不会恢复原句核对确认。

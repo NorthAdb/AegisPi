@@ -1,6 +1,6 @@
 # AegisPi v4.0.1 使用指南
 
-[安装与启动](../../README.md#双端快速启动) · [架构导读](ARCHITECTURE.md) · [委托研究](RESEARCH.md) · [设置关注](WATCH.md) · [费用与排障](#遇到异常) · [部署维护](OPERATIONS.md)
+[产品功能全景](FEATURES.md) · [安装与启动](../../README.md#双端快速启动) · [架构导读](ARCHITECTURE.md) · [委托研究](RESEARCH.md) · [设置关注](WATCH.md) · [费用与排障](#遇到异常) · [部署维护](OPERATIONS.md)
 
 正式版为 v4.0.1。标有「v4.1 候选版」的[项目接续](#v41-projects)、原句核对、记忆域和 Token 用量见[候选说明](RELEASE-NOTES-4.1.0.md)。
 
