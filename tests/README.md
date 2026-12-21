@@ -85,6 +85,7 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 - `node tests/check.ts compatibility --run` 保留本机 22 项兼容检查。Windows CI 的 `compatibility-ci` 单跑其中 20 项，另外两项迁移由双端 `v41` 执行。研究控制器不再嵌套执行这组命令。
 - `node tests/suites/research.ts --baseline <知识库签收检出> --out <新目录>` 对照 `fe8f8232d09785f55d68a9df51518ed5129d9c50`。
 - `node tests/suites/follow.ts --baseline <研究签收检出> --out <新目录>` 对照 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`，含跨功能工作流。
+- 本地 research、follow 组分别包含 `node tests/research/storage.ts` 和 `node tests/follow/migration.ts`。需要 git、tar 及上面两份历史提交。用[同版初始化器和预算写入器](support/historical-governance.ts)准备 v22、v23 旧账，再用候选程序升级。保留升级前逐表快照、事务中断与重开验证。
 - 双检出必须干净、各自安装两套锁定依赖并构建 web。Windows 验证 Edge 和 Chrome，Linux 要有中日韩字体。截图自动校验不能代替真人评审。
 
 ## Docker 与性能
