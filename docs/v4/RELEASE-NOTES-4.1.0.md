@@ -1,6 +1,6 @@
 # AegisPi v4.1.0 候选说明
 
-尚未发布。当前正式版本为 [v4.0.1](RELEASE-NOTES-4.0.1.md)。验收记录及未通过项见[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)。
+尚未发布。当前正式版本为 [v4.0.1](RELEASE-NOTES-4.0.1.md)。候选 7ec638b 的[双端 CI](../planning/V4.1.0-GEMINI-REVIEW.md#rc-ci) 已通过。验收记录与剩余限制见[实施任务书 §2、§8](../planning/V4.1.0-IMPLEMENTATION.md)。
 
 ## 使用变化
 
