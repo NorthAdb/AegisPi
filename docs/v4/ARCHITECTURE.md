@@ -8,7 +8,7 @@
 
 ### v4.1 候选版的会话与撤权
 
-[交互资格](../../src/governance/conversation-authority.ts)按持久任务绑定及影子身份判定。后台任务可经专用适配器执行和独立结算，普通认知任务仅在显式管理列表中显示元数据。[会话快照与事件流](../../src/web/conversation-sources.ts)复核本会话、同任务关联会话及来源父链。无权记录集合变化时，事件流停止旧帧投递并要求重取快照。原句核对另按 [ADR-0025](../adr/0025-project-quote-check.md) 绑定登录会话，换档清除确认并中止等待。
+[交互资格](../../src/governance/conversation-authority.ts)按持久任务绑定及影子身份判定。后台任务可经专用适配器执行和独立结算，普通认知任务仅在显式管理列表中显示元数据。[会话快照与事件流](../../src/web/conversation-sources.ts)复核本会话、同任务关联会话及来源父链。无权记录集合变化时，事件流停止旧帧投递并要求重取快照。[对话页](../../web/src/views/ChatView.tsx)重开时只用当前会话快照的 `revokedSourceCount` 显示通用提示，无需探测失效项目。原句核对另按 [ADR-0025](../adr/0025-project-quote-check.md) 绑定登录会话，换档清除确认并中止等待。
 
 ## 一台电脑上的分工
 
