@@ -126,7 +126,8 @@ function* scanUsage(db: DatabaseSync, ...[principal,chargeDay,zone,target]: Usag
       root_conversation_id,usage_kind,send_evidence,charge_day,zone,
       CASE WHEN task_account LIKE 'acct:pool:summary:%' THEN 'summary'
            WHEN task_account LIKE 'acct:pool:shadow:%' THEN 'shadow' ELSE 'prod' END pool,
-      CASE WHEN usage_kind IS NULL AND json_valid(binding_json) THEN json_extract(binding_json,'$.operation') END operation,
+      CASE WHEN usage_kind IS NULL AND json_valid(binding_json)
+        THEN CAST(json_extract(binding_json,'$.operation') AS TEXT) END operation,
       (state='SETTLED' OR (state='CHARGED_BOUND' AND EXISTS (
         SELECT 1 FROM audit_events a WHERE a.entity_type='budget_reservation'
         AND a.entity_id=r.request_id AND a.event_type='budget_bill_corrected'))) settled,

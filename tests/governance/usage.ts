@@ -121,7 +121,10 @@ for (const trustProfile of ["standard","strict"] as const) {
     db.prepare("INSERT INTO budget_pool_bindings VALUES(?,'dreaming:fixture','owner',?,'summary')").run(epoch,scope);
     reserveBudget(db,{requestId:"local",runtimeEpoch:epoch,ownerTaskId:"dreaming:fixture",conversationId:"dreaming:fixture",
       purpose:"summary",now,upperMu:1,binding:{operation:"deterministic_dreaming"},localOperation:"deterministic_dreaming"});
-    const summary = await (await get(query)).json();
+    db.exec(`UPDATE budget_reservations SET binding_json='{"operation":9007199254740992}' WHERE request_id='prior'`);
+    const response = await get(query);
+    assert.equal(response.status,200);
+    const summary = await response.json();
     assert.equal(summary.current.total,177);
     assert.equal(summary.today.total,177);
     assert.equal(summary.lifetime.total,188);
