@@ -52,7 +52,7 @@
 
 ### 宿主增量迁移与版本键
 
-v4.0.1 的治理库为 **v24**。从 [`openGovernanceDb`](../../src/governance/db.ts) 核对实际迁移链。v19 是旧数据测试起点，v20 引入 Vault 授权记录。后续结构见下表。业务数据由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留[去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。每个新迁移从当时的下一个可用 `user_version` 顺序递增。
+正式版 v4.0.1 的治理库为 **v24**，v4.1.0 候选版为 **v25**。从 [`openGovernanceDb`](../../src/governance/db.ts) 核对实际迁移链。v19 是旧数据测试起点，v20 引入 Vault 授权记录。后续结构见下表。业务数据由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留[去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。每个新迁移从当时的下一个可用 `user_version` 顺序递增。
 
 | 引入版本与定义 | 持久化与验证 |
 |---|---|
@@ -62,7 +62,9 @@ v4.0.1 的治理库为 **v24**。从 [`openGovernanceDb`](../../src/governance/d
 | [v24](../../src/governance/watch-schema.ts) | 普通采集继续按 URL 或内容去重。显式复查独立记录来源版本，以主体、项目、Vault、来源及版本号唯一，绑定检查 ID、父版本和内容指纹。重复检查幂等，相同正文可复用，A→B→A 仍保留三次观测和两次变化的历史。按变更事件去重提醒，不能仅用正文哈希 |
 | [v25](../../src/governance/project-schema.ts) | 开发版按 [ADR-0024](../adr/0024-project-context-and-usage.md) 保存项目修订、条目历史、来源、影响与处理记录、补贴正文关联及用量归属。旧预留新增列保持空值。用 [中断恢复](../../tests/migration/projects.ts) 和 [配对回退](../../tests/migration/v41-restore.ts) 验证。 |
 
-**迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开迁移后的执行库。
+**迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开升级后的双库。
+
+**候选版回退专项。** 保留可读取 `ae1b43e` 的 Git 历史，运行 `node tests/migration/v41-restore.ts`。核对隔离升级及重启、不同版本的独立空目录恢复、Vault 许可失效、快照前后 `UNKNOWN` 的差异和双库身份。旧程序能否启动不能用来判断版本兼容。另用 `node tests/runtime/project-disclosure.ts` 验证重启后旧背景不可续用及新会话确认。
 
 <a id="conversation"></a>
 
