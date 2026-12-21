@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
-import { hasActiveScopeAccess, hasConversationAccess } from "./access.ts";
+import { hasActiveScopeAccess } from "./access.ts";
+import { hasInteractiveAccess } from "./conversation-authority.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
@@ -63,7 +64,7 @@ function canPrincipalAccessConversation(
     | { scope_id: string }
     | undefined;
   const target = { runtimeEpoch, conversationId, principalId, scopeId: row?.scope_id };
-  return Boolean(row && hasConversationAccess(db, target) &&
+  return Boolean(row && hasInteractiveAccess(db, target) &&
     verifyProposalSourcesReadAuthorized(db, { ...target, scopeId: row.scope_id }).ok);
 }
 

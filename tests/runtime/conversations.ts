@@ -6,6 +6,7 @@ import path from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { ensureScope, proposeOrGetApproval } from "../../src/governance/approvals.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { writeAuditEvent } from "../../src/governance/db.ts";
 import { grantSourceRead, recordConversationSource } from "../../src/governance/policy.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
@@ -68,6 +69,34 @@ try {
   const metadata = (id: string) => db.prepare("SELECT * FROM conversation_metadata WHERE runtime_epoch = ? AND conversation_id = ?").get(epoch, id);
   const indexed = (id: string) => db.prepare("SELECT count(*) AS n FROM conversation_messages_fts WHERE runtime_epoch = ? AND conversation_id = ?").get(epoch, id)?.n;
   const fixtureText = (text: string) => ({ modelId, kind: "text" as const, text });
+  // The server deliberately has no cognitive pipeline. Persisted identities must
+  // stay isolated even when the corresponding service is disabled after restart.
+  for (const kind of ["cognitive:quote", "cognitive:radar", "research", "shadow", "cognitive"]) {
+    const budgetTaskId = kind + ":" + crypto.randomUUID();
+    const execution: string = String((await host.createManagedConversation({ budgetTaskId })).id);
+    if (kind === "shadow") writeAuditEvent(db, {
+      entityType: "shadow_identity", entityId: execution, eventKey: execution,
+      eventType: "shadow_production_excluded", occurredAt: Date.now(),
+    });
+    const target = "?conversationId=" + execution;
+    const results = await call("/api/conversations/search?q=hidden&includeBackground=1");
+    assert.equal(results.status, 200);
+    assert.equal(metadata(execution), undefined, kind + " search created metadata");
+    assert.equal(indexed(execution), 0);
+    const list = await (await call("/api/conversations" + target + "&includeBackground=1")).json();
+    assert.deepEqual(list.conversations.map((r: { conversationId: string }) => r.conversationId),
+      kind === "cognitive" ? [execution] : []);
+    assert.deepEqual((await (await call("/api/conversations" + target)).json()).conversations, []);
+    assert.equal((await call(uri(execution, "/chat"), "POST", {
+      runtimeEpoch: epoch, chatKey: "reuse-" + execution, content: "继续",
+    })).status, 403, kind);
+    assert.equal((await call("/api/todos", "POST", { title: "禁止关联", sourceConversationId: execution })).status, 403, kind);
+    assert.equal((await call("/api/routine-drafts", "POST", { conversationId: execution, text: "每天九点检查" })).status, 403, kind);
+    assert.equal((await call("/api/usage/summary" + target + "&runtimeEpoch=" + epoch)).status, 404, kind);
+    assert.equal(host.getConversationBudgetTaskId(execution), budgetTaskId);
+  }
+  assert.equal((await call("/api/usage/summary")).status, 200);
+  assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   const first = await host.createManagedConversation();
   const id = String(first.id);
   assert.deepEqual(await host.readConversationMessages("not-an-id"), []);

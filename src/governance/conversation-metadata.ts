@@ -1,3 +1,4 @@
+import { excludeBackgroundConversations } from "./conversation-authority.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
@@ -88,14 +89,7 @@ export function normalizeConversationSearch(text: string): string {
   return text.normalize("NFKC").toLowerCase();
 }
 
-export const excludeBackgroundConversations = `AND NOT EXISTS (
-  SELECT 1 FROM budget_task_bindings bg
-  WHERE bg.runtime_epoch = c.runtime_epoch AND bg.binding_kind = 'CONVERSATION'
-    AND bg.binding_key = c.conversation_id AND bg.owner_task_id LIKE 'cognitive:%'
-)`;
-
-export function findConversationMatches(db: DatabaseSync, target: Omit<ConversationIdentity, "conversationId">, terms: string[],
-  includeBackground = false) {
+export function findConversationMatches(db: DatabaseSync, target: Omit<ConversationIdentity, "conversationId">, terms: string[]) {
   const long = terms.filter((term) => Array.from(term).length >= 3);
   const short = terms.filter((term) => Array.from(term).length < 3);
   const exact = long.map((term) => '"' + term.replaceAll('"', '""') + '"').join(" AND ");
@@ -119,7 +113,7 @@ export function findConversationMatches(db: DatabaseSync, target: Omit<Conversat
       ON m.conversation_id = ranked.conversation_id AND m.runtime_epoch = ? AND m.principal_id = ?
     JOIN conversation_scopes c ON c.runtime_epoch = m.runtime_epoch AND c.conversation_id = m.conversation_id
     WHERE ranked.position = 1 AND m.deleted_at IS NULL AND c.principal_id = m.principal_id
-      ${includeBackground ? "" : excludeBackgroundConversations}
+      ${excludeBackgroundConversations}
     ORDER BY ranked.title_hit DESC, m.updated_at DESC, CAST(m.conversation_id AS INTEGER) DESC
   `).all(target.runtimeEpoch, target.principalId, ...(long.length ? [exact] : []), ...short,
     target.runtimeEpoch, target.principalId, ...terms, target.runtimeEpoch, target.principalId) as Array<{

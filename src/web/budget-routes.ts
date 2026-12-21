@@ -1,4 +1,4 @@
-import { hasConversationAccess } from "../governance/access.ts";
+import { hasInteractiveAccess } from "../governance/conversation-authority.ts";
 import { summarizeUsage } from "../governance/usage.ts";
 import {
   availableMu,
@@ -30,7 +30,7 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
         return c.json({ ok: false, error: "invalid_target" },400);
       const row = db.prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch=? AND conversation_id=?")
         .get(runtimeEpoch,conversationId);
-      if (!row || !hasConversationAccess(db,{ runtimeEpoch, conversationId, principalId: principal }))
+      if (!row || !hasInteractiveAccess(db,{ runtimeEpoch, conversationId, principalId: principal }))
         return c.json({ ok: false, error: "unavailable" },404);
       target = { conversationId, runtimeEpoch, scopeId: String(row.scope_id) };
     }

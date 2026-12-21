@@ -6,8 +6,7 @@ import { rejectWebSecret } from "../capabilities/web/reader.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import { canonicalJson, sha256Hex } from "../governance/canonical.ts";
 import { createCognitiveStore, type CognitiveItem, type CognitiveOwner } from "../governance/cognitive-store.ts";
-import { hasProductionConversation } from "../governance/conversation-authority.ts";
-import { excludeBackgroundConversations } from "../governance/conversation-metadata.ts";
+import { excludeBackgroundConversations, hasInteractiveConversation } from "../governance/conversation-authority.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
 import { findRelatedConversationIdsByOwnerTask, verifyAllConversationSourcesReadAuthorized } from "../governance/policy.ts";
 import type { ProjectOwner } from "../governance/project-store.ts";
@@ -49,7 +48,7 @@ export function projectSources(host: AegisHostRuntime, owner: ProjectOwner) {
     const epoch = host.runtimeEpoch;
     const target = { ...owner, runtimeEpoch: epoch, conversationId: id };
     if (!db.prepare(`SELECT 1 ${sessions} AND c.conversation_id=?`).get(owner.principalId, owner.scopeId, epoch, id) ||
-        !hasProductionConversation(db, target) || !verifyAllConversationSourcesReadAuthorized(db, {
+        !hasInteractiveConversation(db, target) || !verifyAllConversationSourcesReadAuthorized(db, {
           ...target, conversationIds: findRelatedConversationIdsByOwnerTask(db, epoch, id), now: now(),
         }).ok) return null;
     const title = host.getConversationTitle(target, owner.scopeId) ?? "会话 #" + id;

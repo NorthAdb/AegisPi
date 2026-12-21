@@ -77,9 +77,9 @@ import {
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
-import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
+import { hasInteractiveConversation, hasProductionConversation, isShadowConversation, isExecutionConversation, excludeBackgroundConversations } from "../governance/conversation-authority.ts";
 import {
-  advanceConversationIndex, changeConversationMetadata, excludeBackgroundConversations, findConversationMatches, getConversationMetadata,
+  advanceConversationIndex, changeConversationMetadata, findConversationMatches, getConversationMetadata,
   normalizeConversationSearch, purgeConversationSearch,
 } from "../governance/conversation-metadata.ts";
 import {
@@ -2238,7 +2238,7 @@ export class AegisHostRuntime {
         const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
         const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
         if (!slot || !model) throw new Error("candidate_model_unavailable");
-        if (principalId !== defaultPrincipalId || !hasProductionConversation(govDb!, { runtimeEpoch, principalId, scopeId, conversationId }) ||
+        if (principalId !== defaultPrincipalId || !hasInteractiveConversation(govDb!, { runtimeEpoch, principalId, scopeId, conversationId }) ||
             !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
               provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
           throw new Error("candidate_summary_disclosure_denied");
@@ -2454,7 +2454,7 @@ export class AegisHostRuntime {
   }
 
   async conversationThinking(conversationId: string, requested?: unknown) {
-    if (this.config.egressPolicy?.stage !== 3 || !this.#allowsProduction(conversationId)) return null;
+    if (this.config.egressPolicy?.stage !== 3 || !this.#allowsInteraction(conversationId)) return null;
     const conv = await this.harness.conversation(Number(conversationId) as ConversationId, BACKGROUND_CONTEXT);
     if (!conv) return null;
     const agent = await this.harness.snapshot(AgentDoc, conv.id, BACKGROUND_CONTEXT);
@@ -2509,7 +2509,7 @@ export class AegisHostRuntime {
 
   canReviewCandidateDraftSource(source: Parameters<ShadowReplay["canReviewSource"]>[0]) {
     if (!this.skillDraftingAvailable || source.principalId !== this.#defaultPrincipalId ||
-        source.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, source)) return false;
+        source.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, source)) return false;
     const slot = this.config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
     return Boolean(slot && checkConversationModelDisclosure(this.govDb, {
       ...source, provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: this.config.now?.() ?? Date.now(),
@@ -2558,10 +2558,11 @@ export class AegisHostRuntime {
     return this.#shadow.start(this.harness, input, this.config.onShadowCheckpoint);
   }
 
-  #allowsProduction(conversationId: string): boolean {
-    return !isShadowConversation(this.govDb, conversationId) && (this.config.egressPolicy?.stage !== 3 || hasProductionConversation(this.govDb, {
-      runtimeEpoch: this.runtimeEpoch, conversationId,
-    }));
+  #allowsInteraction(conversationId: string): boolean {
+    const target = { runtimeEpoch: this.runtimeEpoch, conversationId };
+    return this.config.egressPolicy?.stage === 3
+      ? hasInteractiveConversation(this.govDb, target)
+      : !isExecutionConversation(this.govDb, target);
   }
 
   #conversationIdentity(conversationId: string, principalId?: string) {
@@ -2573,7 +2574,7 @@ export class AegisHostRuntime {
     `).get(runtimeEpoch, conversationId) as { principal_id: string; scope_id: string; created_at: number } | undefined;
     if (!row || (principalId !== undefined && principalId !== row.principal_id) || row.scope_id.startsWith(MODEL_PROBE_SCOPE_PREFIX)) return null;
     const target = { runtimeEpoch, conversationId, principalId: row.principal_id, scopeId: row.scope_id, createdAt: row.created_at };
-    return hasProductionConversation(this.govDb, target) ? target : null;
+    return hasInteractiveConversation(this.govDb, target) ? target : null;
   }
 
   #hasReadableConversationSources(target: ConversationTarget & { scopeId: string }): boolean {
@@ -2683,7 +2684,7 @@ export class AegisHostRuntime {
     const conv = await this.harness.conversation(Number(conversationId) as ConversationId, BACKGROUND_CONTEXT);
     if (!conv) return;
     const transcript = await readTranscriptEntries(conv, after);
-    if (target.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) ||
+    if (target.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, target) ||
         watermark !== getSourceReadRevocationWatermark(this.govDb, principalId, scopeId)) return;
     if (!this.#hasReadableConversationSources(target)) {
       if (metadata?.indexed_through_id != null) purgeConversationSearch(this.govDb, target);
@@ -2700,13 +2701,13 @@ export class AegisHostRuntime {
       title: !current?.title && firstUser ? defaultConversationTitle(firstUser.text) : undefined });
   }
 
-  async searchConversations(principalId: string, query: string, includeBackground = false) {
+  async searchConversations(principalId: string, query: string) {
     const runtimeEpoch = this.runtimeEpoch;
     const owned = this.govDb.prepare(`
       SELECT c.conversation_id, m.indexed_through_id
       FROM conversation_scopes c LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)
       WHERE c.runtime_epoch = ? AND c.principal_id = ? AND m.deleted_at IS NULL AND c.scope_id NOT LIKE 'scope:model-test:%'
-        ${includeBackground ? "" : excludeBackgroundConversations}
+        ${excludeBackgroundConversations}
     `).all(runtimeEpoch, principalId);
     for (const row of owned) {
       const id = String(row.conversation_id);
@@ -2717,9 +2718,9 @@ export class AegisHostRuntime {
     const terms = [...new Set(normalizeConversationSearch(query).split(/\s+/u).filter(Boolean))];
     if (!terms.length) return [];
     const results: Array<{ conversationId: string; runtimeEpoch: string; title: string | null; archived: boolean; snippet: string }> = [];
-    for (const match of findConversationMatches(this.govDb, { runtimeEpoch, principalId }, terms, includeBackground)) {
+    for (const match of findConversationMatches(this.govDb, { runtimeEpoch, principalId }, terms)) {
       const target = { runtimeEpoch, principalId, scopeId: match.scope_id, conversationId: match.conversation_id };
-      if (!hasProductionConversation(this.govDb, target)) continue;
+      if (!hasInteractiveConversation(this.govDb, target)) continue;
       if (!this.#hasReadableConversationSources(target)) {
         purgeConversationSearch(this.govDb, target);
         continue;
@@ -2760,7 +2761,7 @@ export class AegisHostRuntime {
     const conv = await this.harness.conversation(Number(target.conversationId) as ConversationId, BACKGROUND_CONTEXT);
     if (!conv) return null;
     const { messages } = await readTranscriptEntries(conv);
-    if (owned.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target)) return null;
+    if (owned.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, target)) return null;
     const allowed = this.#hasReadableConversationSources(owned);
     const worker = getPersistedBudgetBinding(this.govDb, {
       runtimeEpoch: target.runtimeEpoch, bindingKind: "CONVERSATION", bindingKey: target.conversationId,
@@ -2776,7 +2777,7 @@ export class AegisHostRuntime {
     if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
     if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
     const { principalId, runtimeEpoch, conversationId } = target;
-    const authorized = () => runtimeEpoch === this.runtimeEpoch && hasProductionConversation(this.govDb, target);
+    const authorized = () => runtimeEpoch === this.runtimeEpoch && hasInteractiveConversation(this.govDb, target);
     if (!authorized()) return { status: 403, code: "forbidden" };
     if (this.#conversationActions.has(conversationId) ||
         [...this.#inFlightChatAdmissions.keys()].some((key) => key.startsWith(`${principalId}|${runtimeEpoch}|${conversationId}|`))) {
@@ -2824,7 +2825,7 @@ export class AegisHostRuntime {
       if (!slot || !this.#summarizeHandoff) return { status: 409, code: "summary_model_unavailable" };
       const conversationIds = findRelatedConversationIdsByOwnerTask(this.govDb, target.runtimeEpoch, target.conversationId);
       const authorized = () => !signal.aborted && this.runtimeEpoch === target.runtimeEpoch &&
-        hasProductionConversation(this.govDb, { ...target, scopeId }) &&
+        hasInteractiveConversation(this.govDb, { ...target, scopeId }) &&
         verifyAllConversationSourcesReadAuthorized(this.govDb, { ...target, scopeId, conversationIds, now: this.#now() }).ok &&
         conversationIds.every((conversationId) => checkConversationModelDisclosure(this.govDb, {
           ...target, conversationId, scopeId, provider: slot.provider, modelId: slot.modelId,
@@ -2835,7 +2836,7 @@ export class AegisHostRuntime {
       const prior = this.govDb.prepare(`SELECT json_extract(details_json, '$.conversationId') AS id FROM audit_events
         WHERE entity_type = 'conversation_handoff' AND entity_id = ? AND event_key = ?`).get(target.conversationId, eventKey);
       if (typeof prior?.id === "string") {
-        return hasProductionConversation(this.govDb, { ...target, conversationId: prior.id, scopeId })
+        return hasInteractiveConversation(this.govDb, { ...target, conversationId: prior.id, scopeId })
           ? { status: 200, code: "handoff_ready", conversationId: prior.id }
           : { status: 403, code: "handoff_unavailable" };
       }
@@ -2961,7 +2962,7 @@ export class AegisHostRuntime {
               reusedPrefix = affinity.prefix;
             },
           }, BACKGROUND_CONTEXT);
-        if (runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) || !sourceAccess()) {
+        if (runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, target) || !sourceAccess()) {
           return { status: 403, code: "source_read_revoked" };
         }
         branchId = String(branch.id);
@@ -3051,7 +3052,7 @@ export class AegisHostRuntime {
       return { ok: false, httpStatus: 400, code: "missing_content" };
     }
 
-    if (!this.#allowsProduction(params.conversationId)) return { ok: false, httpStatus: 403, code: "forbidden" };
+    if (!this.#allowsInteraction(params.conversationId)) return { ok: false, httpStatus: 403, code: "forbidden" };
     if (this.#conversationActions.has(params.conversationId)) return { ok: false, httpStatus: 409, code: "conversation_busy" };
     const convScope = this.govDb
       .prepare(
@@ -3279,14 +3280,14 @@ export class AegisHostRuntime {
   }): Promise<{ status: 200 | 400 | 403 | 404 | 409 | 503; code: string }> {
     if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
     if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
     if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
     const cid = Number(params.conversationId) as ConversationId;
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
     if (!conv) return { status: 404, code: "conversation_not_found" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
     if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
@@ -3306,7 +3307,7 @@ export class AegisHostRuntime {
     const prior = await conv.commit((tx) => tx.submissionByRequest(cid, requestId), BACKGROUND_CONTEXT);
     if (prior) return { status: 200, code: "continued" };
     if (!live?.runFailure) return { status: 409, code: "no_failed_run" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, params)) {
+    if (params.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
     }
     if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
@@ -3366,7 +3367,7 @@ export class AegisHostRuntime {
   }): Promise<{ ok: true; submissionId: number } | { ok: false; code: string }> {
     const cid = Number(params.conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return { ok: false, code: "invalid_conversation_id" };
-    if (!this.#allowsProduction(params.conversationId)) return { ok: false, code: "forbidden" };
+    if (!this.#allowsInteraction(params.conversationId)) return { ok: false, code: "forbidden" };
     const bound = this.getConversationBudgetTaskId(params.conversationId, this.#epochBox.current);
     if (!bound) return { ok: false, code: "unknown_budget_owner" };
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
@@ -3500,7 +3501,7 @@ export class AegisHostRuntime {
   }): Promise<{ ok: true; compactionTaskId: number } | { ok: false; code: string }> {
     const cid = Number(params.conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return { ok: false, code: "invalid_conversation_id" };
-    if (!this.#allowsProduction(params.conversationId)) return { ok: false, code: "forbidden" };
+    if (!this.#allowsInteraction(params.conversationId)) return { ok: false, code: "forbidden" };
     if (this.#conversationActions.has(params.conversationId)) return { ok: false, code: "conversation_busy" };
     const effectiveOwner =
       params.budgetTaskId ?? this.getConversationBudgetTaskId(params.conversationId, this.#epochBox.current);
@@ -3528,7 +3529,7 @@ export class AegisHostRuntime {
       if (!view.messages.some(({ role }) => role === "user" || role === "assistant")) {
         return { status: 409, code: "no_messages" };
       }
-      if (target.runtimeEpoch !== this.runtimeEpoch || !hasProductionConversation(this.govDb, target) ||
+      if (target.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, target) ||
           !verifyAllConversationSourcesReadAuthorized(this.govDb, { ...target, scopeId,
             conversationIds: findRelatedConversationIdsByOwnerTask(this.govDb, target.runtimeEpoch, target.conversationId),
             now: this.#now(),
@@ -3552,7 +3553,7 @@ export class AegisHostRuntime {
     if (!Number.isFinite(cid)) return [];
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);
     if (!conv) return [];
-    if (!this.#allowsProduction(conversationId)) return [];
+    if (!this.#allowsInteraction(conversationId)) return [];
     const ctxView = await conv.context(BACKGROUND_CONTEXT);
     if (onContextEstimate) onContextEstimate(estimateConversationTokens(ctxView.messages));
     return projectMessages(ctxView, this.config.egressPolicy?.stage === 3, conversationId, this.runtimeEpoch, this.#attachments);
