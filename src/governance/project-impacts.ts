@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { hasActiveScopeAccess } from "./access.ts";
-import { mintId } from "./canonical.ts";
+import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx } from "./db.ts";
 import { addLink, type SourceAccess } from "./project-links.ts";
 import { matchImpact } from "./project-match.ts";
@@ -21,6 +21,19 @@ function measurement(db: DatabaseSync, id: string) {
   return { ...current, watch: String(row.watch_id), seq: Number(row.seq) };
 }
 
+// The v25 receipt stores the intent digest, not the switch value. A repeated
+// enable is harmless. Any other switch or archive ends the listening period.
+function continuousListening(db: DatabaseSync, projectId: string, revision: number) {
+  const changes = db.prepare(`SELECT action,receipt,revision,intent_hash FROM project_receipts
+    WHERE project_id=? AND revision>? AND action IN ('archive','restore','alerts')`);
+  for (const row of changes.iterate(projectId, revision)) {
+    if (row.action !== "alerts" || row.intent_hash !== sha256Hex(canonicalJson({
+      action: "alerts", projectId, receipt: row.receipt, expectedRevision: Number(row.revision) - 1, enabled: true,
+    }))) return false;
+  }
+  return true;
+}
+
 // One event per transaction. A crash leaves the input queued or all observations
 // committed together. The caller schedules another bounded turn for any backlog.
 export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) => SourceAccess): boolean {
@@ -31,9 +44,10 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
     if (!row) return false;
     db.prepare("DELETE FROM project_pending WHERE seq=?").run(row.seq!);
     const owner = {principalId:String(row.principal_id),scopeId:String(row.scope_id)};
-    if (row.status !== "active" || row.alerts_enabled !== 1 || row.revision !== row.state_revision ||
+    if (row.status !== "active" || row.alerts_enabled !== 1 || Number(row.revision) > Number(row.state_revision) ||
         !hasActiveScopeAccess(db,owner.scopeId,owner.principalId)) return true;
     const project = String(row.project_id), id = String(row.source_id);
+    if (!continuousListening(db,project,Number(row.revision))) return true;
     const watch = row.kind === "watch";
     const source = sources(owner).resolve(watch ? "watch-event" : "material",id);
     if (!source?.automatic || source.binding !== row.vault_binding || source.id !== id || source.kind !== row.kind) return true;
@@ -49,9 +63,9 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
     const link = addLink(db,project,source,Number(row.created_at),null,true);
     const decisions = db.prepare(`SELECT entry_id,version,match_json FROM project_entries e WHERE project_id=?
       AND kind='decision' AND status='confirmed' AND origin IN ('personal_judgment','implemented')
-      AND match_json IS NOT NULL
+      AND match_json IS NOT NULL AND e.revision<=?
       AND NOT EXISTS(SELECT 1 FROM project_entries n WHERE n.project_id=e.project_id AND n.entry_id=e.entry_id
-        AND n.version>e.version)`).all(project);
+        AND n.version>e.version)`).all(project,row.revision!);
     const observe = db.prepare(`INSERT INTO project_observations(project_id,event_id,link_id,impact_id,start_byte,end_byte,
       processed_at) VALUES(?,?,?,?,?,?,?)`);
     for (const decision of decisions) {

@@ -119,6 +119,53 @@ try {
   assert.equal(drain(), 1);
   assert.equal(cards().find(card => card.version === lower.check.versionId)?.level, 2);
   assert.equal(count("personal_todos"), 3);
+  // Queue eligibility is the intersection of decision versions at enqueue and drain.
+  const read = () => projects.get(owner, projectId);
+  const update = (receipt: string) => ({ projectId, receipt, expectedRevision: read().revision });
+  function archiveMaterial(value: string) {
+    const text = "新资料 " + ++tick + "\n\n最低要求 JDK " + value + "。";
+    const item = materials.enqueue(owner, { kind: "text", url: null, text, title: "资料", hash: sha256Hex(text) }).item;
+    db.prepare("UPDATE cognitive_items SET status='READY',updated_at=? WHERE item_id=?").run(now + tick * minute, item.item_id);
+    return db.prepare("SELECT * FROM project_pending WHERE source_id=?").get(item.item_id)!;
+  }
+  const pin = read().entries[0]!;
+  const decision = { kind: "decision", status: "confirmed", origin: "implemented",
+    body: "Keep JDK", match: pin.match } as const;
+  const saved = archiveMaterial("22.0");
+  projects.save(owner, { ...update("goal"), action: "edit", name: "Forge", goal: "Ship" });
+  projects.save(owner, { ...update("progress"), action: "entries", entries: [
+    { kind: "progress", status: "confirmed", origin: "implemented", body: "Built" }, decision,
+  ] });
+  projects.save(owner, { ...update("still-on"), action: "alerts", enabled: true });
+  const before = evidence();
+  assert.equal(drain(), 1);
+  assert.equal(evidence(), before + 1, "unrelated edits keep original decision only");
+  const replay = (row: typeof saved) => db.prepare(`INSERT INTO project_pending
+    (project_id,revision,kind,source_id,expected,created_at) VALUES(?,?,?,?,?,?)`)
+    .run(projectId,row.revision!,row.kind!,row.source_id!,row.expected!,row.created_at!);
+  replay(saved);
+  drain();
+  assert.equal(evidence(), before + 1, "late redelivery");
+  check("23.0");
+  projects.save(owner, { ...update("replace"), action: "entries", entries: [
+    { ...decision, entryId: pin.entryId, expectedVersion: pin.version, body: "Updated pin" },
+  ] });
+  assert.equal(drain(), 1);
+  assert.equal(evidence(), before + 2, "Watch reaches only the unchanged second decision");
+  const previous = archiveMaterial("24.0");
+  projects.save(owner, { ...update("pause"), action: "alerts", enabled: false });
+  projects.save(owner, { ...update("resume"), action: "alerts", enabled: true });
+  drain();
+  replay(previous);
+  drain();
+  archiveMaterial("25.0");
+  projects.save(owner, { ...update("archive"), action: "archive" });
+  projects.save(owner, { ...update("restore"), action: "restore" });
+  drain();
+  assert.equal(evidence(), before + 2, "neither restore nor resume reactivates pending work");
+  archiveMaterial("26.0");
+  db.exec("UPDATE scopes SET cancelled=1");
+  assert.equal(count("project_pending"), 0);
   clean(db);
   console.log("PASS Watch I02/I08/I09/I12, baseline, reorder, rule only, 3 Watch todos, 0 model holds");
 } finally { db.close(); }
