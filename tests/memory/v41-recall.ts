@@ -73,6 +73,9 @@ try {
   assert.deepEqual(find("查表"), []);
   seed("root", "Albatross", "入口");
   allow("root");
+  // The router defaults to "default" even if the destination can receive a linked work note.
+  allow("remote");
+  ref("root", "remote");
   ref("root", "hidden");
   ref("root", "other");
   seed("denied", "Albatross", "not disclosed");
@@ -102,6 +105,7 @@ try {
   assert.ok(Buffer.byteLength(block.text) <= 16384);
   const ids = items.map(item => item.noteId).sort();
   assert.deepEqual(listConversationSources(db, "fixture", "1").map(s => s.source_id.slice(7)).sort(), ids);
+  assert.equal(db.prepare("SELECT recall_count FROM memory_notes WHERE note_id='remote'").get()?.recall_count, 1);
   const returned = db.prepare(`SELECT note_id FROM memory_notes WHERE recall_count>0 AND
     (note_id IN ('root','other','denied','hidden') OR note_id LIKE 'neighbor%') ORDER BY note_id`).all();
   assert.deepEqual(returned.map(r => r.note_id), ids);
