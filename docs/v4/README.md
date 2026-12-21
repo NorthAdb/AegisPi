@@ -6,9 +6,9 @@
 
 ## 当前任务
 
-**v4.1.0 本地验收已核账，尚未放行。** 业务候选 `6f83fbf`，测试补至 `f9ead73`。Windows 全组按命令合并复验通过，Linux 断网专项 19/19，B04 与正式版一致。见[本地证据与首败](../planning/V4.1.0-GEMINI-REVIEW.md#rc-local)和[交付清单](../planning/V4.1.0-IMPLEMENTATION.md#status)。GEM-017、031、037 暂缓。
+**v4.1.0 本地验收已核账，尚未放行。** 候选 `78bb412` 已修复首发跨视图重试。上一轮 `6f83fbf` 及补测 `f9ead73` 的 Windows 全组按命令合并复验通过，Linux 断网专项 19/19，B04 与正式版一致。见[本地证据与首败](../planning/V4.1.0-GEMINI-REVIEW.md#rc-local)和[交付清单](../planning/V4.1.0-IMPLEMENTATION.md#status)。GEM-017、031、037 暂缓。
 
-下一步对同一候选做独立代码复审和隔离操作验收。推送及创建 PR 须另行授权，再核对 Windows/Linux 完整 CI。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
+[独立复审与隔离操作](../planning/V4.1.0-GEMINI-REVIEW.md#rc-independent)已通过。按裁决保留交接边界，未确认事项用「待决」。§8.2 已签收 3/4。推送及创建 PR 须另行授权，再核对 Windows/Linux 完整 CI。见[候选说明](RELEASE-NOTES-4.1.0.md)、[实施任务书 §8](../planning/V4.1.0-IMPLEMENTATION.md)及 [ADR-0024](../adr/0024-project-context-and-usage.md)。历史取舍见[设计讨论记录](../planning/V4.1.0-DESIGN-NOTES.md)。
 
 ### 修改前
 

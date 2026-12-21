@@ -32,7 +32,7 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 ## v4.1 候选版交互专项
 
-[补充批](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-5)用 `node tests/memory/v41-recall.ts` 核对指定域、双字查询及稀疏命中检查次数，耗时仅作观察。`node tests/governance/project-store.ts` 验证摘录不能充当翻页父链接。构建后用 `node tests/browser/usage.ts` 验证首发草稿与用量缺口，`node tests/inbox/supplement.ts` 验证重复补贴提示及迟到响应。
+[补充批](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-5)用 `node tests/memory/v41-recall.ts` 核对指定域、双字查询及稀疏命中检查次数，耗时仅作观察。`node tests/governance/project-store.ts` 验证摘录不能充当翻页父链接。构建后用 `node tests/browser/usage.ts` 验证丢失创建回执、首发 503 后切换视图并用原稿重试、用量缺口，`node tests/inbox/supplement.ts` 验证重复补贴提示及迟到响应。
 
 构建 web 后串行运行 `node tests/browser/settings-refresh.ts`（信任档、双目录、迟到响应）、`node tests/inbox/supplement.ts`（筛选、定位和补贴）、`node tests/browser/project-fallback.ts`（重解析、双标签冲突和撤权）、`node tests/browser/projects.ts`（提示、草稿、原句核对及刷新）。可加 `--evidence-dir <临时目录>` 留存截图。见[第三批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-3)。
 
