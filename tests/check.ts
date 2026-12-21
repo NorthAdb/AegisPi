@@ -1,24 +1,40 @@
-// Local selections and the Windows compatibility step share the same commands.
+// CI and local selections share the same commands.
 import { publishCommandSummary, type Row } from "./support/ci-summary.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
-export const checks = {
+const v41Access = ["tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts",
+  "tests/runtime/project-quote.ts", "tests/runtime/source-replay.ts"];
+const v41Inbox = ["tests/inbox/material-search.ts", "tests/governance/project-store.ts", "tests/governance/project-http.ts",
+  "tests/governance/project-sources.ts", "tests/inbox/project-events.ts", "tests/governance/project-match.ts",
+  "tests/follow/project-watch.ts"];
+const v41Search = ["tests/memory/v41-recall.ts", "tests/memory/v41-resident.ts"];
+const v41Review = ["tests/governance/usage.ts", "tests/governance/usage-performance.ts",
+  "tests/runtime/v41-probe-b.ts", "tests/runtime/first-chat-recovery.ts"];
+const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "tests/browser/projects.ts",
+  "tests/browser/project-fallback.ts", "tests/inbox/supplement.ts", "tests/browser/settings-refresh.ts"];
+
+const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
+
+const groups = {
+  v41: ["v4.1 新增回归与历史升级（完整 Git 历史，先构建 web，汇总所有失败）",
+    ...v41Access, ...v41Inbox, ...v41Search, ...v41Review,
+    ...v41Migration,
+    "tests/migration/schema-upgrades.ts 25 20", "tests/migration/schema-upgrades.ts 25 24",
+    ...v41Browser],
   quick: ["基础检查 · 分层、命令行、测试报告与数据披露边界",
     "tests/check-infrastructure.ts",
     "tests/architecture/cli-boundary.ts", "tests/vault/privacy.ts"],
   access: ["权限 · SDK、信任档、Vault 授权和模型披露",
-    "tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts", "tests/runtime/project-quote.ts",
+    ...v41Access,
     "tests/runtime/sdk-compat.ts", "tests/security/trust-profile-and-vault-writer.ts",
     "tests/vault/ledger.ts", "tests/vault/cognitive-disclosure.ts"],
   inbox: ["收件箱 · 批量投递、归档与崩溃恢复",
-    "tests/inbox/material-search.ts", "tests/governance/project-store.ts", "tests/governance/project-http.ts",
-    "tests/governance/project-sources.ts", "tests/inbox/project-events.ts",
-    "tests/governance/project-match.ts", "tests/follow/project-watch.ts",
+    ...v41Inbox,
     "tests/inbox/capture-batch.ts", "evals/inbox/intake.ts", "tests/inbox/cognitive-pipeline.ts"],
   search: ["检索 · 分词、搜索窗口、索引和引用",
-    "tests/memory/v41-recall.ts", "tests/memory/v41-resident.ts",
+    ...v41Search,
     "tests/search/wiki-terms.ts", "tests/search/wiki-window.ts", "tests/search/archive-window.ts",
     "tests/search/wiki-index.ts", "tests/search/wiki-refresh.ts", "tests/search/wiki-references.ts"],
   wiki: ["知识库 · 提案、证据、审阅和写入恢复",
@@ -31,15 +47,14 @@ export const checks = {
     "tests/follow/evidence.ts", "tests/follow/conditions.ts", "tests/follow/projection.ts", "tests/follow/runtime.ts",
     "tests/follow/recovery.ts"],
   review: ["跨功能回归 · 文档、重试、引用与预算（含浏览器）",
-    "tests/governance/usage.ts", "tests/runtime/v41-probe-b.ts", "tests/runtime/first-chat-recovery.ts",
+    ...v41Review,
     "tests/follow/document-and-watch.ts", "tests/inbox/long-text-retry.ts", "tests/security/document-scan.ts", "tests/research/citations-and-sources.ts", "tests/follow/conditions.ts", "tests/governance/dispatch-denial.ts",
     "tests/inbox/capture-batch.ts", "tests/wiki/evidence.ts", "tests/runtime/conversations.ts"],
   compatibility: ["跨平台兼容 · 迁移、权限、检索与知识库（完整 Git 历史，汇总所有失败）",
     "tests/architecture/cli-boundary.ts",
     "tests/runtime/sdk-compat.ts",
     "tests/migration/governance-v19.ts",
-    "tests/migration/v41-restore.ts",
-    "tests/migration/projects.ts",
+    ...v41Migration,
     "tests/vault/ledger.ts",
     "tests/migration/wiki-index.ts",
     "tests/wiki/revisions.ts",
@@ -59,13 +74,18 @@ export const checks = {
     "tests/wiki/lint-pagination.ts",
   ],
   browser: ["浏览器 · 检索与跨阶段交互（先构建 web）",
-    "tests/browser/usage.ts", "tests/browser/manual-stop.ts",
-    "tests/browser/projects.ts", "tests/browser/project-fallback.ts", "tests/inbox/supplement.ts",
-    "tests/browser/settings-refresh.ts",
+    ...v41Browser,
     "tests/browser/search-interactions.ts", "tests/research/comparison-browser.ts", "tests/suites/knowledge-workflows.ts --views"],
   docker: ["容器 · 两套资源回收与隔离（需 Docker 和本机基础镜像）",
     "tests/sandbox/lifecycle.ts", "tests/sandbox/cleanup-isolation.ts"],
   watchdog: ["循环熔断 · 全部功能与配对性能（空闲时单独执行）", "tests/performance/watchdog.ts"],
+} as const;
+
+// Keep local compatibility intact. CI runs these two migrations in both v41 jobs.
+export const checks = {
+  ...groups,
+  "compatibility-ci": ["Windows CI 兼容检查（v4.1 迁移由双端任务执行）",
+    ...groups.compatibility.slice(1).filter(command => !v41Migration.includes(command))],
 } as const;
 
 if (import.meta.main) {
@@ -76,7 +96,8 @@ if (import.meta.main) {
   } else {
     assert(Object.hasOwn(checks, key) && (!flag || flag === "--run") && !extra.length, "请运行 node tests/check.ts 查看用法");
     const [label, ...commands] = checks[key as keyof typeof checks];
-    console.log(label);
+    console.log(label, process.platform, `共 ${commands.length} 项`);
+    assert.equal(new Set(commands).size, commands.length, "重复命令");
     if (flag) assert.equal(process.version, "v22.23.5");
     const results: Row[] = [];
     for (const command of commands) {
@@ -93,11 +114,15 @@ if (import.meta.main) {
       if (result.status !== 0) {
         console.error(`失败 · ${command} · ${seconds}s · ${result.signal ?? result.status}`);
         process.exitCode = result.status ?? 1;
-        if (key === "compatibility") continue;
+        if (key === "compatibility" || key === "compatibility-ci" || key === "v41") continue;
         break;
       }
       console.log(`通过 · ${command} · ${seconds}s`);
     }
-    if (flag) publishCommandSummary(results);
+    if (flag) {
+      const passed = results.filter(row => row.status === "PASS").length;
+      console.log(`通过 ${passed}/${commands.length}，失败 ${results.length - passed}，未运行 ${commands.length - results.length}`);
+      publishCommandSummary(results);
+    }
   }
 }

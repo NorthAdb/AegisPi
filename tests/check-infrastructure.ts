@@ -33,6 +33,19 @@ for (const [ref, entries] of [
 }
 assert.throws(() => signedScript("tests/browser/unknown.ts"), /Unregistered/);
 const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+// Compare the explicit CI selection against the v4.0.1 delta. Never execute
+// discovered paths automatically. Reuse the restore fixture's release commit.
+const added = execFileSync("git", ["diff", "--name-only", "--diff-filter=A", "ae1b43ec53f8a51cbbbf848b1c6ca6095ca2fc0d",
+  "HEAD", "--", "tests"], { encoding: "utf8" }).trim().split(/\r?\n/)
+  .filter(file => file.endsWith(".ts") && !file.startsWith("tests/support/"));
+const v41 = checks.v41.slice(1);
+const migrations = ["tests/migration/schema-upgrades.ts 25 20", "tests/migration/schema-upgrades.ts 25 24"];
+assert.deepEqual([...v41].sort(), [...added, ...migrations].sort(), "v4.1 test entries + parameterized migrations");
+const windows = [...checks["compatibility-ci"].slice(1), ...v41];
+assert.equal(windows.length, new Set(windows).size, "Duplicate Windows CI command");
+for (const command of checks.compatibility.slice(1)) assert(windows.includes(command), command);
+assert.equal(workflow.match(/run: node tests\/check\.ts compatibility-ci --run\s*$/gm)?.length, 1);
+assert.equal(workflow.match(/run: node tests\/check\.ts v41 --run\s*$/gm)?.length, 1);
 const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
 for (const text of [workflow, ...Object.values(manifest.scripts)]) {
   for (const [, file] of text.matchAll(/\bnode ((?:tests|evals)\/[\w/-]+\.ts)\b/g)) {
