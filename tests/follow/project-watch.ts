@@ -19,6 +19,7 @@ try {
   let w = watches.create({ ...creation, rule: { ...creation.rule, scope: "", metric: "JDK", unit: "版", threshold: "11.0" } });
   // Synthetic local authorization only. Read the actual versioned event and
   // its stored UTF-8 bytes. Leave reorder detection to the project consumer.
+  let blockedEvent: string | null = null;
   const access: SourceAccess = {
     binding: () => owner.vaultBinding,
     resolve(kind, id) {
@@ -27,13 +28,14 @@ try {
         return row ? { kind, id, binding: owner.vaultBinding, version: String(row.content_sha256),
           epoch: null, title: String(row.title), automatic: true, text: String(row.capture_text) } : null;
       }
-      if (kind !== "watch-event") return null;
-      const row = db.prepare("SELECT * FROM watch_events WHERE watch_id=? AND event_id=?").get(w.watchId, id);
+      if (kind !== "watch-event" || blockedEvent === id) return null;
+      const row = db.prepare("SELECT * FROM watch_events WHERE event_id=?").get(id);
       if (!row) return null;
-      const snapshot = watches.snapshot(w, String(row.version_id));
+      const origin = watches.get(owner, String(row.watch_id))!;
+      const snapshot = watches.snapshot(origin, String(row.version_id));
       assert.ok(snapshot);
-      return { kind: "watch", id, version: snapshot.versionId, title: w.rule.subject,
-        binding: owner.vaultBinding, epoch: w.runtimeEpoch, text: snapshot.text, automatic: true };
+      return { kind: "watch", id, version: snapshot.versionId, title: origin.rule.subject,
+        binding: owner.vaultBinding, epoch: origin.runtimeEpoch, text: snapshot.text, automatic: true };
     },
   };
   const projects = createProjectStore(db, () => true, access);
@@ -128,6 +130,42 @@ try {
     db.prepare("UPDATE cognitive_items SET status='READY',updated_at=? WHERE item_id=?").run(now + tick * minute, item.item_id);
     return db.prepare("SELECT * FROM project_pending WHERE source_id=?").get(item.item_id)!;
   }
+  // A new Watch starts at A, so there is no Watch event on the material's first card.
+  const second = intent(report(db, owner, undefined, "second"), "second", "https://example.invalid/jdk");
+  w = watches.create({ ...second, rule: w.rule });
+  assert.equal(check("27.0").check.outcome, "baseline");
+  archiveMaterial("27.0");
+  drain();
+  const paper = cards().find(c => c.quote.includes("27.0"))!;
+  projects.save(owner, { ...update("ignore-paper"), action: "handle", impactId: paper.impactId, disposition: "ignored" });
+  check("11.0");
+  drain();
+  archiveMaterial("27.0");
+  drain();
+  assert.ok(!cards().some(c => c.quote.includes("27.0")), "an unordered repost cannot prove recurrence");
+  const back = check("27.0");
+  drain();
+  assert.ok(cards().some(c => c.version === back.check.versionId && c.impactId !== paper.impactId),
+    "I12: baseline A, material A, observed B, Watch A is a new occurrence");
+  archiveMaterial("28.0");
+  drain();
+  const cross = cards().find(c => c.quote.includes("28.0"))!;
+  check("28.0");
+  drain();
+  assert.deepEqual(cards().filter(c => c.quote.includes("28.0")).map(c => c.impactId), [cross.impactId],
+    "first Watch report joins the same occurrence");
+  const third = intent(report(db, owner, undefined, "third"), "third", "https://example.invalid/other");
+  w = watches.create({ ...third, rule: w.rule });
+  assert.equal(check("29.0").check.outcome, "baseline");
+  archiveMaterial("29.0");
+  drain();
+  const away = check("11.0");
+  drain();
+  blockedEvent = away.check.eventId;
+  check("29.0");
+  drain();
+  assert.equal(cards().filter(c => c.quote.includes("29.0")).length, 1, "unreadable departure proves nothing");
+  blockedEvent = null;
   const pin = read().entries[0]!;
   const decision = { kind: "decision", status: "confirmed", origin: "implemented",
     body: "Keep JDK", match: pin.match } as const;
@@ -167,5 +205,5 @@ try {
   db.exec("UPDATE scopes SET cancelled=1");
   assert.equal(count("project_pending"), 0);
   clean(db);
-  console.log("PASS Watch I02/I08/I09/I12, baseline, reorder, rule only, 3 Watch todos, 0 model holds");
+  console.log("PASS Watch I02/I08/I09/I12, baseline, reorder, rule only, initial 3 Watch todos, cross-source recurrence, queue eligibility, 0 model holds");
 } finally { db.close(); }

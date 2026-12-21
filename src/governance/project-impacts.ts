@@ -7,18 +7,45 @@ import { matchImpact } from "./project-match.ts";
 import type { DecisionMatch, ProjectOwner } from "./project-store.ts";
 import type { WatchJudgment } from "./watch.ts";
 
+const normalized = (value: WatchJudgment["value"]) => String(value).replace(/(\.0)+$/, "");
+
 function measurement(db: DatabaseSync, id: string) {
-  const row = db.prepare(`SELECT c.assessment_json,c.watch_id,c.seq,
+  const row = db.prepare(`SELECT c.assessment_json,c.watch_id,c.seq,c.rule_version,
     (SELECT p.assessment_json FROM watch_checks p WHERE p.watch_id=c.watch_id AND p.seq<c.seq
-      AND p.status='finished' AND p.outcome<>'unknown' ORDER BY p.seq DESC LIMIT 1) previous
+      AND p.rule_version=c.rule_version AND p.status='finished' AND p.outcome<>'unknown' ORDER BY p.seq DESC LIMIT 1) previous
     FROM watch_events e JOIN watch_checks c USING(watch_id,check_id,rule_version)
     WHERE e.event_id=? AND c.outcome IN ('met','unmet')`).get(id);
   if (!row?.previous) return null;
   const current: WatchJudgment = JSON.parse(String(row.assessment_json));
   const old: WatchJudgment = JSON.parse(String(row.previous));
   if (!current.quote || old.value == null || current.value == null ||
-      String(old.value).replace(/(\.0)+$/, "") === String(current.value).replace(/(\.0)+$/, "")) return null;
-  return { ...current, watch: String(row.watch_id), seq: Number(row.seq) };
+      normalized(old.value) === normalized(current.value)) return null;
+  return { ...current, old, rule: Number(row.rule_version), watch: String(row.watch_id), seq: Number(row.seq) };
+}
+
+// A baseline has no event to attach to a material-first card. Look for a
+// subsequent, independently authorized departure from that exact topic.
+// Observation order, not publication timestamps or reposts, orders the card.
+function returnedToBaseline(db: DatabaseSync, access: SourceAccess, project: string, impact: string,
+  check: NonNullable<ReturnType<typeof measurement>>, match: DecisionMatch, topic: string) {
+  const departure = db.prepare(`SELECT s.source_id,s.version_ref,s.vault_binding,s.runtime_epoch
+    FROM watch_checks c JOIN watch_events e USING(watch_id,check_id,rule_version)
+    JOIN project_sources s ON s.source_id=e.event_id AND s.kind='watch'
+    JOIN project_observations o USING(project_id,link_id)
+    WHERE c.watch_id=? AND c.rule_version=? AND c.seq<? AND s.project_id=?
+      AND s.detached_at IS NULL AND o.impact_id IS NULL
+      AND o.rowid>(SELECT min(rowid) FROM project_observations WHERE project_id=? AND impact_id=?)
+    ORDER BY c.seq DESC LIMIT 1`).get(check.watch,check.rule,check.seq,project,project,impact);
+  if (!departure) return false;
+  const id = String(departure.source_id);
+  const source = access.resolve("watch-event",id);
+  if (!source?.automatic || source.id !== id || source.version !== departure.version_ref ||
+      source.binding !== departure.vault_binding || source.epoch !== departure.runtime_epoch) return false;
+  const before = measurement(db,id);
+  return !!before?.old.quote && normalized(before.value) === normalized(check.old.value) &&
+    normalized(before.old.value) === normalized(check.value) &&
+    matchImpact(match,source.title,before.old.quote)?.topic === topic &&
+    matchImpact(match,source.title,before.quote!)?.topic !== topic;
 }
 
 // The v25 receipt stores the intent digest, not the switch value. A repeated
@@ -49,7 +76,8 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
     const project = String(row.project_id), id = String(row.source_id);
     if (!continuousListening(db,project,Number(row.revision))) return true;
     const watch = row.kind === "watch";
-    const source = sources(owner).resolve(watch ? "watch-event" : "material",id);
+    const access = sources(owner);
+    const source = access.resolve(watch ? "watch-event" : "material",id);
     if (!source?.automatic || source.binding !== row.vault_binding || source.id !== id || source.kind !== row.kind) return true;
     const check = watch ? measurement(db,id) : null;
     if (check && (check.startByte == null || check.endByte == null)) return true;
@@ -78,11 +106,12 @@ export function processPending(db: DatabaseSync, sources: (owner:ProjectOwner) =
         AND entry_version=? AND topic=? ORDER BY rowid DESC LIMIT 1`).get(project,entry,version,hit.topic);
       // Only an ordered change on the same Watch can establish a recurrence.
       // A repost or a second feed provides no proof that the requirement reverted.
-      const recurrence = check && prior && db.prepare(`SELECT 1 FROM project_observations o
+      const recurrence = check && prior && (db.prepare(`SELECT 1 FROM project_observations o
         JOIN project_sources s USING(project_id,link_id) JOIN watch_events e ON e.event_id=s.source_id
         JOIN watch_checks c USING(watch_id,check_id)
-        WHERE o.project_id=? AND o.impact_id=? AND s.kind='watch' AND e.watch_id=? AND c.seq<?`)
-        .get(project,prior.impact_id!,check.watch,check.seq);
+        WHERE o.project_id=? AND o.impact_id=? AND s.kind='watch' AND e.watch_id=? AND e.rule_version=? AND c.seq<?`)
+        .get(project,prior.impact_id!,check.watch,check.rule,check.seq) ||
+        returnedToBaseline(db,access,project,String(prior.impact_id),check,match,hit.topic));
       let impact = String(prior?.impact_id ?? "");
       if (!prior || recurrence) {
         impact = mintId("impact");
