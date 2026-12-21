@@ -6,7 +6,7 @@ import "./projects.css";
 
 type Highlight = Impact & { projectId: string; name: string; body: string };
 
-export function ProjectHighlight({ open }: { open: (id: string) => void }) {
+export function ProjectHighlight({ open, compact = false }: { open: (id: string) => void; compact?: boolean }) {
   const [item, setItem] = useState<Highlight | null>(null);
   const request = useRef(0);
   function hide() { request.current++; setItem(null); }
@@ -18,6 +18,10 @@ export function ProjectHighlight({ open }: { open: (id: string) => void }) {
   }
   useEffect(() => { load(); return hide; }, []);
   useProjectRefresh(load, hide);
+  if (compact) return item && <div data-project-highlight className="flex items-center gap-2 border-b border-line px-4 py-1 text-xs shrink-0">
+    <strong className="truncate">{item.level === 2 ? "优先核对" : "待核实"} · {item.name}</strong>
+    <Button hierarchy="tertiary" className="shrink-0" onClick={() => open(item.projectId)}>核对这项变化</Button>
+  </div>;
   return item && <article className="project-panel text-left" data-project-highlight>
     <strong>{item.level === 2 ? "优先核对" : "待核实"} · {item.name}</strong>
     <p>{item.body}</p><blockquote>{item.quote}</blockquote>

@@ -684,9 +684,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         </div>
 
+        {selectedConversationId && !modelTest && <ProjectHighlight compact open={onProject} />}
         {foreground && selectedConversationId && snapshotConversationId===selectedConversationId && !modelTest &&
           (revokedProjectKey === projectKey
           ? <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>
+          : (snapshot?.revokedSourceCount ?? 0) > 0
+          ? <p role="status" data-chat-unavailable className="text-xs px-4 py-2">此对话的部分来源已不可用。请新建对话继续。</p>
           : <ChatProject key={projectKey} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
             nextPage={(projectId,revision,fromLinkId)=>void onCreateConversation(undefined,undefined,undefined,{projectId,revision,fromLinkId})}

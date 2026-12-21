@@ -244,6 +244,8 @@ try {
       assert.deepEqual(await page.evalJs("Array.from(document.querySelectorAll('[data-match-type],[data-match-field]'),e=>e.value)"),expected);
       await clickConsole(page, ".project-entry details input[type=checkbox]");
       assert.equal(await page.evalJs("document.querySelectorAll('[data-match-field]').length"),0);
+      await clickConsole(page,"[data-project-confirm] + button");
+      await page.waitFor("!document.querySelector('[data-project-confirm]')");
     }
     await input(page, "[data-project-quick]", "新决定：采用 Quartz 2.0");
     await clickConsole(page, boxes);
@@ -284,6 +286,24 @@ try {
     await eventually(async () => db.prepare("SELECT 1 FROM project_impacts").get());
     await clickConsole(page, "[data-nav-view=chat]");
     await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
+    await clickConsole(page, "[data-action=empty-new-conversation]");
+    await page.waitFor("!!document.querySelector('[data-chat-project]')");
+    await page.send("Page.reload");
+    await page.waitFor("document.querySelector('[data-chat-project]') && document.querySelectorAll('[data-project-highlight]').length === 1");
+    await reviewConsoleThemes(page,evidenceDir,"projects-returning-chat");
+    await input(page, "[data-chat-input]", "未发送的核对草稿");
+    // Simulate lost access on refresh, then restore the real endpoint.
+    await page.evalJs(`(() => {
+      const original = window.fetch;
+      window.fetch = (url,...args) => String(url).endsWith('/projects/highlight')
+        ? Promise.resolve(Response.json({ok:false},{status:403})) : original(url,...args);
+      window.restoreHighlight = () => { window.fetch = original; window.dispatchEvent(new Event('focus')); };
+      window.dispatchEvent(new Event('focus'));
+    })()`);
+    await page.waitFor("!document.querySelector('[data-project-highlight]')");
+    await page.evalJs("window.restoreHighlight(); delete window.restoreHighlight");
+    await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
+    assert.equal(await page.evalJs("document.activeElement === document.querySelector('[data-chat-input]')"),true);
     await clickConsole(page, "[data-project-highlight] button");
     await page.waitFor("document.querySelector('[data-project-impact] strong')?.innerText.includes('待核实')");
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"), announcement);
@@ -309,14 +329,39 @@ try {
     console.log("PASS matching material and Watch, two observations, one card and one Watch reminder");
     await clickConsole(page, "[data-nav-view=chat]");
     await page.waitFor("document.querySelectorAll('[data-project-highlight]').length === 1");
+    assert.equal(await page.evalJs("document.querySelector('[data-chat-input]').value"),"未发送的核对草稿");
+    console.log("PASS one highlight on empty and returning chat, denied refresh, focus and draft preserved");
     await clickConsole(page, "[data-project-highlight] button");
     await page.waitFor("document.querySelector('[data-project-impact] strong')?.innerText.includes('待核实')");
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact] blockquote').textContent"),"Requires Quartz 3.0+.");
     assert.equal(await page.evalJs("document.querySelectorAll('[data-project-impact]').length"),1);
     assert.equal(await page.evalJs("document.querySelector('[data-project-impact]').innerText.includes('预览或实验版本')"),true);
-    await clickConsole(page, "[data-project-impact] button", true);
-    await page.waitFor("!!document.querySelector('[data-quote-send]:disabled')");
-    assert.equal(await page.evalJs("document.querySelector('.project-quote').innerText.includes('关注观察不外发')"),true);
+    // Hold one real preview response until the loading state is observable.
+    await page.evalJs(`(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (String(args[0]).endsWith('/projects/quote')) {
+          window.fetch = original;
+          await new Promise(resolve => { window.releasePreview = resolve; });
+        }
+        return response;
+      };
+    })()`);
+    for (const delayed of [true, false]) {
+      const before = (await intake.stats()).totalPhysicalRequests;
+      await clickConsole(page, "[data-project-impact] button", true);
+      if (delayed) {
+        await page.waitFor("!!window.releasePreview && document.querySelector('.project-quote [role=status]')?.innerText.includes('正在本地复核')");
+        await page.evalJs("window.releasePreview(); delete window.releasePreview");
+      }
+      await page.waitFor("document.querySelector('.project-quote')?.innerText.includes('关注观察不外发')");
+      assert.equal(await page.evalJs("document.querySelector('[data-quote-send]').disabled"),true);
+      assert.equal((await intake.stats()).totalPhysicalRequests,before);
+      await clickConsole(page, ".project-quote button:last-child");
+      await page.waitFor("!document.querySelector('.project-quote')");
+    }
+    console.log("PASS Watch local-only terminal state, held and normal preview, zero model requests");
     await clickConsole(page, "[data-project-impact] button");
     await input(page, ".project-entry details[open] textarea", "正式版仍采用 Quartz 2.0");
     await clickConsole(page, "[data-project-confirm]");
@@ -593,6 +638,9 @@ try {
     await clickConsole(page, "[data-chat-project] summary");
     await clickConsole(page, "[data-chat-unlink]");
     await page.waitFor("!!document.querySelector('[data-chat-choose]')");
+    await page.send("Page.reload");
+    await page.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.trim()==='关联项目'");
+    assert.equal(await page.evalJs("!!document.querySelector('[data-chat-unavailable]')"),false);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM conversation_sources WHERE source_type='project_context'").get()?.n,0);
     await clickConsole(page, "[data-nav-view=approvals]");
     await clickConsole(page, "[data-cognitive-item]");
@@ -694,7 +742,26 @@ try {
     await page.waitFor("document.body.innerText.includes('已撤销背景授权')");
     await eventually(async()=>db.prepare("SELECT count(*) n FROM budget_reservations WHERE state='SETTLED' AND owner_task_id NOT LIKE 'cognitive:quote:%'").get()?.n===2);
     assert.equal(await page.evalJs("document.body.innerText.includes('禁止推送尾段')"),false);
-    console.log("PASS project streaming, reload, midstream revoke");
+    await page.send("Page.reload");
+    await page.waitFor("document.querySelector('[data-chat-unavailable]')?.innerText.includes('请新建对话继续')");
+    assert.equal(await page.evalJs("!!document.querySelector('[data-chat-project]') || document.body.innerText.includes('禁止推送尾段')"),false);
+    const revoked = db.prepare("SELECT conversation_id FROM conversation_sources WHERE source_type='project_context' ORDER BY rowid DESC LIMIT 1").get()!;
+    const origin = fixture.origin;
+    const login = await fetch(origin+"/api/auth/login", {method:"POST",headers:{origin,"content-type":"application/json"},
+      body:JSON.stringify({token:tokens.observer})});
+    assert.equal(login.status,200);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+    const forbidden = await fetch(origin+"/api/conversations/"+revoked.conversation_id+"/snapshot",{headers:{cookie}});
+    assert.equal(forbidden.status,403);
+    assert.doesNotMatch(await forbidden.text(),/应用兼容性验证|revokedSourceCount|Quartz/);
+    const denied = async (conversationId:string) => {
+      const response = await fetch(origin+"/api/projects/context",{method:"POST",headers:{origin,cookie,"content-type":"application/json"},
+        body:JSON.stringify({conversationId,runtimeEpoch:fixture!.host.runtimeEpoch})});
+      assert.equal(response.status,403);
+      return response.json();
+    };
+    assert.deepEqual(await denied(String(revoked.conversation_id)),await denied("999999999"));
+    console.log("PASS project streaming, unlink, midstream revoke, generic warning after reload and foreign denial");
   } finally {
     second?.close();
     await browser?.close();
