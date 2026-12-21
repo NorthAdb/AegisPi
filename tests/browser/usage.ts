@@ -110,6 +110,22 @@ try {
   await page.send("Input.dispatchKeyEvent", { type:"keyUp",key:"Enter",code:"Enter",windowsVirtualKeyCode:13 });
   await page.evalJs("window.releaseAck()");
   await page.waitFor("document.body.innerText.includes('结果待确认')");
+  const draft = "document.querySelector('[data-action=empty-chat-input]')?.value";
+  assert.equal(await page.evalJs(draft), marker);
+  // Retry the same creation, then fail only the first message before it reaches the host.
+  await page.evalJs(`(() => {
+    const original = window.fetch;
+    window.fetch = async (url, init) => {
+      if (init?.method === 'POST' && String(url).endsWith('/chat')) {
+        window.fetch = original;
+        return Response.json({ok:false, message:'合成首发失败'}, {status:503});
+      }
+      return original(url, init);
+    };
+  })()`);
+  await clickConsole(page,"[data-action=empty-send-chat]:enabled");
+  await page.waitFor("document.body.innerText.includes('合成首发失败')");
+  assert.equal(await page.evalJs(draft), marker);
   assert.equal((await fake.stats()).totalPhysicalRequests,0);
   await clickConsole(page,"[data-action=empty-send-chat]:enabled");
   await page.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('收到合成测试')",15000);
@@ -137,6 +153,7 @@ try {
     ownerTaskId:String(original.owner_task_id), purpose:"router", now:Date.now(), upperMu:1, binding:{} });
   await page.evalJs("document.querySelector('[data-testid=usage-summary]').previousElementSibling.querySelector('button').click()");
   await page.waitFor("document.querySelector('[data-usage=current]')?.innerText.includes('在途或发送未知 1 笔')");
+  assert.equal(await page.evalJs("document.body.innerText.includes('零笔不代表回执齐全')"), true);
   assert.equal(await page.evalJs("document.querySelector('[data-usage=current] [data-tokens]').dataset.tokens"),"156");
   host.govDb.exec("UPDATE budget_reservations SET state='SETTLED',input_tokens=9007199254740991,output_tokens=0,cache_read_tokens=0,cache_write_tokens=0 WHERE request_id='gap'");
   await clickConsole(page,"div:has(+ [data-testid=usage-summary]) > button");

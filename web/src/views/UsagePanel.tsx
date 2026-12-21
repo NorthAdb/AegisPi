@@ -59,6 +59,8 @@ export function UsagePanel({ id, epoch }: { id: string | null; epoch: string }) 
         <UsageCard name="today" title="今日" value={data.today} />
         <UsageCard name="lifetime" title="累计" value={data.lifetime} />
       </div>}
+      {data && [data.current, data.today, data.lifetime].some(v => v && v.pending > 0) &&
+        <p>缺少独立发送证明的请求计入「在途或发送未知」。「已发，用量未知」为零笔不代表回执齐全。</p>}
       <p>只合计已记录的 Token，缺失回执不计入。兼容端点的缺项可能由适配器归零。今日按预留时的记账日和时区统计，累计包含旧运行代次。</p>
     </div>
   </>;
