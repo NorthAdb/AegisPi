@@ -304,7 +304,8 @@ export function createCognitivePipeline(options: {
             summary: draft.excerpt.heading,
           } : object(await ask(disclosure, execution, "worker",
             'Return {"content":"Markdown","summary":"one line index summary"}. Select at most 4 short complete statements verbatim from the source. ' +
-            "Keep versions, qualifiers, units, conditions and exceptions. For a new page start with one # heading found in the body. " +
+            "Keep versions, qualifiers, units, conditions and exceptions. For a new page use # followed by the subject name from the source, " +
+            "then a newline and at least one verbatim sentence as body, even for a single sentence. Never return just a heading. " +
             "For an existing page preserve every previous byte and only append. Do not add frontmatter or citations; the host adds them.",
             draft.material));
           execution.signal.throwIfAborted();

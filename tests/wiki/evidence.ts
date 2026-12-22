@@ -1,4 +1,4 @@
-import { matchingTargets } from "../../src/runtime/wiki-compiler.ts";
+import { formatNewWikiDraft, matchingTargets } from "../../src/runtime/wiki-compiler.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { sourceCard } from "../../src/capabilities/cognitive/wiki-claims.ts";
 import assert from "node:assert/strict";
@@ -74,6 +74,23 @@ function snapshot(content: string, old = false): WikiSnapshot {
 function pair(text: string, old: string | null, quote?: string): WikiDraftInput {
   return { source: snapshot(text), previous: old === null ? null : snapshot(old, true), title: "Article",
     target: "wiki/topics/Engine.md", quote };
+}
+
+{
+  const text = "Cobalt 3.7 supports Linux.";
+  const input = { ...pair(text, null), pasted: true };
+  const raw = "# " + text;
+  assert.equal(verifyWikiDraft(input, raw).approved, false);
+  const draft = formatNewWikiDraft(input.source, raw);
+  assert.equal(draft, "# Cobalt\n" + text);
+  assert.equal(verifyWikiDraft(input, draft).approved, true);
+  for (const other of ["# Cobalt", raw + " Extra.", draft, raw.replace("3.7", "3.8")])
+    assert.equal(formatNewWikiDraft(input.source, other), other);
+  for (const content of [text + " Except on ARM.", text + "\nOnly on x64."]) {
+    assert.equal(formatNewWikiDraft(snapshot(content), raw), raw);
+    assert.equal(formatNewWikiDraft(snapshot(content), "# " + content), "# " + content);
+  }
+  assert.equal(formatNewWikiDraft({ ...input.source, coverage: "truncated" }, raw), raw);
 }
 
 {
