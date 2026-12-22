@@ -50,6 +50,9 @@ const server = createServer(async (req, res) => {
     case "/slow":
       res.writeHead(200, { "content-type": "text/plain" }).flushHeaders();
       break;
+    case "/missing":
+      res.writeHead(404, { "content-type": "text/html" }).end("<p>ERROR_BODY_NOT_EVIDENCE</p>");
+      break;
     case "/binary":
       res.writeHead(200, { "content-type": "application/octet-stream" }).end(Buffer.from([0, 1, 2]));
       break;
@@ -183,9 +186,10 @@ try {
     const tool = (name: string, args: Record<string, string>, id: string) =>
       ({ kind: "tool_call" as const, modelId, toolCall: { name, arguments: args, id } });
     await model.queue({ scripts: [
-      tool("tool_search", { query: "web_fetch web_search" }, "discover"),
-      tool("web_search", { query: "网页抓取" }, "search-disabled"),
       tool("web_fetch", { url: origin + "/html" }, "fetch-page"),
+      tool("web_fetch", { url: origin + "/missing" }, "fetch-missing"),
+      tool("tool_search", { query: "web_search" }, "discover"),
+      tool("web_search", { query: "网页抓取" }, "search-disabled"),
       { kind: "text", modelId, text: "Synthetic web check." },
     ] });
     await (await conv.submit({ type: "input", content: "Read a synthetic page." }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
@@ -206,8 +210,14 @@ try {
       assert.ok(Array.isArray(result?.content));
       assert.match(result.content.map((block) => block.text).join(""), expected);
     }
+    const missing = messages.find((message) => message.toolResult?.callId === "fetch-missing");
+    assert.equal(missing?.toolResult?.failed, true);
+    assert.ok(Array.isArray(missing?.content));
+    const failure = missing.content.map((block) => block.text).join("");
+    assert.match(failure, /"status":404/);
+    assert.doesNotMatch(failure, /ERROR_BODY_NOT_EVIDENCE/);
     modelRequests = (await model.stats()).totalPhysicalRequests;
-    assert.equal(modelRequests, 6);
+    assert.equal(modelRequests, 7);
   } finally {
     await host?.close();
     await model.stop();
