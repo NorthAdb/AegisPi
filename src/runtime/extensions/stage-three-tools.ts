@@ -40,8 +40,8 @@ export function createStageThreeTools(
   const stageThreeReadTools = (["workspace_read_file", "workspace_list_files"] as const).map((name) => defineTool({
     name,
     description: name === "workspace_read_file"
-      ? "Read an authorized UTF-8 file. For a bound Obsidian Vault use vault:<relative path>, e.g. vault:wiki/topics/SQLite.md or vault:raw/2026/source.md."
-      : "List authorized workspace files. For Obsidian use path vault:wiki and a short nameContains for each requested topic, e.g. SQLite. Vault pages return at most 8 matches. If full, pass the last relPath as afterPath to continue.",
+      ? "Read an authorized UTF-8 file from either the knowledge base (知识库/Wiki) or the workspace (工作区). For knowledge-base-only requests use only vault: paths returned by workspace_list_files, e.g. vault:wiki/topics/SQLite.md."
+      : "List authorized files in two separate locations: the knowledge base (知识库/Wiki, Obsidian Vault) and the workspace (工作区). For Wiki only, set path to vault:wiki and nameContains to a short topic like SQLite. Never omit path for a knowledge-base-only request. If 8 results, pass the last relPath as afterPath to continue.",
     replay: "safe",
     ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: { type: "object", properties: { path: { type: "string", description: name === "workspace_read_file"
