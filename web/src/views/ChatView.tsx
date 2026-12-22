@@ -1020,8 +1020,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </p>
             )}
             {workspaceAccess && workspaceAccess.id === selectedConversationId && !modelTest &&
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后禁止本会话新增工作区与知识库工具读取。已有对话内容保留。">
-                工作区与知识库 · {workspaceAccess.paused ? "已关闭自动读取" : "按授权读取"}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后本会话不能调用任何工具，包括读取文件和网页。已有对话内容保留。">
+                {workspaceAccess.paused ? "本会话已暂停所有工具" : "工具按授权使用"}
                 {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={onOpenWorkspaceSettings}>查看授权</button>}
                 <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}
                   onClick={async () => {
@@ -1031,9 +1031,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       if (!data.ok) throw new Error();
                       if (data.paused) setReferences([]);
                       setWorkspaceAccess(current => current?.id === workspaceAccess.id ? { ...current, paused: data.paused } : current);
-                    } catch { setChatError("工作区权限更新未确认，请刷新核对。"); }
+                    } catch { setChatError("本会话的工具状态未确认，请刷新核对。"); }
                     finally { setSwitchingAccess(false); }
-                  }}>{workspaceAccess.paused ? "恢复本会话读取" : "仅本会话关闭"}</button>
+                  }}>{workspaceAccess.paused ? "恢复本会话工具" : "关闭本会话所有工具"}</button>
               </div>}
             {memoryContext?.available && !modelTest && selectedScope === memoryContext.scopeId && memoryContext.notes.length > 0 && (
               <details className="mb-2 text-xs text-muted">
