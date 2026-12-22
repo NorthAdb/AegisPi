@@ -58,6 +58,8 @@ try {
   console.log("PASS session TTL, reopen, system theme and touch");
   await clickConsole(page, "[data-nav-view=memory]");
   await page.waitFor("document.querySelector('[data-testid=usage-summary]')?.innerText.includes('未选择')");
+  await clickConsole(page, "[data-action=show-usage]");
+  await page.waitFor("document.activeElement?.textContent === 'Token 用量' && document.activeElement.getBoundingClientRect().top < innerHeight / 2");
   await clickConsole(page, "[data-nav-view=chat]");
   assert.equal(await page.evalJs("document.querySelectorAll('.chat-composer').length"),0);
   await reviewConsoleThemes(page,evidenceDir,"usage-empty");

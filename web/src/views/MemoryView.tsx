@@ -24,6 +24,7 @@ interface MemoryViewProps {
 export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, principalId, runtimeEpoch, selectedId, selectedEpoch }) => {
   const money = useMoney();
   const editorRef = useRef<HTMLFormElement>(null);
+  const usageHeading = useRef<HTMLHeadingElement>(null);
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
   const [budget, setBudget] = useState<BudgetSummary | null>(null);
   const [query, setQuery] = useState("");
@@ -143,6 +144,11 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
           <PageHeader.Row>
             <PageHeader.Title level={1}>记忆与成本</PageHeader.Title>
             <PageHeader.Actions className="memory-actions">
+            <Button hierarchy="tertiary" type="button" data-action="show-usage"
+              onClick={() => {
+                usageHeading.current?.focus({ preventScroll: true });
+                usageHeading.current?.scrollIntoView({ block: "start" });
+              }}>查看 Token 用量</Button>
             {scopeId && (
               <Button hierarchy="tertiary" type="button" className="px-3 py-1.5 rounded-lg bg-solid text-on-solid font-medium"
                 data-action="new-memory"
@@ -464,6 +470,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
             </div>
           </div>
 
+          <h2 ref={usageHeading} tabIndex={-1} className="scroll-mt-4">Token 用量</h2>
           <UsagePanel key={JSON.stringify([principalId,selectedEpoch,selectedId])} id={selectedId} epoch={selectedEpoch} />
           <h2>预算与成本</h2>
           <div className="space-y-5 min-w-0">

@@ -47,8 +47,7 @@ export function UsagePanel({ id, epoch }: { id: string | null; epoch: string }) 
     }).catch(() => { if (current) setFailure(unavailable); });
     return () => { current = false; };
   },[id,epoch,version]);
-  return <>
-    <h2>Token 用量</h2>
+  return (
     <div className="min-w-0 space-y-3 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span role="status">{failure || (data ? data.chargeDay + " · " + data.zone : "正在读取用量…")}</span>
@@ -63,5 +62,5 @@ export function UsagePanel({ id, epoch }: { id: string | null; epoch: string }) 
         <p>缺少独立发送证明的请求计入「在途或发送未知」。「已发，用量未知」为零笔不代表回执齐全。</p>}
       <p>只合计已记录的 Token，缺失回执不计入。兼容端点的缺项可能由适配器归零。今日按预留时的记账日和时区统计，累计包含旧运行代次。</p>
     </div>
-  </>;
+  );
 }
