@@ -108,9 +108,12 @@ function topicPath(title: string, fallback: string) {
 }
 
 export function formatNewWikiDraft(source: WikiSnapshot, raw: string) {
-  // Some workers put the entire single statement in the heading. Move only
-  // an exact copy into the body, before the normal evidence checks.
-  if (source.coverage !== "complete" || raw !== "# " + source.content || /[\r\n]/u.test(raw)) return raw;
+  // Some workers put the whole statement in the heading, optionally
+  // repeating it as the body. Never replace a different or partial body.
+  if (source.coverage !== "complete" || /[\r\n]/u.test(source.content)) return raw;
+  const lines = raw.split(/(?:\r?\n)+/u);
+  if (lines[0] !== "# " + source.content || lines.length > 2 ||
+      lines.length === 2 && lines[1] !== source.content) return raw;
   const facts = factsOf(source);
   const fact = facts[0];
   return facts.length === 1 && fact?.subject && fact.unit.text === source.content

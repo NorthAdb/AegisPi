@@ -84,6 +84,12 @@ function pair(text: string, old: string | null, quote?: string): WikiDraftInput 
   const draft = formatNewWikiDraft(input.source, raw);
   assert.equal(draft, "# Cobalt\n" + text);
   assert.equal(verifyWikiDraft(input, draft).approved, true);
+  const briefing = { ...input.source, kind: "grok_briefing" };
+  for (const separator of ["\n", "\n\n", "\r\n"]) {
+    assert.equal(formatNewWikiDraft(briefing, raw + separator + text), draft);
+    const changed = raw + separator + text.replace("3.7", "3.8");
+    assert.equal(formatNewWikiDraft(briefing, changed), changed);
+  }
   for (const other of ["# Cobalt", raw + " Extra.", draft, raw.replace("3.7", "3.8")])
     assert.equal(formatNewWikiDraft(input.source, other), other);
   for (const content of [text + " Except on ARM.", text + "\nOnly on x64."]) {
