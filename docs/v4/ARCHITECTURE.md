@@ -1,12 +1,12 @@
-# AegisPi v4.0.1 系统架构
+# AegisPi v4.1 系统架构
 
 [项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md#架构决策) · [测试入口](../../tests/README.md)
 
-本文以正式版 v4.0.1 为基线，另标注 [v4.1.0 候选版](RELEASE-NOTES-4.1.0.md)的变化。设计取舍见[产品蓝图](AEGISPI-V4-MASTER-BLUEPRINT.md)，需要修改代码时查[开发手册](DEVELOPMENT.md)。
+本文按 [v4.1.0](RELEASE-NOTES-4.1.0.md) 的实现说明。设计取舍见[产品蓝图](AEGISPI-V4-MASTER-BLUEPRINT.md)，需要修改代码时查[开发手册](DEVELOPMENT.md)。
 
 假设你在 Obsidian 里手改了一页笔记，同时，浏览器里还开着一份基于旧内容的提案。现在点击批准，谁知道文件已经变了？如果模型已经读过旧稿，撤销许可还能阻止什么？理解 AegisPi，可以先看**谁持有原文、谁有权发出请求、谁决定写入**。
 
-### v4.1 候选版的会话与撤权
+## 会话与撤权
 
 [交互资格](../../src/governance/conversation-authority.ts)按持久任务绑定及影子身份判定。后台任务可经专用适配器执行和独立结算，普通认知任务仅在显式管理列表中显示元数据。[会话快照与事件流](../../src/web/conversation-sources.ts)复核本会话、同任务关联会话及来源父链。无权记录集合变化时，事件流停止旧帧投递并要求重取快照。[对话页](../../web/src/views/ChatView.tsx)重开时只用当前会话快照的 `revokedSourceCount` 显示通用提示，无需探测失效项目。原句核对另按 [ADR-0025](../adr/0025-project-quote-check.md) 绑定登录会话，换档清除确认并中止等待。
 
@@ -120,7 +120,7 @@ sequenceDiagram
 
 **一个简化的账单例子**　研究上限为 20,000 微美元，某次调用预留 500 微美元。若可信账单显示实际用了 60 微美元，结算后释放其余 440 微美元。在没有其他开销或约束时，本次研究剩余 19,940 微美元。若回执丢失，界面可能保留预留或按上界保守计费。暂停、取消和刷新都不能抹掉已经发送的请求。
 
-候选版的[项目模型适配](../../src/runtime/project-models.ts)仅对已授权请求复制消息列表。保留开头的系统消息，把项目背景与紧随的连续用户消息按顺序分隔合并，遇助手或工具即停止。既有历史、工具结果和普通请求不重写。
+[项目模型适配](../../src/runtime/project-models.ts)仅对已授权请求复制消息列表。保留开头的系统消息，把项目背景与紧随的连续用户消息按顺序分隔合并，遇助手或工具即停止。既有历史、工具结果和普通请求不重写。
 
 [用量汇总](../../src/governance/usage.ts)在独立的治理库只读连接上分段读取同一 WAL 快照。旧记录按代次、会话和任务在请求内查证归属，影子回放按实际分叉和任务绑定独立计量。返回前复核登录会话及指定对话权限。单笔四项之和超出安全整数范围时按发送证据列缺口，可信记录累计无法精确表示时返回 `422 usage_total_overflow`。金额接口和池上限不变。
 
@@ -132,7 +132,7 @@ sequenceDiagram
 
 同一页面上“有更新”和“改变判断”是两件事。只改页脚、信息缺失、从未满足变为满足，处理各不相同。取消后，迟到的结果不能重新启动这条关注。[对照具体输入与结果](WATCH.md#一条可复核的例子)
 
-候选版的[项目提示](../../src/governance/project-impacts.ts)只比较入队时已存在且当前仍有效的决定版本。项目回执用于判断期间是否归档或停用提示。改目标、补进展不丢事件。[关注来源](../../src/runtime/project-sources.ts)按同规则的检查顺序和正文版本链回查上一次有效判断，遇断链停止。资料先报时，只有能核实同一关注从原状态离开并返回，才另建复发卡片。
+[项目提示](../../src/governance/project-impacts.ts)只比较入队时已存在且当前仍有效的决定版本。项目回执用于判断期间是否归档或停用提示。改目标、补进展不丢事件。[关注来源](../../src/runtime/project-sources.ts)按同规则的检查顺序和正文版本链回查上一次有效判断，遇断链停止。资料先报时，只有能核实同一关注从原状态离开并返回，才另建复发卡片。
 
 ## 换机器前要带走什么
 
@@ -140,6 +140,6 @@ sequenceDiagram
 - **治理库** `aegis-gov.sqlite` 保存业务记录，使用 WAL、FULL 和外键检查。检索索引可以重建，来源、授权和账务需要保留。
 - **执行库** `pi-durable.sqlite` 使用 WAL 和 NORMAL，由 Pi 持有。运行时通过适配器接入，业务模块不直接读取私有表。
 
-先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。v4.0.1 的治理库为 v24，候选版首次打开时[迁移到 v25](../../src/governance/project-schema.ts)。旧版可能不拒绝高版本，禁止用旧程序打开升级后的双库。
+先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。首次打开 v24 治理库时[迁移到 v25](../../src/governance/project-schema.ts)。旧版可能不拒绝高版本，禁止用旧程序打开升级后的双库。
 
-[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [本版验收范围](RELEASE-NOTES-4.0.1.md)
+[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [本版验收范围](RELEASE-NOTES-4.1.0.md)

@@ -52,7 +52,7 @@
 
 ### 宿主增量迁移与版本键
 
-正式版 v4.0.1 的治理库为 **v24**，v4.1.0 候选版为 **v25**。从 [`openGovernanceDb`](../../src/governance/db.ts) 核对实际迁移链。v19 是旧数据测试起点，v20 引入 Vault 授权记录。后续结构见下表。业务数据由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留[去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。每个新迁移从当时的下一个可用 `user_version` 顺序递增。
+v4.1.0 使用 **v25** 治理库，迁移对照 v4.0.1 为 v24。从 [`openGovernanceDb`](../../src/governance/db.ts) 核对实际迁移链。v19 是旧数据测试起点，v20 引入 Vault 授权记录。后续结构见下表。业务数据由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留[去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。每个新迁移从当时的下一个可用 `user_version` 顺序递增。
 
 | 引入版本与定义 | 持久化与验证 |
 |---|---|
@@ -64,7 +64,7 @@
 
 **迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开升级后的双库。
 
-**候选版回退专项。** 保留可读取 `ae1b43e` 的 Git 历史，运行 `node tests/migration/v41-restore.ts`。核对隔离升级及重启、不同版本的独立空目录恢复、Vault 许可失效、快照前后 `UNKNOWN` 的差异和双库身份。旧程序能否启动不能用来判断版本兼容。另用 `node tests/runtime/project-disclosure.ts` 验证重启后旧背景不可续用及新会话确认。
+**旧库兼容专项。** 保留可读取 `ae1b43e` 的 Git 历史，运行 `node tests/migration/v41-restore.ts`。核对隔离升级及重启、不同版本的独立空目录恢复、Vault 许可失效、快照前后 `UNKNOWN` 的差异和双库身份。旧程序能否启动不能用来判断版本兼容。另用 `node tests/runtime/project-disclosure.ts` 验证重启后旧背景不可续用及新会话确认。
 
 <a id="conversation"></a>
 
@@ -338,11 +338,11 @@ type LocateResult = WindowText & { ok: true };
 | 导航与治理 | [Elanor 浏览器辅助模块](../../tests/support/browser-evidence.ts) 的受影响调用套件及 [UX 回归](../../tests/browser/streaming.ts) 覆盖 `data-nav-view`、`data-view-panel`、`data-approval-card`、`data-action="open-audit-log"` 与 `logout`。保留可访问名称、键盘操作和禁用状态 |
 | 投递和阅读 | [收件箱 E2E](../../tests/inbox/delivery-browser.ts) 覆盖 `#batch-paste`、`data-cognitive-item`、`data-wiki-proposal`。若抽屉改变 `#batch-paste ~ div` 的结构，同批改为用户可见的控件定位或稳定标记，仍需验证真实提交与结果 |
 
-### v4.1 候选版授权回归
+### v4.1 授权回归
 
 修改会话授权时同时验证交互入口、后台任务、快照及旧游标回放。改动项目绑定时保留历史复合外键，验证原目录往返和新项目隔离。记忆编辑器须在返回重复回执前检查域读权。见[专项命令](../../tests/README.md#v41-access)。
 
-候选版新增入口由 [v41 双端清单](../../tests/README.md#v41-ci)串行执行。涉及预算列或治理库迁移时，另跑 `node tests/research/storage.ts` 和 `node tests/follow/migration.ts`，用同版历史写入器验证 v22、v23 旧账。改动项目背景时核对首轮、多轮、工具、压缩和压缩后续聊的实际消息顺序。改动用量时同时核对混合历史、已确认任务归属、单笔异常与累计溢出，区分跨会话 SSE 延迟和同会话快照构建耗时。
+v4.1 新增入口由 [v41 双端清单](../../tests/README.md#v41-ci)串行执行。涉及预算列或治理库迁移时，另跑 `node tests/research/storage.ts` 和 `node tests/follow/migration.ts`，用同版历史写入器验证 v22、v23 旧账。改动项目背景时核对首轮、多轮、工具、压缩和压缩后续聊的实际消息顺序。改动用量时同时核对混合历史、已确认任务归属、单笔异常与累计溢出，区分跨会话 SSE 延迟和同会话快照构建耗时。
 
 <a id="gates"></a>
 

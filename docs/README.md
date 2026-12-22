@@ -2,9 +2,7 @@
 
 [产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
 
-**正式版 v4.0.1**　[安装](../README.md#双端快速启动) · [升级与回退](v4/OPERATIONS.md#upgrade) · [发布说明](v4/RELEASE-NOTES-4.0.1.md)
-
-**候选版 v4.1.0**　[使用变化和限制](v4/RELEASE-NOTES-4.1.0.md) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
+**v4.1.0 发布前预览**　[安装](../README.md#双端快速启动) · [使用变化和限制](v4/RELEASE-NOTES-4.1.0.md) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 ## 日常使用
 
@@ -12,14 +10,15 @@
 | --- | --- |
 | 打开已有实例、找登录口令、停止后台服务 | [Windows](v4/OPERATIONS.md#windows) · [Linux](v4/OPERATIONS.md#linux) |
 | 接入模型，弄清哪些资料会发出去 | [配置模型和预算](v4/GUIDE.md#models) · [工作区和送模授权](v4/GUIDE.md#资料能送到哪里) |
+| 记下项目决定、核对变化、换工具继续 | [项目接续](v4/GUIDE.md#v41-projects) · [本地交接演示](v4/FEATURES.md#demo) |
 | 从一条收藏开始 | [投递与早报](v4/GUIDE.md#第一次投递) → [核对修订](v4/GUIDE.md#审阅一条修订) → [搜索 Wiki](v4/GUIDE.md#单独试一次正文搜索) |
 | 比较多份资料，跟踪条件变化 | [委托研究](v4/RESEARCH.md) · [持续关注](v4/WATCH.md) |
 | 解决问题 | [找不到资料、费用或任务异常](v4/GUIDE.md#遇到异常) · [启动、登录和数据目录排查](v4/OPERATIONS.md#trouble) |
-| 维护电脑或更换版本 | [备份与验证](v4/OPERATIONS.md#backup) · [恢复与回退](v4/OPERATIONS.md#restore) · [停用和卸载](v4/OPERATIONS.md#retire) |
+| 保护本地数据 | [备份与验证](v4/OPERATIONS.md#backup) · [恢复数据](v4/OPERATIONS.md#restore) · [停用和卸载](v4/OPERATIONS.md#retire) |
 
 ## 开发与规划
 
-`v4/` 存放产品和工程手册，候选功能单独标注。`planning/` 只保留实施任务书和审计记录。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
+`v4/` 存放 v4.1 产品和工程手册。`planning/` 只保留实施任务书和审计记录。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
 
 | 想弄清的问题 | 从这里开始 |
 |---|---|
@@ -28,11 +27,11 @@
 | 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
 | 设计目标和工程取舍 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
-| 这版验证过什么 | [发布说明与已知限制](v4/RELEASE-NOTES-4.0.1.md) · [版本与验收记录](v4/README.md#m0-results) |
+| 这版验证过什么 | [版本说明与已知限制](v4/RELEASE-NOTES-4.1.0.md) · [版本与验收记录](v4/README.md#m0-results) |
 
 ## 架构决策
 
-已发布的决议以 v4.0.1 为基线。标为「候选版有效」的决议适用于 v4.1.0。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+下表以 v4.1.0 为准。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 
@@ -57,8 +56,8 @@
 | [0007 工具图片校验](adr/0007-tool-image-persistence-boundary.md) | 现行有效 | 检查持久化前的图片边界。 |
 | [0022 用量回执与对话等待](adr/0022-budget-and-latency.md) | 现行有效 | 处理未发送、已发未知、可信迟到回执和流式等待。v4.1.0 保留三池金额硬顶。 |
 | [0023 Wiki 索引容量](adr/0023-wiki-index-enumeration.md) | 现行有效 | 主题目录单独设限，禁止按部分列表对账或跨请求复用授权。 |
-| [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | 候选版有效 | 治理库 v25。新发送路径须另验撤权。 |
-| [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | 候选版有效 | 独立确认、原典登记与撤权。 |
+| [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | v4.1 有效 | 治理库 v25。新发送路径须另验撤权。 |
+| [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | v4.1 有效 | 独立确认、原典登记与撤权。 |
 
 ### 网页、研究与资料处理
 

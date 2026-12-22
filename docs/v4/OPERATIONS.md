@@ -1,8 +1,8 @@
-# AegisPi v4.0.1 部署与维护
+# AegisPi v4.1 部署与维护
 
-[首次安装](../../README.md#双端快速启动) · [Windows](#windows) · [Linux](#linux) · [备份](#backup) · [升级](#upgrade) · [回退](#restore) · [排障](#trouble) · [停用](#retire)
+[首次安装](../../README.md#双端快速启动) · [Windows](#windows) · [Linux](#linux) · [备份](#backup) · [旧数据兼容](#upgrade) · [恢复](#restore) · [排障](#trouble) · [停用](#retire)
 
-**先确认原数据目录，再启动。** 端口决定浏览器连向哪里，数据目录决定打开哪套账本、会话和配置。即使都在 `127.0.0.1:4310`，换了目录也可能出现空白工作台。已有旧版数据时，先走[升级流程](#upgrade)，不要拿新版试开原库。
+**先确认原数据目录，再启动。** 端口决定浏览器连向哪里，数据目录决定打开哪套账本、会话和配置。即使都在 `127.0.0.1:4310`，换了目录也可能出现空白工作台。新建实例使用空目录即可。只有沿用旧数据才需要[核对版本](#upgrade)。
 
 | 位置 | 如何辨认 | 维护时保留什么 |
 | --- | --- | --- |
@@ -18,10 +18,10 @@
 
 ## Windows 日常管理
 
-[管理脚本](../../scripts/manage-local.ps1)默认使用 `%LOCALAPPDATA%\AegisPi`，早期快速体验示例使用 `%LOCALAPPDATA%\AegisPi-v4`。可以先检查两处是否有库。两处都有时，查看以前的启动命令或自启快捷方式参数，不能仅凭修改时间选库。
+[管理脚本](../../scripts/manage-local.ps1)默认使用 `%LOCALAPPDATA%\AegisPi`，v4.1 快速启动显式指定 `%LOCALAPPDATA%\AegisPi-v4.1`。先检查各目录是否有库。多处都有时，查看以前的启动命令或自启快捷方式参数，不能仅凭修改时间选库。
 
 ```powershell
-foreach ($name in 'AegisPi','AegisPi-v4') {
+foreach ($name in 'AegisPi-v4.1','AegisPi','AegisPi-v4') {
     $dir = Join-Path $env:LOCALAPPDATA $name
     [pscustomobject]@{
         Path = $dir
@@ -32,12 +32,12 @@ foreach ($name in 'AegisPi','AegisPi-v4') {
 .\scripts\manage-local.ps1 -Action autostart-status
 ```
 
-确认路径后，在每个新终端先设置这组参数。用过自定义路径或端口时请替换对应值。显式传入 Node 路径可以避免依赖脚本内置的开发机路径。
+确认路径后，在每个新终端先设置这组参数。旧实例或自定义路径请替换为原来的目录和端口。显式传入 Node 路径可以避免依赖脚本内置的开发机路径。
 
 ```powershell
 $instance = @{
     NodeExe = (Get-Command node.exe).Source
-    DataDir = Join-Path $env:LOCALAPPDATA 'AegisPi'
+    DataDir = Join-Path $env:LOCALAPPDATA 'AegisPi-v4.1'
     Port = 4310
 }
 .\scripts\manage-local.ps1 @instance -Action status
@@ -60,11 +60,11 @@ $instance = @{
 
 ## Linux 日常管理
 
-[管理脚本](../../scripts/manage-local.sh)读取环境变量及仓库根目录的 `.env`。未指定数据路径时使用仓库下的 `data/`，即使执行 `status` 也会创建缺失目录。先找回原路径，再执行以下示例。新终端需重新设置变量，路径、系统用户和运行目录应与启动时一致。
+[管理脚本](../../scripts/manage-local.sh)读取环境变量及仓库根目录的 `.env`。未指定数据路径时使用仓库下的 `data/`，即使执行 `status` 也会创建缺失目录。以下路径对应 v4.1 快速启动，旧实例请改回原路径。新终端需重新设置变量，路径、系统用户和运行目录应与启动时一致。
 
 ```bash
 export AEGISPI_STAGE=3 AEGISPI_PORT=4310
-export AEGISPI_DATA_DIR="$HOME/.local/share/aegispi-v4"
+export AEGISPI_DATA_DIR="$HOME/.local/share/aegispi-v4.1"
 test -d "$AEGISPI_DATA_DIR" && bash scripts/manage-local.sh status
 ```
 
@@ -122,15 +122,13 @@ node src/index.ts --verify-paired-backup "$snapshot"
 
 <a id="upgrade"></a>
 
-## 升级前先核对版本
+## 仅沿用旧数据时核对版本
 
-### v4.0.1 → v4.1.0 候选版（仅隔离演练）
+v4.1.0 新库为 v25。首次打开 v4.0.1 的 v24 治理库会自动迁移。**禁止旧程序打开迁移后的任一库**，即使能启动也不能证明兼容。更早的 v4.0.0 还涉及 [Pi 执行库迁移](../adr/0019-pi-sdk-upgrade.md)。
 
-**首次用候选程序打开治理库会从 v24 迁移到 v25。禁止让 v4.0.1 直接打开升级后的任一库，包括用旧程序在新版目录就地恢复。** 两版 Pi SDK 均为 1.10.0。旧版迁移器遇到高版本可能直接返回，成功启动也不能证明兼容。
-
-1. 按[停机备份](#backup)保存升级前的程序提交、整对快照及库外文件。将升级后快照分开存放。配对清单核验摘要、运行代次、轨迹身份和审计水位，清单的 `version` 是清单格式。另用下方命令只读核对快照中治理库的 `user_version`。版本不符或程序来源不明时停止。
-2. 只在隔离合成实例上用候选程序升级并重启。停机后核对治理库为 25，验证升级后整对快照，并按[恢复流程](#restore)分别演练候选版恢复和回退。开发仓库可运行 `node tests/migration/v41-restore.ts`。正式升级另行安排。
-3. 回退使用保留的 v4.0.1 程序及升级前 v24 整对快照。恢复升级后数据使用对应候选程序及 v25 整对快照。各用独立空目录，启动前再次核对恢复目录中的治理库版本。
+1. 用原版本[停机并验证配对备份](#backup)，另存旧程序、数据目录及库外文件。清单的 `version` 是清单格式。用下方命令查治理库版本，来源或版本不明时停止。
+2. 先在隔离环境用合成数据验证迁移、重启和[恢复](#restore)。开发仓库可运行 `node tests/migration/v41-restore.ts`。不要拿原库试开。保留升级前后的两套快照，分别配合原版本和新版本使用。
+3. 确定沿用旧数据时，只运行一个宿主，核对目录与端口。重载网页后检查登录、会话、项目、权限、待审任务、Wiki 原文、费用与未决回执。遇到空库、权限或费用异常立即停止，复核后再恢复调度、外发和自启。
 
 将参数替换为快照或已停机恢复目录中的治理库文件绝对路径。不要对执行库运行此命令。
 
@@ -138,26 +136,17 @@ node src/index.ts --verify-paired-backup "$snapshot"
 node -e "const db = new (require('node:sqlite').DatabaseSync)(process.argv[1], {readOnly:true}); console.log(db.prepare('PRAGMA user_version').get().user_version); db.close()" "<目录>/aegis-gov.sqlite"
 ```
 
-### 从 v4.0.0 升到 v4.0.1
-
-治理库仍为 v24，Pi SDK 从 1.6.0 升至 1.10.0，首次打开执行库可能发生迁移。更早版本或来源不明的实例，先核实旧版及其恢复工具。详见 [ADR-0019](../adr/0019-pi-sdk-upgrade.md)。
-
-1. **留好退路。** 完成[停机备份](#backup)，保留旧程序。按[安装说明](../../README.md#双端快速启动)在另一个空目录准备新版，只安装与构建，暂不执行启动命令。
-2. **先验证副本。** 用新版 `node src/index.ts --verify-paired-backup "<快照目录>"` 检查副本。尖括号表示待替换路径。使用合成环境演练迁移与恢复，隔离外发，不让测试配置指向正式 Vault、工作区或真实服务。身份不符、迁移被拒、费用异常或重复调用时停止。
-3. **切换。** 使用新版管理脚本，显式指定原数据目录和端口，只运行一个宿主。重载旧浏览器标签页。核对登录、原会话、授权、待审和休眠任务、费用与外部回执。看到空库立即停止，先排查路径。
-4. **验收。** 查一篇已有 Wiki，定位原文，核对私密及仅本地限制。确认预算后再做一次允许收费的短对话。核对既有研究、关注和工作区范围。正常重启一次，复查记录后再恢复调度、外发和自启。
-
 <a id="restore"></a>
 
-## 恢复与回退
+## 恢复配对备份
 
-先停止新版，隔离外发，另存失败现场。若已经开放使用并产生新记录，先核对新增文档、授权、账本与外部回执。无法确认的外部写入保持 `UNKNOWN`，不要重发。**禁止旧程序直接打开迁移后的任一数据库。**
+先停止宿主，隔离外发，另存失败现场。若已经开放使用并产生新记录，先核对新增文档、授权、账本与外部回执。无法确认的外部写入保持 `UNKNOWN`，不要重发。**禁止旧程序直接打开迁移后的任一数据库。**
 
 回退时，在保留的旧程序目录中验证升级前的完整快照。同版本恢复时，两条命令均使用快照对应的程序和路径。以下是命令格式，两个路径必须替换为实际绝对路径。先用合成数据演练，使用独立空目标，不能指向现用目录或备份目录。
 
 ```text
-node src/index.ts --verify-paired-backup "<升级前的配对快照目录>"
-node src/index.ts --data-dir "<独立恢复目录>" --restore-paired-backup "<升级前的配对快照目录>"
+node src/index.ts --verify-paired-backup "<配对快照目录>"
+node src/index.ts --data-dir "<独立恢复目录>" --restore-paired-backup "<配对快照目录>"
 ```
 
 第一条验证命令退出 0 后才执行第二条恢复命令。恢复会替换目标双库，保留返回的回滚目录。v24 和 v25 恢复到空目录时都会阻断 Vault 授权，快照中仍有效的 Vault 模型许可也会撤销。核对双库配对检查、原会话与附件权限、Vault 绑定及撤权记录。未能确认权限时保持隔离。
