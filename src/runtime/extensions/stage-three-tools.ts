@@ -215,7 +215,10 @@ export function createStageThreeTools(
   });
 
   const sandboxJobTool = defineTool({
-    name: "worker_run_sandbox_job", description: "Run an authorized host sandbox plan: acquire fixed inputs and execute offline.",
+    name: "worker_run_sandbox_job",
+    description: options.runSandboxJob
+      ? "Worker only. Run an authorized offline sandbox job using a configured template ID. No arbitrary commands."
+      : "No sandbox templates configured for offline execution. Do not call or invent template IDs. Report that code has not been run.",
     deferred: true, replay: "safe",
     parameters: { type: "object", properties: { templateId: { type: "string" } }, required: ["templateId"] },
     async execute(args, api, context): Promise<ToolExecutionResult> {
@@ -223,7 +226,7 @@ export function createStageThreeTools(
       const result = auth && options.runSandboxJob ? await options.runSandboxJob({
         conversationId: auth.conversationId, taskId: String(api.taskId), callId: api.callId,
         templateId: (args as { templateId: string }).templateId, signal: context.abortSignal ?? new AbortController().signal,
-      }) : { state: "FAILED", reason: "sandbox_worker_required" };
+      }) : { state: "FAILED", reason: auth ? "sandbox_not_configured" : "sandbox_worker_required" };
       return { isError: result.state !== "COMPLETED", output: [{ type: "text", text: JSON.stringify(result) }] };
     },
   });

@@ -1388,7 +1388,7 @@ export class AegisHostRuntime {
           customMcp,
           webFetchFixture: config.webFetchFixture,
           consoleCredentials: config.consoleCredentials,
-          runSandboxJob: background ? (args) => background!.runSandbox(
+          runSandboxJob: background && sandboxJobs?.configured ? (args) => background!.runSandbox(
             args.conversationId, args.taskId, args.callId, args.templateId, args.signal,
           ) : undefined,
           resolveExecutionRootTaskId,
