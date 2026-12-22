@@ -896,7 +896,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         <div className="inbox-detail-scroll custom-scroll">
           {activeTab === "items" && (
             activeItem ? (
-              <article className="inbox-detail-article space-y-6" data-inbox-detail={activeItem.id}>
+              <article key={activeItem.id} className="inbox-detail-article space-y-6" data-inbox-detail={activeItem.id}>
                 {/* No decorative banner — lead directly with source, verdict, coverage & restrictions */}
                 <header className="space-y-2 pb-5 border-b border-line">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -932,7 +932,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 </header>
 
                 {activeItem.rawPath && activeItem.errorCode !== "cognitive_injection_quarantined" &&
-                  <MaterialProjectLink key={activeItem.id} id={activeItem.id} />}
+                  <MaterialProjectLink id={activeItem.id} />}
                 {activeItem.note && <p>投递备注　{activeItem.note}</p>}
                 {activeItem.errorCode === "cognitive_link_unavailable" && !activeItem.injectionWarnings.length ?
                   <p role="status" className="text-xs text-muted">{ITEM_ERROR_LABELS.cognitive_link_unavailable}</p> :
@@ -982,7 +982,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
 
                 {canCapture && activeItem.status === "FAILED" && activeItem.canonicalUrl && !activeItem.rawPath &&
                   !activeItem.injectionWarnings.length && ["batch_paste","url"].includes(activeItem.sourceKind) &&
-                  <Supplement key={activeItem.id} id={activeItem.id} open={(id, duplicate) => {
+                  <Supplement id={activeItem.id} open={(id, duplicate) => {
                     if (duplicate) onToast("正文相同，已复用已有摘录。");
                     setSelectedItemId(id); onNavigate?.("items", id);
                   }} />}
@@ -1047,7 +1047,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 )}
 
                 {(activeItem.critique || activeItem.triage) && (
-                  <details key={activeItem.id} className="reading-analysis space-y-3">
+                  <details className="reading-analysis space-y-3">
                     <summary>模型分析 · 批判与待核查</summary>
                     {activeItem.triage && (
                       <p className="text-sm text-muted">

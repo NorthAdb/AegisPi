@@ -465,8 +465,14 @@ try {
     await page.waitFor("document.querySelector('[data-inbox-detail]')?.innerText.includes('Stable Quartz concepts')");
     // A later, distinct preview is inapplicable. Keep the corrected decision unchanged.
     await intake.queue({scripts:[{modelId:router,kind:"text",text:JSON.stringify(triage("skim"))}]});
-    inbox.capture("Preview release requires Quartz 4.0+.","auto");
+    const previewId = inbox.capture("Preview release requires Quartz 4.0+.","auto")[0]!.id;
     await eventually(async()=>db.prepare("SELECT 1 FROM project_impacts WHERE disposition='open'").get(),10000);
+    await eventually(async()=>inbox.item(previewId)?.status==="READY",10000);
+    for (const itemId of [previewId, id]) {
+      await clickConsole(page, '[data-cognitive-item="'+itemId+'"]');
+      await page.waitFor(`document.querySelector('[data-inbox-detail="${itemId}"] .reading-analysis') !== null`);
+      assert.equal(await page.evalJs("document.querySelectorAll('[data-inbox-detail] [data-link-material]').length"), 1);
+    }
     await clickConsole(page,"[data-nav-view=workspace]");
     await clickConsole(page,"[data-action=open-topics]");
     await clickConsole(page,"[data-project-id]");
