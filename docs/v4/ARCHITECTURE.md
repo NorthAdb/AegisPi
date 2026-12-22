@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md#架构决策) · [测试入口](../../tests/README.md)
 
-本文按 [v4.1.0](RELEASE-NOTES-4.1.0.md) 的实现说明。设计取舍见[产品蓝图](AEGISPI-V4-MASTER-BLUEPRINT.md)，需要修改代码时查[开发手册](DEVELOPMENT.md)。
+本文按 [v4.1.0](CHANGELOG.md#v410) 的实现说明。设计取舍见[产品设计与取舍](AEGISPI-V4-MASTER-BLUEPRINT.md)，需要修改代码时查[开发手册](DEVELOPMENT.md)。
 
 假设你在 Obsidian 里手改了一页笔记，同时，浏览器里还开着一份基于旧内容的提案。现在点击批准，谁知道文件已经变了？如果模型已经读过旧稿，撤销许可还能阻止什么？理解 AegisPi，可以先看**谁持有原文、谁有权发出请求、谁决定写入**。
 
@@ -124,13 +124,13 @@ sequenceDiagram
 
 [用量汇总](../../src/governance/usage.ts)在独立的治理库只读连接上分段读取同一 WAL 快照。旧记录按代次、会话和任务在请求内查证归属，影子回放按实际分叉和任务绑定独立计量。返回前复核登录会话及指定对话权限。单笔四项之和超出安全整数范围时按发送证据列缺口，可信记录累计无法精确表示时返回 `422 usage_total_overflow`。金额接口和池上限不变。
 
-[研究预算关联](../../src/governance/research-budget.ts) · [研究任务状态与收费](RESEARCH.md#状态与费用) · [披露矩阵](../adr/0011-v4-vault-disclosure.md#权限决策) · [模型端点](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md)
+[研究预算关联](../../src/governance/research-budget.ts) · [研究任务状态与收费](GUIDE.md#状态与费用) · [披露矩阵](../adr/0011-v4-vault-disclosure.md#权限决策) · [模型端点](../adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md)
 
 ## 关注怎样跨过多次检查
 
 [来源绑定](../../src/capabilities/cognitive/watch-origins.ts)把关注绑定到已采纳结论或可复验项。[调度器](../../src/runtime/radar-scheduler.ts)在宿主运行时检查到期项，[复查运行时](../../src/runtime/watch-runtime.ts)核对版本和范围，再按[条件规则](../../src/capabilities/cognitive/watch-condition.ts)比较有明确单位的观测。你可以从[历史记录](../../src/governance/watch-history.ts)理解当时为什么提醒。
 
-同一页面上“有更新”和“改变判断”是两件事。只改页脚、信息缺失、从未满足变为满足，处理各不相同。取消后，迟到的结果不能重新启动这条关注。[对照具体输入与结果](WATCH.md#一条可复核的例子)
+同一页面上“有更新”和“改变判断”是两件事。只改页脚、信息缺失、从未满足变为满足，处理各不相同。取消后，迟到的结果不能重新启动这条关注。[对照具体输入与结果](GUIDE.md#一条可复核的例子)
 
 [项目提示](../../src/governance/project-impacts.ts)只比较入队时已存在且当前仍有效的决定版本。项目回执用于判断期间是否归档或停用提示。改目标、补进展不丢事件。[关注来源](../../src/runtime/project-sources.ts)按同规则的检查顺序和正文版本链回查上一次有效判断，遇断链停止。资料先报时，只有能核实同一关注从原状态离开并返回，才另建复发卡片。
 
@@ -142,4 +142,4 @@ sequenceDiagram
 
 先停机，再备份整个数据目录、Vault 和恢复凭据所需的材料。按[升级与恢复](OPERATIONS.md#upgrade)在隔离副本中核对两库配对、恢复权限和未决账务。首次打开 v24 治理库时[迁移到 v25](../../src/governance/project-schema.ts)。旧版可能不拒绝高版本，禁止用旧程序打开升级后的双库。
 
-[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [本版验收范围](RELEASE-NOTES-4.1.0.md)
+[双库配对决议](../adr/0003-week1-budget-attribution-and-paired-recovery.md) · [运行时边界](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) · [存储和迁移契约](DEVELOPMENT.md#storage) · [本版验收范围](CHANGELOG.md#v410)

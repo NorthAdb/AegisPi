@@ -2,7 +2,7 @@
 
 [产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
 
-**v4.1.0 发布前预览**　[安装](../README.md#双端快速启动) · [使用变化和限制](v4/RELEASE-NOTES-4.1.0.md) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
+**v4.1.0 发布前预览**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 ## 日常使用
 
@@ -10,9 +10,10 @@
 | --- | --- |
 | 打开已有实例、找登录口令、停止后台服务 | [Windows](v4/OPERATIONS.md#windows) · [Linux](v4/OPERATIONS.md#linux) |
 | 接入模型，弄清哪些资料会发出去 | [配置模型和预算](v4/GUIDE.md#models) · [工作区和送模授权](v4/GUIDE.md#资料能送到哪里) |
+| 第一次打开控制台 | [四项试用检查](v4/GUIDE.md#trial) |
 | 记下项目决定、核对变化、换工具继续 | [项目接续](v4/GUIDE.md#v41-projects) · [本地交接演示](v4/FEATURES.md#demo) |
 | 从一条收藏开始 | [投递与早报](v4/GUIDE.md#第一次投递) → [核对修订](v4/GUIDE.md#审阅一条修订) → [搜索 Wiki](v4/GUIDE.md#单独试一次正文搜索) |
-| 比较多份资料，跟踪条件变化 | [委托研究](v4/RESEARCH.md) · [持续关注](v4/WATCH.md) |
+| 比较多份资料，跟踪条件变化 | [委托研究](v4/GUIDE.md#research) · [持续关注](v4/GUIDE.md#watch) |
 | 解决问题 | [找不到资料、费用或任务异常](v4/GUIDE.md#遇到异常) · [启动、登录和数据目录排查](v4/OPERATIONS.md#trouble) |
 | 保护本地数据 | [备份与验证](v4/OPERATIONS.md#backup) · [恢复数据](v4/OPERATIONS.md#restore) · [停用和卸载](v4/OPERATIONS.md#retire) |
 
@@ -25,9 +26,9 @@
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
 | v4.1.0 做什么、哪些延期、怎么验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
 | 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
-| 设计目标和工程取舍 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
+| 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
-| 这版验证过什么 | [版本说明与已知限制](v4/RELEASE-NOTES-4.1.0.md) · [版本与验收记录](v4/README.md#m0-results) |
+| 这版验过什么，还要试什么 | [版本与验收记录](v4/README.md#m0-results) · [待执行的真实模型试用](planning/V4.1.0-IMPLEMENTATION.md#live-trial) |
 
 ## 架构决策
 

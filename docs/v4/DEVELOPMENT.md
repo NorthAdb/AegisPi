@@ -11,6 +11,8 @@
 
 | 修改涉及 | 先读 | 重点验证 |
 |---|---|---|
+| 项目、记忆、交接与用量 | [项目状态与披露](../adr/0024-project-context-and-usage.md) · [原句核对](../adr/0025-project-quote-check.md) · [双端回归](../../tests/README.md#v41-ci) | V41-E01～15、I01～12，来源、撤权、修订和计量归属 |
+| 身份与双库恢复 | [权限](#access) · [迁移](#storage) | G01、G03、H04，按主体与来源复核 |
 | 会话与模型 | [请求、流式输出与恢复](#conversation) | 权限、预算、正文、中断与重复调用 |
 | Wiki 搜索 | [检索与定位](#m1) · [接口](#c2) | K01～K06，命中窗口与撤权 |
 | 资料与 Wiki 写入 | [结论与修订](#m2) | E01～E07，双边证据、手改和恢复 |
@@ -214,7 +216,7 @@ type LocateResult = WindowText & { ok: true };
 
 **只交付宿主内只读报告。** 选材与空白委托共用一个任务循环，R01～R03 共用执行和恢复记录。R04～R06 复用 C1、C3、C5 的授权、证据与来源检查。保留单独的研究越权反例，无报告写回适配器。
 
-从[研究运行时](../../src/runtime/research-runtime.ts)、[任务循环](../../src/runtime/research-loop.ts)、[执行适配](../../src/runtime/pi-sdk/research-job.ts)和[授权绑定](../../src/runtime/vault-workspace.ts)进入。引用和审批遵守[知识修订边界](#m2)。用户操作见[研究指南](RESEARCH.md)。
+从[研究运行时](../../src/runtime/research-runtime.ts)、[任务循环](../../src/runtime/research-loop.ts)、[执行适配](../../src/runtime/pi-sdk/research-job.ts)和[授权绑定](../../src/runtime/vault-workspace.ts)进入。引用和审批遵守[知识修订边界](#m2)。用户操作见[研究指南](GUIDE.md#research)。
 
 ### C4　有界研究任务
 
@@ -286,7 +288,7 @@ type LocateResult = WindowText & { ok: true };
 
 **只跟踪用户选定的前提。** H01～H03 共用哨兵、同一组快照和历史决定，不建第二个调度器。H04 沿用隔离恢复环境，仍单独核对宿主资产。H05 记录自然任务，无强制投喂配额。
 
-从[雷达调度](../../src/runtime/radar-scheduler.ts)、[关注运行时](../../src/runtime/watch-runtime.ts)、[条件判定](../../src/capabilities/cognitive/watch-condition.ts)和[版本记录](../../src/governance/watch-version.ts)进入。证据变更按[知识修订](#m2)处理。用户操作见[关注指南](WATCH.md)。
+从[雷达调度](../../src/runtime/radar-scheduler.ts)、[关注运行时](../../src/runtime/watch-runtime.ts)、[条件判定](../../src/capabilities/cognitive/watch-condition.ts)和[版本记录](../../src/governance/watch-version.ts)进入。证据变更按[知识修订](#m2)处理。用户操作见[关注指南](GUIDE.md#watch)。
 
 ### C6　显式关注与评测输出
 

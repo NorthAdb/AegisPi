@@ -25,10 +25,10 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
   <img alt="Quartz 的研究详情，把公告、项目实测记录和个人判断分列，每条都能定位原文" src="docs/v4/assets/report-light.png" width="100%">
 </picture>
 
-<sub>工作台 · 研究详情。本文界面截图来自生产构建，使用合成资料和替身模型。Quartz 与 Cobalt 是两个独立示例。</sub>
+<sub>工作台 · 研究详情。界面截图沿用 v4.0.1 标签中的生产构建示例，使用合成资料和替身模型。Quartz 与 Cobalt 是两个独立示例。</sub>
 
 > [!IMPORTANT]
-**v4.1.0 发布前预览**　[版本说明与限制](docs/v4/RELEASE-NOTES-4.1.0.md) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
+**v4.1.0 发布前预览**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
 
 ## 把这次判断留给明天
 
@@ -85,7 +85,7 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 2. **定上限。** 核对模型、工具、次数、费用和截止时间，确认提交。宿主运行时可以关闭浏览器。
 3. **回来看依据。** 在「工作台 → 研究任务」核对步骤、费用和缺口。点「定位原文」查看支持某一条判断的句子。任务完成只表示已查完约定范围。
 
-研究工具不会替你运行项目测试，也不会直接修改 Wiki。扩大范围或增加额度需要新建修订并重新确认。[研究操作与中断恢复 →](docs/v4/RESEARCH.md)
+研究工具不会替你运行项目测试，也不会直接修改 Wiki。扩大范围或增加额度需要新建修订并重新确认。[研究操作与中断恢复 →](docs/v4/GUIDE.md#research)
 
 ### 以后条件变了，再来提醒我
 
@@ -108,7 +108,7 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 
 上图是另一组浏览器演练。展开历史记录能看到当次原文和判断。阅读、批准和打开报告都不会自动订阅。已确认的关注可能在夜间检查，取消后已发生的费用和历史仍会保留。
 
-[创建、修改和停止关注 →](docs/v4/WATCH.md)
+[创建、修改和停止关注 →](docs/v4/GUIDE.md#watch)
 
 </details>
 
@@ -201,8 +201,8 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 | 如果你想 | 推荐阅读 |
 | --- | --- |
-| 日常使用，排查异常或迁移数据 | [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [研究](docs/v4/RESEARCH.md) · [关注](docs/v4/WATCH.md) |
-| 理解设计取舍 | [架构导读](docs/v4/ARCHITECTURE.md) · [产品蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决议](docs/README.md) |
+| 日常使用，排查异常或迁移数据 | [使用手册](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) |
+| 理解设计取舍 | [架构导读](docs/v4/ARCHITECTURE.md) · [产品设计与取舍](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决议](docs/README.md) |
 | 修改代码或复现问题 | [仓库约束](AGENTS.md) · [开发手册](docs/v4/DEVELOPMENT.md) · [测试命令](tests/README.md) · [开发入口](docs/v4/README.md) · [版本验收](docs/v4/README.md#m0-results) |
 
 提交问题时请附版本、系统、脱敏的复现步骤和预期结果。请勿上传真实 Vault、数据库、凭据、个人评测材料或含有这些信息的日志与截图。
