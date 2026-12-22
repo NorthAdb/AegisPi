@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-**v4.1.0 待发布。** [草稿 PR #9](https://github.com/NorthAdb/AegisPi/pull/9) 的双端回归已在指定提交上通过。下一步在独立实例按[浏览器与真实模型试用计划](../planning/V4.1.0-IMPLEMENTATION.md#live-trial)验证文档并更新截图。尚未开始，不再安排 Gemini 点击复验。推送、合并、打标签和发布待维护者确认。
+**v4.1.0 待发布。** [草稿 PR #9](https://github.com/NorthAdb/AegisPi/pull/9) 的双端回归已在指定提交上通过。[隔离实例试用记录](../planning/V4.1.0-IMPLEMENTATION.md#live-trial)列出真实模型表现、修复与未验证项。试用暂停，先核对取消请求的回执。最新本地修复尚未跑双端 CI。推送、合并、打标签和发布待维护者确认。
 
 ## 修改前
 

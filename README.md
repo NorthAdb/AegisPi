@@ -25,7 +25,11 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
   <img alt="Quartz 的研究详情，把公告、项目实测记录和个人判断分列，每条都能定位原文" src="docs/v4/assets/report-light.png" width="100%">
 </picture>
 
-<sub>工作台 · 研究详情。界面截图沿用 v4.0.1 标签中的生产构建示例，使用合成资料和替身模型。Quartz 与 Cobalt 是两个独立示例。</sub>
+<sub>上图及下方提案、关注截图沿用 v4.0.1 的合成资料与替身模型。查看 [v4.1 真实模型试用与限制](docs/planning/V4.1.0-IMPLEMENTATION.md#live-trial)。</sub>
+
+![v4.1 项目主动提示，核对 Linux 的新版本要求与原决定](docs/v4/assets/trial-41/project-impact.jpg)
+
+<sub>v4.1 候选 · 合成项目，DeepSeek deepseek-flash 整理资料，宿主在本机匹配。用户可忽略、保留或修改决定。</sub>
 
 > [!IMPORTANT]
 **v4.1.0 发布前预览**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)

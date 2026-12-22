@@ -28,7 +28,7 @@
 | 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
 | 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
-| 这版验过什么，还要试什么 | [版本与验收记录](v4/README.md#m0-results) · [待执行的真实模型试用](planning/V4.1.0-IMPLEMENTATION.md#live-trial) |
+| 这版验过什么，还要试什么 | [版本与验收记录](v4/README.md#m0-results) · [真实模型试用与未验证项](planning/V4.1.0-IMPLEMENTATION.md#live-trial) |
 
 ## 架构决策
 
