@@ -179,7 +179,7 @@ export function createStageThreeTools(
   });
 
   const listRecentMailTool = defineTool({
-    name: "mail_list_recent", description: "Read up to 20 recent email headers without fetching bodies or changing flags.",
+    name: "mail_list_recent", description: "Read up to 20 recent email headers without fetching bodies or changing flags. Only for tasks that explicitly require mailbox access. If a draft or reference is ambiguous, ask first.",
     replay: "safe",
     parameters: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["limit"] },
     async execute(args, api): Promise<ToolExecutionResult> {

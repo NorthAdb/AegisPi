@@ -124,7 +124,7 @@ export function createDelegatedTools(
 
   const mailReadLatestTool = defineTool({
     name: "mail_read_latest",
-    description: "Read the latest matching email via read-only IMAP (EXAMINE + BODY.PEEK, preserving unread flags).",
+    description: "Read the latest matching email via read-only IMAP (EXAMINE + BODY.PEEK, preserving unread flags). Only for tasks that explicitly require mailbox access. If a draft or reference is ambiguous, ask first.",
     replay: "safe",
     parameters: {
       type: "object",

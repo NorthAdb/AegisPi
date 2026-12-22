@@ -223,13 +223,15 @@ try {
   assert.ok(workerStats.records.some((record) => record.model === worker &&
     record.markerHits?.["R08F_WORKER_CONTEXT"] && record.markerHits?.["was aborted"]));
   const probe = await active.createManagedConversation();
-  await model.queue({ watchMarkers: ["No sandbox templates configured", "sandbox_not_configured"], scripts: [
+  const mailHint = "Only for tasks that explicitly require mailbox access";
+  await model.queue({ watchMarkers: ["No sandbox templates configured", "sandbox_not_configured", mailHint], scripts: [
     tool(router, "tool_search", { query: "worker_run_sandbox_job" }, "find-job"),
     tool(router, "worker_run_sandbox_job", { templateId: "missing" }, "try-job"),
     { kind: "text", modelId: router, text: "No execution." },
   ] });
   await (await probe.submit({ type: "input", content: "Check offline execution." }, context)).wait(context);
   const probeStats = await model.stats();
+  assert.ok(probeStats.records.some(record => (record.markerHits?.[mailHint] ?? 0) >= 2));
   assert.ok(probeStats.records.some(record => record.markerHits?.["No sandbox templates configured"]));
   assert.ok(probeStats.records.some(record => record.markerHits?.["sandbox_not_configured"]));
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.n, 0);
