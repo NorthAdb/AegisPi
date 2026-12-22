@@ -196,10 +196,17 @@ function requestedVersions(question: string) {
     const prefix = question.slice(0, offset);
     if (/^\d+$/u.test(value) && (/^\s*[年月日号]/u.test(question.slice(offset + length)) ||
         /\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+$/iu.test(prefix))) continue;
-    const subject = /(?:^|[^\p{L}\p{N}_+.-])([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+$/u.exec(prefix)?.[1]?.replace(/^(?:请)?(?:核对|比较|对比|检查|验证|研究)(?=\p{L})/u, "");
+    const token = /(?:^|[^\p{L}\p{N}_+.-])([\p{L}][\p{L}\p{N}_+.-]{0,63})\s+$/u.exec(prefix)?.[1];
+    const inquiry = /^(?:能否|是否可以|可否)(?:认定|确认|判定|证明)/u;
+    const subject = token?.replace(inquiry, "").replace(/^(?:请)?(?:核对|比较|对比|检查|验证|研究)(?=\p{L})/u, "") || undefined;
     if (!subject && !value.includes(".") && !value.startsWith("v")) continue;
     const suffix = /^-[a-z0-9-]+(?:\.[a-z0-9-]+)*/iu.exec(question.slice(offset + length))?.[0] ?? "";
-    targets.push({ subject, version: value.replace(/^v/u, "") + suffix });
+    const version = value.replace(/^v/u, "") + suffix;
+    // “Quartz 2.0 … 能否认定 2.0 …” restates the only named target.
+    // Keep an unresolved version when there are competing components.
+    if (!subject && token && inquiry.test(token) && targets.length === 1 &&
+        targets[0]?.subject && targets[0].version === version) continue;
+    targets.push({ subject, version });
   }
   return targets;
 }
