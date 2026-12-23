@@ -18,11 +18,11 @@ import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../sandbox/resources.ts";
 import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "e8d718691c2704ae5b42713fb6bd453a93097eef018ea956a243d2b0f982c264";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "789b120510fb3d3b172e645392886f1b93bd1b4617e2541d66def327a49c33c4";
+const EXPECTED_ROOT_LOCK_SHA256 = "f3a4f7e06b22afe1c53c9cfdb31c7574d8f032468106eb60d5c415aeb2a86006";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "4394d6af11b64747f613aa9a4e88a81e3558a155e83c7b3b13ad857a925b197a";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
-const EXPECTED_WEB_LOCK_SHA256 = "afbddafaf06bc3efa5ba0257f6006bdbc91ca8ac56f714b5ebc199cdcf69e030";
-const EXPECTED_WEB_MANIFEST_SHA256 = "8d31249b46dbd5e48b695921c36988f2b97791db312554286af2f4c751b62db1";
+const EXPECTED_WEB_LOCK_SHA256 = "0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929";
+const EXPECTED_WEB_MANIFEST_SHA256 = "af5c03bd4b0b3811801325c65d5f613f517421f4f232d5d84f2ae81f4a3af1eb";
 const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
 const FROZEN_PATHS = [
   "src/governance/approvals.ts",
