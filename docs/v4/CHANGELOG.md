@@ -1,6 +1,6 @@
 # AegisPi 更新日志
 
-[首次试用](GUIDE.md#trial) · [功能全景](FEATURES.md) · [使用指南](GUIDE.md) · [工程验收](../planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [双端 CI 首败与复验](../planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
+[首次试用](GUIDE.md#trial) · [功能全景](FEATURES.md) · [使用指南](GUIDE.md) · [工程验收](releases/V4.1.0-IMPLEMENTATION.md#rc-gates) · [双端 CI 首败与复验](releases/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 <a id="v410"></a>
 

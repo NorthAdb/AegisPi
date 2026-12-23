@@ -25,14 +25,14 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
   <img alt="Quartz 的研究详情，把公告、项目实测记录和个人判断分列，每条都能定位原文" src="docs/v4/assets/report-light.png" width="100%">
 </picture>
 
-<sub>上图及下方提案、关注截图沿用 v4.0.1 的合成资料与替身模型。查看 [v4.1 真实模型试用与限制](docs/planning/V4.1.0-IMPLEMENTATION.md#live-trial)。</sub>
+<sub>上图及下方提案、关注截图沿用 v4.0.1 的合成资料与替身模型。查看 [v4.1 真实模型试用与限制](docs/v4/releases/V4.1.0-IMPLEMENTATION.md#live-trial)。</sub>
 
 ![v4.1 项目主动提示，核对 Linux 的新版本要求与原决定](docs/v4/assets/trial-41/project-impact.jpg)
 
 <sub>v4.1 候选 · 合成项目，DeepSeek deepseek-flash 整理资料，宿主在本机匹配。用户可忽略、保留或修改决定。</sub>
 
 > [!IMPORTANT]
-**v4.1.0**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
+**v4.1.0**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/v4/releases/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
 
 ## 把这次判断留给明天
 
@@ -197,7 +197,7 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 ## 开发与验证
 
-[v4.1 工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates)包括本地回归、独立复审、隔离浏览器操作和双端 CI。[PR #9 验收记录](docs/planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)中，`d74fe3b` 对应工作流 13/13，Windows 与 Linux 的 v4.1 清单各 27/27。试用修复与版本同步后的验收见 [PR 最终检查](https://github.com/NorthAdb/AegisPi/pull/9/checks) 和 [v4 合并回归](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4)。
+[v4.1 工程验收](docs/v4/releases/V4.1.0-IMPLEMENTATION.md#rc-gates)包括本地回归、独立复审、隔离浏览器操作和双端 CI。[PR #9 验收记录](docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#rc-ci)中，`d74fe3b` 对应工作流 13/13，Windows 与 Linux 的 v4.1 清单各 27/27。试用修复与版本同步后的验收见 [PR 最终检查](https://github.com/NorthAdb/AegisPi/pull/9/checks) 和 [v4 合并回归](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4)。
 
 [冻结检索样本](evals/retrieval/frozen-results.json)中，有答案问题的原文窗口覆盖 39/40，无答案误报 0/6。合成样本不能说明[日常使用收益](evals/follow/README.md)。
 

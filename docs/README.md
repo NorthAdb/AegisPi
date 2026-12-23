@@ -2,7 +2,7 @@
 
 [产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
 
-**v4.1.0**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
+**v4.1.0**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](v4/releases/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](v4/releases/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 ## 日常使用
 
@@ -19,17 +19,36 @@
 
 ## 开发与规划
 
-`v4/` 存放 v4.1 产品和工程手册。`planning/` 原位保留 v4.1 交付范围与审计证据，供版本追溯。日常使用以功能全景、使用手册与更新日志为准。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
+### v5 设计与下一步
+
+[第五版总体设计](planning/V5-PROPOSAL.md)已定稿。先看[首版范围](planning/V5-PROPOSAL.md#scope)和[验收设计](planning/V5-PROPOSAL.md#acceptance)，再按[验证与裁决边界](planning/V5-PROPOSAL.md#decision-gates)确定需要的证据。技术验证和正式 ADR 裁决尚未开展，现行工程约束仍有效。
+
+评审意见的最终取舍见[逐项复核](planning/V5-PROPOSAL.md#review)。需要核对原始论据时，再按编号查阅评审档案。
+
+<details>
+<summary>三轮 Gemini 独立评审档案</summary>
+
+| 评审对象 | 原始报告与问题编号 |
+|---|---|
+| 第三版 | [一审](planning/reviews/V5-GEMINI-REVIEW.md) · V5-R01 至 R16 |
+| 第四版 | [二审](planning/reviews/V5-GEMINI-REVIEW-2.md) · V5-B01 至 B09 |
+| 第五版候选稿 | [三审](planning/reviews/V5-GEMINI-REVIEW-3.md) · 14 项分歧与 V5-C01 至 C03 |
+
+报告中的行号对应各轮评审时的快照。
+
+</details>
+
+### v4.1 维护与发行记录
 
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
-| v5 方案讨论（尚未实施） | [主方案](planning/V5-PROPOSAL.md) · [独立评审说明](planning/V5-REVIEW.md) |
-| v4.1.0 交付了什么、哪些延期、如何验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
-| 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
+| 如何查回早期范围稿和设计讨论 | [需求编号索引](v4/releases/V4.1.0-IMPLEMENTATION.md#scope-history) |
+| v4.1.0 交付了什么、哪些延期、如何验收 | [实施任务书](v4/releases/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](v4/releases/V4.1.0-IMPLEMENTATION.md#rc-gates) |
+| 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](v4/releases/V4.1.0-GEMINI-REVIEW.md) |
 | 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
-| 这版验过什么，还要试什么 | [版本与验收记录](v4/README.md#m0-results) · [真实模型试用与未验证项](planning/V4.1.0-IMPLEMENTATION.md#live-trial) |
+| 这版验过什么，还要试什么 | [版本与验收记录](v4/README.md#m0-results) · [真实模型试用与未验证项](v4/releases/V4.1.0-IMPLEMENTATION.md#live-trial) |
 
 ## 架构决策
 

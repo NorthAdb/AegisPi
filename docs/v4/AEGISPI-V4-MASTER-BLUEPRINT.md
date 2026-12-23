@@ -2,7 +2,7 @@
 
 一份公告可能改变一个决定。几个月后再看，能否说清当时看到了什么、相信了哪部分、又为什么改了主意？这是从知识整理走向项目接续时，我们用来判断功能价值的问题。
 
-[功能与场景](FEATURES.md) · [操作手册](GUIDE.md) · [系统架构](ARCHITECTURE.md) · [技术合同与验收](DEVELOPMENT.md) · [版本取舍](../planning/V4.1.0-IMPLEMENTATION.md#scope-history)
+[功能与场景](FEATURES.md) · [操作手册](GUIDE.md) · [系统架构](ARCHITECTURE.md) · [技术合同与验收](DEVELOPMENT.md) · [版本取舍](releases/V4.1.0-IMPLEMENTATION.md#scope-history)
 
 ## 让用户决定在哪一步停下
 

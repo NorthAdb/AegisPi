@@ -22,25 +22,25 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 在完整 Git 历史和锁定依赖下先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。当前每端 25 个新增入口及两条 `schema-upgrades.ts` 参数组合（`25 20`、`25 24`）。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 对照 v4.0.1 至 HEAD 的新增测试文件和参数，新增入口需显式登记。该组不替代完整 CI。
 
-单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`，影子归属用 `runtime/shadow-replay`（需 Docker CLI，连接脚本内的本机替身）。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-4)。
+单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`，影子归属用 `runtime/shadow-replay`（需 Docker CLI，连接脚本内的本机替身）。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-4)。
 
 <a id="v41-access"></a>
 
 ## v4.1 候选版授权与恢复专项
 
-单项运行 `node tests/runtime/source-replay.ts`（SSE 回放与活跃流）、`node tests/runtime/conversations.ts`（后台资格和普通会话）、`node tests/runtime/project-disclosure.ts`（并发拒绝）、`node tests/runtime/project-quote.ts`（一次确认生命周期）或 `node tests/memory/v41-resident.ts`（域读权）。涉及浏览器先执行 `npm.cmd --prefix web run build`，按需串行运行 `node tests/browser/workspace-and-memory.ts`、`node tests/browser/project-fallback.ts`、`node tests/browser/projects.ts`。详细覆盖与未验证项见[第一批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-1)。
+单项运行 `node tests/runtime/source-replay.ts`（SSE 回放与活跃流）、`node tests/runtime/conversations.ts`（后台资格和普通会话）、`node tests/runtime/project-disclosure.ts`（并发拒绝）、`node tests/runtime/project-quote.ts`（一次确认生命周期）或 `node tests/memory/v41-resident.ts`（域读权）。涉及浏览器先执行 `npm.cmd --prefix web run build`，按需串行运行 `node tests/browser/workspace-and-memory.ts`、`node tests/browser/project-fallback.ts`、`node tests/browser/projects.ts`。详细覆盖与未验证项见[第一批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-1)。
 
 ## v4.1 候选版交互专项
 
-[补充批](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-5)用 `node tests/memory/v41-recall.ts` 核对指定域、双字查询及稀疏命中检查次数，耗时仅作观察。`node tests/governance/project-store.ts` 验证摘录不能充当翻页父链接。构建后用 `node tests/browser/usage.ts` 验证丢失创建回执、首发 503 后切换视图并用原稿重试、页首跳转用量后的焦点与用量缺口，`node tests/inbox/supplement.ts` 验证重复补贴提示及迟到响应。
+[补充批](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-5)用 `node tests/memory/v41-recall.ts` 核对指定域、双字查询及稀疏命中检查次数，耗时仅作观察。`node tests/governance/project-store.ts` 验证摘录不能充当翻页父链接。构建后用 `node tests/browser/usage.ts` 验证丢失创建回执、首发 503 后切换视图并用原稿重试、页首跳转用量后的焦点与用量缺口，`node tests/inbox/supplement.ts` 验证重复补贴提示及迟到响应。
 
-构建 web 后串行运行 `node tests/browser/settings-refresh.ts`（信任档、双目录、迟到响应）、`node tests/inbox/supplement.ts`（筛选、定位和补贴）、`node tests/browser/project-fallback.ts`（重解析、双标签冲突和撤权）、`node tests/browser/projects.ts`（提示、草稿、原句核对及刷新）。可加 `--evidence-dir <临时目录>` 留存截图。见[第三批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-3)。
+构建 web 后串行运行 `node tests/browser/settings-refresh.ts`（信任档、双目录、迟到响应）、`node tests/inbox/supplement.ts`（筛选、定位和补贴）、`node tests/browser/project-fallback.ts`（重解析、双标签冲突和撤权）、`node tests/browser/projects.ts`（提示、草稿、原句核对及刷新）。可加 `--evidence-dir <临时目录>` 留存截图。见[第三批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-3)。
 
 <a id="v41-quality"></a>
 
 ## v4.1 核心业务与数据质量专项
 
-按影响逐项执行 `node tests/<路径>.ts`。提示规则用 `governance/project-match`，队列和复发用 `follow/project-watch`，真实来源与重开用 `governance/project-sources`，HTTP 和撤权用 `inbox/project-events`。记忆用 `memory/v41-recall`，材料分页和待审原典用 `inbox/material-search`、`wiki/review-browser`，单篇投递用 `inbox/capture-batch` 和 `inbox/cognitive-pipeline`。模型外层终态与用量用 `runtime/project-disclosure`。见[第二批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-2)。
+按影响逐项执行 `node tests/<路径>.ts`。提示规则用 `governance/project-match`，队列和复发用 `follow/project-watch`，真实来源与重开用 `governance/project-sources`，HTTP 和撤权用 `inbox/project-events`。记忆用 `memory/v41-recall`，材料分页和待审原典用 `inbox/material-search`、`wiki/review-browser`，单篇投递用 `inbox/capture-batch` 和 `inbox/cognitive-pipeline`。模型外层终态与用量用 `runtime/project-disclosure`。见[第二批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-2)。
 
 ## 从改动找到测试
 
