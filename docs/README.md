@@ -2,7 +2,7 @@
 
 [产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
 
-**v4.1.0 发布前预览**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
+**v4.1.0**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 ## 日常使用
 
@@ -19,12 +19,12 @@
 
 ## 开发与规划
 
-`v4/` 存放 v4.1 产品和工程手册。`planning/` 只保留实施任务书和审计记录。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
+`v4/` 存放 v4.1 产品和工程手册。`planning/` 原位保留 v4.1 交付范围与审计证据，供版本追溯。日常使用以功能全景、使用手册与更新日志为准。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
 
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
-| v4.1.0 做什么、哪些延期、怎么验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
+| v4.1.0 交付了什么、哪些延期、如何验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
 | 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
 | 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |

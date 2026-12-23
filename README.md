@@ -32,7 +32,7 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
 <sub>v4.1 候选 · 合成项目，DeepSeek deepseek-flash 整理资料，宿主在本机匹配。用户可忽略、保留或修改决定。</sub>
 
 > [!IMPORTANT]
-**v4.1.0 发布前预览**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
+**v4.1.0**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
 
 ## 把这次判断留给明天
 
@@ -118,12 +118,12 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 
 ## 双端快速启动
 
-首次试用请选择空数据目录和未占用的端口。已有实例可查[日常启停](docs/v4/OPERATIONS.md)，要沿用旧数据请先看[兼容性说明](docs/v4/OPERATIONS.md#upgrade)。以下从候选分支安装，标签发布后可将分支名换为 `v4.1.0`。
+首次试用请选择空数据目录和未占用的端口。已有实例可查[日常启停](docs/v4/OPERATIONS.md)，要沿用旧数据请先看[兼容性说明](docs/v4/OPERATIONS.md#upgrade)。以下按 `v4.1.0` 标签安装。
 
 准备 Git、Node.js **22.23.5**（SQLite **3.54.1**）与 npm **10.9.9**。普通 Standard 笔记操作无需 Docker。完整沙箱和浏览器测试另需 Docker、Edge 或 Chromium。
 
 ```sh
-git clone --branch codex/v4.1.0 https://github.com/NorthAdb/AegisPi.git
+git clone --branch v4.1.0 https://github.com/NorthAdb/AegisPi.git
 cd AegisPi
 node -p "process.versions.node + ' / SQLite ' + process.versions.sqlite"
 npm --version
@@ -197,7 +197,7 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 ## 开发与验证
 
-[v4.1 工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates)包括本地回归、独立复审、隔离浏览器操作和双端 CI。[PR #9 验收记录](docs/planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)中，`d74fe3b` 对应工作流 13/13，Windows 与 Linux 的 v4.1 清单各 27/27。新提交以对应检查结果为准。
+[v4.1 工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates)包括本地回归、独立复审、隔离浏览器操作和双端 CI。[PR #9 验收记录](docs/planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)中，`d74fe3b` 对应工作流 13/13，Windows 与 Linux 的 v4.1 清单各 27/27。试用修复与版本同步后的验收见 [PR 最终检查](https://github.com/NorthAdb/AegisPi/pull/9/checks) 和 [v4 合并回归](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4)。
 
 [冻结检索样本](evals/retrieval/frozen-results.json)中，有答案问题的原文窗口覆盖 39/40，无答案误报 0/6。合成样本不能说明[日常使用收益](evals/follow/README.md)。
 
