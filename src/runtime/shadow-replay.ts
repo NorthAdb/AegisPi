@@ -5,7 +5,7 @@ import {
   type Conversation, type ConversationId, type Cursor, type EntryId, type Harness, type Storage,
 } from "@earendil-works/pi-durable";
 import { hasConversationAccess } from "../governance/access.ts";
-import { hasProductionConversation } from "../governance/conversation-authority.ts";
+import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
 import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { checkConversationModelDisclosure, listConversationSources } from "../governance/policy.ts";
@@ -153,7 +153,7 @@ export class ShadowReplay {
   }
 
   #canSend(source: { runtimeEpoch: string; conversationId: string; principalId: string; scopeId: string }, slot: ModelSlotConfig | undefined) {
-    return source.runtimeEpoch === this.#epoch() && hasProductionConversation(this.#db, source) && this.#disclosureAllowed(source, slot);
+    return source.runtimeEpoch === this.#epoch() && hasInteractiveConversation(this.#db, source) && this.#disclosureAllowed(source, slot);
   }
 
   #disclosureAllowed(source: { runtimeEpoch: string; conversationId: string; principalId: string; scopeId: string }, slot: ModelSlotConfig | undefined): boolean {
@@ -457,7 +457,7 @@ export class ShadowReplay {
     const slot = branch ? this.batchSlot : this.slot;
     const runtimeEpoch = this.#epoch();
     if (!slot) throw new Error("shadow_model_unavailable");
-    if (!hasProductionConversation(this.#db, { ...input, runtimeEpoch, conversationId: input.parentConversationId })) {
+    if (!hasInteractiveConversation(this.#db, { ...input, runtimeEpoch, conversationId: input.parentConversationId })) {
       throw new Error("shadow_forbidden");
     }
     if (!/^[a-f0-9]{64}$/.test(input.candidateSha256) || !Number.isSafeInteger(input.forkEntryId) ||

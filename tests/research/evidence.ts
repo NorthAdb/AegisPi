@@ -102,6 +102,13 @@ for (const question of ["核对晨帆 2.0 在 6 月 8 日的变化", "比较晨�
   assert.deepEqual(requestedScope(question).targets, [{ subject: "晨帆", version: "2.0" }]);
 }
 assert.deepEqual(requestedScope("Node 22").targets, [{ subject: "Node", version: "22" }]);
+assert.deepEqual(requestedScope("Quartz 2.0 公告是否说明支持 Linux？本项目在哪个版本有实测记录？能否认定 2.0 测试通过？").targets,
+  [{ subject: "Quartz", version: "2.0" }]);
+assert.deepEqual(requestedScope("能否确认晨帆 2.0 通过？").targets, [{ subject: "晨帆", version: "2.0" }]);
+for (const prompt of ["能否认定 2.0 通过？", "Quartz 1.0 能否确认 2.0 通过？",
+  "Quartz 2.0 与 Atlas 2.0 能否认定 2.0 通过？"]) {
+  assert.equal(requestedScope(prompt).targets.at(-1)?.subject, undefined);
+}
 const bytes = new Map<string, string>();
 function page(body: string) {
   const path = "wiki/topics/" + randomUUID() + ".md";

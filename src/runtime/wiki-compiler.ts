@@ -5,6 +5,7 @@ import { vaultPolicyRevision, vaultSourceAt } from "../governance/vault-ledger.t
 import type { WikiSnapshot } from "../governance/wiki-revisions.ts";
 import { relatedQuery } from "../capabilities/cognitive/related-query.ts";
 import { compileMaterial, verifyWikiDraft, sourceCard } from "../capabilities/cognitive/wiki-claims.ts";
+import { factsOf } from "../capabilities/cognitive/wiki-facts.ts";
 import { wikiRecordOrigins } from "../capabilities/cognitive/wiki-provenance.ts";
 import type { createWikiStore } from "../capabilities/cognitive/wiki-store.ts";
 import { triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
@@ -106,6 +107,19 @@ function topicPath(title: string, fallback: string) {
   return "wiki/topics/topic-" + (short || fallback.slice(0, 12)) + ".md";
 }
 
+export function formatNewWikiDraft(source: WikiSnapshot, raw: string) {
+  // Some workers put the whole statement in the heading, optionally
+  // repeating it as the body. Never replace a different or partial body.
+  if (source.coverage !== "complete" || /[\r\n]/u.test(source.content)) return raw;
+  const lines = raw.split(/(?:\r?\n)+/u);
+  if (lines[0] !== "# " + source.content || lines.length > 2 ||
+      lines.length === 2 && lines[1] !== source.content) return raw;
+  const facts = factsOf(source);
+  const fact = facts[0];
+  return facts.length === 1 && fact?.subject && fact.unit.text === source.content
+    ? "# " + fact.subject + "\n" + source.content : raw;
+}
+
 export function createWikiCompiler(options: {
   db: DatabaseSync; owner: CognitiveOwner; knowledge: Wiki; disclosure: CognitiveDisclosure;
 }) {
@@ -158,6 +172,7 @@ export function createWikiCompiler(options: {
     const excerpt = !uncertain && (!input.pasted || note || batchNote) ? sourceCard(input, rename?.title) : undefined;
     function persist(raw: string, finishRequest: boolean, extract = false) {
       check();
+      if (!previous && !uncertain && !extract && input.pasted) raw = formatNewWikiDraft(source, raw);
       const verified = verifyWikiDraft({ ...input, recordOrigins: wikiRecordOrigins(db, owner, target, previous) }, raw);
       // Reformat grounded statements only. A missing or contradicted claim
       // must stay visible as a blocked draft, even for a brand-new topic.

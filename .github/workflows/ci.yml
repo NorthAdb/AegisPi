@@ -365,7 +365,7 @@ jobs:
           }
           Write-Host "Math assembly version: $($probe[1])"
       - &cjk
-        name: 为两份 Linux 检出安装中日韩字体
+        name: 为 Linux 安装中日韩字体
         if: runner.os == 'Linux'
         run: |
           sudo apt-get -o Acquire::Retries=2 update
@@ -451,7 +451,7 @@ jobs:
       - name: Windows 兼容性 · 权限、迁移、检索与知识库
         shell: pwsh
         if: runner.os == 'Windows' && !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure')
-        run: node tests/check.ts compatibility --run
+        run: node tests/check.ts compatibility-ci --run
       - name: 保存研究验收证据（含失败记录）
         if: ${{ !cancelled() && (steps.research.outcome == 'success' || steps.research.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -663,3 +663,34 @@ jobs:
             ${{ runner.temp }}/follow-proof/research-after/*.png
             ${{ runner.temp }}/follow-proof/watch-*/*.png
             ${{ runner.temp }}/follow-proof/flow/*.png
+
+  v41:
+    name: v4.1 新增回归与历史升级 / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env: *synthetic-environment
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.5'
+      - *verify-toolchain
+      - *install-dependencies
+      - name: 前端类型检查与工作台构建
+        run: npm run build --prefix web
+      - *native-fixtures
+      - *cjk
+      - *check-fixtures
+      - name: 串行执行 v4.1 清单并汇总失败
+        shell: pwsh
+        run: node tests/check.ts v41 --run

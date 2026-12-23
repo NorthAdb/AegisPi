@@ -1,6 +1,6 @@
 # AegisPi v4 工程约束
 
-AegisPi 在本机处理个人资料、知识修订、研究和持续关注。先看[当前任务](docs/v4/README.md)和当前分支。产品方向见[蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)，现有行为查[架构与源码](docs/v4/ARCHITECTURE.md)和[发行限制](docs/v4/RELEASE-NOTES-4.0.1.md)。范围讨论稿、样机、评审意见不能代替开发授权、实现或验收。
+AegisPi 在本机处理个人资料、知识修订、研究和持续关注。先看[当前任务](docs/v4/README.md)和当前分支。产品方向见[设计取舍](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)，现有行为查[架构与源码](docs/v4/ARCHITECTURE.md)和[发行限制](docs/v4/CHANGELOG.md#v410)。范围讨论稿、样机、评审意见不能代替开发授权、实现或验收。
 
 ## 1. 开发环境
 

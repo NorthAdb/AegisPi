@@ -1,9 +1,5 @@
 import { streamSSE } from "hono/streaming";
-import {
-  checkRecordedSourceReadStillAuthorized,
-  getSourceReadRevocationWatermark,
-  listConversationSources,
-} from "../governance/policy.ts";
+import { conversationRevocationWatermark } from "./conversation-sources.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerConversationEvents(app: WebApp, services: Pick<RouteServices,
@@ -52,11 +48,6 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
       unsubscribe();
       return c.json({ error: "host_restarting" }, 503);
     }
-    const convScopeRow = config.host.govDb
-      .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
-      .get(targetEpoch, convIdStr) as { scope_id: string } | undefined;
-    const streamScopeId = convScopeRow?.scope_id ?? "scope:default";
-
     const isSessionAndAclStillValid = (): boolean => {
       const stillValid = config.host.govDb
         .prepare("SELECT revoked_at, expires_at FROM sessions WHERE token_digest = ?")
@@ -67,28 +58,9 @@ export function registerConversationEvents(app: WebApp, services: Pick<RouteServ
       return verifyConversationAccess(targetEpoch, convIdStr, session.principalId);
     };
 
-    const visibleMemorySources = new Set<string>();
-    const hasMemorySourceBecomeUnavailable = (): boolean => {
-      const sources = listConversationSources(config.host.govDb, targetEpoch, convIdStr);
-      for (const source of sources) {
-        if (source.source_type !== "memory") continue;
-        const check = checkRecordedSourceReadStillAuthorized(config.host.govDb, {
-          principalId: session.principalId, scopeId: streamScopeId, source, now: nowFn(),
-        });
-        if (check.ok) visibleMemorySources.add(source.record_id);
-        else if (visibleMemorySources.has(source.record_id)) return true;
-      }
-      return false;
-    };
-    hasMemorySourceBecomeUnavailable();
-    const hasSourceBeenRevokedSinceOpen = (): boolean => {
-      const curWatermark = getSourceReadRevocationWatermark(
-        config.host.govDb,
-        session.principalId,
-        streamScopeId,
-      );
-      return curWatermark !== initialSourceRevokeWatermark || hasMemorySourceBecomeUnavailable();
-    };
+    const hasSourceBeenRevokedSinceOpen = () => conversationRevocationWatermark(config.host, {
+      principalId: session.principalId, runtimeEpoch: targetEpoch, conversationId: convIdStr,
+    }, nowFn()) !== initialSourceRevokeWatermark;
 
     return streamSSE(c, async (stream) => {
       stream.onAbort(() => {

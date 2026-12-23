@@ -12,6 +12,7 @@ import { archiveWindow } from "../capabilities/cognitive/archive-window.ts";
 import { clipWebText, rejectWebSecret } from "../capabilities/web/reader.ts";
 import { WebReadError } from "../capabilities/web/http.ts";
 import type { AegisHostRuntime } from "./harness.ts";
+import { createQuoteChecks } from "./project-quote.ts";
 import { createCognitiveJobAdapter, type CognitiveExecution, type CognitiveJobInput, type CognitivePhase } from "./pi-sdk/cognitive-job.ts";
 import type { createVaultWorkspace } from "./vault-workspace.ts";
 import { createCognitiveDisclosure, triageDigest, type CognitiveDisclosure } from "./cognitive-disclosure.ts";
@@ -303,7 +304,8 @@ export function createCognitivePipeline(options: {
             summary: draft.excerpt.heading,
           } : object(await ask(disclosure, execution, "worker",
             'Return {"content":"Markdown","summary":"one line index summary"}. Select at most 4 short complete statements verbatim from the source. ' +
-            "Keep versions, qualifiers, units, conditions and exceptions. For a new page start with one # heading found in the body. " +
+            "Keep versions, qualifiers, units, conditions and exceptions. For a new page use # followed by the subject name from the source, " +
+            "then a newline and at least one verbatim sentence as body, even for a single sentence. Never return just a heading. " +
             "For an existing page preserve every previous byte and only append. Do not add frontmatter or citations; the host adds them.",
             draft.material));
           execution.signal.throwIfAborted();
@@ -453,10 +455,13 @@ export function createCognitivePipeline(options: {
     },
     analyze: adapter.analyze,
   });
+  const quoteCheck = createQuoteChecks(adapter.analyze);
   return {
+    quoteCheck,
     extension: adapter.extension, kick, startRadar: radar.start, pollRadar: radar.poll,
     stop() {
       stopping = true;
+      quoteCheck.stop();
       clearInterval(refreshTimer);
       research.stop();
       return radar.stop();
@@ -494,15 +499,16 @@ export function createCognitivePipeline(options: {
         return projectItem(get(id)!);
       };
       function describe(item: CognitiveItem, source?: string | null) {
-        let material = item.capture_text ?? "";
+        let material = source ? verifiedBody(item, source) : item.capture_text ?? "";
         if (!material && item.raw_rel_path && item.status !== "FETCHING") {
-          try { material = source ? verifiedBody(item, source) : archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
+          try { material = archiveBody(owner, item); } catch { /* The archive can be unavailable after an external edit. */ }
         }
-        const links = captureLinks([item.canonical_url, material].filter(Boolean).join("\n"));
+        const links = captureLinks([repository.originalLink(item), material].filter(Boolean).join("\n"));
         const preview = material.replace(/\[([^\]\n]+)\]\(https?:\/\/[^)]+\)/giu, "$1")
           .replace(/https?:\/\/[^\s<>]+/giu, "");
         const clipped = clipWebText(preview, 360);
-        return { ...projectItem(item), note: repository.note(item), preview: clipped === preview ? clipped :
+        return { ...projectItem(item), note: repository.note(item), supplementOrigins: repository.supplementOrigins(owner, item.item_id),
+          preview: clipped === preview ? clipped :
           (clipped.replace(/\s+[a-z0-9_-]+$/iu, "").trimEnd() || clipped) + "…", links };
       }
       return {
@@ -525,7 +531,38 @@ export function createCognitivePipeline(options: {
           kick();
           return result;
         },
-        items: (filters: Parameters<typeof repository.listItems>[1]) => repository.listItems(owner, filters).map(item => describe(item)),
+        supplement(failedId: string, text: string) {
+          if (binding(owner).id !== owner.vaultBinding) throw new Error("vault_binding_changed");
+          const entry = parseCaptureBatch(text, "note")[0]!;
+          if (!entry.text || !entry.hash) throw new Error("capture_size_invalid");
+          const material = entry.title + "\n" + entry.text;
+          guard(material);
+          if (!scanMemoryText(material, { capacityChars: 70 * 1024 }).clean) throw new Error("cognitive_retry_quarantined");
+          const prior = repository.byDigest(owner, entry.hash);
+          if (prior) {
+            if (prior.status !== "READY" || !prior.raw_rel_path || prior.injection_warnings_json !== "[]")
+              throw new Error("cognitive_item_not_ready");
+            try { archiveBody(owner, prior); } catch { throw new Error("cognitive_item_not_ready"); }
+          }
+          const { item, duplicate } = repository.enqueue(owner, { ...entry, kind: "text", now: host().config.now?.() },
+            { failedId, verifiedId: prior?.item_id });
+          emit(owner, "cognitive_item_updated", item.item_id);
+          if (!duplicate) kick();
+          return { id: item.item_id, duplicate };
+        },
+        items(filters: Parameters<typeof repository.listItems>[1]) {
+          if (filters.materialQuery === undefined) return repository.listItems(owner, filters).map(item => describe(item));
+          const verified = new WeakMap<CognitiveItem, ReturnType<typeof describe>>();
+          return repository.listItems(owner, filters, item => {
+            try {
+              if (binding(owner, false).id !== owner.vaultBinding) return false;
+              const source = knowledge.read(item.raw_rel_path + "/source.md").content;
+              if (!source) return false;
+              verified.set(item, describe(item, source));
+              return true;
+            } catch { return false; }
+          }).map(item => verified.get(item)!);
+        },
         item(id: string) {
           const item = get(id);
           if (!item) return null;
@@ -628,11 +665,28 @@ function reviewableOnly(item: CognitiveItem) {
     (item.source_kind === "url" || item.source_kind === "batch_paste");
 }
 
+// Only presentation tolerates corrupt legacy metadata. Keep raw evidence and
+// all model/disclosure validation independent of these fallbacks.
+function displayJson<T>(raw: string | null, parse: (value: unknown) => T, fallback: T): T {
+  try { return raw === null ? fallback : parse(JSON.parse(raw)); } catch { return fallback; }
+}
+
 function projectItem(item: CognitiveItem) {
   return { id: item.item_id, title: item.title, status: item.status, verdict: item.verdict as CognitiveVerdict | null,
     sourceKind: item.source_kind, canonicalUrl: item.canonical_url, rawPath: item.raw_rel_path,
-    triage: JSON.parse(item.triage_json ?? "null"), critique: JSON.parse(item.critique_json ?? "null"),
-    connections: JSON.parse(item.connections_json ?? "[]"), injectionWarnings: JSON.parse(item.injection_warnings_json),
+    triage: displayJson(item.triage_json, value => {
+      const { critique, ...summary } = triageResult(object(value));
+      return summary;
+    }, null),
+    critique: displayJson(item.critique_json, value => {
+      const row = object(value);
+      return { assumptions: stringList(row.assumptions), biases: stringList(row.biases), verifyPoints: stringList(row.verifyPoints) };
+    }, null),
+    connections: displayJson(item.connections_json, value => Array.isArray(value) ? value.map(entry => {
+      const row = object(entry);
+      return { path: textField(row.path, 160), relation: textField(row.relation, 16), evidence: textField(row.evidence, 600) };
+    }) : [], []),
+    injectionWarnings: displayJson(item.injection_warnings_json, stringList, ["invalid_warning_metadata"]),
     summarySourceSha256: reviewableOnly(item) && !item.triage_json && item.error_code === "cognitive_injection_quarantined" ? item.content_sha256 : null,
     errorCode: item.error_code, dismissedAt: item.dismissed_at, compileRequested: Boolean(item.compile_requested), createdAt: item.created_at, updatedAt: item.updated_at };
 }

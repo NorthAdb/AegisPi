@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -25,9 +26,12 @@ const root = mkdtempSync(path.join(tmpdir(), "aegis-v31-model-"));
 const markerA = "SYNTHETIC_V31_ROTATE_ALPHA";
 const markerB = "SYNTHETIC_V31_ROTATE_BRAVO";
 const observed: { key: string; cap: number }[] = [];
+let interruptNext = false;
+let leakedPartial = false;
 const fake = createServer(async (req, res) => {
   let text = "";
   for await (const chunk of req) text += chunk;
+  if (text.includes("incomplete-before-restart")) leakedPartial = true;
   const input = JSON.parse(text);
   const cap = input.max_tokens ?? input.max_completion_tokens;
   const key = req.headers.authorization;
@@ -39,6 +43,11 @@ const fake = createServer(async (req, res) => {
     res.write("data: " + JSON.stringify(data) + "\n\n");
   };
   res.writeHead(200, { "content-type": "text/event-stream" });
+  if (interruptNext) {
+    interruptNext = false;
+    delta({role:"assistant",content:"incomplete-before-restart"},null);
+    return; // Only a disconnect can finish this attempt. Recovery must resume it.
+  }
   delta({ role: "assistant", content: cap === 3276 ? "Synthetic compact summary" : "Long synthetic passage. ".repeat(510) }, null);
   delta({}, observed.length === 1 ? "length" : "stop");
   res.end("data: [DONE]\n\n");
@@ -130,6 +139,48 @@ try {
       const content = readFileSync(file);
       assert.ok(!content.includes(markerA) && !content.includes(markerB), name);
     }
+  }
+  await eventually(async () => !(await snapshot()).foreground?.running);
+  for (let cycle=0; cycle<3; cycle++) {
+    const stream = await call("/api/events");
+    assert.equal(stream.status,200);
+    let drained = false;
+    void stream.arrayBuffer().then(()=>{drained=true;},()=>{drained=true;});
+    const before = observed.length;
+    const reservations = () => {
+      const db = new DatabaseSync(path.join(root,"aegis-gov.sqlite"),{readOnly:true});
+      try { return Number(db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n); }
+      finally { db.close(); }
+    };
+    const previous = reservations();
+    interruptNext = true;
+    const response = await call(route + "/chat","POST",{
+      content:"Synthetic restart",chatKey:"restart-"+cycle,runtimeEpoch
+    });
+    assert.equal(response.ok,true);
+    await eventually(async()=>observed.length>before);
+    assert.equal((await snapshot()).foreground?.running,true);
+    assert.equal((await call(settings+"/apply","POST")).status,202);
+    const duplicate = await call(settings+"/apply","POST");
+    assert.equal(duplicate.status,503);
+    assert.equal((await duplicate.json()).error,"settings_busy");
+    await eventually(async()=> {
+      assert.equal(child.exitCode,null,"host exited during apply");
+      return stdout.split('"baseUrl":"'+origin+'"').length >= cycle+3;
+    },20000);
+    await eventually(async()=>drained,5000);
+    assert.equal((await snapshot()).runtimeEpoch,runtimeEpoch);
+    await eventually(async()=>!(await snapshot()).foreground?.running);
+    // The durable model checkpoint resumes on the original provider. Count both physical calls.
+    assert.deepEqual(observed.slice(before),[{key:"none",cap:4096},{key:"none",cap:4096}]);
+    assert.equal(reservations()-previous,2);
+    const messages = (await snapshot()).messages;
+    const partials = messages.filter((m:{content:unknown})=>JSON.stringify(m.content).includes("incomplete-before-restart"));
+    assert.equal(partials.length,cycle+1);
+    assert.ok(partials.every((m:{stopped:boolean;failed:boolean})=>m.stopped && m.failed));
+    assert.equal(leakedPartial,false);
+    assert.equal(messages.filter((m:{content:unknown})=>m.content==="Synthetic restart").length,cycle+1);
+    console.log("PASS active SSE and in-flight restart",cycle+1);
   }
   console.log(JSON.stringify({ status: "PASS", officialCatalog: true, blockedPrivateEndpoints: 3, strictRejection: true,
     rotatedKeySameEpoch: true, defaultMaxTokens: 4096, compactionMaxTokens: 3276, truncation: true, compactionMetricsStable: true }));

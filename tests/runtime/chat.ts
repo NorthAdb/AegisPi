@@ -80,7 +80,17 @@ try {
   const at = (convId: string, suffix: string) => `/api/conversations/${convId}/${suffix}`;
   const text = (content: string) => ({ kind: "text" as const, modelId, text: content });
   const prompts = ["第一条合成消息", "第二条合成消息"];
-  await fake.queue({ watchMarkers: [DEFAULT_REPLY_LANGUAGE, custom], scripts: [text("第一条原始回答"), text(markdown)] });
+  const localOnly = "仅关联的合成决定不得发送";
+  const projectApi = (action:string, body:unknown, session=cookie) => call("/api/projects/"+action,"POST",body,session);
+  const project = await (await projectApi("save",{action:"create",receipt:"project",name:"隔离验收",goal:localOnly})).json();
+  const {sources} = await (await projectApi("search",{kind:"conversation",exactId:id})).json();
+  assert.equal((await projectApi("save",{action:"link",receipt:"link",projectId:project.projectId,
+    expectedRevision:1,source:{kind:"conversation",id,version:sources[0].version}})).status,200);
+  const linked = {conversationId:id,runtimeEpoch:epoch};
+  assert.equal((await (await projectApi("context",linked)).json()).context.goal,localOnly);
+  assert.equal((await projectApi("context",linked,other)).status,403);
+  assert.equal((await projectApi("context",{...linked,runtimeEpoch:"obsolete"})).status,400);
+  await fake.queue({ watchMarkers: [DEFAULT_REPLY_LANGUAGE, custom,localOnly], scripts: [text("第一条原始回答"), text(markdown)] });
   for (const [index, content] of prompts.entries()) {
     const response = await call(at(id, "chat"), "POST", { content, runtimeEpoch: epoch, chatKey: "initial-" + index });
     assert.ok(response.ok, await response.text());
@@ -88,6 +98,7 @@ try {
   }
   assert.equal((await fake.stats()).records[0]!.markerHits?.[DEFAULT_REPLY_LANGUAGE], 1);
   assert.equal((await fake.stats()).records[0]!.markerHits?.[custom], undefined);
+  for (const record of (await fake.stats()).records) assert.equal(record.markerHits?.[localOnly],undefined);
   const snapshot = (convId: string) => call(at(convId, "snapshot")).then((response) => response.json());
   const original = await parent.entries({ order: "ascending" }, 200, undefined, context);
   const oldLedger = host.govDb.prepare("SELECT * FROM budget_reservations WHERE conversation_id = ?").all(id);
@@ -245,6 +256,7 @@ try {
     metadata: { mailbox: "INBOX" }, now: Date.now() });
   revokeSourceReadGrant(host.govDb, { grantId: source.grant_id, now: Date.now(), reason: "synthetic_revoke" });
   const revoked = await snapshot(id);
+  assert.equal((await projectApi("context",linked)).status,403);
   assert.ok(revoked.revokedSourceCount > 0);
   assert.ok(revoked.messages.every((message: { entryId?: number }) => message.entryId === undefined));
   assert.equal((await call(at(id, "branch-retry"), "POST", { ...branchBody, requestKey: "after-revoke" })).status, 403);

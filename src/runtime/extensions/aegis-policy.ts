@@ -1,4 +1,5 @@
 import { workspacePaused } from "../../governance/conversation-workspace.ts";
+import { projectToolAllowed } from "../../governance/policy.ts";
 import { defineExtension, defineSignal, hook, ToolTask, type Extension, type JsonObject } from "@earendil-works/pi-durable";
 import { createStreamingSecretScanner } from "../../governance/leak-scanner.ts";
 import { decideApproval, proposeOrGetApproval, readProposalGovernanceState } from "../../governance/approvals.ts";
@@ -116,6 +117,8 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         },
         beforeTool: async (call, api) => {
           const id = String(api.conversationId);
+          if (!projectToolAllowed(options.govDb,options.getRuntimeEpoch(),id,resolveAuth(id)))
+            return {block:"disclosure_denied"};
           if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
               !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
           if (options.egressPolicy?.stage === 3 && workspacePaused(options.govDb, {

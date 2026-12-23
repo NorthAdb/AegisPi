@@ -1,6 +1,8 @@
-# AegisPi 文档中心 · v4.0.1
+# AegisPi 文档中心
 
-[安装](../README.md#双端快速启动) · [升级与回退](v4/OPERATIONS.md#upgrade) · [本版改了什么](v4/RELEASE-NOTES-4.0.1.md)
+[产品功能全景与使用场景](v4/FEATURES.md) · [版本对比](v4/FEATURES.md#versions) · [本地演示](v4/FEATURES.md#demo) · [面试介绍与证据](v4/FEATURES.md#interview)
+
+**v4.1.0**　[安装](../README.md#双端快速启动) · [更新日志与限制](v4/CHANGELOG.md#v410) · [交付清单](planning/V4.1.0-IMPLEMENTATION.md#status) · [双端 CI 记录](planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)
 
 ## 日常使用
 
@@ -8,25 +10,29 @@
 | --- | --- |
 | 打开已有实例、找登录口令、停止后台服务 | [Windows](v4/OPERATIONS.md#windows) · [Linux](v4/OPERATIONS.md#linux) |
 | 接入模型，弄清哪些资料会发出去 | [配置模型和预算](v4/GUIDE.md#models) · [工作区和送模授权](v4/GUIDE.md#资料能送到哪里) |
+| 第一次打开控制台 | [四项试用检查](v4/GUIDE.md#trial) |
+| 记下项目决定、核对变化、换工具继续 | [项目接续](v4/GUIDE.md#v41-projects) · [本地交接演示](v4/FEATURES.md#demo) |
 | 从一条收藏开始 | [投递与早报](v4/GUIDE.md#第一次投递) → [核对修订](v4/GUIDE.md#审阅一条修订) → [搜索 Wiki](v4/GUIDE.md#单独试一次正文搜索) |
-| 比较多份资料，跟踪条件变化 | [委托研究](v4/RESEARCH.md) · [持续关注](v4/WATCH.md) |
+| 比较多份资料，跟踪条件变化 | [委托研究](v4/GUIDE.md#research) · [持续关注](v4/GUIDE.md#watch) |
 | 解决问题 | [找不到资料、费用或任务异常](v4/GUIDE.md#遇到异常) · [启动、登录和数据目录排查](v4/OPERATIONS.md#trouble) |
-| 维护电脑或更换版本 | [备份与验证](v4/OPERATIONS.md#backup) · [恢复与回退](v4/OPERATIONS.md#restore) · [停用和卸载](v4/OPERATIONS.md#retire) |
+| 保护本地数据 | [备份与验证](v4/OPERATIONS.md#backup) · [恢复数据](v4/OPERATIONS.md#restore) · [停用和卸载](v4/OPERATIONS.md#retire) |
 
 ## 开发与规划
 
-`v4/` 说明当前版本的使用、设计和维护。`planning/` 收录下一版尚在讨论的需求与取舍。已发布的行为变化写回对应指南和发布说明，避免长期维护两份操作步骤。
+`v4/` 存放 v4.1 产品和工程手册。`planning/` 原位保留 v4.1 交付范围与审计证据，供版本追溯。日常使用以功能全景、使用手册与更新日志为准。旧范围稿与设计讨论可从[需求编号索引](planning/V4.1.0-IMPLEMENTATION.md#scope-history)回查。
 
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
-| 为什么这样设计，哪些选择仍待验证 | [v4 产品蓝图](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [v4.1.0 范围讨论稿](planning/NEXT-4.0.1-to-4.1.md) |
+| v4.1.0 交付了什么、哪些延期、如何验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
+| 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
+| 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
 | 修改前要检查什么 | [仓库约束](../AGENTS.md) · [开发手册](v4/DEVELOPMENT.md) · [测试命令](../tests/README.md) |
-| 这版验证过什么 | [发布说明与已知限制](v4/RELEASE-NOTES-4.0.1.md) · [版本与验收记录](v4/README.md#m0-results) |
+| 这版验过什么，还要试什么 | [版本与验收记录](v4/README.md#m0-results) · [真实模型试用与未验证项](planning/V4.1.0-IMPLEMENTATION.md#live-trial) |
 
 ## 架构决策
 
-以下按 v4.0.1 的适用范围索引。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+下表以 v4.1.0 为准。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 
@@ -49,8 +55,10 @@
 | [0004 工作区与沙箱](adr/0004-stage3-workspace-and-boundaries.md) | 现行有效 | 冻结输入、隔离可写卷、写入前核验。Windows 路径复核见 0021，性能口径见 0017。 |
 | [0006 只读 Code Mode](adr/0006-read-only-code-mode.md) | 现行有效 | 限定启用条件与只读能力。不会给研究任务自动增加工具。 |
 | [0007 工具图片校验](adr/0007-tool-image-persistence-boundary.md) | 现行有效 | 检查持久化前的图片边界。 |
-| [0022 用量回执与对话等待](adr/0022-budget-and-latency.md) | 现行有效 | 处理未发送、已发未知、可信迟到回执和流式等待。取消金额预算仍在讨论。 |
+| [0022 用量回执与对话等待](adr/0022-budget-and-latency.md) | 现行有效 | 处理未发送、已发未知、可信迟到回执和流式等待。v4.1.0 保留三池金额硬顶。 |
 | [0023 Wiki 索引容量](adr/0023-wiki-index-enumeration.md) | 现行有效 | 主题目录单独设限，禁止按部分列表对账或跨请求复用授权。 |
+| [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | v4.1 有效 | 治理库 v25。新发送路径须另验撤权。 |
+| [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | v4.1 有效 | 独立确认、原典登记与撤权。 |
 
 ### 网页、研究与资料处理
 

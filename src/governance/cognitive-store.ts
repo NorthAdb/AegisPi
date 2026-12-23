@@ -50,6 +50,33 @@ type ItemChanges = Partial<Pick<CognitiveItem, typeof itemFields[number]>>;
 const ownerArgs = (owner: CognitiveOwner) => [owner.principalId, owner.scopeId, owner.vaultBinding] as const;
 
 export function createCognitiveStore(db: DatabaseSync) {
+  function page<T extends CognitiveItem | WikiProposal>(query: string, args: SQLInputValue[],
+    key: "item_id" | "proposal_id", limit: number, offset: number, visible?: (row: T) => boolean): T[] {
+    const order = " ORDER BY created_at DESC, " + key + " LIMIT ?";
+    if (!visible) return db.prepare(query + order + " OFFSET ?").all(...args, limit, offset) as T[];
+    // A visibility check can re-read local files and update their ledger.
+    // Close each bounded SELECT before checking. Advance by the raw sort key,
+    // but count only visible results toward either the offset or page size.
+    const next = db.prepare(query + " AND (created_at < ? OR (created_at = ? AND " + key + " > ?))" + order);
+    const rows: T[] = [];
+    const batch = Math.max(16, Math.min(64, limit));
+    let cursor: T | undefined;
+    let skip = offset;
+    while (rows.length < limit) {
+      const raw: T[] = (cursor
+        ? next.all(...args, cursor.created_at, cursor.created_at, "item_id" in cursor ? cursor.item_id : cursor.proposal_id, batch)
+        : db.prepare(query + order).all(...args, batch)) as T[];
+      for (const row of raw) {
+        if (!visible(row)) continue;
+        if (skip > 0) { skip--; continue; }
+        rows.push(row);
+        if (rows.length === limit) break;
+      }
+      if (raw.length < batch) break;
+      cursor = raw[raw.length - 1]!;
+    }
+    return rows;
+  }
   // Preserve both deduplication keys when a new network capture supersedes a failed one.
   function remember(item: CognitiveItem, note?: string) {
     db.exec("CREATE TABLE IF NOT EXISTS cognitive_capture_history(item_id TEXT PRIMARY KEY REFERENCES cognitive_items(item_id) ON DELETE CASCADE, url TEXT, digest TEXT, note TEXT)");
@@ -83,13 +110,49 @@ export function createCognitiveStore(db: DatabaseSync) {
         ORDER BY created_at DESC, item_id LIMIT 100 OFFSET ?`)
         .all(...ownerArgs(owner), since, until, offset) as CognitiveItem[];
     },
-    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; recapture?: boolean; note?: string; warnings?: readonly string[]; now?: number }) {
+    supplementOrigins(owner: CognitiveOwner, excerptId: string) {
+      return db.prepare(`SELECT item_id FROM cognitive_items JOIN cognitive_supplements ON item_id=failed_item_id
+        WHERE ${ownerWhere} AND excerpt_id=? ORDER BY cognitive_supplements.created_at, item_id`)
+        .all(...ownerArgs(owner), excerptId).map(row => String(row.item_id));
+    },
+    originalLink(item: CognitiveItem) {
+      if (item.canonical_url || item.status !== "FAILED") return item.canonical_url;
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='cognitive_capture_history'").get()) return null;
+      // A later explicit recapture moves the URL to history. It stays a
+      // display-only link, never a new fetch target or a fresh authority.
+      const row = db.prepare(`SELECT url FROM cognitive_capture_history h JOIN cognitive_supplements s
+        ON s.failed_item_id=h.item_id WHERE h.item_id=? LIMIT 1`).get(item.item_id);
+      return typeof row?.url === "string" ? row.url : null;
+    },
+    byDigest(owner: CognitiveOwner, digest: string) {
+      return db.prepare("SELECT * FROM cognitive_items WHERE " + ownerWhere + " AND content_sha256=?")
+        .get(...ownerArgs(owner), digest) as CognitiveItem | undefined;
+    },
+    enqueue(owner: CognitiveOwner, input: { url: string | null; hash: string | null; title: string; text: string | null; kind: CognitiveSource; recapture?: boolean; note?: string; warnings?: readonly string[]; now?: number },
+      supplement?: { failedId: string; verifiedId?: string }) {
       return withImmediateTx(db, () => {
+        if (supplement) {
+          const failed = getItem(owner, supplement.failedId);
+          if (input.kind !== "text" || input.url || input.recapture || !input.hash || !input.text ||
+              failed?.status !== "FAILED" || !failed.canonical_url || failed.raw_rel_path ||
+              !["batch_paste","url"].includes(failed.source_kind) || failed.injection_warnings_json !== "[]")
+            throw new Error("cognitive_item_not_ready");
+        }
+        function attach(id: string) {
+          if (supplement) db.prepare(`INSERT INTO cognitive_supplements VALUES(?,?,?)
+            ON CONFLICT(failed_item_id,excerpt_id) DO NOTHING`).run(supplement.failedId, id, input.now ?? Date.now());
+        }
         const existing = db.prepare(
           "SELECT * FROM cognitive_items WHERE principal_id = ? AND scope_id = ? AND (canonical_url = ? OR content_sha256 = ?)",
         ).get(owner.principalId, owner.scopeId, input.warnings?.length ? null : input.url, input.hash) as CognitiveItem | undefined;
         if (existing) {
           if (existing.vault_binding !== owner.vaultBinding) throw new Error("capture_vault_binding_changed");
+          if (supplement) {
+            if (existing.item_id !== supplement.verifiedId || existing.status !== "READY" ||
+                existing.injection_warnings_json !== "[]") throw new Error("cognitive_item_not_ready");
+            attach(existing.item_id);
+            return { item: existing, duplicate: true };
+          }
           if (!input.recapture || existing.status !== "FAILED" || !existing.canonical_url ||
               !["batch_paste","url"].includes(existing.source_kind)) return { item: existing, duplicate: true };
           remember(existing);
@@ -107,6 +170,7 @@ export function createCognitiveStore(db: DatabaseSync) {
           now, now, JSON.stringify(input.warnings ?? []));
         const item = getItem(owner, id)!;
         if (input.note) remember(item, input.note);
+        attach(id);
         return { item, duplicate: false };
       });
     },
@@ -124,22 +188,33 @@ export function createCognitiveStore(db: DatabaseSync) {
       });
     },
     listItems(owner: CognitiveOwner, filters: { status?: string; verdict?: string; sourceKind?: string; view?: CognitiveView;
-      hideSkipped?: boolean; materialQuery?: string; offset: number; limit: number }) {
+      hideSkipped?: boolean; materialQuery?: string; offset: number; limit: number }, visible?: (item: CognitiveItem) => boolean) {
       const views = { active: "AND dismissed_at IS NULL", dismissed: "AND dismissed_at IS NOT NULL",
         failed: "AND status = 'FAILED' AND dismissed_at IS NULL", all: "" };
       const search = filters.materialQuery;
       const material = search === undefined ? "" : `AND raw_rel_path IS NOT NULL
+        AND error_code IS NOT 'cognitive_injection_quarantined'
         AND (status = 'READY' OR (status = 'FAILED' AND injection_warnings_json = '[]'))
-        AND (instr(lower(title), lower(?)) > 0 OR instr(lower(raw_rel_path), lower(?)) > 0)`;
-      return db.prepare(`
+        AND (instr(lower(title), lower(?)) > 0 OR instr(lower(raw_rel_path), lower(?)) > 0 OR EXISTS (
+          SELECT 1 FROM json_each(CASE WHEN json_valid(triage_json) THEN
+            CASE WHEN json_type(triage_json,'$.takeaways')='array' THEN json_extract(triage_json,'$.takeaways') END
+          END) AS point WHERE point.type='text' AND instr(lower(point.value),lower(?))>0))`;
+      return page<CognitiveItem>(`
         SELECT * FROM cognitive_items WHERE ${ownerWhere} ${views[filters.view ?? "active"]}
           AND (? IS NULL OR status = ?) AND (? IS NULL OR verdict = ?) AND (? IS NULL OR source_kind = ?)
           ${filters.hideSkipped ? "AND verdict IS NOT 'skip'" : ""}
-        ${material}
-        ORDER BY created_at DESC, item_id LIMIT ? OFFSET ?
-      `).all(...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
+        ${material}`, [...ownerArgs(owner), filters.status ?? null, filters.status ?? null, filters.verdict ?? null,
         filters.verdict ?? null, filters.sourceKind ?? null, filters.sourceKind ?? null,
-        ...(search === undefined ? [] : [search, search]), filters.limit, filters.offset) as CognitiveItem[];
+        ...(search === undefined ? [] : [search, search, search])], "item_id", filters.limit, filters.offset,
+        search === undefined ? visible : item => {
+          // A combined title/body scan can quarantine even when the individual warnings are empty.
+          if (item.error_code === "cognitive_injection_quarantined") return false;
+          try {
+            const warnings: unknown = JSON.parse(item.injection_warnings_json);
+            if (!Array.isArray(warnings) || warnings.some(w => typeof w !== "string")) return false;
+          } catch { return false; }
+          return visible?.(item) ?? true;
+        });
     },
     dismiss(owner: CognitiveOwner, id: string, dismissed: boolean) {
       db.prepare("UPDATE cognitive_items SET dismissed_at = " + (dismissed ? "coalesce(dismissed_at, ?)" : "?") +
@@ -187,31 +262,8 @@ export function createCognitiveStore(db: DatabaseSync) {
       origin?: WikiProposal["origin_kind"], visible?: (row: WikiProposal) => boolean) {
       const query = "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere +
         " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?)";
-      const order = " ORDER BY created_at DESC, proposal_id LIMIT ?";
-      const args = [...ownerArgs(owner), status, status, origin ?? null, origin ?? null];
-      if (!visible) return db.prepare(query + order + " OFFSET ?").all(...args, limit, offset) as WikiProposal[];
-      // A visibility check can re-read local files and update their ledger.
-      // Close each bounded SELECT before checking. Advance by the raw sort key,
-      // but count only visible results toward either the offset or page size.
-      const next = db.prepare(query + " AND (created_at < ? OR (created_at = ? AND proposal_id > ?))" + order);
-      const rows: WikiProposal[] = [];
-      const batch = Math.max(16, Math.min(64, limit));
-      let cursor: WikiProposal | undefined;
-      let skip = offset;
-      while (rows.length < limit) {
-        const raw: WikiProposal[] = (cursor
-          ? next.all(...args, cursor.created_at, cursor.created_at, cursor.proposal_id, batch)
-          : db.prepare(query + order).all(...args, batch)) as WikiProposal[];
-        for (const row of raw) {
-          if (!visible(row)) continue;
-          if (skip > 0) { skip--; continue; }
-          rows.push(row);
-          if (rows.length === limit) break;
-        }
-        if (raw.length < batch) break;
-        cursor = raw[raw.length - 1]!;
-      }
-      return rows;
+      return page<WikiProposal>(query, [...ownerArgs(owner), status, status, origin ?? null, origin ?? null],
+        "proposal_id", limit, offset, visible);
     },
     decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
       // A revision is applied only through the fingerprint-bound WRITING transition.

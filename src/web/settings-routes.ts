@@ -132,10 +132,12 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
         config.host.config.modelSlots.some((slot) => slot.standardCatalog)) {
       return c.json({ ok: false, error: "strict_verified_model_required" }, 409);
     }
+    const previousProfile = config.operatorSettings!.get().active.trustProfile;
     try {
       if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace, config.hotApplyBudget)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
+      if (config.operatorSettings!.get().active.trustProfile !== previousProfile) config.cognitive?.quoteCheck.clear();
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (["invalid_workspace", "invalid_workspace_root", "invalid_vault_root", "vault_managed_workspace_overlap",

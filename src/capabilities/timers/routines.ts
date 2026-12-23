@@ -1,6 +1,6 @@
 import { createCognitiveStore } from "../../governance/cognitive-store.ts";
 import type { DatabaseSync } from "node:sqlite";
-import { hasConversationAccess } from "../../governance/access.ts";
+import { hasInteractiveAccess } from "../../governance/conversation-authority.ts";
 import { verifyProposalSourcesReadAuthorized } from "../../governance/policy.ts";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "../../governance/approvals.ts";
 import { canonicalJson, mintId, sha256Hex } from "../../governance/canonical.ts";
@@ -1334,7 +1334,7 @@ export function createOrUpdateRoutineDraft(
     }
 
     if (params.conversationId !== "workspace" &&
-        (!hasConversationAccess(db, params) || !verifyProposalSourcesReadAuthorized(db, params).ok)) {
+        (!hasInteractiveAccess(db, params) || !verifyProposalSourcesReadAuthorized(db, params).ok)) {
       return { ok: false, httpStatus: 403, code: "forbidden", message: "Draft conversation or sources are unavailable" };
     }
     if (params.sourceTodoId && !db.prepare(
@@ -1485,7 +1485,7 @@ export function listRoutineDraftsForConversation(
     const lineage = { ...params, scopeId: r.scope_id };
     return scope?.cancelled === 0 && isPrincipalAuthorizedForScope(scope, params.principalId) &&
       (r.conversation_id === "workspace" ||
-        (hasConversationAccess(db, lineage) && verifyProposalSourcesReadAuthorized(db, lineage).ok));
+        (hasInteractiveAccess(db, lineage) && verifyProposalSourcesReadAuthorized(db, lineage).ok));
   }).map((r) => toRoutineDraftView(db, r, params.now));
 }
 
@@ -1534,7 +1534,7 @@ function confirmRoutineDraftInTransaction(
     runtimeEpoch: row.runtime_epoch, conversationId: row.conversation_id, scopeId: row.scope_id, principalId: params.principalId,
   };
   if (row.conversation_id !== "workspace" &&
-      (!hasConversationAccess(db, lineage) || !verifyProposalSourcesReadAuthorized(db, lineage).ok)) {
+      (!hasInteractiveAccess(db, lineage) || !verifyProposalSourcesReadAuthorized(db, lineage).ok)) {
     return { ok: false, httpStatus: 403, code: "forbidden", message: "Draft conversation or sources are unavailable" };
   }
 

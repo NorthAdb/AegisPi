@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { ensureVaultStructure } from "../../src/capabilities/cognitive/vault-writer.ts";
+import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { openOperatorSettings } from "../../src/governance/operator-settings.ts";
+import { createCognitivePipeline } from "../../src/runtime/cognitive-pipeline.ts";
+import { AegisHostRuntime } from "../../src/runtime/harness.ts";
+import { createVaultWorkspace } from "../../src/runtime/vault-workspace.ts";
+import { startWebServer } from "../../src/web/server.ts";
+import { owner, tokens } from "../fakes/cognitive-fixture.ts";
+import { captureConsole, clickConsole, watchConsole } from "../support/browser-evidence.ts";
+import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
+
+const { evidenceDir } = parseTestArgs(process.argv.slice(2));
+const root = mkdtempSync(path.join(tmpdir(), "aegis-settings-refresh-"));
+const dataDir = path.join(root, "data");
+const a = path.join(root, "first"), b = path.join(root, "second");
+let host: AegisHostRuntime | undefined;
+let web: Awaited<ReturnType<typeof startWebServer>> | undefined;
+let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
+let pipeline: ReturnType<typeof createCognitivePipeline> | undefined;
+try {
+  for (const dir of [a, b]) {
+    mkdirSync(dir);
+    ensureVaultStructure(dir, dataDir);
+    writeFileSync(path.join(dir, "wiki/topics", path.basename(dir) + ".md"), "# Synthetic");
+  }
+  const operatorSettings = openOperatorSettings(dataDir, {
+    defaults: { routerModelId: "fixture", workerModelId: "fixture", routerMaxTokens: 4096, workerMaxTokens: 4096,
+      gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot: a },
+    modelChoices: ["fixture"], outputLimits: { router: 4096, worker: 4096 },
+    gmailMailboxes: [], githubWritesAvailable: false, minimumBudgetMu: () => 1,
+    validateVaultRoot(value) {
+      if (value !== a && value !== b) throw Error("invalid_vault_root");
+      return value;
+    },
+  });
+  const vaultWorkspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
+    preferences: () => operatorSettings.get().active });
+  const cognitive = pipeline = createCognitivePipeline({ host: () => host!, vault: vaultWorkspace, ...owner });
+  host = await AegisHostRuntime.start({
+    dataDir, vaultWorkspace, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
+    durableExtensions: [cognitive.extension], smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
+    beforeResume(ready) { host = ready; vaultWorkspace.attach(ready.govDb); },
+  });
+  web = await startWebServer({ host, cognitive, operatorSettings, uiMode: "stage2", port: 0, consoleToken: tokens.owner });
+  browser = await launchReliableHeadlessBrowser();
+  const { cdp } = browser;
+  await watchConsole(cdp);
+  console.log((await cdp.send<{ product: string }>("Browser.getVersion")).product);
+  const click = (selector: string) => clickConsole(cdp, selector);
+  const settings = async () => {
+    await click("[data-action=open-settings]");
+    await click("[data-settings-section=workspace]");
+  };
+  const close = async () => {
+    await cdp.waitFor("document.querySelector('[data-settings-dialog]')?.innerText.includes('已保存')");
+    await click("[aria-label=关闭设置]");
+    await cdp.waitFor("!document.querySelector('[data-settings-dialog]')");
+  };
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Page.navigate", { url: web.baseUrl });
+  await click("[data-login-token]");
+  await cdp.send("Input.insertText", { text: tokens.owner });
+  await click("[data-action=login]");
+  await cdp.waitFor("!!document.querySelector('[data-action=empty-open-capture]')");
+  // Hold a real Standard response from before the change until Strict is active.
+  await cdp.evalJs(`(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (new URL(response.url).pathname === '/api/projects/list') window.projectLists = (window.projectLists ?? 0) + 1;
+      if (new URL(response.url).pathname === '/api/conversations') {
+        if (!window.releaseOld) await new Promise(resolve => { window.releaseOld = resolve; });
+        else window.freshAccess = (await response.clone().json()).cognitiveAccess;
+      }
+      return response;
+    };
+  })()`);
+  await click("[data-nav-view=workspace]");
+  await cdp.waitFor("window.releaseOld && !!document.querySelector('[data-radar-section]')");
+  await settings();
+  await click("input[name=trust-profile][value=strict]");
+  await close();
+  await cdp.waitFor("window.freshAccess === 'read' && !document.querySelector('[data-radar-section]')");
+  await cdp.evalJs("window.releaseOld()");
+  await captureConsole(cdp, evidenceDir, "strict");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-radar-section]')"), false);
+  assert.equal(operatorSettings.get().active.trustProfile, "strict");
+  await settings();
+  await click("input[name=trust-profile][value=standard]");
+  await close();
+  await cdp.waitFor("window.freshAccess === 'standard' && !!document.querySelector('[data-radar-section]')");
+  await click("[data-vault-toggle]");
+  await cdp.waitFor("document.querySelector('[data-vault-browser]')?.innerText.includes('first.md')");
+  await click("[data-action=open-topics]");
+  await click("[data-project-new]");
+  await click("[data-project-name]");
+  await cdp.send("Input.insertText", { text: "保留合成草稿" });
+  await settings();
+  await click("input[placeholder=AegisWiki]");
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", modifiers: 2, commands: ["selectAll"] });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2 });
+  await cdp.send("Input.insertText", { text: b });
+  await cdp.evalJs("window.projectLists = 0");
+  await click("form:has(input[placeholder=AegisWiki]) button[type=submit]");
+  await close();
+  assert.equal(operatorSettings.get().active.vaultRoot, b);
+  await cdp.waitFor("window.projectLists > 0", 5000);
+  assert.equal(await cdp.evalJs("document.querySelector('[data-project-name]')?.value"), "保留合成草稿");
+  assert.equal(await cdp.evalJs("document.body.innerText.includes('first.md')"), false);
+  await click("[data-vault-toggle]");
+  await cdp.waitFor("document.querySelector('[data-vault-browser]')?.innerText.includes('second.md')");
+  await captureConsole(cdp, evidenceDir, "vault-changed");
+  assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
+  console.log("PASS Standard to Strict and back, late Standard response, Vault A to B, project draft, zero reservations");
+} finally {
+  await browser?.close();
+  await web?.close();
+  await pipeline?.stop();
+  await host?.close();
+  await rmDirWithRetry(root);
+}

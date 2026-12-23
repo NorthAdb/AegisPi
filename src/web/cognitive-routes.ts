@@ -174,6 +174,15 @@ export function registerCognitive(app: WebApp, services: Pick<RouteServices,
     service.reviewSummary(c.req.param("id") ?? "", body?.digest);
     return c.json({ ok: true }, 202);
   }));
+  app.post("/api/v3/cognitive/items/:id/supplement", bodyLimit({ maxSize: 512 * 1024 }), withCognitive(async (c, service) => {
+    if (!service.canCapture) return c.json({ ok: false, error: "cognitive_forbidden" }, 403);
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.text !== "string" || !body.text.trim() || Object.keys(body).length !== 1)
+      throw new Error("cognitive_filter_invalid");
+    if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
+    const result = service.supplement(c.req.param("id") ?? "", body.text);
+    return c.json({ ok: true, ...result }, result.duplicate ? 200 : 202);
+  }));
   app.post("/api/v3/cognitive/items/:id/retry", withCognitive((c, service) => {
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_unavailable" }, 503);
     const item = service.retry(c.req.param("id") ?? "");

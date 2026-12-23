@@ -117,7 +117,7 @@ try {
   revokeSourceReadGrant(host.govDb, { grantId: String(grant?.grant_id), now: Date.now(), reason: "fixture" });
   assert.equal(await matches("quartz"), false);
   assert.equal((await json("/api/memory/export")).noteCount, 0);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 24);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 25);
 
   for (let i = 0; i < 18; i++) await host.createManagedConversation();
   edge = await launchReliableHeadlessBrowser();
@@ -186,6 +186,10 @@ try {
   await clickConsole(cdp, '[data-nav-view="workspace"]');
   await clickConsole(cdp, '[data-nav-view="memory"]');
   await cdp.waitFor("Boolean(document.querySelector('[data-memory-editor] textarea'))");
+  await sendKeys(cdp, "[data-memory-editor] input[maxlength='160']", "Denied domain");
+  await clickConsole(cdp, "[data-memory-editor] button[type=submit]");
+  await cdp.waitFor("document.body.innerText.includes('没有此记忆域的读取权限')");
+  assert.equal(host.govDb.prepare("SELECT count(*) n FROM memory_notes WHERE title='Denied domain'").get()?.n, 0);
   assert.equal(await cdp.evalJs("document.querySelector('[data-memory-editor] textarea').value"), "Synthetic memory draft");
   assert.equal(await cdp.evalJs("window.vaultRequests"), 0, "unbound navigation must not probe Vault endpoints");
 
@@ -210,7 +214,7 @@ try {
     assert.equal(copy.stdout.trim(), "Console token copied to the clipboard.");
   }
 
-  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 24, auditCount,
+  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 25, auditCount,
     physicalRequests: stats.totalPhysicalRequests, runs: runs.map((run) => ({ status: run.status, tools: run.tool_calls_count })),
     screenshots: out, browserConfigurations: shots.length }));
 } finally {

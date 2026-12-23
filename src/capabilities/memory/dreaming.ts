@@ -11,6 +11,8 @@ import {
 } from "../../governance/policy.ts";
 import { scanBufferInMemory, type SlotMarkerSpec } from "../../governance/leak-scanner.ts";
 import { scanMemoryText } from "../../governance/scanner.ts";
+import { memorySimilarityTerms } from "./tokenizer.ts";
+export { memorySimilarityTerms };
 import { isNoteAccessible, L0_MAX_CHARS, L0_MAX_NOTES, l0Line, MemoryWriteError, writeMemoryNote, type MemoryNoteRow } from "./store.ts";
 
 const MINUTE = 60_000;
@@ -72,10 +74,13 @@ function proposalHash(kind: Kind, sources: MemorySourceVersion[], proposal: Drea
 
 function propose(db: DatabaseSync, target: Target, kind: Kind, sources: MemorySourceVersion[], now: number,
   proposal: DreamingProposal | null = null, staleSince?: number) {
-  if (!sources.every((source) => memorySourceVersionIsCurrent(db, { ...target, now }, source))) return;
   const hash = proposalHash(kind, sources, proposal);
   const revision = sha256Hex(canonicalJson([target, kind, sources, ...(proposal ? [hash] : []),
     ...(staleSince === undefined ? [] : [staleSince])]));
+  // Existing revisions have already been revalidated by tick. Do not
+  // reinsert a decided or invalidated proposal in subsequent windows.
+  if (db.prepare("SELECT 1 FROM dreaming_proposals WHERE suggestion_id=?").get(revision)) return;
+  if (!sources.every((source) => memorySourceVersionIsCurrent(db, { ...target, now }, source))) return;
   db.prepare(`INSERT OR IGNORE INTO dreaming_proposals VALUES (?, ?, ?, ?, ?, ?)`)
     .run(revision, kind, proposal?.title ?? null, proposal?.body ?? null, canonicalJson(sources), hash);
   audit(db, "dreaming_suggestion", revision, "PROPOSED", now, { ...target, kind, sources, revision, staleSince });
@@ -152,6 +157,10 @@ function ownedBy(db: DatabaseSync, actor: Actor, target: Target): boolean {
 
 function invalidate(db: DatabaseSync, id: string, suggestion: Suggestion, now: number): boolean {
   if (event(db, "dreaming_suggestion", id, "INVALIDATED")) return true;
+  if (suggestion.kind === "PROMOTE_TO_L0" && !event(db,"dreaming_suggestion",id,"DECIDED")) {
+    markDreamingSuggestionInvalid(db,id,now);
+    return true;
+  }
   const scope = { ...suggestion, now };
   if (hasActiveScopeAccess(db, scope.scopeId, scope.principalId) &&
       suggestion.sources.every((source) => memorySourceVersionIsCurrent(db, scope, source))) return false;
@@ -211,7 +220,7 @@ export function decideDreamingSuggestion(db: DatabaseSync, actor: Actor, id: str
       .get(suggestion.sources[0]!.noteId) as unknown as MemoryNoteRow;
     if (noteId && suggestion.kind === "STALE_ARCHIVE") {
       if (source.archived_at !== null || source.tier === "L0" ||
-          (source.last_recalled_at ?? source.created_at) !== suggestion.staleSince) return "conflict";
+          (source.updated_at ?? source.created_at) !== suggestion.staleSince) return "conflict";
       db.prepare("UPDATE memory_notes SET archived_at = ? WHERE note_id = ?").run(input.now, source.note_id);
       db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(source.note_id);
       noteId = source.note_id;
@@ -227,7 +236,7 @@ export function decideDreamingSuggestion(db: DatabaseSync, actor: Actor, id: str
         ? { title: "合并重复记忆", body: source.body }
         : { title: "记忆冲突审阅", body: "两条记忆的正文不同。请核对关联来源，再决定保留哪个版本。" });
       if (!cleanProposal({ title, body }, input.markers ?? [])) throw new MemoryWriteError(400, "memory_scan_blocked");
-      const tier = ["PROMOTE_TO_L0", "DEMOTE_TO_L2"].includes(suggestion.kind) ? "L0" : "L2";
+      const tier = suggestion.kind === "DEMOTE_TO_L2" ? "L0" : "L2";
       writeMemoryNote(db, { ...actor, now: input.now, noteId, domain: suggestion.domain, tier, title, body,
         operator: true, rejectUnclean: true });
       audit(db, "dreaming_output", noteId, "sources", input.now, suggestion);
@@ -243,22 +252,6 @@ export function decideDreamingSuggestion(db: DatabaseSync, actor: Actor, id: str
   if (result === "forbidden") throw new MemoryWriteError(403, "memory_forbidden");
   if (result === "conflict") throw new MemoryWriteError(409, "dreaming_conflict");
   return result;
-}
-
-export function memorySimilarityTerms(body: string): Set<string> {
-  const terms = new Set<string>();
-  const input = body.normalize("NFKC").toLowerCase().slice(0, 3000);
-  for (const match of input.matchAll(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+|[a-z0-9]+/gu)) {
-    if (/^[a-z0-9]/.test(match[0])) terms.add(match[0]);
-    else {
-      const chars = [...match[0]];
-      for (let i = 0; i + 1 < chars.length; i++) {
-        terms.add(chars[i]! + chars[i + 1]!);
-        if (i + 2 < chars.length) terms.add(chars[i]! + chars[i + 1]! + chars[i + 2]!);
-      }
-    }
-  }
-  return terms;
 }
 
 export function similarity(a: Set<string>, b: Set<string>): number {
@@ -289,16 +282,13 @@ function inspectNotes(db: DatabaseSync, target: Target, now: number, staleDays: 
     }
     if (!grant.ok || !isNoteAccessible(db, note, { ...target, now })) continue;
     const sources = [{ noteId: note.note_id, version: note.version, digest: note.content_digest, grantId: grant.grant.grant_id }];
-    const staleSince = note.last_recalled_at ?? note.created_at;
+    const staleSince = note.updated_at ?? note.created_at;
     if (note.tier !== "L0" && now - staleSince >= staleDays * DAY) {
       propose(db, target, "STALE_ARCHIVE", sources, now, null, staleSince);
     }
     if (note.note_id.startsWith("dream:")) continue;
-    if (note.tier === "L2" && note.recall_count >= 3) {
-      propose(db, target, "PROMOTE_TO_L0", sources, now, { title: note.title, body: `参见 L2 记忆 ${note.note_id}` });
-    }
     if (note.tier === "L0") {
-      const scopeUsage = db.prepare(`SELECT count(*) AS n, sum(length(note_id) + length(version) + length(title) + length(body) + 10) AS chars
+      const scopeUsage = db.prepare(`SELECT count(*) AS n, sum(length(note_id) + length(version) + length(title) + length(body) + 11) AS chars
         FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND tier = 'L0' AND deleted_at IS NULL
           AND archived_at IS NULL AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)`)
         .get(target.principalId, target.scopeId, now)!;
@@ -328,7 +318,8 @@ function inspectNotes(db: DatabaseSync, target: Target, now: number, staleDays: 
     return { group, note, terms };
   }));
   const cross: typeof pairs = [];
-  for (let i = 0; i < candidates.length; i++) {
+  // Scores cannot exceed 1. Equal scores preserve the first 12 pairs.
+  for (let i = 0; i < candidates.length && !(cross.length === 12 && cross[11]!.score === 1); i++) {
     const left = candidates[i]!;
     for (let j = i + 1; j < candidates.length; j++) {
       const right = candidates[j]!;
@@ -429,7 +420,7 @@ export class DreamingPoller {
         VALUES (?, ?, ?, ?, 'summary')
       `).run(target.runtimeEpoch, ownerTaskId, target.principalId, target.scopeId);
       try {
-        reserveBudget(db, { requestId, ...target, ownerTaskId, purpose: "summary", upperMu: 1, now: at, zone: budgetZone ?? hours.zone,
+        reserveBudget(db, { localOperation: OPERATION, requestId, ...target, ownerTaskId, purpose: "summary", upperMu: 1, now: at, zone: budgetZone ?? hours.zone,
           conversationId: ownerTaskId, binding: { operation: OPERATION, window: window.key },
           defaultTaskLimitMu: this.#options.taskLimitMu, defaultDayLimitMu: this.#options.dayLimitMu });
       } catch (err) {

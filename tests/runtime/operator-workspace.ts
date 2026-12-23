@@ -176,8 +176,10 @@ try {
     assert.match(String(await evaluate("document.querySelector('[data-workspace-files]').textContent")), /已授权送模/);
     await evaluate("document.querySelector('[data-nav-view=chat]').click()");
     await until(async () => (await evaluate("!!document.querySelector('[data-action=toggle-workspace]')")) ? true : null);
+    assert.equal(await evaluate("document.querySelector('[data-action=toggle-workspace]').textContent"), "关闭本会话所有工具");
     await evaluate("document.querySelector('[data-action=toggle-workspace]').click()");
     await until(async () => (await evaluate("document.querySelector('[data-action=toggle-workspace]')?.textContent.includes('恢复')")) ? true : null);
+    assert.equal(await evaluate("document.querySelector('[data-action=toggle-workspace]').parentElement.textContent.includes('已暂停所有工具')"), true);
     assert.equal((await (await call(access, "POST", { runtimeEpoch }, cookie)).json()).paused, true);
     await evaluate("history.back()");
     await until(async () => (await evaluate("location.hash === '#workspace' && !!document.querySelector('[data-workspace-files]')")) ? true : null);

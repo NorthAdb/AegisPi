@@ -165,11 +165,13 @@ try {
     assert.equal(task.usage.remainingMu, request.maxCostMu - count * 60);
     const sent = (await fake.stats()).records.slice(before);
     assert.deepEqual(sent.map(x => x.model), Array(count).fill(modelId));
-    const rows = db.prepare("SELECT s.request_id,b.state,b.upper_mu,b.actual_mu,b.owner_task_id,t.pi_task_id FROM research_steps s " +
+    const rows = db.prepare("SELECT b.principal_id,b.scope_id,b.root_conversation_id,b.usage_kind,s.request_id,b.state,b.upper_mu,b.actual_mu,b.owner_task_id,t.pi_task_id FROM research_steps s " +
       "JOIN research_tasks t USING(task_id,revision) JOIN budget_reservations b ON b.request_id=s.request_id " +
       "WHERE t.task_id=? AND t.revision=? AND t.owner_task_id=b.owner_task_id").all(key.taskId, key.revision);
     assert.equal(new Set(rows.map(r => r.request_id)).size, count);
     assert.equal(rows.length, count);
+    assert.ok(rows.every(r => r.principal_id === owner.principalId && r.scope_id === owner.scopeId &&
+      r.usage_kind === "model" && r.root_conversation_id === null));
     assert.ok(rows.every(r => r.state === "SETTLED" && r.upper_mu === 100 && r.actual_mu === 60 && r.pi_task_id !== null));
     assert.equal(task.steps.filter((s: Step) => s.billing?.state === "SETTLED" && s.billing.actualMu === 60).length, count);
     if (task.report) {

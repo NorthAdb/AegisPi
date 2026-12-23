@@ -52,7 +52,7 @@ export function memoryConsole(host: AegisHostRuntime, principalId: string, scope
       }
       const deduplicate = raw !== null && typeof raw === "object" && "deduplicate" in raw && raw.deduplicate === true;
       const { note, duplicate } = saveOperatorMemory(db, actor, { ...input, deduplicate });
-      return { noteId: note.note_id, version: note.version, contentDigest: note.content_digest, duplicate };
+      return { noteId: note.note_id, tier: note.tier, version: note.version, contentDigest: note.content_digest, duplicate };
     },
     decide: (id: string, action: "accept" | "ignore", revision: string) =>
       decideDreamingSuggestion(db, actor, id, { action, revision, now, markers: host.config.vault.registeredSlotMarkersForAudit() }),

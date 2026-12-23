@@ -16,6 +16,32 @@ node tests/wiki/approval.ts
 
 Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行。涉及页面时先构建 web。所有默认入口用合成数据。不要在测试中连接个人 Vault 或注入真实凭据。
 
+<a id="v41-ci"></a>
+
+## v4.1 候选版双端新增回归
+
+在完整 Git 历史和锁定依赖下先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。当前每端 25 个新增入口及两条 `schema-upgrades.ts` 参数组合（`25 20`、`25 24`）。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 对照 v4.0.1 至 HEAD 的新增测试文件和参数，新增入口需显式登记。该组不替代完整 CI。
+
+单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`，影子归属用 `runtime/shadow-replay`（需 Docker CLI，连接脚本内的本机替身）。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-4)。
+
+<a id="v41-access"></a>
+
+## v4.1 候选版授权与恢复专项
+
+单项运行 `node tests/runtime/source-replay.ts`（SSE 回放与活跃流）、`node tests/runtime/conversations.ts`（后台资格和普通会话）、`node tests/runtime/project-disclosure.ts`（并发拒绝）、`node tests/runtime/project-quote.ts`（一次确认生命周期）或 `node tests/memory/v41-resident.ts`（域读权）。涉及浏览器先执行 `npm.cmd --prefix web run build`，按需串行运行 `node tests/browser/workspace-and-memory.ts`、`node tests/browser/project-fallback.ts`、`node tests/browser/projects.ts`。详细覆盖与未验证项见[第一批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-1)。
+
+## v4.1 候选版交互专项
+
+[补充批](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-5)用 `node tests/memory/v41-recall.ts` 核对指定域、双字查询及稀疏命中检查次数，耗时仅作观察。`node tests/governance/project-store.ts` 验证摘录不能充当翻页父链接。构建后用 `node tests/browser/usage.ts` 验证丢失创建回执、首发 503 后切换视图并用原稿重试、页首跳转用量后的焦点与用量缺口，`node tests/inbox/supplement.ts` 验证重复补贴提示及迟到响应。
+
+构建 web 后串行运行 `node tests/browser/settings-refresh.ts`（信任档、双目录、迟到响应）、`node tests/inbox/supplement.ts`（筛选、定位和补贴）、`node tests/browser/project-fallback.ts`（重解析、双标签冲突和撤权）、`node tests/browser/projects.ts`（提示、草稿、原句核对及刷新）。可加 `--evidence-dir <临时目录>` 留存截图。见[第三批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-3)。
+
+<a id="v41-quality"></a>
+
+## v4.1 核心业务与数据质量专项
+
+按影响逐项执行 `node tests/<路径>.ts`。提示规则用 `governance/project-match`，队列和复发用 `follow/project-watch`，真实来源与重开用 `governance/project-sources`，HTTP 和撤权用 `inbox/project-events`。记忆用 `memory/v41-recall`，材料分页和待审原典用 `inbox/material-search`、`wiki/review-browser`，单篇投递用 `inbox/capture-batch` 和 `inbox/cognitive-pipeline`。模型外层终态与用量用 `runtime/project-disclosure`。见[第二批记录](../docs/planning/V4.1.0-GEMINI-REVIEW.md#batch-2)。
+
 ## 从改动找到测试
 
 | 改了什么 | 快速分组或单独命令 | 继续定位 |
@@ -56,9 +82,10 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 - `node tests/suites/regression.ts --check-foundation` 只检查分层、文件完整性与冻结路径。
 - `node tests/suites/regression.ts --evidence-dir <新的绝对路径>` 串行运行基础检查、运行时、浏览器、沙箱、演示和兼容回归。总表为 `regression-summary.json`，按功能列出 `functionalSuites`、`workflow-demo` 和 `historicalRegressions`。单项结果为 `<功能>-result.json`，子套件另写 `<功能>-evidence.json` 或 `<功能>-summary.json`。故障定位看 command 和 stderrTail。
-- `node tests/check.ts compatibility --run` 独立运行 Windows CI 的兼容检查。研究控制器不再嵌套执行这组命令。
+- `node tests/check.ts compatibility --run` 保留本机 22 项兼容检查。Windows CI 的 `compatibility-ci` 单跑其中 20 项，另外两项迁移由双端 `v41` 执行。研究控制器不再嵌套执行这组命令。
 - `node tests/suites/research.ts --baseline <知识库签收检出> --out <新目录>` 对照 `fe8f8232d09785f55d68a9df51518ed5129d9c50`。
 - `node tests/suites/follow.ts --baseline <研究签收检出> --out <新目录>` 对照 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`，含跨功能工作流。
+- 本地 research、follow 组分别包含 `node tests/research/storage.ts` 和 `node tests/follow/migration.ts`。需要 git、tar 及上面两份历史提交。用[同版初始化器和预算写入器](support/historical-governance.ts)准备 v22、v23 旧账，再用候选程序升级。保留升级前逐表快照、事务中断与重开验证。
 - 双检出必须干净、各自安装两套锁定依赖并构建 web。Windows 验证 Edge 和 Chrome，Linux 要有中日韩字体。截图自动校验不能代替真人评审。
 
 ## Docker 与性能

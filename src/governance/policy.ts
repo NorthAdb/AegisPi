@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { liveProject, projectRecord } from "./project-disclosure.ts";
 import type { VaultOwner } from "./vault-ledger.ts";
 import { mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
@@ -499,7 +500,9 @@ export function markDreamingSuggestionInvalid(db: DatabaseSync, id: string, now:
     SELECT json_extract(details_json, '$.noteId') AS noteId FROM audit_events
       WHERE entity_type = 'dreaming_suggestion' AND entity_id = ? AND event_key = 'DECIDED'
   `).get(id)?.noteId;
-  if (typeof noteId !== "string") return;
+  // Archiving returns the original note's id. Invalidation may tombstone
+  // only the derived output created for this particular suggestion.
+  if (noteId !== "dream:" + id) return;
   db.prepare("UPDATE memory_notes SET deleted_at = COALESCE(deleted_at, ?) WHERE note_id = ?").run(now, noteId);
   db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(noteId);
   db.prepare("INSERT OR IGNORE INTO memory_tombstones(note_id, deleted_at, reason) VALUES (?, ?, 'dreaming_source_invalidated')")
@@ -559,6 +562,7 @@ export function checkRecordedSourceReadStillAuthorized(
     source: ConversationSourceRow;
     visited?: Set<string>;
     vaultDestination?: VaultDestination;
+    destinationConversation?: string;
     now?: number;
   },
 ): { ok: true } | { ok: false; code: "source_read_revoked"; blockedSource: { sourceType: string; sourceId: string; title: string }; reason: string } {
@@ -569,6 +573,14 @@ export function checkRecordedSourceReadStillAuthorized(
   visited.add(params.source.record_id);
 
   const src = params.source;
+  // ADR-0024: neither a link nor a wildcard is a project disclosure grant.
+  if (src.source_type === "project_context") {
+    if ((!params.destinationConversation || params.destinationConversation===src.conversation_id) &&
+        liveProject(db,src,params,params.vaultDestination)) return {ok:true};
+    return { ok: false, code: "source_read_revoked",
+      blockedSource: { sourceType: src.source_type, sourceId: "", title: "" },
+      reason: "Project context authority unavailable." };
+  }
   const meta = JSON.parse(src.metadata_json || "{}") as Record<string, unknown>;
 
   if (src.source_type === "memory") {
@@ -725,6 +737,8 @@ export function checkRecordedSourceReadStillAuthorized(
       scopeId: params.scopeId,
       source: parentRow,
       visited,
+      vaultDestination: params.vaultDestination,
+      destinationConversation: params.destinationConversation ?? src.conversation_id,
       now: params.now,
     });
     if (!parentCheck.ok) {
@@ -996,6 +1010,16 @@ export function matchesWorkspaceDisclosureGrant(
       (grant.source_type === "workspace_read" && grant.source_id === workspaceModelSourceId(sourceId, digest, root)));
 }
 
+export function projectToolAllowed(db:DatabaseSync,runtimeEpoch:string,conversationId:string,
+  owner:{principalId:string;scopeId:string}) {
+  const source = projectRecord(db,runtimeEpoch,conversationId);
+  if (!source) return true;
+  const consent = liveProject(db,source,owner);
+  return !!consent && checkConversationModelDisclosure(db,{
+    ...owner,runtimeEpoch,conversationId,...consent.destination,
+  }).ok;
+}
+
 export function checkConversationModelDisclosure(
   db: DatabaseSync,
   params: {
@@ -1043,7 +1067,7 @@ export function checkConversationModelDisclosure(
     if (src.source_type === "worker_output") continue;
 
     // Web-connected accounts require a separate grant for the exact connection and model destination.
-    if (src.source_type === "vault_read") continue;
+    if (src.source_type === "vault_read" || src.source_type === "project_context") continue;
     const { operatorConnectionId: connectionId, operatorWorkspaceRoot } = JSON.parse(src.metadata_json) as {
       operatorConnectionId?: string;
       operatorWorkspaceRoot?: string;

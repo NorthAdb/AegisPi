@@ -1,4 +1,4 @@
-import { isShadowConversation } from "../governance/conversation-authority.ts";
+import { isExecutionConversation } from "../governance/conversation-authority.ts";
 import { bodyLimit } from "hono/body-limit";
 import {
   computeActiveSkillSetHash,
@@ -92,7 +92,7 @@ export function registerSkills(app: WebApp, services: Pick<RouteServices,
     let lockKey: string | undefined;
 
     if (convId) {
-      if (isShadowConversation(config.host.govDb, convId)) return c.json({ ok: false, code: "forbidden" }, 403);
+      if (isExecutionConversation(config.host.govDb, { runtimeEpoch: config.host.runtimeEpoch, conversationId: convId })) return c.json({ ok: false, code: "forbidden" }, 403);
       const convScope = config.host.govDb
         .prepare(
           "SELECT scope_id, principal_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?",

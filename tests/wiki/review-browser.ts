@@ -1,3 +1,4 @@
+import { verifyProjectReturn } from "../support/project-viewer.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -37,6 +38,25 @@ try {
   const list = async () => (await api.json("/wiki/proposals")).proposals as { id: string; status: string; originId: string }[];
   const first = await eventually(async () => (await list()).find(row => row.originId === capture.items[0].id));
   assert.equal(first.status, "NEEDS_REVIEW");
+  // A rejected draft must not hide the archived, independently readable original.
+  const project = async (op:string, body:object) => {
+    const response = await fetch(api.origin+"/api/projects/"+op,{method:"POST",
+      headers:{origin:api.origin,cookie:api.cookie,"content-type":"application/json"},body:JSON.stringify(body)});
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const {projectId} = await project("save",{action:"create",name:"平台验证",goal:"",receipt:"create"});
+  const original = await eventually(async () =>
+    (await project("search",{kind:"material",exactId:first.originId})).sources[0]);
+  assert.ok(original.excerpt.includes(statement));
+  assert.ok(!original.excerpt.includes("只支持 Windows"));
+  await project("save",{projectId,action:"link",receipt:"link",expectedRevision:1,
+    source:{kind:"material",id:original.id,version:original.version}});
+  const linked = (await project("detail",{projectId})).project.sources;
+  assert.equal(linked.length,1);
+  assert.equal(linked[0].version,original.version);
+  assert.equal((await list()).find(row=>row.id===first.id)?.status,"NEEDS_REVIEW");
+  console.log("PASS NEEDS_REVIEW: original visible and linked, draft excluded");
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   const size = (width: number, height: number) => cdp.send("Emulation.setDeviceMetricsOverride",
@@ -119,6 +139,20 @@ try {
   assert.equal(await cdp.evalJs("window.writes"), 1);
   assert.equal(await cdp.evalJs("window.persisted"), false);
   assert.ok(readFileSync(path.join(vault, target), "utf8").startsWith(previous + statement));
+  await select('[data-nav-view="workspace"]');
+  const wiki = (await project("search",{kind:"wiki",exactId:target})).sources[0];
+  assert.equal(wiki.id,target);
+  const detail = async () => (await project("detail",{projectId})).project;
+  await project("save",{projectId,action:"link",receipt:"wiki",expectedRevision:(await detail()).revision,
+    source:{kind:"wiki",id:target,version:wiki.version}});
+  const link = (await detail()).sources.find((s:{id:string})=>s.id===target);
+  await select("[data-action=open-topics]");
+  await select("[data-project-id]");
+  await verifyProjectReturn(cdp,link.linkId,"document.querySelector('[data-vault-browser]')?.innerText.includes('Quartz 2.0 支持 Linux')");
+  await snap("applied-return");
+  assert.ok(link.activities.some((a:{version:string})=>a.version===next.id));
+  await select('[data-nav-view="approvals"]');
+  await select('[data-inbox-tab="proposals"]');
   for (const [topic, action] of decisions) {
     const rel = "wiki/topics/" + topic + ".md";
     const filename = path.join(vault, rel);
@@ -175,6 +209,8 @@ try {
   await cdp.waitFor("!!document.querySelector('[data-view-panel=workspace]') && document.body.innerText.includes('Jasper 8.4')");
   assert.equal(await cdp.evalJs("window.writes"), 3);
   assert.equal(await cdp.evalJs("window.persisted"), false);
+  assert.deepEqual((await project("search",{kind:"wiki",exactId:target})).sources,[]);
+  assert.ok(!(await detail()).sources.some((s:{id:string})=>s.id===target));
   console.log(JSON.stringify({ status: "PASS", rebuilt: true, approved: 1, rejected: 1, stale: 1, conflictSaved: 1, referenceInStorage: false }));
 } finally {
   await browser?.close();

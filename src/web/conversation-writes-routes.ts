@@ -1,3 +1,4 @@
+import { writeAuditEvent } from "../governance/db.ts";
 import { setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { bodyLimit } from "hono/body-limit";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
@@ -46,6 +47,8 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       slotName?: "router" | "worker";
       scopeId?: string;
       title?: unknown;
+      firstChatKey?: unknown;
+      runtimeEpoch?: unknown;
     };
     const title = body.title;
     if (title !== undefined && (typeof title !== "string" || !title.trim() || Array.from(title).length > 80 ||
@@ -58,11 +61,33 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
         return c.json({ error: "forbidden_scope" }, 403);
       }
     }
+    // Reserve the empty-state creation before crossing into Pi. If interrupted
+    // between the two commits, require inspection instead of creating twice.
+    const epoch = config.host.runtimeEpoch;
+    const receipt = { entityType: "first_chat", entityId: JSON.stringify([epoch, session.principalId, body.firstChatKey]) };
+    if (body.firstChatKey !== undefined) {
+      if (typeof body.firstChatKey !== "string" || !/^ui2-[a-f0-9-]{36}$/.test(body.firstChatKey) ||
+          body.runtimeEpoch !== epoch || body.slotName !== "router" || body.scopeId !== undefined || title !== undefined)
+        return c.json({ error: "invalid_first_chat" }, 400);
+      if (!writeAuditEvent(config.host.govDb, { ...receipt, eventKey: "begin", eventType: "first_chat_started", occurredAt: nowFn() })) {
+        const id = config.host.govDb.prepare(`SELECT evidence_ref FROM audit_events
+          WHERE entity_type=? AND entity_id=? AND event_key='created'`).get(receipt.entityType, receipt.entityId)?.evidence_ref;
+        if (typeof id !== "string") return c.json({ error: "creation_unconfirmed" }, 409);
+        if (!verifyActiveEpochConversationAccess(id, session.principalId)) return c.json({ error: "forbidden" }, 403);
+        return c.json({ ok: true, conversationId: id, runtimeEpoch: epoch,
+          budgetTaskId: config.host.getConversationBudgetTaskId(id, epoch) });
+      }
+    }
     const conv = await config.host.createManagedConversation({
       principalId: session.principalId,
       slotName: body.slotName,
       scopeId: body.scopeId,
     });
+    if (body.firstChatKey !== undefined) {
+      if (config.host.runtimeEpoch !== epoch) return c.json({ error: "creation_unconfirmed" }, 409);
+      writeAuditEvent(config.host.govDb, { ...receipt, eventKey: "created", eventType: "first_chat_created",
+        occurredAt: nowFn(), evidenceRef: String(conv.id) });
+    }
     if (conversationManagement && typeof title === "string") {
       config.host.updateConversationDetails({ conversationId: String(conv.id), principalId: session.principalId,
         runtimeEpoch: config.host.runtimeEpoch }, { title: title.trim() });

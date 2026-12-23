@@ -1,3 +1,6 @@
+import { ProjectHighlight } from "./ProjectLinks";
+import { FirstChat, RecentProjects } from "./FirstChat";
+import { ChatProject } from "./ChatProject";
 import { SelectField } from "../components/SelectField";
 import { Money, useMoney, exactMoney } from "../client/money";
 import { billLabel, hasBill } from "../client/billing";
@@ -68,10 +71,12 @@ interface ChatViewProps {
   onDraftChange: (content: string, expected?: string) => void;
   initialPaths?: string[];
   onConsumePaths: () => void;
-  onCreateConversation: (draft?: string, title?: string, paths?: string[]) => Promise<void>;
-  onBranchCreated: (from: string, id: string) => void;
+  onCreateConversation: (draft?: string, title?: string, paths?: string[],
+    project?:{projectId:string;revision:number;fromLinkId:string}) => Promise<void>;
+  onBranchCreated: (from: string | null, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
+  onProject: (id: string) => void;
   onOpenCapture?: () => void;
   onResearch?: () => void;
   settingsOpen?: boolean;
@@ -80,7 +85,7 @@ interface ChatViewProps {
   onOpenModelSettings?: () => void;
   onThinking: (state: { conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null) => void;
   onOpenAuditLog?: (target: { runId: string }) => void;
-  runTarget?: { runId?: string; triggerId?: string };
+  runTarget?: { runId?: string; triggerId?: string; entryId?: number };
   creatingConversation: boolean;
   onSubmitted: (id: string, epoch: string) => Promise<void>;
   onBudgetRefresh: () => Promise<void>;
@@ -99,6 +104,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onBranchCreated,
   onToast,
   onOpenMemory,
+  onProject,
   onOpenCapture,
   onResearch,
   onOpenWorkspaceSettings, settingsOpen,
@@ -109,6 +115,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   runTarget,
   creatingConversation, onSubmitted, onBudgetRefresh, onGlobalRefresh,
 }) => {
+  // A revoke triggers SSE resync and temporarily unmounts the snapshot controls.
+  const projectKey = JSON.stringify([principalId,activeRuntimeEpoch,selectedConversationId]);
+  const [revokedProjectKey,setRevokedProjectKey] = useState<string>();
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const selected = conversations.find((c) => c.conversationId === selectedConversationId);
@@ -188,6 +197,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
       (event.target as HTMLElement).closest("button")) event.preventDefault();
   };
   const [showLatest, setShowLatest] = useState(false);
+  function syncFollowLatest(stream: HTMLDivElement) {
+    followLatest.current = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
+    setShowLatest(!followLatest.current);
+  }
   const selectedScope = selected?.scopeId;
   const modelTest = selectedScope?.startsWith("scope:model-test:") ?? false;
   const lastUserIndex = snapshot?.messages.map((message) => message.role).lastIndexOf("user") ?? -1;
@@ -231,10 +244,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => { active = false; };
   }, []);
 
+  const visitedTarget = useRef<typeof runTarget>(undefined);
   useLayoutEffect(() => {
     const stream = chatStream.current;
+    if (stream && runTarget?.entryId !== undefined && runTarget !== visitedTarget.current &&
+        snapshotConversationId && snapshotConversationId === selectedConversationId) {
+      visitedTarget.current = runTarget;
+      const entry = stream.querySelector<HTMLElement>('[data-chat-entry="' + runTarget.entryId + '"]');
+      if (entry) {
+        entry.tabIndex = -1;
+        entry.focus({preventScroll:true});
+        entry.scrollIntoView({block:"center",behavior:"instant"});
+        syncFollowLatest(stream);
+        return;
+      }
+      onToast("当前对话未显示关联消息，请返回项目核对原摘录。");
+    }
     if (stream && followLatest.current) stream.scrollTop = stream.scrollHeight;
-  }, [snapshot]);
+  }, [snapshot, runTarget, selectedConversationId]);
 
   useEffect(() => {
     if (reservationStates) void onBudgetRefresh().catch(() => {});
@@ -657,17 +684,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         </div>
 
+        {selectedConversationId && !modelTest && <ProjectHighlight compact open={onProject} />}
+        {foreground && selectedConversationId && snapshotConversationId===selectedConversationId && !modelTest &&
+          (revokedProjectKey === projectKey
+          ? <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>
+          : (snapshot?.revokedSourceCount ?? 0) > 0
+          ? <p role="status" data-chat-unavailable className="text-xs px-4 py-2">此对话的部分来源已不可用。请新建对话继续。</p>
+          : <ChatProject key={projectKey} onRevoked={() => setRevokedProjectKey(projectKey)}
+            conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
+            nextPage={(projectId,revision,fromLinkId)=>void onCreateConversation(undefined,undefined,undefined,{projectId,revision,fromLinkId})}
+            disabled={!canChangeHistory || creatingConversation} />)}
         {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 
         {/* Stream Body */}
         <div
           data-chat-stream
           ref={chatStream}
-          onScroll={(event) => {
-            const stream = event.currentTarget;
-            followLatest.current = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 48;
-            setShowLatest(!followLatest.current);
-          }}
+          onScroll={event => syncFollowLatest(event.currentTarget)}
           className="chat-transcript flex-1 overflow-y-auto custom-scroll"
         >
           {!selectedConversationId && (
@@ -675,9 +708,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <div className="space-y-1.5">
                 <h2 className="text-lg font-bold text-ink">今天想一起处理什么？</h2>
                 <p className="text-sm text-muted leading-relaxed">
-                  新建对话开始提问，或把链接和摘录投递到知识收件箱。
+                  直接提问，或把链接和摘录投递到知识收件箱。
                 </p>
               </div>
+              <FirstChat value={chatInput} change={setChatInput} principal={principalId} epoch={activeRuntimeEpoch}
+                disabled={creatingConversation} open={id => onBranchCreated(null, id)} settings={onOpenModelSettings} />
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                 <Button
                   type="button"
@@ -714,6 +749,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </Button>
                 )}
               </div>
+              <RecentProjects open={onProject} />
+              <ProjectHighlight open={onProject} />
             </div>
           )}
 
@@ -734,7 +771,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="chat-compaction-body"><ChatMarkdown text={compactionSummary} /></div>
                 </details>
               ) : <>
-                <div className="chat-user-message" data-message-role="user">
+                <div className="chat-user-message" data-message-role="user" data-chat-entry={turn.user.entryId}>
                   {userRedacted ? (
                     <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span>
                   ) : userPlainText}
@@ -773,8 +810,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   : extractPlainMessageText(message.content);
                 if (!message.failed && !message.truncated && !content.trim()) return null;
                 const answerRedacted = content.trim() === REDACTED_MARKER;
-                return <div className="chat-answer" data-message-role={message.role} key={index}>
-                  {message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。</p></> :
+                return <div className="chat-answer" data-message-role={message.role} data-chat-entry={message.entryId} key={index}>
+                  {message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
                     message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
@@ -812,6 +849,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {snapshot?.livePartial && (
             <div data-live-partial className="chat-answer" aria-label="实时流式生成中">
               <div data-live-partial-text><ChatMarkdown text={snapshot.livePartial.text} /></div>
+              {snapshot.livePartial.pendingText && !snapshot.livePartial.text &&
+                <span className="text-sm text-muted">正在保存首段…</span>}
             </div>
           )}
 
@@ -908,7 +947,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
 
         {/* Composer */}
-        <div className="chat-composer" data-attachment-drop={draggingFiles || undefined} onPointerDown={keepComposerFocus}
+        {selectedConversationId && <div className="chat-composer" data-attachment-drop={draggingFiles || undefined} onPointerDown={keepComposerFocus}
           onDragOver={(event) => {
             if (!attachmentEnabled || !event.dataTransfer.types.includes("Files")) return;
             event.preventDefault();
@@ -981,8 +1020,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </p>
             )}
             {workspaceAccess && workspaceAccess.id === selectedConversationId && !modelTest &&
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后禁止本会话新增工作区与知识库工具读取。已有对话内容保留。">
-                工作区与知识库 · {workspaceAccess.paused ? "已关闭自动读取" : "按授权读取"}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted" title="关闭后本会话不能调用任何工具，包括读取文件和网页。已有对话内容保留。">
+                {workspaceAccess.paused ? "本会话已暂停所有工具" : "工具按授权使用"}
                 {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={onOpenWorkspaceSettings}>查看授权</button>}
                 <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}
                   onClick={async () => {
@@ -992,9 +1031,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       if (!data.ok) throw new Error();
                       if (data.paused) setReferences([]);
                       setWorkspaceAccess(current => current?.id === workspaceAccess.id ? { ...current, paused: data.paused } : current);
-                    } catch { setChatError("工作区权限更新未确认，请刷新核对。"); }
+                    } catch { setChatError("本会话的工具状态未确认，请刷新核对。"); }
                     finally { setSwitchingAccess(false); }
-                  }}>{workspaceAccess.paused ? "恢复本会话读取" : "仅本会话关闭"}</button>
+                  }}>{workspaceAccess.paused ? "恢复本会话工具" : "关闭本会话所有工具"}</button>
               </div>}
             {memoryContext?.available && !modelTest && selectedScope === memoryContext.scopeId && memoryContext.notes.length > 0 && (
               <details className="mb-2 text-xs text-muted">
@@ -1107,12 +1146,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {settledMu !== undefined && <span>会话已结算 <Money mu={settledMu} /></span>}
               {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark className="inline-flex items-center gap-2"
                 title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
-                上下文 {contextPercent}%{contextPercent >= 75 ? " · 建议翻页" : ""}
+                上下文约 {contextPercent}%{contextPercent >= 75 ? (snapshot?.handoffAvailable
+                  ? " · 可继续，压缩或摘要翻页会调用模型" : " · 可继续，压缩会调用模型") : ""}
                 <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
               </span>}
               {snapshot?.handoffAvailable && Boolean(turns.length) &&
                 <Button hierarchy="secondary" data-action="conversation-handoff" disabled={!canChangeHistory}
-                  onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "翻页到新对话"}</Button>}
+                  onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "摘要翻页到新对话"}</Button>}
             </Composer.Footer>
             <div className="composer-status" role="status">
               {!foreground?.running && snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token title="上次模型请求，可能包含思考">首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
@@ -1122,7 +1162,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 snapshot?.messages.at(-1)?.role !== "assistant" && <span>{chatFeedback}</span>}
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       <ActivityPanel turn={focusedActivity} onClose={() => setActivityTurn(undefined)}

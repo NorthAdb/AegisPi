@@ -73,10 +73,14 @@ try {
     if (appEvents) {
       await observe("memory_updated");
       events = "";
-      const saved = await fetch(api.origin + "/api/memory", { method: "POST", headers: { origin: api.origin,
+      const save = (domain?: string) => fetch(api.origin + "/api/memory", { method: "POST", headers: { origin: api.origin,
         cookie: api.cookie, "content-type": "application/json" }, body: JSON.stringify({
-        title: "Synthetic app stream note", body: "Synthetic note content", tier: "L2", domain: "general",
+        title: "Synthetic app stream note", body: "Synthetic note content", tier: "L2", domain,
       }) });
+      const denied = await save("general");
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).error, "memory_domain_forbidden");
+      const saved = await save();
       assert.equal(saved.status, 200);
       await observe("memory_updated");
       assert.doesNotMatch(events, /Synthetic (?:app stream note|note content)/u);
@@ -106,6 +110,7 @@ try {
     assert.equal((await api.json("/wiki/proposals/" + first.id + "/apply", { reviewRef: firstReview.reviewRef })).proposal.status, "APPLIED");
     await observe("wiki_proposal_updated");
     assert.equal((await api.json("/cognitive/items/search", { query: "raw/" })).items[0].id, first.originId);
+    assert.equal((await api.json("/cognitive/items/search", { query: "Stable Quartz concepts" })).items[0].id, first.originId);
     assert.equal((await api.json("/cognitive/items?status=READY&source_kind=batch_paste")).items.length, 1);
 
     await fake.queue({ scripts: [response(router, triage()), response(worker, { content: "# Pulsar\nPulsar timing overview\n", summary: "Pulsar timing" })] });

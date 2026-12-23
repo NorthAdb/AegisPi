@@ -365,7 +365,7 @@ try {
     settings.update({ vaultRoot: vault });
     assert.equal(execute(protectedFile, switched).denied, true);
     assert.equal(checkConversationModelDisclosure(db, { ...switched, ...destination }).ok, false);
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 24);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 25);
   } finally { db.close(); }
   await checkLiveSettings();
   console.log(JSON.stringify({ status: "PASS", platform: process.platform, node: process.version, sqlite: process.versions.sqlite,

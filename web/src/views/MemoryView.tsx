@@ -10,16 +10,21 @@ import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-draft
 import { BudgetCharts } from "../components/BudgetCharts";
 import { SortableTable } from "../components/SortableTable";
 
+import { UsagePanel } from "./UsagePanel";
+
 interface MemoryViewProps {
+  selectedId: string | null;
+  selectedEpoch: string;
   vaultEnabled: boolean;
   principalId: string;
   runtimeEpoch: string;
   onToast: (msg: string) => void;
 }
 
-export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, principalId, runtimeEpoch }) => {
+export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, principalId, runtimeEpoch, selectedId, selectedEpoch }) => {
   const money = useMoney();
   const editorRef = useRef<HTMLFormElement>(null);
+  const usageHeading = useRef<HTMLHeadingElement>(null);
   const [memory, setMemory] = useState<MemoryResponse | null>(null);
   const [budget, setBudget] = useState<BudgetSummary | null>(null);
   const [query, setQuery] = useState("");
@@ -29,8 +34,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
   const [savingDisclosure, setSavingDisclosure] = useState(false);
   const [memoryExportPreview, setMemoryExportPreview] = useState<string | null>(null);
   const key = draftKey(principalId, runtimeEpoch, "", "memory");
-  const [editor, updateEditor] = useState<MemoryEditor | null>(() => readDraft<MemoryEditor>(key) ?? null);
-  function setEditor(next: MemoryEditor | null) {
+  type EditorDraft = MemoryEditor & { originalTier?: MemoryTier };
+  const [editor, updateEditor] = useState<EditorDraft | null>(() => readDraft<EditorDraft>(key) ?? null);
+  function setEditor(next: EditorDraft | null) {
     updateEditor(next);
     if (next) writeDraft(key, next);
     else clearDraft(key);
@@ -83,7 +89,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
         onSaved?.();
         onToast((data as { duplicate?: boolean }).duplicate ? "已存在相同内容的记忆，未重复保存。" : success);
       } else {
-        onToast(status === 409 ? "记录已变化，请复核刷新后的状态。" :
+        onToast(data.error === "memory_l0_budget_exceeded" ? "常驻记忆超过条数或字符上限。请缩短内容或先整理已有记忆。" :
+          data.error === "memory_domain_forbidden" ? "没有此记忆域的读取权限，请选择有权读取的域。" :
+          status === 409 ? "记录已变化，请复核刷新后的状态。" :
           data.error === "memory_scan_blocked" ? "内容未通过安全扫描，请修改后再保存。" : "操作未完成，请检查输入和权限。");
       }
       await loadAll(activeQuery.current);
@@ -136,6 +144,11 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
           <PageHeader.Row>
             <PageHeader.Title level={1}>记忆与成本</PageHeader.Title>
             <PageHeader.Actions className="memory-actions">
+            <Button hierarchy="tertiary" type="button" data-action="show-usage"
+              onClick={() => {
+                usageHeading.current?.focus({ preventScroll: true });
+                usageHeading.current?.scrollIntoView({ block: "start" });
+              }}>查看 Token 用量</Button>
             {scopeId && (
               <Button hierarchy="tertiary" type="button" className="px-3 py-1.5 rounded-lg bg-solid text-on-solid font-medium"
                 data-action="new-memory"
@@ -176,15 +189,20 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
           <form ref={editorRef} data-memory-editor className="bg-canvas border border-line rounded-xl p-4 space-y-3 text-sm"
             onSubmit={(event) => {
               event.preventDefault();
-              void mutate(() => api.saveMemory(scopeId, editor.noteId ? editor : { ...editor, deduplicate: true }),
+              const { originalTier: _originalTier, ...input } = editor;
+              void mutate(() => api.saveMemory(scopeId, input.noteId ? input : { ...input, deduplicate: true }),
                 "记忆已保存。", () => setEditor(null));
             }}>
             <h3 className="font-bold text-ink">{editor.noteId ? "编辑记忆" : "新建记忆"}</h3>
             <div className="grid sm:grid-cols-2 gap-3">
               <label className="grid gap-1">层级
-                <SelectField value={editor.tier} disabled={Boolean(editor.noteId)} className="rounded-lg border border-line p-2"
-                  onChange={(event) => setEditor({ ...editor, tier: event.target.value as MemoryTier })}>
-                  <option value="L0">L0</option><option value="L1">L1</option><option value="L2">L2</option>
+                <SelectField value={editor.tier} disabled={Boolean(editor.noteId && (editor.originalTier ?? editor.tier) === "L0")}
+                  className="rounded-lg border border-line p-2"
+                  onChange={(event) => setEditor({ ...editor, originalTier: editor.originalTier ?? editor.tier,
+                    tier: event.target.value as MemoryTier })}>
+                  <option value="L0">L0 · 常驻</option>
+                  {(["L1", "L2"] as const).filter(tier => !editor.noteId || tier === (editor.originalTier ?? editor.tier))
+                    .map(tier => <option value={tier} key={tier}>{tier}</option>)}
                 </SelectField>
               </label>
               <label className="grid gap-1">域
@@ -192,6 +210,12 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
                   onChange={(event) => setEditor({ ...editor, domain: event.target.value })} />
               </label>
             </div>
+            {editor.tier === "L0" && (
+              <p className="text-xs text-muted" data-memory-resident>
+                保存后将加入该域的自动记忆。模型只能使用已获授权的内容，旧版本的单独授权不会延续。
+                {memory.l0Snapshot.budgetStatus && <span className="block mt-1">{memory.l0Snapshot.budgetStatus}</span>}
+              </p>
+            )}
             <label className="grid gap-1">标题
               <input required maxLength={160} value={editor.title} className="rounded-lg border border-line p-2"
                 onChange={(event) => setEditor({ ...editor, title: event.target.value })} />
@@ -446,6 +470,8 @@ export const MemoryView: React.FC<MemoryViewProps> = ({ vaultEnabled, onToast, p
             </div>
           </div>
 
+          <h2 ref={usageHeading} tabIndex={-1} className="scroll-mt-4">Token 用量</h2>
+          <UsagePanel key={JSON.stringify([principalId,selectedEpoch,selectedId])} id={selectedId} epoch={selectedEpoch} />
           <h2>预算与成本</h2>
           <div className="space-y-5 min-w-0">
             {budget?.poolTotals && (

@@ -1,3 +1,6 @@
+import { hasInteractiveAccess } from "../governance/conversation-authority.ts";
+import { parseCookieHeader, validateWebSession } from "./auth.ts";
+import { readUsageSummary } from "../governance/usage.ts";
 import {
   availableMu,
   correctedBillSql,
@@ -13,8 +16,43 @@ import { summarizeLowCacheCost } from "../governance/runs.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerBudget(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "defaultPrincipalId">) {
+  "config" | "nowFn" | "defaultPrincipalId" | "cookieName" | "isWebClosing">) {
   const { config, nowFn, defaultPrincipalId } = services;
+
+  app.get("/api/usage/summary", async (c) => {
+    c.header("Cache-Control","private, no-store");
+    const principal = c.get("authSession").principalId;
+    const db = config.host.govDb;
+    const query = new URL(c.req.url).searchParams;
+    let target;
+    if (query.size) {
+      const conversationId = query.get("conversationId"), runtimeEpoch = query.get("runtimeEpoch");
+      if (!conversationId || !runtimeEpoch || query.size !== 2)
+        return c.json({ ok: false, error: "invalid_target" },400);
+      const row = db.prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch=? AND conversation_id=?")
+        .get(runtimeEpoch,conversationId);
+      if (!row || !hasInteractiveAccess(db,{ runtimeEpoch, conversationId, principalId: principal }))
+        return c.json({ ok: false, error: "unavailable" },404);
+      target = { conversationId, runtimeEpoch, scopeId: String(row.scope_id) };
+    }
+    const zone = config.host.config.zone ?? DEFAULT_TIME_ZONE;
+    let summary;
+    try {
+      summary = await readUsageSummary(db,c.req.raw.signal,principal,formatChargeDay(nowFn(),zone),zone,target);
+    } catch (error) {
+      if (c.req.raw.signal.aborted || services.isWebClosing()) return c.json({ok:false,error:"unavailable"},503);
+      if (!(error instanceof RangeError && error.message === "usage_total_overflow")) throw error;
+    }
+    if (services.isWebClosing()) return c.json({ok:false,error:"unavailable"},503);
+    const token = parseCookieHeader(c.req.header("cookie"))[services.cookieName];
+    const live = validateWebSession(db,token,nowFn());
+    if (live?.principalId !== principal || live.tokenDigest !== c.get("authSession").tokenDigest)
+      return c.json({ ok:false, error:"unauthorized" },401);
+    if (target && !hasInteractiveAccess(db,{...target,principalId:principal}))
+      return c.json({ ok:false, error:"unavailable" },404);
+    if (!summary) return c.json({ ok:false, error:"usage_total_overflow" },422);
+    return c.json({ ok:true, ...summary });
+  });
 
   // S2-P1-4: Aggregate daily settled/charged-bound/held totals strictly across ALL rows of the current chargeDay
   // (day_account), then query recent historical rows separately with LIMIT 100!
@@ -55,7 +93,8 @@ export function registerBudget(app: WebApp, services: Pick<RouteServices,
       const row = ownTaskAccounts.get(account);
       if (!row) return "历史任务";
       const owner = row.owner_task_id;
-      const kind = owner.startsWith("research:") ? "委托研究" : owner.startsWith("cognitive:radar:") ? "网页复查" :
+      const kind = owner.startsWith("research:") ? "委托研究" : owner.startsWith("cognitive:quote:") ? "原句核对" :
+        owner.startsWith("cognitive:radar:") ? "网页复查" :
         owner.startsWith("cognitive:") ? "资料整理" : row.purpose === "worker" ? "后台任务" :
         row.purpose === "compaction" ? "上下文压缩" : "对话";
       return kind + (/^\d+$/u.test(row.conversation_id) ? " #" + row.conversation_id : "") + " · " + row.charge_day;

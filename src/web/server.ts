@@ -22,8 +22,7 @@ import { chatCommandUiStatusLabel, listChatCommandsForConversation } from "../go
 import { listBusinessDecisionsForPrincipal } from "../governance/decisions.ts";
 import { listConversationRunsForPrincipal } from "../governance/runs.ts";
 import type { openOperatorSettings } from "../governance/operator-settings.ts";
-import { reviewConversationSources } from "./conversation-sources.ts";
-import { getSourceReadRevocationWatermark } from "../governance/policy.ts";
+import { reviewConversationSources, conversationRevocationWatermark } from "./conversation-sources.ts";
 import type { AegisHostRuntime } from "../runtime/harness.ts";
 import type { listOperatorModelCatalog } from "../runtime/models.ts";
 import type { openOperatorConnections } from "../runtime/operator-connections.ts";
@@ -55,6 +54,8 @@ import { registerConnectors } from "./connectors-routes.ts";
 import { registerSkills } from "./skills-routes.ts";
 import { registerWorkflows } from "./workflows-routes.ts";
 import { registerCognitive } from "./cognitive-routes.ts";
+import { startProjectUpdates } from "../runtime/project-console.ts";
+import { registerProjects } from "./project-routes.ts";
 import { registerAppEvents } from "./app-events-routes.ts";
 import { registerTodos } from "./todos-routes.ts";
 import { registerAudit } from "./audit-routes.ts";
@@ -286,7 +287,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
     const { boundTask, relatedConvIds, authorizedSources, revokedSourceCount } = reviewConversationSources(config.host, {
       runtimeEpoch: targetEpoch, conversationId: convIdStr, principalId, scopeId: convScope.scope_id,
-    });
+    }, now);
 
     const proposalRows = config.host.govDb
       .prepare(
@@ -466,13 +467,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   const projectionHub = new ConversationProjectionHub<Record<string, unknown>>({
     buildSnapshot: buildAuthoritativeSnapshot,
-    getRevocationWatermark: ({ principalId, runtimeEpoch, conversationId }) => {
-      const convScopeRow = config.host.govDb
-        .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
-        .get(runtimeEpoch, conversationId) as { scope_id: string } | undefined;
-      const scopeId = convScopeRow?.scope_id ?? "scope:default";
-      return getSourceReadRevocationWatermark(config.host.govDb, principalId, scopeId);
-    },
+    getRevocationWatermark: scope => conversationRevocationWatermark(config.host, scope, nowFn()),
     attachPiObserver: async ({ runtimeEpoch, conversationId, onUpdate, onEnd }) => {
       // Only attach live Pi observer for the active epoch
       if (runtimeEpoch !== config.host.runtimeEpoch) {
@@ -618,6 +613,8 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     if (!matchedPrincipal) {
       return c.json({ error: "invalid_credentials" }, 401);
     }
+    const previous = validateWebSession(config.host.govDb, parseCookieHeader(c.req.header("cookie"))[cookieName], now);
+    if (previous) config.cognitive?.quoteCheck.clear(previous.tokenDigest);
     const session = createWebSession(config.host.govDb, {
       principalId: matchedPrincipal,
       now,
@@ -674,6 +671,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
 
   app.post("/api/auth/logout", (c) => {
     const session = c.get("authSession");
+    config.cognitive?.quoteCheck.clear(session.tokenDigest);
     wikiHttp.logout(session.tokenDigest);
     reviewRefs.logout(session.tokenDigest);
     revokeWebSession(config.host.govDb, session.tokenDigest, nowFn());
@@ -731,6 +729,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   registerSkills(app, services);
   registerWorkflows(app, services);
   registerCognitive(app, services);
+  registerProjects(app, services, principalCredentials.map(credential => credential.token));
   registerAppEvents(app, services);
   registerTodos(app, services);
   registerAudit(app, services);
@@ -772,12 +771,15 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     (server as { keepAliveTimeout: number; headersTimeout: number }).headersTimeout = 66_000;
   }
 
+  const stopProjects = workflowEnabled ? startProjectUpdates(config.host) : undefined;
   return {
     server,
     port: boundPort,
     baseUrl: `http://${bindHost}:${boundPort}`,
     projectionHub,
     close: async () => {
+      config.cognitive?.quoteCheck.stop();
+      stopProjects?.();
       closingMemoryStreams = true;
       reviewRefs.clear();
       for (const abort of todoStreams.keys()) abort();

@@ -5,9 +5,9 @@
 
 <div align="center">
 
-**查资料，核对原文，维护你的 Obsidian 笔记。**
+**AegisPi v4.1 · 从原文核对项目决定，换个对话也能接着做。**
 
-[快速启动](#双端快速启动) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [文档中心](docs/README.md)
+[快速启动](#双端快速启动) · [功能全景](docs/v4/FEATURES.md) · [使用场景](#从收藏到复查) · [系统设计](#架构与数据归属) · [评测结果](#开发与验证) · [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [文档中心](docs/README.md)
 
 <a href="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4"><img alt="v4 CI" src="https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml/badge.svg?branch=v4"></a> <img alt="Node.js 22.23.5" src="https://img.shields.io/badge/Node.js-22.23.5-276749"> <img alt="Windows 和 Linux" src="https://img.shields.io/badge/Windows_%C2%B7_Linux-3154AB">
 
@@ -25,10 +25,20 @@ AegisPi 是一个运行在自己电脑上的个人 AI 助手。你可以从微�
   <img alt="Quartz 的研究详情，把公告、项目实测记录和个人判断分列，每条都能定位原文" src="docs/v4/assets/report-light.png" width="100%">
 </picture>
 
-<sub>工作台 · 研究详情。本文界面截图来自生产构建，使用合成资料和替身模型。Quartz 与 Cobalt 是两个独立示例。</sub>
+<sub>上图及下方提案、关注截图沿用 v4.0.1 的合成资料与替身模型。查看 [v4.1 真实模型试用与限制](docs/planning/V4.1.0-IMPLEMENTATION.md#live-trial)。</sub>
+
+![v4.1 项目主动提示，核对 Linux 的新版本要求与原决定](docs/v4/assets/trial-41/project-impact.jpg)
+
+<sub>v4.1 候选 · 合成项目，DeepSeek deepseek-flash 整理资料，宿主在本机匹配。用户可忽略、保留或修改决定。</sub>
 
 > [!IMPORTANT]
-> **[v4.0.1 发布说明](docs/v4/RELEASE-NOTES-4.0.1.md)** · 使用远程模型时，符合披露条件的资料可能发往供应商并产生费用。
+**v4.1.0**　[版本说明与限制](docs/v4/CHANGELOG.md#v410) · [工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates) · [无需模型的本地演示](docs/v4/FEATURES.md#demo)
+
+## 把这次判断留给明天
+
+1. **记下决定。** 在「工作台 → 我的项目」记录「保留 Linux 兼容性提醒」，注明原因和待补的 2.0 测试。只记项目无需先配置 Obsidian 或模型。
+2. **核对变化。** 绑定知识库，确认决定的匹配条件，开启主动提示。新资料或关注变化可能影响决定时，在对话顶部核对原句，再选择保留、忽略或替代。本机比对不调用模型。
+3. **继续工作。** 新对话可只关联项目，需要发送背景时再确认内容和模型。也可预览并复制六字段交接文本，请其他工具独立评审。到「记忆与成本」查看当前对话、今日与累计 Token。
 
 ## 从收藏到复查
 
@@ -79,7 +89,7 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 2. **定上限。** 核对模型、工具、次数、费用和截止时间，确认提交。宿主运行时可以关闭浏览器。
 3. **回来看依据。** 在「工作台 → 研究任务」核对步骤、费用和缺口。点「定位原文」查看支持某一条判断的句子。任务完成只表示已查完约定范围。
 
-研究工具不会替你运行项目测试，也不会直接修改 Wiki。扩大范围或增加额度需要新建修订并重新确认。[研究操作与中断恢复 →](docs/v4/RESEARCH.md)
+研究工具不会替你运行项目测试，也不会直接修改 Wiki。扩大范围或增加额度需要新建修订并重新确认。[研究操作与中断恢复 →](docs/v4/GUIDE.md#research)
 
 ### 以后条件变了，再来提醒我
 
@@ -102,18 +112,18 @@ Quartz 2.0 在 Linux x64 上有我们项目的实测记录吗？
 
 上图是另一组浏览器演练。展开历史记录能看到当次原文和判断。阅读、批准和打开报告都不会自动订阅。已确认的关注可能在夜间检查，取消后已发生的费用和历史仍会保留。
 
-[创建、修改和停止关注 →](docs/v4/WATCH.md)
+[创建、修改和停止关注 →](docs/v4/GUIDE.md#watch)
 
 </details>
 
 ## 双端快速启动
 
-**先看有没有要沿用的数据。** 没有就按下文安装。已有会话、笔记或配置，换版本前先[备份并升级](docs/v4/OPERATIONS.md#upgrade)。只想打开已经装好的工作台，直接看[日常启停](docs/v4/OPERATIONS.md)。
+首次试用请选择空数据目录和未占用的端口。已有实例可查[日常启停](docs/v4/OPERATIONS.md)，要沿用旧数据请先看[兼容性说明](docs/v4/OPERATIONS.md#upgrade)。以下按 `v4.1.0` 标签安装。
 
 准备 Git、Node.js **22.23.5**（SQLite **3.54.1**）与 npm **10.9.9**。普通 Standard 笔记操作无需 Docker。完整沙箱和浏览器测试另需 Docker、Edge 或 Chromium。
 
 ```sh
-git clone --branch v4.0.1 https://github.com/NorthAdb/AegisPi.git
+git clone --branch v4.1.0 https://github.com/NorthAdb/AegisPi.git
 cd AegisPi
 node -p "process.versions.node + ' / SQLite ' + process.versions.sqlite"
 npm --version
@@ -122,13 +132,13 @@ npm ci --prefix web
 npm run build --prefix web
 ```
 
-克隆标签会进入分离 HEAD，适合运行固定版本。版本不符或任一步失败时先停止。Windows PowerShell 可将 `npm` 换成 `npm.cmd`。选择下面一个平台，在仓库根目录操作。已有同名目录时先核对用途。
+版本不符或任一步失败时先停止。Windows PowerShell 可将 `npm` 换成 `npm.cmd`。选择下面一个平台，在仓库根目录操作。以下示例使用独立的 v4.1 目录。若目录已有数据，请先停止操作并核对用途。
 
 **Windows · PowerShell**　后台启动，登录前把口令复制到剪贴板。
 
 ```powershell
 $node = (Get-Command node.exe).Source
-$data = Join-Path $env:LOCALAPPDATA 'AegisPi'
+$data = Join-Path $env:LOCALAPPDATA 'AegisPi-v4.1'
 .\scripts\manage-local.ps1 -Action start -NodeExe $node -DataDir $data -Port 4310
 ```
 
@@ -138,14 +148,14 @@ $data = Join-Path $env:LOCALAPPDATA 'AegisPi'
 
 ```bash
 export AEGISPI_STAGE=3 AEGISPI_PORT=4310
-export AEGISPI_DATA_DIR="$HOME/.local/share/aegispi-v4"
+export AEGISPI_DATA_DIR="$HOME/.local/share/aegispi-v4.1"
 bash scripts/manage-local.sh start
 bash scripts/manage-local.sh status
 ```
 
 [找到 Linux 登录口令及管理同一实例](docs/v4/OPERATIONS.md#linux)。新终端需恢复同一组变量。
 
-打开 [本机控制台](http://127.0.0.1:4310)。在「设置 → 工作区与预算」选择 **Standard**，绑定已创建的 `AegisWiki` 目录，设置预算。再到「设置 → 模型」选择供应商并配置凭据。[配置模型、输出上限和预算](docs/v4/GUIDE.md#models)
+打开 [本机控制台](http://127.0.0.1:4310)。登录后可先试[记录项目并交接](docs/v4/FEATURES.md#demo)。要处理资料，再在「设置 → 工作区与预算」选择 **Standard**，绑定已创建的 `AegisWiki` 目录，设置预算。再到「设置 → 模型」选择供应商并配置凭据。调用远程模型可能向供应商发送获准的内容并产生费用。[配置模型、输出上限和预算](docs/v4/GUIDE.md#models)
 
 **试一次投递**　在「等你处理 → 投递资料」粘贴下面两段公开示例，保留中间的空行。
 
@@ -169,7 +179,7 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 | 本机位置 | 数据归属 |
 | --- | --- |
 | `AegisWiki/` | 直接用 Obsidian 阅读。原典在 `raw/`，笔记在 `wiki/`，简报在 `briefings/`，冲突副本在 `_conflicts/` |
-| `aegis-gov.sqlite` | 宿主保存授权、提案、费用、研究、关注和检索索引 |
+| `aegis-gov.sqlite` | 宿主保存项目决定、授权、记忆、提案、用量、研究、关注和检索索引 |
 | `pi-durable.sqlite` | Pi 保存执行轨迹与检查点，业务模块不读取私有表 |
 
 备份时要保留同一时点的两份库、附属文件和 Vault。[沿一次搜索、一次委托和一次批准读源码 →](docs/v4/ARCHITECTURE.md)
@@ -187,25 +197,16 @@ AegisPi 由一个本机宿主提供 Web 控制台、任务调度和数据访问�
 
 ## 开发与验证
 
-**检索在固定问题上改善了多少？** 下表来自同一组冻结的 B02 合成语料。46 个问题中，40 个有答案，6 个无答案。指标按原计分规则计算。
+[v4.1 工程验收](docs/planning/V4.1.0-IMPLEMENTATION.md#rc-gates)包括本地回归、独立复审、隔离浏览器操作和双端 CI。[PR #9 验收记录](docs/planning/V4.1.0-GEMINI-REVIEW.md#rc-ci)中，`d74fe3b` 对应工作流 13/13，Windows 与 Linux 的 v4.1 清单各 27/27。试用修复与版本同步后的验收见 [PR 最终检查](https://github.com/NorthAdb/AegisPi/pull/9/checks) 和 [v4 合并回归](https://github.com/NorthAdb/AegisPi/actions/workflows/ci.yml?query=branch%3Av4)。
 
-| 检索结果 | v3 基线 | v4 可比预算 |
-| --- | ---: | ---: |
-| Recall@5 | 0.6542 | **0.9875** |
-| MRR@5 | 0.6875 | **1.0000** |
-| 原文窗口覆盖 | 25 / 40 | **39 / 40** |
-| 首条结果支持答案 | 23 / 40 | **39 / 40** |
-
-相关页排在首位，返回的片段仍可能缺少关键限定语。例如有一问找到了中文背景页，却漏掉了没有查询原词的英文直接证据。无答案问题误报 **0 / 6**。这些结果衡量检索表现，个人长期使用收益仍待[自然任务对照](evals/follow/README.md)。
-
-[冻结快照](evals/retrieval/frozen-results.json) · [v4.0.1 验收与限制](docs/v4/RELEASE-NOTES-4.0.1.md)
+[冻结检索样本](evals/retrieval/frozen-results.json)中，有答案问题的原文窗口覆盖 39/40，无答案误报 0/6。合成样本不能说明[日常使用收益](evals/follow/README.md)。
 
 ### 继续探索
 
 | 如果你想 | 推荐阅读 |
 | --- | --- |
-| 日常使用，排查异常或迁移数据 | [使用指南](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) · [研究](docs/v4/RESEARCH.md) · [关注](docs/v4/WATCH.md) |
-| 理解设计取舍 | [架构导读](docs/v4/ARCHITECTURE.md) · [产品蓝图](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决议](docs/README.md) |
+| 日常使用，排查异常或迁移数据 | [使用手册](docs/v4/GUIDE.md) · [部署维护](docs/v4/OPERATIONS.md) |
+| 理解设计取舍 | [架构导读](docs/v4/ARCHITECTURE.md) · [产品设计与取舍](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决议](docs/README.md) |
 | 修改代码或复现问题 | [仓库约束](AGENTS.md) · [开发手册](docs/v4/DEVELOPMENT.md) · [测试命令](tests/README.md) · [开发入口](docs/v4/README.md) · [版本验收](docs/v4/README.md#m0-results) |
 
 提交问题时请附版本、系统、脱敏的复现步骤和预期结果。请勿上传真实 Vault、数据库、凭据、个人评测材料或含有这些信息的日志与截图。

@@ -9,6 +9,41 @@ export function isShadowConversation(db: DatabaseSync, conversationId: string): 
   `).get(conversationId, conversationId));
 }
 
+// Task adapters need production access. Interactive actions must additionally
+// exclude execution identities, even after their service is switched off.
+const executionOwner = `(b.owner_task_id LIKE 'cognitive:%' OR b.owner_task_id LIKE 'research:%')`;
+function excludeOwners(condition: string) {
+  return `AND NOT EXISTS (
+    SELECT 1 FROM budget_task_bindings b WHERE b.runtime_epoch = c.runtime_epoch
+      AND b.binding_kind = 'CONVERSATION' AND b.binding_key = c.conversation_id AND ${condition}
+  )`;
+}
+
+export const excludeBackgroundConversations = excludeOwners(executionOwner);
+// Only the explicit management listing can include ordinary ingestion metadata.
+export const excludePrivateExecutions = excludeOwners(`(b.owner_task_id LIKE 'cognitive:quote:%'
+  OR b.owner_task_id LIKE 'cognitive:radar:%' OR b.owner_task_id LIKE 'research:%')`);
+
+type Target = { runtimeEpoch: string; conversationId: string };
+
+function hasExecutionOwner(db: DatabaseSync, target: Target): boolean {
+  return Boolean(db.prepare(`SELECT 1 FROM budget_task_bindings b WHERE b.runtime_epoch = ?
+    AND b.binding_kind = 'CONVERSATION' AND b.binding_key = ? AND ${executionOwner}`)
+    .get(target.runtimeEpoch, target.conversationId));
+}
+
+export function isExecutionConversation(db: DatabaseSync, target: Target): boolean {
+  return isShadowConversation(db, target.conversationId) || hasExecutionOwner(db, target);
+}
+
+export function hasInteractiveAccess(db: DatabaseSync, target: Parameters<typeof hasConversationAccess>[1]): boolean {
+  return hasConversationAccess(db, target) && !isExecutionConversation(db, target);
+}
+
+export function hasInteractiveConversation(db: DatabaseSync, target: Target & { principalId?: string; scopeId?: string }): boolean {
+  return !hasExecutionOwner(db, target) && hasProductionConversation(db, target);
+}
+
 export function hasProductionConversation(
   db: DatabaseSync,
   target: { runtimeEpoch: string; conversationId: string; principalId?: string; scopeId?: string },

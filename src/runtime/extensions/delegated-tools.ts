@@ -74,6 +74,7 @@ export function createDelegatedTools(
       const grants = options.egressPolicy?.stage !== 3 ? undefined : destination?.outboundAuthorized
         ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];
       const res = recallMemory(options.govDb, {
+        forModel: true,
         canDisclose: grants && (note => grants.some(grant =>
           matchesMemoryDisclosureGrant(grant, "memory:" + note.note_id, "v" + note.version))),
         principalId: auth.principalId,
@@ -123,7 +124,7 @@ export function createDelegatedTools(
 
   const mailReadLatestTool = defineTool({
     name: "mail_read_latest",
-    description: "Read the latest matching email via read-only IMAP (EXAMINE + BODY.PEEK, preserving unread flags).",
+    description: "Read the latest matching email via read-only IMAP (EXAMINE + BODY.PEEK, preserving unread flags). Only for tasks that explicitly require mailbox access. If a draft or reference is ambiguous, ask first.",
     replay: "safe",
     parameters: {
       type: "object",

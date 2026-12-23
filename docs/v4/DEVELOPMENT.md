@@ -11,11 +11,13 @@
 
 | 修改涉及 | 先读 | 重点验证 |
 |---|---|---|
+| 项目、记忆、交接与用量 | [项目状态与披露](../adr/0024-project-context-and-usage.md) · [原句核对](../adr/0025-project-quote-check.md) · [双端回归](../../tests/README.md#v41-ci) | V41-E01～15、I01～12，来源、撤权、修订和计量归属 |
+| 身份与双库恢复 | [权限](#access) · [迁移](#storage) | G01、G03、H04，按主体与来源复核 |
 | 会话与模型 | [请求、流式输出与恢复](#conversation) | 权限、预算、正文、中断与重复调用 |
 | Wiki 搜索 | [检索与定位](#m1) · [接口](#c2) | K01～K06，命中窗口与撤权 |
 | 资料与 Wiki 写入 | [结论与修订](#m2) | E01～E07，双边证据、手改和恢复 |
 | 研究 | [执行与恢复](#m3) · [同源 API](#research-api) | R01～R06，限制、回执与只读报告 |
-| 关注与复查 | [规则、历史与评估](#m4) | H01～H05，判断、变更与收益 |
+| 关注与复查 | [规则、历史与评估](#m4) · [项目提示专项](../../tests/README.md#v41-quality) | H01～H05，判断、变更与收益。涉及项目提示时另核对未知快照后的真实来源、卡片引文和重启去重 |
 | 工作台 | [浏览器行为](#ui) | G05，主题、键盘、窄屏和真实操作 |
 | 复现与计分 | [基线](#m0) · [复跑命令](#m0-run) · [检索与提案反例](#observations) | B01～B04，固定输入与有效分母 |
 
@@ -52,7 +54,7 @@
 
 ### 宿主增量迁移与版本键
 
-v4.0.1 的治理库为 **v24**。从 [`openGovernanceDb`](../../src/governance/db.ts) 核对实际迁移链。v19 是旧数据测试起点，v20 引入 Vault 授权记录。后续结构见下表。业务数据由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留[去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。每个新迁移从当时的下一个可用 `user_version` 顺序递增。
+v4.1.0 使用 **v25** 治理库，迁移对照 v4.0.1 为 v24。从 [`openGovernanceDb`](../../src/governance/db.ts) 核对实际迁移链。v19 是旧数据测试起点，v20 引入 Vault 授权记录。后续结构见下表。业务数据由宿主 Markdown 和 `aegis-gov.sqlite` 持有。保留[去重与提案约束](../../src/governance/cognitive-store.ts)，不改写旧来源 ID，不把插入返回 `null` 当成重建成功。每个新迁移从当时的下一个可用 `user_version` 顺序递增。
 
 | 引入版本与定义 | 持久化与验证 |
 |---|---|
@@ -60,8 +62,11 @@ v4.0.1 的治理库为 **v24**。从 [`openGovernanceDb`](../../src/governance/d
 | [v22](../../src/governance/wiki-revision-schema.ts) | 结论、锚点和修订历史属于权威记录。以主体、项目、Vault、真实来源类型及 ID、规范目标路径识别提案序列。新增修订记录，按序列和修订号唯一，每版有独立 ID。基线、候选、证据与授权版本相同的重试复用结果。原待审失效与追加新版本在同一事务内完成，旧决定只读。旧提案按原 ID 兼容读取，旧审批接口不得绕过新版本校验 |
 | [v23](../../src/governance/research-schema.ts) | 宿主保存任务修订、步骤、成本、停止原因和报告引用，Pi 持有执行检查点。不能仅靠进程内 Map 恢复 |
 | [v24](../../src/governance/watch-schema.ts) | 普通采集继续按 URL 或内容去重。显式复查独立记录来源版本，以主体、项目、Vault、来源及版本号唯一，绑定检查 ID、父版本和内容指纹。重复检查幂等，相同正文可复用，A→B→A 仍保留三次观测和两次变化的历史。按变更事件去重提醒，不能仅用正文哈希 |
+| [v25](../../src/governance/project-schema.ts) | 开发版按 [ADR-0024](../adr/0024-project-context-and-usage.md) 保存项目修订、条目历史、来源、影响与处理记录、补贴正文关联及用量归属。旧预留新增列保持空值。用 [中断恢复](../../tests/migration/projects.ts) 和 [配对回退](../../tests/migration/v41-restore.ts) 验证。 |
 
-**迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开迁移后的执行库。
+**迁移验收。** 覆盖空库、v19 旧数据、重复打开、中断恢复与配对备份还原。核对 [v19 迁移](../../tests/migration/governance-v19.ts)、[Vault](../../tests/security/trust-profile-and-vault-writer.ts)、[基础层](../../tests/governance/storage-and-budget.ts)、[R14A](../../tests/browser/workspace-and-memory.ts) 与 [R14C](../../tests/security/path-jail-and-trace.ts) 的固定版本断言和输出。历史夹具保留当时预期，当前库精确断言目标版本，禁止统一放宽为 `>= 19`。 升级和回退按 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) 及[停机备份与恢复](OPERATIONS.md#backup)执行。禁止使用旧版直接打开升级后的双库。
+
+**旧库兼容专项。** 保留可读取 `ae1b43e` 的 Git 历史，运行 `node tests/migration/v41-restore.ts`。核对隔离升级及重启、不同版本的独立空目录恢复、Vault 许可失效、快照前后 `UNKNOWN` 的差异和双库身份。旧程序能否启动不能用来判断版本兼容。另用 `node tests/runtime/project-disclosure.ts` 验证重启后旧背景不可续用及新会话确认。
 
 <a id="conversation"></a>
 
@@ -211,7 +216,7 @@ type LocateResult = WindowText & { ok: true };
 
 **只交付宿主内只读报告。** 选材与空白委托共用一个任务循环，R01～R03 共用执行和恢复记录。R04～R06 复用 C1、C3、C5 的授权、证据与来源检查。保留单独的研究越权反例，无报告写回适配器。
 
-从[研究运行时](../../src/runtime/research-runtime.ts)、[任务循环](../../src/runtime/research-loop.ts)、[执行适配](../../src/runtime/pi-sdk/research-job.ts)和[授权绑定](../../src/runtime/vault-workspace.ts)进入。引用和审批遵守[知识修订边界](#m2)。用户操作见[研究指南](RESEARCH.md)。
+从[研究运行时](../../src/runtime/research-runtime.ts)、[任务循环](../../src/runtime/research-loop.ts)、[执行适配](../../src/runtime/pi-sdk/research-job.ts)和[授权绑定](../../src/runtime/vault-workspace.ts)进入。引用和审批遵守[知识修订边界](#m2)。用户操作见[研究指南](GUIDE.md#research)。
 
 ### C4　有界研究任务
 
@@ -283,7 +288,7 @@ type LocateResult = WindowText & { ok: true };
 
 **只跟踪用户选定的前提。** H01～H03 共用哨兵、同一组快照和历史决定，不建第二个调度器。H04 沿用隔离恢复环境，仍单独核对宿主资产。H05 记录自然任务，无强制投喂配额。
 
-从[雷达调度](../../src/runtime/radar-scheduler.ts)、[关注运行时](../../src/runtime/watch-runtime.ts)、[条件判定](../../src/capabilities/cognitive/watch-condition.ts)和[版本记录](../../src/governance/watch-version.ts)进入。证据变更按[知识修订](#m2)处理。用户操作见[关注指南](WATCH.md)。
+从[雷达调度](../../src/runtime/radar-scheduler.ts)、[关注运行时](../../src/runtime/watch-runtime.ts)、[条件判定](../../src/capabilities/cognitive/watch-condition.ts)和[版本记录](../../src/governance/watch-version.ts)进入。证据变更按[知识修订](#m2)处理。用户操作见[关注指南](GUIDE.md#watch)。
 
 ### C6　显式关注与评测输出
 
@@ -314,7 +319,7 @@ type LocateResult = WindowText & { ok: true };
 | 页面 | 本次必须交付的体验 |
 |---|---|
 | [登录与外框](../../web/src/App.tsx) | 统一品牌、导航、搜索和账户。保留颜色主题、设置、工作区设置、操作记录和注销。窄屏收起侧栏，弹层关闭后焦点回到触发处 |
-| [对话](../../web/src/views/ChatView.tsx) | 未选中会话时能直接开始对话或进入已授权的投递框，未绑定时按权限引导设置。重排正文、引文、活动记录和输入区。切换视图不丢草稿 |
+| [对话](../../web/src/views/ChatView.tsx) | 未选中会话时能直接开始对话或进入已授权的投递框，未绑定时按权限引导设置。重排正文、引文、活动记录和输入区。切换视图不丢草稿。已有普通会话和空态各验一条项目提示，原句核对等到明确的本地限制或可发送预览后再断言按钮状态 |
 | [等你处理](../../web/src/views/ApprovalsView.tsx) | [投递与阅读](../../web/src/views/CognitiveInbox.tsx)采用列表与正文联动，早报空态折叠，窄屏返回保留位置。顶部按权限提示 Tier 1/2 审批和待回答决策。待办、提醒、记住的规则、隔离、冲突与既有 Wiki 提案均可达 |
 | [工作台](../../web/src/views/WorkspaceView.tsx) | 优先显示已授权的资料与命中原文，清楚标出来源、版本和截断。区分资料检索与 Ctrl+K 命令搜索。连接器等低频配置分组收起，保留现有能力 |
 | [记忆与成本](../../web/src/views/MemoryView.tsx) | 分清记忆、审计与预算。已结算、预留和上限使用宿主口径，允许展开核对。同步更新设置、弹窗、通知和错误反馈 |
@@ -334,6 +339,12 @@ type LocateResult = WindowText & { ok: true };
 | 主题和离线 | [PWA HTTPS](../../tests/browser/pwa-https.ts) 覆盖 `[data-login-token]`、`select[aria-label="颜色主题"]`、`meta[name=theme-color]` 和 `aegispi-static-v1` 的升级行为 |
 | 导航与治理 | [Elanor 浏览器辅助模块](../../tests/support/browser-evidence.ts) 的受影响调用套件及 [UX 回归](../../tests/browser/streaming.ts) 覆盖 `data-nav-view`、`data-view-panel`、`data-approval-card`、`data-action="open-audit-log"` 与 `logout`。保留可访问名称、键盘操作和禁用状态 |
 | 投递和阅读 | [收件箱 E2E](../../tests/inbox/delivery-browser.ts) 覆盖 `#batch-paste`、`data-cognitive-item`、`data-wiki-proposal`。若抽屉改变 `#batch-paste ~ div` 的结构，同批改为用户可见的控件定位或稳定标记，仍需验证真实提交与结果 |
+
+### v4.1 授权回归
+
+修改会话授权时同时验证交互入口、后台任务、快照及旧游标回放。改动项目绑定时保留历史复合外键，验证原目录往返和新项目隔离。记忆编辑器须在返回重复回执前检查域读权。见[专项命令](../../tests/README.md#v41-access)。
+
+v4.1 新增入口由 [v41 双端清单](../../tests/README.md#v41-ci)串行执行。涉及预算列或治理库迁移时，另跑 `node tests/research/storage.ts` 和 `node tests/follow/migration.ts`，用同版历史写入器验证 v22、v23 旧账。改动项目背景时核对首轮、多轮、工具、压缩和压缩后续聊的实际消息顺序。改动用量时同时核对混合历史、已确认任务归属、单笔异常与累计溢出，区分跨会话 SSE 延迟和同会话快照构建耗时。
 
 <a id="gates"></a>
 

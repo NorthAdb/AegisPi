@@ -1,11 +1,12 @@
+import { historicalGovernance } from "../support/historical-governance.ts";
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync, writeSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import {
   BudgetDeniedError, chargeBoundExpiredReservations, correctChargedBoundReservation, getBudgetAccount,
@@ -44,7 +45,7 @@ function identity(db: DatabaseSync) {
 }
 function storage(file = ":memory:") {
   const db = openGovernanceDb(file).db;
-  assert.equal(schema(db), 24);
+  assert.equal(schema(db), 25);
   identity(db);
   return db;
 }
@@ -82,13 +83,7 @@ function clean(db: DatabaseSync) {
 
 // An actual signed M2 initializer; never downgrade PRAGMA user_version by hand.
 async function migration(root: string) {
-  const base = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
-  for (const file of ["db.ts", "wiki-revision-schema.ts", "wiki-index-schema.ts"]) {
-    writeFileSync(path.join(root, file), execFileSync("git", ["show", base + ":src/governance/" + file],
-      { windowsHide: true }), { flag: "wx" });
-  }
-  writeFileSync(path.join(root, "package.json"), JSON.stringify({ type: "module" }), { flag: "wx" });
-  const legacy: typeof import("../../src/governance/db.ts") = await import(pathToFileURL(path.join(root, "db.ts")).href);
+  const { database: legacy, budget: legacyBudget } = await historicalGovernance(root, 22);
   const file = path.join(root, "historical.sqlite");
   const db = legacy.openGovernanceDb(file).db;
   assert.equal(schema(db), 22);
@@ -96,9 +91,9 @@ async function migration(root: string) {
   db.exec(`INSERT INTO model_disclosure_grants VALUES('old','owner','scope:default','vault_read','old-source',
     'fake-local','fixture','http://127.0.0.1:9','router',1,NULL);
     UPDATE model_disclosure_grants SET revoked_at=2 WHERE grant_id='old';`);
-  reserveBudget(db, { runtimeEpoch, requestId: "legacy", conversationId: "1", ownerTaskId: "legacy",
+  legacyBudget.reserveBudget(db, { runtimeEpoch, requestId: "legacy", conversationId: "1", ownerTaskId: "legacy",
     purpose: "router", upperMu: 100, now, binding: {} });
-  settle(db, "legacy", 37);
+  legacyBudget.settleBudgetReservation(db, { requestId: "legacy", actualMu: 37, eventKey: "usage:legacy", now });
   const text = "旧决定。", digest = sha256Hex(text);
   const source = observeVaultSource(db, owner, { path: "raw/2026/legacy/source.md", digest, restriction: "normal" });
   observeVaultSource(db, owner, { path: "wiki/topics/Private.md", digest, restriction: "local-only" });
@@ -115,9 +110,10 @@ async function migration(root: string) {
       anchors: [{ ...ref, startByte: 0, endByte: Buffer.byteLength(text) }], assessment: {}, gaps: [], checkedAt: 1 }],
   }, vaultPolicyRevision(db, owner));
   assert.ok(store.decideProposal(owner, row.proposal_id, "REJECTED"));
-  const preserved = (d: DatabaseSync) => ["runtime_epochs", "scopes", "vault_policy", "vault_versions", "vault_revocations",
+  const tables = ["runtime_epochs", "scopes", "vault_policy", "vault_versions", "vault_revocations",
     "model_disclosure_grants", "budget_accounts", "budget_reservations", "cognitive_items", "wiki_proposals",
-    "wiki_revisions", "wiki_frozen_sources"].map(name => d.prepare("SELECT * FROM " + name + " ORDER BY 1,2").all());
+    "wiki_revisions", "wiki_frozen_sources"];
+  const preserved = (d: DatabaseSync) => tables.map(name => d.prepare("SELECT * FROM " + name + " ORDER BY 1,2").all());
   const before = preserved(db);
   db.exec("CREATE TABLE research_snapshots(interrupt TEXT)");
   db.close();
@@ -130,10 +126,15 @@ async function migration(root: string) {
       ["research_snapshots"]);
     after.exec("DROP TABLE research_snapshots");
   } finally { after.close(); }
+  // v25 adds nullable usage metadata. Every pre-existing value must survive unchanged.
+  for (const reservation of before[tables.indexOf("budget_reservations")]!) {
+    Object.assign(reservation, { principal_id: null, scope_id: null, root_conversation_id: null,
+      usage_kind: null, send_evidence: null });
+  }
   for (let i = 0; i < 2; i++) {
     const { db: current, pragmas } = openGovernanceDb(file);
     try {
-      assert.equal(schema(current), 24);
+      assert.equal(schema(current), 25);
       assert.equal(pragmas.synchronous, 2);
       assert.equal(pragmas.journalMode, "wal");
       assert.equal(pragmas.foreignKeys, 1);
@@ -728,7 +729,7 @@ async function storageCrashes(root: string, legacy: typeof import("../../src/gov
     }
     if (schemaCut) {
       const retried = openGovernanceDb(file).db;
-      try { assert.equal(schema(retried), 24); clean(retried); } finally { retried.close(); }
+      try { assert.equal(schema(retried), 25); clean(retried); } finally { retried.close(); }
     }
     outcomes.push(observed);
   }
@@ -772,7 +773,7 @@ async function paired(root: string) {
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
   const db = openGovernanceDb(gov).db;
   try {
-    assert.equal(schema(db), 24);
+    assert.equal(schema(db), 25);
     rotateVaultBinding(db, owner.principalId, owner.scopeId, completed.vaultBinding);
     assert.equal(getResearchTask(db, completed)?.status, "completed");
     assert.deepEqual(getResearchTask(db, completed)?.report, completed.report);
@@ -794,7 +795,7 @@ else {
   try {
     if (process.argv.includes("--paired")) {
       await paired(root);
-      console.log(JSON.stringify({ status: "PASS", schema: 24, paired: "restored", oldRefsReadable: false,
+      console.log(JSON.stringify({ status: "PASS", schema: 25, paired: "restored", oldRefsReadable: false,
         staleQueuedResumable: false, laterRevocation: "retained", ...platform }));
     } else {
       const legacy = await migration(root);
@@ -807,7 +808,7 @@ else {
       snapshotBytes();
       await race(root, true);
       await race(root, false);
-      console.log(JSON.stringify({ status: "PASS", schema: [22, 24, 24], interrupted: 22, unchangedTables: 12,
+      console.log(JSON.stringify({ status: "PASS", schema: [22, 25, 25], interrupted: 22, unchangedTables: 12,
         reservations: { worstMu: 100, cap200: 2, cap199: 1, chargedAfterCorrection: 80, chargedAfterCancel: 50 },
         limits: { tools: 2, models: 2, deadline: "exclusive" }, races: { oneStep: 1, oneDay: 1 },
         storageInterruptions, calendar, cancelOrders, restarts: 2, staleReadReferences: 0, ...platform }));

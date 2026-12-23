@@ -219,14 +219,27 @@ try {
   await Promise.race([disconnected, delay(5000, undefined, { ref: false }).then(() => { throw new Error("slow HTTP socket still connected"); })]);
   await until(() => active.listBackgroundWorkers(runtimeEpoch, id).find((item) => item.status === "COMPLETED"), "worker completion");
   await parent.waitForIdle(context);
-  assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'worker_tool_interrupted'").get()?.n, 1);
-  const stats = await model.stats();
-  assert.ok(stats.records.some((record) => record.model === worker &&
+  const workerStats = await model.stats();
+  assert.ok(workerStats.records.some((record) => record.model === worker &&
     record.markerHits?.["R08F_WORKER_CONTEXT"] && record.markerHits?.["was aborted"]));
+  const probe = await active.createManagedConversation();
+  const mailHint = "Only for tasks that explicitly require mailbox access";
+  await model.queue({ watchMarkers: ["No sandbox templates configured", "sandbox_not_configured", mailHint], scripts: [
+    tool(router, "tool_search", { query: "worker_run_sandbox_job" }, "find-job"),
+    tool(router, "worker_run_sandbox_job", { templateId: "missing" }, "try-job"),
+    { kind: "text", modelId: router, text: "No execution." },
+  ] });
+  await (await probe.submit({ type: "input", content: "Check offline execution." }, context)).wait(context);
+  const probeStats = await model.stats();
+  assert.ok(probeStats.records.some(record => (record.markerHits?.[mailHint] ?? 0) >= 2));
+  assert.ok(probeStats.records.some(record => record.markerHits?.["No sandbox templates configured"]));
+  assert.ok(probeStats.records.some(record => record.markerHits?.["sandbox_not_configured"]));
+  assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.n, 0);
+  assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'worker_tool_interrupted'").get()?.n, 1);
   assert.equal(notificationCount(), 2);
   console.log(JSON.stringify({ failuresBeforeReset: 3, notices: notificationCount(), noChangePhysicalRequests: 0,
     workspacePhysicalRequests: 2, imapReadOnlyExamine: 1, imapBodyFetches: 0, githubReadCalls: mcpCalls.length,
-    workerStatus: "COMPLETED", crossPrincipal: 403, physicalModelRequests: stats.totalPhysicalRequests, node: process.version }));
+    workerStatus: "COMPLETED", crossPrincipal: 403, physicalModelRequests: probeStats.totalPhysicalRequests, node: process.version }));
 } finally {
   streamAbort.abort();
   await eventsReader;

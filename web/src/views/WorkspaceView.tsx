@@ -23,8 +23,15 @@ import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-draft
 import { WorkspaceFiles } from "./WorkspaceFiles";
 import { ResearchPanel, type ResearchNavigation } from "./ResearchPanel";
 import { WatchPanel, type WatchNavigation } from "./WatchPanel";
+import { ProjectPanel, type SourceReturn } from "./ProjectPanel";
+import type { SourceLink } from "../client/projects";
 
 interface WorkspaceViewProps {
+  projectId?: string;
+  onProject: (id?: string) => void;
+  returnLink: SourceReturn;
+  openSource: (source: SourceLink) => void;
+  continueProject: (id:string,revision:number)=>void;
   principalId: string;
   runtimeEpoch: string;
   onToast: (msg: string) => void;
@@ -40,8 +47,11 @@ interface WorkspaceViewProps {
   watch?: WatchNavigation;
 }
 
-export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
+export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProject, returnLink, openSource, continueProject, vaultAccess, focusSearch, principalId, runtimeEpoch, onToast, onJumpToConversation, onOpenAuditLog, onOpenWorkspaceSettings, settingsOpen, vaultPath, pinRequest, research, watch }) => {
   const [radarVisited, setRadarVisited] = useState(false);
+  const [topics, setTopics] = useState(!!projectId);
+  const [wikiRequest, setWikiRequest] = useState(0);
+  useEffect(() => { setTopics(!!projectId); }, [projectId]);
   const advancedRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (pinRequest && advancedRef.current) {
@@ -66,7 +76,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
   const [files, setFiles] = useState<WorkspaceDisclosure["files"]>();
   const [inventory, setInventory] = useState<WorkspaceFilesResponse>();
 
+  const loadSequence = useRef(0);
   const loadAll = async () => {
+    const sequence = ++loadSequence.current;
     const [cRes, pRes, sRes, rRes, filesRes, inventoryRes] = await Promise.all([
       api.getConnectorsStatus(),
       api.getMcpPins(),
@@ -75,6 +87,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
       onOpenWorkspaceSettings ? api.getWorkspaceDisclosure() : undefined,
       onOpenWorkspaceSettings ? api.getWorkspaceFiles() : undefined,
     ]);
+    if (sequence !== loadSequence.current) return;
     if (cRes.data.ok) setConnectors(cRes.data.status);
     if (pRes.data.ok) setPins({ servers: pRes.data.servers, tools: pRes.data.tools });
     if (sRes.data.ok) {
@@ -89,6 +102,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
   const showingTasks = Boolean(research?.target || watch?.target);
   useEffect(() => {
     if (!settingsOpen && !showingTasks) void loadAll().catch(() => onToast("无法加载工作台，请检查本机连接。"));
+    return () => { loadSequence.current++; };
   }, [settingsOpen, showingTasks]);
 
   const handleTestConnectivity = async (target: "gmail" | "github_mcp" | "all") => {
@@ -147,19 +161,33 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
     >
       <div className="governance-content">
         {!pinRequest && <><PageHeader.Root className="governance-heading">
-          <PageHeader.Row>
+          <PageHeader.Row className="project-header">
             <PageHeader.Title level={1}>工作台</PageHeader.Title>
-            {research && <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
+            <Button type="button" hierarchy="tertiary" className="btn-framed ml-auto"
+              data-action="open-topics" aria-expanded={topics} onClick={() => { if (topics) onProject(); setTopics(!topics); }}>我的项目</Button>
+            {research && <Button type="button" hierarchy="tertiary" className="btn-framed"
               data-action="open-research" onClick={() => research.onTarget("list")}>研究任务</Button>}
             {watch && <Button type="button" hierarchy="tertiary" className="btn-framed"
               data-action="open-watch" onClick={() => watch.onTarget("list")}>关注与复查</Button>}
           </PageHeader.Row>
         </PageHeader.Root>
+        {topics && <ProjectPanel key={principalId} vault={vaultAccess === "standard"} initialId={projectId}
+          restrictions={{
+            ...(!research && { research: "当前身份无法打开研究任务。" }),
+            ...(!watch && { watch: "当前身份无法打开关注记录。" }),
+            ...(!onOpenWorkspaceSettings && { wiki: "当前身份无法浏览知识库文件。" }),
+            ...(vaultAccess === "none" && { material: "请先连接知识库。", wiki: "请先连接知识库。" }),
+          }}
+          onSelect={onProject} openSource={source => {
+            if (source.kind === "wiki") setWikiRequest(n => n + 1);
+            openSource(source);
+          }} returnLink={returnLink} continueProject={continueProject} />}
 
         {onOpenWorkspaceSettings && (
           <>
             {vaultAccess === "standard" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
-            {vaultAccess !== "none" ? <VaultBrowser selectedPath={vaultPath} /> :
+            {vaultAccess !== "none" ? <VaultBrowser key={wikiRequest} selectedPath={vaultPath}
+              focusSelection={wikiRequest > 0 && !projectId} /> :
               <p className="text-sm text-muted">绑定知识库后，可在这里浏览资料和检索 Wiki 正文。</p>}
           </>
         )}
@@ -178,7 +206,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ vaultAccess, focus
           </details>
         )}
 
-        <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。要复查某项决定，请用「关注与复查」。例程用于定时执行任务。</p>
+        {vaultAccess === "standard" && <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。
+          {watch && "要复查某项决定，请用「关注与复查」。"}例程用于定时执行任务。</p>}
         </>}
         {!!pinRequest && <h1>高级设置 · 工具、技能与例程</h1>}
         <details ref={advancedRef} className="rounded-xl border border-line bg-canvas p-4" data-advanced-workspace open={onOpenWorkspaceSettings ? undefined : true}>

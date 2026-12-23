@@ -33,7 +33,8 @@ function Credential({ configured, synthetic }: { configured?: boolean; synthetic
   );
 }
 
-export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConversation, onOpenPins, initialSection = "models" }: {
+export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayLimitMu, onOpenConversation, onOpenPins, initialSection = "models" }: {
+  onWorkspaceSaved: (vaultChanged: boolean) => void;
   onBudgetRefresh: () => Promise<void>;
   onClose: () => void;
   dayLimitMu: number;
@@ -318,7 +319,10 @@ export function SettingsPanel({ onBudgetRefresh, onClose, dayLimitMu, onOpenConv
       }
       if ("vaultRoot" in patch) setVaultRoot(data.settings.active.vaultRoot ?? "");
       const workspaceChanged = "workspace" in patch || "vaultRoot" in patch || "trustProfile" in patch;
-      if (workspaceChanged) await refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
+      if (workspaceChanged) {
+        onWorkspaceSaved("vaultRoot" in patch || "trustProfile" in patch);
+        await refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
+      }
       setThinking({ router: data.settings.saved.routerThinkingLevel, worker: data.settings.saved.workerThinkingLevel });
       if (Object.keys(patch).some((key) => key.startsWith("router") || key.startsWith("worker"))) {
         const status = await api.getConnectorsStatus().catch(() => null);

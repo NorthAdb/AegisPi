@@ -1,3 +1,4 @@
+import { MaterialProjectLink } from "./ProjectLinks";
 import { useTodoEditor } from "./useTodoEditor";
 import { SelectField } from "../components/SelectField";
 import { ArchiveDrawer, warningName } from "./ArchiveDrawer";
@@ -541,10 +542,14 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     });
   };
 
-  function changePage(delta: number) {
+  function showItemPage(page: number) {
+    // Leave explicit history/supplement targets when the user chooses a new slice.
     onNavigate?.("items");
+    setPinnedItem(undefined);
+    setPinFailed(false);
     setSelectedItemId(null);
-    setItemPage(page => page + delta);
+    setItems([]);
+    setItemPage(page);
     if (listScrollRef.current) listScrollRef.current.scrollTop = 0;
   }
 
@@ -668,8 +673,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   className="rounded-md border border-line bg-canvas px-2 py-1 text-xs text-ink"
                   value={cogView}
                   onChange={(e) => {
-                    setItemPage(0);
-                    setItems([]);
+                    if (e.target.value === cogView) return;
+                    showItemPage(0);
                     setCogView(e.target.value as CognitiveView);
                   }}
                 >
@@ -678,7 +683,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   ))}
                 </SelectField>
                 <label className="inline-flex items-center gap-1 text-xs cursor-pointer">
-                  <input type="checkbox" checked={hideSkipped} onChange={(e) => { setItemPage(0); setHideSkipped(e.target.checked); }} />
+                  <input type="checkbox" checked={hideSkipped} onChange={(e) => { showItemPage(0); setHideSkipped(e.target.checked); }} />
                   隐藏跳过
                 </label>
               </div>
@@ -757,9 +762,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
               {(itemPage > 0 || items.length === 20) && (
                 <nav aria-label="资料分页" className="flex gap-1.5">
                   <Button hierarchy="tertiary" type="button" className="btn-framed px-2 py-0.5 text-xs" disabled={!itemPage}
-                    onClick={() => changePage(-1)}>上一页</Button>
+                    onClick={() => showItemPage(itemPage - 1)}>上一页</Button>
                   <Button hierarchy="tertiary" type="button" className="btn-framed px-2 py-0.5 text-xs" disabled={items.length < 20}
-                    onClick={() => changePage(1)}>下一页</Button>
+                    onClick={() => showItemPage(itemPage + 1)}>下一页</Button>
                 </nav>
               )}
             </footer>
@@ -891,7 +896,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         <div className="inbox-detail-scroll custom-scroll">
           {activeTab === "items" && (
             activeItem ? (
-              <article className="inbox-detail-article space-y-6" data-inbox-detail={activeItem.id}>
+              <article key={activeItem.id} className="inbox-detail-article space-y-6" data-inbox-detail={activeItem.id}>
                 {/* No decorative banner — lead directly with source, verdict, coverage & restrictions */}
                 <header className="space-y-2 pb-5 border-b border-line">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -926,6 +931,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </div>
                 </header>
 
+                {activeItem.rawPath && activeItem.errorCode !== "cognitive_injection_quarantined" &&
+                  <MaterialProjectLink id={activeItem.id} />}
                 {activeItem.note && <p>投递备注　{activeItem.note}</p>}
                 {activeItem.errorCode === "cognitive_link_unavailable" && !activeItem.injectionWarnings.length ?
                   <p role="status" className="text-xs text-muted">{ITEM_ERROR_LABELS.cognitive_link_unavailable}</p> :
@@ -973,6 +980,18 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                   </section>
                 )}
 
+                {canCapture && activeItem.status === "FAILED" && activeItem.canonicalUrl && !activeItem.rawPath &&
+                  !activeItem.injectionWarnings.length && ["batch_paste","url"].includes(activeItem.sourceKind) &&
+                  <Supplement id={activeItem.id} open={(id, duplicate) => {
+                    if (duplicate) onToast("正文相同，已复用已有摘录。");
+                    setSelectedItemId(id); onNavigate?.("items", id);
+                  }} />}
+                {!!activeItem.supplementOrigins?.length && <div className="flex flex-wrap items-center gap-2 text-sm">
+                  人工摘录
+                  {activeItem.supplementOrigins.map((id,i) => <Button key={id} hierarchy="tertiary" onClick={() => {
+                    setSelectedItemId(id); onNavigate?.("items", id);
+                  }}>查看原链接{activeItem.supplementOrigins!.length > 1 ? i + 1 : ""}</Button>)}
+                </div>}
                 {(activeItem.preview || activeItem.rawPath || (activeItem.links && activeItem.links.length > 0)) && (
                   <section className="space-y-2">
                     <h3 className="text-sm font-semibold text-ink">原文摘录与来源</h3>
@@ -1028,7 +1047,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
                 )}
 
                 {(activeItem.critique || activeItem.triage) && (
-                  <details key={activeItem.id} className="reading-analysis space-y-3">
+                  <details className="reading-analysis space-y-3">
                     <summary>模型分析 · 批判与待核查</summary>
                     {activeItem.triage && (
                       <p className="text-sm text-muted">
@@ -1340,3 +1359,31 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
     </section>
   );
 };
+
+function Supplement({ id, open }: { id: string; open: (id: string, duplicate: boolean) => void }) {
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function submit() {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    try {
+      const { data, status } = await cognitiveApi.supplement(id, text);
+      if (data.ok) {
+        if (panel.current) open(data.id, data.duplicate);
+        return;
+      }
+      setMessage(status === 409 ? "原链接或相同正文当前不可用，未新增摘录。" : "无法接收，请核对权限、正文大小和安全限制。");
+    } catch { setMessage("未收到保存结果，请先检查收件箱。"); }
+    finally { setBusy(false); }
+  }
+  return <details ref={panel} className="reading-analysis space-y-3" data-supplement>
+    <summary>补贴正文</summary>
+    <p className="text-sm text-muted">整篇作为一份人工摘录，按现有规则扫描、归档和整理。保留原链接，不会重新抓取。</p>
+    <textarea aria-label="人工摘录正文" className="w-full min-h-32 rounded-lg border border-line bg-canvas p-3 text-sm"
+      disabled={busy} value={text} onChange={e => { setText(e.target.value); setMessage(""); }} />
+    {message && <p role="alert">{message}</p>}
+    <Button hierarchy="primary" type="button" disabled={busy || !text.trim()} onClick={submit}>{busy ? "正在提交…" : "提交人工摘录"}</Button>
+  </details>;
+}

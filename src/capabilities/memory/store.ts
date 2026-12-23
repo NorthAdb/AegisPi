@@ -2,6 +2,7 @@ import { hasProductionConversation } from "../../governance/conversation-authori
 import type { DatabaseSync } from "node:sqlite";
 import { mintId, sha256Hex } from "../../governance/canonical.ts";
 import { hasActiveScopeAccess } from "../../governance/access.ts";
+import { memoryQuery } from "./tokenizer.ts";
 import { withImmediateTx, writeAuditEvent } from "../../governance/db.ts";
 import { checkSourceReadAuthorized, invalidateDreamingReferences, memoryDerivationIsCurrent, requiresStoredMemorySources } from "../../governance/policy.ts";
 import { quarantinedReasons, scanMemoryText } from "../../governance/scanner.ts";
@@ -69,6 +70,12 @@ export function upsertMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite
 
 // For callers already holding the governance write transaction.
 export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite): UpsertMemoryNoteResult {
+  return persistNote(db, params, false);
+}
+
+// Only the operator editor can change a stored tier. Tool drafts and
+// dreaming also use writeMemoryNote, even for writes approved by a person.
+function persistNote(db: DatabaseSync, params: AuthorizedMemoryWrite, editing: boolean): UpsertMemoryNoteResult {
   const scanTitle = scanMemoryText(params.title, { label: "memory_title" });
   const scanBody = scanMemoryText(params.body, { label: "memory_body" });
   const reasons = [...new Set([...quarantinedReasons(scanTitle), ...quarantinedReasons(scanBody)])];
@@ -81,6 +88,11 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
     ...params.conversation, principalId: params.principalId, scopeId: params.scopeId,
   }) : params.operator ? hasActiveScopeAccess(db, params.scopeId, params.principalId) : !requiresStoredMemorySources(db);
   if (!authorized) throw new MemoryWriteError(403, "production_authority_required");
+  // Check before deduplication, which can return an existing note's receipt.
+  if (editing && !checkSourceReadAuthorized(db, { principalId: params.principalId, scopeId: params.scopeId,
+    sourceType: "memory", resourceId: "memory:" + params.domain, operation: "read" }).ok) {
+    throw new MemoryWriteError(403, "memory_domain_forbidden");
+  }
   if (params.rejectUnclean && isQuarantined) throw new MemoryWriteError(400, "memory_scan_blocked");
   if (params.rejectUnclean && params.deduplicate && params.expectedVersion === undefined) {
     const duplicate = db.prepare(`SELECT * FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND domain = ? AND tier = ?
@@ -93,15 +105,24 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
     const previous = db.prepare("SELECT * FROM memory_notes WHERE note_id = ?").get(params.noteId) as MemoryNoteRow | undefined;
     const tombstoned = db.prepare("SELECT 1 FROM memory_tombstones WHERE note_id = ?").get(params.noteId);
     if (previous && (previous.principal_id !== params.principalId || previous.scope_id !== params.scopeId ||
-        previous.domain !== params.domain || previous.tier !== params.tier)) throw new MemoryWriteError(403, "memory_forbidden");
+        previous.domain !== params.domain)) throw new MemoryWriteError(403, "memory_forbidden");
     if (tombstoned || previous?.deleted_at != null || previous?.archived_at != null || previous?.version !== params.expectedVersion ||
         (previous && db.prepare("SELECT 1 FROM audit_events WHERE entity_type = 'dreaming_output' AND entity_id = ?")
           .get(params.noteId))) throw new MemoryWriteError(409, "memory_version_conflict");
+    if (previous && previous.tier !== params.tier && (!editing || params.tier !== "L0")) {
+      throw new MemoryWriteError(403, "memory_forbidden");
+    }
+    if (previous && editing && !isNoteAccessible(db, previous, params)) {
+      throw new MemoryWriteError(403, "memory_forbidden");
+    }
     if (previous) invalidateDreamingReferences(db, { noteId: params.noteId }, params.now);
     if (previous && expiresAt === undefined) expiresAt = previous.expires_at;
+    if (previous && previous.tier !== params.tier && expiresAt != null && expiresAt <= params.now) {
+      throw new MemoryWriteError(400, "invalid_memory");
+    }
     if (params.tier === "L0" && !isQuarantined && (expiresAt == null || expiresAt > params.now)) {
       const usage = db.prepare(`SELECT count(*) AS count,
-        coalesce(sum(length(note_id) + length(version) + length(title) + length(body) + 10),0) AS chars
+        coalesce(sum(length(note_id) + length(version) + length(title) + length(body) + 11),0) AS chars
         FROM memory_notes WHERE principal_id = ? AND scope_id = ? AND tier = 'L0' AND note_id <> ?
           AND archived_at IS NULL AND deleted_at IS NULL AND quarantined = 0 AND (expires_at IS NULL OR expires_at > ?)
       `).get(params.principalId, params.scopeId, params.noteId, params.now)!;
@@ -117,6 +138,9 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
        content_digest, expires_at, deleted_at, quarantined, quarantine_reasons_json, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
      ON CONFLICT(note_id) DO UPDATE SET
+       tier = CASE WHEN ? THEN excluded.tier ELSE memory_notes.tier END,
+       recall_count = CASE WHEN title <> excluded.title OR body <> excluded.body THEN 0 ELSE recall_count END,
+       last_recalled_at = CASE WHEN title <> excluded.title OR body <> excluded.body THEN NULL ELSE last_recalled_at END,
        title = excluded.title,
        body = excluded.body,
        version = excluded.version,
@@ -141,6 +165,7 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
     JSON.stringify(reasons),
     params.now,
     params.now,
+    editing ? 1 : 0,
   );
 
   db.prepare("DELETE FROM memory_notes_fts WHERE note_id = ?").run(params.noteId);
@@ -174,7 +199,8 @@ export function writeMemoryNote(db: DatabaseSync, params: AuthorizedMemoryWrite)
   if (params.rejectUnclean) {
     writeAuditEvent(db, {
       entityType: "memory_note", entityId: params.noteId, eventKey: `save:v${version}`, eventType: "memory_note_saved",
-      occurredAt: params.now, details: { principalId: params.principalId, scopeId: params.scopeId, domain: params.domain, version },
+      occurredAt: params.now, details: { principalId: params.principalId, scopeId: params.scopeId, domain: params.domain,
+        tier: row.tier, version },
     });
   }
   return { note: row, quarantined: isQuarantined, quarantineReasons: reasons };
@@ -201,8 +227,10 @@ export function validateMemoryEditorInput(input: unknown, defaultDomain: string)
 export function saveOperatorMemory(
   db: DatabaseSync, actor: { principalId: string; scopeId: string; now: number }, input: MemoryEditorInput & { domain: string; deduplicate?: boolean },
 ) {
-  return upsertMemoryNote(db, { ...actor, ...input, noteId: input.noteId ?? mintId("note"),
-    version: (input.expectedVersion ?? 0) + 1, operator: true, rejectUnclean: true });
+  const validated = validateMemoryEditorInput(input, input.domain);
+  return withImmediateTx(db, () => persistNote(db, { ...validated, ...actor, noteId: validated.noteId ?? mintId("note"),
+    deduplicate: input.deduplicate === true, version: (validated.expectedVersion ?? 0) + 1,
+    operator: true, rejectUnclean: true }, true));
 }
 
 export function addMemoryReference(
@@ -309,7 +337,7 @@ export function restoreArchivedMemory(db: DatabaseSync, actor: { principalId: st
     }
     if (note.version !== version) throw new MemoryWriteError(409, "memory_version_conflict");
     if (note.archived_at === null) return;
-    db.prepare("UPDATE memory_notes SET archived_at = NULL, last_recalled_at = ? WHERE note_id = ?").run(actor.now, noteId);
+    db.prepare("UPDATE memory_notes SET archived_at = NULL, updated_at = ? WHERE note_id = ?").run(actor.now, noteId);
     db.prepare("INSERT INTO memory_notes_fts(note_id, title, body) VALUES (?, ?, ?)").run(noteId, note.title, note.body);
     writeAuditEvent(db, { entityType: "memory_note", entityId: noteId, eventKey: `restored:${note.archived_at}`,
       eventType: "memory_note_restored", occurredAt: actor.now });
@@ -441,6 +469,7 @@ export function recallMemory(
     domain?: string;
     query: string;
     maxHops?: number;
+    forModel?: boolean;
     canDisclose?: (note: MemoryNoteRow) => boolean;
     limit?: number;
     now: number;
@@ -452,13 +481,14 @@ export function recallMemory(
   const canRead = (domain: string) => checkSourceReadAuthorized(db, {
     ...params, sourceType: "memory", resourceId: `memory:${domain}`, operation: "read",
   });
-  const authorizedDomains = domains.filter((domain) => canRead(domain).ok);
+  const active = hasActiveScopeAccess(db,params.scopeId,params.principalId);
+  const authorizedDomains = active ? domains.filter((domain) => canRead(domain).ok) : [];
   const auth = canRead(params.domain ?? "*");
-  if (!auth.ok && authorizedDomains.length === 0) {
+  if (!active || (!auth.ok && authorizedDomains.length === 0)) {
     return {
       ok: false,
-      code: auth.code,
-      reason: auth.reason,
+      code: auth.ok ? "memory_forbidden" : auth.code,
+      reason: auth.ok ? "Inactive scope" : auth.reason,
       items: [],
       filteredCounts: {
         principalOrScopeExcluded: 0,
@@ -469,8 +499,10 @@ export function recallMemory(
   }
 
   const maxHops = Math.min(Math.max(params.maxHops ?? 2, 0), 2);
-  const limit = Math.min(Math.max(params.limit ?? 8, 1), 20);
-  const ftsQuery = sanitizeFtsQuery(params.query);
+  const limit = Math.min(Math.max(params.limit ?? 8, 1), params.forModel ? 8 : 20);
+  const query = memoryQuery(params.query);
+  const ftsQuery = sanitizeFtsQuery(query.terms.join(" "));
+  const eligible = (n:MemoryNoteRow) => isNoteAccessible(db,n,params) && (!params.canDisclose || params.canDisclose(n));
 
   // Pre-filter candidate notes by principal, scope, expiry, tombstone, and quarantine BEFORE ranking!
   let seedRows: MemoryNoteRow[] = [];
@@ -499,16 +531,17 @@ export function recallMemory(
           params.scopeId,
           JSON.stringify(authorizedDomains),
           params.now,
-          params.canDisclose ? -1 : limit,
+          -1,
         ) as unknown as MemoryNoteRow[];
-      if (params.canDisclose) seedRows = seedRows.filter(params.canDisclose).slice(0, limit);
+      // Chinese queries always merge FTS hits into the substring pass below.
+      if (!query.chinese) seedRows = seedRows.filter(eligible);
     } catch {
       seedRows = [];
     }
   }
 
   // Fallback substring match over strictly pre-filtered authorized notes (handles CJK queries cleanly when FTS unicode tokenizer splits phrases)
-  if (seedRows.length === 0) {
+  if (query.terms.length && (query.chinese || seedRows.length === 0)) {
     const allEligible = db
       .prepare(
         `SELECT * FROM memory_notes
@@ -528,20 +561,28 @@ export function recallMemory(
         JSON.stringify(authorizedDomains),
         params.now,
       ) as unknown as MemoryNoteRow[];
-    const qLower = params.query.toLowerCase();
-    const terms = qLower.split(/[\s,，。？?！!]+/).filter(Boolean);
-    seedRows = allEligible
-      .filter((n) => {
-        if (params.canDisclose && !params.canDisclose(n)) return false;
-        const hay = `${n.title} ${n.body}`.toLowerCase();
-        if (terms.length === 0) return true;
-        return terms.some((t) => hay.includes(t)) || hay.includes(qLower);
-      })
-      .slice(0, limit);
+    const fts = new Set(seedRows.map(r=>r.note_id));
+    // Reject lexical misses locally. Check provenance, scanner and disclosure
+    // on every positive candidate before ranking or applying any result limit.
+    seedRows = allEligible.map(note => ({note, score:query.score(note.title,note.body,fts.has(note.note_id))}))
+      .filter(r=>r.score>0 && eligible(r.note)).sort((a,b)=>b.score-a.score).map(r=>r.note);
   }
 
   const visited = new Set<string>();
   const items: RecalledMemoryItem[] = [];
+  let chars = 0;
+  function include(item:RecalledMemoryItem) {
+    if (params.forModel) {
+      // Never cut off a caveat in a long note. Skip the whole record.
+      if (items.length>=limit || item.body.length>600 || chars+item.body.length>2400 ||
+          item.noteId.length>128 || item.domain.length>80) return false;
+      if (item.title.length>120) item.title = "（长标题省略）";
+      if (Buffer.byteLength(JSON.stringify([...items,item]))>14000) return false;
+      chars += item.body.length;
+    }
+    items.push(item);
+    return true;
+  }
   const filteredCounts = {
     principalOrScopeExcluded: 0,
     expiredOrTombstonedExcluded: 0,
@@ -550,6 +591,7 @@ export function recallMemory(
 
   let frontier: Array<{ note: MemoryNoteRow; hop: number; parentId: string | null }> = [];
   for (const r of seedRows) {
+    if (items.length>=limit) break;
     if (!isNoteAccessible(db, r, params)) continue;
     const seedDomainAuth = checkSourceReadAuthorized(db, {
       principalId: params.principalId,
@@ -563,8 +605,7 @@ export function recallMemory(
       continue;
     }
     visited.add(r.note_id);
-    frontier.push({ note: r, hop: 0, parentId: null });
-    items.push({
+    if (include({
       noteId: r.note_id,
       domain: r.domain,
       tier: r.tier,
@@ -575,7 +616,7 @@ export function recallMemory(
       ageDays: Math.max(0, Math.floor((params.now - (r.updated_at ?? r.created_at)) / 86_400_000)),
       hop: 0,
       parentNoteId: null,
-    });
+    })) frontier.push({ note: r, hop: 0, parentId: null });
   }
 
   // Hop-by-hop reference expansion with strict per-hop principal/scope/domain-grant/expiry/tombstone/scanner filter (W2-S2)
@@ -586,6 +627,7 @@ export function recallMemory(
         .prepare("SELECT to_note_id FROM memory_refs WHERE from_note_id = ?")
         .all(cur.note.note_id) as Array<{ to_note_id: string }>;
       for (const ref of refs) {
+        if (params.forModel && items.length>=limit) break;
         if (visited.has(ref.to_note_id)) continue;
         const target = db
           .prepare("SELECT * FROM memory_notes WHERE note_id = ?")
@@ -598,6 +640,7 @@ export function recallMemory(
           filteredCounts.principalOrScopeExcluded++;
           continue;
         }
+        if (params.domain && target.domain !== params.domain) continue;
         if (params.canDisclose && !params.canDisclose(target)) continue;
         const hopDomainAuth = checkSourceReadAuthorized(db, {
           principalId: params.principalId,
@@ -621,7 +664,7 @@ export function recallMemory(
           continue;
         }
         visited.add(target.note_id);
-        items.push({
+        if (include({
           noteId: target.note_id,
           domain: target.domain,
           tier: target.tier,
@@ -632,8 +675,7 @@ export function recallMemory(
           ageDays: Math.max(0, Math.floor((params.now - (target.updated_at ?? target.created_at)) / 86_400_000)),
           hop,
           parentNoteId: cur.note.note_id,
-        });
-        nextFrontier.push({ note: target, hop, parentId: cur.note.note_id });
+        })) nextFrontier.push({ note: target, hop, parentId: cur.note.note_id });
       }
     }
     frontier = nextFrontier;
@@ -641,12 +683,8 @@ export function recallMemory(
 
   if (items.length) withImmediateTx(db, () => {
     const bump = db.prepare(`UPDATE memory_notes SET recall_count = recall_count + 1,
-      last_recalled_at = max(coalesce(last_recalled_at, 0), ?) WHERE note_id = ? AND version = ? RETURNING recall_count`);
-    const dirty = db.prepare(`INSERT INTO memory_dirty_queue(note_id) VALUES (?)
-      ON CONFLICT(note_id) DO UPDATE SET generation = generation + 1`);
-    for (const item of items) {
-      if (Number(bump.get(params.now, item.noteId, item.version)?.recall_count) === 3) dirty.run(item.noteId);
-    }
+      last_recalled_at = max(coalesce(last_recalled_at, 0), ?) WHERE note_id = ? AND version = ?`);
+    for (const item of items) bump.run(params.now, item.noteId, item.version);
   });
   return { ok: true, code: "ok", items, filteredCounts };
 }
