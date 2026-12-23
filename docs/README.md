@@ -24,6 +24,7 @@
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
+| v5 方案讨论（尚未实施） | [主方案](planning/V5-PROPOSAL.md) · [独立评审说明](planning/V5-REVIEW.md) |
 | v4.1.0 交付了什么、哪些延期、如何验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
 | 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
 | 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
