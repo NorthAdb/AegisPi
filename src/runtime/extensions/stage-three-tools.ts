@@ -166,9 +166,12 @@ export function createStageThreeTools(
         if (scanBufferInMemory(title + "\n" + body, options.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) {
           throw new MemoryWriteError(400, "memory_scan_blocked");
         }
-        const result = requestToolMemorySave(options.govDb, {
-          ...auth, taskId: String(api.taskId), callId: api.callId, now: nowFn(),
-        }, { title, body, tier, domain });
+        const result = requestToolMemorySave(
+          options.govDb,
+          { ...auth, taskId: String(api.taskId), callId: api.callId, now: nowFn() },
+          { title, body, tier, domain },
+          options.requestGuard ? () => options.requestGuard!.isToolTaskStillAuthorizedSync(String(api.taskId)) : undefined,
+        );
         options.onGovernanceMutated?.(auth.conversationId, result.code);
         return { output: [{ type: "text", text: JSON.stringify(result) }] };
       } catch (error) {
@@ -198,7 +201,7 @@ export function createStageThreeTools(
       const remainedBound = currentEndpoint && (["host", "port", "servername", "username", "mailbox", "mode",
         "credentialSlotId", "operatorConnectionId"] as const).every((field) => endpoint[field] === currentEndpoint[field]);
       if (!result.ok || !result.headers || !allowed.ok || !stageThreeAuthority(auth.conversationId, "mail_list_recent") ||
-          !remainedBound) {
+          !remainedBound || (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId)))) {
         return { isError: true, output: [{ type: "text", text: result.ok ? "imap_read_denied" : result.code }] };
       }
       for (const message of result.headers) {
@@ -256,6 +259,9 @@ export function createStageThreeTools(
           }) : await options.webSearch?.search(arg, context.abortSignal, guard) ?? {
             configured: false, message: "请在设置 → 连接器 → 网络检索中配置搜索提供方。",
           };
+          if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+            return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+          }
           if ("status" in result && (result.status < 200 || result.status >= 300)) {
             const failure = { code: "web_http_error", status: result.status, hint: result.hint };
             return { isError: true, output: [{ type: "text", text: JSON.stringify(failure) }] };

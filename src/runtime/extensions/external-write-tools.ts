@@ -117,6 +117,7 @@ export function createExternalWriteTools(
         allowedEmailRecipients: options.allowedEmailRecipients,
         vault: options.vault,
         now: nowFn,
+        precondition: options.requestGuard ? () => options.requestGuard!.isToolTaskStillAuthorizedSync(toolTaskId) : undefined,
         onAfterClaimBeforeTransport: options.onAfterClaimBeforeTransport,
         onBeforeClaim: options.onBeforeClaim,
       });
@@ -211,6 +212,7 @@ export function createExternalWriteTools(
         allowlist: options.githubWriteAllowlist ?? [],
         bridge: (options.githubWriteMcpBridge ?? options.githubMcpBridge)?.() ?? null,
         now: nowFn,
+        precondition: options.requestGuard ? () => options.requestGuard!.isToolTaskStillAuthorizedSync(toolTaskId) : undefined,
         onBeforeClaim: options.onBeforeClaim,
         onAfterClaimBeforeTransport: options.onAfterClaimBeforeTransport,
       });

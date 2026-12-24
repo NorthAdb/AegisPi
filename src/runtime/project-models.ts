@@ -5,6 +5,7 @@ import { hasProjectConfirmations, liveProject, projectRecord } from "../governan
 import { checkConversationModelDisclosure } from "../governance/policy.ts";
 import { createHostModelsEgress, type HostModelsConfig } from "./models.ts";
 import { projectPublication } from "./pi-sdk/project-publication.ts";
+import type { BoundRequestHandle, RequestAuthorityGuard } from "./pi-sdk/request-guard.ts";
 
 // Pi can start a compacted history with two user messages (summary and
 // retained turn). Fold only the leading run, never crossing a system,
@@ -35,11 +36,19 @@ function withBackground(context:Context, payload:string, timestamp:number):Conte
 
 // No raw provider, extra transport or fallback model. The inner controller
 // still owns admission, actual destination, dispatch, redaction and billing.
-export function createProjectAwareEgress(config:HostModelsConfig) {
+export function createProjectAwareEgress(config: HostModelsConfig & { requestGuard?: RequestAuthorityGuard }) {
   const db = config.govDb;
   const record = (id:string) => projectRecord(db,config.getRuntimeEpoch(),id);
+  let lastBound: BoundRequestHandle | null = null;
+  const { requestGuard, onRequestAuthorityBound: userOnBound, ...baseConfig } = config;
   // The original delta observer already rechecks authorization before SSE.
-  const inner = createHostModelsEgress(config);
+  const inner = createHostModelsEgress({
+    ...baseConfig,
+    onRequestAuthorityBound: (info) => {
+      lastBound = info;
+      userOnBound?.(info);
+    },
+  });
   function prepare(model:Model<Api>, context:Context, options?:ModelsSimpleStreamOptions) {
     // Without an active confirmation the original egress still checks all
     // historical sources and denies revoked transcripts.
@@ -71,20 +80,57 @@ export function createProjectAwareEgress(config:HostModelsConfig) {
         slotName:owner.purpose,now:config.now?.() ?? Date.now()}).ok;
     if (!allowed()) return deny();
     const input = withBackground(context,payload,source.created_at);
-    return {input,gate:projectPublication(allowed)};
+    return {input,allowed};
   }
   const models:Models = {
     ...inner.models,
     streamSimple(model,ctx,options) {
       const p = prepare(model,ctx,options);
+      lastBound = null;
       const stream = inner.models.streamSimple(model,p?.input ?? ctx,options);
-      return p ? p.gate.stream(stream) : stream;
+      const bound = lastBound as BoundRequestHandle | null;
+      lastBound = null;
+      const cleanup = bound ? requestGuard?.onRequestBound(bound) : undefined;
+      if (cleanup) {
+        void stream.result().then(cleanup, cleanup);
+      }
+      if (!p && !bound) return stream;
+      const stillAllowed = () => (p ? p.allowed() : true) && (bound ? bound.isStillAuthorized() : true);
+      const guarded = projectPublication(stillAllowed).stream(stream);
+      if (bound && requestGuard) {
+        const readResult = guarded.result.bind(guarded);
+        guarded.result = async () => {
+          const msg = await readResult();
+          if (msg.stopReason !== "aborted" && stillAllowed()) {
+            requestGuard.recordResponseMessage(msg, bound);
+          }
+          return msg;
+        };
+      }
+      return guarded;
     },
     async completeSimple(model,ctx,options) {
       const p = prepare(model,ctx,options);
-      const result = inner.models.completeSimple(model,p?.input ?? ctx,options);
-      return p ? p.gate.result(result) : result;
+      lastBound = null;
+      const pending = inner.models.completeSimple(model,p?.input ?? ctx,options);
+      const bound = lastBound as BoundRequestHandle | null;
+      lastBound = null;
+      const cleanup = bound ? requestGuard?.onRequestBound(bound) : undefined;
+      try {
+        if (!p && !bound) return await pending;
+        const stillAllowed = () => (p ? p.allowed() : true) && (bound ? bound.isStillAuthorized() : true);
+        return await projectPublication(stillAllowed).result(pending);
+      } finally {
+        cleanup?.();
+      }
     },
   };
-  return {...inner,models:Object.freeze(models)};
+  return {
+    ...inner,
+    swapModelSlots: (...args: Parameters<typeof inner.swapModelSlots>) => {
+      inner.swapModelSlots(...args);
+      requestGuard?.recheckActiveRequests();
+    },
+    models: Object.freeze(models),
+  };
 }

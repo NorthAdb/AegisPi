@@ -45,6 +45,9 @@ export function createDelegatedTools(
           output: [{ type: "text", text: `Worker failed: ${res.error ?? res.text}` }],
         };
       }
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }], details: { code: "disclosure_denied" } };
+      }
       return {
         output: [{ type: "text", text: res.text }],
       };
@@ -166,6 +169,9 @@ export function createDelegatedTools(
           output: [{ type: "text", text: `mail_read_latest failed (${res.code}): ${res.error ?? "no message"}` }],
         };
       }
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+      }
       recordConversationSource(options.govDb, {
         runtimeEpoch: options.getRuntimeEpoch(),
         conversationId,
@@ -250,6 +256,9 @@ export function createDelegatedTools(
           output: [{ type: "text", text: `github_read_file denied/failed (${res.code}): ${res.reason ?? ""}` }],
         };
       }
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+      }
       const text = res.text ?? "";
       const contentDigest = sha256Hex(text);
       recordConversationSource(options.govDb, {
@@ -311,6 +320,9 @@ export function createDelegatedTools(
       const executionRootTaskId = options.resolveExecutionRootTaskId
         ? await options.resolveExecutionRootTaskId(conversationId, toolTaskId)
         : `task:${toolTaskId}`;
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(toolTaskId)) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+      }
       const logicalKey = `wimp:${runtimeEpoch}:${conversationId}:${toolTaskId}:${api.callId}`;
       const res = await options.workspaceWriteHandler({
         runtimeEpoch,
@@ -433,6 +445,9 @@ export function createDelegatedTools(
         principalId: auth.principalId,
         scopeId: auth.scopeId,
       });
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+      }
       options.onGovernanceMutated?.(conversationId, "skill_script_executed");
       if (!res.ok) {
         return {

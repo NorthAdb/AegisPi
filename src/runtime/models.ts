@@ -1329,10 +1329,27 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // Provider SDKs may defer dispatch. Recheck original authority after that delay
     // and, for pinned endpoints, again after resolving DNS and buffering the request.
     let authorityRevoked = false;
+    let dispatched = false;
+    const sameActiveSlot = (candidate: ModelSlotConfig | undefined): boolean =>
+      Boolean(
+        candidate &&
+        candidate.outboundAuthorized &&
+        (candidate.pool ?? "prod") === pool &&
+        candidate.slotName === slot.slotName &&
+        candidate.provider === slot.provider &&
+        candidate.modelId === slot.modelId &&
+        candidate.baseUrl.replace(/\/+$/, "") === slot.baseUrl.replace(/\/+$/, "") &&
+        candidate.credentialSlotId === slot.credentialSlotId &&
+        candidate.priceSchedule?.priceVersion === slot.priceSchedule?.priceVersion,
+      );
+    const slotStillActive = () =>
+      dispatched
+        ? [...activeSlotMapRef.values()].some(sameActiveSlot)
+        : sameActiveSlot(findSlot(model, owner.purpose, pool));
     const authorized = () => {
       if (authorityRevoked) return false;
       try {
-        if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || findSlot(model, owner.purpose, pool) !== slot) {
+        if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || !slotStillActive()) {
           authorityRevoked = true;
           return false;
         }
@@ -1397,7 +1414,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       });
     }
     const pinned = !config.fetchImpl && slot.standardCatalog;
-    let dispatched = false;
     let attempted = false;
     let closedBeforeSend = false;
     const dispatch = () => {
@@ -1482,7 +1498,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       onEvent(event) {
         if ((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta) idle.progress();
         if (event.type === "error" && event.error) {
-          if (authorityRevoked && !dispatched) {
+          if (authorityRevoked) {
             event.reason = "aborted";
             event.error.stopReason = "aborted";
             event.error.errorMessage = "disclosure_denied";
@@ -1497,7 +1513,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           event.message &&
           (event.message.stopReason === "error" || event.message.stopReason === "aborted")
         ) {
-          event.message.errorMessage = authorityRevoked && !dispatched
+          event.message.errorMessage = authorityRevoked
             ? "disclosure_denied"
             : reduceAuthoritativeModelErrorCode(
                 fetchBoundaryOutcome,
@@ -1528,7 +1544,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       },
       onResult(result) {
         if (result.stopReason === "error" || result.stopReason === "aborted") {
-          if (authorityRevoked && !dispatched) {
+          if (authorityRevoked) {
             result.stopReason = "aborted";
             result.errorMessage = "disclosure_denied";
           } else {
@@ -1545,11 +1561,11 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         idle.close();
         const totalMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isTerminalError = finalMsg.stopReason === "error" || finalMsg.stopReason === "aborted";
-        const reducedErrCode = isTerminalError
-          ? authorityRevoked && !dispatched
-            ? "disclosure_denied"
-            : idle.timedOut() ? "model_stream_idle" : reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
-          : null;
+        const reducedErrCode = authorityRevoked
+          ? "disclosure_denied"
+          : isTerminalError
+            ? idle.timedOut() ? "model_stream_idle" : reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
+            : null;
         if (isTerminalError) releaseUnsent();
         if (owner.purpose !== "compaction") config.onStreamFinished?.({
           conversationId: owner.conversationId,
@@ -1557,7 +1573,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           requestId,
           firstTokenMs,
           totalMs,
-          stopReason: finalMsg.stopReason,
+          stopReason: authorityRevoked ? "aborted" : finalMsg.stopReason,
           errorCode: reducedErrCode,
         });
         if (isTerminalError) return;

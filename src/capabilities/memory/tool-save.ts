@@ -52,12 +52,13 @@ function persist(db: DatabaseSync, id: string, draft: Draft, now: number) {
 
 export function requestToolMemorySave(db: DatabaseSync, actor: Actor & {
   conversationId: string; taskId: string; callId: string;
-}, input: Input) {
+}, input: Input, precondition?: () => boolean) {
   if (input.tier === "L0") throw new MemoryWriteError(403, "memory_l0_read_only");
   const { principalId, scopeId, runtimeEpoch, conversationId, now } = actor;
   const identity = { principalId, scopeId, runtimeEpoch, conversationId };
   const id = sha256Hex(canonicalJson([runtimeEpoch, conversationId, actor.taskId, actor.callId]));
   return withImmediateTx(db, () => {
+    if (precondition && !precondition()) throw new MemoryWriteError(403, "disclosure_denied");
     const scopeEpoch = memorySaveScopeEpoch(db, scopeId);
     if (scopeEpoch === undefined) throw new MemoryWriteError(403, "memory_forbidden");
     const revision = sha256Hex(canonicalJson([identity, scopeEpoch, input]));

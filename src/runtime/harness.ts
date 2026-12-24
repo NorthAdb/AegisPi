@@ -147,6 +147,7 @@ import {
   grantSourceRead,
   listWorkerExecutionRoots,
   memorySourceVersionIsCurrent,
+  onModelDisclosureGrantRevoked,
   onSourceReadGrantRevoked,
   persistWorkerExecutionRoot,
   recordConversationSource,
@@ -156,6 +157,9 @@ import {
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import { CustomMcpError, CustomMcpRegistry, isCustomMcpToolName } from "./custom-mcp-registry.ts";
 import { createProjectAwareEgress } from "./project-models.ts";
+import { createRequestAuthorityGuard, type RequestAuthorityGuard } from "./pi-sdk/request-guard.ts";
+import { onProjectConfirmationRevoked } from "../governance/project-disclosure.ts";
+import { onVaultPolicyRevoked } from "../governance/vault-ledger.ts";
 import {
   allowedModelImages,
   estimateModelSlotMaximumMu,
@@ -428,7 +432,9 @@ export class AegisHostRuntime {
   #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
   readonly #now: () => number;
-  readonly #liveStreamOverlay: Map<string, { chars: number; thinking?: string }>;
+  readonly #liveStreamOverlay: Map<string, { requestId: string; chars: number; thinking?: string }>;
+  readonly #requestGuard: RequestAuthorityGuard;
+  readonly #unsubRevocations: Array<() => void> = [];
   readonly #lastStreamMetrics: Map<
     string,
     {
@@ -473,7 +479,8 @@ export class AegisHostRuntime {
       }>
     >;
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
-    liveStreamOverlay: Map<string, { chars: number; thinking?: string }>;
+    liveStreamOverlay: Map<string, { requestId: string; chars: number; thinking?: string }>;
+    requestGuard: RequestAuthorityGuard;
     attachments?: ConversationAttachments;
     customMcp?: CustomMcpRegistry;
     lastStreamMetrics: Map<
@@ -510,6 +517,7 @@ export class AegisHostRuntime {
     this.#workerTasksByParent = params.workerTasksByParent;
     this.#changeListeners = params.changeListeners;
     this.#liveStreamOverlay = params.liveStreamOverlay;
+    this.#requestGuard = params.requestGuard;
     this.#lastStreamMetrics = params.lastStreamMetrics;
     this.#activeSkillLockKeyByConv = params.activeSkillLockKeyByConv;
     this.#defaultPrincipalId = params.config.defaultPrincipalId ?? "owner";
@@ -527,6 +535,8 @@ export class AegisHostRuntime {
     totalMs: number;
     requestId: string;
     completedAt: number;
+    stopReason?: string;
+    errorCode?: string | null;
   } | null {
     return this.#lastStreamMetrics.get(conversationId) ?? null;
   }
@@ -1055,7 +1065,7 @@ export class AegisHostRuntime {
 
       const liveStreamOverlay = new Map<
         string,
-        { chars: number; thinking?: string }
+        { requestId: string; chars: number; thinking?: string }
       >();
       const lastStreamMetrics = new Map<
         string,
@@ -1068,12 +1078,31 @@ export class AegisHostRuntime {
           errorCode?: string | null;
         }
       >();
+      const activePreviewSeq = new Map<string, string>();
+      const requestGuard = createRequestAuthorityGuard({
+        govDb,
+        getRuntimeEpoch: () => epochBox.current,
+        getHarness: () => harnessRef,
+        now: nowFn,
+        onRequestRevoked: ({ conversationId, requestId }) => {
+          if (liveStreamOverlay.get(conversationId)?.requestId === requestId) {
+            liveStreamOverlay.delete(conversationId);
+          }
+          emitChange({
+            conversationId,
+            kind: "pi_view",
+            detail: { streaming: false, reason: "disclosure_denied" },
+          });
+        },
+      });
 
       const explicitThinkingOff = new Set<string>();
       const modelsController = createProjectAwareEgress({
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         vault: config.vault,
+        requestGuard,
+        resolveRequestLineage: (info) => requestGuard.resolveRequestLineage(info),
         additionalSecretMarkers: () => [...(config.consoleCredentials?.values() ?? [])]
           .map((marker) => ({ slotId: "console", marker })),
         telemetry,
@@ -1104,6 +1133,9 @@ export class AegisHostRuntime {
         fetchImpl: config.fetchImpl,
         onHttpFetchAttempt: config.onHttpFetchAttempt,
         onReservationRecorded: (info) => {
+          if (info.purpose !== "compaction") {
+            activePreviewSeq.set(info.conversationId, info.requestId);
+          }
           if (hasStageTwoCapabilities(egressPolicy.stage)) {
             try {
               const reservation = govDb!.prepare(
@@ -1120,7 +1152,11 @@ export class AegisHostRuntime {
           config.onReservationRecorded?.(info);
         },
         onStreamTextDelta: (info) => {
+          const currentReq = activePreviewSeq.get(info.conversationId);
+          if (currentReq && currentReq !== info.requestId) return;
+          if (!requestGuard.isRequestStillAuthorized(info.requestId)) return;
           liveStreamOverlay.set(info.conversationId, {
+            requestId: info.requestId,
             chars: info.accumulatedText.length,
             thinking: info.accumulatedThinking,
           });
@@ -1131,15 +1167,20 @@ export class AegisHostRuntime {
           });
         },
         onStreamFinished: (info) => {
-          liveStreamOverlay.delete(info.conversationId);
-          lastStreamMetrics.set(info.conversationId, {
-            firstTokenMs: info.firstTokenMs,
-            totalMs: info.totalMs,
-            requestId: info.requestId,
-            completedAt: nowFn(),
-            stopReason: info.stopReason,
-            errorCode: info.errorCode ?? null,
-          });
+          if (liveStreamOverlay.get(info.conversationId)?.requestId === info.requestId) {
+            liveStreamOverlay.delete(info.conversationId);
+          }
+          const currentReq = activePreviewSeq.get(info.conversationId);
+          if (!currentReq || currentReq === info.requestId) {
+            lastStreamMetrics.set(info.conversationId, {
+              firstTokenMs: info.firstTokenMs,
+              totalMs: info.totalMs,
+              requestId: info.requestId,
+              completedAt: nowFn(),
+              stopReason: info.stopReason,
+              errorCode: info.errorCode ?? null,
+            });
+          }
           emitChange({
             conversationId: info.conversationId,
             kind: "pi_view",
@@ -1232,8 +1273,10 @@ export class AegisHostRuntime {
       });
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
+      registry.install(requestGuard.extension);
       if (stageThree && config.codeModeEnabled) {
         codeMode = createReadOnlyCodeMode({
+          requestGuard,
           prepareImages: imageBoundary.prepare,
           markers: () => [...config.vault.registeredSlotMarkersForAudit(),
             ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker }))],
@@ -1333,7 +1376,7 @@ export class AegisHostRuntime {
         const searchExtension = createToolSearchExtension();
         const search = createToolSearchTool();
         registry.install({
-          ...searchExtension, tools: [{ ...search,
+          ...searchExtension, tools: [requestGuard.guardTool({ ...search,
             execute(args, api, context) {
               const conversationId = String(api.conversationId);
               const auth = { ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId };
@@ -1346,7 +1389,7 @@ export class AegisHostRuntime {
               };
               return search.execute(request, filtered, context);
             },
-          }],
+          })],
         });
       }
 
@@ -1354,6 +1397,7 @@ export class AegisHostRuntime {
         const policyExt = createAegisPolicyExtension({
           govDb,
           vault: config.vault,
+          requestGuard,
           getRuntimeEpoch: () => epochBox.current,
           resolveScopeId,
           defaultMemoryDomain: config.defaultMemoryDomain,
@@ -1459,7 +1503,7 @@ export class AegisHostRuntime {
                 ownership: { kind: "ownerless" },
                 agent: {
                   model: { provider: delegatedSlot.provider, modelId: delegatedSlot.modelId },
-                  extensions: contextExtRef ? [policyExt, contextExtRef] : [policyExt],
+                  extensions: contextExtRef ? [policyExt, requestGuard.extension, contextExtRef] : [policyExt, requestGuard.extension],
                 },
               },
               BACKGROUND_CONTEXT,
@@ -1589,6 +1633,7 @@ export class AegisHostRuntime {
           const controlled = customMcp;
           const install = (selection: Parameters<typeof createCustomMcpExtension>[0]) => registry.install(createCustomMcpExtension(selection, {
             govDb: govDb!, getRuntimeEpoch: () => epochBox.current, resolveConversationAuth: resolveScopeRow, now: nowFn,
+            requestGuard,
             onGovernanceMutated: (conversationId, reason) => emitChange({ conversationId, kind: "governance", detail: { reason } }),
           }, controlled, Boolean(codeMode), imageBoundary.prepare));
           install([]);
@@ -1786,6 +1831,7 @@ export class AegisHostRuntime {
           workerTasksByParent,
           changeListeners,
           liveStreamOverlay,
+          requestGuard,
           lastStreamMetrics,
           activeSkillLockKeyByConv,
           now: nowFn,
@@ -1874,6 +1920,7 @@ export class AegisHostRuntime {
           workerTasksByParent,
           changeListeners,
           liveStreamOverlay,
+          requestGuard,
           lastStreamMetrics,
           activeSkillLockKeyByConv,
           now: nowFn,
@@ -2132,6 +2179,7 @@ export class AegisHostRuntime {
         workerTasksByParent,
         changeListeners,
         liveStreamOverlay,
+        requestGuard,
         lastStreamMetrics,
         activeSkillLockKeyByConv,
         now: nowFn,
@@ -2354,7 +2402,13 @@ export class AegisHostRuntime {
         });
         host.#todoReminderPoller.start();
       }
-      if (attachments) onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner));
+      if (attachments) host.#unsubRevocations.push(onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner)));
+      host.#unsubRevocations.push(
+        onModelDisclosureGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onSourceReadGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onProjectConfirmationRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onVaultPolicyRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+      );
       return host;
     } catch (err) {
       // A failed first drain can leave the timer and pollers running against closed databases.
@@ -3199,6 +3253,22 @@ export class AegisHostRuntime {
         return { ok: false, httpStatus: 404, code: "conversation_not_found" };
       }
 
+      if (params.whenBusy) {
+        try {
+          const live = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
+          if (live?.run?.first !== undefined) {
+            this.#requestGuard.recordQueuedInputAnchor({
+              runtimeEpoch: activeEpoch,
+              conversationId: params.conversationId,
+              piRequestId: cmd.pi_request_id,
+              activeRunFirstEntryId: Number(live.run.first),
+            });
+          }
+        } catch {
+          // ignore snapshot error; admission will proceed cleanly
+        }
+      }
+
       const sub = await conv.submit(
         {
           type: "input",
@@ -3483,7 +3553,9 @@ export class AegisHostRuntime {
       // ignore if conversation not active
     }
     const overlay = this.#liveStreamOverlay.get(conversationId);
-    if (overlay && !foreground?.compacting) {
+    if (overlay && !this.#requestGuard.isRequestStillAuthorized(overlay.requestId)) {
+      this.#liveStreamOverlay.delete(conversationId);
+    } else if (overlay && !foreground?.compacting) {
       // Pi abort promotes only the committed partial. Never present the
       // provider's pending tail as reply text, even if it is longer.
       const text = livePartial?.text ?? "";
@@ -3662,6 +3734,9 @@ export class AegisHostRuntime {
 
   async #stopScheduling(): Promise<void> {
     this.#closed = true;
+    for (const unsub of this.#unsubRevocations.splice(0)) {
+      try { unsub(); } catch { /* ignore */ }
+    }
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
     this.#todoReminderPoller?.stop();
