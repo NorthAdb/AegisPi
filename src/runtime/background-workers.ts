@@ -144,6 +144,7 @@ export class BackgroundWorkers {
           SELECT 1 FROM audit_events WHERE entity_type = 'watchdog' AND event_type = 'watchdog_terminated'
             AND json_extract(details_json, '$.runtimeEpoch') = ? AND json_extract(details_json, '$.workerTaskId') = ? LIMIT 1
         `).get(input.runtimeEpoch, id);
+        await this.#options.checkpoint?.("before_report", id);
         const eligible = !terminated && Boolean(text) && parent && sandboxSettled && this.#authorized(input, id) &&
           this.#options.canReport(input) && this.#reportSources(input, String(child));
         const status = result?.status === "done" && sandboxSettled && !terminated ? "COMPLETED" : "FAILED";
@@ -156,7 +157,6 @@ export class BackgroundWorkers {
             metadata: { childConversationId: String(child), parentConversationId: input.parentConversationId }, now: this.#options.now(),
           });
         }
-        await this.#options.checkpoint?.("before_report", id);
         let reported = false;
         await runtime.commit(async (tx) => {
           if (eligible && this.#sandboxSettled(input.runtimeEpoch, id) && this.#authorized(input, id) &&

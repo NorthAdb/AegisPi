@@ -1547,11 +1547,20 @@ export function verifyRecordedSourceAuthority(
   }
 
   if (src.source_type === "vault_read") {
+    if (
+      !Array.isArray(evidence.vaultGrantIds) ||
+      typeof evidence.vaultBinding !== "string" ||
+      evidence.vaultBinding.length === 0 ||
+      typeof evidence.vaultVersionId !== "string" ||
+      evidence.vaultVersionId.length === 0
+    ) {
+      return { ok: false, code: "disclosure_denied", reason: "Missing vault authority evidence." };
+    }
     const meta = JSON.parse(src.metadata_json || "{}") as { vaultBinding?: string };
     if (meta.vaultBinding !== evidence.vaultBinding || src.version_ref !== evidence.vaultVersionId) {
       return { ok: false, code: "disclosure_denied", reason: "Vault source binding or version changed." };
     }
-    for (const gid of evidence.vaultGrantIds ?? []) {
+    for (const gid of evidence.vaultGrantIds) {
       const grant = db.prepare("SELECT * FROM model_disclosure_grants WHERE grant_id = ?").get(gid) as
         | ModelDisclosureGrantRow
         | undefined;

@@ -30,16 +30,20 @@ import {
 } from "../../src/governance/policy.ts";
 import { forgetProjectConfirmation, rememberProjectConfirmation } from "../../src/governance/project-disclosure.ts";
 import {
+  isValidToolRoundAuthorityRecord,
   persistRequestAuthorityInTx,
   readRequestAuthority,
   readTaskFirstRequestId,
   REQUEST_AUTHORITY_ENTITY_TYPE,
   REQUEST_AUTHORITY_EVENT_KEY,
   RequestAuthorityConflictError,
+  TASK_FIRST_REQUEST_EVENT_KEY,
+  taskFirstRequestEntityId,
   TOOL_ROUND_AUTHORITY_ENTITY_TYPE,
   verifyRequestAuthorityBinding,
   type RequestAuthorityBinding,
 } from "../../src/governance/request-authority.ts";
+import { verifyRecordedSourceAuthority } from "../../src/governance/policy.ts";
 import { listAuthorizedAuditLog } from "../../src/governance/runs.ts";
 import { createVaultWorkspace } from "../../src/runtime/vault-workspace.ts";
 import { createHostModelsEgress, type ModelSlotConfig } from "../../src/runtime/models.ts";
@@ -704,6 +708,121 @@ try {
     }
   }
   console.log("PASS A04 A05");
+
+  // Self-audit hardening regressions:
+  {
+    const { db, epoch } = makeDb("self-audit");
+    try {
+      // (1) Corrupt task first:v1 anchor forces persistRequestAuthorityInTx + reserveBudget rollback
+      const badTaskId = taskFirstRequestEntityId(epoch, "1", "77");
+      db.prepare(
+        `INSERT INTO audit_events(entity_type, entity_id, event_key, event_type, occurred_at, details_json)
+         VALUES (?, ?, ?, 'internal_task_first_request', 100, '{corrupt')`,
+      ).run(REQUEST_AUTHORITY_ENTITY_TYPE, badTaskId, TASK_FIRST_REQUEST_EVENT_KEY);
+      assert.throws(
+        () =>
+          reserveBudget(db, {
+            runtimeEpoch: epoch,
+            requestId: "req-corrupt-anchor",
+            ownerTaskId: "owner-audit",
+            conversationId: "1",
+            purpose: "router",
+            upperMu: 100,
+            now: 101,
+            binding: { piTaskId: 77 },
+            authorityBinding: {
+              v: 1,
+              requestId: "req-corrupt-anchor",
+              runtimeEpoch: epoch,
+              conversationId: "1",
+              ownerTaskId: "owner-audit",
+              piTaskId: "77",
+              piTaskName: "pi.generation",
+              principalId: "owner",
+              scopeId: "scope:default",
+              scopeEpoch: 1,
+              purpose: "router",
+              slotName: "router",
+              disclosureSlot: "router",
+              provider: "fake-local",
+              modelId: "m1",
+              baseUrl: "http://127.0.0.1:9",
+              entryMethod: "streamSimple",
+              inheritedRequestIds: [],
+              sources: [],
+            },
+          }),
+        (err) => err instanceof RequestAuthorityConflictError && err.code === "request_authority_conflict",
+      );
+      assert.equal(
+        db.prepare("SELECT 1 FROM budget_reservations WHERE request_id = 'req-corrupt-anchor'").get(),
+        undefined,
+        "corrupt first:v1 anchor must roll back budget reservation",
+      );
+
+      // (2) isValidToolRoundAuthorityRecord rejects unexpected extra keys
+      assert.equal(
+        isValidToolRoundAuthorityRecord({
+          v: 1,
+          runtimeEpoch: epoch,
+          conversationId: "1",
+          generationTaskId: "1",
+          assistantEntryId: 2,
+          requestId: "req-1",
+          toolTaskIds: ["3"],
+        }),
+        true,
+      );
+      assert.equal(
+        isValidToolRoundAuthorityRecord({
+          v: 1,
+          runtimeEpoch: epoch,
+          conversationId: "1",
+          generationTaskId: "1",
+          assistantEntryId: 2,
+          requestId: "req-1",
+          toolTaskIds: ["3"],
+          extra: "forbidden",
+        }),
+        false,
+      );
+
+      // (3) verifyRecordedSourceAuthority rejects vault_read evidence missing required fields
+      const vaultSrc = recordConversationSource(db, {
+        runtimeEpoch: epoch,
+        conversationId: "1",
+        principalId: "owner",
+        sourceType: "vault_read",
+        sourceId: "vault:wiki/a.md",
+        versionRef: "ver-1",
+        title: "a.md",
+        contentDigest: sha256Hex("abc"),
+        metadata: { vaultBinding: "vb-1", grantIds: [] },
+        now: 102,
+      });
+      // Register a minimal authority so liveRead succeeds and we exercise the pinned-evidence check directly.
+      const { registerWorkspaceAuthority } = await import("../../src/governance/policy.ts");
+      registerWorkspaceAuthority(db, {
+        canReadLegacy: () => true,
+        recordVaultReference: () => true,
+        vaultReadable: () => true,
+      });
+      const stripped = verifyRecordedSourceAuthority(db, {
+        runtimeEpoch: epoch,
+        conversationId: "1",
+        principalId: "owner",
+        scopeId: "scope:default",
+        destination: { provider: "fake-local", modelId: "m1", baseUrl: "http://127.0.0.1:9", slotName: "router" },
+        evidence: { recordId: vaultSrc.record_id, sourceType: "vault_read", readChain: [] },
+        now: 103,
+      });
+      assert.equal(stripped.ok, false);
+      assert.equal(stripped.code, "disclosure_denied");
+    } finally {
+      db.close();
+    }
+  }
+  console.log("PASS SELF-AUDIT");
   console.log(JSON.stringify({ suite: "in-flight-revocation-batch1", status: "PASS", totalPhysicalRequests: receivedCount }));
 } finally {
   server.close();

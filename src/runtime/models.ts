@@ -1563,6 +1563,9 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         idle.close();
         const totalMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isTerminalError = finalMsg.stopReason === "error" || finalMsg.stopReason === "aborted";
+        if (boundAuthority && !isTerminalError) {
+          authorized();
+        }
         const reducedErrCode = authorityRevoked
           ? "disclosure_denied"
           : isTerminalError

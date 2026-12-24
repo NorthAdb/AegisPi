@@ -73,6 +73,9 @@ export function createStageThreeTools(
           const result = vault.execute(options.govDb, auth, { toolPath: vaultPath, listing: name === "workspace_list_files",
             nameContains, afterPath, destination: options.resolveWorkspaceDestination?.(auth.conversationId), now: nowFn(),
             markers: options.vault?.registeredSlotMarkersForAudit() ?? [] });
+          if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+            return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+          }
           return { isError: result.denied, output: [{ type: "text", text: result.text }] };
         } catch (error) {
           return { isError: true, output: [{ type: "text", text: error instanceof WorkspaceReadError ? error.code : "workspace_read_failed" }] };
@@ -126,6 +129,9 @@ export function createStageThreeTools(
           if (scanBufferInMemory(output, options.vault?.registeredSlotMarkersForAudit() ?? []).totalForbiddenHits) {
             return { isError: true, output: [{ type: "text", text: "workspace_credential_content_blocked" }] };
           }
+          if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+            return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+          }
           return { output: [{ type: "text", text: output }] };
         }
         const file = readWorkspaceFile(root, canonical!);
@@ -137,6 +143,9 @@ export function createStageThreeTools(
           code: "workspace_disclosure_required", path: file.relPath,
           message: "This file is readable locally. Ask the user to authorize sharing it with the current model, and continue with available sources.",
         }) }] };
+        if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+          return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+        }
         const boundRoot = binding(file.relPath);
         recordConversationSource(options.govDb, {
           ...auth, sourceType: "workspace_read", sourceId: `workspace:${file.relPath}`,
@@ -230,6 +239,9 @@ export function createStageThreeTools(
         conversationId: auth.conversationId, taskId: String(api.taskId), callId: api.callId,
         templateId: (args as { templateId: string }).templateId, signal: context.abortSignal ?? new AbortController().signal,
       }) : { state: "FAILED", reason: auth ? "sandbox_not_configured" : "sandbox_worker_required" };
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+      }
       return { isError: result.state !== "COMPLETED", output: [{ type: "text", text: JSON.stringify(result) }] };
     },
   });

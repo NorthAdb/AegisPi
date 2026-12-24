@@ -1,4 +1,4 @@
-import type { Api, Context, Model, Models, ModelsSimpleStreamOptions, UserMessage } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model, Models, ModelsSimpleStreamOptions, UserMessage } from "@earendil-works/pi-ai";
 import { mintId } from "../governance/canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
 import { hasProjectConfirmations, liveProject, projectRecord } from "../governance/project-disclosure.ts";
@@ -87,9 +87,14 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
     streamSimple(model,ctx,options) {
       const p = prepare(model,ctx,options);
       lastBound = null;
-      const stream = inner.models.streamSimple(model,p?.input ?? ctx,options);
-      const bound = lastBound as BoundRequestHandle | null;
-      lastBound = null;
+      let stream: AssistantMessageEventStream;
+      let bound: BoundRequestHandle | null = null;
+      try {
+        stream = inner.models.streamSimple(model,p?.input ?? ctx,options);
+        bound = lastBound as BoundRequestHandle | null;
+      } finally {
+        lastBound = null;
+      }
       const cleanup = bound ? requestGuard?.onRequestBound(bound) : undefined;
       if (cleanup) {
         void stream.result().then(cleanup, cleanup);
@@ -106,20 +111,38 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
           }
           return msg;
         };
+        const baseIterator = guarded[Symbol.asyncIterator].bind(guarded);
+        guarded[Symbol.asyncIterator] = async function* () {
+          for await (const event of { [Symbol.asyncIterator]: baseIterator }) {
+            if (event.type === "done" && event.message.stopReason !== "aborted" && stillAllowed()) {
+              requestGuard.recordResponseMessage(event.message, bound);
+            }
+            yield event;
+          }
+        };
       }
       return guarded;
     },
     async completeSimple(model,ctx,options) {
       const p = prepare(model,ctx,options);
       lastBound = null;
-      const pending = inner.models.completeSimple(model,p?.input ?? ctx,options);
-      const bound = lastBound as BoundRequestHandle | null;
-      lastBound = null;
+      let pending: Promise<AssistantMessage>;
+      let bound: BoundRequestHandle | null = null;
+      try {
+        pending = inner.models.completeSimple(model,p?.input ?? ctx,options);
+        bound = lastBound as BoundRequestHandle | null;
+      } finally {
+        lastBound = null;
+      }
       const cleanup = bound ? requestGuard?.onRequestBound(bound) : undefined;
       try {
         if (!p && !bound) return await pending;
         const stillAllowed = () => (p ? p.allowed() : true) && (bound ? bound.isStillAuthorized() : true);
-        return await projectPublication(stillAllowed).result(pending);
+        const msg = await projectPublication(stillAllowed).result(pending);
+        if (bound && requestGuard && msg.stopReason !== "aborted" && stillAllowed()) {
+          requestGuard.recordResponseMessage(msg, bound);
+        }
+        return msg;
       } finally {
         cleanup?.();
       }

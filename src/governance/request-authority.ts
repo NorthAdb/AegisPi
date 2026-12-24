@@ -277,6 +277,18 @@ export function persistRequestAuthorityInTx(
     now,
     taskAnchor,
   );
+  const storedTaskFirst = readTaskFirstRequestId(
+    db,
+    normalized.runtimeEpoch,
+    normalized.conversationId,
+    normalized.piTaskId,
+  );
+  if (!storedTaskFirst) {
+    throw new RequestAuthorityConflictError(
+      "request_authority_conflict",
+      `Corrupt or mismatched task first-request anchor for ${taskEntityId}`,
+    );
+  }
 
   return normalized;
 }
@@ -409,9 +421,23 @@ export function readRunFirstRequestId(
   return null;
 }
 
+const ALLOWED_TOOL_ROUND_KEYS = new Set([
+  "v",
+  "runtimeEpoch",
+  "conversationId",
+  "generationTaskId",
+  "assistantEntryId",
+  "requestId",
+  "toolTaskIds",
+  "parentRoundKey",
+]);
+
 export function isValidToolRoundAuthorityRecord(raw: unknown): raw is ToolRoundAuthorityRecord {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
   const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!ALLOWED_TOOL_ROUND_KEYS.has(key)) return false;
+  }
   if (
     obj.v !== 1 ||
     !isNonEmptyString(obj.runtimeEpoch) ||

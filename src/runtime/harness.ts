@@ -1088,11 +1088,14 @@ export class AegisHostRuntime {
           if (liveStreamOverlay.get(conversationId)?.requestId === requestId) {
             liveStreamOverlay.delete(conversationId);
           }
-          emitChange({
-            conversationId,
-            kind: "pi_view",
-            detail: { streaming: false, reason: "disclosure_denied" },
-          });
+          const currentReq = activePreviewSeq.get(conversationId);
+          if (!currentReq || currentReq === requestId) {
+            emitChange({
+              conversationId,
+              kind: "pi_view",
+              detail: { streaming: false, reason: "disclosure_denied" },
+            });
+          }
         },
       });
 
@@ -1180,12 +1183,12 @@ export class AegisHostRuntime {
               stopReason: info.stopReason,
               errorCode: info.errorCode ?? null,
             });
+            emitChange({
+              conversationId: info.conversationId,
+              kind: "pi_view",
+              detail: { streaming: false, firstTokenMs: info.firstTokenMs, totalMs: info.totalMs },
+            });
           }
-          emitChange({
-            conversationId: info.conversationId,
-            kind: "pi_view",
-            detail: { streaming: false, firstTokenMs: info.firstTokenMs, totalMs: info.totalMs },
-          });
         },
       });
 

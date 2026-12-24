@@ -97,6 +97,9 @@ export function createDelegatedTools(
           output: [{ type: "text", text: `memory_recall denied (${res.code}): ${res.reason ?? ""}` }],
         };
       }
+      if (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId))) {
+        return { isError: true, output: [{ type: "text", text: "disclosure_denied" }] };
+      }
       for (const item of res.items) {
         recordConversationSource(options.govDb, {
           runtimeEpoch: options.getRuntimeEpoch(),

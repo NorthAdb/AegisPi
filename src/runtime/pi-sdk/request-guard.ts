@@ -69,8 +69,6 @@ export interface RequestAuthorityGuardOptions {
   getHarness: () => Harness | null;
   now?: () => number;
   onRequestRevoked?: (info: { conversationId: string; requestId: string }) => void;
-  /** Test seam ONLY: optional callback after response message lookup to simulate missing memo / hook failure in unit tests. */
-  beforeWriteResponseMemo?: (info: { conversationId: string; generationTaskId: string; requestId: string }) => void;
 }
 
 export interface RequestAuthorityGuard {
@@ -728,12 +726,6 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
             piTaskId: genTaskId,
           });
           if (!verified.ok) return undefined;
-
-          options.beforeWriteResponseMemo?.({
-            conversationId: convId,
-            generationTaskId: genTaskId,
-            requestId: linked.requestId,
-          });
 
           const winner = await runtime.memo(AEGIS_REQUEST_MEMO_KEY, linked.requestId, context);
           if (winner !== linked.requestId) {
