@@ -60,11 +60,11 @@ async function startScriptedServer() {
       const script = queue.shift() ?? { firstText: `DEFAULT_${index}` };
       script.onReceived?.(index, body);
       if (script.status && script.status !== 200) {
-        res.writeHead(script.status, { "content-type": "application/json" });
+        res.writeHead(script.status, { "content-type": "application/json", "connection": "close" });
         res.end(JSON.stringify({ error: { message: `HTTP_${script.status}` } }));
         return;
       }
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "connection": "close" });
       if (script.firstThinking) {
         res.write(`data: ${JSON.stringify({ id: `c${index}`, object: "chat.completion.chunk", created: index, model: "m1", choices: [{ index: 0, delta: { reasoning_content: script.firstThinking }, finish_reason: null }] })}\n\n`);
       }

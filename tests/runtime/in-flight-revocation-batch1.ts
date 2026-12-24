@@ -57,7 +57,7 @@ const server = http.createServer((req, res) => {
   req.on("end", () => {
     receivedCount++;
     receivedBodies.push(Buffer.concat(chunks).toString("utf8"));
-    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.writeHead(200, { "content-type": "text/event-stream", "connection": "close" });
     res.end(
       'data: {"id":"cmpl-1","object":"chat.completion.chunk","created":1,"model":"m1","choices":[{"index":0,"delta":{"content":"OK_B1"},"finish_reason":null}]}\n\n' +
       'data: {"id":"cmpl-1","object":"chat.completion.chunk","created":1,"model":"m1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}\n\n' +
