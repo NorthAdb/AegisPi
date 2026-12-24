@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 
 const v41Access = ["tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts",
-  "tests/runtime/project-quote.ts", "tests/runtime/source-replay.ts"];
+  "tests/runtime/project-quote.ts", "tests/runtime/source-replay.ts",
+  "tests/runtime/in-flight-revocation-batch1.ts"];
 const v41Inbox = ["tests/inbox/material-search.ts", "tests/governance/project-store.ts", "tests/governance/project-http.ts",
   "tests/governance/project-sources.ts", "tests/inbox/project-events.ts", "tests/governance/project-match.ts",
   "tests/follow/project-watch.ts"];

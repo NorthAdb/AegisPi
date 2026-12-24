@@ -5,6 +5,7 @@ import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
 import { mintId } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { correctedBillSql, summarizePromptCache, type BudgetReservationRow } from "./budget.ts";
+import { REQUEST_AUTHORITY_ENTITY_TYPE, TOOL_ROUND_AUTHORITY_ENTITY_TYPE } from "./request-authority.ts";
 
 export type ConversationRunStatus =
   | "RUNNING"
@@ -530,8 +531,12 @@ export function listAuthorizedAuditLog(
   }
 
   const statement = db.prepare(`SELECT seq, entity_type, entity_id, event_type, occurred_at, delta_mu, details_json
-    FROM audit_events WHERE seq < ? ORDER BY seq DESC ${params.runId ? "" : "LIMIT 501"}`);
-  const rows = statement.iterate(params.beforeSeq ?? Number.MAX_SAFE_INTEGER) as Iterable<{
+    FROM audit_events WHERE seq < ? AND entity_type NOT IN (?, ?) ORDER BY seq DESC ${params.runId ? "" : "LIMIT 501"}`);
+  const rows = statement.iterate(
+    params.beforeSeq ?? Number.MAX_SAFE_INTEGER,
+    REQUEST_AUTHORITY_ENTITY_TYPE,
+    TOOL_ROUND_AUTHORITY_ENTITY_TYPE,
+  ) as Iterable<{
     seq: number;
     entity_type: string;
     entity_id: string;
