@@ -6,6 +6,8 @@
 
 ## 当前任务
 
+**v4.1.1（在途撤权安全维护）**　[ADR-0026](../adr/0026-in-flight-revocation.md) · [维护任务书](V4.1.1-IMPLEMENTATION.md#status)。发行基线为 v4.1.0（`57c41cf`）。
+
 **v4.1.0**　[版本说明与限制](CHANGELOG.md#v410) · [交付与验收档案](../planning/V4.1.0-IMPLEMENTATION.md#status) · [PR #9 检查](https://github.com/NorthAdb/AegisPi/pull/9/checks)。[隔离实例试用记录](../planning/V4.1.0-IMPLEMENTATION.md#live-trial)列出真实模型表现、修复与未验证项。试用已停机，取消研究的一笔请求保留费用上界，实际费用待核。
 
 ## 修改前
