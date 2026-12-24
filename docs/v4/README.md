@@ -6,7 +6,9 @@
 
 ## 当前任务
 
-**v5 规划**　[总体设计](../planning/V5-PROPOSAL.md)已定稿，下一步讨论[裁决前的验证方案](../planning/V5-PROPOSAL.md#decision-gates)。下文记录 v4.1 的开发与验收基线。
+**v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。开发未启动，发行基线仍为 v4.1.0。
+
+**v5 规划**　[总体设计](../planning/V5-PROPOSAL.md)已定稿。[H8-1、H8-2](../planning/V5-VALIDATION.md#h8-results)、[H4](../planning/V5-VALIDATION.md#h4-results)、[H2](../planning/V5-VALIDATION.md#h2-results)、[H9](../planning/V5-VALIDATION.md#h9-results) 和 [H8-3](../planning/V5-VALIDATION.md#h83-results) 已有首轮结果，技术选择按[裁决边界](../planning/V5-PROPOSAL.md#decision-gates)分别判断。下文记录 v4.1 的开发与验收基线。
 
 **v4.1.0 已发布**　[版本说明与限制](CHANGELOG.md#v410) · [交付与验收档案](releases/V4.1.0-IMPLEMENTATION.md#status) · [PR #9 检查](https://github.com/NorthAdb/AegisPi/pull/9/checks)。[隔离实例试用记录](releases/V4.1.0-IMPLEMENTATION.md#live-trial)列出真实模型表现、修复与未验证项。试用已停机，取消研究的一笔请求保留费用上界，实际费用待核。
 

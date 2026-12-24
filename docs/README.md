@@ -19,11 +19,15 @@
 
 ## 开发与规划
 
+### v4.1.1 在途撤权维护
+
+[ADR-0026](adr/0026-in-flight-revocation.md) 已采纳，开发未启动。先看[小型维护任务书](v4/V4.1.1-IMPLEMENTATION.md)和[5A–5C 实证](planning/V5-VALIDATION.md#h9-maintenance)。本次只裁决在途撤权，v5 的 SDK、信任方式和长期授权另议。
+
 ### v5 设计与下一步
 
-[第五版总体设计](planning/V5-PROPOSAL.md)已定稿。先看[首版范围](planning/V5-PROPOSAL.md#scope)和[验收设计](planning/V5-PROPOSAL.md#acceptance)，再按[验证与裁决边界](planning/V5-PROPOSAL.md#decision-gates)确定需要的证据。技术验证和正式 ADR 裁决尚未开展，现行工程约束仍有效。
+[第五版总体设计](planning/V5-PROPOSAL.md)已定稿。先看[首版范围](planning/V5-PROPOSAL.md#scope)和[验收设计](planning/V5-PROPOSAL.md#acceptance)，再按[验证与裁决边界](planning/V5-PROPOSAL.md#decision-gates)确定需要的证据。[SDK 兼容性](planning/V5-VALIDATION.md#h8-results)、[本机命令](planning/V5-VALIDATION.md#h4-results)、[文件工具](planning/V5-VALIDATION.md#h2-results)、[授权撤销](planning/V5-VALIDATION.md#h9-results)和[跨版本恢复](planning/V5-VALIDATION.md#h83-results)已有首轮结果，正式 ADR 尚待裁决，现行工程约束仍有效。
 
-评审意见的最终取舍见[逐项复核](planning/V5-PROPOSAL.md#review)。需要核对原始论据时，再按编号查阅评审档案。
+下一步按[验证结果与裁决边界](planning/V5-VALIDATION.md#decisions)收敛未决条件，正式裁决后再编写实施任务书。评审意见的最终取舍见[逐项复核](planning/V5-PROPOSAL.md#review)。
 
 <details>
 <summary>三轮 Gemini 独立评审档案</summary>
@@ -79,6 +83,7 @@
 | [0023 Wiki 索引容量](adr/0023-wiki-index-enumeration.md) | 现行有效 | 主题目录单独设限，禁止按部分列表对账或跨请求复用授权。 |
 | [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | v4.1 有效 | 治理库 v25。新发送路径须另验撤权。 |
 | [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | v4.1 有效 | 独立确认、原典登记与撤权。 |
+| [0026 在途撤权与连续执行](adr/0026-in-flight-revocation.md) | v4.1.1 已采纳，待实施 | 补充 0020 的请求级复核。保留现有模型方法，授权依据、工具与恢复要求见[维护任务书](v4/V4.1.1-IMPLEMENTATION.md#acceptance)。 |
 
 ### 网页、研究与资料处理
 
