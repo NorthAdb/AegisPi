@@ -23,8 +23,10 @@ import type { BudgetPurpose } from "../../governance/budget.ts";
 import { isShadowConversation } from "../../governance/conversation-authority.ts";
 import { listConversationSources } from "../../governance/policy.ts";
 import {
+  persistQueuedInputAnchor,
   persistRunFirstRequest,
   persistToolRoundAuthority,
+  readQueuedInputAnchor,
   readRequestAuthority,
   readRunFirstRequestId,
   readTaskFirstRequestId,
@@ -114,7 +116,6 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
   const preparedLineageByTask = new Map<number, RequestLineageDecision>();
   const pendingRunFirstByTask = new Map<number, number>();
   const activeToolVerifiers = new Map<string, () => boolean>();
-  const queuedInputAnchors = new Map<string, { runtimeEpoch: string; conversationId: string; activeRunFirstEntryId: number }>();
 
   function verifyPersistedRequest(
     requestId: string,
@@ -145,14 +146,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     piRequestId: string;
     activeRunFirstEntryId: number;
   }): void {
-    queuedInputAnchors.set(params.piRequestId, {
-      runtimeEpoch: params.runtimeEpoch,
-      conversationId: params.conversationId,
-      activeRunFirstEntryId: params.activeRunFirstEntryId,
+    persistQueuedInputAnchor(options.govDb, {
+      ...params,
+      now: nowFn(),
     });
-    if (queuedInputAnchors.size > 512) {
-      queuedInputAnchors.delete(queuedInputAnchors.keys().next().value!);
-    }
   }
 
   function onRequestBound(handle: BoundRequestHandle): () => void {
@@ -589,9 +586,11 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
                 const cmd = options.govDb.prepare(
                   "SELECT pi_request_id FROM chat_commands WHERE runtime_epoch = ? AND conversation_id = ? AND submission_id = ? LIMIT 1",
                 ).get(epoch, convId, Number(subId)) as { pi_request_id: string } | undefined;
-                const queued = cmd ? queuedInputAnchors.get(cmd.pi_request_id) : undefined;
-                if (queued && queued.runtimeEpoch === epoch && queued.conversationId === convId) {
-                  const queuedAnchor = readRunFirstRequestId(options.govDb, epoch, convId, queued.activeRunFirstEntryId);
+                const activeRunFirstEntryId = cmd
+                  ? readQueuedInputAnchor(options.govDb, epoch, convId, cmd.pi_request_id)
+                  : null;
+                if (activeRunFirstEntryId !== null) {
+                  const queuedAnchor = readRunFirstRequestId(options.govDb, epoch, convId, activeRunFirstEntryId);
                   if (queuedAnchor) {
                     const check = verifyPersistedRequest(queuedAnchor, {
                       runtimeEpoch: epoch,
@@ -614,21 +613,27 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           const needsToolRoundProof = runTurns > 0 || lastNonSystem?.role === "toolResult";
 
           if (needsToolRoundProof) {
-            const page = await runtime.entries(
-              {
-                ...(runFirst !== undefined ? { minEntryId: runFirst as EntryId } : {}),
-                order: "descending",
-              },
-              64,
-              undefined,
-              context,
-            );
-            const prevAssistant = page.items.find(
-              (entry) =>
-                entry.kind === AssistantEntry.kind &&
-                entry.model?.[0]?.role === "assistant" &&
-                entry.model[0].content.some((block) => block.type === "toolCall"),
-            );
+            let prevAssistant: EntryRecord | undefined;
+            let cursor: Parameters<typeof runtime.entries>[2] = undefined;
+            for (let pageIdx = 0; pageIdx < 8 && !prevAssistant; pageIdx++) {
+              const page = await runtime.entries(
+                {
+                  ...(runFirst !== undefined ? { minEntryId: runFirst as EntryId } : {}),
+                  order: "descending",
+                },
+                64,
+                cursor,
+                context,
+              );
+              prevAssistant = page.items.find(
+                (entry) =>
+                  entry.kind === AssistantEntry.kind &&
+                  entry.model?.[0]?.role === "assistant" &&
+                  entry.model[0].content.some((block) => block.type === "toolCall"),
+              );
+              cursor = page.next;
+              if (!cursor || page.items.length === 0) break;
+            }
             if (!prevAssistant || prevAssistant.byTaskId === undefined) {
               preparedLineageByTask.set(taskId, {
                 ok: false,

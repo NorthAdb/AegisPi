@@ -13,11 +13,13 @@ export const TOOL_ROUND_AUTHORITY_ENTITY_TYPE = "internal_tool_round_authority";
 export const REQUEST_AUTHORITY_EVENT_TYPE = "internal_request_authority_bound";
 export const TASK_FIRST_REQUEST_EVENT_TYPE = "internal_task_first_request";
 export const RUN_FIRST_REQUEST_EVENT_TYPE = "internal_run_first_request";
+export const QUEUED_INPUT_ANCHOR_EVENT_TYPE = "internal_queued_input_anchor";
 export const TOOL_ROUND_AUTHORITY_EVENT_TYPE = "internal_tool_round_completed";
 
 export const REQUEST_AUTHORITY_EVENT_KEY = "bind:v1";
 export const TASK_FIRST_REQUEST_EVENT_KEY = "first:v1";
 export const RUN_FIRST_REQUEST_EVENT_KEY = "run:v1";
+export const QUEUED_INPUT_ANCHOR_EVENT_KEY = "queued:v1";
 export const TOOL_ROUND_EVENT_KEY = "round:v1";
 
 export const INTERNAL_AUTHORITY_ENTITY_TYPES: ReadonlySet<string> = new Set([
@@ -208,6 +210,10 @@ export function taskFirstRequestEntityId(runtimeEpoch: string, conversationId: s
 
 export function runFirstRequestEntityId(runtimeEpoch: string, conversationId: string, firstEntryId: number): string {
   return `run:${runtimeEpoch}:${conversationId}:${firstEntryId}`;
+}
+
+export function queuedInputAnchorEntityId(runtimeEpoch: string, conversationId: string, piRequestId: string): string {
+  return `queued:${runtimeEpoch}:${conversationId}:${piRequestId}`;
 }
 
 export function toolRoundEntityId(runtimeEpoch: string, conversationId: string, generationTaskId: string): string {
@@ -414,6 +420,92 @@ export function readRunFirstRequestId(
       isNonEmptyString(parsed.requestId)
     ) {
       return parsed.requestId;
+    }
+  } catch {
+    // malformed
+  }
+  return null;
+}
+
+/**
+ * Persists the active run's first entry ID when a followUp/steer input is queued while a run is live,
+ * so crash/restart before that queued input runs still links it back to the original run authority.
+ * Reuses audit_events under internal_request_authority (SQL-excluded even under includeAll=true).
+ */
+export function persistQueuedInputAnchor(
+  db: DatabaseSync,
+  params: {
+    runtimeEpoch: string;
+    conversationId: string;
+    piRequestId: string;
+    activeRunFirstEntryId: number;
+    now: number;
+  },
+): number {
+  if (
+    !isNonEmptyString(params.runtimeEpoch) ||
+    !isNonEmptyString(params.conversationId) ||
+    !isNonEmptyString(params.piRequestId) ||
+    !Number.isSafeInteger(params.activeRunFirstEntryId) ||
+    params.activeRunFirstEntryId < 0
+  ) {
+    throw new RequestAuthorityConflictError("request_authority_invalid", "Invalid queued input anchor");
+  }
+  const entityId = queuedInputAnchorEntityId(params.runtimeEpoch, params.conversationId, params.piRequestId);
+  const payload = canonicalJson({
+    v: 1,
+    runtimeEpoch: params.runtimeEpoch,
+    conversationId: params.conversationId,
+    piRequestId: params.piRequestId,
+    activeRunFirstEntryId: params.activeRunFirstEntryId,
+  });
+  return withImmediateTx(db, () => {
+    db.prepare(
+      `INSERT OR IGNORE INTO audit_events(
+         entity_type, entity_id, event_key, event_type, occurred_at, evidence_ref, delta_mu, details_json
+       ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`,
+    ).run(
+      REQUEST_AUTHORITY_ENTITY_TYPE,
+      entityId,
+      QUEUED_INPUT_ANCHOR_EVENT_KEY,
+      QUEUED_INPUT_ANCHOR_EVENT_TYPE,
+      params.now,
+      payload,
+    );
+    const existing = readQueuedInputAnchor(db, params.runtimeEpoch, params.conversationId, params.piRequestId);
+    if (existing === null) {
+      throw new RequestAuthorityConflictError("request_authority_conflict", `Corrupt queued input anchor ${entityId}`);
+    }
+    return existing;
+  });
+}
+
+export function readQueuedInputAnchor(
+  db: DatabaseSync,
+  runtimeEpoch: string,
+  conversationId: string,
+  piRequestId: string,
+): number | null {
+  const row = db.prepare(
+    `SELECT details_json FROM audit_events
+      WHERE entity_type = ? AND entity_id = ? AND event_key = ?`,
+  ).get(
+    REQUEST_AUTHORITY_ENTITY_TYPE,
+    queuedInputAnchorEntityId(runtimeEpoch, conversationId, piRequestId),
+    QUEUED_INPUT_ANCHOR_EVENT_KEY,
+  ) as { details_json: string | null } | undefined;
+  if (!row?.details_json) return null;
+  try {
+    const parsed = JSON.parse(row.details_json) as Record<string, unknown>;
+    if (
+      parsed.v === 1 &&
+      parsed.runtimeEpoch === runtimeEpoch &&
+      parsed.conversationId === conversationId &&
+      parsed.piRequestId === piRequestId &&
+      Number.isSafeInteger(parsed.activeRunFirstEntryId) &&
+      (parsed.activeRunFirstEntryId as number) >= 0
+    ) {
+      return parsed.activeRunFirstEntryId as number;
     }
   } catch {
     // malformed

@@ -31,7 +31,11 @@ import {
 import { forgetProjectConfirmation, rememberProjectConfirmation } from "../../src/governance/project-disclosure.ts";
 import {
   isValidToolRoundAuthorityRecord,
+  persistQueuedInputAnchor,
   persistRequestAuthorityInTx,
+  QUEUED_INPUT_ANCHOR_EVENT_KEY,
+  queuedInputAnchorEntityId,
+  readQueuedInputAnchor,
   readRequestAuthority,
   readTaskFirstRequestId,
   REQUEST_AUTHORITY_ENTITY_TYPE,
@@ -818,6 +822,50 @@ try {
       });
       assert.equal(stripped.ok, false);
       assert.equal(stripped.code, "disclosure_denied");
+
+      // (4) Durable queued input anchor survives reopen, preserves first-writer-wins, excludes from audit list, and rejects corruption
+      const savedAnchor = persistQueuedInputAnchor(db, {
+        runtimeEpoch: epoch,
+        conversationId: "1",
+        piRequestId: "pi-req-queued-1",
+        activeRunFirstEntryId: 42,
+        now: 104,
+      });
+      assert.equal(savedAnchor, 42);
+      assert.equal(readQueuedInputAnchor(db, epoch, "1", "pi-req-queued-1"), 42);
+      assert.equal(
+        persistQueuedInputAnchor(db, {
+          runtimeEpoch: epoch,
+          conversationId: "1",
+          piRequestId: "pi-req-queued-1",
+          activeRunFirstEntryId: 99,
+          now: 105,
+        }),
+        42,
+      );
+      assert.equal(
+        listAuthorizedAuditLog(db, { principalId: "owner", activeRuntimeEpoch: epoch, includeAll: true }).items.some(
+          (item) => item.entityType === REQUEST_AUTHORITY_ENTITY_TYPE,
+        ),
+        false,
+        "queued input anchor must remain excluded from audit log even with includeAll=true",
+      );
+      const corruptQueuedId = queuedInputAnchorEntityId(epoch, "1", "pi-req-queued-bad");
+      db.prepare(
+        `INSERT INTO audit_events(entity_type, entity_id, event_key, event_type, occurred_at, details_json)
+         VALUES (?, ?, ?, 'internal_queued_input_anchor', 106, '{bad')`,
+      ).run(REQUEST_AUTHORITY_ENTITY_TYPE, corruptQueuedId, QUEUED_INPUT_ANCHOR_EVENT_KEY);
+      assert.throws(
+        () =>
+          persistQueuedInputAnchor(db, {
+            runtimeEpoch: epoch,
+            conversationId: "1",
+            piRequestId: "pi-req-queued-bad",
+            activeRunFirstEntryId: 55,
+            now: 107,
+          }),
+        (err) => err instanceof RequestAuthorityConflictError && err.code === "request_authority_conflict",
+      );
     } finally {
       db.close();
     }
