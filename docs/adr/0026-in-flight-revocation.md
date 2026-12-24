@@ -73,3 +73,13 @@ H9 在合成工作区使用真实 Web 许可和回环模型。首段交付后撤
 仅在获准实施后按[回归门禁](../../tests/suites/regression.ts)复核模型文件的实际差异，更新 [0020 清单](0020-integrity.json)对应指纹并保持门禁有效。其他文件无豁免。若需扩大冻结范围、引入新存储结构或改变授权语义，先补充裁决。v5 移植时重验 SDK 的响应身份、Hook、任务恢复和不同工具的最后提交点。
 
 若候选无法满足合同，停止放行，成组回退实现与指纹。先停调度并核对在途工作、已发未知和配对备份。旧版无法执行新增约束，不让其自动恢复受影响的旧任务。数据处置遵循[配对恢复](../v4/OPERATIONS.md#backup)，不得仅替换一库或自动重发。
+
+## 实施注记（2026-12-24 · v4.1.1 候选 `a7c7fba` / 测试 `79fbf1c`）
+
+以上 D01–D12 裁决与核心合同均原样保持未变。实施中仅补充以下与源码和验证相符的实现细节，完整证据与审计入口见 [V4.1.1-GEMINI-HANDOFF.md](../v4/V4.1.1-GEMINI-HANDOFF.md)：
+
+1. **D03 `src/runtime/models.ts` 发送后撤权与热切换**：`!dispatched`（尚未进入传输）时撤权立即 `requestAbort.abort()` 阻断发送并返回 `disclosure_denied` / `aborted`；`dispatched`（请求已发出）后撤权立即同步锁存 `authorityRevoked = true`，通过 `projectPublication` 与 `onStreamTextDelta` 抑制一切消费者交付，但**不强杀 HTTP 套接字**，使已发出请求的用量尾包可正常到达并结算（避免破坏 `tests/browser/projects.ts` 等的 `SETTLED` 合同；若上游未返回用量则沿用 `HELD` → `CHARGED_BOUND` → 幂等校正）。此外，对已发出请求的在途热切换改用 `sameActiveSlot` 按字段一致性核对活跃槽位，避免对象引用替换误伤已发出的 Worker 流。
+2. **D04 冻结文件保持**：`stream-pipeline.ts`、`stream-idle.ts`、`vault-history.ts` 指纹与 `v4.1.0` 完全一致；全源（含非 Vault 工作区）的流式/终态交付抑制统一在 `src/runtime/project-models.ts` 复用 `projectPublication(stillAllowed)` 完成。
+3. **D11 历史缺证兼容边界**：仅当 `readTaskFirstRequestId === null && listConversationSources.length === 0`（无任何受控来源的旧任务）时允许恢复兼容，既满足 `tests/migration/pi-upgrade.ts` 对无受控来源旧任务的平滑恢复，又确保 `C6`（存在受控工作区来源但缺原绑定与 memo）被保守阻断并记录 `disclosure_denied`。
+4. **事务与隔离**：`reserveBudget` 在同一治理写事务内写入 `internal_request_authority` / `internal_task_first_request` 锚点，`listAuthorizedAuditLog` 在 SQL 层强制排除 `internal_request_authority` 与 `internal_tool_round_authority`（含 `includeAll: true`）。
+5. **待说明事项**：`src/runtime/pi-sdk/request-guard.ts` 保留了可选 `beforeWriteResponseMemo` 测试接缝，仅在单元测试用于模拟缺 memo/Hook 失效，生产装配不传该参数。建议 Codex 独立审计时核查是否保留或收口。

@@ -24,7 +24,7 @@
 | 想弄清的问题 | 从这里开始 |
 |---|---|
 | 当前产品如何工作，代码在哪里 | [系统架构](v4/ARCHITECTURE.md) · [按功能开发与验收](v4/README.md) |
-| v4.1.1 在途撤权安全维护 | [ADR-0026](adr/0026-in-flight-revocation.md) · [维护任务书](v4/V4.1.1-IMPLEMENTATION.md#status) |
+| v4.1.1 在途撤权安全维护 | [ADR-0026](adr/0026-in-flight-revocation.md) · [维护任务书](v4/V4.1.1-IMPLEMENTATION.md#status) · [Codex 交接](v4/V4.1.1-GEMINI-HANDOFF.md) |
 | v4.1.0 交付了什么、哪些延期、如何验收 | [实施任务书](planning/V4.1.0-IMPLEMENTATION.md#status) · [验收与放行](planning/V4.1.0-IMPLEMENTATION.md#rc-gates) |
 | 一条 GEM 意见如何处理、对应哪个提交和反例 | [审计复核与处置](planning/V4.1.0-GEMINI-REVIEW.md) |
 | 设计目标和工程取舍 | [产品设计与取舍](v4/AEGISPI-V4-MASTER-BLUEPRINT.md) · [架构决策](#架构决策) |
