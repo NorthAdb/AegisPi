@@ -1409,7 +1409,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         isStillAuthorized: authorized,
         abort: () => {
           authorityRevoked = true;
-          if (!dispatched || fetchBoundaryOutcome !== null) {
+          if (!dispatched) {
             requestAbort.abort(new Error("disclosure_denied"));
           }
         },
@@ -1467,9 +1467,6 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           } } : {}),
         onBoundaryOutcome: (outcome: ModelFetchBoundaryOutcome) => {
           fetchBoundaryOutcome = outcome;
-          if (authorityRevoked && outcome.kind === "http_ok") {
-            requestAbort.abort(new Error("disclosure_denied"));
-          }
         },
       },
     );
