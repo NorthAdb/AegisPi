@@ -2361,6 +2361,15 @@ export class AegisHostRuntime {
           if (state?.thinkingLevel === "off") explicitThinkingOff.add(id);
         }
       }
+      // Wire revocation listeners BEFORE beforeResume and #releaseScheduling() so revocations
+      // occurring during startup/recovery immediately invalidate in-flight authority handles.
+      if (attachments) host.#unsubRevocations.push(onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner)));
+      host.#unsubRevocations.push(
+        onModelDisclosureGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onSourceReadGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onProjectConfirmationRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onVaultPolicyRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+      );
       if (config.beforeResume) {
         await config.beforeResume(host);
       }
@@ -2402,13 +2411,6 @@ export class AegisHostRuntime {
         });
         host.#todoReminderPoller.start();
       }
-      if (attachments) host.#unsubRevocations.push(onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner)));
-      host.#unsubRevocations.push(
-        onModelDisclosureGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
-        onSourceReadGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
-        onProjectConfirmationRevoked(govDb, () => requestGuard.recheckActiveRequests()),
-        onVaultPolicyRevoked(govDb, () => requestGuard.recheckActiveRequests()),
-      );
       return host;
     } catch (err) {
       // A failed first drain can leave the timer and pollers running against closed databases.

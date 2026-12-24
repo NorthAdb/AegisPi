@@ -7,7 +7,8 @@ import { existsSync } from "node:fs";
 const v41Access = ["tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts",
   "tests/runtime/project-quote.ts", "tests/runtime/source-replay.ts",
   "tests/runtime/in-flight-revocation-batch1.ts",
-  "tests/runtime/in-flight-revocation-batch2.ts"];
+  "tests/runtime/in-flight-revocation-batch2.ts",
+  "tests/runtime/in-flight-revocation-batch3.ts"];
 const v41Inbox = ["tests/inbox/material-search.ts", "tests/governance/project-store.ts", "tests/governance/project-http.ts",
   "tests/governance/project-sources.ts", "tests/inbox/project-events.ts", "tests/governance/project-match.ts",
   "tests/follow/project-watch.ts"];
@@ -15,7 +16,8 @@ const v41Search = ["tests/memory/v41-recall.ts", "tests/memory/v41-resident.ts"]
 const v41Review = ["tests/governance/usage.ts", "tests/governance/usage-performance.ts",
   "tests/runtime/v41-probe-b.ts", "tests/runtime/first-chat-recovery.ts"];
 const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "tests/browser/projects.ts",
-  "tests/browser/project-fallback.ts", "tests/inbox/supplement.ts", "tests/browser/settings-refresh.ts"];
+  "tests/browser/project-fallback.ts", "tests/inbox/supplement.ts", "tests/browser/settings-refresh.ts",
+  "tests/browser/in-flight-revocation.ts"];
 
 const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
 
