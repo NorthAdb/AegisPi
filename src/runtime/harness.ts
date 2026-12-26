@@ -114,6 +114,7 @@ import {
   quarantineReadyEffect,
   recoverSubmittingEffectsToUnknown,
 } from "../governance/effects.ts";
+import { beginImport, checkGeneration, recordGeneration } from "../governance/generation.ts";
 import { acquireDataDirLock, type InstanceLockHandle } from "../governance/lock.ts";
 import {
   advancePairedManifest,
@@ -703,6 +704,7 @@ export class AegisHostRuntime {
 
     const nowFn = config.now ?? (() => Date.now());
     const absDataDir = path.resolve(config.dataDir);
+    checkGeneration(absDataDir);
     mkdirSync(absDataDir, { recursive: true });
     const govPath = path.join(absDataDir, "aegis-gov.sqlite");
     const tracePath = path.join(absDataDir, "pi-durable.sqlite");
@@ -719,6 +721,8 @@ export class AegisHostRuntime {
 
     try {
       // STEP 2: Open Governance DB (WAL + FULL + FK) & exclusive recovery
+      const generation = checkGeneration(lock.dataDir);
+      const finishImport = generation === "staged" ? beginImport(lock.dataDir) : undefined;
       const opened = openGovernanceDb(govPath);
       govDb = opened.db;
       if (config.consoleCredentials) synchronizeConsoleTokenFingerprints(govDb, config.consoleCredentials, nowFn());
@@ -1957,6 +1961,9 @@ export class AegisHostRuntime {
           now: nowFn(),
         });
       }
+
+      if (generation === "empty") recordGeneration(lock.dataDir);
+      finishImport?.();
 
       // STEP 5: Bidirectional reconciliation (still BEFORE scheduling release!)
       const reconciledQuarantinedEffects: string[] = [];

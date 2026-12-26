@@ -57,10 +57,16 @@ import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
 
+import { checkGeneration } from "./governance/generation.ts";
+
 const { args, stage, stageTwo, uiMode, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
+const legacyDigest = args["import-v25-sha256"];
+if (legacyDigest !== undefined && !args["restore-paired-backup"] && !args["verify-paired-backup"]) {
+  throw new Error("Legacy import requires verify or restore.");
+}
 if (args["restore-paired-backup"]) {
   if (!args["data-dir"] || args["data-dir"] === "true") throw new Error("Restore requires an explicit --data-dir.");
-  console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity)));
+  console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity, legacyDigest)));
   process.exit(0);
 }
 if (args["paired-backup"]) {
@@ -68,9 +74,10 @@ if (args["paired-backup"]) {
   process.exit(0);
 }
 if (args["verify-paired-backup"]) {
-  console.log(JSON.stringify(await verifyPairedBackupManifest(path.resolve(args["verify-paired-backup"]), inspectPairedBackupTraceIdentity)));
+  console.log(JSON.stringify(await verifyPairedBackupManifest(path.resolve(args["verify-paired-backup"]), inspectPairedBackupTraceIdentity, legacyDigest)));
   process.exit(0);
 }
+checkGeneration(dataDir);
 const port = Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
 if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <= 65535) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";

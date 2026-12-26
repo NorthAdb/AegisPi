@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { checkGeneration, checkProgram, checkSchema, generationFile, generationLock, recordGeneration, stageImport } from "./generation.ts";
 import { acquireDataDirLock } from "./lock.ts";
 import { mintId } from "./canonical.ts";
 import { openGovernanceDb, withImmediateTx, writeAuditEvent } from "./db.ts";
@@ -368,7 +369,8 @@ const TRACE_BACKUP_FILE = "pi-durable.sqlite";
 const BACKUP_MANIFEST_FILE = "paired-backup-manifest.json";
 
 export interface PairedBackupManifest {
-  version: 1;
+  version: 1 | 2;
+  sdk_lock?: string;
   created_at: number;
   runtime_epoch: string;
   trace_identity: string;
@@ -410,17 +412,30 @@ function readBackupGovernance(file: string) {
 export async function verifyPairedBackupManifest(
   directory: string,
   inspectTraceIdentity: InspectTraceIdentity,
+  legacyDigest?: string,
 ): Promise<PairedBackupManifest> {
+  checkProgram();
+  for (const name of [BACKUP_MANIFEST_FILE, GOVERNANCE_BACKUP_FILE, TRACE_BACKUP_FILE]) {
+    if (!lstatSync(path.join(directory, name)).isFile()) throw new Error("Invalid backup file.");
+  }
   const manifestPath = path.join(directory, BACKUP_MANIFEST_FILE);
   if (statSync(manifestPath).size > 8192) throw new Error("Invalid paired backup manifest size.");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as PairedBackupManifest;
+  const bytes = readFileSync(manifestPath);
+  const manifest = JSON.parse(bytes.toString()) as PairedBackupManifest;
+  const legacy = legacyDigest !== undefined;
+  if (legacy ? manifest.version !== 1 || manifest.sdk_lock !== undefined ||
+      createHash("sha256").update(bytes).digest("hex") !== legacyDigest :
+      manifest.version !== 2 || manifest.sdk_lock !== generationLock) {
+    throw new Error("Paired backup generation or verified manifest digest mismatch.");
+  }
   const govPath = path.join(directory, GOVERNANCE_BACKUP_FILE);
   const tracePath = path.join(directory, TRACE_BACKUP_FILE);
-  if (manifest.version !== 1 || !Number.isSafeInteger(manifest.created_at) || manifest.created_at <= 0 ||
+  if (!Number.isSafeInteger(manifest.created_at) || manifest.created_at <= 0 ||
       await hashBackupFile(govPath) !== manifest.governance_sha256 ||
       await hashBackupFile(tracePath) !== manifest.trace_sha256) {
     throw new Error("Paired backup manifest or file digest mismatch.");
   }
+  checkSchema(govPath);
   const gov = readBackupGovernance(govPath);
   if (gov.runtime_epoch !== manifest.runtime_epoch ||
       gov.trace_identity !== manifest.trace_identity ||
@@ -437,8 +452,10 @@ export async function createPairedBackupSnapshot(
   inspectTraceIdentity: InspectTraceIdentity,
   checkpointTrace: (file: string) => Promise<void>,
 ): Promise<PairedBackupManifest> {
+  if (checkGeneration(dataDir) !== "current") throw new Error("No current pair to back up.");
   const lock = await acquireDataDirLock(dataDir);
   try {
+    if (checkGeneration(lock.dataDir) !== "current") throw new Error("No current pair to back up.");
     const govSource = path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE);
     const traceSource = path.join(lock.dataDir, TRACE_BACKUP_FILE);
     for (const source of [govSource, traceSource]) {
@@ -470,7 +487,7 @@ export async function createPairedBackupSnapshot(
       throw new Error("Source databases changed or their lineage disagrees.");
     }
     const manifest: PairedBackupManifest = {
-      version: 1, created_at: Date.now(), ...gov, governance_sha256, trace_sha256,
+      version: 2, sdk_lock: generationLock, created_at: Date.now(), ...gov, governance_sha256, trace_sha256,
     };
     writeFileSync(path.join(directory, BACKUP_MANIFEST_FILE), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
     return manifest;
@@ -547,10 +564,17 @@ export async function restorePairedBackupSnapshot(
   dataDir: string,
   directory: string,
   inspectTraceIdentity: InspectTraceIdentity,
+  legacyDigest?: string,
 ): Promise<{ manifest: PairedBackupManifest; rollbackDirectory: string }> {
+  function checkDestination() {
+    const generation = checkGeneration(dataDir);
+    if (generation === "staged" || legacyDigest !== undefined && generation !== "empty") throw new Error("Legacy import requires an empty target.");
+  }
+  checkDestination();
+  const manifest = await verifyPairedBackupManifest(directory, inspectTraceIdentity, legacyDigest);
   const lock = await acquireDataDirLock(dataDir);
   try {
-    const manifest = await verifyPairedBackupManifest(directory, inspectTraceIdentity);
+    checkDestination();
     const files = [GOVERNANCE_BACKUP_FILE, TRACE_BACKUP_FILE];
     const rollbackDirectory = mkdtempSync(path.join(lock.dataDir, `paired-rollback-${Date.now()}-`));
     const incoming = path.join(rollbackDirectory, "incoming");
@@ -582,7 +606,7 @@ export async function restorePairedBackupSnapshot(
       for (const file of sidecars) if (existsSync(file)) unlinkSync(file);
       writeFileSync(pending, path.basename(rollbackDirectory), { flag: "wx", flush: true });
       marked = true;
-      for (const file of destinations) {
+      for (const file of [...destinations, generationFile]) {
         const source = path.join(lock.dataDir, file);
         const entry = lstatSync(source, { throwIfNoEntry: false });
         if (!entry) continue;
@@ -594,12 +618,22 @@ export async function restorePairedBackupSnapshot(
         renameSync(path.join(incoming, file), path.join(lock.dataDir, file));
         installed.push(file);
       }
+      if (legacyDigest !== undefined) {
+        installed.push(".aegis-v25-staged");
+        stageImport(lock.dataDir);
+      } else {
+        installed.push(generationFile);
+        recordGeneration(lock.dataDir);
+      }
       rmdirSync(incoming);
       unlinkSync(pending);
       return { manifest, rollbackDirectory };
     } catch (error) {
       try {
-        for (const file of installed.reverse()) unlinkSync(path.join(lock.dataDir, file));
+        for (const file of installed.reverse()) {
+          const target = path.join(lock.dataDir, file);
+          if (existsSync(target)) unlinkSync(target);
+        }
         for (const file of moved.reverse()) renameSync(path.join(rollbackDirectory, file), path.join(lock.dataDir, file));
         if (marked) unlinkSync(pending);
         for (const file of staged) if (existsSync(file)) unlinkSync(file);
