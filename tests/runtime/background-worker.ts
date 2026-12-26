@@ -20,7 +20,7 @@ import { setBudgetAccountLimit, taskAccountIdFor } from "../../src/governance/bu
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { registerOrLookupChatCommand, recordChatCommandAdmitted } from "../../src/governance/chat-commands.ts";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
-import { grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
+import { revokeModelDisclosureGrant, grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { startWebServer } from "../../src/web/server.ts";
 import { startFakeImapServer, startFakeModelServer } from "../fakes/client.ts";
@@ -57,7 +57,10 @@ const baseImage = "sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e
 const importer = new ManagedWorkspaceImporter(workspace);
 const emptyMount = path.join(root, "empty-mount");
 mkdirSync(emptyMount);
+let beforeDispatch: (() => void) | undefined;
+let beforeInstall: (() => void) | undefined;
 const config: AegisHostConfig = {
+  onBackgroundWorkerCheckpoint(phase) { if (phase === "before_dispatch") beforeDispatch?.(); },
   dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 }, workspaceReadRoot: workspace,
   followActiveModelSlots: true,
   managedWorkspaceImporter: importer,
@@ -71,7 +74,9 @@ const config: AegisHostConfig = {
     });
     try {
       assert.ok(job.ok, job.error || job.stderr);
+      beforeInstall?.();
       const result = await importer.importFileFromTaskVolume({
+        managedWriteAllowed: request.authorityStillValid,
         ...request, govDb: host!.govDb, requireProductionAuthority: true, targetRelPath: target.normalizedRelPath,
         baseSha256: target.baseSha256, approvedImageId: baseImage, volumeName: job.volumeName, containerId: job.containerId,
       });
@@ -293,6 +298,44 @@ try {
   assert.equal(install?.["install_count"], 1);
   grantSourceRead(active.govDb, { principalId, scopeId, sourceType: "workspace", resourceId: "workspace", operations: ["read"],
     constraints: { allowedRelPaths: ["fixture.txt"] }, now });
+  // Keep local read/write and worker destination grants. Revoke only the
+  // initiating router grant, then replace it before the final effect boundary.
+  for (const worker of [false, true]) {
+    const target = await active.createManagedConversation({ principalId });
+    const conversationId = String(target.id);
+    const sourceId = "workspace:fixture.txt";
+    recordConversationSource(active.govDb, { runtimeEpoch, conversationId, principalId, sourceType: "workspace_read",
+      sourceId, versionRef: "fixture-v1", contentDigest: sha256Hex("synthetic workspace bytes"),
+      title: "fixture.txt", metadata: { relPath: "fixture.txt" }, now });
+    const allow = (modelId: string, slotName: string) => grantModelDisclosure(active.govDb, { principalId, scopeId,
+      sourceType: "workspace_read", sourceId, provider: "fake-local", modelId, baseUrl: model.baseUrl, slotName, now: Date.now() });
+    const original = allow(routerId, "router");
+    if (worker) allow(workerId, "worker");
+    let reached = false;
+    const revoke = () => {
+      revokeModelDisclosureGrant(active.govDb, { grantId: original.grant_id, reason: "fixture", now: Date.now() });
+      allow(routerId, "router");
+      reached = true;
+    };
+    if (worker) beforeDispatch = revoke;
+    else beforeInstall = revoke;
+    const marker = "AUD04_FORBIDDEN_CHILD";
+    await model.queue({ clear: true, scripts: [
+      worker ? scripts.tool("run_worker", { prompt: marker }, "revoked-worker")
+        : scripts.tool("workspace_write_managed", { relPath: "managed.txt", content: "DENIED_WRITE" }, "revoked-write"),
+      scripts.text("foreground"), scripts.text("forbidden", workerId),
+    ] });
+    await chat(conversationId, "revoked", "Check original authorization");
+    await until(() => reached || undefined, "authority checkpoint", 40_000);
+    await until(async () => (await readUi(conversationId)).foreground?.running === false || undefined, "revoked settlement");
+    if (worker) await until(() => active.listBackgroundWorkers(runtimeEpoch, conversationId)
+      .find(item => item.status === "CANCELLED"), "cancelled worker");
+    beforeDispatch = beforeInstall = undefined;
+    assert.equal(readFileSync(path.join(workspace, "managed.txt"), "utf8"), managedText);
+    assert.ok(!(await model.stats()).records.some(entry => entry.lastUserPreview.includes(marker)));
+    revokeModelDisclosureGrant(active.govDb, { principalId, sourceType: "workspace_read", sourceId, reason: "fixture cleanup", now: Date.now() });
+    console.log("PASS", worker ? "AUD-04" : "AUD-03");
+  }
   const mailGrant = grantSourceRead(active.govDb, { principalId, scopeId, sourceType: "imap", resourceId: "imap:INBOX",
     operations: ["read"], now });
   for (const [sourceType, sourceId] of [["workspace_read", "workspace:fixture.txt"], ["imap", "*"]] as const) {

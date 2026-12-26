@@ -45,6 +45,18 @@ export function vaultPolicyRevision(db: DatabaseSync, owner: VaultOwner): string
   return sha256Hex(JSON.stringify([...scope(owner), row!.revision]));
 }
 
+const vaultRevocationListeners = new WeakMap<DatabaseSync, Set<(owner: VaultOwner) => void>>();
+
+export function onVaultPolicyRevoked(db: DatabaseSync, listener: (owner: VaultOwner) => void): () => void {
+  let set = vaultRevocationListeners.get(db);
+  if (!set) {
+    set = new Set();
+    vaultRevocationListeners.set(db, set);
+  }
+  set.add(listener);
+  return () => { set?.delete(listener); };
+}
+
 export function revokeVaultPolicy(db: DatabaseSync, owner: VaultOwner): void {
   atomic(db, () => {
     const keys = [owner.principalId, owner.scopeId];
@@ -53,6 +65,9 @@ export function revokeVaultPolicy(db: DatabaseSync, owner: VaultOwner): void {
     db.prepare(`INSERT INTO vault_policy(principal_id,scope_id) VALUES(?,?)
       ON CONFLICT DO UPDATE SET revision=hex(randomblob(16))`).run(...keys);
   });
+  for (const listener of vaultRevocationListeners.get(db) ?? []) {
+    try { listener(owner); } catch { /* ignore notification error */ }
+  }
 }
 
 export function rotateVaultBinding(db: DatabaseSync, principalId: string, scopeId: string, binding: string | null): void {

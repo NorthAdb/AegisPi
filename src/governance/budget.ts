@@ -3,6 +3,7 @@ import { linkResearchReservation } from "./research-budget.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { canonicalJson } from "./canonical.ts";
+import { persistRequestAuthorityInTx, type RequestAuthorityBinding } from "./request-authority.ts";
 
 export const DEFAULT_TASK_LIMIT_MU = 800_000;
 export const DEFAULT_DAY_LIMIT_MU = 5_000_000;
@@ -238,6 +239,8 @@ export interface ReserveBudgetParams {
   defaultTaskLimitMu?: number;
   defaultDayLimitMu?: number;
   binding: Record<string, unknown>;
+  /** ADR-0026 D08: fixed-structure request authority fact persisted in the same BEGIN IMMEDIATE tx. */
+  authorityBinding?: RequestAuthorityBinding;
   /** Test seam for B07: throws inside transaction after updating task_account and before day_account. */
   injectFaultAfterFirstAccount?: () => void;
 }
@@ -412,6 +415,10 @@ export function reserveBudget(db: DatabaseSync, params: ReserveBudgetParams): Re
         throw new BudgetDeniedError(researchDenial === "research_cost_limit" ? "task_budget_exceeded" : "invalid_binding",
           researchDenial, { conversationId: params.conversationId, ownerTaskId: params.ownerTaskId,
             purpose: params.purpose, upperMu: params.upperMu });
+      }
+
+      if (params.authorityBinding) {
+        persistRequestAuthorityInTx(db, params.authorityBinding, params.now);
       }
 
       writeAuditEvent(db, {

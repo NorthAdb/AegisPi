@@ -436,6 +436,7 @@ export async function submitApprovedGithubWriteEffect(params: {
   allowlist: GithubWriteAllowlistEntry[];
   bridge: GitHubMcpBridge | null;
   now: () => number;
+  precondition?: () => boolean;
   onBeforeClaim?: (effectId: string) => void | Promise<void>;
   onAfterClaimBeforeTransport?: (effectId: string) => void | Promise<void>;
 }): Promise<SubmitEmailEffectResult> {
@@ -545,7 +546,8 @@ export async function submitApprovedGithubWriteEffect(params: {
         expectedSchemaSha256: params.finalPayload.mcpSchemaSha256,
         liveObservedSha256: params.bridge.getLiveToolFingerprint(controlledTool),
       });
-      return livePin.ok;
+      if (!livePin.ok) return false;
+      return params.precondition ? params.precondition() : true;
     },
   });
 

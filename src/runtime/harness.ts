@@ -132,6 +132,7 @@ import {
   createAegisPolicyExtension,
 } from "./extensions/aegis-policy.ts";
 import { createCustomMcpExtension } from "./extensions/custom-mcp-tools.ts";
+import { derivedRequests } from "../governance/request-authority.ts";
 import type { ManagedWorkspaceWriteHandler } from "./extensions/policy-options.ts";
 import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
@@ -147,6 +148,7 @@ import {
   grantSourceRead,
   listWorkerExecutionRoots,
   memorySourceVersionIsCurrent,
+  onModelDisclosureGrantRevoked,
   onSourceReadGrantRevoked,
   persistWorkerExecutionRoot,
   recordConversationSource,
@@ -156,6 +158,9 @@ import {
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import { CustomMcpError, CustomMcpRegistry, isCustomMcpToolName } from "./custom-mcp-registry.ts";
 import { createProjectAwareEgress } from "./project-models.ts";
+import { createRequestAuthorityGuard, type RequestAuthorityGuard } from "./pi-sdk/request-guard.ts";
+import { onProjectConfirmationRevoked } from "../governance/project-disclosure.ts";
+import { onVaultPolicyRevoked } from "../governance/vault-ledger.ts";
 import {
   allowedModelImages,
   estimateModelSlotMaximumMu,
@@ -428,7 +433,9 @@ export class AegisHostRuntime {
   #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
   readonly #now: () => number;
-  readonly #liveStreamOverlay: Map<string, { chars: number; thinking?: string }>;
+  readonly #liveStreamOverlay: Map<string, { requestId: string; chars: number; thinking?: string }>;
+  readonly #requestGuard: RequestAuthorityGuard;
+  readonly #unsubRevocations: Array<() => void> = [];
   readonly #lastStreamMetrics: Map<
     string,
     {
@@ -473,7 +480,8 @@ export class AegisHostRuntime {
       }>
     >;
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
-    liveStreamOverlay: Map<string, { chars: number; thinking?: string }>;
+    liveStreamOverlay: Map<string, { requestId: string; chars: number; thinking?: string }>;
+    requestGuard: RequestAuthorityGuard;
     attachments?: ConversationAttachments;
     customMcp?: CustomMcpRegistry;
     lastStreamMetrics: Map<
@@ -510,6 +518,7 @@ export class AegisHostRuntime {
     this.#workerTasksByParent = params.workerTasksByParent;
     this.#changeListeners = params.changeListeners;
     this.#liveStreamOverlay = params.liveStreamOverlay;
+    this.#requestGuard = params.requestGuard;
     this.#lastStreamMetrics = params.lastStreamMetrics;
     this.#activeSkillLockKeyByConv = params.activeSkillLockKeyByConv;
     this.#defaultPrincipalId = params.config.defaultPrincipalId ?? "owner";
@@ -527,6 +536,8 @@ export class AegisHostRuntime {
     totalMs: number;
     requestId: string;
     completedAt: number;
+    stopReason?: string;
+    errorCode?: string | null;
   } | null {
     return this.#lastStreamMetrics.get(conversationId) ?? null;
   }
@@ -1055,7 +1066,7 @@ export class AegisHostRuntime {
 
       const liveStreamOverlay = new Map<
         string,
-        { chars: number; thinking?: string }
+        { requestId: string; chars: number; thinking?: string }
       >();
       const lastStreamMetrics = new Map<
         string,
@@ -1068,12 +1079,34 @@ export class AegisHostRuntime {
           errorCode?: string | null;
         }
       >();
+      const activePreviewSeq = new Map<string, string>();
+      const requestGuard = createRequestAuthorityGuard({
+        govDb,
+        getRuntimeEpoch: () => epochBox.current,
+        getHarness: () => harnessRef,
+        now: nowFn,
+        onRequestRevoked: ({ conversationId, requestId }) => {
+          if (liveStreamOverlay.get(conversationId)?.requestId === requestId) {
+            liveStreamOverlay.delete(conversationId);
+          }
+          const currentReq = activePreviewSeq.get(conversationId);
+          if (!currentReq || currentReq === requestId) {
+            emitChange({
+              conversationId,
+              kind: "pi_view",
+              detail: { streaming: false, reason: "disclosure_denied" },
+            });
+          }
+        },
+      });
 
       const explicitThinkingOff = new Set<string>();
       const modelsController = createProjectAwareEgress({
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         vault: config.vault,
+        requestGuard,
+        resolveRequestLineage: (info) => requestGuard.resolveRequestLineage(info),
         additionalSecretMarkers: () => [...(config.consoleCredentials?.values() ?? [])]
           .map((marker) => ({ slotId: "console", marker })),
         telemetry,
@@ -1104,6 +1137,9 @@ export class AegisHostRuntime {
         fetchImpl: config.fetchImpl,
         onHttpFetchAttempt: config.onHttpFetchAttempt,
         onReservationRecorded: (info) => {
+          if (info.purpose !== "compaction") {
+            activePreviewSeq.set(info.conversationId, info.requestId);
+          }
           if (hasStageTwoCapabilities(egressPolicy.stage)) {
             try {
               const reservation = govDb!.prepare(
@@ -1120,7 +1156,11 @@ export class AegisHostRuntime {
           config.onReservationRecorded?.(info);
         },
         onStreamTextDelta: (info) => {
+          const currentReq = activePreviewSeq.get(info.conversationId);
+          if (currentReq && currentReq !== info.requestId) return;
+          if (!requestGuard.isRequestStillAuthorized(info.requestId)) return;
           liveStreamOverlay.set(info.conversationId, {
+            requestId: info.requestId,
             chars: info.accumulatedText.length,
             thinking: info.accumulatedThinking,
           });
@@ -1131,20 +1171,25 @@ export class AegisHostRuntime {
           });
         },
         onStreamFinished: (info) => {
-          liveStreamOverlay.delete(info.conversationId);
-          lastStreamMetrics.set(info.conversationId, {
-            firstTokenMs: info.firstTokenMs,
-            totalMs: info.totalMs,
-            requestId: info.requestId,
-            completedAt: nowFn(),
-            stopReason: info.stopReason,
-            errorCode: info.errorCode ?? null,
-          });
-          emitChange({
-            conversationId: info.conversationId,
-            kind: "pi_view",
-            detail: { streaming: false, firstTokenMs: info.firstTokenMs, totalMs: info.totalMs },
-          });
+          if (liveStreamOverlay.get(info.conversationId)?.requestId === info.requestId) {
+            liveStreamOverlay.delete(info.conversationId);
+          }
+          const currentReq = activePreviewSeq.get(info.conversationId);
+          if (!currentReq || currentReq === info.requestId) {
+            lastStreamMetrics.set(info.conversationId, {
+              firstTokenMs: info.firstTokenMs,
+              totalMs: info.totalMs,
+              requestId: info.requestId,
+              completedAt: nowFn(),
+              stopReason: info.stopReason,
+              errorCode: info.errorCode ?? null,
+            });
+            emitChange({
+              conversationId: info.conversationId,
+              kind: "pi_view",
+              detail: { streaming: false, firstTokenMs: info.firstTokenMs, totalMs: info.totalMs },
+            });
+          }
         },
       });
 
@@ -1232,8 +1277,10 @@ export class AegisHostRuntime {
       });
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
+      registry.install(requestGuard.extension);
       if (stageThree && config.codeModeEnabled) {
         codeMode = createReadOnlyCodeMode({
+          requestGuard,
           prepareImages: imageBoundary.prepare,
           markers: () => [...config.vault.registeredSlotMarkersForAudit(),
             ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker }))],
@@ -1333,7 +1380,7 @@ export class AegisHostRuntime {
         const searchExtension = createToolSearchExtension();
         const search = createToolSearchTool();
         registry.install({
-          ...searchExtension, tools: [{ ...search,
+          ...searchExtension, tools: [requestGuard.guardTool({ ...search,
             execute(args, api, context) {
               const conversationId = String(api.conversationId);
               const auth = { ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId };
@@ -1346,7 +1393,7 @@ export class AegisHostRuntime {
               };
               return search.execute(request, filtered, context);
             },
-          }],
+          })],
         });
       }
 
@@ -1354,6 +1401,7 @@ export class AegisHostRuntime {
         const policyExt = createAegisPolicyExtension({
           govDb,
           vault: config.vault,
+          requestGuard,
           getRuntimeEpoch: () => epochBox.current,
           resolveScopeId,
           defaultMemoryDomain: config.defaultMemoryDomain,
@@ -1402,6 +1450,10 @@ export class AegisHostRuntime {
           onBeforeClaim: config.onBeforeClaim,
           tamperFinalPayloadForTest: config.tamperFinalPayloadForTest,
           runWorkerDelegation: async ({ parentConversationId, parentTaskId, prompt, api, context }) => {
+            const parentRequestId = requestGuard.toolRequestId(parentTaskId);
+            if (!parentRequestId || !requestGuard.isToolTaskStillAuthorizedSync(parentTaskId)) {
+              return { ok: false, text: "", error: "disclosure_denied" };
+            }
             const workerSlot = currentSlot("worker");
             if (!harnessRef || !workerSlot) {
               return { ok: false, text: "", error: "Harness or worker slot unavailable" };
@@ -1449,7 +1501,7 @@ export class AegisHostRuntime {
                 return { ok: false, text: "", error: "worker_lineage_unavailable" };
               }
               return background.launch({
-                ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId,
+                ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId, parentRequestId,
                 ownerTaskId: parentOwnerTaskId, executionRootTaskId: parentExecRoot, runId,
                 provider: delegatedSlot.provider, modelId: delegatedSlot.modelId, prompt,
               }, api, context);
@@ -1459,7 +1511,7 @@ export class AegisHostRuntime {
                 ownership: { kind: "ownerless" },
                 agent: {
                   model: { provider: delegatedSlot.provider, modelId: delegatedSlot.modelId },
-                  extensions: contextExtRef ? [policyExt, contextExtRef] : [policyExt],
+                  extensions: contextExtRef ? [policyExt, requestGuard.extension, contextExtRef] : [policyExt, requestGuard.extension],
                 },
               },
               BACKGROUND_CONTEXT,
@@ -1539,6 +1591,9 @@ export class AegisHostRuntime {
               detail: { workerConversationId: String(workerConv.id), status: "running" },
             });
 
+            derivedRequests(govDb!, "worker", activeEpoch, String(workerConv.id), parentConversationId,
+              { ids: [parentRequestId], now: nowFn() });
+            if (!requestGuard.isToolTaskStillAuthorizedSync(parentTaskId)) return { ok: false, text: "", error: "disclosure_denied" };
             const sub = await workerConv.submit({ type: "input", content: prompt }, BACKGROUND_CONTEXT);
             const settled = await sub.wait(BACKGROUND_CONTEXT);
             // Propagate any sources read by the worker back into parent conversation provenance!
@@ -1589,6 +1644,7 @@ export class AegisHostRuntime {
           const controlled = customMcp;
           const install = (selection: Parameters<typeof createCustomMcpExtension>[0]) => registry.install(createCustomMcpExtension(selection, {
             govDb: govDb!, getRuntimeEpoch: () => epochBox.current, resolveConversationAuth: resolveScopeRow, now: nowFn,
+            requestGuard,
             onGovernanceMutated: (conversationId, reason) => emitChange({ conversationId, kind: "governance", detail: { reason } }),
           }, controlled, Boolean(codeMode), imageBoundary.prepare));
           install([]);
@@ -1786,6 +1842,7 @@ export class AegisHostRuntime {
           workerTasksByParent,
           changeListeners,
           liveStreamOverlay,
+          requestGuard,
           lastStreamMetrics,
           activeSkillLockKeyByConv,
           now: nowFn,
@@ -1874,6 +1931,7 @@ export class AegisHostRuntime {
           workerTasksByParent,
           changeListeners,
           liveStreamOverlay,
+          requestGuard,
           lastStreamMetrics,
           activeSkillLockKeyByConv,
           now: nowFn,
@@ -2132,6 +2190,7 @@ export class AegisHostRuntime {
         workerTasksByParent,
         changeListeners,
         liveStreamOverlay,
+        requestGuard,
         lastStreamMetrics,
         activeSkillLockKeyByConv,
         now: nowFn,
@@ -2313,6 +2372,15 @@ export class AegisHostRuntime {
           if (state?.thinkingLevel === "off") explicitThinkingOff.add(id);
         }
       }
+      // Wire revocation listeners BEFORE beforeResume and #releaseScheduling() so revocations
+      // occurring during startup/recovery immediately invalidate in-flight authority handles.
+      if (attachments) host.#unsubRevocations.push(onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner)));
+      host.#unsubRevocations.push(
+        onModelDisclosureGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onSourceReadGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onProjectConfirmationRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onVaultPolicyRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+      );
       if (config.beforeResume) {
         await config.beforeResume(host);
       }
@@ -2354,7 +2422,6 @@ export class AegisHostRuntime {
         });
         host.#todoReminderPoller.start();
       }
-      if (attachments) onSourceReadGrantRevoked(govDb, (owner) => host.sweepAttachments(owner));
       return host;
     } catch (err) {
       // A failed first drain can leave the timer and pollers running against closed databases.
@@ -3199,16 +3266,13 @@ export class AegisHostRuntime {
         return { ok: false, httpStatus: 404, code: "conversation_not_found" };
       }
 
-      const sub = await conv.submit(
-        {
-          type: "input",
-          content: durableContent,
-          requestId: cmd.pi_request_id,
-          ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
-        },
-        BACKGROUND_CONTEXT,
-      );
-      const submissionId = Number(sub.id);
+      const admitted = await this.#requestGuard.admitInput(conv, {
+        type: "input", content: durableContent, requestId: cmd.pi_request_id,
+        ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
+      }, BACKGROUND_CONTEXT);
+      const submissionId = Number(admitted);
+      const sub = await this.harness.submission(admitted, BACKGROUND_CONTEXT);
+      if (!sub) throw new Error("Missing admitted chat submission");
 
       if (this.config.onAfterPiAdmitBeforeGovReceipt) {
         await this.config.onAfterPiAdmitBeforeGovReceipt({
@@ -3376,7 +3440,7 @@ export class AegisHostRuntime {
       params.conversationId,
       `${params.conversationId}#input:${params.requestId ?? `${this.#now()}-${Math.random().toString(16).slice(2, 8)}`}`,
     );
-    const sub = await conv.submit(
+    const id = await this.#requestGuard.admitInput(conv,
       {
         type: "input",
         content: params.content,
@@ -3384,7 +3448,7 @@ export class AegisHostRuntime {
       },
       BACKGROUND_CONTEXT,
     );
-    return { ok: true, submissionId: Number(sub.id) };
+    return { ok: true, submissionId: Number(id) };
   }
 
   async attachConversationObserver(params: {
@@ -3483,7 +3547,9 @@ export class AegisHostRuntime {
       // ignore if conversation not active
     }
     const overlay = this.#liveStreamOverlay.get(conversationId);
-    if (overlay && !foreground?.compacting) {
+    if (overlay && !this.#requestGuard.isRequestStillAuthorized(overlay.requestId)) {
+      this.#liveStreamOverlay.delete(conversationId);
+    } else if (overlay && !foreground?.compacting) {
       // Pi abort promotes only the committed partial. Never present the
       // provider's pending tail as reply text, even if it is longer.
       const text = livePartial?.text ?? "";
@@ -3662,6 +3728,9 @@ export class AegisHostRuntime {
 
   async #stopScheduling(): Promise<void> {
     this.#closed = true;
+    for (const unsub of this.#unsubRevocations.splice(0)) {
+      try { unsub(); } catch { /* ignore */ }
+    }
     this.#health = "STOPPED";
     this.#outboxDeliveryEnabled = false;
     this.#todoReminderPoller?.stop();

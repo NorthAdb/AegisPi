@@ -210,6 +210,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const blocked = lastDenial && lastDenial.occurredAt >= lastCommandTime &&
     !snapshot?.messages.slice(lastUserIndex + 1).some((item) => item.role === "assistant" && extractPlainMessageText(item.content).trim());
   const disclosureBlocked = blocked && ["disclosure_denied", "source_read_revoked"].includes(lastDenial.code);
+  const lastTurnMessages = snapshot?.messages.slice(lastUserIndex + 1) ?? [];
+  const revocationStopped = !foreground?.running && !disclosureBlocked && (
+    (metric?.errorCode === "disclosure_denied" && metric.completedAt >= lastCommandTime) ||
+    lastTurnMessages.some((item) => item.stopCode === "disclosure_denied")
+  );
   const reservationStates = snapshot?.budgetReservations.map((item) => `${item.request_id}:${item.state}:${item.actual_mu}:${item.corrected}`).join(",");
 
   // Responsive narrow-screen drawers (<1024px)
@@ -810,8 +815,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   : extractPlainMessageText(message.content);
                 if (!message.failed && !message.truncated && !content.trim()) return null;
                 const answerRedacted = content.trim() === REDACTED_MARKER;
+                const stoppedByAuth = message.stopCode === "disclosure_denied" ||
+                  (revocationStopped && turn === turns.at(-1) && (message.stopped || message.failed));
                 return <div className="chat-answer" data-message-role={message.role} data-chat-entry={message.entryId} key={index}>
-                  {message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
+                  {stoppedByAuth && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status" data-revocation-stop-note>已因原授权撤销而停止，后续内容与工具未继续执行。</p></> :
+                    message.stopped && !answerRedacted ? <>{content && <ChatMarkdown text={content} />}<p role="status">已停止，回复可能不完整。未保存的内容不会恢复。</p></> :
                     message.failed ? <p role="alert">模型生成失败。请检查设置中的连接测试，或重新发送。</p> :
                     answerRedacted ? <span className="chat-redacted-pill" data-redacted-placeholder>已按来源撤权脱敏（原受限内容已隐藏）</span> :
                     <ChatMarkdown text={content} />}
@@ -1010,6 +1018,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       void onCreateConversation(draft, undefined, paths);
                     }}>在新对话重试这条消息</button>}
                 </div>
+              </div>
+            )}
+            {revocationStopped && (
+              <div role="status" data-revocation-stopped className="mb-2 space-y-1 rounded-lg bg-caution-surface p-2 text-xs text-caution">
+                <p>当前运行因原授权已撤销或失效而停止，未继续发送或执行后续工具。已核对或更新授权后，请直接发起新消息。</p>
+                {onOpenWorkspaceSettings && (
+                  <button type="button" className="font-semibold underline" onClick={onOpenWorkspaceSettings}>前往工作区授权</button>
+                )}
               </div>
             )}
             {blocked && !disclosureBlocked && (

@@ -9,6 +9,7 @@ import type { HostCredentialVault, StageEgressPolicy } from "../../governance/cr
 import type { GithubWriteAllowlistEntry } from "../../governance/rules.ts";
 import type { GitHubMcpBridge } from "../mcp-bridge.ts";
 import type { CustomMcpRegistry } from "../custom-mcp-registry.ts";
+import type { RequestAuthorityGuard } from "../pi-sdk/request-guard.ts";
 import type { EmailSubmissionPayload, SmtpEndpointConfig } from "../submitter.ts";
 
 export interface ManagedWorkspaceWriteHandler {
@@ -23,6 +24,7 @@ export interface ManagedWorkspaceWriteHandler {
     relPath: string;
     content: string;
     useDockerSandbox?: boolean;
+    authorityStillValid: () => boolean;
   }): Promise<{
     ok: boolean;
     code: string;
@@ -41,6 +43,7 @@ export interface ManagedWorkspaceWriteHandler {
 export interface AegisPolicyExtensionOptions {
   govDb: DatabaseSync;
   vault?: HostCredentialVault;
+  requestGuard?: RequestAuthorityGuard;
   webSearch?: ReturnType<typeof openWebSearch>;
   customMcp?: CustomMcpRegistry;
   webFetchFixture?: WebHttpFixture;

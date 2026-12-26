@@ -34,6 +34,7 @@ import {
   type BudgetPurpose,
 } from "../governance/budget.ts";
 import { hasConversationAccess } from "../governance/access.ts";
+import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
 import { hasProductionConversation, isShadowConversation } from "../governance/conversation-authority.ts";
 import { COGNITIVE_TASK_KIND, RADAR_TASK_KIND, verifyCognitiveSend } from "./pi-sdk/cognitive-job.ts";
 import { RESEARCH_TASK_KIND, verifyResearchSend } from "./pi-sdk/research-job.ts";
@@ -55,7 +56,8 @@ import { decodeImageBase64, IMAGE_INPUT_LIMITS, type ImageInputContract } from "
 import { createPinnedModelFetch, parseWebUrl } from "../capabilities/web/http.ts";
 import { validateAttachmentImage } from "../capabilities/attachments/images.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
-import { checkConversationModelDisclosure } from "../governance/policy.ts";
+import { evaluateConversationModelDisclosure, listConversationSources } from "../governance/policy.ts";
+import { verifyRequestAuthorityBinding, type RequestAuthorityBinding } from "../governance/request-authority.ts";
 import type { HostPhaseTelemetry, PhaseAttribution } from "./telemetry.ts";
 import { prepareVaultHistory } from "./pi-sdk/vault-history.ts";
 import { installStreamPipeline } from "./pi-sdk/stream-pipeline.ts";
@@ -98,6 +100,20 @@ export interface HostModelsConfig {
   allowShadowModel?: (conversationId: string, taskName: string) => boolean;
   allowOfflineSummary?: (taskId: number, owner: ResolvedBudgetOwner) => boolean;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string } | null;
+  resolveRequestLineage?: (info: {
+    runtimeEpoch: string;
+    conversationId: string;
+    ownerTaskId: string;
+    piTaskId: number;
+    piTaskName: string;
+    purpose: BudgetPurpose;
+  }) => { ok: true; parentRoundKey?: string; firstEntryId?: number; inheritedRequestIds?: string[] } | { ok: false; code: string; reason: string };
+  onRequestAuthorityBound?: (info: {
+    requestId: string;
+    binding: RequestAuthorityBinding;
+    isStillAuthorized: () => boolean;
+    abort: () => void;
+  }) => void;
   resolveAttachmentInputs?: (context: AiContext, owner: ResolvedBudgetOwner, slot: ModelSlotConfig, textOnly: boolean) => AiContext;
   now?: () => number;
   zone?: string;
@@ -167,11 +183,16 @@ function makeErrorAssistantMessage(model: Model<Api>, errorMessage: string, now:
   };
 }
 
-function createImmediateErrorStream(model: Model<Api>, errorMessage: string, now: number): AssistantMessageEventStream {
+function createImmediateErrorStream(
+  model: Model<Api>,
+  errorMessage: string,
+  now: number,
+  stopReason: "error" | "aborted" = "error",
+): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
-  const errMsg = makeErrorAssistantMessage(model, errorMessage, now);
+  const errMsg = { ...makeErrorAssistantMessage(model, errorMessage, now), stopReason };
   queueMicrotask(() => {
-    stream.push({ type: "error", reason: "error", error: errMsg });
+    stream.push({ type: "error", reason: stopReason, error: errMsg });
     stream.end(errMsg);
   });
   return stream;
@@ -1023,47 +1044,117 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     }
 
     // 2b. V02 Data Disclosure re-verification on EVERY send (generation, delegation, compaction, durable retry)
+    // ADR-0026: Extract and bind original authority evidence on every protected path; never fall back to an unchecked branch.
+    let boundAuthority: RequestAuthorityBinding | null = null;
     if (config.resolveConversationAuth) {
-      if (convAuth) {
-        const disclosureSlot = owner.purpose === "compaction" ? "compaction" : slot.slotName;
-        if (egressPolicy.stage === 3 && !research && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
-          const prepared = prepareVaultHistory(config.govDb, { ...convAuth, runtimeEpoch: config.getRuntimeEpoch(),
-            conversationId: owner.conversationId, provider: model.provider, modelId: model.id,
-            baseUrl: model.baseUrl ?? slot.baseUrl, slotName: disclosureSlot, now }, ctx);
-          if (!prepared) {
-            const msg = "Vault history is unavailable.";
-            recordEgressDenial(requestId, "disclosure_denied", msg, { conversationId: owner.conversationId });
-            return createImmediateErrorStream(model, msg, now);
-          }
-          ctx = prepared;
-        }
-        const discCheck = checkConversationModelDisclosure(config.govDb, {
-          runtimeEpoch: config.getRuntimeEpoch(),
+      if (!convAuth) {
+        const msg = `Blocked model send (${requestId}): missing conversation authority`;
+        recordEgressDenial(requestId, "source_read_revoked", msg, {
           conversationId: owner.conversationId,
-          principalId: convAuth.principalId,
-          scopeId: convAuth.scopeId,
+          ownerTaskId: owner.ownerTaskId,
+          purpose: owner.purpose,
+          piTaskId: String(attr.taskId),
+        });
+        return createImmediateErrorStream(model, msg, now, "aborted");
+      }
+      const disclosureSlot = owner.purpose === "compaction" ? "compaction" : slot.slotName;
+      if (egressPolicy.stage === 3 && !research && attr.taskName !== COGNITIVE_TASK_KIND && attr.taskName !== RADAR_TASK_KIND) {
+        const prepared = prepareVaultHistory(config.govDb, { ...convAuth, runtimeEpoch,
+          conversationId: owner.conversationId, provider: model.provider, modelId: model.id,
+          baseUrl: model.baseUrl ?? slot.baseUrl, slotName: disclosureSlot, now }, ctx);
+        if (!prepared) {
+          const msg = "Vault history is unavailable.";
+          recordEgressDenial(requestId, "disclosure_denied", msg, { conversationId: owner.conversationId });
+          return createImmediateErrorStream(model, msg, now);
+        }
+        ctx = prepared;
+      }
+      const lineage = config.resolveRequestLineage?.({
+        runtimeEpoch,
+        conversationId: owner.conversationId,
+        ownerTaskId: owner.ownerTaskId,
+        piTaskId: attr.taskId,
+        piTaskName: attr.taskName,
+        purpose: owner.purpose,
+      });
+      if (lineage && !lineage.ok) {
+        recordEgressDenial(requestId, lineage.code, lineage.reason, {
+          conversationId: owner.conversationId,
+          ownerTaskId: owner.ownerTaskId,
+          purpose: owner.purpose,
+          piTaskId: String(attr.taskId),
+        });
+        return createImmediateErrorStream(model, lineage.code, now, "aborted");
+      }
+      const scopeRow = config.govDb.prepare("SELECT * FROM scopes WHERE scope_id = ?").get(convAuth.scopeId) as ScopeRow | undefined;
+      if (!scopeRow || scopeRow.cancelled !== 0 || !isPrincipalAuthorizedForScope(scopeRow, convAuth.principalId)) {
+        const msg = `Blocked model send (${requestId}): scope authority unavailable`;
+        recordEgressDenial(requestId, "source_read_revoked", msg, {
+          conversationId: owner.conversationId,
+          ownerTaskId: owner.ownerTaskId,
+          purpose: owner.purpose,
+          piTaskId: String(attr.taskId),
+        });
+        return createImmediateErrorStream(model, msg, now);
+      }
+      const discCheck = evaluateConversationModelDisclosure(config.govDb, {
+        runtimeEpoch,
+        conversationId: owner.conversationId,
+        principalId: convAuth.principalId,
+        scopeId: convAuth.scopeId,
+        provider: model.provider,
+        modelId: model.id,
+        baseUrl: model.baseUrl ?? slot.baseUrl,
+        slotName: disclosureSlot,
+        now,
+      });
+      if (!discCheck.ok) {
+        const msg = `Blocked model send (${requestId}): ${discCheck.reason}`;
+        recordEgressDenial(requestId, discCheck.code, msg, {
+          conversationId: owner.conversationId,
+          ownerTaskId: owner.ownerTaskId,
+          purpose: owner.purpose,
+          piTaskId: String(attr.taskId),
+          blockedSource: discCheck.blockedSource,
           provider: model.provider,
           modelId: model.id,
           baseUrl: model.baseUrl ?? slot.baseUrl,
           slotName: disclosureSlot,
-          now,
         });
-        if (!discCheck.ok) {
-          const msg = `Blocked model send (${requestId}): ${discCheck.reason}`;
-          recordEgressDenial(requestId, discCheck.code, msg, {
-            conversationId: owner.conversationId,
-            ownerTaskId: owner.ownerTaskId,
-            purpose: owner.purpose,
-            piTaskId: String(attr.taskId),
-            blockedSource: discCheck.blockedSource,
-            provider: model.provider,
-            modelId: model.id,
-            baseUrl: model.baseUrl ?? slot.baseUrl,
-            slotName: disclosureSlot,
-          });
-          return createImmediateErrorStream(model, msg, now);
-        }
+        return createImmediateErrorStream(model, msg, now);
       }
+      boundAuthority = {
+        v: 1,
+        requestId,
+        runtimeEpoch,
+        conversationId: owner.conversationId,
+        ownerTaskId: owner.ownerTaskId,
+        piTaskId: String(attr.taskId),
+        piTaskName: attr.taskName,
+        principalId: convAuth.principalId,
+        scopeId: convAuth.scopeId,
+        scopeEpoch: scopeRow.scope_epoch,
+        purpose: owner.purpose,
+        slotName: slot.slotName,
+        disclosureSlot,
+        provider: model.provider,
+        modelId: model.id,
+        baseUrl: (model.baseUrl ?? slot.baseUrl).replace(/\/+$/, ""),
+        entryMethod,
+        ...(lineage?.parentRoundKey ? { parentRoundKey: lineage.parentRoundKey } : {}),
+        ...(lineage?.firstEntryId !== undefined ? { firstEntryId: lineage.firstEntryId } : {}),
+        inheritedRequestIds: lineage?.inheritedRequestIds ?? [],
+        sources: discCheck.evidence,
+      };
+    } else if (listConversationSources(config.govDb, runtimeEpoch, owner.conversationId).length > 0) {
+      const msg = `Blocked model send (${requestId}): protected sources require conversation authority`;
+      recordEgressDenial(requestId, "disclosure_denied", msg, {
+        conversationId: owner.conversationId,
+        ownerTaskId: owner.ownerTaskId,
+        purpose: owner.purpose,
+        piTaskId: String(attr.taskId),
+      });
+      return createImmediateErrorStream(model, msg, now, "aborted");
     }
     const bindingCheck = config.vault.validateBinding(
       {
@@ -1165,6 +1256,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           piTaskName: attr.taskName,
           entryMethod,
         },
+        ...(boundAuthority ? { authorityBinding: boundAuthority } : {}),
         injectFaultAfterFirstAccount: config.injectFaultAfterFirstAccount,
       });
     } catch (err) {
@@ -1235,21 +1327,84 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const slotApiKey = config.vault.resolveSecretInMemory(slot.credentialSlotId);
     const cognitive = attr.taskName === COGNITIVE_TASK_KIND || attr.taskName === RADAR_TASK_KIND;
     const actual = { provider: model.provider, modelId: model.id, baseUrl: effectiveBaseUrl, slotName: slot.slotName };
-    // Provider SDKs may defer dispatch. Recheck after that delay and, for
-    // pinned endpoints, again after resolving DNS and buffering the request.
+    // Provider SDKs may defer dispatch. Recheck original authority after that delay
+    // and, for pinned endpoints, again after resolving DNS and buffering the request.
+    let authorityRevoked = false;
+    let dispatched = false;
+    const sameActiveSlot = (candidate: ModelSlotConfig | undefined): boolean =>
+      Boolean(
+        candidate &&
+        candidate.outboundAuthorized &&
+        (candidate.pool ?? "prod") === pool &&
+        candidate.slotName === slot.slotName &&
+        candidate.provider === slot.provider &&
+        candidate.modelId === slot.modelId &&
+        candidate.baseUrl.replace(/\/+$/, "") === slot.baseUrl.replace(/\/+$/, "") &&
+        candidate.credentialSlotId === slot.credentialSlotId &&
+        candidate.priceSchedule?.priceVersion === slot.priceSchedule?.priceVersion,
+      );
+    const slotStillActive = () =>
+      dispatched
+        ? [...activeSlotMapRef.values()].some(sameActiveSlot)
+        : sameActiveSlot(findSlot(model, owner.purpose, pool));
+    // Do not refresh this deadline on progress. Allow a short usage trailer,
+    // then leave unknown usage to the existing conservative settlement path.
+    let drainTimer: NodeJS.Timeout | undefined;
+    let finished = false;
+    const revoke = () => {
+      if (authorityRevoked) return;
+      authorityRevoked = true;
+      if (finished) return;
+      const abort = () => requestAbort.abort(new Error("disclosure_denied"));
+      if (!dispatched) abort();
+      else drainTimer = setTimeout(abort, 5_000).unref();
+    };
     const authorized = () => {
+      if (authorityRevoked) return false;
       try {
-        if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || findSlot(model, owner.purpose, pool) !== slot) return false;
-        if (cognitive && !verifyCognitiveSend(options?.signal, actual)) return false;
-        if (research && !verifyResearchSend(options?.signal, actual, attr.taskId, owner.ownerTaskId)) return false;
-        if (!convAuth) return true;
+        if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || !slotStillActive()) {
+          revoke();
+          return false;
+        }
+        if (cognitive && !verifyCognitiveSend(options?.signal, actual)) {
+          revoke();
+          return false;
+        }
+        if (research && !verifyResearchSend(options?.signal, actual, attr.taskId, owner.ownerTaskId)) {
+          revoke();
+          return false;
+        }
+        if (!convAuth) {
+          if (config.resolveConversationAuth) {
+            revoke();
+            return false;
+          }
+          return true;
+        }
         const live = config.resolveConversationAuth?.(owner.conversationId);
-        if (live?.principalId !== convAuth.principalId || live.scopeId !== convAuth.scopeId) return false;
-        const identity = { ...convAuth, runtimeEpoch, conversationId: owner.conversationId };
-        if (!conversationAllowed()) return false;
-        return checkConversationModelDisclosure(config.govDb, { ...identity, ...actual,
-          slotName: owner.purpose === "compaction" ? "compaction" : slot.slotName, now: nowFn() }).ok;
-      } catch { return false; }
+        if (!boundAuthority || live?.principalId !== convAuth.principalId || live.scopeId !== convAuth.scopeId) {
+          revoke();
+          return false;
+        }
+        if (!conversationAllowed()) {
+          revoke();
+          return false;
+        }
+        const verified = verifyRequestAuthorityBinding(config.govDb, boundAuthority, {
+          now: nowFn(),
+          currentRuntimeEpoch: config.getRuntimeEpoch(),
+          checkCurrentSources: true,
+          verifyPersisted: true,
+        });
+        if (!verified.ok) {
+          revoke();
+          return false;
+        }
+        return true;
+      } catch {
+        revoke();
+        return false;
+      }
     };
     const hasVaultSources = egressPolicy.stage === 3 && config.govDb.prepare(
       "SELECT 1 FROM conversation_sources WHERE runtime_epoch=? AND conversation_id=? AND source_type='vault_read'"
@@ -1257,9 +1412,18 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     const beforeSend = () => {
       if (!authorized()) throw new Error("disclosure_denied");
     };
-    const idle = streamIdleGuard(options?.signal);
+    const requestAbort = new AbortController();
+    const parentSignal = options?.signal ? AbortSignal.any([options.signal, requestAbort.signal]) : requestAbort.signal;
+    const idle = streamIdleGuard(parentSignal);
+    if (boundAuthority) {
+      config.onRequestAuthorityBound?.({
+        requestId,
+        binding: boundAuthority,
+        isStillAuthorized: authorized,
+        abort: revoke,
+      });
+    }
     const pinned = !config.fetchImpl && slot.standardCatalog;
-    let dispatched = false;
     let attempted = false;
     let closedBeforeSend = false;
     const dispatch = () => {
@@ -1344,19 +1508,27 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       onEvent(event) {
         if ((event.type === "text_delta" || event.type === "thinking_delta" || event.type === "toolcall_delta") && event.delta) idle.progress();
         if (event.type === "error" && event.error) {
-          event.error.errorMessage = reduceAuthoritativeModelErrorCode(
-            fetchBoundaryOutcome,
-            event.error.stopReason,
-          );
+          if (authorityRevoked) {
+            event.reason = "aborted";
+            event.error.stopReason = "aborted";
+            event.error.errorMessage = "disclosure_denied";
+          } else {
+            event.error.errorMessage = reduceAuthoritativeModelErrorCode(
+              fetchBoundaryOutcome,
+              event.error.stopReason,
+            );
+          }
         } else if (
           event.type === "done" &&
           event.message &&
           (event.message.stopReason === "error" || event.message.stopReason === "aborted")
         ) {
-          event.message.errorMessage = reduceAuthoritativeModelErrorCode(
-            fetchBoundaryOutcome,
-            event.message.stopReason,
-          );
+          event.message.errorMessage = authorityRevoked
+            ? "disclosure_denied"
+            : reduceAuthoritativeModelErrorCode(
+                fetchBoundaryOutcome,
+                event.message.stopReason,
+              );
         } else if ((event.type === "text_delta" || event.type === "thinking_delta") && typeof event.delta === "string" && event.delta.length > 0) {
           const elapsedMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
           const isFirst = firstTokenMs === null;
@@ -1382,7 +1554,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       },
       onResult(result) {
         if (result.stopReason === "error" || result.stopReason === "aborted") {
-          result.errorMessage = reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, result.stopReason);
+          if (authorityRevoked) {
+            result.stopReason = "aborted";
+            result.errorMessage = "disclosure_denied";
+          } else {
+            result.errorMessage = reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, result.stopReason);
+          }
         }
       },
     });
@@ -1391,12 +1568,19 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // Missing usage or transport error leaves reservation HELD for CHARGED_BOUND timeout!
     void underlyingStream.result().then(
       (finalMsg) => {
+        finished = true;
+        clearTimeout(drainTimer);
         idle.close();
         const totalMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isTerminalError = finalMsg.stopReason === "error" || finalMsg.stopReason === "aborted";
-        const reducedErrCode = isTerminalError
-          ? idle.timedOut() ? "model_stream_idle" : reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
-          : null;
+        if (boundAuthority && !isTerminalError) {
+          authorized();
+        }
+        const reducedErrCode = authorityRevoked
+          ? "disclosure_denied"
+          : isTerminalError
+            ? idle.timedOut() ? "model_stream_idle" : reduceAuthoritativeModelErrorCode(fetchBoundaryOutcome, finalMsg.stopReason)
+            : null;
         if (isTerminalError) releaseUnsent();
         if (owner.purpose !== "compaction") config.onStreamFinished?.({
           conversationId: owner.conversationId,
@@ -1404,7 +1588,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           requestId,
           firstTokenMs,
           totalMs,
-          stopReason: finalMsg.stopReason,
+          stopReason: authorityRevoked ? "aborted" : finalMsg.stopReason,
           errorCode: reducedErrCode,
         });
         if (isTerminalError) return;
@@ -1429,6 +1613,8 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         }
       },
       () => {
+        finished = true;
+        clearTimeout(drainTimer);
         idle.close();
         // A dispatched rejection remains HELD conservatively.
         releaseUnsent();
