@@ -39,7 +39,8 @@ for (const modes of groups) for (const profile of ["strict", "standard"] as cons
   });
   const add = (conversationId: string, sourceType: string, parentSourceIds: string[] = []) =>
     recordConversationSource(db, { ...auth, conversationId, sourceType, sourceId: sourceType === "vault_read" ? "vault:sample.md" : "item",
-      versionRef: "v1", title: "Sample", contentDigest: "a".repeat(64), parentSourceIds });
+      versionRef: "v1", title: "Sample", contentDigest: "a".repeat(64), parentSourceIds,
+      ...(sourceType === "vault_read" ? { metadata: { vaultBinding: "fixture-vault", grantIds: [] } } : {}) });
   const parent = add("other", "vault_read");
   const pure = add("project", "project_context");
   add("project-parent", "project_context", [parent.record_id]);

@@ -1357,7 +1357,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       if (finished) return;
       const abort = () => requestAbort.abort(new Error("disclosure_denied"));
       if (!dispatched) abort();
-      else drainTimer = setTimeout(abort, 2_000).unref();
+      else drainTimer = setTimeout(abort, 5_000).unref();
     };
     const authorized = () => {
       if (authorityRevoked) return false;

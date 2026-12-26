@@ -724,7 +724,7 @@ try {
           provider: "fake-local", modelId: "m1", baseUrl: srv.baseUrl, slotName: "*", now: Date.now() + 1,
         });
         await Promise.race([closed, new Promise<void>((_, reject) =>
-          setTimeout(() => reject(new Error("revoked response never closed")), 6000).unref())]);
+          setTimeout(() => reject(new Error("revoked response never closed")), 9000).unref())]);
         console.log("AUD-01 queued", mode ?? "default", "closeMs", performance.now() - started);
         await waitIdle(host, chat.id);
         assert.equal(srv.received.length - startCount, 1);

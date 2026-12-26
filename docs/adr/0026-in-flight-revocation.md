@@ -78,7 +78,7 @@ H9 在合成工作区使用真实 Web 许可和回环模型。首段交付后撤
 
 以上 D01–D12 裁决与核心合同均原样保持未变。实施中仅补充以下与源码和验证相符的实现细节，完整证据与审计入口见 [V4.1.1-GEMINI-HANDOFF.md](../v4/V4.1.1-GEMINI-HANDOFF.md)：
 
-1. **D03 发送与结算。** 在 models.ts 锁存失效状态，未进入传输立即取消。已发请求即时停止交付，给可信用量尾包留出 2 秒，随后触发请求取消。该时间从发现失效开始，后续进度不能延长，正常终态清理计时器。55 秒流空闲计时独立。已发未取得可信用量继续 HELD → CHARGED_BOUND，允许幂等校正。热切换按实际槽位字段比较，避免对象替换误停。
+1. **D03 发送与结算。** 在 models.ts 锁存失效状态，未进入传输立即取消。已发请求即时停止交付，给可信用量尾包留出 5 秒，随后触发请求取消。该时间从发现失效开始，后续进度不能延长，正常终态清理计时器。55 秒流空闲计时独立。已发未取得可信用量继续 HELD → CHARGED_BOUND，允许幂等校正。热切换按实际槽位字段比较，避免对象替换误停。
 2. **D04 冻结文件保持**：`stream-pipeline.ts`、`stream-idle.ts`、`vault-history.ts` 指纹与 `v4.1.0` 完全一致；全源（含非 Vault 工作区）的流式/终态交付抑制统一在 `src/runtime/project-models.ts` 复用 `projectPublication(stillAllowed)` 完成。
 3. **D11 历史缺证兼容边界**：仅当 `readTaskFirstRequestId === null && listConversationSources.length === 0`（无任何受控来源的旧任务）时允许恢复兼容，既满足 `tests/migration/pi-upgrade.ts` 对无受控来源旧任务的平滑恢复，又确保 `C6`（存在受控工作区来源但缺原绑定与 memo）被保守阻断并记录 `disclosure_denied`。
 4. **事务与隔离**：`reserveBudget` 在同一治理写事务内写入 `internal_request_authority` / `internal_task_first_request` 锚点，`listAuthorizedAuditLog` 在 SQL 层强制排除 `internal_request_authority` 与 `internal_tool_round_authority`（含 `includeAll: true`）。
