@@ -435,7 +435,7 @@ export async function verifyPairedBackupManifest(
       await hashBackupFile(tracePath) !== manifest.trace_sha256) {
     throw new Error("Paired backup manifest or file digest mismatch.");
   }
-  checkSchema(govPath);
+  checkSchema(govPath, legacy ? 25 : 26);
   const gov = readBackupGovernance(govPath);
   if (gov.runtime_epoch !== manifest.runtime_epoch ||
       gov.trace_identity !== manifest.trace_identity ||
@@ -499,26 +499,19 @@ export async function createPairedBackupSnapshot(
 // Merge only in the staged governance copy, before either live file is moved.
 // Older paired drills with no Vault authority on either side stay byte-identical.
 function retainVaultAuthority(livePath: string, stagedPath: string, traceIdentity: string) {
-  const schema = (db: DatabaseSync) => Number(db.prepare("PRAGMA user_version").get()?.user_version);
-  const pending = new DatabaseSync(stagedPath, { readOnly: true });
-  let incoming: number;
-  try { incoming = schema(pending); } finally { pending.close(); }
   const live = existsSync(livePath) ? new DatabaseSync(livePath, { readOnly: true }) : null;
   try {
     if (live && live.prepare("PRAGMA quick_check").get()?.quick_check !== "ok") {
       throw new Error("Cannot verify current Vault authority.");
     }
-    const latest = live && schema(live) >= 20 ? live : null;
-    const blocked = !latest || getPairedManifest(latest)?.trace_identity !== traceIdentity ||
-      latest.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked !== 0;
-    if (live && incoming < 20 && (!latest || (!blocked &&
-        !latest.prepare("SELECT 1 FROM vault_policy LIMIT 1").get() &&
-        !latest.prepare("SELECT 1 FROM vault_versions LIMIT 1").get() &&
-        !latest.prepare("SELECT 1 FROM vault_revocations LIMIT 1").get()))) return;
+    const blocked = !live || getPairedManifest(live)?.trace_identity !== traceIdentity ||
+      live.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked !== 0;
     const { db } = openGovernanceDb(stagedPath);
     try {
-      withImmediateTx(db, () => {
-        if (latest) {
+      const reconfirm = withImmediateTx(db, () => {
+        // A snapshot cannot prove that no later revocation happened.
+        const reset = db.prepare("UPDATE continuity_grants SET revoked_at=? WHERE revoked_at IS NULL").run(Date.now());
+        if (live) {
           // Preserve historical restrictions from both sets. Only the latest
           // installation can identify active versions and their parent chains.
           db.exec("UPDATE vault_versions SET current=0");
@@ -526,18 +519,18 @@ function retainVaultAuthority(livePath: string, stagedPath: string, traceIdentit
             digest,restriction,parents_json,observed_at,current`;
           const insert = db.prepare(`INSERT INTO vault_versions(${columns}) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(version_id) DO UPDATE SET current=excluded.current`);
-          for (const row of latest.prepare(`SELECT ${columns} FROM vault_versions`).iterate()) {
+          for (const row of live.prepare(`SELECT ${columns} FROM vault_versions`).iterate()) {
             insert.run(...Object.values(row));
           }
           const revoke = db.prepare("INSERT OR IGNORE INTO vault_revocations VALUES(?,?,?,?)");
-          for (const row of latest.prepare("SELECT grant_id,principal_id,scope_id,revoked_at FROM vault_revocations").iterate()) {
+          for (const row of live.prepare("SELECT grant_id,principal_id,scope_id,revoked_at FROM vault_revocations").iterate()) {
             revoke.run(...Object.values(row));
           }
           const add = db.prepare("INSERT OR IGNORE INTO vault_policy(principal_id,scope_id) VALUES(?,?)");
-          for (const row of latest.prepare("SELECT principal_id,scope_id FROM vault_policy").iterate()) {
+          for (const row of live.prepare("SELECT principal_id,scope_id FROM vault_policy").iterate()) {
             add.run(row.principal_id!, row.scope_id!);
           }
-          const scope = latest.prepare("SELECT allowed_principals_json,cancelled FROM scopes WHERE scope_id=?");
+          const scope = live.prepare("SELECT allowed_principals_json,cancelled FROM scopes WHERE scope_id=?");
           for (const { scope_id } of db.prepare("SELECT DISTINCT scope_id FROM vault_policy").all()) {
             const current = scope.get(scope_id!);
             db.prepare(`UPDATE scopes SET cancelled=max(cancelled,?),
@@ -551,11 +544,13 @@ function retainVaultAuthority(livePath: string, stagedPath: string, traceIdentit
         const revoked = db.prepare("UPDATE model_disclosure_grants SET revoked_at=? WHERE source_type='vault_read' AND revoked_at IS NULL")
           .run(Date.now());
         writeAuditEvent(db, { entityType: "vault", entityId: "restore", eventKey: mintId("restore"),
-          eventType: "vault_authority_merged", occurredAt: Date.now(), details: { blocked, revoked: Number(revoked.changes) } });
+          eventType: "vault_authority_merged", occurredAt: Date.now(), details: { blocked, revoked: Number(revoked.changes), reconfirm: Number(reset.changes) } });
+        return Number(reset.changes);
       });
       if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy !== 0) {
         throw new Error("Could not checkpoint staged Vault authority.");
       }
+      return reconfirm;
     } finally { db.close(); }
   } finally { live?.close(); }
 }
@@ -565,7 +560,7 @@ export async function restorePairedBackupSnapshot(
   directory: string,
   inspectTraceIdentity: InspectTraceIdentity,
   legacyDigest?: string,
-): Promise<{ manifest: PairedBackupManifest; rollbackDirectory: string }> {
+): Promise<{ manifest: PairedBackupManifest; rollbackDirectory: string; reconfirmContinuity: number }> {
   function checkDestination() {
     const generation = checkGeneration(dataDir);
     if (generation === "staged") throw new Error("Unfinished legacy import. Use a separate target.");
@@ -602,7 +597,8 @@ export async function restorePairedBackupSnapshot(
       }
       const sidecars = [`${staged[0]}-shm`, `${staged[0]}-wal`];
       staged.push(...sidecars);
-      retainVaultAuthority(path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE), staged[0]!, manifest.trace_identity);
+      const reconfirmContinuity = retainVaultAuthority(path.join(lock.dataDir, GOVERNANCE_BACKUP_FILE), staged[0]!, manifest.trace_identity);
+      checkSchema(staged[0]!);
       if (hasPendingWal(staged[0]!)) throw new Error("Staged governance database has pending writes.");
       for (const file of sidecars) if (existsSync(file)) unlinkSync(file);
       writeFileSync(pending, path.basename(rollbackDirectory), { flag: "wx", flush: true });
@@ -628,7 +624,7 @@ export async function restorePairedBackupSnapshot(
       }
       rmdirSync(incoming);
       unlinkSync(pending);
-      return { manifest, rollbackDirectory };
+      return { manifest, rollbackDirectory, reconfirmContinuity };
     } catch (error) {
       try {
         for (const file of installed.reverse()) {

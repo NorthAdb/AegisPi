@@ -48,7 +48,7 @@
 
 ## 切换和回退条件
 
-[H8-3](../planning/V5-VALIDATION.md#h83-results) 能挡住摘要与配对身份错配，但两端旧程序都走到 SDK 打开入口。零次真实打开来自探针拦截。**这是前置探针的首败。** 后续 [M1](../planning/V5-IMPLEMENTATION.md#m1-evidence) 已在 Windows、WSL 的 v25 隔离副本验证受控入口对错版的拒绝，未给旧程序补装识别能力。按[图 8A](../planning/V5-PROPOSAL.md#fig8a)仍须在 v26 组合、原生 Linux 和最终候选复验。正式数据切换继续关闭。
+[H8-3](../planning/V5-VALIDATION.md#h83-results) 能挡住摘要与配对身份错配，但两端旧程序都走到 SDK 打开入口。零次真实打开来自探针拦截。**这是前置探针的首败。** 后续 [M1](../planning/V5-IMPLEMENTATION.md#m1-evidence) 已在 Windows、WSL 的 v25 隔离副本验证受控入口对错版的拒绝，未给旧程序补装识别能力。按[图 8A](../planning/V5-PROPOSAL.md#fig8a)已在 [M3a](../planning/V5-IMPLEMENTATION.md#m3a-evidence) 的 v26 组合复验，原生 Linux 和最终候选待验。正式数据切换继续关闭。
 
 1. 停入口、调度和外发，核对未决任务及回执。用旧程序与原锁创建并验证[升级前配对备份](../v4/OPERATIONS.md#backup)，单独保存配置与 Markdown。新旧目录隔离，保留旧环境，受控启动器和快捷方式明确指向。
 2. 在任何 SDK 打开前，连同备份验证用的临时副本，核对受控程序、锁、数据目录及代次、备份来源和允许的切换方向。新建空库、已核实的旧备份导入、同版重开分别识别。未知、缺失、冲突和逆向打开均停止。不能只信可改写标识、清单格式号或治理库版本。旧二进制不会理解新标识，直接绕开受控入口不在保证内。

@@ -107,7 +107,7 @@ async function migration(root: string) {
   for (let pass = 0; pass < 2; pass++) {
     const { db } = openGovernanceDb(blank);
     try {
-      assert.equal(schema(db), 25);
+      assert.equal(schema(db), 26);
       assert.equal(db.prepare("SELECT count(*) AS n FROM watches").get()?.n, 0);
       clean(db);
     } finally { db.close(); }
@@ -157,7 +157,7 @@ async function migration(root: string) {
     for (let pass = 0; pass < 2; pass++) {
       const { db, pragmas } = openGovernanceDb(file);
       try {
-        assert.equal(schema(db), 25);
+        assert.equal(schema(db), 26);
         assert.equal(pragmas.synchronous, 2);
         assert.equal(pragmas.foreignKeys, 1);
         assert.equal(pragmas.journalMode, "wal");
@@ -178,7 +178,7 @@ async function migration(root: string) {
       } finally { db.close(); }
     }
   }
-  console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 25, 25], direct: [22, 25], blank: [25, 25],
+  console.log(JSON.stringify({ status: "PASS", schema: [22, 23, 26, 26], direct: [22, 26], blank: [26, 26],
     interrupted: 23, collision: 23, reopenedAfterKill: 2, preservedTables: [tables22.length, tables23.length],
     retained: { heldMu: 100, settledMu: 37, oldReminders: 1, published: 1, running: 1, completed: 1 }, ...platform }));
 }
@@ -238,7 +238,7 @@ async function paired(root: string) {
   } finally { archived.close(); }
   const restored = openGovernanceDb(gov).db;
   try {
-    assert.equal(schema(restored), 25);
+    assert.equal(schema(restored), 26);
     authorizeFixture(restored);
     assert.equal(readFileSync(note, "utf8"), "manual edit");
     rotateVaultBinding(restored, synthetic.principalId, synthetic.scopeId, synthetic.vaultBinding);
@@ -256,7 +256,7 @@ async function paired(root: string) {
     assert.deepEqual(fireDueTodoReminders(restored, now + 2 * minute), []);
     clean(restored);
   } finally { restored.close(); }
-  console.log(JSON.stringify({ status: "PASS", schema: 25, paired: "restored", oldRefsReadable: false,
+  console.log(JSON.stringify({ status: "PASS", schema: 26, paired: "restored", oldRefsReadable: false,
     laterRevocation: "retained", watchChecks: 2, watchReminders: 1, vaultEdit: "untouched", restoredMu: 37,
     afterBackupMuOnlyInRollbackCopy: 41, automaticReconciliation: false, ...platform }));
 }

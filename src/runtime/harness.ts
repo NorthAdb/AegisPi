@@ -1963,7 +1963,6 @@ export class AegisHostRuntime {
       }
 
       if (generation === "empty") recordGeneration(lock.dataDir);
-      finishImport?.();
 
       // STEP 5: Bidirectional reconciliation (still BEFORE scheduling release!)
       const reconciledQuarantinedEffects: string[] = [];
@@ -2394,6 +2393,7 @@ export class AegisHostRuntime {
       await customMcp?.reconnectEnabled();
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
+      finishImport?.();
       host.#releaseScheduling();
       host.#dreaming?.start();
       await background?.sweep();

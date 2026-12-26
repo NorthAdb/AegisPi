@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const revisions = {
+  25: "f338752add2bf73343e705773f72875f75f45782",
   22: "fe8f8232d09785f55d68a9df51518ed5129d9c50",
   23: "1c6623cbf703653dd3463a0ac1ad6aed0aef475f",
 };

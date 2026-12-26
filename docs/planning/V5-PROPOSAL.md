@@ -883,7 +883,7 @@ flowchart TD
     Roll -->|有或不确定| Freeze["冻结写入，保留两边现场，逐项对账"]
 ```
 
-[M1](V5-IMPLEMENTATION.md#m1-evidence)核过 1.12.0 / v25 的受控入口。[M3](V5-IMPLEMENTATION.md#m3-check)仍须验证 25 → 26 事务中断、组合导入和重开。单变量样本不能作为生产切换路径，整对恢复也不能让撤销过的权利复活。四种组合与回退条件见[任务书](V5-IMPLEMENTATION.md#rollback)。
+[M1](V5-IMPLEMENTATION.md#m1-evidence)核过 1.12.0 / v25 的受控入口。[M3a](V5-IMPLEMENTATION.md#m3a-evidence)在隔离副本验证 25 → 26 事务中断、组合导入和重开。单变量样本不能作为生产切换路径，整对恢复也不能让撤销过的权利复活。四种组合与回退条件见[任务书](V5-IMPLEMENTATION.md#rollback)。
 
 ### D7 如何让工具、模型和界面一致
 

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { copyFixture } from "../../tests/support/copy-fixture.ts";
@@ -46,6 +47,20 @@ const epoch = await start(live);
 observed("fresh", liveCalls);
 assert.equal(await start(live), epoch);
 observed("reopen", liveCalls);
+// A normal reopen retains the choice. A backup cannot attest subsequent
+// revocations, even on the same machine and with the same directory identity.
+const choice = new DatabaseSync(path.join(live,"aegis-gov.sqlite"));
+choice.exec(`
+  INSERT INTO projects(project_id,principal_id,scope_id,name,goal,created_at,updated_at)
+    VALUES('p','owner','scope:default','demo','goal',1,1);
+  INSERT INTO directory_bindings VALUES('d','owner','scope:default','p','root','entity',1,NULL);
+  INSERT INTO continuity_grants(grant_id,principal_id,scope_id,scope_epoch,project_id,binding_id,generation,
+    operation,purpose,account_digest,version_digest,include_future,exclusions,revision,created_at)
+    VALUES('g','owner','scope:default',1,'p','d',1,'delegate','local',hex(zeroblob(32)),hex(zeroblob(32)),0,'ordinary-v1',1,1);
+`);
+choice.close();
+assert.equal(await start(live),epoch);
+observed("restart before snapshot",liveCalls);
 const cut = spawnSync(process.execPath, [process.argv[1]!, "--cut", root], { encoding: "utf8", windowsHide: true });
 assert.equal(cut.status, 86, cut.stderr);
 assert.ok(statSync(path.join(live, "pi-durable.sqlite-wal")).size > 0);
@@ -59,7 +74,13 @@ observed("backup with checkpoint", ["openNodeSqliteDatabase", ...expected]);
 assert.equal((await verifyPairedBackupManifest(backup, inspect)).runtime_epoch, epoch);
 observed("verify");
 const target = path.join(root, "target");
-await restorePairedBackupSnapshot(target, backup, inspect);
+const later = new DatabaseSync(path.join(live,"aegis-gov.sqlite"));
+assert.equal(later.prepare("UPDATE continuity_grants SET revoked_at=2 WHERE revoked_at IS NULL").run().changes,1);
+later.close();
+assert.equal((await restorePairedBackupSnapshot(target, backup, inspect)).reconfirmContinuity,1);
+const restored = new DatabaseSync(path.join(target,"aegis-gov.sqlite"), {readOnly:true});
+assert.ok(restored.prepare("SELECT revoked_at FROM continuity_grants WHERE grant_id='g'").get()?.revoked_at);
+restored.close();
 observed("restore");
 assert.equal(await start(target), epoch);
 observed("restored", liveCalls);
@@ -100,7 +121,8 @@ writeFileSync(file, JSON.stringify(old));
 const receipt = createHash("sha256").update(readFileSync(file)).digest("hex");
 await assert.rejects(restorePairedBackupSnapshot(target, backup, inspect, receipt), /empty/);
 await assert.rejects(verifyPairedBackupManifest(backup, inspect, "wrong"), /digest/);
-observed("wrong direction or receipt", []);
+await assert.rejects(verifyPairedBackupManifest(backup, inspect, receipt), /generation/);
+observed("wrong direction, schema or receipt", []);
 const other = path.join(root, "other");
 assert.notEqual(await start(other), epoch);
 observed("independent epoch", liveCalls);

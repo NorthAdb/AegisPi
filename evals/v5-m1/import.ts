@@ -7,6 +7,9 @@ import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { eventually, openCognitiveFixture } from "../../tests/fakes/cognitive-fixture.ts";
 import { copyFixture } from "../../tests/support/copy-fixture.ts";
 import { restorePairedBackupSnapshot } from "../../src/governance/recovery.ts";
+import { HostCredentialVault } from "../../src/governance/credentials.ts";
+import { AegisHostRuntime } from "../../src/runtime/harness.ts";
+import { openGovernanceDb } from "../../src/governance/db.ts";
 import { beginImport, checkGeneration } from "../../src/governance/generation.ts";
 import { chargeBoundExpiredReservations, correctChargedBoundReservation } from "../../src/governance/budget.ts";
 import { inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
@@ -32,6 +35,30 @@ try {
     copy(join(original, name), pair);
     const receipt = digest(join(pair, "paired-backup-manifest.json"));
     const manifest = await prior.verifyPairedBackupManifest(pair, sdk.inspectPairedBackupTraceIdentity);
+    // Governance-only control: restore under the old lock, close the old
+    // host, then use only its L3 trace observer alongside the new governance.
+    const control = join(dir,"governance-only");
+    await prior.restorePairedBackupSnapshot(control, pair, sdk.inspectPairedBackupTraceIdentity);
+    const file = join(control,"aegis-gov.sqlite");
+    const snapshot = (db: DatabaseSync) => ["projects","project_entries","project_sources","memory_notes",
+      "memory_tombstones","wiki_proposals","cognitive_items","budget_accounts","budget_reservations",
+      "approvals","effects","conversation_sources","model_disclosure_grants","audit_events"].map(table =>
+        db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all());
+    const originalGov = new DatabaseSync(file,{readOnly:true});
+    assert.equal(originalGov.prepare("PRAGMA user_version").get()?.user_version,25);
+    const rows = snapshot(originalGov);
+    originalGov.close();
+    for (let round=0; round<2; round++) {
+      const upgraded = openGovernanceDb(file).db;
+      try {
+        assert.equal(upgraded.prepare("PRAGMA user_version").get()?.user_version,26);
+        assert.deepEqual(snapshot(upgraded),rows);
+        assert.equal(upgraded.prepare("SELECT count(*) n FROM continuity_grants").get()?.n,0);
+        assert.deepEqual(upgraded.prepare("PRAGMA foreign_key_check").all(),[]);
+        assert.equal(await sdk.inspectPairedBackupTraceIdentity(join(control,"pi-durable.sqlite")),manifest.trace_identity);
+      } finally { upgraded.close(); }
+    }
+    console.log(name,"1.10.0/v26 governance-only",rows.map(r=>r.length));
     await assert.rejects(restorePairedBackupSnapshot(data, pair, inspectPairedBackupTraceIdentity), /generation/);
     await restorePairedBackupSnapshot(data, pair, inspectPairedBackupTraceIdentity, receipt);
     assert.equal(checkGeneration(data), "staged");
@@ -39,6 +66,18 @@ try {
       const interrupted = join(dir, "interrupted");
       await restorePairedBackupSnapshot(interrupted, pair, inspectPairedBackupTraceIdentity, receipt);
       beginImport(interrupted);
+      const late = join(dir,"before-resume");
+      await restorePairedBackupSnapshot(late, pair, inspectPairedBackupTraceIdentity, receipt);
+      await assert.rejects(AegisHostRuntime.start({
+        smtpConfig: {host:"127.0.0.1",port:9,fromAddress:"test@local.test"},
+        dataDir: late, vault: new HostCredentialVault(), modelSlots: [], egressPolicy:{stage:3},
+        beforeResume(host) {
+          assert.equal(host.runtimeEpoch,manifest.runtime_epoch);
+          assert.ok(host.startupReport.pairedCheck.ok);
+          throw Error("cut before scheduling");
+        },
+      }), /cut before scheduling/);
+      assert.throws(() => checkGeneration(late), /generation/);
       assert.throws(() => checkGeneration(interrupted), /generation/);
       await assert.rejects(restorePairedBackupSnapshot(interrupted, pair, inspectPairedBackupTraceIdentity, receipt), /generation/);
     }
@@ -62,7 +101,9 @@ try {
         assert.equal(host.runtimeEpoch, manifest.runtime_epoch);
         assert.ok(host.startupReport.pairedCheck.ok);
         const gov = host.govDb;
-        assert.equal(gov.prepare("PRAGMA user_version").get()?.user_version, 25);
+        assert.equal(gov.prepare("PRAGMA user_version").get()?.user_version, 26);
+        assert.equal(gov.prepare("SELECT count(*) n FROM continuity_grants").get()?.n,0);
+        assert.deepEqual(snapshot(gov).slice(0,7),rows.slice(0,7));
         for (const where of ["projects WHERE state_revision=2", "conversation_sources WHERE source_type='project_context'",
           "memory_tombstones WHERE note_id='old-note'", "model_disclosure_grants WHERE slot_name='*'",
           "wiki_proposals WHERE status='PENDING'", "approvals WHERE state='PENDING'", "effects WHERE state='UNKNOWN'"]) {

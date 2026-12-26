@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 已有本地改动，待验](#m3-check)，M4–M8 尚未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移通过专项验证](#m3a-evidence)，M4–M8 尚未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -178,7 +178,9 @@
 
 <a id="m3-check"></a>
 
-### M3 接续检查 · 已做部分保留，先修正验证前提
+### M3 接续检查 · 文档复核时的待核清单
+
+处置见 [M3a 实施记录](#m3a-evidence)。下表保留接手时的反例。
 
 以 M2 提交 `673130c` 为基线。此次文档复核看到 M3 工作区已有 v26 迁移草稿、代次与恢复调整、旧夹具和清单变更。下表是**静态检查发现的待核事项**，没有运行迁移、创建库或变更这些文件。接手先查最新差异，已改正的直接补证。分支切换、清理工作树或按 HEAD 强制恢复都会危及未提交工作。若只取得已提交的文档，先核对本地草稿是否已一并交接。
 
@@ -498,7 +500,7 @@
 | M0 · V01 | 旧版技术对照通过，Windows 和 WSL，基于 `ffd101c` | `node tests/check.ts v5-m0 --run` 各 0 | 各 3/3，四正三十反，恢复两轮 | [首败与复验](#m0-evidence) | M1 可使用独立副本，真实 H1 待验 |
 | M1 · V02–V04 | Windows 和 WSL 专项通过，M1a `cdc4d5e`，M1b `85e08f1` | [同版与跨版命令](../../tests/README.md#v5-m1-打开保护和-sdk-升级) | 错版零打开，三类目录差异复算一致，旧中断各 9/9 | [首败与复验](#m1-evidence) | 可进入 M2，v26、真实压缩中断和候选验收待验 |
 | M2 · V05–V07 | Windows 和 WSL 隔离专项通过，`673130c` | [两组夹具](../../tests/README.md#v5-m2-前台单命令保护) | 准入故障零启动，进程树各 11 组，无组内活进程残留 | [首败与复验](#m2-evidence) | M3 独立推进。D5 和用户入口仍关闭 |
-| M3a · V08、V25 存储部分 | 基于 `673130c` 的本地进行中工作 | 本轮只读复核，未执行 | [接续检查](#m3-check) | 尚无本批签收结论 | 完成迁移与原授权复核后按实际结果更新 |
+| M3a · V04、V08、V25 存储部分 | 本记录所在提交 | Windows、WSL 合成副本 | [迁移与恢复](#m3a-evidence) | 双端旧中断各 9/9，历史矩阵 8/8 | M3b 复核原依据，用户入口关闭 |
 
 <a id="m0-evidence"></a>
 
@@ -591,3 +593,29 @@ M1a 提交 `cdc4d5e`，M1b 提交 `85e08f1`。Windows x64 和 WSL Ubuntu 24.04 x
 - Windows 20:07 在相同锁摘要的 E3 隔离副本重跑 `node nested.ts`，退出 0。四组均用内存传输替身。原生工具和只改 api.output 的两组仍能通过结构化结果回读 80025 字节及首中尾标记，清空 api.outputWindow 后剩 4096 字节但仍有 fullOutputPath 与诊断路径，再投影才无路径。该反例特意允许合成原文落在隔离区，不能算 B1。四组外层固定状态，替身收到的原文为零。
 
 **交接与退路。** 没有用户行为变更。仅完成隔离夹具阶段。M6 需重新核对实时授权、来源披露、真实项目诊断、停止回执和跨层调用。D5 保持关闭。Job 和进程组都不隔离账户权限，脱组程序、外部服务和已经发生的写入不在回收保证内。未验证原生 Linux CI、整体候选、真实模型或正式切换。回退可撤销本批独立入口，无数据库或锁回滚。M2 签收时 M3 未开始。
+
+<a id="m3a-evidence"></a>
+
+## M3a 实施记录 · 治理升级与受控恢复
+
+基于 `c72a95c`，保留 `673130c` 之后的迁移草稿。对应 ADR-0026、0027、0030 和图 8A。图 5A 的原请求复核由 M3b 单独签收。无新 Web、命令或送模入口。
+
+### V25 存储分工
+
+| 事实与调用者 | 存储与处置 | 复核或退出条件 |
+|---|---|---|
+| 目录范围 | `directory_bindings` 的主体、作用域、可选项目引用已有归属。root 与 entity 分别记录规范路径、文件系统实体，generation 在换绑和解绑时递增，detached_at 标记解绑 | 同主体的项目仍须分别命中。写入触发器挡错绑，使用前还要核对实体。目录不授予读写 |
+| 许可 | `continuity_grants` 的 grant_id、revision、scope_epoch、project_id、binding_id、generation 标识一次选择及当时范围。operation、purpose、version_digest、include_future、固定 ordinary-v1 排除规则限定用途和版本。account_digest 只绑定本机和账户。created_at、expires_at、revoked_at 限生命周期 | 草稿的第二份目标摘要退出。read_id 和 disclosure_id 唯一引用旧读权和披露记录，接收方权威存储保持 1 处。旧记录不能单独获得新范围。撤销后只能新授 |
+| 项目、来源与执行 | 沿用 projects、project_entries、project_sources、project_receipts 的归属、修订、关联、预期版本和意图。conversation_sources 保存本次版本，0026 的任务、轮次、派生和预算事务保存原依据。WeakMap 只服务原临时确认 | 新增 2 个业务表，平行请求账本、审计反推和授权提示副本均为 0。工具集合依赖已有会话、任务与版本，命令须用持久调用身份和已有回执去重。M5、M6 接入前须证明固定集合与副作用证据完整，缺证关停 |
+| 恢复 | 备份校验要求当前 v26 或显式旧 v25。移除恢复内不再可达的低于 v20 兼容分支和重复版本读取，版本判定归入 checkSchema。原 v18–19、16→17 对照仍走历史代码 | 普通重开不撤权。备份不能证明后续无撤销，安装前清退持续选择。切换标记在恢复核对、beforeResume 后且调度释放前完成。失败隔离，旧锁只恢复升级前整对副本 |
+
+### 分项复核
+
+- Windows 与 WSL Ubuntu 24.04 均为 Node 22.23.5、内置 SQLite 3.54.1、npm 10.9.9。独立 HOME、合成 Vault、原锁离线安装、回环替身，重测试串行。2026-12-26 本地证据目录 `M3-673130c`。命令中 OLD 为 M0 独立安装，PAIR 为只取副本的封存样本。
+- Windows 初始反例 `node tests/migration/projects.ts` 退出 1，旧建库实得 25、期望 26。改后两端先后通过 24→25 与 25→26 事务内强杀、独立连接核原结构和业务行、同名冲突、25 旧修补、双进程重入、26 重开及 27 拒绝。Windows 另补双进程同意图只写一条回执，过期修订及复用回执改意图拒绝。同主体两项目交换目录、过期代次、解绑、原行改绑和撤销复活均拒绝。
+- WSL `node tests/migration/schema-upgrades.ts` 默认 12，显式 `26 N` 的 N 为 14、15、17、20、24、25，另跑 `17 16 dd1188d`。8/8 退出 0，各 3 次替身请求，独立解析版本三元组、摘要及子命令结果。每个当前目标先直接迁移治理副本，另用旧程序桥接 v25、受控导入和原锁回退。固定历史 `node tests/migration/governance-v19.ts` 18→19→19→18 退出 0。Windows `26 25` 退出 0。两端 `node tests/migration/v41-restore.ts` 退出 0，24 原件、25 桥接、26 目标、24 回退，23 已知加 1 待决，UNKNOWN 保留，零模型请求。
+- 两端 `node evals/v5-m1/open.ts`、`node evals/v5-m1/import.ts OLD PAIR` 退出 0。各 6 个既有 1.12.0 / v25 目录经 673130c 的原代次判定接受，当前拒绝。waiting、answered 各从 1.10.0 / v25 验备还原，治理单变项 1.10.0 / v26 两轮逐行比对 14 表，仅用老 SDK 的 L3 只读观察器核执行身份。1.12.0 / v26 在切换和调度前分别中断、拒绝接管。完整导入两次启动，待答新增请求 0、已答共 1。独立 SQLite 只读核对原快照、回退、治理对照、组合目标的运行代、项目及版本、来源、墓碑、Wiki 待审、审批、UNKNOWN 和费用。HELD 上界 10，迟到校正至 4，再处理增量 0。
+- 两端 `node tests/runtime/in-flight-revocation-batch3.ts --from-v25 OLD` 退出 0。独立按原快照、治理库只读查询及恢复回执复算 V04 各 9/9。C1 草稿/新增请求为 1/1，C2–C4、C6、两组重试 0/0，C5 和轮次冲突只保留原件 1/0。C1–C4 的 beforeTool 为 0，C6 明确拒绝，两组重试仍 HELD。
+- Windows 按 `node tests/<项>.ts` 串行跑 research/storage、follow/migration、wiki/revisions 及三者各自的 `--paired`，另跑 governance/usage、browser/usage、follow/project-watch、wiki/publish-recovery、vault/ledger、migration/wiki-index、follow/store、follow/assets、wiki/lint-pagination、security/trust-profile-and-vault-writer、security/path-jail-and-trace、browser/workspace-and-memory，均退出 0。v22 旧值 12 表不变，v23 关注账恢复 37、备份后 41 仅在回滚副本。Wiki 换实体旧审阅不可复用，写后未核实仍为 UNKNOWN。浏览器 4 种工作区与记忆配置，读取 v26。
+- Windows 首跑默认升级在 v12 宿主 Docker 资源核对阶段退出 1，尚未迁移。随后 Docker 身份查询正常，原因未定。未调整产品或超时，WSL 和 Windows 均从头复跑通过。Windows 另跑 `node tests/governance/storage-and-budget.ts`、`node tests/runtime/first-chat-recovery.ts`、`node tests/runtime/stream-recovery.ts`，首聊重放 409 无新增，工具提交前恢复只消费一次。双端 `npm run typecheck`、`node tests/check.ts quick --run`、`node tests/suites/regression.ts --check-foundation` 退出 0。
+- 本机 21:29–22:09，含重试的命令与退出码在 results.txt，首败 init1.log、复跑 win28.log。Linux 矩阵 linux1–17，Windows win1–28 均退出 0。独立复核见 matrix-review、read-win/linux、b3-review-win/linux。未做原生 Linux CI、全量候选、真实模型或正式数据切换。尚无持续许可的用户操作，恢复命令输出增加需重确认数。回退按图 8A。

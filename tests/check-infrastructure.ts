@@ -39,7 +39,7 @@ const added = execFileSync("git", ["diff", "--name-only", "--diff-filter=A", "ae
   "HEAD", "--", "tests"], { encoding: "utf8" }).trim().split(/\r?\n/)
   .filter(file => file.endsWith(".ts") && !file.startsWith("tests/support/"));
 const v41 = checks.v41.slice(1);
-const migrations = ["tests/migration/schema-upgrades.ts 25 20", "tests/migration/schema-upgrades.ts 25 24"];
+const migrations = ["tests/migration/schema-upgrades.ts 26 20", "tests/migration/schema-upgrades.ts 26 24", "tests/migration/schema-upgrades.ts 26 25"];
 assert.deepEqual([...v41].sort(), [...added, ...migrations].sort(), "v4.1 test entries + parameterized migrations");
 const windows = [...checks["compatibility-ci"].slice(1), ...v41];
 assert.equal(windows.length, new Set(windows).size, "Duplicate Windows CI command");

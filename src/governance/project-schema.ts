@@ -4,6 +4,7 @@ import type { withImmediateTx } from "./db.ts";
 // ADR-0024. No inferred owners or delivery evidence for historical holds.
 export function migrateProjects(db: DatabaseSync, transaction: typeof withImmediateTx) {
   const version = () => Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (version() === 26) return;
   if (version() === 25) {
     // Also support isolated development databases from before batch 4.
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='project_policy_revoked'").get())
@@ -11,7 +12,7 @@ export function migrateProjects(db: DatabaseSync, transaction: typeof withImmedi
     return;
   }
   transaction(db, () => {
-    if (version() === 25) return;
+    if (version() >= 25) return;
     if (version() !== 24) throw new Error("Project migration requires schema 24");
     db.exec(`
       ALTER TABLE budget_reservations ADD COLUMN principal_id TEXT;

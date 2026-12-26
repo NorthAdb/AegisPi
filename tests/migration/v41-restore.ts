@@ -125,7 +125,7 @@ try {
       assert.equal(host.startupReport.pairedCheck.ok, true);
       assert.equal(host.govDb.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked, dir === original ? 0 : 1);
       const db = host.govDb;
-      if (version === 25) {
+      if (version >= 25) {
         const store = createProjectStore(db, actor => actor.principalId === owner.principalId);
         if (seedChanges) {
           projectId = store.save(owner, create).projectId;
@@ -155,7 +155,7 @@ try {
       // Recovery must nevertheless retire the grant active in the old pair.
       const effects = db.prepare("SELECT effect_id,state FROM effects ORDER BY effect_id").all();
       assert.deepEqual(effects.map(row => [row.effect_id, row.state]),
-        version === 25 ? [["after", "UNKNOWN"], ["before", "UNKNOWN"]] : [["before", "UNKNOWN"]]);
+        version >= 25 ? [["after", "UNKNOWN"], ["before", "UNKNOWN"]] : [["before", "UNKNOWN"]]);
       for (const id of [revoked, active]) {
         assert.ok(db.prepare(`SELECT 1 FROM model_disclosure_grants g JOIN vault_revocations v USING(grant_id)
           WHERE g.grant_id=? AND g.revoked_at IS NOT NULL`).get(id));
@@ -187,9 +187,11 @@ try {
   assert.equal(schema(latest), 25);
   assert.equal(existsSync(data(candidate)), false);
   await current.restorePairedBackupSnapshot(data(candidate), latest, inspectPairedBackupTraceIdentity, receipt);
-  assert.equal(schema(data(candidate)), 25);
+  assert.equal(schema(data(candidate)), 26);
+  assert.equal(schema(latest), 25);
+  assert.equal(digest(path.join(latest, "paired-backup-manifest.json")), receipt);
   copyResources(latestExtras, candidate);
-  await check(openCognitiveFixture, candidate, 25);
+  await check(openCognitiveFixture, candidate, 26);
   assert.deepEqual(await recovery.verifyPairedBackupManifest(backup, inspect), manifest);
   assert.equal(schema(backup), 24);
   assert.equal(existsSync(data(restored)), false);
@@ -200,7 +202,7 @@ try {
   assert.deepEqual(await current.verifyPairedBackupManifest(latest, inspectPairedBackupTraceIdentity, receipt), snapshot);
   assert.deepEqual(await recovery.verifyPairedBackupManifest(backup, inspect), manifest);
   assert.equal((await fake.stats()).totalPhysicalRequests, 0);
-  console.log("PASS ae1b43e 24→25→25, clean v25 + v24 restores, project replay, usage 23 + 1 pending, UNKNOWN before + after upgrade, both grants revoked on rollback, Chinese paths, login, attachment ACL, settings, workspace, Vault blocked, zero requests");
+  console.log("PASS ae1b43e 24→25→26, clean v26 + v24 restores, project replay, usage 23 + 1 pending, UNKNOWN before + after upgrade, both grants revoked on rollback, Chinese paths, login, attachment ACL, settings, workspace, Vault blocked, zero requests");
 } finally {
   await fake.stop();
   rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });

@@ -88,8 +88,8 @@ export function checkGeneration(root: string): "empty" | "current" | "staged" {
   return file === stagedGenerationFile ? "staged" : "current";
 }
 
-export function checkSchema(file: string) {
+export function checkSchema(file: string, expected: 25 | 26 = 26) {
   const db = new DatabaseSync(file, { readOnly: true });
-  try { requireMatch(db.prepare("PRAGMA user_version").get()?.user_version === 25); }
+  try { requireMatch(db.prepare("PRAGMA user_version").get()?.user_version === expected); }
   finally { db.close(); }
 }

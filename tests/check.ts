@@ -35,7 +35,7 @@ const groups = {
   v41: ["v4.1 新增回归与历史升级（完整 Git 历史，先构建 web，汇总所有失败）",
     ...v41Access, ...v41Inbox, ...v41Search, ...v41Review,
     ...v41Migration,
-    "tests/migration/schema-upgrades.ts 25 20", "tests/migration/schema-upgrades.ts 25 24",
+    "tests/migration/schema-upgrades.ts 26 20", "tests/migration/schema-upgrades.ts 26 24", "tests/migration/schema-upgrades.ts 26 25",
     ...v41Browser],
   quick: ["基础检查 · 分层、命令行、测试报告与数据披露边界",
     "tests/check-infrastructure.ts",

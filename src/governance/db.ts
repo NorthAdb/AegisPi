@@ -1,3 +1,4 @@
+import { migrateContinuity } from "./continuity-schema.ts";
 import { migrateProjects } from "./project-schema.ts";
 import { migrateWatches } from "./watch-schema.ts";
 import { migrateResearch } from "./research-schema.ts";
@@ -437,6 +438,10 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     mkdirSync(path.dirname(dbPath), { recursive: true });
   }
   const db = new DatabaseSync(dbPath);
+  if (Number(db.prepare("PRAGMA user_version").get()?.user_version) > 26) {
+    db.close();
+    throw new Error("Unsupported governance schema");
+  }
   const isMemory = dbPath === ":memory:";
 
   if (!isMemory) {
@@ -483,6 +488,7 @@ export function openGovernanceDb(dbPath: string): { db: DatabaseSync; pragmas: G
     migrateResearch(db, withImmediateTx);
     migrateWatches(db, withImmediateTx);
     migrateProjects(db, withImmediateTx);
+    migrateContinuity(db, withImmediateTx);
     withImmediateTx(db, () => {
       const dismissed = db.prepare("PRAGMA table_info(cognitive_items)").all().some((column) => column.name === "dismissed_at");
       if (!dismissed) db.exec("ALTER TABLE cognitive_items ADD COLUMN dismissed_at INTEGER DEFAULT NULL");

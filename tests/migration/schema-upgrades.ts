@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { installV25 } from "../support/install-v25.ts";
+import { oldInstallation, transfer } from "../../evals/v5-m1/cross.ts";
+import { openGovernanceDb } from "../../src/governance/db.ts";
+import { copyFileSync, renameSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
@@ -11,19 +14,19 @@ import { LOCKED_NODE_EXE, startFakeModelServer } from "../fakes/client.ts";
 
 const baselineVersion = Number(process.argv[3] ?? 12);
 const baselines: Record<number, string> = {
-  20: "10a0589", 24: "ae1b43e",
+  20: "10a0589", 24: "ae1b43e", 25: "f338752add2bf73343e705773f72875f75f45782",
   12: "3b9d215", 14: "ddeba96", 15: "6a6cea8f6a40237a92edd9953d02a78e042b0760", 16: "4ad0ae9", 17: "dd1188d",
 };
 const baseline = baselines[baselineVersion];
 assert.ok(baseline);
-const expected = Number(process.argv[2] ?? 25);
+const expected = Number(process.argv[2] ?? 26);
 const forwardRef = process.argv[4];
-// Resolve locked dependencies through the repository even when Windows blocks junction traversal.
+// Historical hosts resolve Pi inside the isolated old installation.
 const root = mkdtempSync(path.resolve(".tmp-legacy-aegispi-r08d-migration-"));
 const dataDir = path.join(root, "data");
 const backup = path.join(root, "backup");
 const archive = path.join(root, "baseline.tar");
-const baselineDir = path.join(root, "baseline");
+const baselineDir = path.join(root, "v25", "baseline");
 const commands: Array<{ command: string[]; exitCode: number }> = [];
 const run = (exe: string, args: string[]) => {
   const result = spawnSync(exe, args, { encoding: "utf8", timeout: 45_000, windowsHide: true });
@@ -38,6 +41,7 @@ const hashes = (dir: string) => ["aegis-gov.sqlite", "pi-durable.sqlite"].map((f
 const model = await startFakeModelServer(path.join(root, "model"));
 let open: AegisHostRuntime | undefined;
 try {
+  const bridge = installV25(root);
   mkdirSync(baselineDir);
   run("git", ["archive", "--format=tar", "-o", archive, baseline, "src", "package.json"]);
   run("tar", ["-xf", archive, "-C", baselineDir]);
@@ -87,6 +91,7 @@ try {
     } });
   assert.equal(shadow.passed, true);
   const shadowRow = legacy.govDb.prepare("SELECT * FROM shadow_runs WHERE shadow_run_id = ?").get(shadow.runId);
+  const bills = legacy.govDb.prepare("SELECT * FROM budget_reservations ORDER BY request_id").all();
   const ledger = legacy.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all();
   assert.ok(ledger.some(({ charged_mu }) => Number(charged_mu) > 0));
   await legacy.close();
@@ -96,26 +101,47 @@ try {
   let currentEntry = path.resolve("src/index.ts");
   let ForwardHost = AegisHostRuntime;
   if (forwardRef) {
-    const forward = path.join(root, "forward");
+    const forward = path.join(bridge, "forward");
     const forwardArchive = path.join(root, "forward.tar");
     mkdirSync(forward);
     run("git", ["archive", "--format=tar", "-o", forwardArchive, forwardRef, "src", "package.json"]);
     run("tar", ["-xf", forwardArchive, "-C", forward]);
     currentEntry = path.join(forward, "src", "index.ts");
     ForwardHost = (await import(pathToFileURL(path.join(forward, "src", "runtime", "harness.ts")).href)).AegisHostRuntime;
+    maintenance(currentEntry, "--verify-paired-backup");
+  } else {
+    // Exercise the entire governance chain independently. Live admission accepts
+    // only the verified v25 pair, so bridge the untouched second copy separately.
+    const direct = path.join(root, "direct.sqlite");
+    copyFileSync(path.join(backup, "aegis-gov.sqlite"), direct);
+    const db = openGovernanceDb(direct).db;
+    try {
+      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, expected);
+      assert.deepEqual(db.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all(), ledger);
+      assert.equal(db.prepare("SELECT body FROM memory_notes WHERE note_id=?").get(noteId)?.body, note.body);
+      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally { db.close(); }
+    const old = oldInstallation(bridge);
+    const prior = await old.load("src/governance/db.ts");
+    prior.openGovernanceDb(path.join(dataDir, "aegis-gov.sqlite")).db.close();
+    const isolated = path.join(root, "transfer");
+    mkdirSync(isolated);
+    renameSync(dataDir, path.join(isolated, "data"));
+    await transfer(old, isolated);
+    config.dataDir = path.join(isolated, "data");
   }
-  maintenance(currentEntry, "--verify-paired-backup");
   const snapshots = hashes(backup);
 
   for (const [label, version] of [["forward", expected], ["rollback", baselineVersion]] as const) {
     if (label === "rollback") {
       // v20+ recovery writes a Vault authority merge audit. Use the matching
       // program on an empty target, never open the migrated pair with old code.
-      if (baselineVersion >= 20) {
+      if (!forwardRef || baselineVersion >= 20) {
         config.dataDir = path.join(root, "restored");
         mkdirSync(config.dataDir);
         run(LOCKED_NODE_EXE, [oldEntry, "--stage", "3", "--data-dir", config.dataDir, "--restore-paired-backup", backup]);
         assert.equal(hashes(config.dataDir)[1], snapshots[1]);
+        if (baselineVersion < 20) assert.deepEqual(hashes(config.dataDir), snapshots);
       } else {
         maintenance(currentEntry, "--restore-paired-backup");
         assert.deepEqual(hashes(dataDir), snapshots);
@@ -128,11 +154,13 @@ try {
       assert.equal(host.govDb.prepare("SELECT blocked FROM vault_recovery WHERE id=1").get()?.blocked, 1);
       assert.ok(host.govDb.prepare("SELECT 1 FROM audit_events WHERE event_type='vault_authority_merged'").get());
     }
+    if (baselineVersion === 25) assert.deepEqual(host.govDb.prepare(
+      "SELECT * FROM budget_reservations ORDER BY request_id").all(), bills);
     const tokenColumns = ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"];
     const reservationSchema = host.govDb.prepare("PRAGMA table_info(budget_reservations)").all() as Array<{ name: string }>;
     for (const column of ["principal_id","scope_id","root_conversation_id","usage_kind","send_evidence"]) {
       assert.equal(reservationSchema.some(field => field.name === column), version >= 25);
-      if (version >= 25) assert.equal(host.govDb.prepare(
+      if (version >= 25 && baselineVersion < 25) assert.equal(host.govDb.prepare(
         "SELECT 1 FROM budget_reservations WHERE " + column + " IS NOT NULL").get(), undefined);
     }
     for (const column of tokenColumns) {

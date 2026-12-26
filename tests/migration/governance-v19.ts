@@ -5,14 +5,15 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { installV25 } from "../support/install-v25.ts";
 import { historicalV19 } from "./historical-v19.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
 
-// Resolve locked dependencies through the repository even when Windows blocks junction traversal.
+// Keep both the v18 host and the historical backup CLI below the old SDK installation.
 const root = mkdtempSync(path.resolve(".tmp-legacy-aegis-v19-"));
-const baseline = path.join(root, "baseline");
+const baseline = path.join(root, "v25", "baseline");
 const data = path.join(root, "data");
 const backup = path.join(root, "backup");
 const currentBackup = path.join(root, "current");
@@ -32,6 +33,7 @@ const hashes = () => [gov, pi].map((file) => createHash("sha256").update(readFil
 const fake = await startFakeModelServer(path.join(root, "fake"));
 try {
   const { openGovernanceDb } = await historicalV19(root);
+  const maintenanceEntry = path.join(installV25(root), "src/index.ts");
   mkdirSync(baseline);
   const archive = path.join(root, "baseline.tar");
   run("git archive 7b3ffb6", "git", ["archive", "--format=tar", "-o", archive, "7b3ffb6", "src", "package.json"]);
@@ -50,8 +52,8 @@ try {
   });
   try { assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 18); }
   finally { await host.close(); }
-  maintenance("src/index.ts", "--paired-backup", backup);
-  maintenance("src/index.ts", "--verify-paired-backup", backup);
+  maintenance(maintenanceEntry, "--paired-backup", backup);
+  maintenance(maintenanceEntry, "--verify-paired-backup", backup);
   const snapshot = ["aegis-gov.sqlite", "pi-durable.sqlite"].map((name) =>
     createHash("sha256").update(readFileSync(path.join(backup, name))).digest("hex"));
   const actor = { principalId: "owner", scopeId: "scope:default", vaultBinding: "fixture" };
@@ -85,9 +87,9 @@ try {
       assert.equal(db.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
     } finally { db.close(); }
   }
-  maintenance("src/index.ts", "--paired-backup", currentBackup);
-  maintenance("src/index.ts", "--verify-paired-backup", currentBackup);
-  maintenance("src/index.ts", "--restore-paired-backup", backup);
+  maintenance(maintenanceEntry, "--paired-backup", currentBackup);
+  maintenance(maintenanceEntry, "--verify-paired-backup", currentBackup);
+  maintenance(maintenanceEntry, "--restore-paired-backup", backup);
   assert.deepEqual(hashes(), snapshot);
   const restored = new DatabaseSync(gov, { readOnly: true });
   try {
