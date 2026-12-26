@@ -6,11 +6,11 @@
 
 ## 当前任务
 
-**在 v5 分支接手时**，先查 [M3a 治理迁移和配对恢复](../planning/V5-IMPLEMENTATION.md#m3a-evidence)。[M3b 用途与原依据](../planning/V5-IMPLEMENTATION.md#m3b-evidence)仅完成内部专项，用户入口仍关闭。后续按[批次依赖](../planning/V5-IMPLEMENTATION.md#batches)执行[逐批精简](../planning/V5-IMPLEMENTATION.md#reduction)，[M7.5](../planning/V5-IMPLEMENTATION.md#m75) 收敛后进入 M8。下方 v4 成绩仅供基线对照。
+**在 v5 分支接手时**，先看[任务书](../planning/V5-IMPLEMENTATION.md)和[当前证据](../planning/V5-IMPLEMENTATION.md#record)。[M3a](../planning/V5-IMPLEMENTATION.md#m3a-evidence) 与 [M3b](../planning/V5-IMPLEMENTATION.md#m3b-evidence) 已完成内部专项，代码对照 `33946f6`，新增持续选择与本机命令尚未开放。下一步从 [M4a](../planning/V5-IMPLEMENTATION.md#m4a) 核对工具与授权。M4–M7 按[Pi 与宿主分工](../planning/V5-IMPLEMENTATION.md#pi-ownership)当批接替，M7.5 复核[全仓清单](../planning/V5-IMPLEMENTATION.md#cost-map)和[退出计划](../planning/V5-IMPLEMENTATION.md#retirement)，M8 签收最终代码树。
 
 **v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，发行基线仍为 v4.1.0。
 
-**v5 已完成 M0、M1 和 [M2 隔离验证](../planning/V5-IMPLEMENTATION.md#m2-evidence)，本机命令入口仍关闭。** [愿景与流程](../planning/V5-PROPOSAL.md#flows)说明工作路径。[五项裁决与长期原则](../planning/V5-PROPOSAL.md#verdict)确定 AegisPi 为唯一主应用，六包已升至 1.12.0，首版不加 pi-env。见[四份 ADR 与共同放行条件](../README.md#v5-adrs)、[Web 设想](../planning/V5-PROPOSAL.md#web)、[选型复核](../planning/V5-ROUTE-REVIEW.md#outcome)和 [E1–E3 实证](../planning/V5-VALIDATION.md#evidence-e)。下文仍记录 v4.1 的开发与验收基线，v5 分支按 [ADR-0027](../adr/0027-pi-sdk-and-execution-environment.md) 锁定 1.12.0。
+**v5 设计与前置证据。** [愿景与流程](../planning/V5-PROPOSAL.md#flows)说明工作路径。[五项裁决与长期原则](../planning/V5-PROPOSAL.md#verdict)确定 AegisPi 为唯一主应用，六包已升至 1.12.0，首版不加 pi-env。见[四份 ADR 与共同放行条件](../README.md#v5-adrs)、[Web 设想](../planning/V5-PROPOSAL.md#web)、[选型复核](../planning/V5-ROUTE-REVIEW.md#outcome)和 [E1–E3 实证](../planning/V5-VALIDATION.md#evidence-e)。下文仍记录 v4.1 的开发与验收基线，v5 分支按 [ADR-0027](../adr/0027-pi-sdk-and-execution-environment.md) 锁定 1.12.0。
 
 **v4.1.0 已发布**　[版本说明与限制](CHANGELOG.md#v410) · [交付与验收档案](releases/V4.1.0-IMPLEMENTATION.md#status) · [PR #9 检查](https://github.com/NorthAdb/AegisPi/pull/9/checks)。[隔离实例试用记录](releases/V4.1.0-IMPLEMENTATION.md#live-trial)列出真实模型表现、修复与未验证项。试用已停机，取消研究的一笔请求保留费用上界，实际费用待核。
 

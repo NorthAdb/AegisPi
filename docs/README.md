@@ -29,9 +29,11 @@
 
 **[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M2 隔离验证](planning/V5-IMPLEMENTATION.md#m2-evidence)，[M3a 治理升级与恢复](planning/V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b 原授权复核](planning/V5-IMPLEMENTATION.md#m3b-evidence)。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [逐批精简 V25–V29](planning/V5-IMPLEMENTATION.md#reduction) · [M7.5 架构收敛 V30](planning/V5-IMPLEMENTATION.md#m75) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
 
+**M3 后从 [M4a](planning/V5-IMPLEMENTATION.md#m4a) 接手。** 以 `33946f6` 为对照，先查旧权限与[工具选择](planning/V5-PROPOSAL.md#fig2a)，再把项目接续接到实际请求。新增的持续选择和本机执行仍未开放。按[Pi 与宿主分工](planning/V5-IMPLEMENTATION.md#pi-ownership)逐批替换，M7.5 核对[全仓 18 项](planning/V5-IMPLEMENTATION.md#cost-map)、[历史退出计划](planning/V5-IMPLEMENTATION.md#retirement)与[测试覆盖](planning/V5-IMPLEMENTATION.md#coverage)。历史退役另行裁决。
+
 **架构已定稿。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
-**2026-12-26　四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，仅在隔离副本验收。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+**2026-12-26　四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
 
 | 决议与责任 | 取舍 | 实施后必须证明 |
 |---|---|---|

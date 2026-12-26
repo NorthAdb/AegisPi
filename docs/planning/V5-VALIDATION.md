@@ -2,7 +2,7 @@
 
 **实施阶段读法。** 现有记录保留探针当时的版本、命名和首败。后续按[实施任务书](V5-IMPLEMENTATION.md#batches)复用[反例与验收标准](V5-IMPLEMENTATION.md#checks)，在[对应批次](V5-IMPLEMENTATION.md#record)另记产品实测。尤其注意 §4 的 B1、B2 是早期接线备选。定稿以 [0029](../adr/0029-computation-and-tool-results.md) 的行为为准，直接在公开 exec 边界限制原始输出、运行中只送状态、结束后交付检查过的结果。无需保留两套实现。§7 及各阶段「下一步」只代表当时进度。
 
-**复用证据的边界。** M0–M2 的代码和专项结果见[任务书](V5-IMPLEMENTATION.md#record)。R01–R08、P1–P8、O1–O8、文件队列、压缩及跨版恢复反例，在[架构收敛](V5-IMPLEMENTATION.md#m75)后按影响复验。历史脚本运行过不代表删改后的入口仍满足同一合同。[流程索引](V5-PROPOSAL.md#flows)区分上游研究、产品目标和后续设想。H8-3 误开、H9 在途撤权和 H4 裸执行的首败均按当时样本保留，后续修复分别见 [M1](V5-IMPLEMENTATION.md#m1-evidence)、[0026](../adr/0026-in-flight-revocation.md)和 [M2](V5-IMPLEMENTATION.md#m2-evidence)。
+**复用证据的边界。** M0–M3 的代码和专项结果见[任务书](V5-IMPLEMENTATION.md#record)。[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已在隔离副本核对 v26 配对恢复、持久选择与原依据。当前实施按 [M4a](V5-IMPLEMENTATION.md#m4a) 和[增量覆盖](V5-IMPLEMENTATION.md#coverage)验证新增调用者。R01–R08、P1–P8、O1–O8、文件队列、压缩及跨版恢复反例，在[架构收敛](V5-IMPLEMENTATION.md#m75)后按影响复验。历史脚本运行过不代表删改后的入口仍满足同一合同。[流程索引](V5-PROPOSAL.md#flows)区分上游研究、产品目标和后续设想。H8-3 误开、H9 在途撤权和 H4 裸执行的首败均按当时样本保留，后续修复分别见 [M1](V5-IMPLEMENTATION.md#m1-evidence)、[0026](../adr/0026-in-flight-revocation.md)和 [M2](V5-IMPLEMENTATION.md#m2-evidence)。
 
 **2026-12-26 · 架构定稿。** [E1–E3 选型实证](#evidence-e)补充了 Roam 1.12.0、个人业务迁移、SDK 1.12.0 与 pi-env 对照。结论见[五项裁决](V5-PROPOSAL.md#verdict)和[0027–0030](../README.md#v5-adrs)。第 1–7 节保留原验证设计，第 8–16 节按原版本记录历史结果，第 17 节区分本轮新增证据与缺口。未实施的能力不能由探针代验。
 

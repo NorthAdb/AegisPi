@@ -50,8 +50,13 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 - **M3** 先看[v25 起点与 v26 目标](../docs/planning/V5-IMPLEMENTATION.md#m3-check)。治理版本用生成该副本的程序判定。见[双库切换](../docs/planning/V5-PROPOSAL.md#fig8a)与[撤销后重授](../docs/planning/V5-PROPOSAL.md#fig5a)。桥接旧备份应保持 v25，导入后的当前目标才是 v26。脚本默认目标、起点表和控制器参数须一致，单独验证 `26 25` 与历史 16→17。保留 `projects.ts` 原 24→25 中断点并另验 25→26 事务回滚。仅通过治理迁移不能签收 SDK 交叉恢复。
 - **M3 本地专项** 用独立临时目录运行 `node tests/check.ts v5-m3 --run`，串行执行治理中断、[独立许可](../evals/v5-m3/choices.ts)和三组在途撤权。后两组含项目嵌套与重启反例。独立许可首行输出合成目录，复核预留、原选择和来源后按本轮目录归属处理。旧版中断用 `node tests/runtime/in-flight-revocation-batch3.ts --from-v25 OLD` 单跑，OLD 为原锁隔离检出，跳过仅 v26 才有的项目选择。配对导入、升级矩阵和[复核记录](../docs/planning/V5-IMPLEMENTATION.md#m3a-evidence)另计。
-- **M4–M7** 对共用规则保留成功、相邻拒绝和执行中失效三类覆盖。复用原项目、浏览器、工作区、Code Mode、模型与撤权入口。新旧工具集合、脚本可见子集、后台和历史重放分别观察。
+- **[M4a](../docs/planning/V5-IMPLEMENTATION.md#m4a) 与 M4b** 用旧范围重启和新范围作对照，捕获真实工具集合、发现后下一轮、脚本子集、Web 原因及命中数。先允许加载，随后撤销或禁用，复验按名、嵌套、后台和恢复。项目从用户操作到实收核对进展、待办、下一步的版本与撤权，不能只用 `seam.ts` 注入通过。
+- **[M5](../docs/planning/V5-IMPLEMENTATION.md#trim5)** 分开测纯计算、关闭和旧只读桥接。用短文本、多行、超限、图片和中断核查临时目录、写入及可回读路径。受管普通提交不进入 Docker，单列旧参数、隔离导入与控制台身份。
+- **[M6](../docs/planning/V5-IMPLEMENTATION.md#trim6)** 原生工具逐项核对文件身份、实际字节与 F2 反例。用真实测试程序输出补 M2 夹具，区分首次命令、未知效果恢复、用户明确复跑。观察实际启动、后代状态与结果接收方。
+- **[M7](../docs/planning/V5-IMPLEMENTATION.md#trim7)** 在真实浏览器复验并发启动、断线、双标签、旧决定与失败恢复。对同一回执分别核对用户展示、Watchdog 和恢复。压缩、费用及回收各取独立证据。
 - **M7.5** 清理前建立原用例到替代用例的映射。删同步 Docker 实现前要先证明原测试在异步入口仍能触发同一失败点，并保留进程和资源归属检查。对照实际运行的 CI 步骤与新增组，不能仅凭分组存在签收。见[清理边界](../docs/planning/V5-IMPLEMENTATION.md#m75)。
+
+**怎样确认 v5 专项真的跑了。** 先用 `node tests/check.ts v5-m1`、`node tests/check.ts v5-m2`、`node tests/check.ts v5-m3` 查看本检出命令，不带 `--run` 只列清单。对照[候选覆盖](../docs/planning/V5-IMPLEMENTATION.md#coverage)与实际作业日志。M3b 时点三组中撤权 batch1–3 有重叠，`v41` 和完整回归也不能替代全部 v5 专项。相同命令换平台、旧锁、参数或故障点需分别验证。用 [AC-17、AC-18](../docs/planning/V5-IMPLEMENTATION.md#cost-map) 核对入口、参数、独立断言、失败与未跑数。历史阶段停止扩建不等于批准删除回归。
 
 ## v4.1 候选版双端新增回归
 
