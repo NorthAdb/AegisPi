@@ -1,6 +1,6 @@
 # ADR-0029 · 轻量计算、工具发现与结果交付
 
-**2026-12-26 采纳，目标 v5.0，尚未实施。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
+**2026-12-26 采纳，目标 v5.0，M2 已验证命令输出收集，计算、发现与交付待验。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
 
 ## 决定一 · 无 Docker、无本机命令也能完成小报表
 

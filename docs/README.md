@@ -27,7 +27,7 @@
 
 ### v5.0 架构裁决与放行条件
 
-**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M1 技术验证](planning/V5-IMPLEMENTATION.md#m1-evidence)，下一批为 M2。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
+**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M2 隔离验证](planning/V5-IMPLEMENTATION.md#m2-evidence)，下一批为 M3。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
 
 **架构已定稿。** [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 

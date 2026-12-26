@@ -22,6 +22,8 @@ const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "t
 const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
 
 const groups = {
+  "v5-m2": ["前台单命令保护（隔离夹具，无模型或用户入口）",
+    "evals/v5-m2/admission.ts", "evals/v5-m2/check.ts"],
   "v5-m1": ["v5 SDK 打开边界、计费与撤权（旧锁对照另见 tests/README）",
     "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts", "evals/v5-m1/wire.ts",
     "tests/runtime/sdk-compat.ts", "tests/runtime/sdk-contracts.ts", "tests/runtime/pinned-cancellation.ts",

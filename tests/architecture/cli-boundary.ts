@@ -76,12 +76,14 @@ assert.equal(validCli.ok, true, `valid CLI fixture failed: ${JSON.stringify(vali
 fixtureResults.push({ id: "valid_cli_and_nested_imports", ...validCli });
 
 const sdkImports = await withFixtureCase("sdk-entries", {
+  "src/runtime/foreground/exec.ts": "import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';",
+  "src/runtime/unguarded.ts": "import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';",
   "src/runtime/pi-sdk/context.ts": "export * from '@earendil-works/chord/context';",
   "src/runtime/deep.ts": "type T = import('@earendil-works/pi-durable/dist/private').T;",
   "src/runtime/app.ts": "import '@earendil-works/chord';",
   "src/runtime/agent.ts": "void import('@earendil-works/pi-coding-agent');",
 }, ({ srcRoot }) => checkLayerBoundary({ srcRoot, webSrcRoot: null }));
-assert.deepEqual(sdkImports.violations, ["agent", "app", "deep"].map(name => "unreviewed-pi-import:runtime/" + name + ".ts"));
+assert.deepEqual(sdkImports.violations, ["agent", "app", "deep", "unguarded"].map(name => "unreviewed-pi-import:runtime/" + name + ".ts"));
 fixtureResults.push({ id: "runtime_pi_entry_points", ...sdkImports });
 
 const cliToCapabilities = await withFixtureCase("cli-to-cap", {

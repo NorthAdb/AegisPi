@@ -110,7 +110,9 @@ export function checkLayerBoundary(options?: {
           !(frontend && FRONTEND_DESIGN_PACKAGES.has(packageName))) {
         violations.add("pi-sdk-outside-runtime:" + rel);
       }
-      if (fromLayer === 2 && spec.startsWith("@earendil-works/") && !RUNTIME_PI_IMPORTS.has(spec)) {
+      // ADR-0027/0029 reserve direct execution for the guarded command adapter.
+      const foregroundExec = rel === "runtime/foreground/exec.ts" && spec === "@earendil-works/pi-durable/env/node";
+      if (fromLayer === 2 && spec.startsWith("@earendil-works/") && !RUNTIME_PI_IMPORTS.has(spec) && !foregroundExec) {
         violations.add("unreviewed-pi-import:" + rel);
       }
       if (!spec.startsWith(".")) return;

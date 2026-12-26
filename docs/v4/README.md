@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-**在 v5 分支接手时**，从 [v5.0 实施任务书](../planning/V5-IMPLEMENTATION.md)核对[当批职责与依赖](../planning/V5-IMPLEMENTATION.md#batches)。[M1 技术验证已通过](../planning/V5-IMPLEMENTATION.md#m1-evidence)，下一批为 M2，v4 的完成记录仅供基线对照。
+**在 v5 分支接手时**，从 [v5.0 实施任务书](../planning/V5-IMPLEMENTATION.md)核对[当批职责与依赖](../planning/V5-IMPLEMENTATION.md#batches)。[M2 隔离验证已通过](../planning/V5-IMPLEMENTATION.md#m2-evidence)，下一批为 M3，v4 的完成记录仅供基线对照。
 
 **v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，发行基线仍为 v4.1.0。
 

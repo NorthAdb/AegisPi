@@ -34,6 +34,14 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 历史恢复测试从 Git 中提取 `f338752` 并按旧锁单独安装，需完整历史及对应的 npm 缓存或安装源。旧版本先在隔离目录到 v25，随后通过[显式导入](../docs/v4/OPERATIONS.md#upgrade)交给 1.12.0。只把合成中断目录留作本地证据。
 
+## v5 M2 前台单命令保护
+
+在完整检出中用锁定 Node、npm 和独立临时目录运行 `node tests/check.ts v5-m2 --run`。Windows x64 需系统 PowerShell 5.1 可用且允许 Add-Type 和嵌套 Job，Git 在标准安装位置。Linux 需 Bash、可读的 /proc 和抽象 Unix 套接字。缺失保护能力时保持关闭，不调整机器策略。组内只为互不误杀用例并发两条命令。
+
+- [准入](../evals/v5-m2/admission.ts)仅在测试进程替换保护程序，先证实故障点被命中，再核对启动文件不存在。另模拟派发后丢失清理证明，验证下一条被阻断。
+- [进程与输出](../evals/v5-m2/check.ts)逐例派生隔离宿主。首行目录保留合成夹具，按每轮随机目录、启动时间、父子 PID、心跳、临时文件事件及回执复核。先观察至少四次心跳，崩溃等 1.2 秒，再观察 500 毫秒，早于 45 秒自退。Windows 持续输出可能等到外层截止，Linux 由组长报告 Bash 退出。进程退出不证明项目测试通过。
+- [M2 取证与局限](../docs/planning/V5-IMPLEMENTATION.md#m2-evidence)说明既有相邻测试、嵌套反例和复算。专项没有注册工具、修改配置或启用用户操作。
+
 <a id="v41-ci"></a>
 
 ## v4.1 候选版双端新增回归

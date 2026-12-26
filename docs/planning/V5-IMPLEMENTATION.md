@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)已通过专项验证，M2–M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，M3–M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -346,6 +346,7 @@
 |---|---|---|---|---|---|
 | M0 · V01 | 旧版技术对照通过，Windows 和 WSL，基于 `ffd101c` | `node tests/check.ts v5-m0 --run` 各 0 | 各 3/3，四正三十反，恢复两轮 | [首败与复验](#m0-evidence) | M1 可使用独立副本，真实 H1 待验 |
 | M1 · V02–V04 | Windows 和 WSL 专项通过，M1a 见下，M1b 为本记录所在提交 | [同版与跨版命令](../../tests/README.md#v5-m1-打开保护和-sdk-升级) | 错版零打开，三类目录差异复算一致，旧中断各 9/9 | [首败与复验](#m1-evidence) | 可进入 M2，v26、真实压缩中断和候选验收待验 |
+| M2 · V05–V07 | Windows 和 WSL 隔离专项通过，本记录所在提交 | [两组夹具](../../tests/README.md#v5-m2-前台单命令保护) | 准入故障零启动，进程树各 11 组，无组内活进程残留 | [首败与复验](#m2-evidence) | M3 独立推进。D5 和用户入口仍关闭 |
 
 <a id="m0-evidence"></a>
 
@@ -404,6 +405,37 @@ M1a 提交 `cdc4d5e`，本节随 M1b 实现提交。Windows x64 和 WSL Ubuntu 2
 
 **首败与复验。** Windows 首次跨版定位使用 CommonJS 解析 ESM 导出，退出 1，尚未运行案例。改为按实际子进程目录解析 ESM 后通过。Windows model-reload 首次退出 1，旧断言按 3276 识别压缩。核对 1.12.0 的 compaction.js 已不指定 maxTokens，按 0027 改验请求序号、实际槽位、用途、价签与账本，三次在途重启通过。WSL 首次类型检查退出 2，新增断言使请求计数推断触发 TS7022，显式标注 number 后双端均 0。
 
-**边界。** 执行[隔离切换说明](../v4/OPERATIONS.md#upgrade)。旧版程序绕过受控入口、恶意替换受信程序及清单来源、真实提供方计费、真实压缩中断、v26、原生 Linux CI 和全候选回归不在本次证明范围。未切换正式数据，未变更主机安全策略，未推送、合并、发布或部署。M2 尚未开始。
+**边界。** 执行[隔离切换说明](../v4/OPERATIONS.md#upgrade)。旧版程序绕过受控入口、恶意替换受信程序及清单来源、真实提供方计费、真实压缩中断、v26、原生 Linux CI 和全候选回归不在本次证明范围。未切换正式数据，未变更主机安全策略，未推送、合并、发布或部署。当时 M2 尚未开始。
 
 19:24–19:34 复验结束。最终业务源码上双端再跑跨版九组、缺价、首次导入中断和类型检查，各退出 0。独立读回两端第二轮现场，结果与首轮一致。Windows 另跑 v41-restore 和错锁 CLI 对照，退出 0。提交前 git diff --cached --check 退出 0。
+
+<a id="m2-evidence"></a>
+
+## M2 实施记录 · 前台单命令保护
+
+2026-12-26，基于 `85e08f1`，变更见本记录所在提交。Windows x64 与 WSL Ubuntu 24.04 x64，Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 1.12.0、v25 原锁。完整历史、独立临时区、合成数据、串行测试。H4、H5 对应 D5、D7 的底层条件。原分支无此入口，沿用 [H4 残留反例](V5-VALIDATION.md#h4-results)和 [E3 嵌套回读](V5-VALIDATION.md#e3-output)。本地证据目录 `M2-85e08f1`，仅公开脱敏结果。
+
+**实施边界。** [单次入口](../../src/runtime/foreground/command.ts)由 L3 内部调用。单行命令至多 2048 UTF-8 字节，固定解释器，目录须为规范实路径，独立 HOME 和临时目录。上限 120 秒包含准备，不接受额外环境、输入或进度回调。宿主只能传非机密参数，常见密钥形式的拒绝检查不能判定任意脚本的意图。复用 [NodeExecutionEnv.exec](../../src/runtime/foreground/exec.ts) 的 argv、双流解码和进程终态，独立计时、回收及核验。只给该文件登记 `pi-durable/env/node` 公开入口，未引入依赖、守护服务、第二套工具或存储。未接入模型、Web、CLI、后台、恢复和真实授权。停止不能撤回写入。失联后不重试，已派发而回收无法核实时阻断当前宿主后续派发。
+
+| 编号 | 实施与判据 | 实测 |
+|---|---|---|
+| V05 | Windows PowerShell 5.1 通过 Add-Type 编译[短生命周期监督程序](../../src/runtime/foreground/Job.cs)，独占不可继承的匿名 Job 句柄，写入及回读 KILL_ON_JOB_CLOSE，两次核实专用工作进程在目标 Job 内。Linux 的 [Node 组长](../../src/runtime/foreground/linux-gate.ts)利用 SDK 新会话，在 Bash 前核 PID、父进程、组、会话、启动时间和单次双向握手。 | Windows 受限进程句柄、错 Job、监督退出，WSL 错启动身份、工作进程退出，均命中故障点且启动文件为零。两端无效目录、错误解释器、机密形态、预取消、1 ms 截止各五例也零启动。中文目录实跑 Shell、Git、Node 和 npm CLI，子进程环境名见日志，不含合成凭据或握手值。|
+| V06 | 首先证实后代活着。独立观察宿主、根、中间进程、末级心跳。Windows 监督者监视宿主，结束 Job 并查 ActiveProcesses。Linux 在断线时由组长杀组，宿主存活时可反向回收失联组长留下的原组，查 /proc 活成员，僵尸不算活进程。 | 各 11 组树，取消、父先退、超时、撤权、关闭、静默与持续输出、工作进程丢失、宿主强杀、并发互不误杀。观察窗内组内活残留零，无测试清扫。静默均返回 0，持续输出 Windows 外层截止，WSL 收到 Bash 退出 0 后清组。工作进程丢失均结果未知但回收已核实。宿主崩溃无回执，另验丢失清理证明后同宿主零再派发。|
+| V07 | [B1 收集](../../src/runtime/foreground/output.ts)按 SDK 解码后 UTF-8 计数，stdout、stderr 各 32 KiB 环形尾窗，至多各八行。丢弃不完整边界，禁止拼接两路片段，只接收完整测试计数或指定文件与连续的定位、预期、实值三行。无法判定的内容全部省略，取消不交付正文。| 两端 stdout 32767、32768、32769、80033、1200033、8388621 字节全省略，stderr 113 字节省略 52，保留 sum.test.ts:42:9、13005 与 1500，退出 7。多字节跨块、控制字符、未知前缀、跨流拆分、首中尾标记与超窗用例通过。监视临时目录创建事件，未见 SDK 溢写；复核源码未传 spill/window，未连通用工具回调。终态无原始标记、诊断路径和完整文件指针。|
+
+**首次失败与修正。**
+
+- Windows win1 的中间进程退出后没有末级心跳。沿用 H4 的 Windows 独立末级进程，在 Job 内等首个心跳再退出中间进程，win2 与 WSL linux1 各 22 例通过。win3 增加工作进程失联时，观察器错误要求监督者只有一个子进程，现场有 conhost.exe 和 node.exe。改为从专属宿主按父子关系、程序与脚本核对，win4 及 linux2 各 23 例通过。仅有故障现象不足以证明拒绝，准入探针另加实际故障点见证。
+- 初次类型检查拒绝可含 undefined 的环境映射，改为显式字符串白名单。linux2 另发现故障替换回调隐式 any，补上故障表类型。Windows 首次分层门禁拒绝未登记的执行入口，按 0027、0029 精确登记并增加相邻文件拒绝对照。锁和冻结项未改。
+- Windows S6 首次预置单治理库被 M1 正确拒绝。改为先由空模型目录的宿主生成完整配对，首次重试误用假 SMTP 的端口字段，修正为 smtpPort 后新目录重跑，五槽泄漏命中为零。未绕过代次核验。
+- Windows 附加进程采样首次使用混合分隔符目录，准入拒绝，观察脚本误读不存在的输出后退出 1。规范路径重试时命令已按预期返回，采样器恰在进程退出时读子进程列表而报错。处理进程已经退出的情况后另跑 peak3。WSL 有 localhost 代理和用户会话启动告警，隔离运行正常。WSL 预检未安装 psutil，改用 /proc 与 Node 资源计数，未增加依赖。
+
+**最终命令与独立复核。** 时间为本机 UTC+8。WSL 隔离检出与 Windows 工作树的 16 个源码、测试文件 SHA-256 逐一相同。专项先跑，重负载串行。
+
+- 两端 `node tests/check.ts v5-m2 --run` 均 2/2，Windows 20:00:32–20:01:28，WSL 20:04:23–20:04:45。另用 `python -I audit.py matrixWin.log` 和 `python3 -I audit.py matrix.log` 独立读回启动文件、随机目录、进程归属、心跳、残留文件与回执。各 23 例，最长 5743 / 5634 ms。按夹具字节重算省略量，未调用被测窗口实现。现场见 matrixWin.log、reviewWin.log、linux3.log 和 matrix.log。
+- Windows 19:50–19:54 分别运行 `node tests/security/connector-redaction.ts`、`node tests/runtime/operations.ts`、`node tests/browser/manual-stop.ts`、`node tests/security/credential-leaks.ts --data-dir <隔离目录>`。S6 使用本地 Docker Desktop 与合成服务。浏览器只验原有管理及手停路径。WSL 另跑 `node tests/runtime/posix-management.ts`。
+- 两端分别运行 `npm run typecheck`、`node tests/suites/regression.ts --check-foundation`、`npm run test:sdk-compat`、`node tests/check.ts quick --run`。首次 WSL quick 缺少归档对象 1c6623c，从本机原归档引用打包补入隔离检出，未修改断言。以上最终检查均退出 0，quick 各 3/3。分项起止和退出见 results.txt、linux3.log、linux4.log。
+- Windows 20:07 `python -I rss3.py <中文目录> <独立临时目录>` 退出 0。8388621 字节 stdout 例，Windows 主矩阵宿主峰值 56092 KiB，附加采样中专用 Node 工作进程约 57 MiB。按 PID 和创建时间跟踪十个进程的内存与句柄，观察结束时这十个实例均已退出。WSL 同例宿主含收集器峰值 80524 KiB。窗口限制只约束原文留存，采样不代表整树峰值或恶意程序资源限制。
+- Windows 20:07 在相同锁摘要的 E3 隔离副本重跑 `node nested.ts`，退出 0。四组均用内存传输替身。原生工具和只改 api.output 的两组仍能通过结构化结果回读 80025 字节及首中尾标记，清空 api.outputWindow 后剩 4096 字节但仍有 fullOutputPath 与诊断路径，再投影才无路径。该反例特意允许合成原文落在隔离区，不能算 B1。四组外层固定状态，替身收到的原文为零。
+
+**交接与退路。** 没有用户行为变更。仅完成隔离夹具阶段。M6 需重新核对实时授权、来源披露、真实项目诊断、停止回执和跨层调用。D5 保持关闭。Job 和进程组都不隔离账户权限，脱组程序、外部服务和已经发生的写入不在回收保证内。未验证原生 Linux CI、整体候选、真实模型或正式切换。回退可撤销本批独立入口，无数据库或锁回滚。M3 未开始。
