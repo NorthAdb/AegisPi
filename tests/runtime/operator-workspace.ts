@@ -194,7 +194,7 @@ try {
   try {
     const marker = "updated synthetic workspace content";
     const tool = '"name":"workspace_read_file"';
-    await fake.queue({ watchMarkers: [marker, tool], scripts: [
+    await fake.queue({ watchMarkers: [marker, tool, "memory_save", "run_worker", "workspace_write_managed"], scripts: [
       { kind: "text", modelId: "fake-router-1", text: "Paused." },
       { kind: "tool_call", modelId: "fake-router-1", toolCall: { id: "read", name: "workspace_read_file", arguments: { path: "fixture.txt" } } },
       { kind: "text", modelId: "fake-router-1", text: "Done." },
@@ -203,6 +203,10 @@ try {
       const { conversationId: id } = await (await call("/api/conversations", "POST", {}, cookie)).json();
       const route = "/api/conversations/" + id;
       if (paused) assert.ok((await call(route + "/workspace-access", "POST", { runtimeEpoch, paused }, cookie)).ok);
+      if (!paused) {
+        const access = await call(route + "/workspace-access","POST",{runtimeEpoch,analysis:true},cookie);
+        assert.equal((await access.json()).analysis,true);
+      }
       const response = await call(route + "/chat", "POST", { runtimeEpoch, chatKey: crypto.randomUUID(), content: "Read fixture.txt" }, cookie);
       assert.ok(response.ok, "chat " + response.status);
       await until(async () => activeDb.prepare("SELECT 1 FROM conversation_runs WHERE conversation_id=? AND status='DONE'").get(id) ?? null);
@@ -210,6 +214,7 @@ try {
       const last = stats.records.at(-1)!;
       assert.equal(Boolean(last.markerHits?.[tool]), !paused, "tool availability");
       assert.equal(Boolean(last.markerHits?.[marker]), !paused, "authorized bytes");
+      for (const name of ["memory_save","run_worker","workspace_write_managed"]) assert.ok(!last.markerHits?.[name]);
       if (!paused) {
         await fake.queue({ watchMarkers: [marker, tool, "workspace_write_managed", "tool_search"],
           scripts: [{ kind: "text", modelId: "fake-router-1", text: "Paused after reading." }] });

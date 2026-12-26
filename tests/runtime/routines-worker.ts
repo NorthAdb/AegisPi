@@ -232,8 +232,8 @@ try {
   await (await probe.submit({ type: "input", content: "Check offline execution." }, context)).wait(context);
   const probeStats = await model.stats();
   assert.ok(probeStats.records.some(record => (record.markerHits?.[mailHint] ?? 0) >= 2));
-  assert.ok(probeStats.records.some(record => record.markerHits?.["No sandbox templates configured"]));
-  assert.ok(probeStats.records.some(record => record.markerHits?.["sandbox_not_configured"]));
+  assert.ok(!probeStats.records.some(record => record.markerHits?.["No sandbox templates configured"]));
+  assert.ok(!probeStats.records.some(record => record.markerHits?.["sandbox_not_configured"]));
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.n, 0);
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM audit_events WHERE event_type = 'worker_tool_interrupted'").get()?.n, 1);
   assert.equal(notificationCount(), 2);

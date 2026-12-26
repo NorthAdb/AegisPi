@@ -1,3 +1,4 @@
+import { scopeAllows } from "./tool-access.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import {
@@ -230,8 +231,12 @@ export class BackgroundWorkers {
     if (!row || row.status !== "RUNNING" || row.cancelled_at !== null ||
         !hasConversationAccess(this.#options.db, {
           runtimeEpoch: row.runtime_epoch, conversationId, principalId: row.principal_id, scopeId: row.scope_id,
-        }) || !this.#toolAllowed(row.scope_id, "run_worker")) return;
+        }) || !scopeAllows(this.#options.db, row.scope_id, "run_worker")) return;
     return { conversationId, principalId: row.principal_id, scopeId: row.scope_id, workerTaskId: row.task_id };
+  }
+
+  sandboxAvailable(id: string) {
+    return !!this.#options.sandbox?.configured && this.#child(this.#options.epoch(), id)?.status === "RUNNING";
   }
 
   async runSandbox(conversationId: string, toolTaskId: string, callId: string, templateId: string, signal: AbortSignal) {
@@ -249,7 +254,7 @@ export class BackgroundWorkers {
       templateId, runtimeEpoch: epoch, workerTaskId: binding.task_id, callId: toolTaskId + ":" + callId,
       principalId: binding.principal_id, scopeId: binding.scope_id, signal,
       isAuthorized: () => this.#authorized(input, binding.task_id) &&
-        this.#toolAllowed(binding.scope_id, "worker_run_sandbox_job") &&
+        scopeAllows(this.#options.db, binding.scope_id, "worker_run_sandbox_job") &&
         this.#sourcesAllowed(input, [binding.child_conversation_id]),
     });
   }
@@ -429,11 +434,7 @@ export class BackgroundWorkers {
     `).get(epoch, id);
   }
 
-  #toolAllowed(scopeId: string, name: string): boolean {
-    const row = this.#options.db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?").get(scopeId);
-    const names: unknown = row ? JSON.parse(String(row["allowed_tools_json"])) : [];
-    return Array.isArray(names) && (names.includes(name) || names.includes("*"));
-  }
+
 
   #sourcesAllowed(input: WorkerInput, extra: string[] = []): boolean {
     return verifyAllConversationSourcesReadAuthorized(this.#options.db, {
@@ -455,7 +456,7 @@ export class BackgroundWorkers {
       hasConversationAccess(db, { ...input, conversationId: input.parentConversationId }) &&
       db.prepare("SELECT 1 FROM scopes WHERE scope_id = ? AND scope_epoch = ?").get(input.scopeId, input.scopeEpoch) !== undefined &&
       (!id || this.#row(input.runtimeEpoch, id)?.cancelled_at == null) &&
-      this.#toolAllowed(input.scopeId, "run_worker") && this.#sourcesAllowed(input);
+      scopeAllows(this.#options.db, input.scopeId, "run_worker") && this.#sourcesAllowed(input);
   }
 
   #requestId(input: WorkerInput, id: string, kind: "input" | "report"): string {

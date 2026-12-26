@@ -1,5 +1,5 @@
 import { writeAuditEvent } from "../governance/db.ts";
-import { setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
+import { analysisOnly, restrictToAnalysis, setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { bodyLimit } from "hono/body-limit";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
 import { answerBusinessDecision } from "../governance/decisions.ts";
@@ -238,14 +238,22 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
   app.post("/api/conversations/:id/workspace-access", bodyLimit({ maxSize: 1024 }), async (c) => {
     const { host } = config;
     const owner = { runtimeEpoch: host.runtimeEpoch, conversationId: c.req.param("id"), principalId: c.get("authSession").principalId };
-    const body = await c.req.json<{ runtimeEpoch?: unknown; paused?: unknown }>().catch(() => null);
+    const body = await c.req.json<{ runtimeEpoch?: unknown; paused?: unknown; analysis?: unknown }>().catch(() => null);
     if (host.config.egressPolicy?.stage !== 3 || !host.isAcceptingCommands || body?.runtimeEpoch !== owner.runtimeEpoch ||
         !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId)) return c.json({ ok: false }, 403);
+    if (body.analysis !== undefined) {
+      if (body.analysis !== true || body.paused !== undefined) return c.json({ok:false},400);
+      if ((await host.readConversationMessages(owner.conversationId)).length ||
+          !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId) ||
+          owner.runtimeEpoch !== host.runtimeEpoch) return c.json({ok:false},409);
+      restrictToAnalysis(host.govDb, owner);
+    }
     if (body.paused !== undefined) {
       if (typeof body.paused !== "boolean") return c.json({ ok: false }, 400);
       setWorkspacePaused(host.govDb, owner, body.paused);
     }
-    return c.json({ ok: true, paused: workspacePaused(host.govDb, owner) });
+    return c.json({ ok: true, paused: workspacePaused(host.govDb, owner), analysis:analysisOnly(host.govDb,owner),
+      canRead:host.canUseTool(owner.conversationId,"workspace_read_file") });
   });
 
   app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {

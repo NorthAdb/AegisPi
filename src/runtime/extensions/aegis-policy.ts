@@ -1,3 +1,4 @@
+import { workflowNames } from "../tool-access.ts";
 import { workspacePaused } from "../../governance/conversation-workspace.ts";
 import { projectToolAllowed } from "../../governance/policy.ts";
 import { defineExtension, defineSignal, hook, ToolTask, type Extension, type JsonObject } from "@earendil-works/pi-durable";
@@ -44,19 +45,6 @@ export const AegisApprovalSignal = defineSignal({
 });
 
 export const AEGIS_POLICY_EXTENSION_NAME = "aegis-policy";
-
-const ALLOWED_TIER0_OR_DELEGATE_TOOLS = new Set([
-  "run_worker",
-  "memory_recall",
-  "mail_read_latest",
-  "github_read_file",
-  "workspace_write_managed",
-  "skill_read_body",
-  "skill_run_script",
-  "routine_create",
-]);
-
-const WORKFLOW_TOOLS = new Set(["ask_user_decision", "routine_draft_propose", "todo_create", "todo_set_reminder", "todo_complete"]);
 
 export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions): Extension {
   const nowFn = options.now ?? (() => Date.now());
@@ -125,6 +113,8 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             const toolAuth = await options.requestGuard.verifyToolTaskAuthority(api, context);
             if (!toolAuth.ok) return { block: "disclosure_denied" };
           }
+          if (options.requestGuard?.toolAllowed?.(id, call.name, !!call.parent) === false)
+            return { block: "Tool unavailable for this conversation." };
           if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
               !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
           if (options.egressPolicy?.stage === 3 && workspacePaused(options.govDb, {
@@ -136,7 +126,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
               (!isCustomMcpToolName(call.name) && (!CODE_MODE_BUILTIN_READS.includes(call.name) || !stageThree.authorize(id, call.name))))) {
             return { block: "Code Mode permits only authorized read-only tools." };
           }
-          if (WORKFLOW_TOOLS.has(call.name)) {
+          if (workflowNames.has(call.name)) {
             const conversationId = String(api.conversationId);
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
             return hasStageTwoCapabilities(options.egressPolicy?.stage) && hasConversationAccess(options.govDb, target)
@@ -163,13 +153,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             if (proposal?.state === "PENDING") return { sleep: { signals: [AegisApprovalSignal.key(proposal.signalKey)] } };
             return proposal?.state === "APPROVED" && proposal.effectState === "READY" ? undefined : { block: "mcp_write_approval_required" };
           }
-          if (options.egressPolicy?.stage === 3 && [
-            "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save", "web_fetch", "web_search",
-          ].includes(call.name)) {
-            return stageThree.authorize(String(api.conversationId), call.name)
-              ? undefined : { block: "Stage-three tool is unavailable for this scope." };
-          }
-          if (ALLOWED_TIER0_OR_DELEGATE_TOOLS.has(call.name)) {
+          if (rawTools.some(tool => tool.name === call.name && tool !== sendEmailTool && tool !== githubWriteFileTool)) {
+            if ([...stageThree.tools, ...stageThree.webTools].some(tool => tool.name === call.name) &&
+                !stageThree.authorize(id, call.name)) return { block: "Stage-three tool is unavailable for this scope." };
             return undefined;
           }
 

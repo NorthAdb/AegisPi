@@ -1,3 +1,4 @@
+import { scopeAllows } from "../tool-access.ts";
 import { workspacePaused } from "../../governance/conversation-workspace.ts";
 import path from "node:path";
 import { readWorkspaceFile, listWorkspaceFiles, isWorkspaceReadablePath, WorkspaceReadError } from "../../capabilities/workspace/reader.ts";
@@ -31,9 +32,7 @@ export function createStageThreeTools(
     const auth = resolveAuth(conversationId);
     if (options.egressPolicy?.stage !== 3 ||
         !hasConversationAccess(options.govDb, { ...auth, runtimeEpoch, conversationId })) return null;
-    const row = options.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?").get(auth.scopeId);
-    const names: unknown = row ? JSON.parse(String(row["allowed_tools_json"])) : [];
-    return Array.isArray(names) && (names.includes(tool) || names.includes("*"))
+    return scopeAllows(options.govDb, auth.scopeId, tool)
       ? { ...auth, runtimeEpoch, conversationId } : null;
   }
 

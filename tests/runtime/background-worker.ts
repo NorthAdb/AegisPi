@@ -245,7 +245,8 @@ try {
   await until(async () => (await active.readConversationMessages(discoverId)).some((entry) =>
     JSON.stringify(entry.content).includes("SYNTHETIC_DISCOVERY_DONE")) ? true : undefined, "tool discovery answer");
   const afterTools = (await discover.agent(context)).tools.map((tool) => tool.name);
-  assert.ok(afterTools.includes("worker_run_sandbox_job"));
+  assert.ok(!afterTools.includes("worker_run_sandbox_job"));
+  assert.deepEqual((await discover.agent(context)).callable.map(t => t.name), []);
   assert.ok(beforeTools.every((tool) => afterTools.includes(tool)));
   assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.["n"], 0);
   await model.queue({ clear: true, scripts: [scripts.text("Synthetic compacted history.")] });
@@ -271,7 +272,7 @@ try {
     await chat(discoverId, "deny-loaded", "Check the loaded tool after its permission changed.");
     await until(async () => (await active.readConversationMessages(discoverId)).some((entry) =>
       JSON.stringify(entry.content).includes("SYNTHETIC_REVOKED_TOOL_DONE")) ? true : undefined, "blocked loaded tool");
-    assert.ok((await discover.agent(context)).tools.some((tool) => tool.name === "worker_run_sandbox_job"));
+    assert.ok(!(await discover.agent(context)).tools.some((tool) => tool.name === "worker_run_sandbox_job"));
     assert.equal(active.govDb.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.["n"], 0);
   } finally {
     active.govDb.prepare("UPDATE scopes SET allowed_tools_json = ? WHERE scope_id = ?")

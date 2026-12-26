@@ -694,3 +694,5 @@ jobs:
       - name: 串行执行 v4.1 清单并汇总失败
         shell: pwsh
         run: node tests/check.ts v41 --run
+      - name: 串行执行 v5 自足增量
+        run: node tests/check.ts v5-ci --run

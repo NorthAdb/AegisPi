@@ -71,6 +71,7 @@ type ToolLike = {
 };
 
 export interface RequestAuthorityGuardOptions {
+  toolAllowed?: import("../tool-access.ts").ToolCheck;
   govDb: DatabaseSync;
   getRuntimeEpoch: () => string;
   getHarness: () => Harness | null;
@@ -79,6 +80,7 @@ export interface RequestAuthorityGuardOptions {
 }
 
 export interface RequestAuthorityGuard {
+  toolAllowed?: import("../tool-access.ts").ToolCheck;
   readonly extension: Extension;
   onRequestBound(handle: BoundRequestHandle): () => void;
   recordResponseMessage(message: AssistantMessage, handle: BoundRequestHandle): void;
@@ -519,10 +521,11 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
   function guardTool<T extends ToolLike>(tool: T): T {
     const originalExecute = tool.execute.bind(tool);
     return {
+      callers: ["model"] as const,
       ...tool,
       async execute(args: unknown, api: ToolExecutionApi, context: Context): Promise<ToolExecutionResult> {
         const auth = await verifyToolTaskAuthority(api, context);
-        if (!auth.ok) {
+        if (!auth.ok || options.toolAllowed?.(String(api.conversationId), tool.name) === false) {
           return {
             isError: true,
             output: [{ type: "text", text: "disclosure_denied" }],
@@ -849,6 +852,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
 
   return {
     extension,
+    toolAllowed: options.toolAllowed,
     onRequestBound,
     recordResponseMessage,
     resolveRequestLineage,

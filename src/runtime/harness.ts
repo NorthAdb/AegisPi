@@ -1,3 +1,4 @@
+import { toolAccess } from "./tool-access.ts";
 import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 import { closeExecutionServices } from "./pi-sdk/shutdown.ts";
@@ -102,7 +103,7 @@ import { attachmentBelongsTo, attachmentDestination, hydrateAttachmentInputs } f
 import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
 import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DREAMING_SUMMARY_PROMPT, DreamingPoller, recoverDreamingReservations, validateDreamingSummary, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
-import { hasActiveScopeAccess, hasConversationAccess } from "../governance/access.ts";
+import { hasActiveScopeAccess } from "../governance/access.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
 import { TodoReminderPoller } from "../capabilities/timers/todo-reminders.ts";
 import {
@@ -173,7 +174,7 @@ import {
 import type { EmailSubmissionPayload, SmtpEndpointConfig } from "./submitter.ts";
 import { HostPhaseTelemetry, type PhaseAttribution } from "./telemetry.ts";
 import { createRoutinePrecheck } from "./routine-precheck.ts";
-import { CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME, createReadOnlyCodeMode } from "./code-mode.ts";
+import { CODEMODE_TOOL_NAME, createReadOnlyCodeMode } from "./code-mode.ts";
 
 export type HostHealthState = "RECOVERING" | "READY" | "NEEDS_ATTENTION" | "STOPPED";
 
@@ -798,7 +799,7 @@ export class AegisHostRuntime {
         // S2-P1-1: Upgrade pre-existing Stage 1 scope:default rows to include Stage 2 tools without modifying frozen approvals.ts
         upgradeStage2ScopeAllowedTools(govDb, {
           scopeId: defaultScopeId,
-          requiredTools: defaultAllowedTools,
+          requiredTools: defaultAllowedTools, stage: egressPolicy.stage,
           now: nowFn(),
         });
       }
@@ -1084,7 +1085,11 @@ export class AegisHostRuntime {
         }
       >();
       const activePreviewSeq = new Map<string, string>();
+      const toolAllowed = toolAccess(govDb, config, conversationId => ({
+        ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId,
+      }), () => customMcp, id => background?.sandboxAvailable(id) === true);
       const requestGuard = createRequestAuthorityGuard({
+        toolAllowed: stageThree ? toolAllowed : undefined,
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         getHarness: () => harnessRef,
@@ -1288,16 +1293,7 @@ export class AegisHostRuntime {
           prepareImages: imageBoundary.prepare,
           markers: () => [...config.vault.registeredSlotMarkersForAudit(),
             ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker }))],
-          canCall: (conversationId, name) => {
-            const auth = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
-            if (!hasProductionConversation(govDb!, auth) || !hasConversationAccess(govDb!, auth)) return false;
-            const row = govDb!.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?").get(auth.scopeId);
-            const tools: string[] = row ? JSON.parse(String(row.allowed_tools_json)) : [];
-            if (!tools.includes(CODEMODE_TOOL_NAME) && !tools.includes("*")) return false;
-            return isCustomMcpToolName(name)
-              ? customMcp?.select(name, auth)?.tool.readOnly === true
-              : CODE_MODE_BUILTIN_READS.includes(name) && (tools.includes(name) || tools.includes("*"));
-          },
+          canCall: (id, name) => toolAllowed(id, name, true),
           namespaceOf: (conversationId, name) => {
             const auth = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
             const selection = isCustomMcpToolName(name) ? customMcp?.select(name, auth) : undefined;
@@ -1387,13 +1383,11 @@ export class AegisHostRuntime {
           ...searchExtension, tools: [requestGuard.guardTool({ ...search,
             execute(args, api, context) {
               const conversationId = String(api.conversationId);
-              const auth = { ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId };
               const request = args as Parameters<typeof search.execute>[0];
-              if (customMcp?.authorized(auth)) return search.execute(request, api, context);
               const filtered: typeof api = Object.create(api);
               filtered.agent = async (ctx) => {
                 const agent = await api.agent(ctx);
-                return { ...agent, deferred: agent.deferred.filter((tool) => !isCustomMcpToolName(tool.name)) };
+                return { ...agent, deferred: agent.deferred.filter((tool) => toolAllowed(conversationId, tool.name)) };
               };
               return search.execute(request, filtered, context);
             },
@@ -3416,6 +3410,10 @@ export class AegisHostRuntime {
       this.#workerSweep = undefined;
     });
     await this.#workerSweep;
+  }
+
+  canUseTool(id: string, name: string) {
+    return this.#requestGuard.toolAllowed?.(id, name) === true;
   }
 
   getActiveSkillLockKey(conversationId: string): string {

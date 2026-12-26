@@ -432,7 +432,7 @@ export function validateStage2PlainTextEmail(raw: Record<string, unknown>): {
  */
 export function upgradeStage2ScopeAllowedTools(
   db: DatabaseSync,
-  params: { scopeId: string; requiredTools: string[]; now: number },
+  params: { scopeId: string; requiredTools: string[]; now: number; stage?: number },
 ): boolean {
   return withImmediateTx(db, () => {
     const row = db
@@ -445,6 +445,18 @@ export function upgradeStage2ScopeAllowedTools(
       if (Array.isArray(parsed)) existing = parsed.map(String);
     } catch {
       existing = [];
+    }
+    // Apply the legacy installation delta once per stage. A later removal is intentional.
+    if (params.stage) {
+      const eventKey = "legacy-tools:" + params.stage;
+      if (db.prepare("SELECT 1 FROM audit_events WHERE entity_type='scope' AND entity_id=? AND event_key=?")
+          .get(params.scopeId,eventKey)) return false;
+      writeAuditEvent(db,{entityType:"scope",entityId:params.scopeId,eventKey,
+        eventType:"legacy_tools_checked",occurredAt:params.now});
+      // An empty, wildcard or individually pruned ACL is not a Stage 1/2 installation.
+      const previousStage = [2, params.requiredTools.indexOf("workspace_read_file")];
+      if (!previousStage.some(size => size > 0 && existing.length === size &&
+          params.requiredTools.slice(0,size).every(name => existing.includes(name)))) return false;
     }
     const merged = new Set(existing);
     let changed = false;

@@ -1,3 +1,4 @@
+import { projectTools } from "./tool-access.ts";
 import type { Api, AssistantMessage, AssistantMessageEventStream, Context, Model, Models, ModelsSimpleStreamOptions, UserMessage } from "@earendil-works/pi-ai";
 import { mintId } from "../governance/canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "../governance/db.ts";
@@ -87,9 +88,16 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
     const input = withBackground(context,payload,source.created_at);
     return {input,allowed};
   }
+  function filterTools(model:Model<Api>, ctx:Context, options?:ModelsSimpleStreamOptions) {
+    const attr = config.telemetry.resolve(options?.telemetry);
+    const owner = attr && config.resolveBudgetOwner(attr,model);
+    return requestGuard?.toolAllowed && owner && ["router","worker","compaction"].includes(owner.purpose)
+      ? projectTools(ctx,owner.conversationId,requestGuard.toolAllowed) : ctx;
+  }
   const models:Models = {
     ...inner.models,
     streamSimple(model,ctx,options) {
+      ctx = filterTools(model,ctx,options);
       const p = prepare(model,ctx,options);
       lastBound = null;
       let stream: AssistantMessageEventStream;
@@ -129,6 +137,7 @@ export function createProjectAwareEgress(config: HostModelsConfig & { requestGua
       return guarded;
     },
     async completeSimple(model,ctx,options) {
+      ctx = filterTools(model,ctx,options);
       const p = prepare(model,ctx,options);
       lastBound = null;
       let pending: Promise<AssistantMessage>;

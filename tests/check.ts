@@ -22,6 +22,9 @@ const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "t
 const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
 
 const groups = {
+  "v5-ci": ["v5 自足增量（独立旧锁与跨版导入另验）",
+    "evals/v5-m1/open.ts","evals/v5-m1/missing-price.ts","evals/v5-m1/wire.ts",
+    "evals/v5-m2/admission.ts","evals/v5-m2/check.ts","evals/v5-m3/choices.ts"],
   "v5-m3": ["治理迁移、独立选择与原授权复核（隔离合成数据）",
     "tests/migration/projects.ts", "evals/v5-m3/choices.ts", "tests/runtime/in-flight-revocation-batch1.ts",
     "tests/runtime/in-flight-revocation-batch2.ts", "tests/runtime/in-flight-revocation-batch3.ts"],
@@ -140,6 +143,8 @@ if (import.meta.main) {
     if (flag) {
       const passed = results.filter(row => row.status === "PASS").length;
       console.log(`通过 ${passed}/${commands.length}，失败 ${results.length - passed}，未运行 ${commands.length - results.length}`);
+      for (const command of commands.slice(results.length))
+        results.push({command,checkout:"candidate",status:"NOT_RUN",durationMs:0});
       publishCommandSummary(results);
     }
   }
