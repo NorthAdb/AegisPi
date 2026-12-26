@@ -1,3 +1,4 @@
+import { createEmptyPair } from "../support/empty-pair.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -274,6 +275,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     // 1. Seed Governance DB & Launch REAL Formal Host (src/index.ts) with Trusted Local Config!
     // =========================================================================
     const now = Date.now();
+    await createEmptyPair(hostDataDir);
     const { db: seedDb } = openGovernanceDb(path.join(hostDataDir, "aegis-gov.sqlite"));
     ensureActiveEpochAndManifest(seedDb, now);
     ensureScope(seedDb, {
@@ -1554,6 +1556,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     mkdirSync(resumeDataDir, { recursive: true });
     mkdirSync(resumeWorkspaceDir, { recursive: true });
 
+    await createEmptyPair(resumeDataDir);
     const { db: rSeedDb } = openGovernanceDb(path.join(resumeDataDir, "aegis-gov.sqlite"));
     ensureActiveEpochAndManifest(rSeedDb, now);
     ensureScope(rSeedDb, {

@@ -1,3 +1,4 @@
+import { createEmptyPair } from "../support/empty-pair.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -968,6 +969,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
     let sequentialAuthorizedInputs: string[] = [];
     try {
       // Pre-seed write grant in formal host governance DB
+      await createEmptyPair(formalDataDir);
       const { db: seedDb } = openGovernanceDb(path.join(formalDataDir, "aegis-gov.sqlite"));
       ensureActiveEpochAndManifest(seedDb, now);
       ensureScope(seedDb, {
@@ -1383,6 +1385,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
 
       let revokedCachedGrantId = "";
       {
+        await createEmptyPair(srDataDir);
         const { db: srSeedDb } = openGovernanceDb(path.join(srDataDir, "aegis-gov.sqlite"));
         ensureActiveEpochAndManifest(srSeedDb, now);
         ensureScope(srSeedDb, {
@@ -1666,6 +1669,7 @@ export async function runWorkspaceImport(opts?: { dataDir?: string; evidenceDir?
       writeFileSync(path.join(wrkWorkspace, "reports", "wrk-b.md"), origWrkB, "utf8");
 
       {
+        await createEmptyPair(wrkDataDir);
         const { db: wrkSeedDb } = openGovernanceDb(path.join(wrkDataDir, "aegis-gov.sqlite"));
         ensureActiveEpochAndManifest(wrkSeedDb, now);
         ensureScope(wrkSeedDb, {
