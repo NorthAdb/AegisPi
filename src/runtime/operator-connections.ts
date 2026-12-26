@@ -6,7 +6,8 @@ import { LOCAL_MODEL_CREDENTIAL } from "../governance/credentials.ts";
 import { atomicOperatorWrite, openOperatorCredentials } from "../governance/operator-credentials.ts";
 import { grantSourceRead, revokeSourceReadGrant } from "../governance/policy.ts";
 import { validateWebAddress } from "../capabilities/web/http.ts";
-import { resolveOperatorModel, type OperatorModelOptions } from "./models.ts";
+import { savedOutputLimit } from "../governance/operator-settings.ts";
+import { listOperatorModelCatalog, resolveOperatorModel, type OperatorModelOptions } from "./models.ts";
 
 const kinds = ["model", "gmail", "github"] as const;
 type Kind = typeof kinds[number];
@@ -18,6 +19,29 @@ export type OperatorConnections = {
 };
 export type OperatorModelProfile = NonNullable<ReturnType<typeof resolveOperatorModel>>;
 export type ApplyOperatorModel = (profile: OperatorModelProfile, secret: string, persist: () => void) => void;
+
+let catalog: ReturnType<typeof listOperatorModelCatalog> | undefined;
+
+// Both saved profiles and explicit hot switches pass through the same catalog admission.
+export function admitOperatorModel(provider: string, modelId: string, baseUrl: string,
+  trust: "standard" | "strict", options: OperatorModelOptions, requested = 0) {
+  const profile = resolveOperatorModel(provider, modelId, baseUrl, trust, options);
+  if (!profile) return { reason: "unverified_model_profile" } as const;
+  if (profile.standardCatalog && options.apiMode !== "custom-openai") {
+    const model = (catalog ??= listOperatorModelCatalog()).find(p => p.id === provider)?.models.find(m => m.id === modelId);
+    if (!model?.defaultBaseUrl || new URL(model.defaultBaseUrl).href.replace(/\/+$/, "") !== profile.baseUrl) {
+      return { reason: "model_endpoint_changed" } as const;
+    }
+    const rates = model.cost;
+    if (!rates || ![rates.input, rates.output, rates.cacheRead, rates.cacheWrite].every(n => Number.isFinite(n) && n >= 0)) {
+      return { reason: "model_price_missing" } as const;
+    }
+    if (requested > profile.maxOutputTokens || Math.max(requested, profile.maxTokens) >= profile.contextWindow) {
+      return { reason: "model_window_too_small" } as const;
+    }
+  }
+  return { profile } as const;
+}
 
 function address(value: string) {
   return value.length <= 254 && /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/.test(value);
@@ -47,11 +71,16 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("operator_connections_read_failed");
   }
   let saved = active;
+  let modelWarning: string | undefined;
   let saving = false;
   let applying = false;
   let applyModel: ApplyOperatorModel | undefined;
   return {
     get active() { return active; },
+    suspendModel(reason: string) {
+      modelWarning = reason;
+      active = { ...active, model: undefined };
+    },
     get applying() { return applying || saving; },
     onApplyModel(callback: ApplyOperatorModel) { applyModel = callback; },
     resolveSecret: credentials.resolve,
@@ -59,7 +88,8 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
       available: credentials.available(),
       active: publicConnections(active),
       saved: publicConnections(saved),
-      pendingRestart: kinds.some((kind) => saved[kind] !== active[kind]),
+      modelWarning,
+      pendingRestart: kinds.some((kind) => !(kind === "model" && modelWarning) && saved[kind] !== active[kind]),
     }),
     beginApply() {
       if (applying || saving) return false;
@@ -101,8 +131,10 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
               modelOptions[key] = value;
             }
           }
-          modelProfile = resolveOperatorModel(provider, modelId, get("baseUrl"), trustProfile, modelOptions);
-          if (!modelProfile) return "unverified_model_profile";
+          const admission = admitOperatorModel(provider, modelId, get("baseUrl"), trustProfile, modelOptions,
+            savedOutputLimit(dataDir, modelId));
+          if (!admission.profile) return admission.reason;
+          modelProfile = admission.profile;
           if (!secret && !modelProfile.allowLoopback) return "invalid_credential";
           change = { model: { ...modelOptions, provider, modelId, baseUrl: modelProfile.baseUrl, credentialRef, connectionId } };
           break;
@@ -164,6 +196,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
         if (modelProfile && applyModel) {
           applyModel(modelProfile, secret || LOCAL_MODEL_CREDENTIAL, persist);
           active = { ...active, model: next.model };
+          modelWarning = undefined;
         } else {
           persist();
         }

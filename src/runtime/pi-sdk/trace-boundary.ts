@@ -1,4 +1,5 @@
-import { closeSync, copyFileSync, existsSync, mkdtempSync, openSync, readSync, rmSync, rmdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, copyFileSync, createReadStream, existsSync, mkdtempSync, openSync, readSync, rmSync, rmdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -7,7 +8,12 @@ import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, Harness, type Conversation, type ConversationId, type Cursor } from "@earendil-works/pi-durable";
 import { openNodeSqliteDatabase, openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
+import { checkGeneration, checkProgram } from "../../governance/generation.ts";
+
 export async function checkpointPairedBackupTrace(tracePath: string): Promise<void> {
+  if (path.basename(tracePath) !== "pi-durable.sqlite" || checkGeneration(path.dirname(tracePath)) !== "current") {
+    throw new Error("Cannot checkpoint an unverified database generation.");
+  }
   // The SDK's database facade opens a connection without running storage migrations.
   const database = await openNodeSqliteDatabase(tracePath, { busyTimeoutMs: 0 });
   try {
@@ -18,13 +24,17 @@ export async function checkpointPairedBackupTrace(tracePath: string): Promise<vo
   }
 }
 
-export async function inspectPairedBackupTraceIdentity(tracePath: string): Promise<string | null> {
+export async function inspectPairedBackupTraceIdentity(tracePath: string, expectedDigest: string): Promise<string | null> {
   const scratch = mkdtempSync(path.join(tmpdir(), "aegis-trace-verification-"));
   const copiedTrace = path.join(scratch, "pi-durable.sqlite");
   let storage: Awaited<ReturnType<typeof openNodeSqliteStorage>> | undefined;
   let observer: Harness | undefined;
   try {
     copyFileSync(tracePath, copiedTrace);
+    const digest = createHash("sha256");
+    for await (const chunk of createReadStream(copiedTrace)) digest.update(chunk);
+    if (digest.digest("hex") !== expectedDigest) throw new Error("Paired trace changed during inspection.");
+    checkProgram();
     storage = await openNodeSqliteStorage(copiedTrace);
     observer = await Harness.open(storage, { readOnly: true, models: createModels(), registry: createRegistry() }, BACKGROUND_CONTEXT);
     const root = await observer.conversation(1 as ConversationId, BACKGROUND_CONTEXT);

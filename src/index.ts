@@ -1,3 +1,4 @@
+import { checkGeneration } from "./governance/generation.ts";
 import { parseHostOptions } from "./cli/host-options.ts";
 import { reloadOperatorModel } from "./runtime/operator-model-reload.ts";
 import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
@@ -39,7 +40,7 @@ import {
   createSaltedMarkerCommitments,
   scanBufferInMemory,
 } from "./governance/leak-scanner.ts";
-import { openOperatorSettings, readOperatorTrustProfile, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
+import { openOperatorSettings, savedOutputLimit, readOperatorTrustProfile, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
@@ -47,17 +48,15 @@ import { createPairedBackupSnapshot, restorePairedBackupSnapshot, verifyPairedBa
 import { AegisHostRuntime, type AegisHostConfig } from "./runtime/harness.ts";
 import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "./runtime/pi-sdk/index.ts";
 import { GitHubMcpBridge } from "./runtime/mcp-bridge.ts";
-import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels, resolveOperatorModel } from "./runtime/models.ts";
+import { estimateModelSlotMaximumMu, listOperatorModelCatalog, normalizeOperatorThinking, operatorThinkingLevels } from "./runtime/models.ts";
 import type { ModelSlotConfig } from "./runtime/models.ts";
-import { openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
+import { admitOperatorModel, openOperatorConnections, synchronizeOperatorReadGrants } from "./runtime/operator-connections.ts";
 import { operatorGithubArtifact } from "./runtime/operator-github.ts";
 import { createVaultWorkspace, synchronizeWorkspaceGrants } from "./runtime/vault-workspace.ts";
 import { createCognitivePipeline } from "./runtime/cognitive-pipeline.ts";
 import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
-
-import { checkGeneration } from "./governance/generation.ts";
 
 const { args, stage, stageTwo, uiMode, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
 const legacyDigest = args["import-v25-sha256"];
@@ -285,15 +284,19 @@ function loadBrowserCredential(ref: string): string | undefined {
   }
 }
 const startupTrustProfile = stage === 3 ? readOperatorTrustProfile(dataDir, syntheticOptIn ? "strict" : "standard") : "strict";
-const browserModelProfile = savedBrowserModel && resolveOperatorModel(savedBrowserModel.provider, savedBrowserModel.modelId,
-  savedBrowserModel.baseUrl, startupTrustProfile, savedBrowserModel);
+const admission = savedBrowserModel && (typeof savedBrowserModel.baseUrl !== "string" || !savedBrowserModel.baseUrl.trim()
+  ? { reason: "model_endpoint_changed", profile: undefined }
+  : admitOperatorModel(savedBrowserModel.provider, savedBrowserModel.modelId,
+    savedBrowserModel.baseUrl, startupTrustProfile, savedBrowserModel, savedOutputLimit(dataDir, savedBrowserModel.modelId)));
+const browserModelProfile = admission?.profile;
 const browserModel = browserModelProfile ? savedBrowserModel : undefined;
 if (savedBrowserModel && !browserModelProfile) {
-  process.stderr.write("Saved model is unavailable under the current trust profile. Choose an eligible model in Settings.\n");
+  operatorConnections?.suspendModel(admission?.reason ?? "unverified_model_profile");
+  process.stderr.write("Saved model unavailable (" + admission?.reason + "). Choose an eligible model in Settings.\n");
 }
 const connectorsCfg: TrustedConnectorsConfig | null = trustedConfig || browserModel || browserGmail || browserGithub ? {
   ...trustedConfig,
-  ...(browserModelProfile ? { modelProfile: browserModelProfile } : {}),
+  ...(savedBrowserModel ? { modelProfile: browserModelProfile } : {}),
   ...(browserGmail ? {
     imap: {
       ...(syntheticOptIn && trustedConfig?.imap && isLoopbackHost(trustedConfig.imap.host)
@@ -368,9 +371,9 @@ try {
   process.exit(1);
 }
 
-const allowSyntheticFakeModel = syntheticOptIn;
+const allowSyntheticFakeModel = syntheticOptIn && !(savedBrowserModel && !browserModelProfile);
 const setupOnly = stageTwo && !stageTwoModelProfile && !allowSyntheticFakeModel &&
-  !args["model-base-url"] && !process.env["AEGISPI_MODEL_BASE_URL"];
+  (Boolean(savedBrowserModel) || !args["model-base-url"] && !process.env["AEGISPI_MODEL_BASE_URL"]);
 const modelIsLoopback = isLoopbackHost(new URL(effectiveModelBaseUrl).hostname);
 
 // S2-P0-2: Stage 2 MUST NOT silently fall back to fake-local / synthetic pricing on loopback when modelProfile is missing!

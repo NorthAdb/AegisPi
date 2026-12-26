@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { checkGeneration, checkProgram, checkSchema, generationFile, generationLock, recordGeneration, stageImport } from "./generation.ts";
+import { checkGeneration, checkProgram, checkSchema, generationFile, generationLock, recordGeneration, stageImport, stagedGenerationFile } from "./generation.ts";
 import { acquireDataDirLock } from "./lock.ts";
 import { mintId } from "./canonical.ts";
 import { openGovernanceDb, withImmediateTx, writeAuditEvent } from "./db.ts";
@@ -379,7 +379,7 @@ export interface PairedBackupManifest {
   trace_sha256: string;
 }
 
-type InspectTraceIdentity = (traceFilePath: string) => Promise<string | null>;
+type InspectTraceIdentity = (traceFilePath: string, expectedDigest: string) => Promise<string | null>;
 
 function hasPendingWal(file: string): boolean {
   return (statSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0;
@@ -440,7 +440,7 @@ export async function verifyPairedBackupManifest(
   if (gov.runtime_epoch !== manifest.runtime_epoch ||
       gov.trace_identity !== manifest.trace_identity ||
       gov.governance_watermark !== manifest.governance_watermark ||
-      await inspectTraceIdentity(tracePath) !== manifest.trace_identity) {
+      await inspectTraceIdentity(tracePath, manifest.trace_sha256) !== manifest.trace_identity) {
     throw new Error("Paired backup epoch, identity or watermark mismatch.");
   }
   return manifest;
@@ -483,7 +483,7 @@ export async function createPairedBackupSnapshot(
     const gov = readBackupGovernance(govPath);
     if (await hashBackupFile(govPath) !== governance_sha256 ||
         await hashBackupFile(tracePath) !== trace_sha256 ||
-        await inspectTraceIdentity(tracePath) !== gov.trace_identity) {
+        await inspectTraceIdentity(tracePath, trace_sha256) !== gov.trace_identity) {
       throw new Error("Source databases changed or their lineage disagrees.");
     }
     const manifest: PairedBackupManifest = {
@@ -568,7 +568,8 @@ export async function restorePairedBackupSnapshot(
 ): Promise<{ manifest: PairedBackupManifest; rollbackDirectory: string }> {
   function checkDestination() {
     const generation = checkGeneration(dataDir);
-    if (generation === "staged" || legacyDigest !== undefined && generation !== "empty") throw new Error("Legacy import requires an empty target.");
+    if (generation === "staged") throw new Error("Unfinished legacy import. Use a separate target.");
+    if (legacyDigest !== undefined && generation !== "empty") throw new Error("Legacy import requires an empty target.");
   }
   checkDestination();
   const manifest = await verifyPairedBackupManifest(directory, inspectTraceIdentity, legacyDigest);
@@ -619,7 +620,7 @@ export async function restorePairedBackupSnapshot(
         installed.push(file);
       }
       if (legacyDigest !== undefined) {
-        installed.push(".aegis-v25-staged");
+        installed.push(stagedGenerationFile);
         stageImport(lock.dataDir);
       } else {
         installed.push(generationFile);

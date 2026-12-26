@@ -11,12 +11,15 @@ import { reserveBudget, settleProviderUsage } from "../../src/governance/budget.
 import { summarizeUsage } from "../../src/governance/usage.ts";
 import { revokeModelDisclosureGrant } from "../../src/governance/policy.ts";
 import * as current from "../../src/governance/recovery.ts";
-import { checkpointPairedBackupTrace, inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
+import { installV25 } from "../support/install-v25.ts";
+import { digest, oldInstallation } from "../../evals/v5-m1/cross.ts";
+import { inspectPairedBackupTraceIdentity } from "../../src/runtime/pi-sdk/index.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 
-// Keep the historical program below node_modules' parent. Both releases use the same SDK.
+// Keep the two historical releases below the old lock.
 const root = mkdtempSync(path.resolve(".tmp-v41-restore-"));
-const legacy = path.join(root, "release");
+const bridge = installV25(root);
+const legacy = path.join(bridge, "release");
 const archive = path.join(root, "release.tar");
 const backup = path.join(root, "快照", "双库");
 const original = path.join(root, "原实例");
@@ -50,6 +53,10 @@ function seedUnknown(db: DatabaseSync, epoch: string, conversationId: string, id
 }
 
 try {
+  const { load: loadBridge } = oldInstallation(bridge);
+  const prior = await loadBridge("tests/fakes/cognitive-fixture.ts");
+  const v25 = await loadBridge("src/governance/recovery.ts");
+  const boundary = await loadBridge("src/runtime/pi-sdk/index.ts");
   mkdirSync(legacy);
   execFileSync("git", ["archive", "--format=tar", "-o", archive, "ae1b43ec53f8a51cbbbf848b1c6ca6095ca2fc0d",
     "src", "package.json", "tests/fakes", "tests/support"]);
@@ -101,9 +108,11 @@ try {
   const damaged = path.join(root, "快照", "损坏对照");
   copyFixture(backup, damaged);
   assert.throws(()=>copyFixture(backup,damaged),{code:"EEXIST"});
-  assert.deepEqual(await current.verifyPairedBackupManifest(damaged, inspect), manifest);
+  assert.deepEqual(await v25.verifyPairedBackupManifest(damaged, inspect), manifest);
   writeFileSync(path.join(damaged,"paired-backup-manifest.json"),JSON.stringify({...manifest,trace_sha256:"0".repeat(64)}));
-  await assert.rejects(current.restorePairedBackupSnapshot(data(path.join(root, "拒绝恢复")),damaged,inspect),/digest mismatch/);
+  await assert.rejects(v25.restorePairedBackupSnapshot(data(path.join(root, "拒绝恢复")),damaged,inspect),/digest mismatch/);
+  await assert.rejects(current.restorePairedBackupSnapshot(data(path.join(root, "拒绝跨代")), damaged,
+    inspectPairedBackupTraceIdentity), /generation/);
   assert.deepEqual(await recovery.verifyPairedBackupManifest(backup, inspect), manifest);
   const create = { action: "create", receipt: "restore-create", name: "合成项目", goal: "验证配对恢复" } as const;
   let projectId: string;
@@ -166,16 +175,18 @@ try {
   }
 
   assert.equal(schema(backup), 24);
-  await check(openCognitiveFixture, original, 25, true);
-  await check(openCognitiveFixture, original, 25);
+  await check(prior.openCognitiveFixture, original, 25, true);
+  await check(prior.openCognitiveFixture, original, 25);
   const latest = path.join(root, "升级后快照", "双库");
   const latestExtras = path.join(root, "升级后快照", "库外文件");
   copyResources(original, latestExtras);
-  const snapshot = await current.createPairedBackupSnapshot(data(original), latest,
-    inspectPairedBackupTraceIdentity, checkpointPairedBackupTrace);
+  const snapshot = await v25.createPairedBackupSnapshot(data(original), latest,
+    boundary.inspectPairedBackupTraceIdentity, boundary.checkpointPairedBackupTrace);
+  const receipt = digest(path.join(latest, "paired-backup-manifest.json"));
+  assert.deepEqual(await v25.verifyPairedBackupManifest(latest, boundary.inspectPairedBackupTraceIdentity), snapshot);
   assert.equal(schema(latest), 25);
   assert.equal(existsSync(data(candidate)), false);
-  await current.restorePairedBackupSnapshot(data(candidate), latest, inspectPairedBackupTraceIdentity);
+  await current.restorePairedBackupSnapshot(data(candidate), latest, inspectPairedBackupTraceIdentity, receipt);
   assert.equal(schema(data(candidate)), 25);
   copyResources(latestExtras, candidate);
   await check(openCognitiveFixture, candidate, 25);
@@ -186,7 +197,7 @@ try {
   assert.equal(schema(data(restored)), 24);
   copyResources(extras, restored);
   await check(old.openCognitiveFixture, restored, 24);
-  assert.deepEqual(await current.verifyPairedBackupManifest(latest, inspectPairedBackupTraceIdentity), snapshot);
+  assert.deepEqual(await current.verifyPairedBackupManifest(latest, inspectPairedBackupTraceIdentity, receipt), snapshot);
   assert.deepEqual(await recovery.verifyPairedBackupManifest(backup, inspect), manifest);
   assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   console.log("PASS ae1b43e 24→25→25, clean v25 + v24 restores, project replay, usage 23 + 1 pending, UNKNOWN before + after upgrade, both grants revoked on rollback, Chinese paths, login, attachment ACL, settings, workspace, Vault blocked, zero requests");

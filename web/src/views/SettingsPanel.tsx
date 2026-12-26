@@ -175,6 +175,14 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     }
   }
 
+  function modelWarning(reason: string) {
+    if (reason === "model_endpoint_changed") return "模型地址已变更，请重新选择目录中的地址。";
+    if (reason === "model_price_missing") return "当前目录缺少完整费率，请重新选择模型。";
+    if (reason === "model_window_too_small") return "模型窗口已缩小，请降低输出上限或重新选择模型。";
+    if (reason === "unverified_model_profile") return "请选择当前信任档允许的模型和 API 地址。";
+    return "";
+  }
+
   async function saveConnection(fields: Record<string, unknown>) {
     setBusy(true);
     setIssue("");
@@ -182,10 +190,10 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     try {
       const { data } = await api.saveOperatorConnection(fields);
       if (!data.ok) {
+        const message = modelWarning(data.error ?? "");
         setIssue(data.error === "model_endpoint_blocked" ? "模型端点无法解析或指向受限网络地址。" :
-          data.error === "unverified_model_profile" ? "请选择当前信任档允许的模型和 API 地址。" :
           data.error === "github_binary_unavailable" ? "无法准备或校验官方 GitHub MCP 程序，请检查网络后重试。" :
-          "无法保存接入配置。请检查凭据、授权和读取范围。");
+          message || "无法保存接入配置。请检查凭据、授权和读取范围。");
         return false;
       }
       setState(data);
@@ -651,6 +659,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                 <span className="rounded-full border border-line px-2 py-1">{settings.active.trustProfile === "standard" ? "标准信任档" : "严格信任档"}</span>
                 <Button hierarchy="tertiary" type="button" className={action} onClick={() => setSection("workspace")}>工作区与预算</Button>
               </div>}
+              {accounts?.modelWarning && <p role="alert" className="text-xs text-critical">已暂停此模型。{modelWarning(accounts.modelWarning)}</p>}
               {accounts?.available && <AccountConnectionForm kind="model" standard={settings?.active.trustProfile === "standard"} saved={accounts.saved} busy={busy} onSave={saveConnection} />}
               {accounts?.active.model && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</Button>}
               {modelTest && <div role="status" className="space-y-2 rounded-lg bg-surface p-3 text-xs">

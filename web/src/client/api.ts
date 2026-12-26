@@ -481,6 +481,7 @@ export interface OperatorSettingsResponse {
     available: boolean;
     active: OperatorConnections;
     saved: OperatorConnections;
+    modelWarning?: string;
     pendingRestart: boolean;
   };
   error?: string;

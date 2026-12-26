@@ -22,6 +22,12 @@ const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "t
 const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
 
 const groups = {
+  "v5-m1": ["v5 SDK 打开边界、计费与撤权（旧锁对照另见 tests/README）",
+    "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts", "evals/v5-m1/wire.ts",
+    "tests/runtime/sdk-compat.ts", "tests/runtime/sdk-contracts.ts", "tests/runtime/pinned-cancellation.ts",
+    "tests/runtime/stream-recovery.ts", "tests/runtime/model-reload.ts",
+    "tests/runtime/in-flight-revocation-batch1.ts", "tests/runtime/in-flight-revocation-batch2.ts",
+    "tests/runtime/in-flight-revocation-batch3.ts", "tests/governance/storage-and-budget.ts"],
   "v5-m0": ["v5 旧版对照（1.10.0 / v25，保留临时目录供恢复）",
     "evals/v5-m0/environment.ts", "evals/v5-m0/tasks.ts", "evals/v5-m0/baseline.ts"],
   v41: ["v4.1 新增回归与历史升级（完整 Git 历史，先构建 web，汇总所有失败）",

@@ -27,11 +27,11 @@
 
 ### v5.0 架构裁决与放行条件
 
-**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M0 技术对照](planning/V5-IMPLEMENTATION.md#m0-evidence)，下一批为 M1。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
+**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M1 技术验证](planning/V5-IMPLEMENTATION.md#m1-evidence)，下一批为 M2。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
 
 **架构已定稿。** [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
-**2026-12-26　四份 ADR 已原位修订并采纳，尚未实施。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。当前代码仍执行 [AGENTS.md](../AGENTS.md)、Pi 1.10.0 与治理库 v25。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+**2026-12-26　四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。v5 分支按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
 
 | 决议与责任 | 取舍 | 实施后必须证明 |
 |---|---|---|
@@ -81,7 +81,7 @@
 
 | 决议 | 适用状态 | 今天如何使用 |
 |---|---|---|
-| [0019 Pi 升级与成对回退](adr/0019-pi-sdk-upgrade.md) | 现行有效 | Pi 家族与 chord 锁定 1.10.0。用旧程序验证配对备份，旧版禁止直接打开迁移后的执行库。 |
+| [0019 Pi 升级与成对回退](adr/0019-pi-sdk-upgrade.md) | 版本条款由 0027 接替 | v4 发行基线的 Pi 家族与 chord 锁定 1.10.0。用旧程序验证配对备份，旧版禁止直接打开迁移后的执行库。 |
 | [0020 模型出口](adr/0020-model-egress.md) | 现行有效 | 只暴露受控调用与元数据查询。SDK 新增接口不自动开放。 |
 | [0008 Pi 适配与宿主数据](adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) | 部分被替代 | 保留适配边界、长期数据归属和跨平台治理。测试路径按 0016，SDK 版本按 0019。 |
 | [0010 模型目录与工作台](adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) | 现行有效 | 区分标准档与严格档，核对模型切换和共享事件。出口方法另受 0020 限制。 |

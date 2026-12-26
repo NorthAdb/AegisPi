@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照已通过](#m0-evidence)，M1–M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)已通过专项验证，M2–M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -345,6 +345,7 @@
 | 批次与编号 | 状态、平台与提交 | 命令、夹具及退出码 | 独立期望与实测 | 首败、复验与证据 | 后续 |
 |---|---|---|---|---|---|
 | M0 · V01 | 旧版技术对照通过，Windows 和 WSL，基于 `ffd101c` | `node tests/check.ts v5-m0 --run` 各 0 | 各 3/3，四正三十反，恢复两轮 | [首败与复验](#m0-evidence) | M1 可使用独立副本，真实 H1 待验 |
+| M1 · V02–V04 | Windows 和 WSL 专项通过，M1a 见下，M1b 为本记录所在提交 | [同版与跨版命令](../../tests/README.md#v5-m1-打开保护和-sdk-升级) | 错版零打开，三类目录差异复算一致，旧中断各 9/9 | [首败与复验](#m1-evidence) | 可进入 M2，v26、真实压缩中断和候选验收待验 |
 
 <a id="m0-evidence"></a>
 
@@ -382,3 +383,27 @@ A 用 `npm pack --ignore-scripts --json @earendil-works/pi-coding-agent@1.10.0` 
 ### M1a · 先验拒绝
 
 基于 `f338752`，Windows x64，Node 22.23.5 / SQLite 3.54.1 / npm 10.9.9，原锁 1.10.0 / v25。两次 `node evals/v5-m1/open.ts`、`npm run typecheck`、`node tests/suites/regression.ts --check-foundation`、`git diff --check` 均 0。独立复核检查了入口顺序和恢复回滚列表，补上了显式导入后首次真实打开中断隔离与清单摘要负例，第二轮保留于本地 M1-f338752/open-a2.log。探针只给上游两个函数加计数。新建、重开、备份、验备、恢复、恢复重开各到达存储及底层数据库一次。换根、缺标、错代、错锁、文件身份冲突与中断分别走启动/备份/恢复，验备和恢复另测错误代次、格式、水位与摘要，均零到达且输入文件摘要不变。此轮未制造未清 WAL，未验新版或跨版，不能据此切换。旧二进制不能识别新标识，必须物理隔离。
+
+### M1b · 六包直升与双端专项（2026-12-26，UTC+8）
+
+M1a 提交 `cdc4d5e`，本节随 M1b 实现提交。Windows x64 和 WSL Ubuntu 24.04 x64，均为 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。首轮 Windows 17:45–18:05，WSL 18:05–18:26，Windows 再验至 18:28，19:24 起补验。私有日志在本机 `M1-f338752` 证据目录，命令逐项退出码见 `results*.log`、`linux-results.log`、`final-results.log` 与 `extra.log`。下表列最终各单项退出码，包含按组清单逐条运行的结果。
+
+| 范围 | 实际命令和结果 |
+|---|---|
+| 安装 | Windows 改根清单后用 `npm install --package-lock-only --ignore-scripts --offline --cache <本机缓存> --no-audit --no-fund` 生成锁。两端 `npm ci --ignore-scripts --offline --no-audit --no-fund` 退出 0，Windows 显式选本机缓存。WSL 另跑 `npm ci --prefix web --offline --no-audit --no-fund` 退出 0。Windows 沿用已安装的 Web 依赖。 |
+| 通用门禁 | 两端 `npm run typecheck`、`npm run build --prefix web`、`node tests/check.ts quick --run`（3/3）、`node tests/suites/regression.ts --check-foundation` 和 `node tests/security/cross-platform-credentials.ts` 各 0。构建保留大于 500 kB 的分块提示。 |
+| V02 | 两端 `node evals/v5-m1/open.ts`、`node tests/governance/storage-and-budget.ts`、`node tests/migration/v41-restore.ts` 各 0。WSL 另跑 `node tests/migration/pi-upgrade.ts <b1c6a59 独立安装>`、`node tests/vault/ledger.ts` 各 0。历史测试单独安装 `f338752` 的锁，把更早的 v24 与 Pi 1.6.0 分别通过可信旧环境接到 v25，保留独立回退。 |
+| V03 | 两端 `node evals/v5-m1/missing-price.ts`、`node evals/v5-m1/catalog.ts <旧检出>`、`node evals/v5-m1/wire.ts`、`node tests/runtime/model-reload.ts` 各 0。使用内存传输替身和本地 HTTP 替身，未请求真实服务。 |
+| V04 | 两端按 `node tests/runtime/<名称>.ts` 单独运行 sdk-compat、sdk-contracts、pinned-cancellation、stream-recovery、in-flight-revocation-batch1、in-flight-revocation-batch2、in-flight-revocation-batch3，各 0。另跑 `node tests/runtime/in-flight-revocation-batch3.ts --from-v25 <旧检出>` 和 `node evals/v5-m1/import.ts <旧检出> <M0 合成配对目录>`，各 0。旧检出是 M0 的 `ffd101c` 环境，独立核对模块解析路径及旧锁。 |
+
+**变更与独立核对。** 本地独立脚本 `python review.py` 退出 0，核对 WSL 复验包的业务源码与当前工作区逐字节一致。对照 Git 原锁，锁条目集合无增减，只有根依赖表、六个直接包和间接 pi-schema 变化。未加应用 SDK 或 pi-env。治理库保持 v25。Web 锁、0012 和 0020 的两条流处理路径保持原样，models.ts 仅换标准价签。继续复用 Durable 的恢复、工具轮、流和压缩，复用宿主的凭据校验、槽位热切换、账本、Vault 撤权合并与配对回滚。新增逻辑集中在启动前识别代次和重验目录身份。
+
+- V02 独立程序副本分别运行 `python win-program.py` 和 `python3 program.py`，各 0。正常备份、验备各到达一次临时存储和底层连接。换入旧锁后普通启动、备份、验备、恢复各退出 1，实际 SDK 打开均 0，目标文件摘要不变。真实中断保留 WAL 后，错版仍为 0，同版备份实际经过检查点连接、临时存储、底层连接。Linux 还在正常关闭时单独打开检查点连接。合法版本的错误摘要与治理水位在观察轨迹前拒绝，另取独立运行代轨迹重新计算摘要，临时观察后因配对身份不同拒绝安装。另在旧备份显式导入后模拟首次打开中断，重开和覆盖恢复均拒绝。没有读取 Pi 私表。
+- V03 标准目录 1277 → 1347，移除 51、新增 121。共同 1226 项中，按费率、上下文、输出三位分别记变化，000/100/010/001/110/101/011/111 的数量为 1087/76/11/19/3/14/7/9，合计变化 102/30/49。两项 strict 合同相同。测试进程单独模拟缺少输出费率，标准目标停用且 strict 合同仍可用。标准变价样本重开和热切换的预留均为 8356 微美元，专门合同为 304916，模拟 503 后均保留 HELD。移除目标冷启动停用，拒绝热切换到移除或换址目标，设置页给出原因。自定义费率压缩用实际槽位 4096，预留 40192，结算 30。旧预留 10 超时保守入账，迟到校正至 4，重放差额 0。回退原副本仍为 HELD 10。
+- V04 旧锁真实切断后由旧程序停机备份并验备，新程序凭清单摘要恢复至空目录。两端各 9/9。C1 一份草稿、一次新增请求，二次唤醒无新增。C2–C4、C6 和两组重试均为 0/0，C6 明确 disclosure_denied。C5 与轮次冲突各 1/0，保留原件。C1–C4 的 beforeTool 均为 0。另用 `python audit.py <现场>` 只读核查两端共 18 组治理库、旧摘要、代次、原草稿和回执，两端退出 0，重试原预留仍为 HELD。M0 waiting、answered 均按副本启动并重开，决策消费分别 0、1，UNKNOWN 未重发。
+
+**首败与复验。** Windows 首次跨版定位使用 CommonJS 解析 ESM 导出，退出 1，尚未运行案例。改为按实际子进程目录解析 ESM 后通过。Windows model-reload 首次退出 1，旧断言按 3276 识别压缩。核对 1.12.0 的 compaction.js 已不指定 maxTokens，按 0027 改验请求序号、实际槽位、用途、价签与账本，三次在途重启通过。WSL 首次类型检查退出 2，新增断言使请求计数推断触发 TS7022，显式标注 number 后双端均 0。
+
+**边界。** 执行[隔离切换说明](../v4/OPERATIONS.md#upgrade)。旧版程序绕过受控入口、恶意替换受信程序及清单来源、真实提供方计费、真实压缩中断、v26、原生 Linux CI 和全候选回归不在本次证明范围。未切换正式数据，未变更主机安全策略，未推送、合并、发布或部署。M2 尚未开始。
+
+19:24–19:34 复验结束。最终业务源码上双端再跑跨版九组、缺价、首次导入中断和类型检查，各退出 0。独立读回两端第二轮现场，结果与首轮一致。Windows 另跑 v41-restore 和错锁 CLI 对照，退出 0。提交前 git diff --cached --check 退出 0。

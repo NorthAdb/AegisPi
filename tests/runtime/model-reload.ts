@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -48,7 +48,7 @@ const fake = createServer(async (req, res) => {
     delta({role:"assistant",content:"incomplete-before-restart"},null);
     return; // Only a disconnect can finish this attempt. Recovery must resume it.
   }
-  delta({ role: "assistant", content: cap === 3276 ? "Synthetic compact summary" : "Long synthetic passage. ".repeat(510) }, null);
+  delta({ role: "assistant", content: observed.length === 3 ? "Synthetic compact summary" : "Long synthetic passage. ".repeat(510) }, null);
   delta({}, observed.length === 1 ? "length" : "stop");
   res.end("data: [DONE]\n\n");
 });
@@ -59,6 +59,10 @@ assert.ok(address && typeof address !== "string");
 const modelBase = "http://127.0.0.1:" + address.port + "/v1";
 const token = "SYNTHETIC_V31_OPERATOR_CONSOLE";
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/iu.test(key)));
+const removed = { provider: "huggingface", modelId: "Qwen/Qwen3.8-Flash-Next", baseUrl: "https://router.huggingface.co/v1" };
+writeFileSync(path.join(root, "operator-connections.json"), JSON.stringify({
+  model: { ...removed, connectionId: "synthetic", credentialRef: "" },
+}));
 const child = spawn(process.execPath, ["src/index.ts", "--stage", "3", "--port", "0", "--data-dir", root],
   { env: { ...env, AEGISPI_CONSOLE_TOKEN: token }, stdio: ["ignore", "pipe", "pipe"] });
 const closed = once(child, "close");
@@ -79,6 +83,18 @@ try {
   cookie = auth.headers.get("set-cookie")!.split(";")[0]!;
   assert.equal((await call("/api/conversations", "POST", {})).status, 409);
   const settings = "/api/operator-settings";
+  const suspended = await (await call(settings)).json();
+  assert.equal(suspended.connections.active.model, undefined);
+  assert.equal(suspended.connections.saved.model.modelId, removed.modelId);
+  assert.equal(suspended.connections.modelWarning, "unverified_model_profile");
+  assert.equal(suspended.connections.pendingRestart, false);
+  for (const [target, reason] of [[removed, "unverified_model_profile"],
+      [{ ...removed, modelId: "Qwen/Qwen3-14B", baseUrl: "https://changed.invalid/v1" }, "model_endpoint_changed"]] as const) {
+    const response = await call(settings + "/connections", "PUT", { ...target, kind: "model", authorize: true, secret: markerA });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, reason);
+  }
+  assert.equal(observed.length, 0);
   const model = { kind: "model", authorize: true, provider: "custom-openai", apiMode: "custom-openai", modelId: "synthetic-v31",
     allowLoopback: true, baseUrl: modelBase, contextWindow: 32000, maxTokens: 4096, inputPerMTokMu: 0, outputPerMTokMu: 0 };
   for (const baseUrl of ["https://10.2.3.4/v1", "https://169.254.169.254/v1", modelBase]) {
@@ -86,11 +102,13 @@ try {
     assert.equal(res.status, 400);
   }
   const save = async (secret: string) => {
-    const response = await call(settings + "/connections", "PUT", { ...model, secret });
+    const rates = secret === markerB ? { inputPerMTokMu: 1_000_000, outputPerMTokMu: 2_000_000 } : {};
+    const response = await call(settings + "/connections", "PUT", { ...model, ...rates, secret });
     const payload = await response.text();
     assert.equal(response.status, 200, payload);
     assert.ok(![markerA, markerB].some((value) => payload.includes(value)));
     const state = JSON.parse(payload);
+    assert.equal(state.connections.modelWarning, undefined);
     assert.equal(state.connections.pendingRestart, false);
     assert.equal(state.connections.active.model.modelId, model.modelId);
     assert.equal(state.settings.active.routerMaxTokens, 4096);
@@ -124,7 +142,21 @@ try {
   const beforeMetrics = second.streamMetrics;
   const compact = await call(route + "/compact", "POST", { runtimeEpoch });
   assert.equal(compact.status, 200, await compact.text());
-  assert.deepEqual(observed.at(-1), { key: "B", cap: 3276 });
+  // ADR-0027: 1.12 omits the old 3276-token SummaryRequest cap. The actual slot owns the bound.
+  assert.equal(observed.length, 3);
+  assert.deepEqual(observed.at(-1), { key: "B", cap: model.maxTokens });
+  const ledger = new DatabaseSync(path.join(root, "aegis-gov.sqlite"), { readOnly: true });
+  try {
+    const bills = ledger.prepare("SELECT purpose,upper_mu,actual_mu,state,binding_json FROM budget_reservations WHERE purpose='compaction'").all();
+    assert.equal(bills.length, 1);
+    const bill = bills[0]!;
+    assert.equal(bill.upper_mu, model.contextWindow + 2 * model.maxTokens);
+    assert.equal(bill.actual_mu, 30);
+    assert.equal(bill.state, "SETTLED");
+    const binding = JSON.parse(String(bill.binding_json));
+    assert.deepEqual([binding.provider, binding.modelId, binding.baseUrl, binding.priceVersion],
+      [model.provider, model.modelId, modelBase, "operator-custom-v1"]);
+  } finally { ledger.close(); }
   assert.deepEqual((await snapshot()).streamMetrics, beforeMetrics);
   await save("");
   // Compaction changes the number of visible messages. Observe the next physical call directly.
@@ -146,7 +178,7 @@ try {
     assert.equal(stream.status,200);
     let drained = false;
     void stream.arrayBuffer().then(()=>{drained=true;},()=>{drained=true;});
-    const before = observed.length;
+    const before: number = observed.length;
     const reservations = () => {
       const db = new DatabaseSync(path.join(root,"aegis-gov.sqlite"),{readOnly:true});
       try { return Number(db.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n); }
@@ -183,7 +215,7 @@ try {
     console.log("PASS active SSE and in-flight restart",cycle+1);
   }
   console.log(JSON.stringify({ status: "PASS", officialCatalog: true, blockedPrivateEndpoints: 3, strictRejection: true,
-    rotatedKeySameEpoch: true, defaultMaxTokens: 4096, compactionMaxTokens: 3276, truncation: true, compactionMetricsStable: true }));
+    rotatedKeySameEpoch: true, defaultMaxTokens: 4096, compactionMaxTokens: model.maxTokens, truncation: true, compactionMetricsStable: true }));
 } finally {
   killProcessForce(child.pid!);
   await closed;

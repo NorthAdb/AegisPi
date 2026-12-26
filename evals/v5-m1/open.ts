@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { copyFixture } from "../../tests/support/copy-fixture.ts";
@@ -21,6 +22,12 @@ registerHooks({ load(url, context, next) {
 const { openCognitiveFixture } = await import("../../tests/fakes/cognitive-fixture.ts");
 const { checkpointPairedBackupTrace: checkpoint, inspectPairedBackupTraceIdentity: inspect } =
   await import("../../src/runtime/pi-sdk/index.ts");
+if (process.argv[2] === "--cut") {
+  const fixture = await openCognitiveFixture(path.join(process.argv[3]!, "live"),
+    path.join(process.argv[3]!, "vault"), "http://127.0.0.1:1/v1");
+  await fixture.host.createManagedConversation();
+  process.exit(86); // Leave real, uncheckpointed committed pages behind.
+}
 const root = mkdtempSync(path.join(tmpdir(), "aegis-m1-"));
 const live = path.join(root, "live"), vault = path.join(root, "vault"), backup = path.join(root, "backup");
 mkdirSync(vault);
@@ -29,25 +36,35 @@ async function start(dir: string) {
   try { return fixture.host.runtimeEpoch; } finally { await fixture.close(); }
 }
 const expected = ["openNodeSqliteStorage", "openNodeSqliteDatabase"];
+// Linux explicitly reopens the database to truncate WAL on clean shutdown.
+const liveCalls = process.platform === "win32" ? expected : [...expected, "openNodeSqliteDatabase"];
 function observed(label: string, calls = expected) {
   console.log(sdkGeneration, label, arrivals);
   assert.deepEqual(arrivals.splice(0), calls);
 }
 const epoch = await start(live);
-observed("fresh");
+observed("fresh", liveCalls);
 assert.equal(await start(live), epoch);
-observed("reopen");
+observed("reopen", liveCalls);
+const cut = spawnSync(process.execPath, [process.argv[1]!, "--cut", root], { encoding: "utf8", windowsHide: true });
+assert.equal(cut.status, 86, cut.stderr);
+assert.ok(statSync(path.join(live, "pi-durable.sqlite-wal")).size > 0);
+const marker = path.join(live, generationFile);
+const original = readFileSync(marker);
+writeFileSync(marker, JSON.stringify({ ...JSON.parse(original.toString()), sdk: "1.10.1" }));
+await rejectLive(live);
+writeFileSync(marker, original);
 const manifest = await createPairedBackupSnapshot(live, backup, inspect, checkpoint);
-observed("backup");
+observed("backup with checkpoint", ["openNodeSqliteDatabase", ...expected]);
 assert.equal((await verifyPairedBackupManifest(backup, inspect)).runtime_epoch, epoch);
 observed("verify");
 const target = path.join(root, "target");
 await restorePairedBackupSnapshot(target, backup, inspect);
 observed("restore");
 assert.equal(await start(target), epoch);
-observed("restored");
-const digest = (dir: string) => readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e =>
-  [e.name, createHash("sha256").update(readFileSync(path.join(dir, e.name))).digest("hex")]);
+observed("restored", liveCalls);
+function digest(dir: string) { return readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e =>
+  [e.name, createHash("sha256").update(readFileSync(path.join(dir, e.name))).digest("hex")]); }
 async function rejectLive(dir: string) {
   const before = digest(dir);
   await assert.rejects(start(dir), /generation|interrupted/);
@@ -56,8 +73,6 @@ async function rejectLive(dir: string) {
   assert.deepEqual(digest(dir), before);
   observed(path.basename(dir) + " startup/backup/restore unchanged", []);
 }
-const marker = path.join(live, generationFile);
-const original = readFileSync(marker);
 for (const change of [{ sdk: "1.13.0" }, { lock: "wrong" }, { files: [] }]) {
   writeFileSync(marker, JSON.stringify({ ...JSON.parse(original.toString()), ...change }));
   await rejectLive(live);
@@ -86,4 +101,12 @@ const receipt = createHash("sha256").update(readFileSync(file)).digest("hex");
 await assert.rejects(restorePairedBackupSnapshot(target, backup, inspect, receipt), /empty/);
 await assert.rejects(verifyPairedBackupManifest(backup, inspect, "wrong"), /digest/);
 observed("wrong direction or receipt", []);
+const other = path.join(root, "other");
+assert.notEqual(await start(other), epoch);
+observed("independent epoch", liveCalls);
+const trace = path.join(backup, "pi-durable.sqlite");
+copyFileSync(path.join(other, "pi-durable.sqlite"), trace);
+writeFileSync(file, JSON.stringify({ ...manifest, trace_sha256: createHash("sha256").update(readFileSync(trace)).digest("hex") }));
+await assert.rejects(restorePairedBackupSnapshot(path.join(root, "unpaired"), backup, inspect), /identity/);
+observed("same generation, valid digest but wrong trace rejected after scratch observation");
 console.log("V02 PASS", root);

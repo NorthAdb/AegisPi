@@ -5,7 +5,7 @@ AegisPi 在本机处理个人资料、知识修订、研究和持续关注。先
 ## 1. 开发环境
 
 - Windows 与 Linux（含 GitHub Actions `ubuntu-latest`）双端运行与验收。锁定 Node `22.23.5`、内置 SQLite `3.54.1`、npm `10.9.9`。Windows 本机有 `D:\AegisPi\tools\node-v22.23.5\node.exe` 时优先显式调用，Linux 与 CI 使用同版本 `node`。
-- 直接依赖用精确版本，禁止 `^` 与 `~`。按 [ADR-0019](docs/adr/0019-pi-sdk-upgrade.md) 将 `@earendil-works/pi-*` 和 `@earendil-works/chord` 同步锁定 `1.10.0`，不跟随实验性小版本自动升级，不引入应用 SDK。提交真实 `package-lock.json` 和依赖完整性记录。
+- 直接依赖用精确版本，禁止 `^` 与 `~`。按 [ADR-0027](docs/adr/0027-pi-sdk-and-execution-environment.md) 将 `@earendil-works/pi-*` 和 `@earendil-works/chord` 同步锁定 `1.12.0`，不跟随实验性小版本自动升级，不引入应用 SDK。提交真实 `package-lock.json` 和依赖完整性记录。
 - 后端使用 Node 22 原生可擦除 TypeScript。相对导入带 `.ts` 扩展名，开启 `allowImportingTsExtensions`、`verbatimModuleSyntax`、`erasableSyntaxOnly`，以 `tsc --noEmit` 校验。
 
 ## 2. 代码与模型边界

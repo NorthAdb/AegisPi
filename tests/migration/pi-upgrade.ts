@@ -1,3 +1,5 @@
+import { installV25 } from "../support/install-v25.ts";
+import { oldInstallation, transfer } from "../../evals/v5-m1/cross.ts";
 import { copyFixture } from "../support/copy-fixture.ts";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,7 +15,7 @@ import { removeTestScratch } from "../support/scratch.ts";
 
 const baseline = process.argv[2];
 if (!baseline) throw Error("Pass the trusted 1.6.0 source tree with dependencies installed");
-for (const [base, expected] of [[baseline, "1.6.0"], [".", "1.10.0"]] as const) {
+for (const [base, expected] of [[baseline, "1.6.0"], [".", "1.12.0"]] as const) {
   const file = path.resolve(base, "node_modules/@earendil-works/pi-durable/package.json");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).version, expected);
 }
@@ -50,7 +52,7 @@ console.log({ removed, changedCost, strict });
 const root = mkdtempSync(path.join(tmpdir(), "aegis-sdk-pair-"));
 const data = path.join(root, "live"), vault = path.join(root, "vault"), backup = path.join(root, "backup");
 mkdirSync(vault);
-async function load(base: string) {
+async function load(base: string, location = data) {
   const moduleAt = (file: string) => import(pathToFileURL(path.resolve(base, file)).href);
   // The v4.0.0 release predates the fixture relocation in the pre-upgrade CI baseline.
   const fixture = "tests/fakes/cognitive-fixture.ts";
@@ -59,11 +61,11 @@ async function load(base: string) {
   const { createPairedBackupSnapshot, verifyPairedBackupManifest, restorePairedBackupSnapshot } = await moduleAt("src/governance/recovery.ts");
   const { inspectPairedBackupTraceIdentity: inspect, checkpointPairedBackupTrace: checkpoint } = await moduleAt("src/runtime/pi-sdk/index.ts");
   return {
-    backup: () => createPairedBackupSnapshot(data, backup, inspect, checkpoint),
+    backup: () => createPairedBackupSnapshot(location, backup, inspect, checkpoint),
     verify: () => verifyPairedBackupManifest(backup, inspect),
-    restore: (directory = backup) => restorePairedBackupSnapshot(data, directory, inspect),
+    restore: (directory = backup) => restorePairedBackupSnapshot(location, directory, inspect),
     open: (url: string): ReturnType<typeof import("../fakes/cognitive-fixture.ts").openCognitiveFixture> =>
-      openCognitiveFixture(data, vault, url),
+      openCognitiveFixture(location, vault, url),
   };
 }
 
@@ -75,7 +77,10 @@ async function until(check: () => boolean) {
   }
 }
 
-const old = await load(baseline), candidate = await load(".");
+const bridge = installV25(root);
+const upgraded = path.join(root, "candidate");
+const old = await load(baseline), intermediate = await load(bridge);
+const candidate = await load(".", path.join(upgraded, "data"));
 const server = await startFakeModelServer(path.join(root, "fake"));
 try {
   const seed = await old.open(server.baseUrl);
@@ -122,16 +127,17 @@ try {
   copyFixture(backup, damaged);
   const manifestPath = path.join(damaged, "paired-backup-manifest.json");
   writeFileSync(manifestPath, JSON.stringify({ ...manifest, trace_sha256: "0".repeat(64) }));
-  await assert.rejects(candidate.restore(damaged), /digest mismatch/);
+  await assert.rejects(intermediate.restore(damaged), /digest mismatch/);
   writeFileSync(manifestPath, JSON.stringify({ ...manifest, runtime_epoch: "unrelated" }));
-  await assert.rejects(candidate.restore(damaged), /epoch, identity or watermark mismatch/);
+  await assert.rejects(intermediate.restore(damaged), /epoch, identity or watermark mismatch/);
 
   async function resume(runtime: typeof candidate, expectedRequests: number) {
     await server.queue({ clear: true, scripts: [{ kind: "text", text: "Synthetic summary" }] });
     const fixture = await runtime.open(server.baseUrl);
     try {
       assert.equal(fixture.host.runtimeEpoch, epoch);
-      await assert.rejects(old.restore(), { name: "InstanceLockBusyError" });
+      // The 1.6 snapshot cannot be passed to the new restore command, even for a lock probe.
+      await assert.rejects(runtime === candidate ? runtime.backup() : runtime.restore(), { name: "InstanceLockBusyError" });
       await Promise.all(Array.from({ length: 8 }, () => fixture.host.deliverPendingOutbox()));
       const decision = fixture.host.govDb.prepare(`SELECT d.consumed_count, d.selected_option, o.state FROM business_decisions d
         JOIN decision_signal_outbox o USING(decision_id)`);
@@ -145,7 +151,12 @@ try {
       assert.equal((await server.stats()).totalPhysicalRequests, expectedRequests);
     } finally { await fixture.close(); }
   }
-  assert.deepEqual(await candidate.verify(), manifest);
+  assert.deepEqual(await intermediate.verify(), manifest);
+  const prior = oldInstallation(bridge);
+  const { openGovernanceDb: upgrade } = await prior.load("src/governance/db.ts");
+  copyFixture(data, path.join(upgraded, "data"));
+  upgrade(path.join(upgraded, "data", "aegis-gov.sqlite")).db.close();
+  await transfer(prior, upgraded);
   await resume(candidate, 2);
   await resume(candidate, 2);
   assert.deepEqual(await old.verify(), manifest);

@@ -4,10 +4,10 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export const generationFile = ".aegis-generation.json";
-const staged = ".aegis-v25-staged";
+export const stagedGenerationFile = ".aegis-v25-staged";
 const switching = ".aegis-v25-switching";
-export const sdkGeneration = "1.10.0";
-export const generationLock = "f3a4f7e06b22afe1c53c9cfdb31c7574d8f032468106eb60d5c415aeb2a86006";
+export const sdkGeneration = "1.12.0";
+export const generationLock = "2dfff3a583b2793c17d272e7422564d37d3c476d358baa8d0eab8cd0e7b3a665";
 const program = path.resolve(import.meta.dirname, "../..");
 const databases = ["aegis-gov.sqlite", "pi-durable.sqlite"];
 
@@ -17,16 +17,19 @@ function requireMatch(condition: unknown): asserts condition {
 
 export function checkProgram() {
   const bytes = (name: string) => readFileSync(path.join(program, name));
-  requireMatch(createHash("sha256").update(bytes("package-lock.json")).digest("hex") === generationLock);
-  const manifest = JSON.parse(bytes("package.json").toString());
-  requireMatch(createHash("sha256").update(bytes("package.json")).digest("hex") ===
-    "4394d6af11b64747f613aa9a4e88a81e3558a155e83c7b3b13ad857a925b197a");
-  const lock = JSON.parse(bytes("package-lock.json").toString());
-  for (const name of ["chord", "pi-ai", "pi-codemode", "pi-durable", "pi-mcp", "pi-telemetry"]) {
+  const lockBytes = bytes("package-lock.json");
+  requireMatch(createHash("sha256").update(lockBytes).digest("hex") === generationLock);
+  const manifestBytes = bytes("package.json");
+  requireMatch(createHash("sha256").update(manifestBytes).digest("hex") ===
+    "879ada60985ea1ed1822fcf5fc37baaddf010ef30d81c09ee46e5ce5643b564d");
+  const manifest = JSON.parse(manifestBytes.toString());
+  const lock = JSON.parse(lockBytes.toString());
+  for (const name of ["chord", "pi-ai", "pi-codemode", "pi-durable", "pi-mcp", "pi-telemetry", "pi-schema"]) {
     const pkg = "@earendil-works/" + name;
     const module = "node_modules/" + pkg;
     const installed = JSON.parse(bytes(module + "/package.json").toString());
-    requireMatch(manifest.dependencies[pkg] === sdkGeneration && lock.packages[module].version === sdkGeneration &&
+    requireMatch(manifest.dependencies[pkg] === (name === "pi-schema" ? undefined : sdkGeneration));
+    requireMatch(lock.packages[module].version === sdkGeneration &&
       installed.name === pkg && installed.version === sdkGeneration &&
       realpathSync.native(path.join(program, module)) === path.join(program, module));
   }
@@ -49,12 +52,12 @@ export function recordGeneration(root: string) {
 }
 
 export function stageImport(root: string) {
-  writeFileSync(path.join(root, staged), JSON.stringify(binding(root)), { flag: "wx", flush: true });
+  writeFileSync(path.join(root, stagedGenerationFile), JSON.stringify(binding(root)), { flag: "wx", flush: true });
 }
 
 // A crash during the first live SDK open leaves a quarantined pair, never a reusable generation.
 export function beginImport(root: string) {
-  renameSync(path.join(root, staged), path.join(root, switching));
+  renameSync(path.join(root, stagedGenerationFile), path.join(root, switching));
   return () => {
     recordGeneration(root);
     unlinkSync(path.join(root, switching));
@@ -65,8 +68,8 @@ export function checkGeneration(root: string): "empty" | "current" | "staged" {
   checkProgram();
   const present = (name: string) => lstatSync(path.join(root, name), { throwIfNoEntry: false });
   requireMatch(!present(".paired-restore-pending") && !present("paired-backup-manifest.json"));
-  requireMatch(!present(switching) && !(present(staged) && present(generationFile)));
-  const file = present(staged) ? staged : generationFile;
+  requireMatch(!present(switching) && !(present(stagedGenerationFile) && present(generationFile)));
+  const file = present(stagedGenerationFile) ? stagedGenerationFile : generationFile;
   const marker = present(file);
   for (const name of databases) {
     for (const suffix of ["-wal", "-shm", "-journal"]) {
@@ -82,7 +85,7 @@ export function checkGeneration(root: string): "empty" | "current" | "staged" {
   requireMatch(marker.isFile() && marker.size < 8192 && databases.every(name => present(name)));
   requireMatch(readFileSync(path.join(root, file), "utf8") === JSON.stringify(binding(root)));
   checkSchema(path.join(root, databases[0]!));
-  return file === staged ? "staged" : "current";
+  return file === stagedGenerationFile ? "staged" : "current";
 }
 
 export function checkSchema(file: string) {

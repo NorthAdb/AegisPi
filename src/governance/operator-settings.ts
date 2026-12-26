@@ -59,6 +59,12 @@ function readSettings(file: string): Partial<OperatorPreferences> {
   return {};
 }
 
+export function savedOutputLimit(dataDir: string, modelId: string) {
+  const stored = readSettings(path.join(dataDir, "operator-settings.json"));
+  return Math.max(...(["router", "worker"] as const).map(role =>
+    stored[`${role}ModelId`] === modelId ? stored[`${role}MaxTokens`] ?? 0 : 0));
+}
+
 export function readOperatorTrustProfile(dataDir: string, fallback: OperatorPreferences["trustProfile"] = "strict") {
   const stored = readSettings(path.join(dataDir, "operator-settings.json"));
   return stored.trustProfile === "standard" || !Object.keys(stored).length && fallback === "standard" ? "standard" : "strict";
