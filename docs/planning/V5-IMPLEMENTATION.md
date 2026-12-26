@@ -1,10 +1,10 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。M4–M8 尚未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，M5–M8 尚未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
-**从 M3 完成点接手。** 以 `33946f6`（Pi 1.12.0、治理库 v26）为代码对照。新增的持续选择和本机命令仍未向用户开放。下一步从 [M4a](#m4a) 查现有调用者，随后在 M4–M7 交付功能时同步替换。无需重做 M3、等待外审或另开整仓重构。发现已交付路径有反例时，只重开受影响项。
+**从 M4 专项接手。** 先读[证据和未验项](#m4-evidence)。Pi 1.12.0、治理库 v26 不变。仅标准档普通项目背景支持持续选择。后续获授权再从 [M5](#m5) 接入受管文件，复用 M4 的调用者判断。发现已交付路径有反例时，只重开受影响项。
 
 [Pi 与宿主分工](#pi-ownership) · [全仓 18 项](#cost-map) · [替换的验收办法](#replacement) · [历史退出顺序](#retirement) · [增量测试覆盖](#coverage)
 
@@ -641,6 +641,39 @@ M4 内的第一个检查点，只核对本批要接线的工具、项目及测�
 | M2 · V05–V07 | Windows 和 WSL 隔离专项通过，`673130c` | [两组夹具](../../tests/README.md#v5-m2-前台单命令保护) | 准入故障零启动，进程树各 11 组，无组内活进程残留 | [首败与复验](#m2-evidence) | M3 独立推进。D5 和用户入口仍关闭 |
 | M3a · V04、V08、V25 存储部分 | `6899b7b` | Windows、WSL 合成副本 | [迁移与恢复](#m3a-evidence) | 双端旧中断各 9/9，历史矩阵 8/8 | M3b 复核原依据，用户入口关闭 |
 | M3b · V09、V10、V25 | `33946f6` | [隔离命令与复算](#m3b-evidence) | G1 撤销后原请求拒绝，独立新输入可用 | 见下方首败与复验 | M4–M7 按真实入口复验 |
+| M4a · V11、V26 | `28d0af6`、`74c2176` | [工具与清单](#m4-evidence) | 延迟加载后撤权和重启均无新增派发 | 增量 6/6 双端 | Linux 浏览器缺测 |
+| M4b · V09、V10、V12、V26 | `d5b13c1`、`b16c2b6` | [项目接续](#m4-evidence) | 受控跨周双端通过，默认摘要 0 | 浏览器首败与复验见下 | 自然跨周待验 |
+
+<a id="m4-evidence"></a>
+
+### M4 · 工具与项目接续复核
+
+以 `75044d8` 为起点。Windows 和 WSL Ubuntu 24.04 使用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 1.12.0、治理库 v26。隔离目录、合成项目、回环替身，逐条串行。短路径均表示 `node tests/<短路径>.ts`。远程 CI、全回归、正式数据、真实连接器和付费模型未执行。
+
+**V11、V26 · AC-02、04、08、09、13、14、17。** Pi 提供已装配集合、延迟查找与脚本执行。宿主在[同一处](../../src/runtime/tool-access.ts)按角色、暂停、仅分析、配置和范围收窄。Stage 3 与 Worker 两处普通范围解析归一，策略按实际工具注册取名，保留外部写入和 MCP 精确判断、提交前复查与两次 CAS。未创建第二套注册、审批或调度系统。核对全仓引用后移除闲置类型导入与实体集合，审计仍使用两个实体常量。旧范围只按已知旧档默认集合一次补齐。只读投影不触发安装、连接或审批。接入文件和本机委托时须重新核对默认、发现、脚本子集和执行渠道。
+
+**V09、V10、V12、V26 · AC-11、12、14、15。** 日常翻页从项目和摘要两个按钮收为一个入口，独立摘要仍显式触发。使用 [0030](../adr/0030-project-continuity-and-grants.md) 的授权和既有项目修订事务，新增表 0。预览和请求共用[一份事实筛选及版本](../../src/governance/project-fields.ts)，先排除关联原句、非确认、外部声明和计划决定。计划中的下一步仍标来源。载荷超过 6000 个 UTF-16 单元时停用该背景，保留本地项目。旧临时确认继续原字段与进程期限。按图 5a、图 7 核对，当前仅开放标准档普通项目背景，未绑定目录也能继续，Vault 绑定项目不走该持续许可。原句、知识引用、记忆、Persona 与导出各走原授权。另授同目标压缩，撤销或补授不改前台期限。授权写入与首次绑定一起提交，项目更改或授权失效时保留旧记录对历史的限制。
+
+**独立对照。** `runtime/project-disclosure` 通过已认证 HTTP 在进程一确认事实与两种用途。第二进程时钟跨 8 天，先查无关联和只关联，再对比替身原始请求中的完整转义预览与独立字段标记。首轮、工具续轮、压缩和压缩后续聊核对各字段。摘要 403 零新增请求，改下一步后旧会话不可执行，重建只送新版。换项目保留 Persona。到期前 1 毫秒允许，到期点拒绝。浏览器以治理库来源数和替身计数复算。自然跨周与留出题仍待验。Windows 已在仓外隔离目录留存 `natural-T3`，起点为 `b16c2b6`，2026-12-26 19:08:09 UTC。使用真实系统时钟、合成项目与回环替身，按 `runtime/project-disclosure` 的 continuity 第一阶段创建项目、Persona 和 30 天两用途许可，保存后关闭，退出 0，模型请求 0。2027-01-02 19:08:10 UTC 后在许可到期前复核，复用原本机替身端口、项目和成对数据，记录结束提交及实收。换候选按 M8 复查。
+
+**命令及首败。** 同组路径依次运行。除下述失败和未验项外，列出的命令均退出 0。
+
+| 环境和批次 | 命令与结果 |
+|---|---|
+| Windows M4a `28d0af6` | `runtime/web-settings` 首次 1，已撤工具描述仍在 Pi 的发现历史。保留调用配对、移除失效签名后重试 0。13 次模型替身请求，检索服务共 2 次，过期调用和重启后零新增。`runtime/background-worker`、`runtime/routines-worker`、`runtime/mcp`、`runtime/operator-workspace`、`runtime/in-flight-revocation-batch2` 通过。Worker 三处中断，回报一次，清理后两阶段资源为零 |
+| WSL M4a | `runtime/web-settings`、`runtime/in-flight-revocation-batch2`、`node tests/check.ts v5-ci --run` 6/6。`node tests/check-infrastructure.ts` 首次 1，隔离检出缺归档对象 `1c6623c`，从本地 bundle 补齐后 0。无远程拉取 |
+| Windows、WSL M4b | `governance/project-store`、`governance/project-http`、`governance/project-sources`、`runtime/project-disclosure`、`runtime/web-settings`、`node tests/suites/regression.ts --check-foundation`。同名异项目的最后一条新增断言在 WSL 实跑。`node evals/v5-m3/choices.ts` 在 WSL 另验，G1 撤销后重授 G3，4 次逻辑请求、3 次实发 |
+| Windows 关联回归 | `runtime/project-quote`、`memory/v41-resident`、`vault/cognitive-disclosure`、`runtime/shadow-replay`、`runtime/source-replay`。Vault 替身 9 次，泄露与迟到发布均 0 |
+| Windows Edge 159 | `npm.cmd --prefix web run build` 有 Vite 大块告警。`browser/project-fallback` 首次 1，等新建按钮超时，改按展开状态与实际表单就绪同步，原时限不变，重试 0。持续许可翻页来源 1→2，前台许可仍为 1，模型 0 次。另测异常摘要时主对话和摘要各 1 次、导出 0 次。`browser/projects` 首次 1，旧文案断言超时，核对统一入口后整组重跑 0，含双标签、临时授权和流式撤权 |
+| 环境差异 | WSL `runtime/operator-workspace` 在启动浏览器时退出 1，未找到 Chromium。Linux 浏览器验收缺测。Windows 和 WSL 的类型检查分别发现新增断言闭包未收窄、变量推断失败，各退出 2，改为绑定已初始化的宿主方法和显式字符串读回 |
+
+**复验。** Windows 在 `b16c2b6` 对应代码上串行执行 `npm.cmd run typecheck`、`node tests/check-infrastructure.ts`、`node tests/suites/regression.ts --check-foundation`、`npm.cmd --prefix web run build`、`runtime/operator-workspace`、`runtime/web-settings`、`node tests/check.ts v5-ci --run`、`node tests/browser/project-fallback.ts --evidence-dir <隔离目录>`，均退出 0。两组浏览器的首次复验在去除重复成功提示前，之后重跑 fallback。核对 390 和 1280 宽度、深浅主题，窄屏不再残留旧关联提示。Windows 工作区替身 4 次，增量 6/6，未运行 0。
+
+WSL 隔离副本用本地 bundle 比对 `b16c2b6`。首次 `git diff --exit-code FETCH_HEAD -- src tests web` 为 1，差异仅为提前同步的 tests/README.md。副本对齐该文件后比对 0，依次执行 `npm run typecheck`、`node tests/check-infrastructure.ts`、`node tests/suites/regression.ts --check-foundation`、`npm --prefix web run build` 均为 0。Windows 和 WSL 分层违规 0，锁与冻结均通过。WSL 曾有 localhost 代理与用户 systemd 启动警告，未更改主机配置。
+
+**增量覆盖。** 既有 v41 组继续承接项目与三组在途撤权。另以 `v5-ci` 显式补入 open、missing-price、wire、admission、check 和 choices 六项。旧锁、跨版本导入与真实留出题不混跑。自检包含漏项、重复、参数错误和隔离首项失败的反例，后者预期退出 7、失败 1、未跑 5。远程矩阵仅核对选择关系。
+
+**保留与退出。** RET-01/02 的旧页面、裸启动和 Stage 恢复仍有独立消费者，待旧参数及待决任务对照。RET-03 的 strict 仍按原合同，换档前重验。RET-04 保留独立影子归属、隔离和技能证据。RET-05 的 GitHub 写桥、IMAP 子进程、SMTP 和自定义 MCP 的凭据及写入语义不同，后续连接器变更再查协议复用。RET-06 沿用旧账和配对读者，本批无迁移。其余 AC 按原责任批复核。回退时先关闭持续选择和新绑定，保留旧来源拒绝及项目数据。工具投影有疑义时关闭对应能力，不恢复已撤权限。
 
 <a id="m0-evidence"></a>
 

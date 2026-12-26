@@ -56,6 +56,8 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 - **[M7](../docs/planning/V5-IMPLEMENTATION.md#trim7)** 在真实浏览器复验并发启动、断线、双标签、旧决定与失败恢复。对同一回执分别核对用户展示、Watchdog 和恢复。压缩、费用及回收各取独立证据。
 - **M7.5** 清理前建立原用例到替代用例的映射。删同步 Docker 实现前要先证明原测试在异步入口仍能触发同一失败点，并保留进程和资源归属检查。对照实际运行的 CI 步骤与新增组，不能仅凭分组存在签收。见[清理边界](../docs/planning/V5-IMPLEMENTATION.md#m75)。
 
+**M4 项目接续。** 依次运行 `node tests/governance/project-store.ts`、`node tests/governance/project-sources.ts`、`node tests/governance/project-http.ts`、`node tests/runtime/project-disclosure.ts`。最后一项内含两进程、跨 8 天受控时钟与回环请求实收，仍需另验自然跨周。构建 web 后串行跑 `node tests/browser/project-fallback.ts` 和 `node tests/browser/projects.ts`，覆盖持续选择、双标签草稿、旧临时确认和撤权。沿用 v41 分组，故障点不同的原句、回放、记忆和 Vault 用例见下文。
+
 **M4 起的自足增量。** `node tests/check.ts v5-ci --run` 只执行 M1 的打开、缺价、线协议，M2 准入和回收，M3 选择。与双端 v41 作业串行衔接，独立旧锁和配对输入仍须单验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
 
 **怎样确认 v5 专项真的跑了。** 先用 `node tests/check.ts v5-m1`、`node tests/check.ts v5-m2`、`node tests/check.ts v5-m3` 查看本检出命令，不带 `--run` 只列清单。对照[候选覆盖](../docs/planning/V5-IMPLEMENTATION.md#coverage)与实际作业日志。M3b 时点三组中撤权 batch1–3 有重叠，`v41` 和完整回归也不能替代全部 v5 专项。相同命令换平台、旧锁、参数或故障点需分别验证。用 [AC-17、AC-18](../docs/planning/V5-IMPLEMENTATION.md#cost-map) 核对入口、参数、独立断言、失败与未跑数。历史阶段停止扩建不等于批准删除回归。

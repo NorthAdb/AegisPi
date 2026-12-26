@@ -8,6 +8,8 @@
 
 ## 会话与撤权
 
+**v5 分支差异。** [工具判断](../../src/runtime/tool-access.ts)按现行配置、范围与会话限制过滤 Pi 提供的工具，发现、脚本和直接调用各取允许的集合。授权与效果提交仍在执行点复核。按 [ADR-0030](../adr/0030-project-continuity-and-grants.md)，标准档普通项目可另选持续许可，绑定当前项目、事实版本、确切目标和用途。新对话从当前关联重建，按需另授必要压缩。独立摘要、导出与单次原句核对仍各自确认。下文的进程内确认对应 v4.1 及 v5 保留的临时路径。
+
 [交互资格](../../src/governance/conversation-authority.ts)按持久任务绑定及影子身份判定。后台任务可经专用适配器执行和独立结算，普通认知任务仅在显式管理列表中显示元数据。[会话快照与事件流](../../src/web/conversation-sources.ts)复核本会话、同任务关联会话及来源父链。无权记录集合变化时，事件流停止旧帧投递并要求重取快照。[对话页](../../web/src/views/ChatView.tsx)重开时只用当前会话快照的 `revokedSourceCount` 显示通用提示，无需探测失效项目。原句核对另按 [ADR-0025](../adr/0025-project-quote-check.md) 绑定登录会话，换档清除确认并中止等待。
 
 按 [ADR-0024](../adr/0024-project-context-and-usage.md)，治理库保留项目来源及摘要，[背景确认](../../src/governance/project-disclosure.ts)仅驻留宿主进程。重启、注销、撤权、换模型、解除关联或修改决定后，旧记录仍限制发送。历史无法安全拆分时阻断旧会话，另开对话核对最新背景。
