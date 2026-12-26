@@ -1,3 +1,6 @@
+import { createRequestAuthorityGuard } from "../../src/runtime/pi-sdk/request-guard.ts";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { CompactionTask } from "@earendil-works/pi-durable";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import http from "node:http";
@@ -31,7 +34,7 @@ import {
 import { forgetProjectConfirmation, rememberProjectConfirmation } from "../../src/governance/project-disclosure.ts";
 import {
   isValidToolRoundAuthorityRecord,
-  persistQueuedInputAnchor,
+  persistQueuedInputAnchor, persistRequestAuthority, readToolRoundAuthority, persistToolRoundAuthority,
   persistRequestAuthorityInTx,
   QUEUED_INPUT_ANCHOR_EVENT_KEY,
   queuedInputAnchorEntityId,
@@ -142,6 +145,31 @@ try {
         inheritedRequestIds: [], sources: evalRes.evidence,
       };
 
+      const damaged = structuredClone(binding);
+      damaged.sources[0]!.readChain = [];
+      assert.equal(verifyRequestAuthorityBinding(db, damaged, { now: 1010 }).ok, false);
+      if (exactFirst) {
+        let previous = "";
+        for (let i = 0; i < 80; i++) {
+          const requestId = "long-" + i;
+          persistRequestAuthority(db, { ...binding, requestId, piTaskId: String(100 + i),
+            inheritedRequestIds: previous ? [previous] : [] }, 1010);
+          previous = requestId;
+        }
+        const tail = readRequestAuthority(db, previous)!;
+        const start = performance.now();
+        assert.equal(verifyRequestAuthorityBinding(db, tail, { now: 1010 }).ok, true);
+        console.log("AUD-07 chain=80 verificationMs", performance.now() - start);
+        db.prepare("UPDATE audit_events SET details_json=json_set(details_json,'$.requestId','wrong') WHERE entity_id=?").run("long-0");
+        assert.equal(readRequestAuthority(db, "long-0"), null);
+        assert.equal(verifyRequestAuthorityBinding(db, tail, { now: 1010 }).ok, false);
+        persistToolRoundAuthority(db, { v: 1, runtimeEpoch: epoch, conversationId: "1", generationTaskId: "179",
+          assistantEntryId: 88, requestId: previous, toolTaskIds: ["180"] }, 1010);
+        db.prepare("UPDATE audit_events SET details_json=json_set(details_json,'$.generationTaskId','178') WHERE entity_type=?")
+          .run(TOOL_ROUND_AUTHORITY_ENTITY_TYPE);
+        assert.equal(readToolRoundAuthority(db, epoch, "1", "179"), null);
+      }
+
       // Revoking unused wildcard grants MUST NOT break bound request!
       assert.equal(revokeModelDisclosureGrant(db, { grantId: dWild.grant_id, reason: "unused_wild", now: 1011 }), 1);
       assert.equal(revokeSourceReadGrant(db, { grantId: rWild.grant_id, reason: "unused_read_wild", now: 1012 }), true);
@@ -150,6 +178,21 @@ try {
       // Adding a new unused wildcard grant MUST NOT break bound request!
       grantModelDisclosure(db, { ...dWildParams, now: 1014 });
       assert.equal(verifyRequestAuthorityBinding(db, binding, { now: 1015, currentRuntimeEpoch: epoch, checkCurrentSources: true }).ok, true);
+
+      // Simulate the durable summarize checkpoint: beforeCompact runs only
+      // on selection, the resumed egress uses a fresh guard with no hook state.
+      persistRequestAuthority(db, { ...binding, firstEntryId: 41 }, 1015);
+      const guard = () => createRequestAuthorityGuard({ govDb: db, getRuntimeEpoch: () => epoch,
+        getHarness: () => null, now: () => 1018 });
+      const compact = { runtimeEpoch: epoch, conversationId: "1", ownerTaskId: "t1", piTaskId: 302,
+        piTaskName: CompactionTask.definition.name, purpose: "compaction" as const };
+      assert.equal(guard().resolveRequestLineage(compact).ok, false);
+      const hooks = guard().extension.hooks?.find(h => h.task === compact.piTaskName)?.handlers as
+        { beforeCompact: (input: unknown, runtime: unknown, context: unknown) => Promise<unknown> };
+      await hooks.beforeCompact({}, { taskId: 302, conversationId: 1,
+        snapshot: async () => ({ run: { first: 41 } }) }, BACKGROUND_CONTEXT);
+      const valid = guard().resolveRequestLineage(compact);
+      assert.ok(valid.ok && valid.inheritedRequestIds.includes(binding.requestId));
 
       // Revoking the selected disclosure grant MUST invalidate old binding even though wildcard + immediate replacement exist!
       assert.equal(revokeModelDisclosureGrant(db, { grantId: dExact.grant_id, reason: "revoke_exact", now: 1016 }), 1);
@@ -160,6 +203,8 @@ try {
       }).ok, true, "ordinary check still allows new request under replacement grant");
       assert.equal(verifyRequestAuthorityBinding(db, binding, { now: 1018, currentRuntimeEpoch: epoch, checkCurrentSources: true }).ok, false, "old binding must NOT resurrect under wildcard or re-granted disclosure");
 
+      assert.equal(guard().resolveRequestLineage(compact).ok, false, "restarted compaction may not switch grant");
+      console.log("PASS AUD-02");
       // Read-grant revoke + immediate re-grant on a fresh binding
       const eval2 = evaluateConversationModelDisclosure(db, {
         runtimeEpoch: epoch, conversationId: "1", principalId: "owner", scopeId: "scope:default",

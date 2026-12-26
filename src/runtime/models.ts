@@ -107,7 +107,7 @@ export interface HostModelsConfig {
     piTaskId: number;
     piTaskName: string;
     purpose: BudgetPurpose;
-  }) => { ok: true; parentRoundKey?: string; inheritedRequestIds?: string[] } | { ok: false; code: string; reason: string };
+  }) => { ok: true; parentRoundKey?: string; firstEntryId?: number; inheritedRequestIds?: string[] } | { ok: false; code: string; reason: string };
   onRequestAuthorityBound?: (info: {
     requestId: string;
     binding: RequestAuthorityBinding;
@@ -1142,6 +1142,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         baseUrl: (model.baseUrl ?? slot.baseUrl).replace(/\/+$/, ""),
         entryMethod,
         ...(lineage?.parentRoundKey ? { parentRoundKey: lineage.parentRoundKey } : {}),
+        ...(lineage?.firstEntryId !== undefined ? { firstEntryId: lineage.firstEntryId } : {}),
         inheritedRequestIds: lineage?.inheritedRequestIds ?? [],
         sources: discCheck.evidence,
       };
@@ -1346,35 +1347,47 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
       dispatched
         ? [...activeSlotMapRef.values()].some(sameActiveSlot)
         : sameActiveSlot(findSlot(model, owner.purpose, pool));
+    // Do not refresh this deadline on progress. Allow a short usage trailer,
+    // then leave unknown usage to the existing conservative settlement path.
+    let drainTimer: NodeJS.Timeout | undefined;
+    let finished = false;
+    const revoke = () => {
+      if (authorityRevoked) return;
+      authorityRevoked = true;
+      if (finished) return;
+      const abort = () => requestAbort.abort(new Error("disclosure_denied"));
+      if (!dispatched) abort();
+      else drainTimer = setTimeout(abort, 2_000).unref();
+    };
     const authorized = () => {
       if (authorityRevoked) return false;
       try {
         if (config.getRuntimeEpoch() !== runtimeEpoch || !slot.outboundAuthorized || !slotStillActive()) {
-          authorityRevoked = true;
+          revoke();
           return false;
         }
         if (cognitive && !verifyCognitiveSend(options?.signal, actual)) {
-          authorityRevoked = true;
+          revoke();
           return false;
         }
         if (research && !verifyResearchSend(options?.signal, actual, attr.taskId, owner.ownerTaskId)) {
-          authorityRevoked = true;
+          revoke();
           return false;
         }
         if (!convAuth) {
           if (config.resolveConversationAuth) {
-            authorityRevoked = true;
+            revoke();
             return false;
           }
           return true;
         }
         const live = config.resolveConversationAuth?.(owner.conversationId);
         if (!boundAuthority || live?.principalId !== convAuth.principalId || live.scopeId !== convAuth.scopeId) {
-          authorityRevoked = true;
+          revoke();
           return false;
         }
         if (!conversationAllowed()) {
-          authorityRevoked = true;
+          revoke();
           return false;
         }
         const verified = verifyRequestAuthorityBinding(config.govDb, boundAuthority, {
@@ -1384,12 +1397,12 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
           verifyPersisted: true,
         });
         if (!verified.ok) {
-          authorityRevoked = true;
+          revoke();
           return false;
         }
         return true;
       } catch {
-        authorityRevoked = true;
+        revoke();
         return false;
       }
     };
@@ -1407,12 +1420,7 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         requestId,
         binding: boundAuthority,
         isStillAuthorized: authorized,
-        abort: () => {
-          authorityRevoked = true;
-          if (!dispatched) {
-            requestAbort.abort(new Error("disclosure_denied"));
-          }
-        },
+        abort: revoke,
       });
     }
     const pinned = !config.fetchImpl && slot.standardCatalog;
@@ -1560,6 +1568,8 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
     // Missing usage or transport error leaves reservation HELD for CHARGED_BOUND timeout!
     void underlyingStream.result().then(
       (finalMsg) => {
+        finished = true;
+        clearTimeout(drainTimer);
         idle.close();
         const totalMs = Math.max(0, Math.round(performance.now() - streamStartedAt));
         const isTerminalError = finalMsg.stopReason === "error" || finalMsg.stopReason === "aborted";
@@ -1603,6 +1613,8 @@ export function createHostModelsEgress(config: HostModelsConfig): HostModelsCont
         }
       },
       () => {
+        finished = true;
+        clearTimeout(drainTimer);
         idle.close();
         // A dispatched rejection remains HELD conservatively.
         releaseUnsent();

@@ -337,6 +337,7 @@ export function createDelegatedTools(
         logicalKey,
         relPath: typed.relPath,
         content: typed.content,
+        authorityStillValid: () => options.requestGuard?.isToolTaskStillAuthorizedSync(toolTaskId) ?? true,
         useDockerSandbox: typed.useDockerSandbox ?? true,
       });
       options.onGovernanceMutated?.(conversationId, "workspace_file_imported");

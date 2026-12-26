@@ -39,6 +39,7 @@ type ScriptedResponse = {
   firstText?: string;
   firstThinking?: string;
   holdUntil?: () => Promise<void>;
+  keepStreaming?: () => void;
   onFirstChunkSent?: () => void;
   lateText?: string;
   lateThinking?: string;
@@ -72,6 +73,12 @@ async function startScriptedServer() {
         res.write(`data: ${JSON.stringify({ id: `c${index}`, object: "chat.completion.chunk", created: index, model: "m1", choices: [{ index: 0, delta: { content: script.firstText }, finish_reason: null }] })}\n\n`);
       }
       script.onFirstChunkSent?.();
+      if (script.keepStreaming) {
+        const heartbeat = setInterval(() => res.write(`data: ${JSON.stringify({ id: "heartbeat", object: "chat.completion.chunk",
+          created: index, model: "m1", choices: [{ index: 0, delta: { content: "REVOKED_HEARTBEAT" }, finish_reason: null }] })}\n\n`), 100);
+        res.once("close", () => { clearInterval(heartbeat); script.keepStreaming!(); });
+        return;
+      }
       if (script.holdUntil) {
         await script.holdUntil();
       }
@@ -692,6 +699,37 @@ try {
         await waitIdle(host, convA.id);
       }
       assert.equal(srv.received.length - beforeCont, 0, "continue after revoke+regrant must NOT send model request");
+
+      for (const mode of [undefined, "followUp"] as const) {
+        srv.clear();
+        const chat = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
+        const conversationId = String(chat.id);
+        const { discGrant } = seedWorkspaceSource(host, conversationId, wsDir, "doc1.md", "DOC1_SECRET_CONTENT", srv.baseUrl);
+        const common = { principalId: "owner", runtimeEpoch: host.runtimeEpoch, conversationId };
+        let sent!: () => void, disconnected!: () => void;
+        const first = new Promise<void>(resolve => { sent = resolve; });
+        const closed = new Promise<void>(resolve => { disconnected = resolve; });
+        srv.enqueue({ firstText: "active", onFirstChunkSent: sent, keepStreaming: disconnected });
+        const startCount = srv.received.length;
+        await host.submitChatCommand({ ...common, chatKey: "start", content: "Start" });
+        await first;
+        const queued = await host.submitChatCommand({ ...common, chatKey: "next", content: "Follow", whenBusy: mode });
+        assert.ok(queued.ok);
+        assert.ok(host.govDb.prepare("SELECT 1 FROM audit_events WHERE event_key='queued:v1' AND json_extract(details_json,'$.conversationId')=?").get(conversationId));
+        const started = performance.now();
+        revokeModelDisclosureGrant(host.govDb, { grantId: discGrant.grant_id, reason: "during_queue", now: Date.now() });
+        grantModelDisclosure(host.govDb, {
+          principalId: "owner", scopeId: "scope:default", sourceType: "workspace_read",
+          sourceId: workspaceModelSourceId("workspace:doc1.md", sha256Hex("DOC1_SECRET_CONTENT"), wsDir),
+          provider: "fake-local", modelId: "m1", baseUrl: srv.baseUrl, slotName: "*", now: Date.now() + 1,
+        });
+        await Promise.race([closed, new Promise<void>((_, reject) =>
+          setTimeout(() => reject(new Error("revoked response never closed")), 6000).unref())]);
+        console.log("AUD-01 queued", mode ?? "default", "closeMs", performance.now() - started);
+        await waitIdle(host, chat.id);
+        assert.equal(srv.received.length - startCount, 1);
+        assert.ok(!JSON.stringify(await host.readConversationMessages(conversationId)).includes("REVOKED_HEARTBEAT"));
+      }
 
       // (c) A12 Tier 2 send_email approval: revoke+regrant right before 2nd CAS claim -> 0 SMTP sent, READY not executed!
       srv.clear();

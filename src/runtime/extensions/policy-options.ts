@@ -24,6 +24,7 @@ export interface ManagedWorkspaceWriteHandler {
     relPath: string;
     content: string;
     useDockerSandbox?: boolean;
+    authorityStillValid: () => boolean;
   }): Promise<{
     ok: boolean;
     code: string;

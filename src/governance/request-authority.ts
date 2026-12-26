@@ -45,6 +45,7 @@ export interface RequestAuthorityBinding {
   modelId: string;
   baseUrl: string;
   entryMethod: "streamSimple" | "completeSimple";
+  firstEntryId?: number;
   parentRoundKey?: string;
   inheritedRequestIds: string[];
   sources: SourceAuthorityEvidence[];
@@ -88,6 +89,7 @@ const ALLOWED_BINDING_KEYS = new Set([
   "modelId",
   "baseUrl",
   "entryMethod",
+  "firstEntryId",
   "parentRoundKey",
   "inheritedRequestIds",
   "sources",
@@ -154,6 +156,7 @@ export function isValidRequestAuthorityBinding(raw: unknown): raw is RequestAuth
   ) {
     return false;
   }
+  if (obj.firstEntryId !== undefined && (!Number.isSafeInteger(obj.firstEntryId) || Number(obj.firstEntryId) < 0)) return false;
   if (obj.parentRoundKey !== undefined && !isNonEmptyString(obj.parentRoundKey)) return false;
   if (!isStringArray(obj.inheritedRequestIds)) return false;
   if (!Array.isArray(obj.sources) || !obj.sources.every(isValidSourceEvidence)) return false;
@@ -198,6 +201,7 @@ export function normalizeRequestAuthorityBinding(binding: RequestAuthorityBindin
     modelId: binding.modelId,
     baseUrl: binding.baseUrl.replace(/\/+$/, ""),
     entryMethod: binding.entryMethod,
+    ...(binding.firstEntryId !== undefined ? { firstEntryId: binding.firstEntryId } : {}),
     ...(binding.parentRoundKey ? { parentRoundKey: binding.parentRoundKey } : {}),
     inheritedRequestIds: [...new Set(binding.inheritedRequestIds)].sort(),
     sources,
@@ -296,6 +300,9 @@ export function persistRequestAuthorityInTx(
     );
   }
 
+  if (normalized.firstEntryId !== undefined) {
+    persistRunFirstRequest(db, { ...normalized, firstEntryId: normalized.firstEntryId, now });
+  }
   return normalized;
 }
 
@@ -318,7 +325,7 @@ export function readRequestAuthority(db: DatabaseSync, requestId: string): Reque
   if (!row?.details_json) return null;
   try {
     const parsed = JSON.parse(row.details_json) as unknown;
-    return isValidRequestAuthorityBinding(parsed) ? parsed : null;
+    return isValidRequestAuthorityBinding(parsed) && parsed.requestId === requestId ? parsed : null;
   } catch {
     return null;
   }
@@ -374,7 +381,7 @@ export function persistRunFirstRequest(
     firstEntryId: params.firstEntryId,
     requestId: params.requestId,
   });
-  return withImmediateTx(db, () => {
+  const insert = () => {
     db.prepare(
       `INSERT OR IGNORE INTO audit_events(
          entity_type, entity_id, event_key, event_type, occurred_at, evidence_ref, delta_mu, details_json
@@ -392,7 +399,8 @@ export function persistRunFirstRequest(
       throw new RequestAuthorityConflictError("request_authority_conflict", `Failed to persist run anchor ${entityId}`);
     }
     return existing;
-  });
+  };
+  return db.isTransaction ? insert() : withImmediateTx(db, insert);
 }
 
 export function readRunFirstRequestId(
@@ -494,9 +502,9 @@ export function readQueuedInputAnchor(
     queuedInputAnchorEntityId(runtimeEpoch, conversationId, piRequestId),
     QUEUED_INPUT_ANCHOR_EVENT_KEY,
   ) as { details_json: string | null } | undefined;
-  if (!row?.details_json) return null;
+  if (!row) return null;
   try {
-    const parsed = JSON.parse(row.details_json) as Record<string, unknown>;
+    const parsed = JSON.parse(row.details_json ?? "") as Record<string, unknown>;
     if (
       parsed.v === 1 &&
       parsed.runtimeEpoch === runtimeEpoch &&
@@ -510,7 +518,7 @@ export function readQueuedInputAnchor(
   } catch {
     // malformed
   }
-  return null;
+  throw new RequestAuthorityConflictError("request_authority_conflict", "Corrupt queue binding");
 }
 
 const ALLOWED_TOOL_ROUND_KEYS = new Set([
@@ -612,10 +620,33 @@ export function readToolRoundAuthority(
   if (!row?.details_json) return null;
   try {
     const parsed = JSON.parse(row.details_json) as unknown;
-    return isValidToolRoundAuthorityRecord(parsed) ? parsed : null;
+    return isValidToolRoundAuthorityRecord(parsed) && parsed.runtimeEpoch === runtimeEpoch &&
+      parsed.conversationId === conversationId && parsed.generationTaskId === generationTaskId ? parsed : null;
   } catch {
     return null;
   }
+}
+
+// Immutable host links for work that can outlive its initiating Pi hook.
+// An empty list is an explicit independent request, distinct from missing evidence.
+export type Derivation = "compact" | "worker" | "report";
+export function derivedRequests(db: DatabaseSync, kind: Derivation, epoch: string, conversation: string,
+  id: string, create?: { ids: string[]; now: number }): string[] | null {
+  const key = canonicalJson([kind, epoch, conversation, id]);
+  const args = [REQUEST_AUTHORITY_ENTITY_TYPE, key, "derived:v1"];
+  const payload = create && canonicalJson({ key, ids: [...new Set(create.ids)].sort() });
+  if (create && payload) {
+    db.prepare(`INSERT OR IGNORE INTO audit_events(entity_type,entity_id,event_key,event_type,occurred_at,details_json)
+      VALUES (?,?,?,'internal_derived_request',?,?)`).run(...args, create.now, payload);
+  }
+  const row = db.prepare("SELECT details_json FROM audit_events WHERE entity_type=? AND entity_id=? AND event_key=?").get(...args);
+  if (!row && !create) return null;
+  const raw = String(row?.details_json);
+  const data = JSON.parse(raw);
+  if (data?.key !== key || !isStringArray(data.ids) || (payload && raw !== payload)) {
+    throw new RequestAuthorityConflictError("request_authority_conflict", "Invalid derived request binding");
+  }
+  return data.ids;
 }
 
 export interface VerifyRequestAuthorityOptions {
@@ -623,7 +654,6 @@ export interface VerifyRequestAuthorityOptions {
   currentRuntimeEpoch?: string;
   checkCurrentSources?: boolean;
   verifyPersisted?: boolean;
-  visited?: Set<string>;
 }
 
 export function verifyRequestAuthorityBinding(
@@ -631,12 +661,17 @@ export function verifyRequestAuthorityBinding(
   binding: RequestAuthorityBinding,
   options: VerifyRequestAuthorityOptions,
 ): { ok: true } | { ok: false; code: string; reason: string } {
-  const visited = options.visited ?? new Set<string>();
+  // Share work only within one synchronous decision, never between deltas.
+  return verifyChain(db, binding, options, new Set(), new Set(), new Set());
+}
+
+function verifyChain(db: DatabaseSync, binding: RequestAuthorityBinding, options: VerifyRequestAuthorityOptions,
+  visited: Set<string>, visiting: Set<string>, checkedSources: Set<string>): ReturnType<typeof verifyRequestAuthorityBinding> {
   if (visited.has(binding.requestId)) return { ok: true };
-  if (visited.size > 64) {
+  if (visiting.has(binding.requestId) || visiting.size >= 512) {
     return { ok: false, code: "disclosure_denied", reason: "Authority inheritance chain exceeded depth bound." };
   }
-  visited.add(binding.requestId);
+  visiting.add(binding.requestId);
 
   if (!isValidRequestAuthorityBinding(binding)) {
     return { ok: false, code: "disclosure_denied", reason: "Malformed request authority binding." };
@@ -670,6 +705,9 @@ export function verifyRequestAuthorityBinding(
   };
 
   for (const srcEvidence of binding.sources) {
+    // Scope, epoch and principal are invariant along every validated edge.
+    const key = JSON.stringify([binding.conversationId, destination, srcEvidence]);
+    if (checkedSources.has(key)) continue;
     const check = verifyRecordedSourceAuthority(db, {
       runtimeEpoch: binding.runtimeEpoch,
       conversationId: binding.conversationId,
@@ -682,6 +720,7 @@ export function verifyRequestAuthorityBinding(
     if (!check.ok) {
       return check;
     }
+    checkedSources.add(key);
   }
 
   if (options.checkCurrentSources) {
@@ -706,24 +745,26 @@ export function verifyRequestAuthorityBinding(
     if (
       !prior ||
       prior.runtimeEpoch !== binding.runtimeEpoch ||
-      prior.conversationId !== binding.conversationId ||
+      (prior.conversationId !== binding.conversationId &&
+        !derivedRequests(db, "worker", binding.runtimeEpoch, binding.conversationId, prior.conversationId)?.includes(priorId)) ||
       prior.principalId !== binding.principalId ||
       prior.scopeId !== binding.scopeId ||
       prior.scopeEpoch !== binding.scopeEpoch
     ) {
       return { ok: false, code: "disclosure_denied", reason: "Inherited request authority is missing or mismatched." };
     }
-    const priorCheck = verifyRequestAuthorityBinding(db, prior, {
+    const priorCheck = verifyChain(db, prior, {
       now: options.now,
       currentRuntimeEpoch: options.currentRuntimeEpoch,
       checkCurrentSources: false,
       verifyPersisted: false,
-      visited,
-    });
+    }, visited, visiting, checkedSources);
     if (!priorCheck.ok) {
       return priorCheck;
     }
   }
 
+  visiting.delete(binding.requestId);
+  visited.add(binding.requestId);
   return { ok: true };
 }

@@ -1056,6 +1056,7 @@ const host = await AegisHostRuntime.start({
             return { ok: false, code: cap.code, message: cap.reason };
           }
           const managedWriteAllowed = () => {
+            if (!wp.authorityStillValid()) return false;
             const current = operatorWorkspace();
             return current === undefined || Boolean(current && path.relative(current.root, importer.workspaceRoot) === "" &&
               current.writePaths.includes(cap.normalizedRelPath));

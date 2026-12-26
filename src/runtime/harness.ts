@@ -132,6 +132,7 @@ import {
   createAegisPolicyExtension,
 } from "./extensions/aegis-policy.ts";
 import { createCustomMcpExtension } from "./extensions/custom-mcp-tools.ts";
+import { derivedRequests } from "../governance/request-authority.ts";
 import type { ManagedWorkspaceWriteHandler } from "./extensions/policy-options.ts";
 import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
@@ -1449,6 +1450,10 @@ export class AegisHostRuntime {
           onBeforeClaim: config.onBeforeClaim,
           tamperFinalPayloadForTest: config.tamperFinalPayloadForTest,
           runWorkerDelegation: async ({ parentConversationId, parentTaskId, prompt, api, context }) => {
+            const parentRequestId = requestGuard.toolRequestId(parentTaskId);
+            if (!parentRequestId || !requestGuard.isToolTaskStillAuthorizedSync(parentTaskId)) {
+              return { ok: false, text: "", error: "disclosure_denied" };
+            }
             const workerSlot = currentSlot("worker");
             if (!harnessRef || !workerSlot) {
               return { ok: false, text: "", error: "Harness or worker slot unavailable" };
@@ -1496,7 +1501,7 @@ export class AegisHostRuntime {
                 return { ok: false, text: "", error: "worker_lineage_unavailable" };
               }
               return background.launch({
-                ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId,
+                ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId, parentRequestId,
                 ownerTaskId: parentOwnerTaskId, executionRootTaskId: parentExecRoot, runId,
                 provider: delegatedSlot.provider, modelId: delegatedSlot.modelId, prompt,
               }, api, context);
@@ -1586,6 +1591,9 @@ export class AegisHostRuntime {
               detail: { workerConversationId: String(workerConv.id), status: "running" },
             });
 
+            derivedRequests(govDb!, "worker", activeEpoch, String(workerConv.id), parentConversationId,
+              { ids: [parentRequestId], now: nowFn() });
+            if (!requestGuard.isToolTaskStillAuthorizedSync(parentTaskId)) return { ok: false, text: "", error: "disclosure_denied" };
             const sub = await workerConv.submit({ type: "input", content: prompt }, BACKGROUND_CONTEXT);
             const settled = await sub.wait(BACKGROUND_CONTEXT);
             // Propagate any sources read by the worker back into parent conversation provenance!
@@ -3258,32 +3266,13 @@ export class AegisHostRuntime {
         return { ok: false, httpStatus: 404, code: "conversation_not_found" };
       }
 
-      if (params.whenBusy) {
-        try {
-          const live = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
-          if (live?.run?.first !== undefined) {
-            this.#requestGuard.recordQueuedInputAnchor({
-              runtimeEpoch: activeEpoch,
-              conversationId: params.conversationId,
-              piRequestId: cmd.pi_request_id,
-              activeRunFirstEntryId: Number(live.run.first),
-            });
-          }
-        } catch {
-          // ignore snapshot error; admission will proceed cleanly
-        }
-      }
-
-      const sub = await conv.submit(
-        {
-          type: "input",
-          content: durableContent,
-          requestId: cmd.pi_request_id,
-          ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
-        },
-        BACKGROUND_CONTEXT,
-      );
-      const submissionId = Number(sub.id);
+      const admitted = await this.#requestGuard.admitInput(conv, {
+        type: "input", content: durableContent, requestId: cmd.pi_request_id,
+        ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
+      }, BACKGROUND_CONTEXT);
+      const submissionId = Number(admitted);
+      const sub = await this.harness.submission(admitted, BACKGROUND_CONTEXT);
+      if (!sub) throw new Error("Missing admitted chat submission");
 
       if (this.config.onAfterPiAdmitBeforeGovReceipt) {
         await this.config.onAfterPiAdmitBeforeGovReceipt({
@@ -3451,7 +3440,7 @@ export class AegisHostRuntime {
       params.conversationId,
       `${params.conversationId}#input:${params.requestId ?? `${this.#now()}-${Math.random().toString(16).slice(2, 8)}`}`,
     );
-    const sub = await conv.submit(
+    const id = await this.#requestGuard.admitInput(conv,
       {
         type: "input",
         content: params.content,
@@ -3459,7 +3448,7 @@ export class AegisHostRuntime {
       },
       BACKGROUND_CONTEXT,
     );
-    return { ok: true, submissionId: Number(sub.id) };
+    return { ok: true, submissionId: Number(id) };
   }
 
   async attachConversationObserver(params: {

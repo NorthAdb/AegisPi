@@ -1,6 +1,6 @@
 # ADR-0026 · 在途撤权与连续执行的授权依据
 
-**2026-12-24 采纳，目标 v4.1.1，待实施。** 补充 [ADR-0020](0020-model-egress.md) 的发送检查，延续 [ADR-0022](0022-budget-and-latency.md) 的费用合同、[ADR-0024](0024-project-context-and-usage.md) 的项目确认和 [ADR-0025](0025-project-quote-check.md) 的一次性用途限制。当前发行基线仍为 v4.1.0（57c41cf）。本决议确定技术边界，开发、合并、发布和部署分别按当次授权执行。验收见[维护任务书](../v4/V4.1.1-IMPLEMENTATION.md)。
+**2026-12-24 采纳，目标 v4.1.1，已实现并进入验收。** 补充 [ADR-0020](0020-model-egress.md) 的发送检查，延续 [ADR-0022](0022-budget-and-latency.md) 的费用合同、[ADR-0024](0024-project-context-and-usage.md) 的项目确认和 [ADR-0025](0025-project-quote-check.md) 的一次性用途限制。当前发行基线仍为 v4.1.0（57c41cf）。本决议确定技术边界，开发、合并、发布和部署分别按当次授权执行。验收见[维护任务书](../v4/V4.1.1-IMPLEMENTATION.md)。
 
 ## 为什么独立维护
 
@@ -78,8 +78,15 @@ H9 在合成工作区使用真实 Web 许可和回环模型。首段交付后撤
 
 以上 D01–D12 裁决与核心合同均原样保持未变。实施中仅补充以下与源码和验证相符的实现细节，完整证据与审计入口见 [V4.1.1-GEMINI-HANDOFF.md](../v4/V4.1.1-GEMINI-HANDOFF.md)：
 
-1. **D03 `src/runtime/models.ts` 发送后撤权与热切换**：`!dispatched`（尚未进入传输）时撤权立即 `requestAbort.abort()` 阻断发送并返回 `disclosure_denied` / `aborted`；`dispatched`（请求已发出）后撤权立即同步锁存 `authorityRevoked = true`，通过 `projectPublication` 与 `onStreamTextDelta` 抑制一切消费者交付，但**不强杀 HTTP 套接字**，使已发出请求的用量尾包可正常到达并结算（避免破坏 `tests/browser/projects.ts` 等的 `SETTLED` 合同；若上游未返回用量则沿用 `HELD` → `CHARGED_BOUND` → 幂等校正）。此外，对已发出请求的在途热切换改用 `sameActiveSlot` 按字段一致性核对活跃槽位，避免对象引用替换误伤已发出的 Worker 流。
+1. **D03 发送与结算。** 在 models.ts 锁存失效状态，未进入传输立即取消。已发请求即时停止交付，给可信用量尾包留出 2 秒，随后触发请求取消。该时间从发现失效开始，后续进度不能延长，正常终态清理计时器。55 秒流空闲计时独立。已发未取得可信用量继续 HELD → CHARGED_BOUND，允许幂等校正。热切换按实际槽位字段比较，避免对象替换误停。
 2. **D04 冻结文件保持**：`stream-pipeline.ts`、`stream-idle.ts`、`vault-history.ts` 指纹与 `v4.1.0` 完全一致；全源（含非 Vault 工作区）的流式/终态交付抑制统一在 `src/runtime/project-models.ts` 复用 `projectPublication(stillAllowed)` 完成。
 3. **D11 历史缺证兼容边界**：仅当 `readTaskFirstRequestId === null && listConversationSources.length === 0`（无任何受控来源的旧任务）时允许恢复兼容，既满足 `tests/migration/pi-upgrade.ts` 对无受控来源旧任务的平滑恢复，又确保 `C6`（存在受控工作区来源但缺原绑定与 memo）被保守阻断并记录 `disclosure_denied`。
 4. **事务与隔离**：`reserveBudget` 在同一治理写事务内写入 `internal_request_authority` / `internal_task_first_request` 锚点，`listAuthorizedAuditLog` 在 SQL 层强制排除 `internal_request_authority` 与 `internal_tool_round_authority`（含 `includeAll: true`）。
 5. **测试接缝已移除**：原 `src/runtime/pi-sdk/request-guard.ts` 中未被引用的 `beforeWriteResponseMemo` 可选接缝已在自审加固提交 `36d15db` 中删除。
+
+
+### 审计后补充
+
+- **D06–D08** 运行首请求、任务首请求、请求依据与预算预留在同一宿主写事务内保存。按 Pi 提交 ID 关联忙时输入，使用公开的 commit、admit 和 LiveDoc。宿主依据先写，Pi 提交失败可能留下未消费记录。冲突拒绝，不承诺跨库事务。
+- **D09–D11** 压缩选择阶段保存原依据，恢复到 summarize 时按任务号复核。Worker 的跨会话边只允许来自已登记父请求，后台回报也绑定提交号。关联只存宿主内部审计键及标识符，不能授予新权利。缺少原任务证据的受保护重试停止。
+- 原读权链必须覆盖实际依赖节点，请求和工具轮的正文身份必须匹配查询键。每次同步验证只遍历直接父边，在本次判定内复用相同来源的结果。检测循环，递归深度达到 512 时保守停止。

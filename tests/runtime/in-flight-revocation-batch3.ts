@@ -389,8 +389,8 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
       workspaceReadRoot: wsDir,
       workspaceReadPaths: ["doc1.md"],
       modelSlots: slotConfig(baseUrl),
-      durableRetryEnabled: scenario === "retry",
-      durableMaxRetries: scenario === "retry" ? 1 : 0,
+      durableRetryEnabled: scenario.startsWith("retry"),
+      durableMaxRetries: scenario.startsWith("retry") ? 1 : 0,
       durableBaseDelayMs: 20,
       smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "agent@example.test", tlsMode: "none" },
       durableExtensions: [
@@ -415,7 +415,11 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
       ],
       beforeResume: (h) => {
         const now = Date.now();
-        if (scenario === "c2" || scenario === "c5" || scenario === "retry") {
+        if (scenario === "retry-legacy") {
+          // Preserve the Pi retry checkpoint but remove all host v4.1.1 proofs.
+          h.govDb.prepare("DELETE FROM audit_events WHERE entity_type = 'internal_request_authority'").run();
+        }
+        if (scenario === "c2" || scenario === "c5" || scenario.startsWith("retry")) {
           revokeModelDisclosureGrant(h.govDb, { grantId: cut.discGrantId, reason: `resume_${scenario}_revoke`, now });
           grantModelDisclosure(h.govDb, {
             principalId: "owner", scopeId: "scope:default", sourceType: "workspace_read",
@@ -612,8 +616,8 @@ async function runController() {
     }
 
     // ---- Extra A11: Crash BEFORE retry attempt 2 + revoke & re-grant -> 0 new requests! ----
-    {
-      const caseDir = path.join(workDir, "retry-crash");
+    for (const scenario of ["retry", "retry-legacy"]) {
+      const caseDir = path.join(workDir, scenario + "-crash");
       mkdirSync(caseDir, { recursive: true });
       srv.clear();
       const beforeCut = srv.received.length;
@@ -623,10 +627,12 @@ async function runController() {
       assert.equal(srv.received.length - beforeCut, 1);
 
       const beforeResume = srv.received.length;
-      const resumeExit = await spawnChild("resume-retry", caseDir, srv.baseUrl);
+      const resumeExit = await spawnChild("resume-" + scenario, caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
       assert.equal(srv.received.length - beforeResume, 0, "crash before retry + revoke+regrant must send 0 new requests");
-      console.log("PASS A11-RETRY-CRASH");
+      const evidence = JSON.parse(readFileSync(path.join(caseDir, "resume-" + scenario + ".json"), "utf8"));
+      assert.ok(evidence.currentDiscOk && evidence.denialCodes.includes("disclosure_denied"));
+      console.log("PASS A11-RETRY-CRASH", scenario);
     }
 
     // ---- Extra A11: Corrupted ToolRoundAuthorityRecord conflict on restart -> 0 new requests! ----

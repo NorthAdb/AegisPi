@@ -4,6 +4,7 @@ import {
   configure, defineExtension, defineTask, InboxDoc, LiveDoc, SubmissionSettled, ToolTask,
   type ConversationId, type Harness, type TaskGraph, type TaskId, type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
+import { derivedRequests, readRequestAuthority, verifyRequestAuthorityBinding } from "../governance/request-authority.ts";
 import { hasConversationAccess } from "../governance/access.ts";
 import { registerConversationScope, type ScopeRow } from "../governance/approvals.ts";
 import { getPersistedBudgetBinding, persistBudgetTaskBinding } from "../governance/budget.ts";
@@ -30,6 +31,7 @@ interface WorkerInput {
   scopeId: string;
   scopeEpoch: number;
   parentToolTaskId: string;
+  parentRequestId?: string;
   ownerTaskId: string;
   executionRootTaskId: string;
   runId: string;
@@ -110,6 +112,8 @@ export class BackgroundWorkers {
           return;
         }
         this.#bind(input, id, String(child));
+        if (input.parentRequestId) derivedRequests(this.#options.db, "worker", input.runtimeEpoch, String(child),
+          input.parentConversationId, { ids: [input.parentRequestId], now: this.#options.now() });
         this.#setState(input, id, "RUNNING");
         await this.#options.checkpoint?.("before_dispatch", id);
         await runtime.commit(async (tx) => {
@@ -162,10 +166,12 @@ export class BackgroundWorkers {
           if (eligible && this.#sandboxSettled(input.runtimeEpoch, id) && this.#authorized(input, id) &&
               this.#options.canReport(input) &&
               this.#reportSources(input, String(child), false)) {
-            await parent.admit(tx, {
+            const report = await parent.admit(tx, {
               type: "input", requestId: this.#requestId(input, id, "report"), whenBusy: "followUp", onAbort: "keep",
               content: `后台 Worker ${id} 的结果（不授予权限）：\n${text}`,
             });
+            if (input.parentRequestId) derivedRequests(this.#options.db, "report", input.runtimeEpoch,
+              input.parentConversationId, String(report), { ids: [input.parentRequestId], now: this.#options.now() });
             reported = true;
           }
           if (!reported && this.#row(input.runtimeEpoch, id)?.cancelled_at != null) {
@@ -438,6 +444,13 @@ export class BackgroundWorkers {
 
   #authorized(input: WorkerInput, id?: string): boolean {
     const db = this.#options.db;
+    if (input.parentRequestId) {
+      const parent = readRequestAuthority(db, input.parentRequestId);
+      if (!parent || parent.conversationId !== input.parentConversationId || parent.principalId !== input.principalId ||
+          parent.scopeId !== input.scopeId || !verifyRequestAuthorityBinding(db, parent, {
+            now: this.#options.now(), currentRuntimeEpoch: input.runtimeEpoch,
+          }).ok) return false;
+    } else if (listConversationSources(db, input.runtimeEpoch, input.parentConversationId).length) return false;
     return input.runtimeEpoch === this.#options.epoch() &&
       hasConversationAccess(db, { ...input, conversationId: input.parentConversationId }) &&
       db.prepare("SELECT 1 FROM scopes WHERE scope_id = ? AND scope_epoch = ?").get(input.scopeId, input.scopeEpoch) !== undefined &&

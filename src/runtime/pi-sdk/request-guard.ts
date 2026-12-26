@@ -8,6 +8,9 @@ import {
   hook,
   LiveDoc,
   ToolTask,
+  type Conversation,
+  type SubmissionDraft,
+  type SubmissionId,
   type ConversationId,
   type EntryId,
   type EntryRecord,
@@ -21,10 +24,10 @@ import {
 import type { DatabaseSync } from "node:sqlite";
 import type { BudgetPurpose } from "../../governance/budget.ts";
 import { isShadowConversation } from "../../governance/conversation-authority.ts";
-import { listConversationSources } from "../../governance/policy.ts";
+import { getWorkerExecutionRoot, listConversationSources } from "../../governance/policy.ts";
 import {
   persistQueuedInputAnchor,
-  persistRunFirstRequest,
+  derivedRequests,
   persistToolRoundAuthority,
   readQueuedInputAnchor,
   readRequestAuthority,
@@ -95,15 +98,11 @@ export interface RequestAuthorityGuard {
     },
     context: Context,
   ): Promise<ToolAuthorityVerification>;
+  toolRequestId(toolTaskId: string): string | undefined;
   isToolTaskStillAuthorizedSync(toolTaskId: string): boolean;
   guardTool<T extends ToolLike>(tool: T): T;
   guardTools<T extends ToolLike>(tools: readonly T[]): T[];
-  recordQueuedInputAnchor(params: {
-    runtimeEpoch: string;
-    conversationId: string;
-    piRequestId: string;
-    activeRunFirstEntryId: number;
-  }): void;
+  admitInput(conv: Conversation, draft: SubmissionDraft, context: Context): Promise<SubmissionId>;
 }
 
 export function createRequestAuthorityGuard(options: RequestAuthorityGuardOptions): RequestAuthorityGuard {
@@ -114,7 +113,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     { requestId: string; runtimeEpoch: string; conversationId: string; piTaskId: string }
   >();
   const preparedLineageByTask = new Map<number, RequestLineageDecision>();
-  const pendingRunFirstByTask = new Map<number, number>();
+  const toolRequests = new Map<string, string>();
   const activeToolVerifiers = new Map<string, () => boolean>();
 
   function verifyPersistedRequest(
@@ -140,36 +139,30 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     return { ok: true, binding };
   }
 
-  function recordQueuedInputAnchor(params: {
-    runtimeEpoch: string;
-    conversationId: string;
-    piRequestId: string;
-    activeRunFirstEntryId: number;
-  }): void {
-    persistQueuedInputAnchor(options.govDb, {
-      ...params,
-      now: nowFn(),
-    });
+  // Pi defaults busy inputs to followUp. Capture the actual active run
+  // inside admission and bind by submission id before the scheduler can run.
+  async function admitInput(conv: Conversation, draft: SubmissionDraft, context: Context) {
+    const runtimeEpoch = options.getRuntimeEpoch();
+    const conversationId = String(conv.id);
+    return conv.commit(async tx => {
+      if (runtimeEpoch !== options.getRuntimeEpoch()) throw new Error("Runtime epoch changed");
+      const existing = draft.requestId && await tx.submissionByRequest(conv.id, draft.requestId);
+      if (existing) return existing.id;
+      const run = (await tx.doc(LiveDoc, conv.id)).run;
+      const first = run?.first;
+      const id = await conv.admit(tx, draft);
+      if (first !== undefined) {
+        const stored = persistQueuedInputAnchor(options.govDb, {
+          runtimeEpoch, conversationId, piRequestId: String(id), activeRunFirstEntryId: Number(first), now: nowFn(),
+        });
+        if (stored !== Number(first)) throw new Error("Conflicting queued input");
+      }
+      return id;
+    }, context);
   }
 
   function onRequestBound(handle: BoundRequestHandle): () => void {
     activeRequests.set(handle.requestId, handle);
-    const taskIdNum = Number(handle.binding.piTaskId);
-    const firstEntryId = Number.isFinite(taskIdNum) ? pendingRunFirstByTask.get(taskIdNum) : undefined;
-    if (firstEntryId !== undefined) {
-      pendingRunFirstByTask.delete(taskIdNum);
-      try {
-        persistRunFirstRequest(options.govDb, {
-          runtimeEpoch: handle.binding.runtimeEpoch,
-          conversationId: handle.binding.conversationId,
-          firstEntryId,
-          requestId: handle.requestId,
-          now: nowFn(),
-        });
-      } catch {
-        // If DB is closing, fail closed on subsequent rechecks.
-      }
-    }
     return () => {
       activeRequests.delete(handle.requestId);
     };
@@ -247,6 +240,31 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     const inherited = new Set<string>();
     let parentRoundKey: string | undefined;
 
+    let firstEntryId: number | undefined;
+    const denied = { ok: false, code: "disclosure_denied", reason: "Missing or invalid derived request authority." } as const;
+    const { runtimeEpoch: epoch, conversationId: conv } = info;
+    const db = options.govDb;
+    const worker = getWorkerExecutionRoot(db, epoch, conv);
+    if (worker) {
+      const parent = worker.parent_conversation_id;
+      const ids = derivedRequests(db, "worker", epoch, conv, parent);
+      if (!ids?.length && listConversationSources(db, epoch, parent).length) return denied;
+      for (const id of ids ?? []) {
+        const origin = readRequestAuthority(db, id);
+        if (!origin || origin.conversationId !== parent || origin.runtimeEpoch !== epoch ||
+            !verifyRequestAuthorityBinding(db, origin, { now: nowFn(), currentRuntimeEpoch: epoch }).ok) return denied;
+        inherited.add(id);
+      }
+    }
+    if (info.piTaskName === CompactionTask.definition.name) {
+      const ids = derivedRequests(db, "compact", epoch, conv, String(info.piTaskId));
+      if (!ids && listConversationSources(db, epoch, conv).length) return denied;
+      for (const id of ids ?? []) {
+        if (!verifyPersistedRequest(id, { runtimeEpoch: epoch, conversationId: conv }).ok) return denied;
+        inherited.add(id);
+      }
+    }
+
     // 1. Same-task retry continuity check (works synchronously even if beforeRequest was bypassed)
     const priorTaskReqId = readTaskFirstRequestId(
       options.govDb,
@@ -264,7 +282,6 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         return { ok: false, code: "disclosure_denied", reason: check.reason };
       }
       inherited.add(priorTaskReqId);
-      for (const id of check.binding.inheritedRequestIds) inherited.add(id);
     }
 
     // 2. For Pi GenerationTask (except isolated shadow-replay forks which pin their own single extension),
@@ -293,13 +310,12 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         }
         inherited.add(id);
       }
-      if (prepared.firstEntryId !== undefined) {
-        pendingRunFirstByTask.set(info.piTaskId, prepared.firstEntryId);
-      }
+      firstEntryId = prepared.firstEntryId;
     }
 
     return {
       ok: true,
+      ...(firstEntryId !== undefined ? { firstEntryId } : {}),
       ...(parentRoundKey ? { parentRoundKey } : {}),
       inheritedRequestIds: [...inherited].sort(),
     };
@@ -511,10 +527,12 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         }
         const taskKey = String(api.taskId);
         activeToolVerifiers.set(taskKey, auth.stillAuthorized);
+        if (auth.requestId) toolRequests.set(taskKey, auth.requestId);
         try {
           return await originalExecute(args, api, context);
         } finally {
           activeToolVerifiers.delete(taskKey);
+          toolRequests.delete(taskKey);
         }
       },
     };
@@ -534,7 +552,6 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           const taskId = Number(runtime.taskId);
           // Clear any prior decision before computing fresh lineage for this attempt.
           preparedLineageByTask.delete(taskId);
-          pendingRunFirstByTask.delete(taskId);
 
           const inherited = new Set<string>();
           let parentRoundKey: string | undefined;
@@ -545,6 +562,11 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
 
           // 1. Check same-task retry anchor (if this GenerationTask already attempted an earlier request)
           const priorTaskReq = readTaskFirstRequestId(options.govDb, epoch, convId, String(runtime.taskId));
+          if (!priorTaskReq && (live?.generation?.attempt ?? 1) > 1 &&
+              listConversationSources(options.govDb, epoch, convId).length) {
+            preparedLineageByTask.set(taskId, { ok: false, code: "disclosure_denied", reason: "Missing original retry binding." });
+            return { messages: [] };
+          }
           if (priorTaskReq) {
             const check = verifyPersistedRequest(priorTaskReq, {
               runtimeEpoch: epoch,
@@ -556,7 +578,6 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
               return { messages: [] };
             }
             inherited.add(priorTaskReq);
-            for (const id of check.binding.inheritedRequestIds) inherited.add(id);
           }
 
           // 2. Check active run's first-entry anchor (covers multi-turn runs, steer inputs, and continue!)
@@ -572,40 +593,22 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
                 return { messages: [] };
               }
               inherited.add(runAnchor);
-              for (const id of check.binding.inheritedRequestIds) inherited.add(id);
             }
           }
 
-          // 3. Check queued followUp input submitted while an earlier run was live
-          if (live?.run?.inputs?.length) {
-            const harness = options.getHarness();
-            const conv = harness ? await harness.conversation(runtime.conversationId, context) : undefined;
-            if (conv) {
-              for (const subId of live.run.inputs) {
-                // Check recent queued anchors if any chat_command matches this submissionId
-                const cmd = options.govDb.prepare(
-                  "SELECT pi_request_id FROM chat_commands WHERE runtime_epoch = ? AND conversation_id = ? AND submission_id = ? LIMIT 1",
-                ).get(epoch, convId, Number(subId)) as { pi_request_id: string } | undefined;
-                const activeRunFirstEntryId = cmd
-                  ? readQueuedInputAnchor(options.govDb, epoch, convId, cmd.pi_request_id)
-                  : null;
-                if (activeRunFirstEntryId !== null) {
-                  const queuedAnchor = readRunFirstRequestId(options.govDb, epoch, convId, activeRunFirstEntryId);
-                  if (queuedAnchor) {
-                    const check = verifyPersistedRequest(queuedAnchor, {
-                      runtimeEpoch: epoch,
-                      conversationId: convId,
-                    });
-                    if (!check.ok) {
-                      preparedLineageByTask.set(taskId, { ok: false, code: "disclosure_denied", reason: check.reason });
-                      return { messages: [] };
-                    }
-                    inherited.add(queuedAnchor);
-                    for (const id of check.binding.inheritedRequestIds) inherited.add(id);
-                  }
-                }
+          // 3. Submission IDs are available even before the chat command receipt.
+          for (const subId of live?.run?.inputs ?? []) {
+            const input = String(subId);
+            const first = readQueuedInputAnchor(options.govDb, epoch, convId, input);
+            if (first !== null) {
+              const anchor = readRunFirstRequestId(options.govDb, epoch, convId, first);
+              if (anchor) inherited.add(anchor);
+              else if (first !== runFirst && listConversationSources(options.govDb, epoch, convId).length) {
+                preparedLineageByTask.set(taskId, { ok: false, code: "disclosure_denied", reason: "Missing queued run binding." });
+                return { messages: [] };
               }
             }
+            for (const id of derivedRequests(options.govDb, "report", epoch, convId, input) ?? []) inherited.add(id);
           }
 
           // 4. Determine whether this request continues after a tool round OR via `continue` on an earlier failed run.
@@ -676,7 +679,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
               }
               parentRoundKey = toolRoundEntityId(epoch, convId, prevGenTaskId);
               inherited.add(round.requestId);
-              for (const id of check.binding.inheritedRequestIds) inherited.add(id);
+
             }
           } else if (runFirst === undefined) {
             // `type: "continue"` on a user message without a new placed user entry: check the newest user entry anchor!
@@ -694,7 +697,6 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
                   return { messages: [] };
                 }
                 inherited.add(continueAnchor);
-                for (const id of check.binding.inheritedRequestIds) inherited.add(id);
               }
             }
           }
@@ -815,10 +817,12 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         beforeCompact: async (_compaction, api, context) => {
           const epoch = options.getRuntimeEpoch();
           const convId = String(api.conversationId);
+          const ids = new Set<string>();
           const task = await readTaskRecord(undefined, api.taskId, context);
           if (task?.owner !== undefined) {
             const ownerReqId = readTaskFirstRequestId(options.govDb, epoch, convId, String(task.owner));
             if (ownerReqId) {
+              ids.add(ownerReqId);
               const check = verifyPersistedRequest(ownerReqId, { runtimeEpoch: epoch, conversationId: convId });
               if (!check.ok) return { kind: "decline" };
             }
@@ -829,8 +833,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
             if (runAnchor) {
               const check = verifyPersistedRequest(runAnchor, { runtimeEpoch: epoch, conversationId: convId });
               if (!check.ok) return { kind: "decline" };
+              ids.add(runAnchor);
             }
           }
+          derivedRequests(options.govDb, "compact", epoch, convId, String(api.taskId), { ids: [...ids], now: nowFn() });
           return undefined;
         },
       }),
@@ -845,9 +851,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     recheckActiveRequests,
     isRequestStillAuthorized,
     verifyToolTaskAuthority,
+    toolRequestId: id => toolRequests.get(id),
     isToolTaskStillAuthorizedSync,
     guardTool,
     guardTools,
-    recordQueuedInputAnchor,
+    admitInput,
   };
 }

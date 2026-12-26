@@ -1489,7 +1489,9 @@ export function verifyRecordedSourceAuthority(
     return { ok: false, code: "source_read_revoked", reason: "Recorded conversation source is missing or mismatched." };
   }
 
-  const liveRead = checkRecordedSourceReadStillAuthorized(db, {
+  const required: SourceReadGrantEvidence[] = [];
+  const liveRead = collectRecordedSourceReadAuthority(db, {
+    readChain: required,
     principalId: params.principalId,
     scopeId: params.scopeId,
     source: src,
@@ -1503,6 +1505,11 @@ export function verifyRecordedSourceAuthority(
       return { ok: false, code: "disclosure_denied", reason: "Vault disclosure unavailable." };
     }
     return { ok: false, code: "source_read_revoked", reason: liveRead.reason };
+  }
+
+  const nodes = (chain: SourceReadGrantEvidence[]) => chain.map(link => link.recordId).sort();
+  if (JSON.stringify(nodes(required)) !== JSON.stringify(nodes(evidence.readChain))) {
+    return { ok: false, code: "source_read_revoked", reason: "Incomplete original read chain." };
   }
 
   // Re-verify EVERY pinned read grant (including recursive parents): original grant_id MUST remain active AND still match!
