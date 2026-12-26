@@ -215,6 +215,7 @@ try {
       assert.equal(Boolean(last.markerHits?.[tool]), !paused, "tool availability");
       assert.equal(Boolean(last.markerHits?.[marker]), !paused, "authorized bytes");
       for (const name of ["memory_save","run_worker","workspace_write_managed"]) assert.ok(!last.markerHits?.[name]);
+      assert.equal((await call(route + "/workspace-access","POST",{runtimeEpoch,analysis:true},cookie)).status,409);
       if (!paused) {
         await fake.queue({ watchMarkers: [marker, tool, "workspace_write_managed", "tool_search"],
           scripts: [{ kind: "text", modelId: "fake-router-1", text: "Paused after reading." }] });

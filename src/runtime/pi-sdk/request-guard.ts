@@ -11,7 +11,6 @@ import {
   type Conversation,
   type SubmissionDraft,
   type SubmissionId,
-  type ConversationId,
   type EntryId,
   type EntryRecord,
   type Extension,

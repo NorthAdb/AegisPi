@@ -17,6 +17,10 @@ export function scopeAllows(db: DatabaseSync, scopeId: string, name: string) {
 type Auth = { principalId: string; scopeId: string; runtimeEpoch: string; conversationId: string };
 export type ToolCheck = (id: string, name: string, nested?: boolean) => boolean;
 
+function configured(value:object | undefined) {
+  return typeof value === "function" ? !!value() : !!value;
+}
+
 // Pi decides which installed definitions to offer. Never extend that set here.
 export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (id:string) => Auth,
   mcp: () => CustomMcpRegistry | undefined, sandbox: (id:string) => boolean): ToolCheck {
@@ -35,6 +39,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
     if (workflowNames.has(name)) return true; // Existing workflow contract uses conversation access.
     if (!scopeAllows(db, auth.scopeId, name)) return false;
     switch (name) {
+      case "skill_read_body": return !!config.skillsEnabled;
       case "skill_run_script": return false; // No verified sandbox input snapshot in this adapter.
       case "worker_run_sandbox_job": return sandbox(id);
       case "workspace_read_file": case "workspace_list_files":
@@ -43,9 +48,9 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
       case "workspace_write_managed": return !!config.workspaceWriteHandler;
       case "web_search": return !!config.webSearch?.status().provider;
       case CODEMODE_TOOL_NAME: return !!config.codeModeEnabled;
-      case "mail_list_recent": case "mail_read_latest": return !!config.imapEndpoint;
-      case "github_read_file": return !!config.githubMcpBridge;
-      case "github_write_file": return !!config.githubWriteMcpBridge;
+      case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
+      case "github_read_file": return configured(config.githubMcpBridge);
+      case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);
       default: return true;
     }
   };
@@ -67,6 +72,7 @@ export function projectTools(context: Context, id: string, check: ToolCheck): Co
       return {...m,content:[{type:"text" as const,text:"Search complete. Use the currently offered tools."}]};
     if (m.role !== "system") return m;
     const sections = {...m.sections};
+    if (!allowed("skill_read_body")) delete sections["aegis-skills"];
     if (!allowed(CODEMODE_TOOL_NAME)) delete sections.codemode;
     if (!allowed("workspace_read_file") && !allowed("workspace_list_files")) delete sections["aegis-workspace-policy"];
     return {...m, sections, toolsAdded:m.toolsAdded?.filter(t => allowed(t.name)),

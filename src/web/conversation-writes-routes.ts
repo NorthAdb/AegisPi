@@ -244,6 +244,8 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
     if (body.analysis !== undefined) {
       if (body.analysis !== true || body.paused !== undefined) return c.json({ok:false},400);
       if ((await host.readConversationMessages(owner.conversationId)).length ||
+          host.govDb.prepare("SELECT 1 FROM chat_commands WHERE runtime_epoch=? AND conversation_id=? LIMIT 1")
+            .get(owner.runtimeEpoch,owner.conversationId) ||
           !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId) ||
           owner.runtimeEpoch !== host.runtimeEpoch) return c.json({ok:false},409);
       restrictToAnalysis(host.govDb, owner);

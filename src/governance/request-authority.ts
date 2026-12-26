@@ -23,11 +23,6 @@ export const RUN_FIRST_REQUEST_EVENT_KEY = "run:v1";
 export const QUEUED_INPUT_ANCHOR_EVENT_KEY = "queued:v1";
 export const TOOL_ROUND_EVENT_KEY = "round:v1";
 
-export const INTERNAL_AUTHORITY_ENTITY_TYPES: ReadonlySet<string> = new Set([
-  REQUEST_AUTHORITY_ENTITY_TYPE,
-  TOOL_ROUND_AUTHORITY_ENTITY_TYPE,
-]);
-
 export interface RequestAuthorityBinding {
   v: 1;
   requestId: string;

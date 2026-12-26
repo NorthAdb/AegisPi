@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { ensureScope } from "../../src/governance/approvals.ts";
+import { upgradeStage2ScopeAllowedTools } from "../../src/governance/rules.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -224,6 +226,32 @@ try {
 
     const loaded = (await conv.agent(BACKGROUND_CONTEXT)).tools.find(t => t.name === "web_search");
     assert.ok(loaded);
+    const scope = host.govDb.prepare("UPDATE scopes SET allowed_tools_json=? WHERE scope_id='scope:default'");
+    const original = host.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id='scope:default'").get()!;
+    const requiredTools = JSON.parse(String(original.allowed_tools_json)) as string[];
+    assert.ok(requiredTools.includes("web_search"));
+    for (const name of ["delegate","result","write_file","run_command"]) assert.ok(!requiredTools.includes(name));
+    for (const [suffix,allowedTools,upgrade] of [
+      ["old",["send_email","run_worker"],true], ["pruned",["send_email"],false], ["wildcard",["*"],false],
+    ] as const) {
+      const scopeId = "scope:test-"+suffix;
+      ensureScope(host.govDb,{scopeId,allowedPrincipals:["owner"],allowedTools:[...allowedTools],allowedTargets:["*"]});
+      const params = {scopeId,stage:3,now:Date.now(),requiredTools};
+      assert.equal(upgradeStage2ScopeAllowedTools(host.govDb,params),upgrade);
+      assert.equal(upgradeStage2ScopeAllowedTools(host.govDb,params),false);
+      const stored: string = String(host.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=?")
+        .get(scopeId)?.allowed_tools_json);
+      assert.deepEqual(JSON.parse(stored),upgrade ? requiredTools : allowedTools);
+    }
+    const can = host.canUseTool.bind(host,String(conv.id));
+    for (const allowed of [[], ["*"],["web_search"],["send_email"],["web_fetch"]]) {
+      scope.run(JSON.stringify(allowed));
+      assert.equal(can("web_search"),allowed.includes("*") || allowed.includes("web_search"));
+      assert.equal(can("send_email"),allowed.includes("send_email"));
+      assert.equal(can("worker_run_sandbox_job"),false);
+      assert.equal(can("skill_run_script"),false);
+    }
+    scope.run(original.allowed_tools_json!);
     const marker = "Search the web with the operator";
     for (const permitted of [true, false]) {
       if (!permitted) host.govDb.prepare("UPDATE scopes SET allowed_tools_json='[]' WHERE scope_id='scope:default'").run();

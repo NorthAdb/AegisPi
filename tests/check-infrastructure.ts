@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { resolve, dirname } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
 import { withSuiteDirectories } from "./support/cli-helpers.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { signedScript } from "./support/visual-evidence.ts";
 import { checks } from "./check.ts";
 import assert from "node:assert/strict";
@@ -49,6 +50,18 @@ function verifyDelta(commands: string[]) {
 }
 verifyDelta(delta);
 assert.throws(() => verifyDelta(delta.slice(1)));
+assert.throws(() => verifyDelta([delta[0]+" --wrong",...delta.slice(1)]));
+// Run the real selector against a disposable failing first child. No CI summary writes.
+await withSuiteDirectories("permissions", async dir => {
+  const first = resolve(dir,delta[0]!);
+  mkdirSync(dirname(first),{recursive:true});
+  writeFileSync(first,"process.exitCode = 7;\n");
+  const child = spawnSync(process.execPath,[resolve("tests/check.ts"),"v5-ci","--run"],{
+    cwd:dir,env:{...process.env,GITHUB_STEP_SUMMARY:""},encoding:"utf8",windowsHide:true,
+  });
+  assert.equal(child.status,7,child.stderr);
+  assert.ok(child.stdout.includes(`通过 0/${delta.length}，失败 1，未运行 ${delta.length-1}`));
+}, { keepData:false });
 assert.throws(() => verifyDelta([...delta,delta[0]!]));
 assert.equal(workflow.match(/run: node tests\/check\.ts v5-ci --run\s*$/gm)?.length,1);
 const windows = [...checks["compatibility-ci"].slice(1), ...v41, ...delta];
