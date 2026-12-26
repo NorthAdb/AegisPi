@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　已制定，M0–M8 均未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照已通过](#m0-evidence)，M1–M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -331,7 +331,7 @@
 
 ## 十四、交接与验收记录
 
-每批交一份可独立复核的摘要，优先沿用现有报告和下表，不新建跟踪服务。原始证据在隔离目录保留。首次失败、修复和重试各占独立记录。未开始、进行中、阻塞、待验、通过、失败按实际状态填写。当前所有批次均为未开始。批次内按 V 编号记录结果，同一编号涉及多个场景时标清已覆盖和后移的部分。
+每批交一份可独立复核的摘要，优先沿用现有报告和下表，不新建跟踪服务。原始证据在隔离目录保留。首次失败、修复和重试各占独立记录。未开始、进行中、阻塞、待验、通过、失败按实际状态填写。各批状态见下表。批次内按 V 编号记录结果，同一编号涉及多个场景时标清已覆盖和后移的部分。
 
 | 字段 | 必填内容 |
 |---|---|
@@ -344,7 +344,34 @@
 
 | 批次与编号 | 状态、平台与提交 | 命令、夹具及退出码 | 独立期望与实测 | 首败、复验与证据 | 后续 |
 |---|---|---|---|---|---|
-| M0 · V01 | 未开始 | 未执行 | 待核旧版起点、判定器正负例 | 无 | 等待开发授权 |
+| M0 · V01 | 旧版技术对照通过，Windows 和 WSL，基于 `ffd101c` | `node tests/check.ts v5-m0 --run` 各 0 | 各 3/3，四正三十反，恢复两轮 | [首败与复验](#m0-evidence) | M1 可使用独立副本，真实 H1 待验 |
+
+<a id="m0-evidence"></a>
+
+### M0 · V01 对照记录（2026-12-26，UTC+8）
+
+**身份与重建。** 干净的 `codex/v5.0.0` 从 `ffd101ce3c671b0aa1f04ec06bc13665d11e5201` 开始，树 `17e37a2167835d297579e132f53d521c309486b6`。与 `35dc5e6` 相比仅有文档变更，含 `5318c41`。在完整旧检出上增加本批 [评测目录](../../evals/v5-m0/) 和 [命令登记](../../tests/check.ts)，未改 src、配置默认值、依赖或锁。复建时检出本批提交，按[旧版对照步骤](../../tests/README.md#v5-m0-旧版对照)执行。业务代码升级后仍从该提交建旧库。
+
+两端实测 Node 22.23.5、SQLite 3.54.1、npm 10.9.9、六包均 1.10.0。Windows 从 `D:\AegisPi\tools\node-v22.23.5` 取 node.exe 和 npm.cmd，WSL 从 `/var/tmp/aegis-h8.rF3yGloY/node-v22.23.5-linux-x64/bin` 取 node 和 npm。对照 Git 原件检查两份锁文件，Windows 文件 SHA-256 分别为 `f3a4f7e06b22afe1c53c9cfdb31c7574d8f032468106eb60d5c415aeb2a86006`、`0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929`。原始证据根为本机仓库同级 `.validation-v5/M0-ffd101c/`，只归档摘要。
+
+| 平台和时间 | 命令与退出码 | 观测、首败和处置 |
+|---|---|---|
+| Windows 17:06–17:11 · baseline.log | `npm ci --no-audit --no-fund`、加 `--prefix web`、`npm run typecheck --prefix web` 各 0，`npm run test:foundation` 1 | 后端类型、分层、冻结指纹、锁和 Web 构建通过。S4 在旧宿主降级保护处失败，未确定更具体诱因 |
+| Windows 17:11–17:27 · retry.log | 指定隔离 TEMP/TMP，`npm run test:foundation` 1 | S1–S5、SDK 兼容、DPAPI、审批 9 例、效果恢复、权限矩阵 25/25 通过。工作区 4/5，连接器脱敏报 fetch failed。凭据命中 0，Docker 回收容器及卷各 5、残留 0 |
+| Windows 17:27–17:29 · retry.log、m0.log | 依次 `node tests/runtime/pinned-cancellation.ts`、`model-reload.ts`、`native-thinking.ts`（同目录）、`node tests/governance/storage-and-budget.ts`，另单跑 `node tests/security/connector-redaction.ts`，各 0 | 三次在途重启、思考档 8 请求、三池、配对损坏、回环连接器脱敏通过。未复现 fetch 失败，整套命令没有一次全绿，保留为基线风险 |
+| Windows 17:11、17:29 · pair-171115.log、m0.log | 初稿 `node tests/migration/v5-baseline.ts` 1，迁入 evals 后 `node tests/check.ts v5-m0 --run` 1 | 先缺记忆写入主体，后用无来源接口读关联项目被拒。改为操作者写入，保留拒绝断言并用来源不可见的项目接口读独立决定 |
+| Windows 17:29–17:30 · m0.log、m02.log、quick.log、audit.log | `node tests/check.ts quick --run` 1 → 0，`node tests/check.ts v5-m0 --run` 0，`npm run typecheck` 0 | 独立克隆缺归档对象，从本地补取 `1c6623c` 后 quick 3/3。M0 3/3，独立复算和治理库只读复查退出 0 |
+| Windows 17:35–17:38 · cli.log、final.log、audit-final.log、cli-final.log | `node src/index.ts --data-dir <隔离目录> --verify-paired-backup <样本>`，原件三组 1，改用副本三组 0、错配 1。重跑 v5-m0、typecheck、`node tests/suites/regression.ts --check-foundation`、独立复算各 0 | 旧 SDK 在查身份时运行迁移检查，直接开只读库报 SQLITE_READONLY。改成先封存再逐次复制，仅副本可写。恢复、再开和 CLI 验备均从副本通过 |
+| WSL Ubuntu 24.04 17:31–17:36 · linux.log、linux2.log | 两次安装同 Windows 加 `--offline`，根 0，Web 1 → 0。补齐原锁缓存后 `npm run build --prefix web`、`npm run typecheck`、quick、v5-m0、`npm run test:sdk-compat`、`node tests/security/cross-platform-credentials.ts`、取消、热切换均 0 | Web 首缺 yaml 2.9.1。S1–S5、Linux 凭据、快速检查 3/3、M0 3/3。存储专项首次在 Docker 建卷时退出 1 |
+| WSL 17:38–17:40 · linux3.log | 新封存流程再跑 v5-m0 3/3、typecheck、--check-foundation、storage-and-budget.ts，均 0 | WSL 的 docker 包装依赖 docker.exe，隔离 PATH 缺失。只在测试目录链接现有 Docker Desktop 29.9.2 CLI，孤儿资源 0。WSL 原件在 `/var/tmp/aegis-m0-ffd101c/tmp/aegis-v5-pair-DHei8G/` |
+
+**恢复依据。** Windows 原件在证据根 `tmp/aegis-v5-pair-MOyVXU/`。按 [baseline.ts](../../evals/v5-m0/baseline.ts) 由真实 submitChatCommand 经回环工具调用停在待决定，关闭宿主后用治理层备份与 Pi 公开检查点、身份接口验备。只读 `original` 保留库外配置、原文和 Wiki，`waiting` 双库摘要按治理、执行顺序为 `19e8f3c426e262eb0274549d63fb2bb54006071b209e5ae71971f68992689e49`、`de6a5dea6d36f860ab510bd1e321436e0882cae65c76c5b56991fa7c70842951`。每次用 restorePairedBackupSnapshot 恢复到新目录，再复制库外文件。空库 `empty` 和混入空治理库的 `wrong` 分别作新建和拒绝对照。
+
+冷启动保留 v25、项目修订 2、旧通配、会话来源、记忆墓碑、待审 Wiki 及关联条目、待审批各一，临时确认未继承。claim 后未调用连接器，以恢复入口得到 UNKNOWN。两分支均有 HELD 10 微美元和 UNKNOWN 各一。由 waiting 独立副本停机答复生成 `answered`，答复前后待投递 0 → 1，消费均 0。两份独立恢复各消费一次、各新增一次回环请求，再开无重复。禁止向真端点补发。
+
+**H1、H8、H9 与 ADR-0027–0030 的局限。** 仅验证升级前条件和判定器。T1 以新合成明细复现两版判据，独立按单号去重、作废和退款复算东 13005、西 1500 或 −1。T2 使用同目录 Node 原命令实跑红绿，拒绝改测、换命令、过拟合和旧回执。T3 只验结构化事实序列，未自然跨周。4 个正例、30 个反例，另测错误 PATH 与同名目录。每端一轮、恢复两份，T2 单命令 10 秒，真实请求和费用上限均零。公开输入见 [tasks.ts](../../evals/v5-m0/tasks.ts)，两套私有变体按转换和跨文件修复分开，题目、答案和摘要仅本地留存。
+
+A 用 `npm pack --ignore-scripts --json @earendil-works/pi-coding-agent@1.10.0` 保留原包（SHA-512 Base64 `9300XHCA+1ZeRH8QeDhA2JVKhDhRAtyUZ5/goIzDMy0dfmNH+K4/wtLZczrSy10KyULW3c2a6E8XLmHqr6rArg==`），B 用 `git archive v4.1.0` 固定 `57c41cf`，均未运行真实题。后续获授权才按[取样约定](#tasks)锁定接收方、同模型与思考档、网络、时限和预算，每个可比条件每题一次。T3 对 A 不可比。原生 Linux、CI、跨版本升级、真实连接器和模型缺测，不能签发候选。
 
 **换人或换模型时**，一并列出当前分支、未提交工作、已验证的最后提交、需要保护的隔离目录、是否仍有进程及不确定副作用。下一位接手者先核缺口再做下一批，不自动重跑付费调用、未决命令或外部操作。禁止把报告写成一串无证据的 PASS。
 
