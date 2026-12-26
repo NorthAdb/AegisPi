@@ -1,8 +1,9 @@
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, truncateSync } from "node:fs";
 import path from "node:path";
+import { checkGeneration } from "../../src/governance/generation.ts";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { TaskId } from "@earendil-works/pi-durable";
@@ -1246,11 +1247,25 @@ export async function testR1Attribution(rootDir: string): Promise<MatrixCaseResu
   }
 }
 
+// Fault injection on a closed synthetic pair only. Missing files stop at
+// generation admission. In-place loss must still reach the paired check.
+export function simulateTraceLoss(dataDir: string) {
+  const trace = path.join(dataDir, "pi-durable.sqlite");
+  const away = trace + ".away";
+  assert.equal(checkGeneration(dataDir), "current");
+  renameSync(trace, away);
+  try { assert.throws(() => checkGeneration(dataDir), /generation mismatch/); }
+  finally { renameSync(away, trace); }
+  truncateSync(trace);
+  for (const suffix of ["-wal","-shm"]) rmSync(trace + suffix, { force: true });
+  assert.equal(checkGeneration(dataDir), "current");
+}
+
 /**
- * R3 / G1: Epoch-scoped conversation ACLs across trace DB replacement & numeric conversation ID reuse.
+ * R3 / G1: Epoch-scoped conversation ACLs across in-place trace loss & numeric conversation ID reuse.
  * Two principals (alice -> scope:alice, bob -> scope:bob):
  * - Under ep1: alice owns conversation ID N (with governance proposal & budget reservation).
- * - Trace DB is replaced & epoch rotates to ep2; Pi reuses the EXACT SAME numeric conversation ID N for bob!
+ * - Trace DB loses its contents & epoch rotates to ep2; Pi reuses the EXACT SAME numeric conversation ID N for bob!
  * - Verify:
  *   1. alice gets 403 on active-epoch snapshot/chat/compact for ID N;
  *   2. alice gets 200 on ?epoch=<ep1> seeing ONLY her historical ep1 governance rows and messages=[] (zero bob transcript leak);
@@ -1363,9 +1378,7 @@ export async function testR3EpochAcl(rootDir: string): Promise<MatrixCaseResult>
     }
 
     // Phase 2: Replace pi-durable.sqlite with fresh empty DB -> detect mismatch & rotate to ep2!
-    rmSync(path.join(dataDir, "pi-durable.sqlite"), { force: true });
-    rmSync(path.join(dataDir, "pi-durable.sqlite-wal"), { force: true });
-    rmSync(path.join(dataDir, "pi-durable.sqlite-shm"), { force: true });
+    simulateTraceLoss(dataDir);
 
     await fakeModel.queue({
       clear: true,
@@ -1828,9 +1841,7 @@ export async function testR3LegacyUpgrade(rootDir: string): Promise<MatrixCaseRe
     }
 
     // Phase 2: Replace pi-durable.sqlite, rotate epoch, and verify reused numeric conversation ID coexistence & isolation
-    rmSync(path.join(dataDir, "pi-durable.sqlite"), { force: true });
-    rmSync(path.join(dataDir, "pi-durable.sqlite-wal"), { force: true });
-    rmSync(path.join(dataDir, "pi-durable.sqlite-shm"), { force: true });
+    simulateTraceLoss(dataDir);
 
     await fakeModel.queue({
       clear: true,

@@ -1,3 +1,4 @@
+import { projectAtSeam } from "../../evals/v5-m3/seam.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -480,33 +481,41 @@ try {
       assert.ok(srv.received.at(-1)!.body.includes("doc1.md"), "codemode nested read should succeed when authorized");
 
       // Revoked Code Mode nested call: revoke+regrant deterministically between nested call 1 and nested call 2!
-      srv.clear();
-      const cCodeRev = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
-      const { discGrant: gCodeRev } = seedWorkspaceSource(host, String(cCodeRev.id), wsDir, "doc1.md", "DOC1_SECRET_CONTENT", srv.baseUrl);
-      const beforeCodeRev = srv.received.length;
-      let nestedRevokeTriggered = false;
-      onNestedAfterTool = () => {
-        nestedRevokeTriggered = true;
-        revokeModelDisclosureGrant(host.govDb, { grantId: gCodeRev.grant_id, reason: "code_nested_revoke", now: Date.now() });
-        grantModelDisclosure(host.govDb, {
-          principalId: "owner", scopeId: "scope:default", sourceType: "workspace_read",
-          sourceId: workspaceModelSourceId("workspace:doc1.md", dCode, wsDir),
-          provider: "fake-local", modelId: "m1", baseUrl: srv.baseUrl, slotName: "*", now: Date.now() + 1,
-        });
-      };
-      srv.enqueue(
-        {
-          firstText: "Run codemode then revoke",
-          toolCalls: [{ id: "call_0", name: "codemode", arguments: { code: "const a = await tools.workspace_list_files({}); const b = await tools.workspace_read_file({ path: 'doc1.md' }); return JSON.stringify({ a, b });" } }],
-        },
-        { firstText: "SHOULD_NOT_CONTINUE_CODEMODE" },
-      );
-      await host.submitChatCommand({ principalId: "owner", runtimeEpoch: host.runtimeEpoch, conversationId: String(cCodeRev.id), chatKey: "code-rev", content: "Nested revoke" });
-      await waitIdle(host, cCodeRev.id);
-      assert.equal(nestedRevokeTriggered, true, "revoke must have triggered between nested calls");
-      assert.equal(srv.received.length - beforeCodeRev, 1, "revoked codemode nested call must NOT send follow-up round");
-      assert.equal(JSON.stringify(await host.readConversationMessages(String(cCodeRev.id))).includes("DOC1_SECRET_CONTENT"), false, "nested workspace_read_file must NOT have delivered doc1.md after revocation");
-      assert.ok(gCode.grant_id);
+      for (const project of [false,true]) {
+        srv.clear();
+        const cCodeRev = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
+        const { discGrant: gCodeRev } = seedWorkspaceSource(host, String(cCodeRev.id), wsDir, "doc1.md", "DOC1_SECRET_CONTENT", srv.baseUrl);
+        const revokeChoice = project ? projectAtSeam(host,String(cCodeRev.id),srv.baseUrl) : undefined;
+        const beforeCodeRev = srv.received.length;
+        let nestedRevokeTriggered = false;
+        onNestedAfterTool = () => {
+          if (revokeChoice) {
+            revokeChoice();
+            nestedRevokeTriggered = true;
+            return;
+          }
+          revokeModelDisclosureGrant(host.govDb, { grantId: gCodeRev.grant_id, reason: "code_nested_revoke", now: Date.now() });
+          grantModelDisclosure(host.govDb, {
+            principalId: "owner", scopeId: "scope:default", sourceType: "workspace_read",
+            sourceId: workspaceModelSourceId("workspace:doc1.md", dCode, wsDir),
+            provider: "fake-local", modelId: "m1", baseUrl: srv.baseUrl, slotName: "*", now: Date.now() + 1,
+          });
+          nestedRevokeTriggered = true;
+        };
+        srv.enqueue(
+          {
+            firstText: "Run codemode then revoke",
+            toolCalls: [{ id: "call_0", name: "codemode", arguments: { code: "const a = await tools.workspace_list_files({}); const b = await tools.workspace_read_file({ path: 'doc1.md' }); return JSON.stringify({ a, b });" } }],
+          },
+          { firstText: "SHOULD_NOT_CONTINUE_CODEMODE" },
+        );
+        await host.submitChatCommand({ principalId: "owner", runtimeEpoch: host.runtimeEpoch, conversationId: String(cCodeRev.id), chatKey: project ? "code-project" : "code-rev", content: "Nested revoke" });
+        await waitIdle(host, cCodeRev.id);
+        assert.equal(nestedRevokeTriggered, true, "revoke must have triggered between nested calls");
+        assert.equal(srv.received.length - beforeCodeRev, 1, "revoked codemode nested call must NOT send follow-up round");
+        assert.equal(JSON.stringify(await host.readConversationMessages(String(cCodeRev.id))).includes("DOC1_SECRET_CONTENT"), false, "nested workspace_read_file must NOT have delivered doc1.md after revocation");
+        assert.ok(gCode.grant_id);
+      }
     } finally {
       await host.close();
       await srv.close();

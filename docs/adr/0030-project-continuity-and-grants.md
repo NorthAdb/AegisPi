@@ -2,7 +2,7 @@
 
 **2026-12-26 采纳，目标 v5.0，M3a 实施存储和配对恢复，尚未开放用户入口。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
 
-**实施与精简验收。** [M3a 隔离验证](../planning/V5-IMPLEMENTATION.md#m3a-evidence)。[V25](../planning/V5-IMPLEMENTATION.md#trim3)区分新执行的持久选择、临时确认和原请求证据。见[撤权时序](../planning/V5-PROPOSAL.md#fig5a)和[按项目接续](../planning/V5-PROPOSAL.md#fig7)。[V26](../planning/V5-IMPLEMENTATION.md#trim4)合并接续操作，仍分开核实摘要与原句的用途。
+**实施与精简验收。** [M3a 隔离验证](../planning/V5-IMPLEMENTATION.md#m3a-evidence)与 [M3b 原依据复核](../planning/V5-IMPLEMENTATION.md#m3b-evidence)。[V25](../planning/V5-IMPLEMENTATION.md#trim3)区分新执行的持久选择、临时确认和原请求证据。见[撤权时序](../planning/V5-PROPOSAL.md#fig5a)和[按项目接续](../planning/V5-PROPOSAL.md#fig7)。[V26](../planning/V5-IMPLEMENTATION.md#trim4)合并接续操作，仍分开核实摘要与原句的用途。
 
 ## 为什么只扩一小段
 

@@ -39,6 +39,8 @@ try {
         assert.equal(initial.revision, 1);
         if (reopen) assert.equal(initial.projectId, projectId);
         else projectId = initial.projectId;
+        assert.equal((await save({action:"continuity",receipt:"internal",projectId,expectedRevision:1,
+          choice:{kind:"bind",root:"synthetic"}})).status,403);
         const view = await post("projects/list", {}, cookie);
         assert.equal(view.headers.get("cache-control"), "no-store");
         assert.equal((await view.json()).projects.length, 1);

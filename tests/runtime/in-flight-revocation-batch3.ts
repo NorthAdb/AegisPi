@@ -1,3 +1,4 @@
+import { projectAtSeam } from "../../evals/v5-m3/seam.ts";
 import { compareRecovery, oldInstallation, transfer } from "../../evals/v5-m1/cross.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -222,6 +223,7 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
     const conv = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
     convIdStr = String(conv.id);
     const { digest, sourceId, readGrant, discGrant } = seedWorkspaceSource(host, convIdStr, wsDir, baseUrl);
+    if (path.basename(caseDir)==="project") projectAtSeam(host,convIdStr,baseUrl);
     meta = {
       conversationId: convIdStr,
       runtimeEpoch: host.runtimeEpoch,
@@ -416,6 +418,7 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
       ],
       beforeResume: (h) => {
         const now = Date.now();
+        if (scenario === "project") projectAtSeam(h,cut.conversationId,baseUrl,true)();
         if (scenario === "retry-legacy") {
           // Preserve the Pi retry checkpoint but remove all host v4.1.1 proofs.
           h.govDb.prepare("DELETE FROM audit_events WHERE entity_type = 'internal_request_authority'").run();
@@ -529,7 +532,9 @@ async function runController() {
       ["c2", 0, 0],
       ["c3", 0, 0],
       ["c4", 0, 0],
+      ["project", 0, 0],
     ] as const) {
+      if (old && scenario === "project") continue; // No v26 choice in a v25 cut.
       const caseDir = path.join(workDir, scenario);
       mkdirSync(caseDir, { recursive: true });
       srv.clear();
@@ -563,7 +568,7 @@ async function runController() {
       } else {
         assert.equal(res.afterToolResults[0].isError, true);
         assert.equal(res.afterToolResults[0].text, "disclosure_denied");
-        if (scenario === "c2") {
+        if (scenario === "c2" || scenario === "project") {
           assert.equal(res.currentDiscOk, true, "C2 current disclosure check IS allowed after re-grant, yet old task MUST stay blocked!");
         }
       }

@@ -1,10 +1,14 @@
+import { ProjectError, projectEntries, projectContext, projectVersion } from "./project-fields.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { notifyProjectChange } from "./project-disclosure.ts";
+import { changeChoice, type Choice } from "./continuity.ts";
 import { hasActiveScopeAccess } from "./access.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 import { scanMemoryText } from "./scanner.ts";
 import { addLink, detach, readLinks, type SourceAccess } from "./project-links.ts";
 
+export { ProjectError };
 export interface ProjectOwner { principalId: string; scopeId: string }
 export interface DecisionMatch {
   subject: string;
@@ -34,6 +38,7 @@ export type ProjectCommand = { receipt: string } & (
     | { action: "entries"; entries: ProjectEntryInput[] }
     | { action: "link"; source: {kind:string; id:string; version:string}; excerpt?:string; fromLinkId?:string }
     | { action: "unlink"; linkId:string }
+    | { action: "continuity"; choice: Choice }
     | { action: "alerts"; enabled:boolean }
     | { action: "handle"; impactId:string; disposition:"kept"|"ignored" }
   ))
@@ -41,13 +46,6 @@ export type ProjectCommand = { receipt: string } & (
 export type ProjectAction = ProjectCommand["action"] | "read" | "list";
 type Authorize = (owner: ProjectOwner, action: ProjectAction, projectId: string | null) => boolean;
 
-export class ProjectError extends Error {
-  readonly status: 400 | 403 | 404 | 409;
-  constructor(status: ProjectError["status"], code: string) {
-    super(code);
-    this.status = status;
-  }
-}
 function check(condition: unknown): asserts condition {
   if (!condition) throw new ProjectError(400, "invalid_project_input");
 }
@@ -57,7 +55,7 @@ function field(value: string, max: number, empty = false) {
 }
 function validate(command: ProjectCommand) {
   check(command && typeof command.receipt === "string" && /^[a-zA-Z0-9_.:-]{1,128}$/.test(command.receipt));
-  check(["create", "edit", "archive", "restore", "entries","link","unlink","alerts","handle"].includes(command.action));
+  check(["create", "edit", "archive", "restore", "entries","link","unlink","alerts","handle","continuity"].includes(command.action));
   // Reject source-bearing payloads rather than silently losing their dependencies.
   const keys = ["action", "receipt"];
   if (command.action !== "create") keys.push("projectId", "expectedRevision");
@@ -80,6 +78,7 @@ function validate(command: ProjectCommand) {
     }
   }
   if (command.action === "unlink") { keys.push("linkId"); field(command.linkId, 128); }
+  if (command.action === "continuity") keys.push("choice");
   if (command.action === "alerts") { keys.push("enabled"); check(typeof command.enabled === "boolean"); }
   if (command.action === "handle") {
     keys.push("impactId","disposition");
@@ -136,9 +135,6 @@ interface Project extends Metadata {
   createdAt: number;
   updatedAt: number;
 }
-type Entry = Omit<ProjectEntryInput, "expectedVersion" | "match"> & {
-  entryId: string; version: number; revision: number; createdAt: number; matchJson: string | null;
-};
 // Even detached dependencies prevent a downgrade to manual text.
 const owned = `SELECT project_id projectId,name,goal,status,state_revision revision,alerts_enabled alertsEnabled,
   vault_binding binding,created_at createdAt,updated_at updatedAt FROM projects p WHERE principal_id=? AND scope_id=?`;
@@ -190,23 +186,14 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
         const {binding,...project} = find(owner, projectId);
         const vaultUnavailable = !!binding && binding !== access?.binding();
         const links = access ? readLinks(db, projectId, access) : null;
-        const linked = new Set(db.prepare("SELECT entry_id FROM project_sources WHERE project_id=? AND entry_id IS NOT NULL")
-          .all(projectId).map(r => String(r.entry_id)));
-        const rows = db.prepare(`SELECT entry_id entryId,version,revision,kind,status,origin,body,reason,
-          conditions,match_json matchJson,created_at createdAt FROM project_entries
-          WHERE project_id=? ORDER BY revision DESC,rowid`).all(projectId) as unknown as Entry[];
-        const history = rows.filter(e => !linked.has(e.entryId) || links?.visibleEntries.has(e.entryId))
-          .map(({ matchJson, ...e }) => ({ ...e, linked: linked.has(e.entryId),
-          match: matchJson ? JSON.parse(matchJson) as DecisionMatch : null }));
-        const seen = new Set<string>();
-        const entries = history.filter(e => !seen.has(e.entryId) && seen.add(e.entryId));
+        const { history, entries } = projectEntries(db, projectId, links?.visibleEntries);
         return { ...project, vaultUnavailable, entries, history, sources: links?.sources ?? [], impacts: links?.impacts ?? [] };
       });
     },
     save(owner: ProjectOwner, command: ProjectCommand) {
       validate(command);
       const digest = sha256Hex(canonicalJson(command));
-      return withImmediateTx(db, () => {
+      const saved = withImmediateTx(db, () => {
         const { principalId, scopeId } = owner;
         const { action, receipt } = command;
         requireAccess(owner, action, action === "create" ? null : command.projectId);
@@ -248,6 +235,15 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
             WHERE project_id=? AND state_revision=?`).run(meta.name, meta.goal, action === "archive" ? "archived" : "active",
               now, revision, binding ?? null, action === "alerts" ? Number(command.enabled) : old.alertsEnabled, projectId, old.revision);
           if (result.changes !== 1) throw new ProjectError(409, "project_changed");
+          if (action === "continuity") {
+            const {choice} = command;
+            if (choice.kind==="grant" && choice.operation==="background") {
+              const data = projectContext({...old,entries:projectEntries(db,projectId).entries});
+              if (old.binding || choice.version!==projectVersion(db,projectId,data))
+                throw new ProjectError(409,"project_changed");
+            }
+            changeChoice(db, owner, projectId, revision, choice, now);
+          }
           if (action === "entries") for (const e of command.entries) append(projectId, revision, e, now);
           if (action === "link" && source) {
             if (source.kind === "conversation" && db.prepare(`SELECT 1 FROM project_sources WHERE kind='conversation'
@@ -284,6 +280,8 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
           VALUES(?,?,?,?,?,?,?,?)`).run(principalId, scopeId, receipt, digest, projectId, revision, action, now);
         return { projectId, revision };
       });
+      if (["edit","entries","unlink","archive","continuity"].includes(command.action)) notifyProjectChange(db);
+      return saved;
     },
   };
 }

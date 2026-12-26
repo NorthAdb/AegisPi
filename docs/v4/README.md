@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-**在 v5 分支接手时**，先查 [M3a 治理迁移和配对恢复](../planning/V5-IMPLEMENTATION.md#m3a-evidence)。M3b 的用途与原依据单独验收。后续按[批次依赖](../planning/V5-IMPLEMENTATION.md#batches)执行[逐批精简](../planning/V5-IMPLEMENTATION.md#reduction)，[M7.5](../planning/V5-IMPLEMENTATION.md#m75) 收敛后进入 M8。下方 v4 成绩仅供基线对照。
+**在 v5 分支接手时**，先查 [M3a 治理迁移和配对恢复](../planning/V5-IMPLEMENTATION.md#m3a-evidence)。[M3b 用途与原依据](../planning/V5-IMPLEMENTATION.md#m3b-evidence)仅完成内部专项，用户入口仍关闭。后续按[批次依赖](../planning/V5-IMPLEMENTATION.md#batches)执行[逐批精简](../planning/V5-IMPLEMENTATION.md#reduction)，[M7.5](../planning/V5-IMPLEMENTATION.md#m75) 收敛后进入 M8。下方 v4 成绩仅供基线对照。
 
 **v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，发行基线仍为 v4.1.0。
 

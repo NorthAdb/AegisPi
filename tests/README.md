@@ -49,6 +49,7 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 从[任务书对应批次](../docs/planning/V5-IMPLEMENTATION.md#batches)选已有入口，逐批核对 [V25–V30](../docs/planning/V5-IMPLEMENTATION.md#checks)。V 编号是验收条件，不是新增脚本或分组名。提交前查实际脚本、命令行参数、当前版本和清单，按授权串行运行。暂未接入的入口记录缺测。
 
 - **M3** 先看[v25 起点与 v26 目标](../docs/planning/V5-IMPLEMENTATION.md#m3-check)。治理版本用生成该副本的程序判定。见[双库切换](../docs/planning/V5-PROPOSAL.md#fig8a)与[撤销后重授](../docs/planning/V5-PROPOSAL.md#fig5a)。桥接旧备份应保持 v25，导入后的当前目标才是 v26。脚本默认目标、起点表和控制器参数须一致，单独验证 `26 25` 与历史 16→17。保留 `projects.ts` 原 24→25 中断点并另验 25→26 事务回滚。仅通过治理迁移不能签收 SDK 交叉恢复。
+- **M3 本地专项** 用独立临时目录运行 `node tests/check.ts v5-m3 --run`，串行执行治理中断、[独立许可](../evals/v5-m3/choices.ts)和三组在途撤权。后两组含项目嵌套与重启反例。独立许可首行输出合成目录，复核预留、原选择和来源后按本轮目录归属处理。旧版中断用 `node tests/runtime/in-flight-revocation-batch3.ts --from-v25 OLD` 单跑，OLD 为原锁隔离检出，跳过仅 v26 才有的项目选择。配对导入、升级矩阵和[复核记录](../docs/planning/V5-IMPLEMENTATION.md#m3a-evidence)另计。
 - **M4–M7** 对共用规则保留成功、相邻拒绝和执行中失效三类覆盖。复用原项目、浏览器、工作区、Code Mode、模型与撤权入口。新旧工具集合、脚本可见子集、后台和历史重放分别观察。
 - **M7.5** 清理前建立原用例到替代用例的映射。删同步 Docker 实现前要先证明原测试在异步入口仍能触发同一失败点，并保留进程和资源归属检查。对照实际运行的 CI 步骤与新增组，不能仅凭分组存在签收。见[清理边界](../docs/planning/V5-IMPLEMENTATION.md#m75)。
 

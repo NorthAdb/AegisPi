@@ -125,6 +125,11 @@ export function createVaultWorkspace(input: {
     attach(db: DatabaseSync) {
       synchronizeBinding(db);
       registerWorkspaceAuthority(db, {
+        ordinaryProject(fields) {
+          return input.preferences().trustProfile === "standard" && fields.every(text =>
+            classifyVaultPrivacy(text) === "normal" && scanMemoryText(text).clean &&
+            !scanBufferInMemory(text, input.markers?.() ?? []).totalForbiddenHits);
+        },
         canReadLegacy(source) {
           if (!input.preferences().vaultRoot) return true;
           const { operatorWorkspaceRoot } = JSON.parse(source.metadata_json) as { operatorWorkspaceRoot?: string };
@@ -141,19 +146,6 @@ export function createVaultWorkspace(input: {
         recordVaultReference(auth, path) {
           try { return Boolean(discloseFile(db, auth, binding(db, auth), path, auth, auth.now)); }
           catch { return false; }
-        },
-        vaultReadable(source, owner, destination) {
-          try {
-            const active = binding(db, owner);
-            const meta = JSON.parse(source.metadata_json) as { vaultBinding?: string; grantIds?: string[] };
-            if (source.principal_id !== owner.principalId || meta.vaultBinding !== active.id ||
-                !Array.isArray(meta.grantIds) || !source.source_id.startsWith(VAULT_TOOL_PREFIX)) return false;
-            const current = read(db, owner, active, source.source_id.slice(VAULT_TOOL_PREFIX.length));
-            if (current.version.versionId !== source.version_ref || current.file.contentDigest !== source.content_digest) return false;
-            if (destination && meta.grantIds.some((id) => !db.prepare(
-              "SELECT 1 FROM model_disclosure_grants WHERE grant_id=? AND revoked_at IS NULL").get(id))) return false;
-            return current.check(destination) !== null;
-          } catch { return false; }
         },
         vaultAuthorityGrants(source, owner, destination) {
           try {

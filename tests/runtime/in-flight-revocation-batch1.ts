@@ -854,7 +854,7 @@ try {
       registerWorkspaceAuthority(db, {
         canReadLegacy: () => true,
         recordVaultReference: () => true,
-        vaultReadable: () => true,
+        vaultAuthorityGrants: () => [],
       });
       const stripped = verifyRecordedSourceAuthority(db, {
         runtimeEpoch: epoch,

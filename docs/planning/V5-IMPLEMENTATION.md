@@ -180,7 +180,7 @@
 
 ### M3 接续检查 · 文档复核时的待核清单
 
-处置见 [M3a 实施记录](#m3a-evidence)。下表保留接手时的反例。
+处置见 [M3a 迁移](#m3a-evidence)与 [M3b 原依据复核](#m3b-evidence)。下表保留接手时的反例。
 
 以 M2 提交 `673130c` 为基线。此次文档复核看到 M3 工作区已有 v26 迁移草稿、代次与恢复调整、旧夹具和清单变更。下表是**静态检查发现的待核事项**，没有运行迁移、创建库或变更这些文件。接手先查最新差异，已改正的直接补证。分支切换、清理工作树或按 HEAD 强制恢复都会危及未提交工作。若只取得已提交的文档，先核对本地草稿是否已一并交接。
 
@@ -202,7 +202,7 @@
 
 **M3a 一次小迁移。** 先列出现有项目、作用域、读权、披露、来源、运行与回执可表达的事实。一次事务只补 [0030](../adr/0030-project-continuity-and-grants.md) 所缺的目录实体与代次、主体与范围、接收方与用途、允许的新版本、期限与撤销、必要的机器和账户绑定。为后续固定工具集合、原执行依据和命令去重核对现有持久证据，缺少不可替代的事实时先说明归属，不能留到恢复时靠文本猜测。
 
-**持久性分界。** 当前 [WeakMap](../../src/governance/project-disclosure.ts#L13) 仍可承担临时确认。不要序列化该对象、缓存整段获准提示或从 `audit_events` 反推现行权利。v26 只持久化可续用的业务事实。请求证据与预留沿用同一治理事务，执行轨迹仍交给 Pi。两库不承诺原子提交，单侧存在的孤立记录不能放行。
+**持久性分界。** 当前 [WeakMap](../../src/governance/project-disclosure.ts) 仍可承担临时确认。不要序列化该对象、缓存整段获准提示或从 `audit_events` 反推现行权利。v26 只持久化可续用的业务事实。请求证据与预留沿用同一治理事务，执行轨迹仍交给 Pi。两库不承诺原子提交，单侧存在的孤立记录不能放行。
 
 - 从 [db.ts](../../src/governance/db.ts) 顺序迁移。M2 的 [project-schema.ts](../../src/governance/project-schema.ts) 负责 24 → 25 及旧 25 修补，M3a 草稿已增加对 26 的跳过判断。逐层核对旧迁移的重入条件，验证全新建库、旧版逐级升级、v26 二次打开和未知更高版本拒绝。保留 v25 已有修补逻辑。故障注入后无半生效许可或可接管的半成品。
 - 复用 [projects 的事务内中断](../../tests/migration/projects.ts#L13)。原 `v25-before-commit` 保持 24 → 25 的含义。在 25 → 26 的实际事务内另设中断点，先断言事务内已见 26，再中断进程。用独立连接在自动迁移前核对仍为 25，比较原表、索引、触发器与业务行，确认未留下部分新增对象或权限变化。再经正常治理迁移到 26，二次打开结果一致。保留同名对象冲突回滚与历史修补反例。
@@ -500,7 +500,8 @@
 | M0 · V01 | 旧版技术对照通过，Windows 和 WSL，基于 `ffd101c` | `node tests/check.ts v5-m0 --run` 各 0 | 各 3/3，四正三十反，恢复两轮 | [首败与复验](#m0-evidence) | M1 可使用独立副本，真实 H1 待验 |
 | M1 · V02–V04 | Windows 和 WSL 专项通过，M1a `cdc4d5e`，M1b `85e08f1` | [同版与跨版命令](../../tests/README.md#v5-m1-打开保护和-sdk-升级) | 错版零打开，三类目录差异复算一致，旧中断各 9/9 | [首败与复验](#m1-evidence) | 可进入 M2，v26、真实压缩中断和候选验收待验 |
 | M2 · V05–V07 | Windows 和 WSL 隔离专项通过，`673130c` | [两组夹具](../../tests/README.md#v5-m2-前台单命令保护) | 准入故障零启动，进程树各 11 组，无组内活进程残留 | [首败与复验](#m2-evidence) | M3 独立推进。D5 和用户入口仍关闭 |
-| M3a · V04、V08、V25 存储部分 | 本记录所在提交 | Windows、WSL 合成副本 | [迁移与恢复](#m3a-evidence) | 双端旧中断各 9/9，历史矩阵 8/8 | M3b 复核原依据，用户入口关闭 |
+| M3a · V04、V08、V25 存储部分 | `6899b7b` | Windows、WSL 合成副本 | [迁移与恢复](#m3a-evidence) | 双端旧中断各 9/9，历史矩阵 8/8 | M3b 复核原依据，用户入口关闭 |
+| M3b · V09、V10、V25 | 本记录所在提交 | [隔离命令与复算](#m3b-evidence) | G1 撤销后原请求拒绝，独立新输入可用 | 见下方首败与复验 | M4–M7 按真实入口复验 |
 
 <a id="m0-evidence"></a>
 
@@ -619,3 +620,42 @@ M1a 提交 `cdc4d5e`，M1b 提交 `85e08f1`。Windows x64 和 WSL Ubuntu 24.04 x
 - Windows 按 `node tests/<项>.ts` 串行跑 research/storage、follow/migration、wiki/revisions 及三者各自的 `--paired`，另跑 governance/usage、browser/usage、follow/project-watch、wiki/publish-recovery、vault/ledger、migration/wiki-index、follow/store、follow/assets、wiki/lint-pagination、security/trust-profile-and-vault-writer、security/path-jail-and-trace、browser/workspace-and-memory，均退出 0。v22 旧值 12 表不变，v23 关注账恢复 37、备份后 41 仅在回滚副本。Wiki 换实体旧审阅不可复用，写后未核实仍为 UNKNOWN。浏览器 4 种工作区与记忆配置，读取 v26。
 - Windows 首跑默认升级在 v12 宿主 Docker 资源核对阶段退出 1，尚未迁移。随后 Docker 身份查询正常，原因未定。未调整产品或超时，WSL 和 Windows 均从头复跑通过。Windows 另跑 `node tests/governance/storage-and-budget.ts`、`node tests/runtime/first-chat-recovery.ts`、`node tests/runtime/stream-recovery.ts`，首聊重放 409 无新增，工具提交前恢复只消费一次。双端 `npm run typecheck`、`node tests/check.ts quick --run`、`node tests/suites/regression.ts --check-foundation` 退出 0。
 - 本机 21:29–22:09，含重试的命令与退出码在 results.txt，首败 init1.log、复跑 win28.log。Linux 矩阵 linux1–17，Windows win1–28 均退出 0。独立复核见 matrix-review、read-win/linux、b3-review-win/linux。未做原生 Linux CI、全量候选、真实模型或正式数据切换。尚无持续许可的用户操作，恢复命令输出增加需重确认数。回退按图 8A。
+
+<a id="m3b-evidence"></a>
+
+## M3b · 持久选择与原请求证据
+
+基于 `6899b7b`。按 [图 5A](V5-PROPOSAL.md#fig5a)区分同一对话中的原执行和新输入。使用内部项目命令和隔离回环模型，未向 Web、CLI、模型注册新命令。既有临时确认仍需有效会话。普通重启须重新核对持久选择，整对导入按[图 8A](V5-PROPOSAL.md#fig8a)另行失效。
+
+### V25 的调用方与取舍
+
+| 决定 | 变更前后与实际调用者 | 保留条件 |
+|---|---|---|
+| 项目背景 | 预览、临时确认和持久选择共用[字段与事实修订](../../src/governance/project-fields.ts)。预览与在途检查中定义相关变更的 SQL 从 2 份到 1 份。修订变化阻断旧来源，后续普通版本须由新执行另取 | 旧确认仍依赖登录态、模型槽对象与政策版本。WeakMap 只读旧协议，历史确认和撤销入口退役前保留 |
+| 授予 | [项目事务](../../src/governance/project-store.ts)复用已有归属、预期版本和意图回执。两种[原授权写入](../../src/governance/grant-writes.ts)各维持 1 份，独立调用与事务内调用共用。持久选择按用途精确关联，新增选择查询 1 处 | 旧读权不能独立打开新目录，旧披露不能代替选择。目录与账户的真实调用留给 M5、M6，工具和用户入口均新增 0 |
+| 当前依据 | [policy](../../src/governance/policy.ts)的读权候选 SQL 从 2 份到 1 份，记录来源的根目录过滤与排序一次完成，原先回退时最多查 2 次。Vault 读取与取证从 2 个实现合并成 1 个，迁移两个测试替身，删除布尔回退 | 既有工作区、记忆、连接器等直接调用仍取首个匹配项，证据选择按具体程度排序。实际送达与提交前保留重查，不能跨时点缓存 |
+| 原依据 | 0026 的预留、请求、轮次、任务、队列和恢复链保持 1 条。原项目复核从重复构造确认改为一次取证再比对。实际项目版本和关联写入来源摘要，选择 ID 和披露 ID 随请求持久化 | Pi 继续拥有执行轨迹。宿主按实际任务、用途、来源、接收方及继承关系复核，派生 Worker 禁继承。缺证不以当前授权代填。冻结出口未改，未增加审批、审计或恢复系统 |
+
+项目变更提交后沿用宿主在途复查。目录换绑、归档和作用域变动由事务触发器失效。观察到目录实体不符时按旧代次解绑，换回不复活。读权和披露撤销沿用原监听器。宿主启动时检查接收方，热切换在新设置生效前先清退不匹配的许可，持久化设置失败也可能需要重新确认。退出只清掉临时确认。到期、直接 SQL 变更和通知丢失依赖每次使用前重查。重启不自动执行新任务。
+
+### 隔离验证、首败和复核
+
+沿用 M3a 的双端锁定版本和隔离目录。Windows 以 npm.cmd 调用 npm。每个命令串行运行。测试凭据、账户、Vault 和回环服务均为合成数据。
+
+- Windows 执行 `node tests/<项>.ts`，governance/project-http、governance/project-store、governance/project-sources、runtime/project-disclosure、runtime/model-reload、runtime/source-replay、runtime/shadow-replay、runtime/v41-probe-a、vault/cognitive-disclosure、browser/in-flight-revocation 均退出 0。内部命令经 Web 提交返回 403。浏览器原撤权路径 3 次物理请求、0 草稿，重授后新轮成功，SSE 和审计无内部依据。另跑 `npm run test:approval`、`npm run test:effect-recovery` 退出 0。
+- Windows `node evals/v5-m3/choices.ts` 首跑退出 1，夹具冻结时钟早于新许可，发送前推进时间后通过。扩展换址用例时退出 1，第二个地址未绑定合成凭据，另配限址凭据。同期 `npm run typecheck` 退出 2，补恢复对话存在断言。独立复算曾以加 Vault 前的样本检查混合来源，按预期缺少版本，未计入混合验收。
+- `node tests/check.ts v5-m3 --run` 在补压缩对照后退出 1。夹具在授权之间重新读项目时触发关联复核，冻结时钟导致解绑。改用授权前读取的原事实版本，在项目事务内与当前值比对。再跑时第四笔为 HELD，服务端收到请求尚不能证明客户端已消费首段。改为首段可见后直接改库撤权，Windows 和 WSL 仍退出 1。复核发现原项目单来源的 SETTLED 预期不能直接套用到混合来源。Vault 管线把被撤销的终态投影为 aborted，现有出口无法把该终态当作可信用量。保持 [0026](../adr/0026-in-flight-revocation.md) 和冻结出口不变，对混合样本逐步验证 HELD、超时上界和独立迟到账单校正。
+- Windows `npm run test:permissions` 首跑退出 1，21/25。复用分层检查器解析实际导入，消除代次清单包名误报。三处旧恢复夹具先验证缺库被拒，再模拟已关闭的隔离库原位丢失或内容回退，继续检查运行代隔离和多页回退。未放宽代次校验。
+
+### 复验范围
+
+- 双端 `npm run test:permissions` 均退出 0，矩阵 25/25、审批 9 项，外部效果恢复仅有一次合成 SMTP 接收。双端 `node tests/governance/late-usage.ts` 退出 0。权限首败见 br5，复验见 fix3、lb6。WSL 启动提示环回代理和 systemd 用户会话不可用，隔离 shell 内运行，未改主机配置。
+- V09 的六种动作按同一目录独立授予和撤销。只为读权包含后续普通版本，换账户、换项目、旧代次、敏感标记、到期和换实体再换回均拒绝。另验同一项目切换端点再切回、普通重启、项目修订和归档恢复。直接修改治理库模拟漏通知，仅限隔离夹具。
+- V10 直接发送前撤 G1，G2 仍有效并重授 G3，原预留释放，原请求复核失败。另撤 G2 后以 G3 发送新输入。混合 Vault 来源在首段后撤 G3，另一个有效许可不能放行尾段，历史和实时覆盖层无新增受限内容。嵌套测试在两次工具间撤 G1，独立工作区读权仍有效，后续请求和受限交付均为零。崩溃恢复项目用例在原任务恢复前完成相同撤授，beforeTool、草稿和新增请求均为 0。
+- 压缩按独立用途验证许可选择和错用拒绝，排队、重试、审批唤醒与派生沿用共用路径。M4–M7 仍须对实际用户操作、新增工具、目录与账户调用、项目压缩及恢复装配补端到端验证。未执行完整候选回归、CI、付费模型或生产切换。
+
+### 最终结果与独立查账
+
+2026-12-26 至 27 日，本节所在提交。沿用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。Windows 和 WSL Ubuntu 24.04 均以 `node tests/check.ts v5-m3 --run` 通过 5/5，`npm run typecheck`、`node tests/check.ts quick --run`（3/3）、`node tests/suites/regression.ts --check-foundation` 均退出 0。命令退出码见本机 results.txt，专项日志 finalb1、lf1，早期失败 btrial1、bextra1–2、bf1、fix1、retry1、lb1。分层违规 0，锁和冻结文件指纹通过。
+
+独立用 Python sqlite3 只读打开两个 choices 合成副本（`python review-choice.py ROOT`，Linux 用 python3，均退出 0）。检查 v26、完整性与外键，按请求 ID 联查预留和 0026 内部依据，再按来源记录、项目、选择与披露 ID 核版本和接收方。两端均为 4 笔预留、3 次物理到达，前两笔选择修订 20，后两笔修订 25，项目来源版本相同，后两笔另有 Vault 版本。归档恢复后无有效选择。账目依次为 SETTLED 60、RELEASED 0、SETTLED 60、CHARGED_BOUND 经一次独立合成账单校正至 60 微美元，重复提交无增量。详见 review-choice-win、review-choice-linux。合成校正不代表真实供应商账单已自动取得。

@@ -160,7 +160,7 @@ import type { GitHubMcpBridge } from "./mcp-bridge.ts";
 import { CustomMcpError, CustomMcpRegistry, isCustomMcpToolName } from "./custom-mcp-registry.ts";
 import { createProjectAwareEgress } from "./project-models.ts";
 import { createRequestAuthorityGuard, type RequestAuthorityGuard } from "./pi-sdk/request-guard.ts";
-import { onProjectConfirmationRevoked } from "../governance/project-disclosure.ts";
+import { onProjectAuthorityChanged } from "../governance/project-disclosure.ts";
 import { onVaultPolicyRevoked } from "../governance/vault-ledger.ts";
 import {
   allowedModelImages,
@@ -2384,7 +2384,7 @@ export class AegisHostRuntime {
       host.#unsubRevocations.push(
         onModelDisclosureGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
         onSourceReadGrantRevoked(govDb, () => requestGuard.recheckActiveRequests()),
-        onProjectConfirmationRevoked(govDb, () => requestGuard.recheckActiveRequests()),
+        onProjectAuthorityChanged(govDb, () => requestGuard.recheckActiveRequests()),
         onVaultPolicyRevoked(govDb, () => requestGuard.recheckActiveRequests()),
       );
       if (config.beforeResume) {

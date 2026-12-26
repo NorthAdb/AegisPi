@@ -34,8 +34,8 @@ for (const modes of groups) for (const profile of ["strict", "standard"] as cons
   let live = true;
   registerWorkspaceAuthority(db, {
     canReadLegacy: () => false, recordVaultReference: () => false,
-    vaultReadable: (_, owner, destination) => owner.principalId === auth.principalId && owner.scopeId === auth.scopeId &&
-      (!destination || (live && destination.modelId === modelId && destination.baseUrl === baseUrl)),
+    vaultAuthorityGrants: (_, owner, destination) => owner.principalId === auth.principalId && owner.scopeId === auth.scopeId &&
+      (!destination || (live && destination.modelId === modelId && destination.baseUrl === baseUrl)) ? [] : null,
   });
   const add = (conversationId: string, sourceType: string, parentSourceIds: string[] = []) =>
     recordConversationSource(db, { ...auth, conversationId, sourceType, sourceId: sourceType === "vault_read" ? "vault:sample.md" : "item",

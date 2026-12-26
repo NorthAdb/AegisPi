@@ -23,9 +23,11 @@ import {
 } from "@earendil-works/pi-durable";
 import type { DatabaseSync } from "node:sqlite";
 import type { BudgetPurpose } from "../../governance/budget.ts";
+import { projectRecord } from "../../governance/project-disclosure.ts";
 import { isShadowConversation } from "../../governance/conversation-authority.ts";
 import { getWorkerExecutionRoot, listConversationSources } from "../../governance/policy.ts";
 import {
+  projectPurpose,
   persistQueuedInputAnchor,
   derivedRequests,
   persistToolRoundAuthority,
@@ -245,13 +247,15 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     const { runtimeEpoch: epoch, conversationId: conv } = info;
     const db = options.govDb;
     const worker = getWorkerExecutionRoot(db, epoch, conv);
+    if (projectRecord(db,epoch,conv)?.version_ref.startsWith("v26:") &&
+        (worker || isShadowConversation(db,conv) || !projectPurpose(info.purpose,info.piTaskName))) return denied;
     if (worker) {
       const parent = worker.parent_conversation_id;
       const ids = derivedRequests(db, "worker", epoch, conv, parent);
       if (!ids?.length && listConversationSources(db, epoch, parent).length) return denied;
       for (const id of ids ?? []) {
         const origin = readRequestAuthority(db, id);
-        if (!origin || origin.conversationId !== parent || origin.runtimeEpoch !== epoch ||
+        if (!origin || origin.sources.some(s => s.choiceId) || origin.conversationId !== parent || origin.runtimeEpoch !== epoch ||
             !verifyRequestAuthorityBinding(db, origin, { now: nowFn(), currentRuntimeEpoch: epoch }).ok) return denied;
         inherited.add(id);
       }

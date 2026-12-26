@@ -2,7 +2,7 @@
 
 **2026-12-26 · 架构定稿。实施状态另见[任务书](V5-IMPLEMENTATION.md#record)。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张原图的编号、Web 设想与评审分歧，补入三张流程图，早期版本对照按当时的上游实现阅读。
 
-**实施衔接。** [M0–M2](V5-IMPLEMENTATION.md#m0-evidence) 已有专项证据，[M3a](V5-IMPLEMENTATION.md#m3-check) 本地进行中。任务书按[十个批次](V5-IMPLEMENTATION.md#batches)落实设计，M3–M7 当批精简，[M7.5](V5-IMPLEMENTATION.md#m75) 统一收尾，M8 签收最终代码树。接手先读[自主权与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)。早期评审、旧版对照和远期设想按原时点阅读。
+**实施衔接。** [M0–M2](V5-IMPLEMENTATION.md#m0-evidence) 已有专项证据，[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已有本地隔离证据，持续选择暂未开放。任务书按[十个批次](V5-IMPLEMENTATION.md#batches)落实设计，M3–M7 当批精简，[M7.5](V5-IMPLEMENTATION.md#m75) 统一收尾，M8 签收最终代码树。接手先读[自主权与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)。早期评审、旧版对照和远期设想按原时点阅读。
 
 **依据。** 正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。第五版原始源码快照为 `2132f45`。[5A–5C](V5-VALIDATION.md#h9-maintenance) 后，[v4.1.1 修复](../v4/V4.1.1-IMPLEMENTATION.md#status)合入 v4。裁决复核采用本地同步后的 `35dc5e6` 与 [H8 × ADR-0026](V5-VALIDATION.md#h8-adr26)。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，见[逐项复核](#review)。选型复核另见 [E1–E3 实证](V5-VALIDATION.md#evidence-e)和[两方意见处置](V5-ROUTE-REVIEW.md#outcome)。
 
@@ -620,7 +620,7 @@ flowchart TD
 
 **项目事实变化。** 普通进度修订后，下轮按当前许可重建背景，展示已替代的旧结论。若旧消息含撤销的资料或相互冲突的限制且无法可靠拆分，保护旧记录并从当前有效背景开新对话。用户可改进度、补证据，但不能手工把推断改成 `project_verified`。[项目测试](../../tests/governance/project-store.ts#L67)专门拒绝伪造这个来源。
 
-**存储选择。** [0030](../adr/0030-project-continuity-and-grants.md) 已采纳宿主治理库 v25 → v26 的独立小迁移。需要保存可选项目目录及其身份、普通背景许可、用途、修订和失效依据。优先复用[项目条目与版本](../../src/governance/project-schema.ts#L63)及现有披露记录，精确槽位本身已有字段。项目不绑定目录也能接续。归档、恢复与换绑必须可验证地使旧选择失效，[M3a 草稿](V5-IMPLEMENTATION.md#m3-check)已采用目录绑定与持续许可表。表和触发器仍需用真实读写、换绑和撤权反例核验，不能把有记录等同于有执行权。与 Pi 执行库升级分别验证，再验证组合恢复。
+**存储选择。** [0030](../adr/0030-project-continuity-and-grants.md) 已采纳宿主治理库 v25 → v26 的独立小迁移。需要保存可选项目目录及其身份、普通背景许可、用途、修订和失效依据。优先复用[项目条目与版本](../../src/governance/project-schema.ts#L63)及现有披露记录，精确槽位本身已有字段。项目不绑定目录也能接续。归档、恢复与换绑必须可验证地使旧选择失效，[M3a](V5-IMPLEMENTATION.md#m3a-evidence)已采用目录绑定与持续许可表。[M3b](V5-IMPLEMENTATION.md#m3b-evidence)核验内部授权和原依据，后续仍须在真实工具入口复验，不能把有记录等同于有执行权。与 Pi 执行库升级分别验证，再验证组合恢复。
 
 ### 下周再问「接着上次做」，Agent 到哪里找答案
 
