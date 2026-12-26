@@ -58,7 +58,7 @@ export function createDelegatedTools(
     name: "memory_recall",
     description: "Recall authorized memory notes (FTS5 + 2-hop reference expansion) scoped to the session principal.",
     replay: "safe",
-    ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
+    ...(options.bridgeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: {
       type: "object",
       properties: {
@@ -299,7 +299,6 @@ export function createDelegatedTools(
       properties: {
         relPath: { type: "string" },
         content: { type: "string" },
-        useDockerSandbox: { type: "boolean" },
       },
       required: ["relPath", "content"],
     },
@@ -314,7 +313,6 @@ export function createDelegatedTools(
       const typed = args as {
         relPath: string;
         content: string;
-        useDockerSandbox?: boolean;
       };
       const conversationId = String(api.conversationId);
       const auth = resolveAuth(conversationId);
@@ -338,7 +336,6 @@ export function createDelegatedTools(
         relPath: typed.relPath,
         content: typed.content,
         authorityStillValid: () => options.requestGuard?.isToolTaskStillAuthorizedSync(toolTaskId) ?? true,
-        useDockerSandbox: typed.useDockerSandbox ?? true,
       });
       options.onGovernanceMutated?.(conversationId, "workspace_file_imported");
       if (!res.ok) {

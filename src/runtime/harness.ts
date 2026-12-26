@@ -158,7 +158,7 @@ import {
   verifyAllConversationSourcesReadAuthorized,
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
-import { CustomMcpError, CustomMcpRegistry, isCustomMcpToolName } from "./custom-mcp-registry.ts";
+import { CustomMcpError, CustomMcpRegistry } from "./custom-mcp-registry.ts";
 import { createProjectAwareEgress } from "./project-models.ts";
 import { createRequestAuthorityGuard, type RequestAuthorityGuard } from "./pi-sdk/request-guard.ts";
 import { onProjectAuthorityChanged } from "../governance/project-disclosure.ts";
@@ -184,6 +184,7 @@ type CandidateSummaryRequest = {
 
 export interface AegisHostConfig {
   codeModeEnabled?: boolean;
+  standardProfile?: () => boolean;
   /** Retain provider affinity when a user branch inherits exactly the current agent configuration. */
   reuseForkProviderSession?: boolean;
   dataDir: string;
@@ -740,6 +741,8 @@ export class AegisHostRuntime {
         }
       }
       const stageThree = egressPolicy.stage === 3;
+      const installCompute = stageThree && (config.codeModeEnabled === true ||
+        (config.codeModeEnabled === undefined && !!config.standardProfile));
       if (stageThree) requireStoredMemorySources(govDb, nowFn());
       const attachments = stageThree ? new ConversationAttachments(absDataDir, govDb, (value) => {
         const asText = typeof value === "string" ? value : value.toString("latin1");
@@ -770,7 +773,7 @@ export class AegisHostRuntime {
               "routine_create",
               ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
                 "web_fetch", "web_search"] : []),
-              ...(stageThree && config.codeModeEnabled ? [CODEMODE_TOOL_NAME] : []),
+              ...(installCompute ? [CODEMODE_TOOL_NAME] : []),
             ]
           : ["send_email", "run_worker"];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -1287,18 +1290,13 @@ export class AegisHostRuntime {
       if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
       registry.install(requestGuard.extension);
-      if (stageThree && config.codeModeEnabled) {
+      if (installCompute) {
         codeMode = createReadOnlyCodeMode({
           requestGuard,
           prepareImages: imageBoundary.prepare,
           markers: () => [...config.vault.registeredSlotMarkersForAudit(),
             ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker }))],
           canCall: (id, name) => toolAllowed(id, name, true),
-          namespaceOf: (conversationId, name) => {
-            const auth = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
-            const selection = isCustomMcpToolName(name) ? customMcp?.select(name, auth) : undefined;
-            return selection?.tool.readOnly ? `mcp__${selection.server.serverId}` : undefined;
-          },
         });
         registry.install(codeMode.extension);
       }
@@ -1430,6 +1428,7 @@ export class AegisHostRuntime {
           ),
           onWorkerToolOutput: (conversationId, text) => background?.recordToolOutput(conversationId, text),
           codeModeEnabled: Boolean(codeMode),
+          bridgeEnabled: config.codeModeEnabled === true && !!codeMode,
           webSearch: config.webSearch,
           customMcp,
           webFetchFixture: config.webFetchFixture,
@@ -1644,7 +1643,7 @@ export class AegisHostRuntime {
             govDb: govDb!, getRuntimeEpoch: () => epochBox.current, resolveConversationAuth: resolveScopeRow, now: nowFn,
             requestGuard,
             onGovernanceMutated: (conversationId, reason) => emitChange({ conversationId, kind: "governance", detail: { reason } }),
-          }, controlled, Boolean(codeMode), imageBoundary.prepare));
+          }, controlled, config.codeModeEnabled === true && !!codeMode, imageBoundary.prepare));
           install([]);
           controlled.onChanged(install);
         }

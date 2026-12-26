@@ -42,7 +42,7 @@ export function createStageThreeTools(
       ? "Read an authorized UTF-8 file from either the knowledge base (知识库/Wiki) or the workspace (工作区). For knowledge-base-only requests use only vault: paths returned by workspace_list_files, e.g. vault:wiki/topics/SQLite.md."
       : "List authorized files in two separate locations: the knowledge base (知识库/Wiki, Obsidian Vault) and the workspace (工作区). For Wiki only, set path to vault:wiki and nameContains to a short topic like SQLite. Never omit path for a knowledge-base-only request. If 8 results, pass the last relPath as afterPath to continue.",
     replay: "safe",
-    ...(options.codeModeEnabled ? { callers: ["model", "tools"] as const } : {}),
+    ...(options.bridgeEnabled ? { callers: ["model", "tools"] as const } : {}),
     parameters: { type: "object", properties: { path: { type: "string", description: name === "workspace_read_file"
       ? "Workspace-relative path or vault:<relative path> for an authorized file in the bound Vault."
       : "Workspace-relative directory, vault: for the bound Vault, or a directory such as vault:wiki." },

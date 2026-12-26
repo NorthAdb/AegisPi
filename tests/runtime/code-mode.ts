@@ -86,6 +86,9 @@ try {
     custom.pinChanged(srv, toolName, true);
   }
 
+  const directory = await newTurn(`return await api(${JSON.stringify(namespace)});`);
+  assert.ok(directory.result.includes("read_report"),directory.result);
+  assert.ok(!directory.result.includes("store_note"));
   const aggregation = await newTurn(`
     const ns = await describeNamespace(${JSON.stringify(namespace)});
     const first = await tools[${JSON.stringify(readTool)}]({topic:"clean"});
@@ -128,11 +131,18 @@ try {
   assert.match(bounded.result, /output truncated/);
   assert.ok(Buffer.byteLength(bounded.result) < 8500);
   assert.doesNotMatch(bounded.result, /Full output:/);
+  const count = await newTurn("for(let i=0;i<33;i++){try{await api()}catch{return i}} return -1;");
+  assert.match(count.result,/\b32\b/);
+  const fresh = await newTurn("return typeof load('probe');");
+  assert.match(fresh.result,/undefined/);
+  const limit = "return String(13005n + 1500n - 1501n); //";
+  assert.match((await newTurn(limit.padEnd(32768," "))).result,/13004/);
+  assert.match((await newTurn(limit.padEnd(32769," "))).result,/codemode_source_too_large/);
   const timed = await newTurn("// @options: {\"timeout_ms\":100}\nwhile(true){}");
   assert.match(timed.result, /timed out/i);
-  assert.equal((await fake.stats()).totalPhysicalRequests, 12);
+  assert.equal((await fake.stats()).totalPhysicalRequests, 22);
   console.log(JSON.stringify({ safeMcpCalls: 3, writes: 0, unpinnedCalls: 0, driftedCalls: 0,
-    prefixStable: true, batchPhysicalModelRequests: 12, memoryLimitEnforced: true, wallTimeoutEnforced: true,
+    prefixStable: true, batchPhysicalModelRequests: 22, memoryLimitEnforced: true, wallTimeoutEnforced: true,
     spillReference: false, storeWrites: 0, node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await host?.close();

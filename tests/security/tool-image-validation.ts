@@ -35,7 +35,7 @@ assert.equal(await processor.prepare(Buffer.from(positive, "base64"), "image/jpe
 const boundary = installToolImageBoundary(processor,
   () => ({ model, contract: { ...IMAGE_INPUT_LIMITS, verifiedLiveWire: false } }));
 const codeMode = createReadOnlyCodeMode({
-  prepareImages: boundary.prepare, markers: () => [], canCall: () => false, namespaceOf: () => undefined,
+  prepareImages: boundary.prepare, markers: () => [], canCall: () => false,
 });
 registry.install(codeMode.extension);
 registry.install(defineExtension({ name: "synthetic-mcp", tools: [defineTool({ name: "probe_mcp",
@@ -47,7 +47,12 @@ registry.install(boundary.extension);
 const trace = path.join(root, "pi-durable.sqlite");
 let harness: Harness | undefined;
 try {
-  harness = await Harness.open(await openNodeSqliteStorage(trace), { registry, models }, context);
+  let fileCalls = 0;
+  const env = new Proxy({}, { get: (_,key) => {
+    if (key === "createTempDir" || key === "writeFile") fileCalls++;
+    return undefined;
+  } }) as import("@earendil-works/pi-durable/env").ExecutionEnv;
+  harness = await Harness.open(await openNodeSqliteStorage(trace), { registry, models, env: () => env }, context);
   const conv = await harness.createConversation({ ownership: { kind: "ownerless" },
     agent: { model: { provider: model.provider, modelId: model.id } } }, context);
   const code = output.map(({data}) => `image({type:"image",mimeType:"image/png",data:String.fromCharCode(...${JSON.stringify([...data].map(c => c.charCodeAt(0)))})});`).join("\n");
@@ -65,6 +70,7 @@ try {
     assert.match(rendered, /图片未发送/);
   }
   assert.equal(tools.length, 2);
+  assert.equal(fileCalls,0);
   await harness.close(context);
   harness = undefined;
   const persisted = readFileSync(trace);

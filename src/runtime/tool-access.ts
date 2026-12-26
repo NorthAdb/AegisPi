@@ -27,7 +27,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
   return function allowed(id, name, nested = false): boolean {
     const auth = authFor(id);
     if (!hasProductionConversation(db, auth) || workspacePaused(db, auth)) return false;
-    if (nested && (!allowed(id, CODEMODE_TOOL_NAME) ||
+    if (nested && (config.codeModeEnabled !== true || !allowed(id, CODEMODE_TOOL_NAME) ||
         !(CODE_MODE_BUILTIN_READS.includes(name) || isCustomMcpToolName(name)))) return false;
     if (name === "tool_search") return true;
     const analysis = analysisOnly(db, auth);
@@ -47,7 +47,8 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
           checkSourceReadAuthorized(db, {...auth, sourceType:"workspace", resourceId:"workspace", operation:"read"}).ok);
       case "workspace_write_managed": return !!config.workspaceWriteHandler;
       case "web_search": return !!config.webSearch?.status().provider;
-      case CODEMODE_TOOL_NAME: return !!config.codeModeEnabled;
+      case CODEMODE_TOOL_NAME: return config.codeModeEnabled === true ||
+        (config.codeModeEnabled === undefined && config.standardProfile?.() === true);
       case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
       case "github_read_file": return configured(config.githubMcpBridge);
       case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);

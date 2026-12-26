@@ -23,7 +23,6 @@ export interface ManagedWorkspaceWriteHandler {
     logicalKey: string;
     relPath: string;
     content: string;
-    useDockerSandbox?: boolean;
     authorityStillValid: () => boolean;
   }): Promise<{
     ok: boolean;
@@ -81,6 +80,7 @@ export interface AegisPolicyExtensionOptions {
   } | undefined;
   onWorkerToolOutput?: (conversationId: string, text: string) => void;
   codeModeEnabled?: boolean;
+  bridgeEnabled?: boolean;
   runSandboxJob?: (params: {
     conversationId: string; taskId: string; callId: string; templateId: string; signal: AbortSignal;
   }) => Promise<{ state: string; reason?: string }>;
