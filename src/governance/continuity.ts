@@ -16,6 +16,8 @@ type Scope = {
   version: string;
 };
 export type Choice =
+  | { kind:"background"; conversationId:string; runtimeEpoch:string; linkId:string; version:string; target:VaultDestination; includeFuture:boolean; compaction:boolean; days:7|30|null }
+  | { kind:"withdraw"; compressionOnly:boolean }
   | { kind: "bind"; root: string }
   | { kind: "detach"; id: string; generation: number }
   | { kind: "revoke"; grantId: string }
@@ -47,6 +49,19 @@ export function changeChoice(db: DatabaseSync, owner: ProjectOwner, projectId: s
   choice: Choice, now: number) {
   const {principalId,scopeId} = owner;
   requireValid(db.isTransaction);
+  if (choice.kind === "withdraw" || choice.kind === "background") {
+    const compressionOnly = choice.kind === "withdraw" && choice.compressionOnly;
+    db.prepare(`UPDATE continuity_grants SET revoked_at=? WHERE project_id=? AND principal_id=? AND scope_id=?
+      AND operation='background' AND revoked_at IS NULL AND (?=0 OR purpose='compaction')`)
+      .run(now,projectId,principalId,scopeId,Number(compressionOnly));
+    if (choice.kind === "withdraw") return;
+    for (const slotName of choice.compaction ? ["router","compaction"] : ["router"]) {
+      changeChoice(db,owner,projectId,revision,{kind:"grant",operation:"background",
+        version:choice.version,target:{...choice.target,slotName},includeFuture:choice.includeFuture,
+        expiresAt:choice.days ? now+choice.days*86400000 : undefined},now);
+    }
+    return;
+  }
   if (choice.kind === "bind") {
     const key = entity(choice.root);
     const update = db.prepare(`UPDATE directory_bindings SET root=?,entity=?,generation=generation+1
@@ -103,7 +118,7 @@ export function selectChoice(db: DatabaseSync, use: ChoiceUse, pinned?: {grantId
   const {target,binding} = use;
   // The same query serves admission and exact rechecks. There is no fallback
   // when a pinned decision, its backing grant or the directory has changed.
-  const row = db.prepare(`SELECT g.grant_id,g.revision,g.disclosure_id,g.read_id,d.root,d.entity,
+  const row = db.prepare(`SELECT g.grant_id,g.revision,g.include_future,g.expires_at,g.disclosure_id,g.read_id,d.root,d.entity,
       m.provider,m.model_id,m.base_url,m.slot_name
     FROM continuity_grants g JOIN scopes s USING(scope_id,scope_epoch)
     JOIN projects p USING(project_id,principal_id,scope_id)
@@ -137,7 +152,7 @@ export function selectChoice(db: DatabaseSync, use: ChoiceUse, pinned?: {grantId
       return;
     }
   }
-  return { grantId:String(row.grant_id), revision:Number(row.revision), version:use.version,
+  return { grantId:String(row.grant_id), includeFuture:!!row.include_future, expiresAt:row.expires_at as number|null, revision:Number(row.revision), version:use.version,
     destination:row.disclosure_id ? {provider:String(row.provider), modelId:String(row.model_id),
       baseUrl:String(row.base_url), slotName:String(row.slot_name)} : undefined,
     disclosureId:row.disclosure_id as string|null, readId:row.read_id as string|null };

@@ -107,7 +107,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
         },
         beforeTool: async (call, api, context) => {
           const id = String(api.conversationId);
-          if (!projectToolAllowed(options.govDb,options.getRuntimeEpoch(),id,resolveAuth(id)))
+          if (!projectToolAllowed(options.govDb,options.getRuntimeEpoch(),id,resolveAuth(id),nowFn()))
             return {block:"disclosure_denied"};
           if (options.requestGuard) {
             const toolAuth = await options.requestGuard.verifyToolTaskAuthority(api, context);

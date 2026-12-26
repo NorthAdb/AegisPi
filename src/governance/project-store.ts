@@ -1,6 +1,7 @@
 import { ProjectError, projectEntries, projectContext, projectVersion } from "./project-fields.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { notifyProjectChange } from "./project-disclosure.ts";
+import { bindProjectChoice } from "./policy.ts";
 import { changeChoice, type Choice } from "./continuity.ts";
 import { hasActiveScopeAccess } from "./access.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
@@ -140,7 +141,7 @@ const owned = `SELECT project_id projectId,name,goal,status,state_revision revis
   vault_binding binding,created_at createdAt,updated_at updatedAt FROM projects p WHERE principal_id=? AND scope_id=?`;
 const pure = owned + ` AND vault_binding IS NULL AND NOT EXISTS (SELECT 1 FROM project_sources s WHERE s.project_id=p.project_id)`;
 
-export function createProjectStore(db: DatabaseSync, authorize: Authorize, access?: SourceAccess) {
+export function createProjectStore(db: DatabaseSync, authorize: Authorize, access?: SourceAccess, clock:()=>number = Date.now) {
   const select = access ? owned : pure;
   function requireAccess(owner: ProjectOwner, action: ProjectAction, id: string | null) {
     if (!hasActiveScopeAccess(db, owner.scopeId, owner.principalId) || authorize(owner, action, id) !== true)
@@ -206,7 +207,7 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
           find(owner, projectId);
           return { projectId, revision: Number(prior.revision) };
         }
-        const now = Date.now();
+        const now = clock();
         const projectId = action === "create" ? mintId("project") : command.projectId;
         const revision = action === "create" ? 1 : command.expectedRevision + (action === "handle" ? 0 : 1);
         if (action === "create") {
@@ -237,12 +238,15 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
           if (result.changes !== 1) throw new ProjectError(409, "project_changed");
           if (action === "continuity") {
             const {choice} = command;
-            if (choice.kind==="grant" && choice.operation==="background") {
+            if (choice.kind==="background" || (choice.kind==="grant" && choice.operation==="background")) {
               const data = projectContext({...old,entries:projectEntries(db,projectId).entries});
               if (old.binding || choice.version!==projectVersion(db,projectId,data))
                 throw new ProjectError(409,"project_changed");
             }
             changeChoice(db, owner, projectId, revision, choice, now);
+            if (choice.kind==="background" && !bindProjectChoice(db,{
+              ...owner,conversationId:choice.conversationId,runtimeEpoch:choice.runtimeEpoch,
+            },choice.target,now,{projectId,linkId:choice.linkId})) throw new ProjectError(409,"project_changed");
           }
           if (action === "entries") for (const e of command.entries) append(projectId, revision, e, now);
           if (action === "link" && source) {

@@ -5,13 +5,14 @@ import { unlinkSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { openCognitiveFixture, owner, router, worker, tokens, eventually } from "../fakes/cognitive-fixture.ts";
+import { startCognitiveFixture, openCognitiveFixture, owner, router, worker, tokens, eventually } from "../fakes/cognitive-fixture.ts";
 import { checkConversationModelDisclosure, projectToolAllowed, recordVaultReference } from "../../src/governance/policy.ts";
 import { forgetProjectConfirmation, projectRecord } from "../../src/governance/project-disclosure.ts";
 import { createProjectAwareEgress } from "../../src/runtime/project-models.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
+await continuity();
 for (const strict of [false,true]) {
 const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
 mkdirSync(path.join(root,"vault"));
@@ -73,7 +74,8 @@ try {
           {kind:"constraint",origin:"personal_judgment",status:"confirmed",body:marker},
           {kind:"decision",origin:"external_claim",status:"confirmed",body:external}]});
       }
-      const {disclosure} = (await context()).context;
+      const {disclosure,continuation} = (await context()).context;
+      if (strict) assert.equal(continuation,undefined);
       assert.equal(disclosure.available,true);
       assert.equal(disclosure.active,false);
       let confirm = disclosure.fingerprint;
@@ -415,4 +417,146 @@ try {
   await fake.stop();
   removeTestScratch(root,"aegis-project-disclosure-");
 }
+}
+
+async function continuity() {
+  const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
+  const vault = path.join(root,"vault"), data = path.join(root,"data");
+  mkdirSync(vault);
+  const fake = await startFakeModelServer(path.join(root,"fake"));
+  const day = 86400000, start = Date.now();
+  const fields = ["MySQL","LIMIT_SYN","DECIDE_SYN","LOCK_SYN","PENDING_SYN","SLOW_SQL_SYN"];
+  const correction = "REPLICATION_SYN", excluded = ["CLAIM_SYN","UNCONFIRMED_SYN","PLAN_DECISION_SYN"];
+  const preference = "EXPLAIN_SIMPLY_SYN";
+  const watchMarkers = [...fields,correction,...excluded,preference,"aegis-project-context"];
+  const first = await startCognitiveFixture(data,vault,fake.baseUrl,undefined,{now:start});
+  let origin = first.origin, cookie = first.cookie;
+  async function api(route:string,body:object,status=200,method="POST") {
+    const response = await fetch(origin+"/api/"+route,{method,headers:{cookie,origin,"content-type":"application/json"},
+      body:JSON.stringify(body)});
+    const result = await response.json();
+    assert.equal(response.status,status,route+" "+JSON.stringify(result.error));
+    return result;
+  }
+  const save = (body:object) => api("projects/save",{receipt:crypto.randomUUID(),...body});
+  const link = async (projectId:string,expectedRevision:number) => {
+    const {conversationId,runtimeEpoch} = await api("conversations",{});
+    const source = (await api("projects/search",{kind:"conversation",exactId:conversationId})).sources[0];
+    await save({action:"link",projectId,expectedRevision,source:{kind:"conversation",id:conversationId,version:source.version}});
+    return {conversationId,runtimeEpoch};
+  };
+  try {
+    let projectId:string;
+    try {
+      await api("persona",{contentText:preference,authorizeDestination:true},200,"PUT");
+      projectId = (await save({action:"create",name:fields[0],goal:"Learn"})).projectId;
+      await save({action:"entries",projectId,expectedRevision:1,entries:[
+        ...["constraint","decision","progress","pending","next"].map((kind,i)=>({kind,body:fields[i+1],
+          origin:i===2?"implemented":i>=3?"plan":"personal_judgment",status:"confirmed"})),
+        {kind:"progress",status:"confirmed",origin:"external_claim",body:excluded[0]},
+        {kind:"next",status:"proposed",origin:"plan",body:excluded[1]},
+        {kind:"decision",status:"confirmed",origin:"plan",body:excluded[2]},
+      ]});
+      const id = await link(projectId,2);
+      const preview = (await api("projects/context",id)).context;
+      for (const text of fields) assert.ok(preview.continuation.preview.includes(text),text);
+      for (const text of excluded) assert.ok(!preview.continuation.preview.includes(text));
+      for (const text of fields.slice(3)) assert.ok(!preview.disclosure.preview.includes(text));
+      const selection = {mode:"remember",projectId,revision:3,fingerprint:preview.continuation.fingerprint,
+        days:30,includeFuture:true,compaction:true};
+      await api("projects/context",{...id,selection:{...selection,days:1}},409);
+      await api("projects/context",{...id,selection});
+      await api("projects/context",{...id,selection},409);
+      assert.equal((await fake.stats()).totalPhysicalRequests,0);
+    } finally { await first.close(); }
+
+    const next = await openCognitiveFixture(data,vault,fake.baseUrl,undefined,{now:start+8*day,handoff:true});
+    try {
+      origin = next.origin;
+      const login = await fetch(origin+"/api/auth/login",{method:"POST",headers:{origin,"content-type":"application/json"},
+        body:JSON.stringify({token:tokens.owner})});
+      cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+      const db = next.host.govDb;
+      const count = () => db.prepare("SELECT count(*) n FROM continuity_grants WHERE operation='background' AND revoked_at IS NULL").get()?.n;
+      assert.equal(count(),2);
+      const turn = async (id:{conversationId:string;runtimeEpoch:string}, expected:string[],tool=false) => {
+        const conversation = await next.host.harness.conversation(Number(id.conversationId) as ConversationId,BACKGROUND_CONTEXT);
+        assert.ok(conversation);
+        const before = (await fake.stats()).totalPhysicalRequests;
+        const snapshot = (await api("projects/context",{conversationId:id.conversationId,runtimeEpoch:id.runtimeEpoch})).context;
+        const full = expected.length && JSON.stringify(snapshot.continuation.preview).slice(1,-1);
+        await fake.queue({clear:true,watchMarkers:full?[...watchMarkers,full]:watchMarkers,scripts:[
+          ...(tool ? [{kind:"tool_call" as const,modelId:router,toolCall:{id:"discover",name:"tool_search",arguments:{query:"noop"}}}] : []),
+          {kind:"text",modelId:router,text:"ok",rejectAdjacentUsers:true}]});
+        await api("conversations/"+id.conversationId+"/chat",{runtimeEpoch:id.runtimeEpoch,chatKey:crypto.randomUUID(),content:"Continue"});
+        await conversation.waitForIdle(BACKGROUND_CONTEXT);
+        const stats = await fake.stats();
+        assert.equal(stats.totalPhysicalRequests-before,tool?2:1);
+        for (const record of stats.records.slice(before)) {
+          if (full) assert.equal(record.markerHits?.[full],1);
+          assert.equal(record.model,router);
+          for (const text of watchMarkers) assert.equal(!!record.markerHits?.[text],
+            expected.includes(text) || text===preference || (text==="aegis-project-context" && expected.length>0),text);
+        }
+      };
+      const empty = await api("conversations",{});
+      assert.equal((await api("projects/context",{conversationId:empty.conversationId,runtimeEpoch:empty.runtimeEpoch})).context,null);
+      await turn(empty,[]);
+      const id = await link(projectId,4);
+      await turn(id,[]);
+      const use = (revision:number) => ({mode:"reuse",projectId,revision});
+      await api("projects/context",{...id,selection:use(5)});
+      const current = (await api("projects/context",id)).context.continuation;
+      assert.ok(current.active && current.compression && current.permission.includeFuture);
+      const expires = current.permission.expiresAt;
+      assert.ok(expires>=start+30*day);
+      assert.ok(projectToolAllowed(db,id.runtimeEpoch,id.conversationId,owner,expires-1));
+      assert.equal(projectToolAllowed(db,id.runtimeEpoch,id.conversationId,owner,expires),false);
+      await turn(id,fields,true);
+      const beforeSummary = (await fake.stats()).totalPhysicalRequests;
+      const denied = await api("conversations/"+id.conversationId+"/handoff",
+        {runtimeEpoch:id.runtimeEpoch,requestKey:"no-summary"},403);
+      assert.equal(denied.code,"handoff_disclosure_denied");
+      assert.equal((await fake.stats()).totalPhysicalRequests,beforeSummary);
+      for (let i=0;i<5;i++) await turn(id,fields);
+      await fake.queue({watchMarkers,scripts:[{kind:"text",modelId:router,text:"Compacted",rejectAdjacentUsers:true}]});
+      assert.equal((await api("conversations/"+id.conversationId+"/compact",{runtimeEpoch:id.runtimeEpoch})).code,"compacted");
+      const compact = (await fake.stats()).records.at(-1)!;
+      assert.equal(compact.backgroundRole,"user");
+      for (const field of fields) assert.equal(compact.markerHits?.[field],1);
+      await turn(id,fields);
+      const entry = (await api("projects/detail",{projectId})).project.entries.find((e:{body:string})=>e.body===fields[5]);
+      await save({action:"entries",projectId,expectedRevision:5,entries:[{entryId:entry.entryId,expectedVersion:1,
+        kind:"next",origin:"plan",status:"confirmed",body:correction}]});
+      assert.equal(projectToolAllowed(db,id.runtimeEpoch,id.conversationId,owner),false);
+      const corrected = await link(projectId,6);
+      await api("projects/context",{...corrected,selection:use(7)});
+      await turn(corrected,[...fields.slice(0,5),correction]);
+      assert.equal(count(),2);
+      await api("projects/context",{...corrected,selection:{...use(7),mode:"stopCompression"}});
+      assert.equal(count(),1);
+      await turn(corrected,[...fields.slice(0,5),correction]);
+      const partial = (await api("projects/context",corrected)).context.continuation;
+      assert.ok(partial.active && !partial.compression);
+      await api("projects/context",{...corrected,selection:{...use(8),mode:"allowCompression",fingerprint:partial.fingerprint}});
+      assert.equal(count(),2);
+      assert.equal(db.prepare("SELECT count(DISTINCT expires_at) n FROM continuity_grants").get()?.n,1);
+      assert.ok((await api("projects/context",corrected)).context.continuation.compression);
+      const other = await save({action:"create",name:"AegisPi",goal:"Build"});
+      const separate = await link(other.projectId,1);
+      await api("projects/context",{...separate,selection:use(9)},409);
+      await turn(separate,[]);
+      const same = await save({action:"create",name:fields[0],goal:"Distinct"});
+      const unrelated = await link(same.projectId,1);
+      await api("projects/context",{...unrelated,selection:{mode:"reuse",projectId:same.projectId,revision:2}},409);
+      await turn(unrelated,[]);
+      await api("projects/context",{...corrected,selection:{...use(9),mode:"withdraw"}});
+      assert.equal(count(),0);
+      assert.equal(projectToolAllowed(db,corrected.runtimeEpoch,corrected.conversationId,owner),false);
+      console.log("PASS T3 two processes, 8 simulated days, independent Persona, compression regrant, 0 summaries");
+    } finally { await next.close(); }
+  } finally {
+    await fake.stop();
+    removeTestScratch(root,"aegis-project-disclosure-");
+  }
 }

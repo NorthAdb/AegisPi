@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { temporaryProject, projectRecord, type Consent, type Identity } from "./project-disclosure.ts";
 import { hasInteractiveConversation } from "./conversation-authority.ts";
-import { projectEntries, projectContext, projectVersion, projectPayload, projectText } from "./project-fields.ts";
+import { projectEntries, projectContext, projectVersion, boundedProject } from "./project-fields.ts";
 import { selectChoice } from "./continuity.ts";
 import type { VaultOwner } from "./vault-ledger.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
@@ -85,7 +85,7 @@ export function registerWorkspaceAuthority(db: DatabaseSync, authority: Workspac
   workspaceAuthorities.set(db, authority);
 }
 
-function ordinaryProject(db: DatabaseSync, fields:string[]) {
+export function ordinaryProject(db: DatabaseSync, fields:string[]) {
   return workspaceAuthorities.get(db)?.ordinaryProject?.(fields) === true;
 }
 
@@ -423,7 +423,10 @@ export function recordConversationSource(
     now: number;
   },
 ): ConversationSourceRow {
-  return withImmediateTx(db, () => {
+  return withImmediateTx(db, () => recordSourceInTx(db,params));
+}
+
+function recordSourceInTx(db:DatabaseSync, params:Parameters<typeof recordConversationSource>[1]) {
     const existing = db
       .prepare(
         `SELECT * FROM conversation_sources
@@ -462,7 +465,6 @@ export function recordConversationSource(
     return db
       .prepare("SELECT * FROM conversation_sources WHERE record_id = ?")
       .get(recordId) as unknown as ConversationSourceRow;
-  });
 }
 
 export function listConversationSources(
@@ -1137,8 +1139,8 @@ function persistentProject(db:DatabaseSync, id:Identity, now:number, target?:Vau
   if (!row) return;
   const projectId = String(row.project_id), linkId = String(row.link_id);
   const data = projectContext({projectId,name:String(row.name),goal:String(row.goal),entries:projectEntries(db,projectId).entries});
-  const payload = projectPayload(data);
-  if (payload.length>6000 || !ordinaryProject(db,projectText(data))) return;
+  const payload = boundedProject(data, fields => ordinaryProject(db,fields));
+  if (!payload) return;
   const version = projectVersion(db,projectId,data);
   const choice = selectChoice(db,{...id,projectId,operation:"background",target,version,ordinary:true,now},pinned ? {grantId:pinned,version} : undefined);
   if (!choice?.destination || !choice.disclosureId) return;
@@ -1147,11 +1149,13 @@ function persistentProject(db:DatabaseSync, id:Identity, now:number, target?:Vau
 }
 
 // Internal admission only. No console action, fallback grant or transcript upgrade.
-export function bindProjectChoice(db:DatabaseSync, id:Identity, target:VaultDestination, now:number) {
+export function bindProjectChoice(db:DatabaseSync, id:Identity, target:VaultDestination, now:number,
+  expected?:{projectId:string;linkId:string}): ConversationSourceRow | undefined {
+  if (!db.isTransaction) return withImmediateTx(db,()=>bindProjectChoice(db,id,target,now,expected));
   if (target.slotName!=="router" || projectRecord(db,id.runtimeEpoch,id.conversationId)) return;
   const c = persistentProject(db,id,now,target);
-  if (!c) return;
-  return recordConversationSource(db,{...id,sourceType:"project_context",sourceId:c.projectId,
+  if (!c || (expected && (expected.projectId!==c.projectId || expected.linkId!==c.linkId))) return;
+  return recordSourceInTx(db,{...id,sourceType:"project_context",sourceId:c.projectId,
     versionRef:c.nonce,contentDigest:sha256Hex(c.payload),title:"",now});
 }
 
@@ -1171,12 +1175,12 @@ export function liveProject(db:DatabaseSync, source:ConversationSourceRow, owner
 }
 
 export function projectToolAllowed(db:DatabaseSync,runtimeEpoch:string,conversationId:string,
-  owner:{principalId:string;scopeId:string}) {
+  owner:{principalId:string;scopeId:string},now=Date.now()) {
   const source = projectRecord(db,runtimeEpoch,conversationId);
   if (!source) return true;
-  const consent = liveProject(db,source,owner);
+  const consent = liveProject(db,source,owner,undefined,now);
   return !!consent && checkConversationModelDisclosure(db,{
-    ...owner,runtimeEpoch,conversationId,...consent.destination,
+    ...owner,runtimeEpoch,conversationId,...consent.destination,now,
   }).ok;
 }
 

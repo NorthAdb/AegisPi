@@ -251,7 +251,8 @@ try {
       {...constraint,kind:"decision",body:"决定试运行"},
       {...constraint,kind:"decision",origin:"external_claim",body:"预览宣称可用"}]});
     const phase = projects.get(owner,phases.projectId);
-    assert.deepEqual(projectContext(phase).entries.map(e=>e.body),["决定试运行"]);
+    assert.deepEqual(projectContext(phase,false).entries.map(e=>e.body),["决定试运行"]);
+    assert.deepEqual(projectContext(phase).entries.map(e=>e.body).sort(),["决定试运行","完成部署"].sort());
     const phased = createHandoffs()(phase,{projectId:phases.projectId,expectedRevision:2,target:"Editor",purpose:"review",
       fields:phase.entries.filter(e=>e.origin!=="external_claim").map(e=>e.entryId),fourLines:false},"session",now,"fixture");
     assert.match(phased.text,/核实进展\n- 用户记录已实施 · 完成部署\n\n确认决定及原因\n- 用户决定 · 决定试运行\n\n有效限制/);

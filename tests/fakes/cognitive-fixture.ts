@@ -31,7 +31,7 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-type RadarFixture = { onReservationRecorded?: (info: { purpose: string }) => void; now: number; strict?: boolean; imap?: ImapEndpointConfig };
+type RadarFixture = { handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; strict?: boolean; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
 export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
@@ -39,7 +39,8 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     "provider" | "modelId" | "priceSchedule"> }) {
   const vault = new HostCredentialVault();
   const provider = live?.slot.provider ?? "fake-local";
-  const roles = [["router", live?.slot.modelId ?? router], ["worker", live?.slot.modelId ?? worker]] as const;
+  const roles = [["router", live?.slot.modelId ?? router], ["worker", live?.slot.modelId ?? worker],
+    ...(!live && radar?.handoff ? [["summary","fixture-summary"] as const] : [])] as const;
   const priceSchedule = live?.slot.priceSchedule ?? { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
     syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 };
   const egressPolicy = { stage: 3 as const, allowedRemoteModelHosts: live ? [new URL(baseUrl).hostname] : [] };
@@ -74,7 +75,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     consoleCredentials: new Map(Object.entries(tokens)),
     modelSlots: roles.map(([slotName, modelId]) => ({
-      slotName, modelId, provider, baseUrl, contextWindow: live ? 1_000_000 : 32_768, maxTokens: 4096, credentialSlotId: "fixture",
+      slotName, modelId, provider, baseUrl, ...(slotName==="summary"?{pool:"summary" as const}:{}), contextWindow: live ? 1_000_000 : 32_768, maxTokens: 4096, credentialSlotId: "fixture",
       outboundAuthorized: true, priceSchedule,
     })),
     beforeResume: (ready) => {
