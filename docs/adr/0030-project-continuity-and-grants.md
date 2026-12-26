@@ -1,10 +1,12 @@
 # ADR-0030 · 持续许可、项目背景与跨重启接续
 
-**2026-12-26 采纳，目标 v5.0，尚未实施。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
+**2026-12-26 采纳，目标 v5.0，M3a 进行中，未签收。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
+
+**实施与精简验收。** [M3a 已有迁移草稿，仍须验收](../planning/V5-IMPLEMENTATION.md#m3-check)。[V25](../planning/V5-IMPLEMENTATION.md#trim3)区分新执行的持久选择、临时确认和原请求证据。见[撤权时序](../planning/V5-PROPOSAL.md#fig5a)和[按项目接续](../planning/V5-PROPOSAL.md#fig7)。[V26](../planning/V5-IMPLEMENTATION.md#trim4)合并接续操作，仍分开核实摘要与原句的用途。
 
 ## 为什么只扩一小段
 
-目前[项目条目](../../src/governance/project-schema.ts#L62)已有进展、决定、限制、待办和下一步。[背景组装](../../src/runtime/project-context.ts)只取名称、目标、符合条件的已确认限制和非计划决定，变化检查也只覆盖部分字段。[当前确认](../../src/governance/project-disclosure.ts)依赖进程内 WeakMap。重启后缺确认、改决定后旧会话停发、独立摘要可能被拒都是已有的保护取舍。只把 WeakMap 序列化既会复用旧会话依据，也不能补齐接续内容。
+目前[项目条目](../../src/governance/project-schema.ts#L63)已有进展、决定、限制、待办和下一步。[背景组装](../../src/runtime/project-context.ts)只取名称、目标、符合条件的已确认限制和非计划决定，变化检查也只覆盖部分字段。[当前确认](../../src/governance/project-disclosure.ts)依赖进程内 WeakMap。重启后缺确认、改决定后旧会话停发、独立摘要可能被拒都是已有的保护取舍。只把 WeakMap 序列化既会复用旧会话依据，也不能补齐接续内容。
 
 [H9](../planning/V5-VALIDATION.md#h9-results) 与[组合补证](../planning/V5-VALIDATION.md#h9-combined)证明只隐藏预览、只中止或只查当前许可都不够。[5A–5C](../planning/V5-VALIDATION.md#h9-maintenance) 促成 v4.1.1 独立修复。[合并后组合验证](../planning/V5-VALIDATION.md#h8-adr26)支持沿用请求级复核。首版只增加**允许哪些新执行复用什么资料**的持久事实，原请求依赖继续按 0026 追溯。
 
@@ -29,7 +31,7 @@
 
 例如，用户允许本机测试却只允许模型看指定源码。测试失败时，宿主可在本地展示获准的回执，不能把整段诊断拼进下一次请求。若无法给模型提供足够证据，就地说明所缺的结果范围。补充许可后先核对现有回执，不自动重跑或复活已失效的执行。
 
-**按真实用途校验。** 前台与影子可共用 router，交接、记忆整理与分类也可能共用 summary。槽位、预算池、环回地址都不足以单独确认用途。[模型出口](../../src/runtime/models.ts#L1095)的初筛只传目标与披露槽位等字段，[随后形成的绑定](../../src/runtime/models.ts#L1126)另有 purpose、任务、会话和实际目标。新许可须从可信调用入口、任务及会话归属确认真实用途，结合[原依据重查](../../src/governance/request-authority.ts#L659)逐次验证。相同来源的复核结果不得跨不同用途复用。旧投影或查询缺上下文时只可筛选候选，不能据此放行。无法可靠区分时不继承。若必须额外修改冻结出口，先补充具体反例和裁决。
+**按真实用途校验。** 前台与影子可共用 router，交接、记忆整理与分类也可能共用 summary。槽位、预算池、环回地址都不足以单独确认用途。[模型出口](../../src/runtime/models.ts#L1103)的初筛只传目标与披露槽位等字段，[随后形成的绑定](../../src/runtime/models.ts#L1126)另有 purpose、任务、会话和实际目标。新许可须从可信调用入口、任务及会话归属确认真实用途，结合[原依据重查](../../src/governance/request-authority.ts#L659)逐次验证。相同来源的复核结果不得跨不同用途复用。旧投影或查询缺上下文时只可筛选候选，不能据此放行。无法可靠区分时不继承。若必须额外修改冻结出口，先补充具体反例和裁决。
 
 ## 项目接续的行为合同
 

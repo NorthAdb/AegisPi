@@ -27,11 +27,11 @@
 
 ### v5.0 架构裁决与放行条件
 
-**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M2 隔离验证](planning/V5-IMPLEMENTATION.md#m2-evidence)，下一批为 M3。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
+**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M2 隔离验证](planning/V5-IMPLEMENTATION.md#m2-evidence)，[M3a 本地进行中，待验](planning/V5-IMPLEMENTATION.md#m3-check)。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [逐批精简 V25–V29](planning/V5-IMPLEMENTATION.md#reduction) · [M7.5 架构收敛 V30](planning/V5-IMPLEMENTATION.md#m75) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
 
-**架构已定稿。** [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
+**架构已定稿。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
-**2026-12-26　四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。v5 分支按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+**2026-12-26　四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3 的 v26 改动仍待组合验证。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
 
 | 决议与责任 | 取舍 | 实施后必须证明 |
 |---|---|---|

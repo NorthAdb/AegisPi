@@ -44,9 +44,17 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 <a id="v41-ci"></a>
 
+## v5 M3–M7.5 回归选择
+
+从[任务书对应批次](../docs/planning/V5-IMPLEMENTATION.md#batches)选已有入口，逐批核对 [V25–V30](../docs/planning/V5-IMPLEMENTATION.md#checks)。V 编号是验收条件，不是新增脚本或分组名。提交前查实际脚本、命令行参数、当前版本和清单，按授权串行运行。暂未接入的入口记录缺测。
+
+- **M3** 先看[v25 起点与 v26 目标](../docs/planning/V5-IMPLEMENTATION.md#m3-check)。治理版本用生成该副本的程序判定。见[双库切换](../docs/planning/V5-PROPOSAL.md#fig8a)与[撤销后重授](../docs/planning/V5-PROPOSAL.md#fig5a)。桥接旧备份应保持 v25，导入后的当前目标才是 v26。脚本默认目标、起点表和控制器参数须一致，单独验证 `26 25` 与历史 16→17。保留 `projects.ts` 原 24→25 中断点并另验 25→26 事务回滚。仅通过治理迁移不能签收 SDK 交叉恢复。
+- **M4–M7** 对共用规则保留成功、相邻拒绝和执行中失效三类覆盖。复用原项目、浏览器、工作区、Code Mode、模型与撤权入口。新旧工具集合、脚本可见子集、后台和历史重放分别观察。
+- **M7.5** 清理前建立原用例到替代用例的映射。删同步 Docker 实现前要先证明原测试在异步入口仍能触发同一失败点，并保留进程和资源归属检查。对照实际运行的 CI 步骤与新增组，不能仅凭分组存在签收。见[清理边界](../docs/planning/V5-IMPLEMENTATION.md#m75)。
+
 ## v4.1 候选版双端新增回归
 
-在完整 Git 历史和锁定依赖下先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。当前每端 25 个新增入口及两条 `schema-upgrades.ts` 参数组合（`25 20`、`25 24`）。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 对照 v4.0.1 至 HEAD 的新增测试文件和参数，新增入口需显式登记。该组不替代完整 CI。
+在完整 Git 历史和锁定依赖下先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。执行清单与迁移参数以对应提交的 [check.ts](check.ts) 和 [自检](check-infrastructure.ts) 为准。v25 与 v26 的目标参数不同，不沿用旧版命令数。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 对照 v4.0.1 至 HEAD 的新增测试文件和参数，新增入口需显式登记。该组不替代完整 CI。
 
 单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`，影子归属用 `runtime/shadow-replay`（需 Docker CLI，连接脚本内的本机替身）。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-4)。
 

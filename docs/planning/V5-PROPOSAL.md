@@ -1,14 +1,38 @@
 # AegisPi v5 总体设计方案（第五版·裁决定稿）
 
-**2026-12-26 · 架构定稿，尚未实施。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张图、Web 设想与评审分歧，早期版本对照按当时的上游实现阅读。
+**2026-12-26 · 架构定稿。实施状态另见[任务书](V5-IMPLEMENTATION.md#record)。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张原图的编号、Web 设想与评审分歧，补入三张流程图，早期版本对照按当时的上游实现阅读。
 
-**实施衔接。** [任务书](V5-IMPLEMENTATION.md)把本稿落实为[九个批次](V5-IMPLEMENTATION.md#batches)。接手开发前先看[允许调整与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)。原有对照、设想与延期项不能直接转为新增需求。
+**实施衔接。** [M0–M2](V5-IMPLEMENTATION.md#m0-evidence) 已有专项证据，[M3a](V5-IMPLEMENTATION.md#m3-check) 本地进行中。任务书按[十个批次](V5-IMPLEMENTATION.md#batches)落实设计，M3–M7 当批精简，[M7.5](V5-IMPLEMENTATION.md#m75) 统一收尾，M8 签收最终代码树。接手先读[自主权与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)。早期评审、旧版对照和远期设想按原时点阅读。
 
 **依据。** 正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。第五版原始源码快照为 `2132f45`。[5A–5C](V5-VALIDATION.md#h9-maintenance) 后，[v4.1.1 修复](../v4/V4.1.1-IMPLEMENTATION.md#status)合入 v4。裁决复核采用本地同步后的 `35dc5e6` 与 [H8 × ADR-0026](V5-VALIDATION.md#h8-adr26)。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，见[逐项复核](#review)。选型复核另见 [E1–E3 实证](V5-VALIDATION.md#evidence-e)和[两方意见处置](V5-ROUTE-REVIEW.md#outcome)。
 
+<a id="vision"></a>
+
+### 产品愿景与取舍顺序
+
+**先让 Agent 把眼前的任务独立做完，再让它成为能长期接手个人工作的助理。** 用户给出目标、资料和允许的范围，Agent 自行寻找工具、执行、检查结果、修正错误，交付可打开的成果并说明哪些还没验证。遇到权限不足、证据冲突或不可逆决定时，说明影响，保留现场，只请用户决定真正缺少的部分。日常使用能否少一次重复授权、少一次手工转存或代跑，要在[实际任务中验证](#acceptance)。
+
+长期价值体现在下一次工作中。[记忆](#continuity)保留可纠正的偏好，知识库保留能追溯原文的结论，项目记录决定、限制和下一步。研究与[主动关注](#later)以后可在证据变化时提醒用户重看旧决定。首版先打通项目接续，保住现有记忆、Wiki 审阅和研究关注的能力与权限边界。后台不会因为前台信任本机就接手账户权限。
+
 **继续在 AegisPi 上开发。** 让 Pi 承担会话、工具和通用执行，让 AegisPi 管好用户授权、长期个人资产、费用和工作现场。首版要求 Agent 在没有 Docker 和本机命令时交付核对过的报表，在明确授权的本机项目中自主修复并复跑测试，还能在一周后重启宿主时回到正确的项目继续工作。
 
-[最终裁决](#verdict) · [长期原则](#principles) · [为什么做 v5](#why) · [路线与总图](#route) · [工具与执行](#execution) · [信任边界](#trust) · [记忆与接续](#continuity) · [Web 与启动](#web) · [架构减法](#simplify) · [首版范围](#scope) · [怎样验收](#acceptance) · [后续设想](#later) · [待验证事项](#decisions) · [验证时机与裁决边界](#decision-gates) · [评审复核](#review)
+[读图与流程](#flows) · [产品愿景](#vision) · [最终裁决](#verdict) · [长期原则](#principles) · [为什么做 v5](#why) · [路线与总图](#route) · [工具与执行](#execution) · [信任边界](#trust) · [记忆与接续](#continuity) · [Web 与启动](#web) · [架构减法](#simplify) · [首版范围](#scope) · [怎样验收](#acceptance) · [后续设想](#later) · [待验证事项](#decisions) · [验证时机与裁决边界](#decision-gates) · [评审复核](#review)
+
+<a id="flows"></a>
+
+### 从用户动作查流程与验收
+
+图 1 保留 Roam 1.11.0 研究快照。图 2 至图 9 及补图说明 AegisPi 的目标行为，具体完成程度以[实施记录](V5-IMPLEMENTATION.md#record)为准。图 10、三栏工作台和配对短码均为后续设想。正文带版本的上游链接用于解释当时观察，生产接入以 1.12.0 的公开接口与本地复验为准。
+
+| 要核对的事情 | 读图 | 容易混淆的界线与验收 |
+|---|---|---|
+| 为什么保留宿主，怎样用 Pi | [Roam](#fig1) → [目标架构](#fig2) | 一个 Durable，宿主管理长期资产。M1 已升级，M2 只验隔离命令。M7.5 检查重复适配，见 [V30](V5-IMPLEMENTATION.md#m75) |
+| 收到资料后能否独立完成 | [修正与交付](#fig3) → [工具组合](#fig4) | M5 受管对账、M6 可信读改测分别查产物。脚本桥接和容器不作前提，见 [T1、T2](V5-IMPLEMENTATION.md#tasks) |
+| 为什么一次确认不必反复弹窗 | [选择](#fig5) → [在途撤权](#fig5a) | 已记住的选择可以服务新执行，不能替旧请求补证。M3 验 V08–V10、V25 |
+| 从修复改为只读，下一周再回来 | [工具集合](#fig6) → [项目背景](#fig7) | M4 验新对话，M6 验先停再切换，M8 验 T3。续用项目不搬旧授权 |
+| 日常打开、版本升级与故障恢复 | [打开现场](#fig8) · [维护切换](#fig8a) | M7 的免重复登录不执行迁移。M3、M8 另验四种版本组合与回退 |
+| 如何看结果、停止和接着做 | [回执](#fig9) → [长循环](#fig9a) | M6 验真实诊断，M7 验无进展、压缩和中断，M8 检查实际完成度 |
+| 隔离开发要不要常驻环境 | [容器组合](#fig10) | 保留现有一次性作业，只有真实多步成本和等价保护都经验证才重评 |
 
 <a id="verdict"></a>
 
@@ -17,7 +41,7 @@
 | 裁决 | 已选方案 | 选择的理由与边界 |
 |---|---|---|
 | R1 · 宿主 | **AegisPi 是唯一日常应用**，Pi Durable 独占会话执行轨迹。借鉴 Roam，不 Fork、不并行运营两个宿主 | [E1](V5-VALIDATION.md#e1) 验证了插件能力及多接收方缺口。[E2](V5-VALIDATION.md#e2) 证明个人业务可以复用，也暴露项目映射和文件身份成本 |
-| R2 · SDK | 从现用六包 1.10.0 直接升至精确的 **1.12.0**，沿用 Node 22.23.5。1.11.0 保留为实验对照 | [E3](V5-VALIDATION.md#e3) 支持调用兼容。目录、价格、凭据、压缩和恢复按目标版重新放行，不交付过渡运行时 |
+| R2 · SDK | M1 已将六包从 1.10.0 直接升至精确的 **1.12.0**，沿用 Node 22.23.5。1.11.0 保留为实验对照 | [E3](V5-VALIDATION.md#e3) 支持调用兼容。目录、价格、凭据、压缩和恢复按目标版重新放行，不交付过渡运行时 |
 | R3 · 执行 | 首版复用 `NodeExecutionEnv`，由宿主管理每条前台命令的退出与回收，暂不引入 pi-env | `openProcess` 在样本中能清理静默后代，现有协议仍不能在派发前证明保护已建立。可复用满足条件的现成实现 |
 | R4 · 减法 | 普通路径少弹窗、少装配，原生工具只补差异。旧入口停止扩建，逐项核对退出条件 | 保留 [0026](../adr/0026-in-flight-revocation.md)、费用硬顶、数据完整性和受管边界。旧任务不能借新许可继续。不按行数删测试，也不按表数重建库 |
 | R5 · 首版 | [三项任务和共同入口](#scope)限定改动范围，沿用四份 ADR 与四个 Web 视图 | 优先解决能否完成、能否停止、能否接续。新增能力、真实数据切换和正式发行分别验收 |
@@ -113,7 +137,9 @@
 
 [Pi Roam 的公开 Alpha](https://earendil.com/posts/announcing-roam-and-seed/)在 2026-12-21 发布，恰好与这轮试用相邻。它提供了一个难得的对照。原版 Pi Coding Agent 适合看一个成熟终端助手如何选工具、读项目说明、组织提示。Roam 则能回答一个更贴近我们的问题，已有 Web、持久执行和宿主业务的应用怎样直接用 Durable 做出可工作的 Agent。两份参考各有用途，不能把上游发布日期当成我们必须升级的理由。
 
-**图 1 · Roam 1.11.0 的调用关系。** 浏览器和桌面外壳面对同一个服务。会话 Worker 承载运行时，QuickJS 脚本又在独立线程执行。图中省略多人同步、远程接入和大部分应用插件。
+<a id="fig1"></a>
+
+**图 1 · Roam 1.11.0 的调用关系，仅作历史参照。** 浏览器和桌面外壳面对同一个服务。会话 Worker 承载运行时，QuickJS 脚本又在独立线程执行。图中省略多人同步、远程接入和大部分应用插件。
 
 ```mermaid
 flowchart TB
@@ -144,38 +170,38 @@ flowchart TB
 
 ### AegisPi 要留下什么
 
-**图 2 · 目标架构。** 读图时看谁负责决定、谁真正执行、结果由谁保存。虚线表示受管路径上的检查，不表示 Shell 中的任意程序都会经过这些检查。各块可按需要采用，不要求重建四层架构。
+<a id="fig2"></a>
+
+**图 2 · v5.0 目标架构。** 实线表示调用或数据去向，虚线表示宿主在各入口施加的约束。Pi 只管理一条执行轨迹。宿主治理库保留业务事实与授权依据。原生文件与命令只向获准的可信前台开放。命令通过单独的前台入口，Code Mode 默认只做 QuickJS 纯计算。子程序的任意行为不受图中虚线约束。不接第二套会话宿主、pi-env 或交互终端。已有 Worker 仍走独立授权。
 
 ```mermaid
 flowchart TB
-    UI["Web 对话、工作台与 CLI"] --> Host["AegisPi 运行时 · 统一能力解析、提示与项目背景"]
-    Host --> Durable["Pi Durable · 一套任务生命周期"]
+    UI["Web 与 CLI · 各自获准的操作"] --> Host["L3 · 能力、提示与项目背景"]
+    Host --> Durable["Pi Durable · 会话、工具循环与压缩"]
     Durable --> Model["受控模型出口与 Pi AI"]
-    Durable --> Native["可信本机 · 原生文件与命令"]
-    Durable --> Managed["受管工作区 · 授权范围内读写"]
-    Durable --> Code["Code Mode 与 QuickJS"]
-    Code --> Bridge["按调用来源筛选的工具桥接"]
-    Bridge -->|通过验证后| ReadTools["受控列举、分段读取与搜索"]
-    ReadTools --> File
-    Durable --> Personal["记忆、知识修订、项目、研究与关注"]
     Durable --> Trace[("Pi 执行轨迹库")]
-    Native --> Env["L3 · 原生工具薄适配，先处理输出再发布"]
-    Env --> Local["路线 B · Node 文件与单次命令"]
-    Env -.-> Shell["路线 C 条件项 · pi-env 接管命令"]
-    Durable --> Feedback["执行回执、停滞判断与上下文压缩"]
+    Durable --> Tools["L3 · 按实际调用复核"]
+    Tools --> Native["原生读写与精确编辑"]
+    Tools --> Command["受监督的前台命令"]
+    Native --> FileEnv["Node 文件环境"]
+    Command --> Exec["NodeExecutionEnv.exec"]
+    Tools --> Managed["受管工具 · 目录、版本与来源"]
+    Managed --> File["L2 · 受管读写与提交"]
+    Tools --> Code["QuickJS 纯计算"]
+    Code -->|另验桥接| Read["限定范围的读取与搜索"]
+    Read --> File
+    Tools --> Jobs["隔离模板"]
+    Jobs --> Import["核实后受管导入"]
+    Tools --> Personal["个人业务"]
+    Personal --> Vault["宿主 Markdown 资产"]
+    Personal --> Gov[("宿主治理库")]
+    Policy["L1 · 授权、预算、审计与恢复"] --> Gov
+    Policy -.-> Model
+    Policy -.-> Tools
+    Policy -.-> Read
+    Policy -.-> Import
+    Durable --> Feedback["按用途核验的回执与进度"]
     Feedback --> UI
-    Managed --> File["L2 · 受管文件操作与提交"]
-    Durable --> Jobs["隔离执行 · 既有 Docker 模板与技能作业"]
-    Jobs --> Import["产物检查与受管导入"]
-    Policy["宿主授权、预算、审计与恢复"] -.-> Model
-    Policy -.-> Bridge
-    Policy -.-> Native
-    Policy -.-> Managed
-    Policy -.-> Personal
-    Policy -.-> Jobs
-    Policy --> Gov[("宿主治理库")]
-    Personal --> Gov
-    Personal --> Vault["Obsidian Markdown"]
 ```
 
 通用能力优先跟随上游。宿主仍需回答「这个人、这个项目、这个模型、这个任务可以做什么」，以及「用户事后怎么核对和恢复」。业务资产继续保存在宿主治理库和 Markdown 中。即使将来替换执行引擎，用户也不该丢掉项目决定、知识来源或关注规则。现有研究与关注能力继续可用，不要求它们迁入新的工具入口。
@@ -215,18 +241,23 @@ flowchart TB
 
 用户说「扣除退款，排除重复单和作废单」。先确认资料是否给出了退款符号、重复单和撤销的处理规则。业务含义确实不清时只追问缺失的那一条；规则已在文件中时，直接读完再做。每个阶段应该让用户知道任务停在哪里。
 
-**图 3 · Agent 如何利用反例自主修正。** 已经产生外部影响的操作，恢复前先核对回执。
+<a id="fig3"></a>
+
+**图 3 · 从委托到交付。** 复读或复跑要验证用户要的结果。补齐许可只允许重新判断，不能把旧任务自动续发。未知效果和普通失败走不同分支。
 
 ```mermaid
-flowchart LR
-    Ask["理解目标与交付件"] --> Read["读规则并找齐来源"]
-    Read --> Do["生成或修改产物"]
-    Do --> Check{"独立核对结果"}
-    Check -->|有新反例| Fix["定位原因并修正"]
-    Fix --> Do
-    Check -->|通过| Deliver["复读产物并交付"]
-    Check -->|缺权限或证据| Hold["保留进度与未验证项"]
-    Hold -->|条件补齐且可安全继续| Read
+flowchart TD
+    Ask["明确目标、规则和可核验的产物"] --> Check{"本步有权限和必要证据吗"}
+    Check -->|有| Act["读取事实，计算、修改或执行"]
+    Check -->|缺少| Hold["保留现场，说明缺口与未验证项"]
+    Act --> Outcome{"能确认本步效果吗"}
+    Outcome -->|不能| Pending["先对账，未知效果不重发"]
+    Outcome -->|能| Verify{"复读或复跑并独立复核"}
+    Verify -->|通过| Deliver["交付产物、证据和剩余限制"]
+    Verify -->|有新反例且未触顶| Fix["定位原因，调整下一步"]
+    Fix --> Check
+    Verify -->|停滞、超限或证据不足| Hold
+    Hold -->|用户明确继续，重验有效范围| Check
 ```
 
 验证要能发现原先的错误。对账时比较逐笔累计与地区汇总，退款、重复、作废各有能改变结果的例子。修代码时先用原测试重现，再用同一输入复跑，必要时补边界用例。Agent 自写测试通过只说明这些例子通过。若两次检查都读取了同一个错误摘要，就没有增加可信度。失败不断重复、没有新证据时给出最小反例，停止消耗预算。
@@ -235,7 +266,7 @@ flowchart LR
 
 [应用 SDK](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/sdk.ts) 自行组织 Agent、AgentSession 和 SessionManager。[默认编码工具](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/tools/index.ts)为 read、write、edit、bash，另有 PowerShell、grep、find、ls 等可选工具。[项目信任](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/trust-manager.ts)管理可能执行或改变行为的项目资源，不能保证本机命令只访问当前目录。
 
-AegisPi [直接依赖](../../package.json)锁定 Pi 六包 1.10.0。[Harness.open](../../src/runtime/harness.ts#L1656) 已管理持久执行，但没有配置原生工具所需的 env，也没有安装 [Durable 编码工具扩展](https://github.com/earendil-works/pi/blob/v1.10.0/packages/durable/src/tools/index.ts)。只解除当前授权无法补齐编辑和执行。引入包本身不会启动另一套循环，同时让两个 Session 管理同一对话才会造成历史、重试、停止、预算和恢复归属冲突。
+v4 基线使用 1.10.0，v5 分支的[直接依赖](../../package.json)已升至 1.12.0。[Harness.open](../../src/runtime/harness.ts#L1716) 已管理持久执行，但没有配置原生工具所需的 env，也没有安装 [Durable 编码工具扩展](https://github.com/earendil-works/pi/blob/v1.10.0/packages/durable/src/tools/index.ts)。只解除当前授权无法补齐编辑和执行。引入包本身不会启动另一套循环，同时让两个 Session 管理同一对话才会造成历史、重试、停止、预算和恢复归属冲突。
 
 **边界放在装配处。** L3 通过 [HarnessOptions.env](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts) 按会话解析环境，SDK 导入留在 `src/runtime/`。L2 继续负责宿主文件和隔离操作，L1 判断授权与审计。新增导入要对照[分层门禁](../../tests/architecture/layer-boundary.ts)。只设置工作目录 `cwd` 并不能让 [NodeExecutionEnv](https://github.com/earendil-works/pi/blob/v1.10.0/packages/durable/src/env/node.ts) 限制所有路径。
 
@@ -252,7 +283,7 @@ AegisPi [直接依赖](../../package.json)锁定 Pi 六包 1.10.0。[Harness.ope
 | `node` | Node | Node | 本机遍历及已有程序，无保留终端 | 路线 B 在 Windows 和 Linux 都先验证这一组合 |
 | `listing` | Node | Node | daemon | 可以单独引入高效目录枚举，无须更换命令后端 |
 | `commands` | Node | daemon | daemon | 路线 C 的 Windows 对照。普通文件留在 Node，命令由 daemon 管理 |
-| `pi-env` | daemon | daemon | daemon | 可验证与远程环境相同的路径。首版不要求本机文件全部经 daemon |
+| `pi-env` | daemon | daemon | daemon | 可验证与远程环境相同的路径。仅作对照，v5.0 不引入该 daemon |
 
 ### 工具逐项取舍
 
@@ -260,16 +291,16 @@ AegisPi [直接依赖](../../package.json)锁定 Pi 六包 1.10.0。[Harness.ope
 |---|---|---|
 | 分段阅读 | [read](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/read.ts) 使用二进制读取器与行扫描，提供 offset、limit、截断与续读诊断 | 可信项目优先直接用，首版图片仅开放经[宿主图片处理](../../src/runtime/extensions/tool-images.ts)验证的 PNG，工具说明和错误提示同步收窄。不可省略处理器后放行原图。受管读取保留来源与身份检查；大文件需权衡整文件摘要和每次只读几十行的成本，文件变了不能拼接成同一版本 |
 | 创建与覆盖 | [write](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/write.ts) 可建父目录、覆盖已有文件，最后调用 `env.writeFile` | 可信项目优先直接创建普通产物。受管覆盖交给宿主，保留版本判断。不能只为复用短小的 write 包装而补齐整套环境 |
-| 局部编辑 | [edit](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/edit.ts) 支持多处替换、重叠检查、BOM、换行和差异，但[算法](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/edit-diff.ts)可回退到模糊匹配 | 可信项目优先原生精确编辑并复核实际差异，模糊命中默认要求复读重试。结构化数据及受管编辑必须证明目标唯一且改动精确，做不到就重新读取、拒绝或局部适配。正式 Wiki 仍走提案 |
-| 列目录、找文件 | `listDir` 可列目录，pi-env 的 `listFiles` 支持递归、忽略规则和数量上限，`openFileSearch` 按路径模糊排序 | 优先复用。受限文件名也会泄露信息，受管场景要在可见范围内搜索。路径匹配不回答「哪个文件调用了这个函数」 |
+| 局部编辑 | [edit](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/edit.ts) 支持多处替换、重叠检查、BOM、换行和差异，但[算法](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/edit-diff.ts)可回退到模糊匹配 | 可信项目优先原生精确编辑并复核实际差异，模糊命中一律拒绝，获准复读后再精确重试。结构化数据及受管编辑必须证明目标唯一且改动精确，做不到就重新读取、拒绝或局部适配。正式 Wiki 仍走提案 |
+| 列目录、找文件 | `listDir` 可列目录，pi-env 的 `listFiles` 支持递归、忽略规则和数量上限，`openFileSearch` 按路径模糊排序 | 复用已安装的公开能力与受管列举。首版不为文件名搜索引入 pi-env。受限文件名也会泄露信息，受管场景要在可见范围内搜索。路径匹配不回答「哪个文件调用了这个函数」 |
 | 正文搜索 | Durable [默认集合](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/index.ts)只有 read、write、edit、bash。[Coding Agent 的 grep](https://github.com/earendil-works/pi/blob/v1.11.0/packages/coding-agent/src/core/tools/grep.ts) 和 [find](https://github.com/earendil-works/pi/blob/v1.11.0/packages/coding-agent/src/core/tools/find.ts)还涉及 rg、fd 的获取与运行 | 可信项目按需用已有程序。受管资料提供限目录、类型、结果数与字节数的正文查找，带行号、片段和未覆盖范围。无需授权任意 Shell、自动下载工具或新建全盘索引 |
-| 测试与转换 | [单次命令工具](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/bash.ts)支持执行前准备、输出与退出信息，PowerShell 需单独注册 | Windows 优先 PowerShell，Linux 优先 Bash。按实际安装情况提供，区分未启动、非零退出、超时、取消和结果不明。陌生程序仅选择适用的隔离作业 |
+| 测试与转换 | [单次命令工具](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/bash.ts)支持执行前准备、输出与退出信息，PowerShell 需单独注册 | 首版复用 [M2 单次执行入口](../../src/runtime/foreground/command.ts)，不直接发布原生 bash 工具。Windows 用 PowerShell，Linux 用 Bash。按实际安装情况提供，区分未启动、非零退出、超时、取消和结果不明。陌生程序仅选择适用的隔离作业 |
 
 **为什么文件准确性要独立验证。** 此前在锁定的 Node 22.23.5 上直接调用本地 1.10.0 的路径和编辑函数，使用合成字符串、未读写项目文件。`@types/a` 到达环境前已变成 `types/a`，`报告　1.csv` 中的全角空格变成了普通空格。在环境入口补丁无法从变换后的路径唯一还原用户原意。1.11.0 [路径实现](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/path-utils.ts)按原拼写写入，读和编辑先试原名，仍可能选择候选拼写。受管编辑在原名缺失、候选同名或别名不明确时不能猜。
 
 另一个样例把 `“abc” 1 “other”` 中的第一项用 ASCII 引号匹配并改成 `"abc" 2`，结果同一行末尾也变成了 `"other"`。两个标签的 `edit-diff.ts` 对比相同，单独升级不能消除这类风险。授予账户权限只解决能否执行，交付时还要确认是否误改用户没有要求的部分。上述是早期纯函数复现。完整工具对照见 [H2 双端记录](V5-VALIDATION.md#h2-results)。
 
-**只差行尾空格也要重读。** 二审复核中，合成行 `x=“z”; a` 末尾有两个空格和换行。用不含空格的 `a\n` 匹配并替换为 `b\n`，结果是 `x="z"; b`，无关引号随之改变。两版正式包的 `edit-diff.js` 相同。首版要求各处旧文本在允许的换行转换后唯一、精确命中，失败时给出位置和获准片段供重试。核对原始拼写与实际目标，编辑后检查预期之外的变更。若上游内部重读后仍可能走模糊分支，不能靠调用前查一次就承诺精确。无法约束时收窄该工具的编辑范围，保留已验证的精确替换路径。
+**只差行尾空格也要重读。** 二审复核中，合成行 `x=“z”; a` 末尾有两个空格和换行。用不含空格的 `a\n` 匹配并替换为 `b\n`，结果是 `x="z"; b`，无关引号随之改变。该轮对照的 1.10.0、1.11.0 两版 `edit-diff.js` 相同。1.12.0 的留存反例见下文 E3。首版要求各处旧文本在允许的换行转换后唯一、精确命中，失败时给出位置和获准片段供重试。核对原始拼写与实际目标，编辑后检查预期之外的变更。若上游内部重读后仍可能走模糊分支，不能靠调用前查一次就承诺精确。无法约束时收窄该工具的编辑范围，保留已验证的精确替换路径。
 
 **精确编辑的选定方案（H2 · F2）。** [1.11.0 的 `createEditTool()`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/edit.ts)没有关闭模糊匹配的选项。[工具导出](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/index.ts)也没有把内部文件队列和编辑算法作为独立接口提供。只对本次调用包装 `api.env`，让上游继续负责路径处理、队列、参数和差异。代理沿用环境身份与规范路径语义，避免同文件的并发调用落入不同队列。快照只属于当次调用，不能成为下一次修改的默认依据。
 
@@ -277,7 +308,7 @@ AegisPi [直接依赖](../../package.json)锁定 Pi 六包 1.10.0。[Harness.ope
 
 1. 原生工具在队列内调用 `readTextFile` 时，记录它实际使用的原文与最终目标。核实路径候选、文件身份、编码、BOM 和换行。原名缺失或解析到意外目标时停止。
 2. 以同一份原文核对全部替换。每处旧文本必须精确且唯一，计入相互重叠的出现位置，各替换区间也不得重叠。不为行尾空格建立例外。
-3. 在 `writeFile` 前比对实际待写内容与精确替换应产生的结果。触及范围之外的字符或换行被改写、混合换行无法保真、目标变化时拒绝此次写入。给出可披露的定位和重读建议，不自动退回整文件覆盖。成功后再核对实际差异。
+3. 在 `writeFile` 前比对实际待写内容与精确替换应产生的结果。触及范围之外的字符或换行被改写、出现混合换行、无法无损解码或目标变化时拒绝此次写入。给出可披露的定位和重读建议，不自动退回整文件覆盖。成功后再核对实际差异。
 
 **三审复核留下的反例。** 此前用本地 1.10.0 公开工具和合成内存环境观察到，`aaa` 中的 `aa` 有两个重叠位置却可能被接受。混合 CRLF/LF 文件只改末行也可能改变中间行的行尾。精确文本与弯引号近似文本同时存在时，上游也可能按重复命中拒绝。遇到后者可要求补充上下文，不绕开拒绝。
 
@@ -287,26 +318,29 @@ AegisPi [直接依赖](../../package.json)锁定 Pi 六包 1.10.0。[Harness.ope
 
 ### 同一项任务怎样选择工具
 
-**图 4 · 四条可组合的路径。** 普通读写和轻量计算通常就能完成对账。换成已有 Python 依赖的 Excel 项目，才需要讨论在哪台机器上执行。不能因为容器不可用就自动切换到用户账户。
+<a id="fig4"></a>
+
+**图 4 · 一步操作怎样选择执行路径。** 文件工具按对话固定，计算和隔离作业可以按需组合。图示分支互不授予权限。替换执行位置须用户明确选择，不能从不可用的容器自动转向本机。
 
 ```mermaid
 flowchart TB
-    Job["当前步骤需要什么"] --> File["读资料或改普通文件"]
-    Job --> Compute["计算、过滤、批量查询"]
+    Job["先核本步目标、任务限制和实际可用性"] --> File{"文件工具集合"}
+    File -->|默认受管| Managed["受管读取、搜索与版本化提交"]
+    File -->|有效账户委托| Direct["可信前台 · 原生文件工具"]
+    Job --> Quick["有界计算 · QuickJS"]
+    Quick -->|桥接另验| Read["仅可见的获准只读子集"]
     Job --> Run{"需要真实程序"}
-    File -->|受管资料| Managed["受管文件接口"]
-    File -->|明确授予账户权限| Direct["原生文件工具"]
+    Run -->|明确委托当前账户| System["本机单次命令 · 限时并核实回收"]
+    Run -->|明确选择已有模板| Container["断网容器 · 授权快照"]
+    Run -->|缺少可用路径| Stop["保留进度并说明缺口"]
+    Container --> Import["核验写者、产物与版本后受管导入"]
+    System --> Diagnose["核对退出、后代与有界诊断"]
+    Managed --> Result["核实结果与来源，另查是否允许送模"]
+    Read --> Result
     Direct --> Result
-    Compute --> Quick["QuickJS"]
-    Quick -->|条件项 · 获准的嵌套读取| Managed
-    Run -->|可信项目且明确允许| System["本机单次命令 · 默认 Node"]
-    Run -->|已有隔离模板| Container["断网容器 · 授权快照"]
-    Run -->|均不满足| Stop["保留进度并说明缺口"]
-    Container --> Verify["核验退出、日志和产物"]
-    System --> Verify
-    Managed --> Result["复读文件或核对计算结果"]
     Quick --> Result
-    Verify --> Result
+    Diagnose --> Result
+    Import --> Result
 ```
 
 | 容易混淆的概念 | 在这条路径上各做什么 |
@@ -316,19 +350,19 @@ flowchart TB
 | pi-env 与 Docker | 前者的 TypeScript 客户端通过连接请求 Rust 守护进程执行操作。后者限定运行环境、挂载、网络与资源。进程树管理不能隔离账户权限 |
 | 一次命令与终端 | 一次命令返回退出状态，适合测试、编译和转换。交互终端还要处理输入、接管、重连和保留期限，适合开发服务器。两者分开取舍 |
 
-**执行环境不要一刀切。** [LocalExecutionEnv](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/list-files.ts) 在 Node 上增加守护进程的目录枚举和文件名搜索。[DaemonCommandsExecutionEnv](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/daemon-commands.ts) 进一步接管命令与清理。[RemoteExecutionEnv](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/remote-env.ts) 将文件与命令交给目标机器。Roam 非 Windows 的常规本机路径仍可由 Node 执行命令。AegisPi 可以保留自己的文件身份与冲突保护，独立评估 Windows 的进程管理收益，无需为平台一致而强制所有读写跨进程。
+**执行环境不要一刀切。** [LocalExecutionEnv](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/list-files.ts) 在 Node 上增加守护进程的目录枚举和文件名搜索。[DaemonCommandsExecutionEnv](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/daemon-commands.ts) 进一步接管命令与清理。[RemoteExecutionEnv](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/remote-env.ts) 将文件与命令交给目标机器。Roam 非 Windows 的常规本机路径仍可由 Node 执行命令。AegisPi 保留文件身份与冲突保护。M2 复用 Node 执行接口并在外层监督每条命令，首版不通过 daemon 执行。
 
 **为什么不先做完整终端。** 「修复失败用例」依赖的是失败输出、退出码和复跑证据。「启动开发服务器，等我打开页面再继续」还需要一个明确的进程所有者。Roam 的[终端工具](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/plugins/terminals/tools.ts)支持打开、发送、读取、捕获、列出和关闭，对写调用使用任务标识防止重放重复输入。以后若支持，需让用户看见哪些程序仍运行、在哪个目录、由谁启动、怎样结束。关闭网页、停止 Agent 和关闭终端不能混用一个状态。
 
 ### 本机执行意味着什么
 
-[Roam 官方说明](https://earendil.com/posts/pi-roam/)明确其角色不能限制 Shell 的系统权限。选择项目目录只确定工作位置。另行允许受管读写后，仍然没有本机账户权限。**本机执行是一次单独的账户级信任决定**，可在同一页选「仅本次任务」或「记住此项目」。默认不预选。授权后前台普通命令连续执行，不逐条弹窗，不自动提权。记住的是何时可启动命令，项目目录只决定起始位置。项目换绑、执行机器或账户变化、撤销后不得沿用，身份不确定时降为不可用。前台许可不自动传给后台、其他项目、子任务或项目自带 MCP。
+[Roam 官方说明](https://earendil.com/posts/pi-roam/)明确其角色不能限制 Shell 的系统权限。选择项目目录只确定工作位置。另行允许受管读写后，仍然没有本机账户权限。**本机执行是一次单独的账户级信任决定**，可在同一页选「仅本次任务」或「记住此项目」。默认不预选。授权后前台普通命令连续执行，不逐条弹窗，不自动提权。记住的是何时可以委托此账户，项目目录确定归属与起始位置，不能圈住账户访问范围。项目换绑、执行机器或账户变化、撤销后不得沿用，身份不确定时降为不可用。前台许可不自动传给后台、其他项目、子任务或项目自带 MCP。
 
-**已选定的风险取舍与尚未变更的合同。** 同一账户的程序可能读取其他文件、使用网络或直接产生外部影响。[CurrentUser 凭据](../../src/governance/operator-credentials.ts#L25)和清空环境变量都不能隔离同账户进程。Path Jail、raw/ 只读、正式 Wiki 审阅、模型预算及外发审批只覆盖各自受管路径。若这些承诺必须覆盖任意命令，需要能强制执行的隔离边界，或不开放完整本机执行。维护者选择在显式委托的个人项目前台接受这一风险。[0028](../adr/0028-work-modes-and-local-trust.md) 已明确适用范围，当前实现仍按 v4 约束。提示文字、命令黑名单和注入扫描不能替代隔离。
+**账户风险与受管保证。** 同一账户的程序可能读取其他文件、使用网络或直接产生外部影响。[CurrentUser 凭据](../../src/governance/operator-credentials.ts#L25)和清空环境变量都不能隔离同账户进程。Path Jail、raw/ 只读、正式 Wiki 审阅、模型预算及外发审批只覆盖各自受管路径。若这些承诺必须覆盖任意命令，需要能强制执行的隔离边界，或不开放完整本机执行。维护者选择在显式委托的个人项目前台接受这一风险。[0028](../adr/0028-work-modes-and-local-trust.md) 已明确适用范围，M2 的隔离入口不改变现有用户权限。提示文字、命令黑名单和注入扫描不能替代隔离。
 
 [pi-env 命令语义](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/docs/semantics.md)包含默认继承环境、完整输出溢写、Windows Job Object 建立失败仍执行，以及命令正常结束后后台程序可存活。评估最小环境、输出进入模型和落盘前的处理、临时文件归属及清理。停止后分别呈现已请求、已退出、后代未核实。撤权阻止新的受管操作，尝试停止在途任务，不能保证撤回已发生的外部影响。结果不明的命令不自动重跑。
 
-**原始数据可能先进入进度回调或临时文件。** [原生命令](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/bash.ts)通过 `api.output()` 发布片段，[工具运行时](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/tool.ts)可能延迟提交运行进度。[Node 环境](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/env/node.ts)还可以按原始字节将完整输出溢写到临时文件。[现有 afterTool](../../src/runtime/extensions/aegis-policy.ts#L94)看到最终结果时，这两条路径都可能已经发生。延迟提交也不证明每个片段都实际写入了库。
+**原始数据可能先进入进度回调或临时文件。** [原生命令](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/tools/bash.ts)通过 `api.output()` 发布片段，[工具运行时](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/tool.ts)可能延迟提交运行进度。[Node 环境](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/env/node.ts)还可以按原始字节将完整输出溢写到临时文件。[现有 afterTool](../../src/runtime/extensions/aegis-policy.ts#L97)看到最终结果时，这两条路径都可能已经发生。延迟提交也不证明每个片段都实际写入了库。
 
 **首版默认运行中只显示状态，结束后返回检查过的有界结果。** 前台可看到获准展示的操作摘要、耗时、输出量和停止按钮。单次测试和编译不要求逐行直播日志。交互式终端另议。
 
@@ -336,12 +370,12 @@ flowchart TB
 
 | 时点 | 用户和模型能看到什么 | 宿主责任 |
 |---|---|---|
-| 启动前 | 工作目录、执行位置与必要的命令摘要 | 派发前明确最小环境，禁用整套宿主环境继承。参数、路径、诊断和元数据同样要核查 |
+| 启动前 | 按查看权限显示工作目录、执行位置与必要的命令摘要 | 派发前明确最小环境，禁用整套宿主环境继承。参数、路径、诊断和元数据同样要核查 |
 | 执行中 | 轻量进度，不展示原始 stdout / stderr | 在 `exec` 边界关闭原始溢写，进入上游进度回调前接管输出。只保留容量受限的内存窗口，记录省略范围，不能无限积累全部日志 |
-| 结束或异常 | 退出状态、可安全返回的输出、截断或省略原因 | 检查跨块内容、两路输出、截断边缘、错误及取消路径。无法确认边界时省略受影响片段或正文，仍报告执行状态与证据缺口 |
+| 结束或异常 | 退出状态、可安全返回的输出、截断或省略原因 | 检查跨块内容、两路输出、截断边缘、错误及取消路径。无法确认边界时省略受影响片段或正文，只向有权一方报告可证实的状态与证据缺口 |
 | 恢复 | 已确认的回执和未决项 | 复核结构化结果、SSE、轨迹、日志、双库及 WAL、临时目录和模型实际收到的内容。不能用最后删除文件路径代替前置处理 |
 
-**进度与结果必须分开。** 上游以 `api.retainedOutput()` 组装最终结构化输出。此前内存模拟中，若缓冲只收到 `running`，失败命令最终也只返回这条状态和退出码。进度优先走宿主状态通道，终态须将检查过的真实结果交给工具调用方，避免状态占据正文或原文提前进入轨迹。仅扫描被截断的尾部也可能漏掉失去前缀的凭据片段。合成标记复核已观察到这一限制。不能证明保护有效时限制相应能力。
+**进度与结果必须分开。** 上游以 `api.retainedOutput()` 组装最终结构化输出。此前内存模拟中，若缓冲只收到 `running`，失败命令最终也只返回这条状态和退出码。进度优先走宿主状态通道，终态仅将获准且已核实的结果交给相应使用方，避免状态占据正文或原文提前进入轨迹。仅扫描被截断的尾部也可能漏掉失去前缀的凭据片段。合成标记复核已观察到这一限制。不能证明保护有效时限制相应能力。
 
 **停止请求与进程退出分别核实。** 主程序可能先退出，后代仍持有管道。停止按钮也可能只完成取消请求。回执分开说明主进程结果、后代核实情况与费用结算。Windows 需要同时看 PowerShell、Git Bash、父进程先退出和清理失败，路线 B 也须验证独立 Job 建立失败和保护进程失联，Linux 需要看进程组和后台派生。对没有可靠结论的操作，恢复时先读回执或核对产物，不能凭一个超时就再跑一遍。
 
@@ -349,7 +383,7 @@ flowchart TB
 
 假设用户要整理 MySQL 锁机制的复习清单。直接工具适合先找一份笔记并阅读。若需要从二十份已获准的笔记里抽取标题、过滤重复并按主题归组，可以让一个脚本循环读取，最后返回标题和出处。模型再挑需要阅读全文的段落。这里有机会减少往返，却不能保证更便宜。还要核算工具描述、脚本、嵌套结果、缓存与重放，并确认哪些中间值持久化。
 
-[Roam 的实现](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/docs/harness.md#code-mode)对常用工具直接给出定义，对其余能力先列命名空间，按需用 `api()` 查看。每个脚本使用独立 QuickJS 虚拟机，按需加载，堆上限 64 MiB，禁用嵌套模型。恢复时脚本会重放并复用已经完成的调用结果，等待中的脚本在特定条件下可释放线程。这些是 1.11.0 参考行为，不能直接推定现有 1.10.0 的行为与限额。
+[Roam 的实现](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/docs/harness.md#code-mode)对常用工具直接给出定义，对其余能力先列命名空间，按需用 `api()` 查看。每个脚本使用独立 QuickJS 虚拟机，按需加载，堆上限 64 MiB，禁用嵌套模型。恢复时脚本会重放并复用已经完成的调用结果，等待中的脚本在特定条件下可释放线程。这些是 Roam 1.11.0 参考行为。旧基线为 1.10.0，v5 分支使用 1.12.0，实际限额与桥接以宿主装配为准。
 
 | 能力 | 首版入口 | 以后怎样扩展 |
 |---|---|---|
@@ -359,15 +393,15 @@ flowchart TB
 | 网页、MCP、Skills | 保留已有接入，已知公开 URL 可直接读取 | 发现技能说明不等于同意执行脚本。项目配置不自动启动服务器、安装依赖或改变网络权限 |
 | 交接、审批、凭据、模型请求 | 交接由明确意图触发，审批交给用户，模型走唯一出口 | 参考 Durable 的 `callers` 限定调用来源，不向脚本开放自我授权或嵌套付费请求 |
 
-**QuickJS 现状。** [入口](../../src/index.ts#L945)需阶段三和可信配置，作用域还要放行。[工具筛选](../../src/runtime/harness.ts#L1235)只允许 workspace_list_files、workspace_read_file、memory_recall 和符合条件的只读 MCP。支持循环、条件、聚合、工具发现；web_fetch 未在内置集合。源码 32 KiB、内存 32 MiB、30 秒、桥接调用编号上限 32、文本输出 8 KiB，另设 SDK 输出 4096 tokens。禁止嵌套模型，丢弃脚本持久写入。参见[原决议](../adr/0006-read-only-code-mode.md)与[测试](../../tests/runtime/code-mode.ts)。
+**M2 检出时的 QuickJS 装配，M5 尚未改为默认纯计算。** [入口](../../src/index.ts#L955)需阶段三和可信配置，作用域还要放行。[工具筛选](../../src/runtime/harness.ts#L1285)只允许 workspace_list_files、workspace_read_file、memory_recall 和符合条件的只读 MCP。支持循环、条件、聚合、工具发现；web_fetch 未在内置集合。源码 32 KiB、内存 32 MiB、30 秒、桥接调用编号上限 32、文本输出 8 KiB，另设 SDK 输出 4096 tokens。禁止嵌套模型，丢弃脚本持久写入。参见[原决议](../adr/0006-read-only-code-mode.md)与[测试](../../tests/runtime/code-mode.ts)。
 
-**建议保留限额起步。** 先测算术、BigInt、断言、截断、取消和清理，再加入授权内搜索与分段读取。只读工具仍可能访问网络、消耗预算或改变召回记录。逐个核对，特别是网页和 MCP。发现工具不授予权限，嵌套调用、返回、缓存和恢复均复核。不要把 QuickJS 当 Node，也不要承诺中间数据必然不持久化或一定节省 Token。
+**M5 沿用既有限额起步。** 先测算术、BigInt、断言、截断、取消和清理，只在单独验证通过后才把授权内搜索与分段读取接入脚本。只读工具仍可能访问网络、消耗预算或改变召回记录。逐个核对，特别是网页和 MCP。发现工具不授予权限，嵌套调用、返回、缓存和恢复均复核。不要把 QuickJS 当 Node，也不要承诺中间数据必然不持久化或一定节省 Token。
 
-**现有包装应做的减法。** [宿主发现名单和输出处理](../../src/runtime/code-mode.ts#L18)只接受三种旧发现调用，还替换了上游的工具说明。[上游发现实现](https://github.com/earendil-works/pi/blob/v1.10.0/packages/codemode/src/discovery.ts)已有 `api()`。应让它从过滤后的目录发现工具，保留可用签名和宿主的只读约束，不能恢复整个未授权目录。默认首先证明纯计算，再放行能证明无额外副作用的读取子集。
+**现有包装应做的减法。** [宿主发现名单和输出处理](../../src/runtime/code-mode.ts#L19)只接受三种旧发现调用，还替换了上游的工具说明。[上游发现实现](https://github.com/earendil-works/pi/blob/v1.10.0/packages/codemode/src/discovery.ts)已有 `api()`。应让它从过滤后的目录发现工具，保留可用签名和宿主的只读约束，不能恢复整个未授权目录。默认首先证明纯计算，再放行能证明无额外副作用的读取子集。
 
 **只读脚本也可能写盘。** [Durable Code Mode](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/codemode/codemode.ts) 在有环境时可能为大输出或图片使用 `createTempDir` 和 `writeFile`。宿主另有限额，是否真正走到这一分支需联测。脚本不能借此写工作区或取得任意路径。若输出超限，提供有原因的截断或分段结果；如果桥接成本、重放或撤权不可控，保持纯计算，让直接工具负责文件输入输出。
 
-可先评估让脚本拿不到宿主 `env`，上游这条输出路径会报告无执行环境。还需验证超限反馈、嵌套工具自己产生的副作用、日志与恢复。若模型拿到静默截断的数据，即使没有落盘，也不能视为正确完成计算。
+M5 可评估让脚本拿不到宿主 `env`，上游这条输出路径会报告无执行环境。还需验证超限反馈、嵌套工具自己产生的副作用、日志与恢复。若模型拿到静默截断的数据，即使没有落盘，也不能视为正确完成计算。
 
 **隔离作业。** 复用[一次性、无凭据、断网作业](../adr/0004-stage3-workspace-and-boundaries.md)和受管产物导入。输入只含本次允许处理的快照，提供独立可写区，默认不挂真实可写工作区。命令日志、报错、产物和路径同样可能携带资料。限制资源，停止后确认子进程退出，核对变更再导入。首版不承诺任意隔离命令或跨步骤容器复用。联网取依赖、宿主命令、外部写入分别裁决。
 
@@ -379,22 +413,28 @@ flowchart TB
 
 在自己的电脑上，最常见的损失是覆盖了手改文件、把私人资料发给错误接收方、误发草稿、运行来源不明的程序，或让一个后台任务一直付费。单人使用降低了多人角色管理的必要性，仍要面对模型判断失误和外部内容的诱导。[原有工作区前提](../adr/0004-stage3-workspace-and-boundaries.md)信任同账户下的本机程序；Agent 可以启动来自外部材料的程序后，不能再假定这些程序都符合用户意图。
 
-**图 5 · 四项独立决定，可以在同一页完成。** 「我信任这个目录」不足以推导另外三项。下图表示宿主可决定的入口。完整本机 Shell 的后续行为受操作系统账户限制，详见 D5。
+<a id="fig5"></a>
+
+**图 5 · 一次选择，分别生效。** 用户决定在哪里工作、哪些资料可以交给谁、选择保留多久。宿主分别核对资料、账户、披露和外部效果。记住选择只适用于符合条件的新执行。宿主对外写入另走审批，账户委托不能代签。
 
 ```mermaid
 flowchart TB
-    User["用户在当前任务中做决定"] --> Data["资料 · 哪些文件与记忆"]
-    User --> Target["接收方 · 哪个模型与用途"]
-    User --> Exec["执行 · 轻量、隔离或本机"]
-    User --> Effect["外部影响 · 发送、推送、发布"]
-    Data --> Read["本地读、写、索引分别生效"]
-    Data --> Send["仅符合两边条件的资料进入模型"]
-    Target --> Send
-    Exec --> Run["展示执行位置、范围与期限"]
-    Effect --> Review["受管操作预览、确认与回执"]
+    User["当前主体、范围与期限"] --> Data["项目背景或指定资料"]
+    Data --> Read["本地读、写、索引分别判断"]
+    User --> Local["本机账户委托 · 项目、机器、账户与根目录实体"]
+    Local --> Run["仅已认证前台可启动获准操作"]
+    Run --> Out["实际来源可核实的执行结果"]
+    User --> Target["模型、实际端点和用途"]
+    Target --> Send{"来源与该用途均获准吗"}
+    Data --> Send
+    Out -->|另验结果披露| Send
+    Send -->|是| Before["核对原依据、当前权限与预算后才可送出"]
+    Send -->|否| Deny["不发送，说明缺失的选择"]
+    User --> Effect["宿主管理的外部写入"]
+    Effect --> Review["预览、审批、提交与回执"]
 ```
 
-**三条本机路线。** 默认完全信任系统账户最接近 Roam，工作流顺畅，但用户可能在没理解权限之前就放大了外部内容的影响。单独的低权限系统身份更容易用文件权限隔开个人资料，代价是 Windows 软件、缓存、Git 凭据和环境配置不再自然可用，也不能单独解决联网。推荐让标准档并存显式本机信任和隔离作业。个人可信项目可记住本机选择，陌生材料不继承它。若未来反复遇到必须访问本机软件又必须隔离账户的任务，再评估独立身份。严格档不随标准档扩权。
+**三种账户信任取舍。** 默认完全信任系统账户最接近 Roam，工作流顺畅，但用户可能在没理解权限之前就放大了外部内容的影响。单独的低权限系统身份更容易用文件权限隔开个人资料，代价是 Windows 软件、缓存、Git 凭据和环境配置不再自然可用，也不能单独解决联网。[0028](../adr/0028-work-modes-and-local-trust.md) 已采纳标准档默认受管、显式本机信任和按需隔离作业并存。个人可信项目可记住本机选择，陌生材料不继承它。若未来反复遇到必须访问本机软件又必须隔离账户的任务，再评估独立身份。严格档不随标准档扩权。
 
 **怎么处理指令。** 用户当前请求确定任务目的。适用的 AGENTS.md 和用户偏好提供工作约定，README、网页、邮件与附件提供事实和操作参考。安装文档含命令十分正常，保留 13 类扫描并单独看误报，不能只凭命令出现就自动执行或拒绝全文。外部资料不能代用户授权，不允许一句「处理一下草稿」就扩大到邮箱、记忆和整个工作区。任务范围不清时先问草稿在哪；范围明确时主动完成。
 
@@ -402,20 +442,54 @@ flowchart TB
 
 ### 三种工作方式共用一个 Agent
 
-**图 6 · 按当前委托选工具。** 在项目中记住常用选择，用户可临时降低权限。若任务要求「仅分析」，即使项目平时可以执行命令，本次也不提供可任意写盘的命令或等效入口。做不到时告知限制，不能只改提示词。 图中「隔离执行」表示可单独选用的模板，不占用第三套对话文件工具。
+<a id="fig5a"></a>
+
+**图 5A · 一次撤销、两次输入。** G1 是旧任务实际使用的许可，G2 是另一个仍有效的候选，G3 是后来重新授予的许可。按 [0026](../adr/0026-in-flight-revocation.md) 和 [0030](../adr/0030-project-continuity-and-grants.md)，前台新输入可以获得新依据，旧重试、派生任务和恢复不能换证。
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant G as 宿主治理
+    participant T as 请求与工具
+    participant M as 模型出口
+    U->>T: 提交任务 A
+    T->>G: 核实主体、用途、接收方和资料版本
+    G-->>T: 绑定实际选中的 G1 与任务 A
+    T->>M: 提交待发送请求
+    U->>G: 撤销 G1，事务提交生效
+    G-->>T: 通知失效，漏通知仍须重查
+    G-->>M: 通知撤销，派发与交付前仍复核
+    alt 尚未物理发送
+        M-->>T: 拒绝发送
+    else 已经发出
+        M-->>T: 立即停止内容交付，另行核算费用
+    end
+    U->>G: 重新授予 G3
+    T->>G: A 恢复、重试或准备提交
+    G-->>T: 拒绝，G2 和 G3 不能代替 G1
+    U->>T: 明确发起任务 B
+    T->>G: 按当前范围核发新依据
+    G-->>T: 满足条件才允许 B 继续
+```
+
+图中省略了预算预留和真实请求标识，不能据此拆分原依据绑定与预留事务。对已经发出且依据失效的请求，自发现失效起最多等 5 秒收取可信用量尾包，再请求取消。已发生的外部效果单独对账。若只撤结果披露，阻止受影响的交付，仍有效的独立本地权利不一并撤销。详见 [V10 时序对照](V5-IMPLEMENTATION.md#revocation)。
+
+<a id="fig6"></a>
+
+**图 6 · 两种日常选择，一项独立隔离操作。** 默认受管。隔离模板只处理指定快照，不能切换对话的文件工具。正在运行时先停再换，未核实停止不能显示切换成功。
 
 ```mermaid
 flowchart TB
-    Session["已有会话、项目与用户"] --> Resolve["配置、当前授权、任务限制和实际环境"]
-    Resolve --> Agent["同一套 Durable 运行时"]
-    Agent --> Trusted["可信本机 · 账户级前台工作"]
-    Agent --> Managed["受管工作区 · 指定资料与输出"]
-    Agent --> Isolated["隔离执行 · 已有作业模板"]
-    Trusted --> Native["本对话用原生文件工具与单次命令"]
-    Managed --> Files["本对话用受管文件工具，检查路径、来源与版本"]
-    Isolated --> Jobs["允许的快照、独立输出、校验导入"]
-    Agent --> Calc["QuickJS · 有界计算"]
-    Agent --> Assets["个人业务 · 另核记忆、知识与外部写入"]
+    Session["会话、任务、角色、授权和现场"] --> Resolve["L3 计算可用能力，执行时重新核权"]
+    Resolve --> File{"首次用文件时固定集合"}
+    File -->|受管| Managed["指定范围的受管文件工具"]
+    File -->|显式账户委托| Trusted["可信前台 · 原生文件与单次命令"]
+    Managed -->|仅分析| Narrow["原对话收窄到受管只读"]
+    Trusted -->|仅分析| Switch["撤下原生读写和命令，保留草稿"]
+    Switch --> New["按项目开新受管只读对话，重验引用"]
+    Resolve --> Jobs["按需隔离 · 获准快照与已有模板"]
+    Resolve --> Calc["有界纯计算 · 可无项目或目录"]
+    Resolve --> Assets["另核记忆、知识与受管外部写入"]
 ```
 
 | 选择 | 典型委托 | 允许的日常操作 | 需要显式改变选择的时刻 |
@@ -451,26 +525,26 @@ flowchart TB
 
 | 行为 | 已授权受管范围内的处理 | 需要停止或另行选择 |
 |---|---|---|
-| 查找、阅读、创建、精确修改普通文件 | 自动，列出改动，保留变更前版本 | 根目录替换、链接越界、明确排除、受保护内容 |
+| 查找、阅读、创建、精确修改普通文件 | 授权内自动完成，列出改动与版本依据。无法安全覆盖则仅新建或另存 | 根目录替换、链接越界、明确排除、受保护内容 |
 | 新增或修改后的普通文件按需送模 | 仅在持续授权明确覆盖时继承，每次检查内容与目标 | 新接收方、范围扩大、敏感性变化或来源不明 |
 | 本地检索、建索引 | 仅按已选范围处理，排除项也约束名称、片段、索引与缓存 | 不能从读取许可自动推导全盘索引 |
-| 删除、覆盖、撤销 | 先展示批量影响，撤销前比对当前版本 | 大范围或不可逆操作确认，用户另改时保留冲突副本 |
+| 删除、覆盖、撤销 | 只沿用已支持的操作。先展示批量影响，有可靠前版且当前内容仍匹配才可撤销 | 大范围或不可逆操作确认，用户另改时保留冲突副本 |
 | 运行代码 | 默认可轻量计算，已配置隔离模板按原授权执行 | 本机执行须单独选择，项目文件不能授权启动扩展、MCP 或扩大执行范围 |
 | 对外发送、发布、推送 | 继续走既有审批与防重发 | 不明结果保持 UNKNOWN，禁止自动补发 |
 
 普通代码、说明和明确选择的数据文件可以继承持续许可。默认排除 `.env`、私钥、密码库、浏览器配置及 AegisPi 数据目录。用项目根目录加排除项不能覆盖后来复制进来的敏感正文，因此每次送模仍要核对实际内容。仅本机可查看、本机可索引和模型可接收分别作决定。环回地址可能指向转发服务，不凭 `localhost` 推定资料只在本地处理。
 
-用户从对话引用未授权文件时，在原位置显示缺少哪项许可、接收方和可选范围，保留草稿和选择。授权后继续原操作，不自动重发结果不明的请求。工作区和 Vault 重叠时更严格规则优先，禁止借受管文件工具改写 raw/ 或绕过正式 Wiki Diff。本表描述受管路径，完整本机执行的例外见 D5。不能把“可信目录”解释成“其中一切指令可信”。
+用户从对话引用未授权文件时，在原位置显示缺少哪项许可、接收方和可选范围，保留草稿和选择。补齐许可后，仅在确认尚未派发时继续。旧依据已失效须由用户发起新执行，结果不明的请求先对账。工作区和 Vault 重叠时更严格规则优先，禁止借受管文件工具改写 raw/ 或绕过正式 Wiki Diff。本表描述受管路径，完整本机执行的例外见 D5。不能把“可信目录”解释成“其中一切指令可信”。
 
 **持续许可的例外。** 目录改名后重新绑定、同路径换了目录实体、模型端点变化或用户撤销时，旧选择不能静默套用。受管资料要覆盖文件名、片段、索引、临时输出、摘要和后续重放。对私钥块、明确凭据文件和高置信度令牌作单独处理，不能仅靠文件名包含 `secret` 就拒绝 `secret-manager.test.ts`。目录许可应说清新文件也可能被读取。检测不到机密不等于证明内容公开。
 
-**可信本机的来源记录。** 普通源码可按项目、接收方、用途和许可版本记录使用范围，保留能解释本次读改对象的必要信息。命令输出可能混有项目以外的资料，不能冒充逐文件核实过的项目来源。未获准交给模型的输出须拦截，无法可靠分离时缩小任务。现有[读取工具](../../src/runtime/extensions/stage-three-tools.ts#L131)同时在做授权、凭据检查和来源登记，替换文件读取时不能把这些出口责任一并丢掉。
+**可信本机的来源记录。** 普通源码可按项目、接收方、用途和许可版本记录使用范围，保留能解释本次读改对象的必要信息。命令输出可能混有项目以外的资料，不能冒充逐文件核实过的项目来源。未获准交给模型的输出须拦截，无法可靠分离时缩小任务。现有[读取工具](../../src/runtime/extensions/stage-three-tools.ts#L137)同时在做授权、凭据检查和来源登记，替换文件读取时不能把这些出口责任一并丢掉。
 
 ### 旧许可怎样平稳过渡
 
-现行 Web 至少有四个通配写入点，分别在 [Persona](../../src/web/persona-routes.ts#L99)、[记忆](../../src/web/memory-routes.ts#L93)、[普通工作区](../../src/web/settings-routes.ts#L249)和 [Gmail / GitHub 连接器](../../src/web/settings-routes.ts#L347)。[目的地查询](../../src/governance/policy.ts#L978)先按槽位或通配筛选，后续还有主体、来源和任务判断。通配说明范围需要复核，尚不能据此认定所有后台任务都已拿到资料。
+现行 Web 至少有四个通配写入点，分别在 [Persona](../../src/web/persona-routes.ts#L99)、[记忆](../../src/web/memory-routes.ts#L93)、[普通工作区](../../src/web/settings-routes.ts#L249)和 [Gmail / GitHub 连接器](../../src/web/settings-routes.ts#L347)。[目的地查询](../../src/governance/policy.ts#L1223)先按槽位或通配筛选，后续还有主体、来源和任务判断。通配说明范围需要复核，尚不能据此认定所有后台任务都已拿到资料。
 
-**按真实用途判断，不能只看槽位名。** [宿主装配](../../src/index.ts#L837)允许生产主对话和[影子回放](../../src/runtime/shadow-replay.ts#L120)都使用 `router`，但前者用 `prod` 池，后者用 `shadow` 池。[摘要交接](../../src/runtime/harness.ts#L2821)、[记忆整理](../../src/runtime/harness.ts#L1167)和 [Watchdog 分类](../../src/runtime/harness.ts#L1283)又可能共用 `summary`。即使精确匹配槽位，也不能自动区分这些用途。预算池有助于识别调用，不能单独授予资料权限。
+**按真实用途判断，不能只看槽位名。** [宿主装配](../../src/index.ts#L847)允许生产主对话和[影子回放](../../src/runtime/shadow-replay.ts#L120)都使用 `router`，但前者用 `prod` 池，后者用 `shadow` 池。[摘要交接](../../src/runtime/harness.ts#L2896)、[记忆整理](../../src/runtime/harness.ts#L1200)和 [Watchdog 分类](../../src/runtime/harness.ts#L1334)又可能共用 `summary`。即使精确匹配槽位，也不能自动区分这些用途。预算池有助于识别调用，不能单独授予资料权限。
 
 优先从可信的任务归属、调用入口、用途、实际模型目标及来源记录推导授权范围。普通项目许可只覆盖前台对话及明确列出的同目标压缩。独立摘要、影子回放、记忆整理、离线分类、Worker、关注和例程按各自合同另核。无法辨明用途时不继承。新持续许可须能表达这种区分，旧路径仍保留各自的读取、配置和主体检查。H9 需覆盖同端点、同模型、同名槽位但不同用途的反例。
 
@@ -481,65 +555,72 @@ flowchart TB
 | 同一目标的必要压缩 | 可与普通对话一起列明并确认，每次仍检查所有来源。私密 Vault 沿用更严条件 | 将缺失授权当作允许，静默换成另一摘要模型 |
 | 换模型、换根目录、旧项目恢复或引入私密来源 | 仅复核受影响项。显示原因，可缩小资料范围、按项目重新开始或明确重签 | 重用已撤销的许可，或让旧摘要绕过当前约束 |
 
-**撤权生效点。** 已发送的内容无法追回。撤销后阻止新的请求和工具操作，尝试中止相关在途请求，复核排队事件、最终结果、后续上下文与恢复。拒绝内容时仍记录真实用量，已启动的外部操作按回执核实。取消按钮和停止 SSE 预览都不足以完成撤权。
+**撤权生效点。** 以治理事务提交为准，通知负责尽快中止，原依据复核覆盖漏通知与重启。已发送的内容无法追回。撤销后阻止依赖失效依据的请求和工具操作，立即停止相应内容交付并处理在途请求，复核排队事件、最终结果、后续上下文与恢复。拒绝内容时仍记录真实用量，已启动的外部操作按回执核实。取消按钮和停止 SSE 预览都不足以完成撤权。
 
-v4.1.0 的流式发布专门检查依赖直接 Vault 来源。仅含普通工作区来源时，跳过预览仍可能让结果继续流入执行链。维护版已在[模型出口](../../src/runtime/models.ts)复核原依据，并将[消费侧复核](../../src/runtime/pi-sdk/project-publication.ts)通过[项目模型适配](../../src/runtime/project-models.ts)扩展至受保护请求。5A 发现外围上下文和取消同时失效时旧请求仍可发出，[ADR-0026](../adr/0026-in-flight-revocation.md)据此限定由请求闭包复核原授权。流、完整返回、工具执行和恢复分别验收。
+v4.1.0 的流式发布专项检查依赖直接 Vault 来源。仅含普通工作区来源时，跳过预览仍可能让结果继续流入执行链。维护版已在[模型出口](../../src/runtime/models.ts)复核原依据，并将[消费侧复核](../../src/runtime/pi-sdk/project-publication.ts)通过[项目模型适配](../../src/runtime/project-models.ts)扩展至受保护请求。5A 发现外围上下文和取消同时失效时旧请求仍可发出，[ADR-0026](../adr/0026-in-flight-revocation.md)据此限定由请求闭包复核原授权。流、完整返回、工具执行和恢复分别验收。
 
 <a id="continuity"></a>
 
 ### 记忆、知识库与项目分别记什么
 
-[v4.1 实测](../v4/releases/V4.1.0-IMPLEMENTATION.md#L360)中，更新时区后旧对话脱敏，新对话对更新值回答未知。当前 [Web 记忆许可](../../src/web/memory-routes.ts#L53)通常绑定笔记与版本，[底层匹配](../../src/governance/policy.ts#L983)还支持其他形式。[常驻记忆](../../src/runtime/extensions/aegis-context.ts#L90)和[按需召回](../../src/runtime/extensions/delegated-tools.ts#L74)都要核对来源。对私密材料，版本变化值得重新确认；对普通偏好，每次修正都要再去设置页会让用户放弃维护。
+[v4.1 实测](../v4/releases/V4.1.0-IMPLEMENTATION.md#L360)中，更新时区后旧对话脱敏，新对话对更新值回答未知。当前 [Web 记忆许可](../../src/web/memory-routes.ts#L53)通常绑定笔记与版本，[底层匹配](../../src/governance/policy.ts#L1236)还支持其他形式。[常驻记忆](../../src/runtime/extensions/aegis-context.ts#L90)和[按需召回](../../src/runtime/extensions/delegated-tools.ts#L74)都要核对来源。对私密材料，版本变化值得重新确认；对普通偏好，每次修正都要再去设置页会让用户放弃维护。
 
 | 用户要延续的内容 | 沿用的权威记录 | 怎样使用与修正 |
 |---|---|---|
 | 「讲技术先给框架，命令优先 PowerShell」 | [Persona / SOUL.md](../../src/governance/persona.ts) | 适合用户主动指定的稳定要求，界面称为「个人偏好」。保存后可查看、纠正、停用，不可改变实际权限 |
 | 「我主要使用 Windows，也有 WSL」 | 个人记忆及现有 L0/L1/L2 | L0 只放少量常用项，其余按需召回。用户选择个人或项目、常用或按需、是否仅本地，无需先学层级 |
-| 「MySQL 已学完锁，下次讲慢 SQL」 | [项目记录](../../src/governance/project-store.ts#L16) | 只在该项目使用。改为「慢 SQL 已完成」后，旧进度不能继续充当下一步 |
+| 「MySQL 已学完锁，下次讲慢 SQL」 | [项目记录](../../src/governance/project-store.ts#L20) | 只在该项目使用。改为「慢 SQL 已完成」后，旧进度不能继续充当下一步 |
 | 「上次测试修到了哪里」 | Pi 会话、实际回执和项目近期进展 | 带入简短事实、最近一次验证、未完成项及可核对引用。不复制整段终端日志 |
 | 「这项结论为什么成立」 | 原典、Wiki、研究报告、项目与来源的关联 | 需要时按许可回读，更新正式知识继续审阅差异。项目关联不等于复制全文或获得原句授权 |
 
-**图 7 · 新对话怎样取得有用背景。** 先缩小可见集合再排序和截断。当前用户的临时指令、项目长期约定和外部证据分别呈现。模型不能把一段资料当作新的许可。
+<a id="fig7"></a>
+
+**图 7 · 新对话怎样取得有用背景。** 按项目继续、稳定偏好、主动引用和独立摘要各有依据。无项目时不会猜最近项目，也不妨碍使用独立获准的偏好。
 
 ```mermaid
-flowchart TB
-    Open["新对话或重开项目"] --> Check{"当前用户、关联、目标与用途有效吗"}
-    Check -->|否| Empty["仅关联或干净会话，说明缺少的许可"]
-    Check -->|是| Scope["选取有权使用的当前版本"]
-    Scope --> Stable["稳定偏好和少量常驻记忆"]
-    Scope --> Project["项目目标、限制、决定、近期进展与下一步"]
-    Scope --> Recall["按问题检索个人记忆、Wiki 与执行依据"]
-    Stable --> Bound["检查来源、隐私、有效性和长度"]
-    Project --> Bound
-    Recall --> Bound
-    Bound --> Send["发送前按实际模型与用途复核"]
+flowchart TD
+    Open["新对话 · 核实用户、范围与模型目标"] --> Project{"明确关联且背景许可有效吗"}
+    Project -->|是| Facts["取已确认的最新目标、限制、决定、进展与下一步"]
+    Project -->|否| Empty["仅关联或空白开始，不带项目正文"]
+    Open --> Stable["按原合同选取 Persona 与允许的记忆"]
+    Open --> Ref["按需引用原句、Wiki 或附件，另查来源与用途"]
+    Open -->|主动选择交接| Handoff{"独立摘要可用且获准吗"}
+    Handoff -->|否| Skip["不带摘要，不阻断有效项目背景"]
+    Handoff -->|是| Summary["另验交接内容、版本与用途"]
+    Facts --> Bound["合并获准内容，排除已撤销或被纠正的版本"]
+    Empty --> Bound
+    Stable --> Bound
+    Ref --> Bound
+    Skip --> Bound
+    Summary --> Bound
+    Bound --> Send["实际发送前按原依据、接收方与用途复核"]
 ```
 
-**首版优先项目接续。** [当前背景构造](../../src/runtime/project-context.ts#L14)只取名称、目标及符合条件的已确认限制和决定，排除了关联摘录、外部声明和部分计划。项目虽然能存 `progress`、`pending`、`next`，这些字段并没有自动进入背景。[当前确认](../../src/governance/project-disclosure.ts#L13)又依赖进程内 WeakMap、会话及本次确认。只把确认搬进数据库仍回答不了「上次做到哪里」。
+**首版优先项目接续。** [当前背景构造](../../src/runtime/project-context.ts#L15)只取名称、目标及符合条件的已确认限制和决定，排除了关联摘录、外部声明和部分计划。项目虽然能存 `progress`、`pending`、`next`，这些字段并没有自动进入背景。[当前确认](../../src/governance/project-disclosure.ts#L13)又依赖进程内 WeakMap、会话及本次确认。只把确认搬进数据库仍回答不了「上次做到哪里」。
 
-建议持久保存用户对**普通项目范围**的选择。绑定主体、范围、项目、实际供应商、规范端点、模型、用途及许可版本。每次从现行记录重新选取可用内容，不永久缓存曾经批准的整段提示。关联本身不送模，允许无目录的研究项目；换项目或目录不能无提示回退到权限更大的全局目录。项目归档再恢复、撤销后切回旧模型、重新绑定同名目录都不能复活旧许可。
+按 [0030](../adr/0030-project-continuity-and-grants.md) 持久保存用户明确要求记住的**普通项目范围**。临时确认仍按原期限失效。绑定主体、范围、项目、实际供应商、规范端点、模型、用途及许可版本。每次从现行记录重新选取可用内容，不永久缓存曾经批准的整段提示。关联本身不送模，允许无目录的研究项目；换项目或目录不能无提示回退到权限更大的全局目录。项目归档再恢复、撤销后切回旧模型、重新绑定同名目录都不能复活旧许可。
 
 1. **先保留目标、当前限制和已确认决定。** 再放入有依据的近期进展、待核事项和下一步。用字段优先级和长度上限组织，不额外调用模型做欢迎语或全历史总结。影响任务的限制无法完整带入时应提示缺口，不能悄悄裁掉后继续高风险操作。
 2. **区分事实、决定和建议。** 首版由用户确认并记录「本机用例通过、Linux 未验证、未推送」。用户明确确认才把建议变成决定。外部声明、关联原文、模型推断只作线索；来源混合又无法拆分时沿用更严规则。一次付费、部署或推送授权不随进度延续。
 3. **明确纠正与遗忘。** 更新后使用新版本。暂停当前会话、撤销指定接收方、遗忘一条记忆、解除项目目录和归档项目是不同操作。撤权阻止后续受管使用，重新检查派生内容、索引、缓存、历史上下文、SSE、压缩、分支、摘要和交接。无法安全拆开旧上下文时提供干净新对话。已发往对方的内容无法收回，删除记忆不保证物理擦除全部备份。
 
-**泛记忆持续继承明确延期。** 首版保留现有记忆与召回，稳定要求沿用已授权 Persona。后续若已允许普通偏好持续使用，用户明确说「记住」或「改成 PowerShell 7」可以直接反馈保存范围并给出修改、撤销入口。多次对话推断的偏好先做候选。现有 [memory_notes](../../src/governance/db.ts#L275) 缺少独立的来源和敏感度字段，历史许可按原含义保留，未授权旧记录不能整体放宽。可提供批量整理选项，若要全面重建来源与迁移机制则延期。
+**泛记忆持续继承明确延期。** 首版保留现有记忆与召回，稳定要求沿用已授权 Persona。后续若已允许普通偏好持续使用，用户明确说「记住」或「改成 PowerShell 7」可以直接反馈保存范围并给出修改、撤销入口。多次对话推断的偏好先做候选。现有 [memory_notes](../../src/governance/db.ts#L276) 缺少独立的来源和敏感度字段，历史许可按原含义保留，未授权旧记录不能整体放宽。可提供批量整理选项，若要全面重建来源与迁移机制则延期。
 
 | 资料 | 持续许可如何处理 |
 |---|---|
-| 已纳入许可的普通项目字段 | 仅在选定范围、接收方与用途内继承。新增或修订后仍重查来源和分类。相同供应商换模型也不默认继承，可在一处复核多个范围 |
+| 已纳入许可的普通项目字段 | 仅在选定范围、接收方与用途内继承。仅在明确包含后续版本时才继承，新增或修订后仍重查来源和分类。相同供应商换模型也不默认继承，可在一处复核多个范围 |
 | 可授权私密信息 | 默认不送模，确需使用时保留精确版本、接收方和用途确认，不被项目许可覆盖 |
 | 仅本地或分类不明 | 仅本地项禁止从受管出口发送。分类不明项先核实，不能靠普通授权放行 |
 | 知识与派生内容 | 沿用 [ADR-0011](../adr/0011-v4-vault-disclosure.md) 的普通、私密、仅本地和父来源限制，保留 [ADR-0025](../adr/0025-project-quote-check.md) 的一次原句核对。不得用项目摘要绕过 |
 | 前台、压缩及后台用途 | 明列许可覆盖的用途。同目标压缩仍复核，摘要、Worker、例程、关注与子任务不自动继承。[Persona 旧入口](../../src/web/persona-routes.ts#L99)等存在通配槽位，需核对现有语义，不能用它代替新的持续授权 |
 
-**新对话和压缩分开表达。** 当前会话压缩留在原会话。「继续到新对话」下可选按项目继续（默认不额外调用模型）、[摘要交接](../../src/runtime/harness.ts#L2822)（说明模型与用量）、仅关联不带背景。现有摘要最多取首条和最近 11 条符合条件的文本消息，各截到 1,800 字，不直接带原始工具结果。缺少摘要模型不应挡住普通项目接续。借鉴 [Roam 的同会话交接](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/docs/harness.md#handing-off-to-fresh-context)，首版沿用现有新会话归属与[交接入口](../../src/runtime/conversation-handoff.ts)，保留手动导出给独立评审者的选项。
+**新对话和压缩分开表达。** 当前会话压缩留在原会话。「继续到新对话」下可选按项目继续（默认不额外调用模型）、[摘要交接](../../src/runtime/harness.ts#L2896)（说明模型与用量）、仅关联不带背景。现有摘要最多取首条和最近 11 条符合条件的文本消息，各截到 1,800 字，不直接带原始工具结果。缺少摘要模型不应挡住普通项目接续。借鉴 [Roam 的同会话交接](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/docs/harness.md#handing-off-to-fresh-context)，首版沿用现有新会话归属与[交接入口](../../src/runtime/conversation-handoff.ts)，保留手动导出给独立评审者的选项。
 
 **哪些旧限制需要改变。** [ADR-0024](../adr/0024-project-context-and-usage.md#L23)有意将项目确认限定在本会话主模型与同目标压缩。带有项目背景来源时，独立 `summary` 请求可能被[现有检查](../../src/governance/project-disclosure.ts#L59)拒绝。修改决定后停止发送旧会话，同样是防止静默重授权的取舍。首版优先让用户不经过摘要模型也能继续。未获准的摘要入口说明原因，提供「按项目继续」。完整历史交接增强可以独立延期。
 
 **项目事实变化。** 普通进度修订后，下轮按当前许可重建背景，展示已替代的旧结论。若旧消息含撤销的资料或相互冲突的限制且无法可靠拆分，保护旧记录并从当前有效背景开新对话。用户可改进度、补证据，但不能手工把推断改成 `project_verified`。[项目测试](../../tests/governance/project-store.ts#L67)专门拒绝伪造这个来源。
 
-**存储选择。** [0030](../adr/0030-project-continuity-and-grants.md) 已采纳宿主治理库 v25 → v26 的独立小迁移。需要保存可选项目目录及其身份、普通背景许可、用途、修订和失效依据。优先复用[项目条目与版本](../../src/governance/project-schema.ts#L62)及现有披露记录，精确槽位本身已有字段。项目不绑定目录也能接续。归档、恢复与换绑必须可验证地使旧选择失效，是否需要独立绑定表或触发器由数据约束决定。与 Pi 执行库升级分别验证，再验证组合恢复。
+**存储选择。** [0030](../adr/0030-project-continuity-and-grants.md) 已采纳宿主治理库 v25 → v26 的独立小迁移。需要保存可选项目目录及其身份、普通背景许可、用途、修订和失效依据。优先复用[项目条目与版本](../../src/governance/project-schema.ts#L63)及现有披露记录，精确槽位本身已有字段。项目不绑定目录也能接续。归档、恢复与换绑必须可验证地使旧选择失效，[M3a 草稿](V5-IMPLEMENTATION.md#m3-check)已采用目录绑定与持续许可表。表和触发器仍需用真实读写、换绑和撤权反例核验，不能把有记录等同于有执行权。与 Pi 执行库升级分别验证，再验证组合恢复。
 
 ### 下周再问「接着上次做」，Agent 到哪里找答案
 
@@ -595,7 +676,7 @@ AegisPi · Elanor                                    设置
 等你处理  3       已接续 4 项决定、2 项限制、3 项近期进展
 工作台
 记忆与成本         上次停在 Windows 进程回收评估
-                  已做隔离验证，正式依赖未修改
+                  前台命令隔离验证通过，用户入口仍关闭
 最近项目           [查看带入内容]  [本次停用]  [按项目继续]
   AegisPi
   MySQL 学习      输入这次要完成的任务……
@@ -608,11 +689,12 @@ AegisPi · Elanor                                    设置
 ＋ 新对话 ▾                           当前会话 · 上下文 76% ▾
   按 AegisPi 项目继续                  查看当前来源
     目标、决定、进展、下一步              压缩当前会话
-  新建空白对话                          保留原会话，不创建副本
+  仅关联项目，不带入背景                  保留原会话，不创建副本
+  新建空白对话
   摘要交接  需另行允许摘要模型
 ```
 
-**同一页的工作环境选择。** 首次默认受管，不预选账户委托。日常围绕三个问题展开，在哪里工作、哪些资料可交给当前模型、选择保留多久。先展示实际对象和风险，再让用户确认。页面只合并操作，不合并许可。隔离模板在需要运行指定快照时单独选择，无模板时说明限制。
+**同一页的工作环境选择。** 标准档首次默认受管，不预选账户委托。日常围绕三个问题展开，在哪里工作、哪些资料可交给当前模型、选择保留多久。先展示实际对象和风险，再让用户确认。页面只合并操作，不合并许可。隔离模板在需要运行指定快照时单独选择，无模板时说明限制。
 
 ```text
 我的代码项目    D:\Projects\Sales
@@ -633,43 +715,45 @@ AegisPi · Elanor                                    设置
   ● 仅允许本次任务     ○ 记住本项目
   [返回受管工作区]                 [确认选择并继续]
 
-  仅允许执行时，结果按权限留在本地，宿主不把未获准内容送模。
+  仅允许执行时，回执按权限留在本地，原始命令输出不另存。
   后补结果许可先检查已有回执，不自动重跑。
 
 账目整理        D:\Reports\April     受管工作区
   输入只读，写入 output/。不开放本机命令。
-  资料接收方    仅本地查看 ▾        [修改范围]  [继续]
+  资料接收方    仅本地查看 ▾        [修改范围]  [本地浏览]
+  交给模型对账前，请选择资料与接收方。
 
-陌生程序  [隔离执行]  当前没有匹配的隔离模板
+陌生程序  隔离执行不可用 · 当前没有匹配的隔离模板
           [仅分析已授权源码]  [查看配置说明]
 ```
 
 「仅本地查看」时，远端模型拿不到文件正文，不能假装可以完成需要这些数据的分析。更换模型时，在原处列出要重新选择的普通范围，不把私密资料默认勾上。预算、工具参数、完整轨迹和实例诊断留在详情里。
 
-**从修复切到仅分析。** 受管对话可原地收窄。可信对话切换时先说明对话会变化，让用户能回看本来的错误和差异。已记住的项目设置保持可见，本次限制优先，重连不得自动放宽。
+**从修复切到仅分析。** 运行中先停再切换。若主进程已退出但后代状态未知，展示「停止待核实」和原任务入口，不启用下面的确认按钮。受管对话可原地收窄。可信对话切换时先说明对话会变化，让用户能回看本来的错误和差异。已记住的项目设置保持可见，本次限制优先，重连不得自动放宽。
 
 ```text
 销售分析   可信本机  →  仅分析
-原对话保留测试和文件差异。将用受管只读方式继续。
-带入    目标、有效决定、已确认的失败进展
+已确认旧任务停止。原对话保留有权查看的测试回执和差异。
+带入    已获准的目标、有效决定和已确认进展。引用需重新核验
 不带入  原始命令日志、原生文件访问和本次执行许可
                          [取消]  [按此项目打开只读对话]
 ```
 
-**首版桌面示意 · 已有项目修复**。以下是交互草图，数值是示例。沿用 [ChatView](../../web/src/views/ChatView.tsx)、[项目入口](../../web/src/views/ChatProject.tsx)、[工作区文件](../../web/src/views/WorkspaceFiles.tsx) 和 [附件选择](../../web/src/views/useChatAttachments.ts) 的已有功能。新信息首先放在项目栏与消息附近。
+**首版桌面示意 · 已有项目修复。**以下是交互草图，数值是示例。沿用 [ChatView](../../web/src/views/ChatView.tsx)、[项目入口](../../web/src/views/ChatProject.tsx)、[工作区文件](../../web/src/views/WorkspaceFiles.tsx) 和 [附件选择](../../web/src/views/useChatAttachments.ts) 的已有功能。新信息首先放在项目栏与消息附近。
 
 ```text
 AegisPi    对话  /  销售分析             项目 ▾   可信本机 ▾   模型 ▾
 ──────────────────────────────────────────────────────────────
-工作目录  D:\Projects\Sales       已记住本项目的选择     查看权限
+工作目录  D:\Projects\Sales       本机委托有效 · 结果披露已允许   查看权限
 
 你      修好退款用例，再重新生成报表。
 
 Agent   已复现。退款金额在两处被扣减，我会修正后复跑。
-        ▾ 本机 PowerShell   原用例失败   退出码 1    查看输出
+        ▾ 本机 PowerShell   原用例失败   退出码 1    查看获准诊断
           退款重复扣减，实际少 1500 分
         ▸ 修改  src/refund.ts                         查看差异
-        ▸ 本机 PowerShell   复跑通过     退出码 0    查看输出
+        ▸ 本机 PowerShell   复跑通过     退出码 0    查看验证依据
+          已复跑原用例及独立退款边界样例，进程清理已核实
 
         已重新打开报表，地区合计与订单明细一致。
         report.csv       打开文件    查看位置    查看核对过程
@@ -678,15 +762,15 @@ Agent   已复现。退款金额在两处被扣减，我会修正后复跑。
 ［引用文件］ ［附件］   继续输入…                        ［发送］
 ```
 
-同一位置在命令运行和结果不完整时分别显示以下状态。示例中的字节数表示已产生的输出量，不能当作完成百分比。
+同一位置按实际证据展示以下状态示例。即便已授权，也只展示核验过的有界诊断，不提供原始命令日志下载。示例中的字节数表示已产生的输出量，不能当作完成百分比。
 
 ```text
 运行中   PowerShell · 复跑退款用例     12 秒 · 已产生 36 KB    [停止]
-已结束   退出码 1 · 已省略较早输出     [查看可用错误片段]
+已结束   退出码 1 · 部分内容已省略      [查看获准诊断]
 未核实   已请求停止 · 后代状态未知      [查看原任务]
 ```
 
-**首版窄屏示意 · 引用被阻止**。保留输入框、附件和已经选择的文件。用户先看懂缺少哪项权限，再决定是否继续。
+**首版窄屏示意 · 引用被阻止。**保留输入框、附件和已经选择的文件。用户先看懂缺少哪项权限，再决定是否继续。
 
 ```text
 销售分析  ·  受管工作区  ·  轻量计算    权限 ▾
@@ -694,9 +778,9 @@ Agent   已复现。退款金额在两处被扣减，我会修正后复跑。
 你  请核对四份资料，排除作废单。
 
     4 份资料中 1 份尚不能交给模型
-    西区.csv  ·  可在本机查看
-    接收方  当前服务商 / 模型
-    用途    这次对账
+    西区.csv  ·  普通资料，当前只获准本地查看
+    接收方  当前服务商 / 实际端点 / 模型
+    用途    前台对话 · 这次对账
 
     [仅本次允许]    [选择持续范围]
     [移除这份资料]  [取消并保留草稿]
@@ -706,7 +790,7 @@ Agent   已复现。退款金额在两处被扣减，我会修正后复跑。
 
 这里只展示允许授权的普通文件。仅本地资料没有「仅本次允许」按钮。若移除一份，Agent 只能给出剩余范围内的结果，不能再宣称已完成全量对账。授权后从明确未发送的步骤继续，断网时状态不明的发送不自动重试。
 
-**后续完整工作台设想**。当用户反复在项目、文件管理器和命令窗口之间切换时，再把相关内容放在同一工作面。沿用 Elanor，默认以对话为主，右栏按需展开。窄屏用可返回的详情页，避免把三栏等比压缩。
+**后续完整工作台设想，三栏、交互终端和服务面板不纳入 v5.0。** 当用户反复在项目、文件管理器和命令窗口之间切换时，再把相关内容放在同一工作面。沿用 Elanor，默认以对话为主，右栏按需展开。窄屏用可返回的详情页，避免把三栏等比压缩。
 
 ```text
 项目 / 会话历史       当前任务与对话               按需展开的详情
@@ -724,34 +808,39 @@ Agent   已复现。退款金额在两处被扣减，我会修正后复跑。
 
 ### 本机启动
 
-**图 8 · 快捷方式到工作现场。** 区分启动服务、登录浏览器、恢复项目、继续执行这四件事。只有最后一件可能产生新的任务副作用。
+<a id="fig8"></a>
+
+**图 8 · 打开、登录、恢复导航和继续执行。** 核验包括目标目录、进程归属、端口与就绪状态。只有确认实例未运行后才走启动路径。网络异常或身份不明不等同于未运行。打开页面本身不发起模型请求或命令。
 
 ```mermaid
 flowchart TD
-    Open["双击快捷方式或执行 open"] --> Known{"目标实例已运行吗"}
-    Known -->|否| Start["后台启动指定数据目录的宿主"]
-    Known -->|是| Verify["确认实例归属、端口与就绪状态"]
-    Start --> Verify
-    Verify -->|无法确认| Explain["显示失败原因与恢复办法"]
-    Verify -->|已就绪| Browser["打开规范地址或向无桌面用户显示地址"]
-    Browser --> Session{"浏览器登录仍有效吗"}
-    Session -->|否| Login["手工登录 · 用户可主动复制口令"]
-    Session -->|是| Resume["按当前权限恢复最近项目与任务状态"]
-    Login --> Resume
-    Resume --> Pending["结果未知时先核对，不自动重发"]
+    Open["快捷方式或管理命令 · 指定目标"] --> Known{"目标实例状态"}
+    Known -->|确认未运行| Start["协调启动，核对代次"]
+    Known -->|已运行| Verify{"核验通过吗"}
+    Known -->|不确定| Explain["停止自动操作，显示诊断和手工入口"]
+    Start -->|通过| Verify
+    Start -->|失败| Explain
+    Verify -->|否| Explain
+    Verify -->|是| Browser["打开一次，无桌面只给规范地址"]
+    Browser --> Session{"浏览器会话仍有效吗"}
+    Session -->|否| Login["手工登录 · 口令不进入 URL"]
+    Session -->|是| Resume["复核权限与导航，显式目标优先"]
+    Login -->|成功| Resume
+    Resume --> State["读回任务状态，未知效果先对账"]
+    State -->|明确发起新动作| Gate["重新核实任务依据与执行权"]
 ```
 
-Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open` 和可选登录自启。首版希望快捷方式记住非秘密的实例参数，未运行则启动，已运行则连接。现有进程分支取了健康结果仍直接打开，冷启动又有[宿主自行打开浏览器](../../src/index.ts#L1739)的路径。管理入口应由同一方在进程身份和健康状态均核实后打开一次，直接启动宿主时避免重复开页。端口被占、记录陈旧、目录不符或并发双击不能连错服务或悄悄创建空库。日常固定使用规范地址，开发与验收实例醒目标识。[Linux 管理脚本](../../scripts/manage-local.sh)按桌面使用需要补同义入口，有桌面才打开，远程或无浏览器环境保留手工方式。按需启动为基本体验，后台自启自选，不增设常驻桌面客户端或额外守护服务。
+Windows [管理脚本](../../scripts/manage-local.ps1#L244)已有 `-Action open` 和可选登录自启。首版希望快捷方式记住非秘密的实例参数，未运行则启动，已运行则连接。现有进程分支取了健康结果仍直接打开，冷启动又有[宿主自行打开浏览器](../../src/index.ts#L1752)的路径。管理入口应由同一方在进程身份和健康状态均核实后打开一次，直接启动宿主时避免重复开页。端口被占、记录陈旧、目录不符或并发双击不能连错服务或悄悄创建空库。日常固定使用规范地址，开发与验收实例醒目标识。[Linux 管理脚本](../../scripts/manage-local.sh)按桌面使用需要补同义入口，有桌面才打开，远程或无浏览器环境保留手工方式。按需启动为基本体验，后台自启自选，不增设常驻桌面客户端或额外守护服务。
 
 **保留认证，省掉重复输入。** [会话](../../src/web/auth.ts)最长 30 天，已有[跨重启试用证据](../v4/releases/V4.1.0-IMPLEMENTATION.md#L392)。保留 [Host、Origin 与注销检查](../../src/web/server.ts#L503)、HttpOnly、SameSite、登录限速和手工口令。允许账户执行不代表所有能访问本机端口的程序都可代表用户。普通刷新不能撤销注销，也不靠无限续期实现免登录。按实例或端口区分 Cookie 名只减少同名覆盖，[浏览器 Cookie 不按端口隔离](https://www.rfc-editor.org/rfc/rfc6265#section-8.5)。正式和隔离验收需要时用独立浏览器配置，移动 HTTPS 与远程入口不继承本机便利授权。
 
-**首次登录保留显式操作。** 提供[主动复制口令的引导](../../web/src/App.tsx#L606)，不在启动时自动改写剪贴板，不将凭据写入导航状态或 URL。恢复导航不会启动命令，也不会自动恢复已失效的工作范围。
+**首次登录保留显式操作。** 提供[主动复制口令的引导](../../web/src/App.tsx#L608)，不在启动时自动改写剪贴板，不将凭据写入导航状态或 URL。恢复导航不会启动命令，也不会自动恢复已失效的工作范围。
 
 **参考实现。** dsh [认证源码](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/host/authentication-token/src/browser-auth.ts)和 [CLI 端到端用例](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/apps/cli/tests/web-auth.e2e.ts)显示，启动 URL 携带进程级令牌，换取 Cookie 后 303 跳转，响应禁缓存与来源传递。令牌在进程内复用。其按访问目标区分 Cookie 的做法值得参考，端口本身不能隔离 Cookie。
 
 [Roam 拥有者链接](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/plugins/sign-in/owner.ts)为单次、十分钟有效，新发即废旧。[兑换页](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/plugins/sign-in/link-page.ts)从 URL 片段取票据，浏览器保存令牌。仅借鉴单次兑换，不照搬凭据存储方式。
 
-**后续原型 · 首次配对已移出 v5.0。** 若日常使用仍频繁需要手工登录，可借鉴[设备授权的人机核对](https://www.rfc-editor.org/rfc/rfc8628)，由浏览器发起待配对请求，用户在本机启动端核对同一短码并确认，原浏览器一次兑换现有会话。需要证明启动者、实际浏览器和指定实例之间的绑定，不能批准第一个请求。还要处理错误实例、跨站、并发抢兑、过期、重复兑换、注销与日志残留。口令、密钥和会话凭据不进 URL，未另行裁决不采用启动票据链接。如果需要复杂的新服务或平台适配，保留 [copy-token 引导](../../web/src/App.tsx#L606)和登录页，把配对延期。
+**后续原型 · 首次配对已移出 v5.0。** 若日常使用仍频繁需要手工登录，可借鉴[设备授权的人机核对](https://www.rfc-editor.org/rfc/rfc8628)，由浏览器发起待配对请求，用户在本机启动端核对同一短码并确认，原浏览器一次兑换现有会话。需要证明启动者、实际浏览器和指定实例之间的绑定，不能批准第一个请求。还要处理错误实例、跨站、并发抢兑、过期、重复兑换、注销与日志残留。口令、密钥和会话凭据不进 URL，未另行裁决不采用启动票据链接。如果需要复杂的新服务或平台适配，保留 [copy-token 引导](../../web/src/App.tsx#L608)和登录页，把配对延期。
 
 ```text
 浏览器 · 首次连接                         本机启动端 · 确认请求
@@ -768,11 +857,33 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 | 用户动作 | 期望结果 | 不能顺手做的事 |
 |---|---|---|
 | 刷新或短暂断线 | 复用[标签页草稿](../../web/src/client/tab-drafts.ts)和当前选择，按真实任务状态重连 | 未知发送不重试，不因重连重新发起工具调用 |
-| 从快捷方式重开 | 当前 [App 导航](../../web/src/App.tsx#L380)依赖标签页存储。建议仅记最近实例、用户、项目、视图和会话标识，复核权限、归档与运行代次后恢复；指定入口优先 | 不长期复制敏感草稿、凭据、正文或确认中的审批数据。找不到目标时回到项目选择或空对话 |
+| 从快捷方式重开 | 当前 [App 导航](../../web/src/App.tsx#L380)依赖标签页存储。仅记最近实例、用户、项目、视图和会话标识，复核权限、归档与运行代次后恢复；指定入口优先 | 不长期复制敏感草稿、凭据、正文或确认中的审批数据。找不到目标时回到项目选择或空对话 |
 | 关闭网页 | 允许独立授权的例程与后台作业按原配置继续。已启动的命令照实记录状态 | 不能用关页事件判断用户是否撤权。没有有效前台授权时暂停新命令，不让浏览器断开变成无人值守许可 |
 | 停止任务、注销或停止宿主 | 区分请求取消、主进程退出、后代情况、未结费用。注销撤会话，重新认证后再核对长期选择 | 不能因关闭页面或收到取消请求就宣称全部停止。宿主停机期间不能承诺准时关注或推送 |
 
-**仅分析和停止分开处理。** 首版允许任务开始前选「仅分析」。运行中先停止，界面区分「已请求停止」「主进程已退出」「后代状态未知」，再按[对话切换规则](#trust)以受管只读继续。未确认停止时不显示已全部暂停。无缝切换须另证在途操作可控。现有 [workspacePaused](../../src/runtime/extensions/aegis-policy.ts#L124)拒绝全部工具，[历史投影](../../src/runtime/pi-sdk/vault-history.ts#L12)还会在模型请求中滤去工具轮次，适合纯文字暂停。它没有永久删除数据库历史，不能直接拿来实现只读分析。真正撤销读取或披露权限时仍须处理历史来源。
+**仅分析和停止分开处理。** 首版允许任务开始前选「仅分析」。运行中先停止，界面区分「已请求停止」「主进程已退出」「后代状态未知」，再按[对话切换规则](#trust)以受管只读继续。未确认停止时不显示已全部暂停。无缝切换须另证在途操作可控。现有 [workspacePaused](../../src/runtime/extensions/aegis-policy.ts#L130)拒绝全部工具，[历史投影](../../src/runtime/pi-sdk/vault-history.ts#L12)还会在模型请求中滤去工具轮次，适合纯文字暂停。它没有永久删除数据库历史，不能直接拿来实现只读分析。真正撤销读取或披露权限时仍须处理历史来源。
+
+<a id="fig8a"></a>
+
+**图 8A · 启动之前的双库切换与回退。** 这是[图 8](#fig8)遇到版本变化时的维护流程。日常启动只检查目标，不能擅自导入、升级或回滚旧现场。以下以 v25 旧备份为起点，v24 更早样本另经旧程序桥接。本阶段只在隔离副本验证。
+
+```mermaid
+flowchart TD
+    Old["停入口与调度，旧程序按原锁验整对备份"] --> Copy["保留原件，复制到隔离目录"]
+    Copy --> Gate{"程序、锁、代次和方向相符吗"}
+    Gate -->|否| Reject["在 SDK 打开前拒绝"]
+    Gate -->|是| Import["受控导入，宿主迁移治理库，Pi 处理轨迹"]
+    Import -->|中断或单侧完成| Block["隔离半成品，不接管服务"]
+    Import -->|两库完成| Verify["核对身份、水位、权限、账目与未决效果"]
+    Verify -->|通过| Reopen["验证二次打开，不自动启动旧命令"]
+    Verify -->|失败| Block
+    Block --> Roll{"是否存在新写入或外部效果"}
+    Reopen -->|需要回退| Roll
+    Roll -->|明确没有| Restore["旧程序、原锁与旧整对备份恢复到干净目录"]
+    Roll -->|有或不确定| Freeze["冻结写入，保留两边现场，逐项对账"]
+```
+
+[M1](V5-IMPLEMENTATION.md#m1-evidence)核过 1.12.0 / v25 的受控入口。[M3](V5-IMPLEMENTATION.md#m3-check)仍须验证 25 → 26 事务中断、组合导入和重开。单变量样本不能作为生产切换路径，整对恢复也不能让撤销过的权利复活。四种组合与回退条件见[任务书](V5-IMPLEMENTATION.md#rollback)。
 
 ### D7 如何让工具、模型和界面一致
 
@@ -780,15 +891,15 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 
 例如没有配置 GitHub 时，设置可展示连接入口，模型和 `tool_search` 不提供当前无法执行的写入工具。工具在模型发出调用后被关闭时，执行前仍要拒绝。三处共享事实，各自展示适合用户或模型的内容。环境状态可按需刷新，不为生成清单在每轮主动连接所有服务。工具结果应区分路径不存在、需授权、内容已变、输入超限、扫描拒绝、暂时离线和可安全续读，减少盲试。
 
-**复用一份能力判断。** L3 从会话角色、信任档、项目设置、当前授权快照、任务限制和实际环境计算可用工具、操作类型与不可用原因。计算只读，不写库、不发起审批、不启动工具。授权或环境变化时重新计算。让[默认工具集](../../src/runtime/harness.ts#L741)、[延迟发现](../../src/runtime/harness.ts#L1333)、脚本桥接、提示和前端共享判断。Watchdog 复用操作分类，保留自己对进展的判断。L1 最终授权及执行前检查继续独立生效，失效的界面快照不能放行调用。
+**复用一份能力判断。** L3 从会话角色、信任档、项目设置、当前授权快照、任务限制和实际环境计算可用工具、操作类型与不可用原因。计算只读，不写库、不发起审批、不启动工具。授权或环境变化时重新计算。让[默认工具集](../../src/runtime/harness.ts#L757)、[延迟发现](../../src/runtime/harness.ts#L1384)、脚本桥接、提示和前端共享判断。Watchdog 复用操作分类，保留自己对进展的判断。L1 最终授权及执行前检查继续独立生效，失效的界面快照不能放行调用。
 
-[技能脚本入口](../../src/index.ts#L924)缺少[隔离执行所需快照](../../src/capabilities/workspace/docker-sandbox.ts#L742)。在输入链路修复并验证前，不向模型提供 `skill_run_script`。主对话不发现需要 [Worker 身份](../../src/runtime/background-workers.ts#L231)的 `worker_run_sandbox_job`。隐藏不可用工具属于首版，重写技能与容器系统不属于首版。
+[技能脚本入口](../../src/index.ts#L934)缺少[隔离执行所需快照](../../src/capabilities/workspace/docker-sandbox.ts#L742)。在输入链路修复并验证前，不向模型提供 `skill_run_script`。主对话不发现需要 [Worker 身份](../../src/runtime/background-workers.ts#L252)的 `worker_run_sandbox_job`。隐藏不可用工具属于首版，重写技能与容器系统不属于首版。
 
-**文件引用与产物。** [当前对话](../../web/src/views/ChatView.tsx#L375)把路径拼成文字。建议沿用附件交互，用结构化引用携带目录绑定、相对位置和必要版本依据，发送前由宿主重验，文案只负责解释。补齐[失败详情](../../web/src/components/ChatActivity.tsx#L88)、退出状态和实际文件入口。区分工具已经写出的 CSV 与[另存回复](../../web/src/components/ChatWorkspaceBridge.tsx#L135)，后者仍限 Markdown 和文本，按现有[后端格式](../../src/capabilities/workspace/console-files.ts#L9)支持必要的 CSV，不能靠修改扩展名冒充正确产物。
+**文件引用与产物。** [当前对话](../../web/src/views/ChatView.tsx#L380)把路径拼成文字。M4–M5 沿用附件交互，用结构化引用携带目录绑定、相对位置和必要版本依据，发送前由宿主重验，文案只负责解释。补齐[失败详情](../../web/src/components/ChatActivity.tsx#L88)、退出状态和实际文件入口。区分工具已经写出的 CSV 与[另存回复](../../web/src/components/ChatWorkspaceBridge.tsx#L135)，后者仍限 Markdown 和文本，按现有[后端格式](../../src/capabilities/workspace/console-files.ts#L9)支持必要的 CSV，不能靠修改扩展名冒充正确产物。
 
 借鉴 [Pi 提示组织](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/system-prompt.ts)。按工作区读取适用的 AGENTS.md、README 和测试入口，受上下文预算与来源约束，说明文件不得提升权限。明确任务直接执行，含糊且可能涉及其他私人资源时先澄清。可运行的程序优先自测，失败后修正复验。网页截断应提示范围并按需继续读取，不用猜测补齐。交付分开列出生成、执行、验证及未完成部分。
 
-**基础提示分三部分。** 复用现有系统区块。长期稳定的部分说明工作纪律、权限和验证要求。环境部分提供实际 OS、Shell、起始目录、工作方式与适用的项目说明，[受管路径提示](../../src/runtime/extensions/aegis-context.ts#L183)仅在对应路径启用。当前目标、时间、进展和失败证据按需更新。环境变化必须如实反映，不能为了缓存保留已撤销的工具。[本地前缀哈希](../../src/runtime/models.ts#L1218)用于会话亲和判断，不能代替供应商实际返回的缓存读写量。
+**基础提示分三部分。** 复用现有系统区块。长期稳定的部分说明工作纪律、权限和验证要求。环境部分提供实际 OS、Shell、起始目录、工作方式与适用的项目说明，[受管路径提示](../../src/runtime/extensions/aegis-context.ts#L183)仅在对应路径启用。当前目标、时间、进展和失败证据按需更新。环境变化必须如实反映，不能为了缓存保留已撤销的工具。[本地前缀哈希](../../src/runtime/models.ts#L1311)用于会话亲和判断，不能代替供应商实际返回的缓存读写量。
 
 | 当前状态 | 用户在对话里看到什么 | Agent 此时做什么 |
 |---|---|---|
@@ -800,8 +911,8 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 
 ### 任务、工具与工作台
 
-1. **开始。** 在现有对话页标明项目、模型接收方、文件范围、执行位置和暂停状态。仅在任务需要时展开详情。缺权限保留草稿，缺软件说明未运行，用户补齐后从最近可确认的一步继续。
-2. **工作。** 先找适用说明和可复现依据。文件读写、搜索和可用命令直接可见，Code Mode 组合受控批量操作。保留网页、记忆、MCP、技能与子任务的既有边界。无需每个任务都生成计划或启动子 Agent。项目说明只提供工作约定，外部材料不能扩大权限。
+1. **开始。** 在现有对话页标明项目、模型接收方、文件范围、执行位置和暂停状态。仅在任务需要时展开详情。缺权限保留草稿，缺软件说明未运行，用户补齐后仅从可确认且仍有权执行的一步继续。原依据失效时等待用户明确发起新任务。
+2. **工作。** 先找适用说明和可复现依据。文件读写、搜索和可用命令直接可见，Code Mode 默认纯计算，新增批量读取须先单独验证。保留网页、记忆、MCP、技能与子任务的既有边界。无需每个任务都生成计划或启动子 Agent。项目说明只提供工作约定，外部材料不能扩大权限。
 3. **验证。** 对账时从明细重新分组、核对单位和排除项，再读回保存的文件。修复时记录原先失败、修改、同一用例复跑和受影响测试。优先利用已安装程序，不自动安装新依赖。无法验证时交代缺口。连续相同失败且没有新证据时停止盲试，沿用预算和 Watchdog。
 4. **交付。** 对话内用已有执行记录展示位置、变更、退出码、验证范围和未决事项。默认折叠长输出，能直接打开产物和查看差异。只展示确有版本依据的撤销操作。暂缓文件树、常驻终端面板、通用 Git 客户端、浏览器控制、专用 Office 工具、新搜索服务和插件市场。
 
@@ -809,7 +920,7 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 
 ## 6. 零信任边界与自研架构减法
 
-**首版减法先落在常用路径。** 已有能力能接手时，删除这条路径上的重复配置、装配与转换。换掉可信项目的普通文件入口，不影响受管文件和隔离导入。新增命令、能力判断与项目背景按职责接入 [pi-sdk](../../src/runtime/pi-sdk/)，[harness.ts](../../src/runtime/harness.ts#L677) 只做必要装配和生命周期协调。触及已有大函数时抽离可独立验证的判断，不把全量拆分启动流程列为前置条件。
+**首版减法先落在常用路径。** 已有能力能接手时，删除这条路径上的重复配置、装配与转换。换掉可信项目的普通文件入口，不影响受管文件和隔离导入。新增命令、能力判断与项目背景按职责接入 [pi-sdk](../../src/runtime/pi-sdk/)，[harness.ts](../../src/runtime/harness.ts#L707) 只做必要装配和生命周期协调。触及已有大函数时抽离可独立验证的判断，不把全量拆分启动流程列为前置条件。
 
 | 责任 | 首版去向 | 防止重复建设 |
 |---|---|---|
@@ -836,11 +947,19 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 
 ### 具体退出、合并和保留什么
 
+**如何落实。** 各项有三种去向。已被替代且无独有职责的实现要删除。仍服务于受管、隔离和历史数据的路径从不适用的新任务退出，保留原合同。涉及新迁移、历史功能退役或安全承诺变化的事项另行裁决。复查时同时看实际行为和维护位置，不能把少一次弹窗当成删掉一套实现。
+
+| 设计意图 | 首版落实位置 | 以后才重新讨论 |
+|---|---|---|
+| 复用上游和原有治理，减少自研 | [V25](V5-IMPLEMENTATION.md#trim3) 原依据、[V26](V5-IMPLEMENTATION.md#trim4) 能力判断、[V27](V5-IMPLEMENTATION.md#trim5) 发现及读写、[V28](V5-IMPLEMENTATION.md#trim6) 原生工具与命令 | 额外桥接、pi-env、持续进程、第二宿主或独立业务包 |
+| 同一选择不反复打断，用户只看必要信息 | [M4](V5-IMPLEMENTATION.md#m4) 原位选择与统一接续、[V29](V5-IMPLEMENTATION.md#trim7) 启动与回执、[T1–T3](V5-IMPLEMENTATION.md#tasks) 现场操作 | 泛记忆继承、模型信任组、自动配对与自动提炼 |
+| 历史兼容有退出方向 | [V30](V5-IMPLEMENTATION.md#m75) 必查同步 Docker、兼容补丁、注册、测试重复及保留证据 | Stage、strict、旧页面、历史表整体退役及冻结规则替换均需单独决策 |
+
 
 | 对象 | 建议与证据 | 首版停止条件 |
 |---|---|---|
 | 普通文件与网页操作 | [读取器](../../src/capabilities/workspace/reader.ts)仍服务于研究、Wiki、证据及设置，保留文件身份、硬链接检查。[上传](../../src/capabilities/workspace/console-files.ts)、[Vault 写入](../../src/capabilities/cognitive/vault-writer.ts)和[受管导入](../../src/capabilities/workspace/importer.ts)触及时复用目标复核、独占临时文件、替换与失败清理 | 不强行合并三类事务。受管覆盖无法证明安全时限新建或另存。可信本机按原生编辑语义另验 |
-| Docker 重复实现 | [同步与异步函数](../../src/capabilities/workspace/docker-sandbox.ts)并存。基线中同步运行、导出与清理的外部调用集中在[导入测试](../../tests/sandbox/workspace-import.ts)，[生产入口](../../src/index.ts#L1218)走异步 | 先证明测试迁移后仍覆盖冲突、残留写者、异常与清理，再删同步版。若首版不动该路径则延期 |
+| Docker 重复实现 | [同步与异步函数](../../src/capabilities/workspace/docker-sandbox.ts)并存。基线中同步运行、导出与清理的外部调用集中在[导入测试](../../tests/sandbox/workspace-import.ts)，[生产入口](../../src/index.ts#L1229)走异步 | 先证明测试迁移后仍覆盖冲突、残留写者、异常与清理，再删同步版。M7.5 必查，缺等价证据的函数逐项记录保留原因与退出条件 |
 | 历史兼容与治理 | 旧启动参数在入口转换。普通操作不逐次确认，仍按当前主体、范围、来源、接收方、预算与任务限制复查 | 不批量删表、取消旧回归、移除所有扫描、解冻无关模块或重写整个阶段配置 |
 
 ### 保留目标，重新检查实现
@@ -859,7 +978,7 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 
 ### 13 类扫描怎样减少误伤
 
-[现有分类](../../src/governance/scanner.ts#L1)散布在记忆、网页、工具、研究和 Wiki 等路径。上轮纯函数样例里，`a,https://example.com` 未命中，`node,https://example.com` 命中 `exfil_commands`，300 KiB 普通文本触发容量超限。当前 [Code Mode 输出](../../src/runtime/code-mode.ts#L24)可能在截断前将整段替换为 `[restricted_tool_output]`。要先分清用户需要知道的是「内容被保护」「结果没读完」还是「这段文字可能在指挥 Agent」。
+[现有分类](../../src/governance/scanner.ts#L1)散布在记忆、网页、工具、研究和 Wiki 等路径。上轮纯函数样例里，`a,https://example.com` 未命中，`node,https://example.com` 命中 `exfil_commands`，300 KiB 普通文本触发容量超限。当前 [Code Mode 输出](../../src/runtime/code-mode.ts#L29)可能在截断前将整段替换为 `[restricted_tool_output]`。要先分清用户需要知道的是「内容被保护」「结果没读完」还是「这段文字可能在指挥 Agent」。
 
 | 现有类别，合计 13 类 | 风险与建议 |
 |---|---|
@@ -872,30 +991,34 @@ Windows [管理脚本](../../scripts/manage-local.ps1#L239)已有 `-Action open`
 
 ### 执行回执如何服务于展示、进展判断与恢复
 
-**图 9 · 执行结果的使用者。** 能复用 [Durable 工具对象与运行结束信息](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/CHANGELOG.md)就直接取用。没有退出码或独立复验时明确缺失，不从助手回复猜测。
+<a id="fig9"></a>
+
+**图 9 · 任务状态和结果分别交付。** 用同一操作身份关联 [Durable 回执](../adr/0029-computation-and-tool-results.md)、实际产物与结算。各使用方只取允许的字段。项目进度需用户确认，不能从助手的成功声明推导。
 
 ```mermaid
-flowchart LR
-    Running["运行中 · 仅轻量状态"] --> UI
-    Tool["经检查的工具结果、诊断与运行事件"] --> Receipt["任务、对象、环境、状态、变更、耗时、截断和依据"]
-    Receipt --> UI["对话中的失败详情与产物"]
-    Receipt --> Watch["停滞判断与进展"]
-    Receipt --> Project["获准进入项目的精简事实"]
-    Receipt --> Recover["恢复时查找对应权威记录"]
-    Recover --> Ledger["核验实际文件、费用或外部回执"]
+flowchart TD
+    Running["命令运行中 · 仅获准状态"] --> UI["对话中的进度、诊断和产物"]
+    Tool["结束或中断 · 核实实际效果与省略范围"] --> Receipt["操作身份、退出、清理、变化、来源与未决项"]
+    Receipt -->|本地展示复核| UI
+    Receipt -->|结果披露、用途及原依据均有效| Model["可交付给模型的有界结果"]
+    Receipt --> Watch["进展、停滞与轮次控制"]
+    Receipt -->|用户确认| Project["项目进度或下一步"]
+    Receipt --> Recover["恢复时核对文件、任务与外部回执"]
+    Recover -->|效果未知| Hold["保留未决，不自动重发"]
+    Usage["物理请求与可信用量"] --> Ledger["独立结算，撤权后继续核账"]
 ```
 
 - **停止空转。** [现有 Watchdog](../../src/runtime/watchdog.ts#L201)干预以 Worker 身份为条件，前台目前主要观察。现有[结构指纹](../../src/runtime/watchdog.ts#L300)可能混淆分页、不同命令和同文件多次编辑。前台先识别持续无进展，提示 Agent 换策略，再次停滞则暂停并保留现场。始终允许用户停止。阈值与误停率待测，不把三次调用直接定为失败，也不每轮增加模型调用。
 - **控制费用。** [prod、shadow、summary 三池](../../src/governance/budget.ts#L12)保留任务与每日上限、请求前预留、归属、实际结算和未知保守占用。用户先看任务与当日费用，详情再看用途。`recordUsage` 可减少统计转换，不能代替预留。保留现有[影子回放入口](../../src/runtime/console-facade.ts)，日后按实际使用价值重评。
 - **避免重复外发。** 受管邮件已被对方接受而本机未取得回执时，[effects](../../src/governance/effects.ts#L292)将未决提交转为 `UNKNOWN`，由用户核对。保留[审批](../../src/governance/approvals.ts)与该恢复语义，普通文件和计算不复制整套状态机。[GitHub 归属判断](../../src/governance/rules.ts#L171)中的个人账号前缀可后续改为明确配置，未配置时不能降低审批等级。
 
-**三层停止条件各有职责。** Watchdog 看任务是否有进展，预算看费用与归属。即使使用免费模型或每次输出略有变化，仍要能结束异常长的自主运行。优先复用 [Durable 的 `maxTurns`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/generation.ts)，已有[后台 Worker](../../src/runtime/background-workers.ts#L97)及[影子回放](../../src/runtime/shadow-replay.ts#L502)先例。一次工具轮次可含多个调用，轮次上限不代替单次命令超时。触顶的 `unanswered / turn_limit` 应显示为未完成，保留最后证据并让用户决定是否继续。须核实排队消息、失败后策略和恢复不会自动反复启动，具体阈值交给 H7。
+**任务停止与单命令截止分别生效。** 单条命令按 [M2](V5-IMPLEMENTATION.md#m2-evidence) 另设截止时间，主进程退出后仍核实清理。 Watchdog 看任务是否有进展，预算看费用与归属。即使使用免费模型或每次输出略有变化，仍要能结束异常长的自主运行。优先复用 [Durable 的 `maxTurns`](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/generation.ts)，已有[后台 Worker](../../src/runtime/background-workers.ts#L97)及[影子回放](../../src/runtime/shadow-replay.ts#L502)先例。一次工具轮次可含多个调用，轮次上限不代替单次命令超时。触顶的 `unanswered / turn_limit` 应显示为未完成，保留最后证据并让用户决定是否继续。须核实排队消息、失败后策略和恢复不会自动反复启动，具体阈值交给 H7。
 
 ### 长循环怎样保住任务现场
 
 分页用文件、区间与结果变化区分，写入比较修改前后的有效内容，命令结合目标、退出状态、错误类别和测试结果。新反例、失败项减少、读到新区间都可能是进展。时间戳变化、重复同一报错或文件状态反复来回不能无限续跑。优先用已有回执做有界比较，不额外持久化完整命令与输出副本。
 
-[当前配置](../../src/index.ts#L881)预留 4096 tokens，设置近期保留目标 2048。[上游切点](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/compaction.ts)还取决于可切分的消息边界。二审复核用 Node 22.23.5、本地 1.10.0 的 `selectCut` 和 30 组合成贡献测试。每组是一条短用户消息、一条短回答和一条重复 ASCII 字符的工具结果。正式包 1.11.0 的该 JS 文件与本地相同。
+[当前配置](../../src/index.ts#L891)预留 4096 tokens，设置近期保留目标 2048。[上游切点](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/compaction.ts)还取决于可切分的消息边界。二审复核用 Node 22.23.5、本地 1.10.0 的 `selectCut` 和 30 组合成贡献测试。每组是一条短用户消息、一条短回答和一条重复 ASCII 字符的工具结果。正式包 1.11.0 的该 JS 文件与本地相同。
 
 | 每组工具结果字符数 | 目标 2048 | 目标 12288 | 目标 24576 |
 |---|---:|---:|---:|
@@ -906,16 +1029,39 @@ flowchart LR
 
 这里只比较切点，未运行真实摘要或测量模型遗忘。扩大窗口未必保住足够的失败证据。先限制单次输出、保留续读入口，再结合模型窗口校准。压缩后仍应能回答目标、约束、改了哪些文件、失败退出码、还缺哪些验证、下一步做什么。缺证据则重读或复验，不把摘要里的成功声明当执行回执。
 
-优先沿用 [Durable 内置压缩结构](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/compaction.ts)中的目标、约束、已完成与受阻事项、决定、下一步和关键上下文。先观察退出码与未验证项能否可靠保留，避免新建任务记忆库。[`beforeCompact` 接口](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts)可放行、拒绝或提供摘要，不能直接改写压缩任务指令。[手动压缩](../../src/runtime/harness.ts#L3519)可以传指令，阈值和溢出触发的自动压缩须分别验证，不能用一次手动成功代替。
+优先沿用 [Durable 内置压缩结构](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/compaction.ts)中的目标、约束、已完成与受阻事项、决定、下一步和关键上下文。先观察退出码与未验证项能否可靠保留，避免新建任务记忆库。[`beforeCompact` 接口](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/harness/types.ts)可放行、拒绝或提供摘要，不能直接改写压缩任务指令。[手动压缩](../../src/runtime/harness.ts#L3597)可以传指令，阈值和溢出触发的自动压缩须分别验证，不能用一次手动成功代替。
 
 [压缩前检查](../../src/runtime/extensions/aegis-context.ts#L299)与模型出口都检查 `compaction`。若历史含私密 Vault 或未覆盖用途的来源，显示不能压缩的原因，允许按有效项目背景重新开始。不能用通配授权消除拒绝，也不把压缩摘要直接写成长期项目事实。
+
+<a id="fig9a"></a>
+
+**图 9A · 长任务的下一步。** 每步先看实际进展和未决效果，再决定继续、补证或停下。人工停止、权限失效、命令截止、费用与轮次上限在执行中也独立生效。图示不规定固定阈值，也不增加每轮模型评判。
+
+```mermaid
+flowchart TD
+    Receipt["读取操作回执、产物和剩余任务"] --> Effect{"效果明确吗"}
+    Effect -->|否| Hold["先核实，禁止盲目复跑"]
+    Effect -->|是| Done{"独立验证通过吗"}
+    Done -->|是| Deliver["交付结果并列出未测项"]
+    Done -->|否| Progress{"本轮有进展吗"}
+    Progress -->|反复无进展| Nudge["提示调整策略，持续空转则暂停"]
+    Progress -->|有| Need{"需要压缩吗"}
+    Need -->|否| Next["重新核权与检查预算，允许才继续"]
+    Need -->|是| Allowed{"压缩用途获准吗"}
+    Allowed -->|是| Compact["同会话压缩，核对约束、变更和未测项"]
+    Compact -->|证据足够| Next
+    Compact -->|遗漏或中断| Hold
+    Allowed -->|否| Offer["说明限制，可按有效项目新开对话"]
+```
+
+压缩不会重新授予权限、重置预算或证明测试通过。用户在新对话继续时回到[图 7](#fig7)。若只是丢了可复核的证据，先在授权范围内复读，不能拿摘要补造回执。见 [M7b](V5-IMPLEMENTATION.md#m7)。
 
 ### 历史实现的退出条件
 
 | 观察到的依赖 | 现在能做的减法 | 真正删除前还缺什么 |
 |---|---|---|
 | [裸 CLI](../../src/cli/host-options.ts#L24)默认 Stage 1，[出站判断](../../src/governance/credentials.ts#L137)和 [Web 入口](../../src/web/server.ts#L185)仍分阶段。Windows 脚本指定 3，Linux 正常说明用环境变量 | 日常界面不要求理解 Stage。新增业务问实际能力，保留旧参数和默认限制 | 将旧启动与回归映射到等价能力后，才评估退役 Stage 1/2。直接删分支可能改变无参数启动的出站能力 |
-| 同步 run、export、stop、cleanup 的跨模块静态引用集中在 [workspace-import](../../tests/sandbox/workspace-import.ts)，同步镜像检查由前两者使用 | 新路径只用异步版本；若本版不碰此处则延期 | 迁移镜像拒绝、冲突、链接、超限、写者残留、并发撤权及清理用例。`inspectDockerEnvironment` 还被[浏览器恢复](../../tests/browser/workspace-recovery.ts)和[凭据测试](../../tests/security/credential-leaks.ts)使用，不能整块删除 |
+| 同步 run、export、stop、cleanup 的跨模块静态引用集中在 [workspace-import](../../tests/sandbox/workspace-import.ts)，同步镜像检查由前两者使用 | 新路径只用异步版本。[M7.5](V5-IMPLEMENTATION.md#m75) 必须逐项核实并处置剩余同步版本 | 迁移镜像拒绝、冲突、链接、超限、写者残留、并发撤权及清理用例。`inspectDockerEnvironment` 还被[浏览器恢复](../../tests/browser/workspace-recovery.ts)和[凭据测试](../../tests/security/credential-leaks.ts)使用，不能整块删除 |
 | [index.ts](../../src/index.ts)与 [harness.ts](../../src/runtime/harness.ts)已承担大量装配 | 环境选择、工具适配、执行结果按职责留在 L3 薄模块，不再把业务规则堆进启动与策略总入口 | 有独立调用方和行为验证再移出旧职责，不按行数拆文件 |
 | 治理库 v25 仍有历史迁移、记忆墓碑、来源与恢复记录 | 按 [0030](../adr/0030-project-continuity-and-grants.md) 做一次 v26 小迁移，只补现有结构表达不了的事实 | 不为维持版本号硬塞 `constraints_json`。保留成对恢复与旧库限制。没有生产写入口也未必没有历史读者 |
 | [回归门禁](../../tests/suites/regression.ts#L21)同时检查依赖、外部副作用、模型出口与部分文本策略 | 日常按影响面选回归，正式候选保留双端、历史合同与恢复验证 | 普通文本策略将来可评估用可验证行为替代部分整文件冻结。新决议生效前仍维持原指纹和历史基线 |
@@ -930,7 +1076,7 @@ flowchart LR
 
 ### 升级 SDK 和引入 pi-env 分别判断
 
-当前基线仍锁 Node 22.23.5、SQLite 3.54.1、npm 10.9.9 和 Pi 六包 1.10.0。第一轮考虑保持旧版，第四版优先评估路线 C，第七阶段先选 1.11.0。结合 [E3](V5-VALIDATION.md#e3)，[0027](../adr/0027-pi-sdk-and-execution-environment.md) 现确定 **从 1.10.0 直接升至 1.12.0**。路线 B 不引入 pi-env。避免先后两次迁移价格、凭据与数据。后续版本另行核实，锁与配对恢复只维护一个目标。
+v4 对照基线锁定 Node 22.23.5、SQLite 3.54.1、npm 10.9.9 和 Pi 六包 1.10.0。第一轮考虑保持旧版，第四版优先评估路线 C，第七阶段先选 1.11.0。结合 [E3](V5-VALIDATION.md#e3)，[0027](../adr/0027-pi-sdk-and-execution-environment.md) 现确定 **从 1.10.0 直接升至 1.12.0**。路线 B 不引入 pi-env。避免先后两次迁移价格、凭据与数据。后续版本另行核实，锁与配对恢复只维护一个目标。
 
 | 路线 | 适合什么情况 | 代价与退路 |
 |---|---|---|
@@ -950,7 +1096,7 @@ flowchart LR
 |---|---|
 | 上游工具能否少写一层？ | 对照原版 Pi、v4.1 与候选。验证分段、真实路径、并发、停止、重放和单一模型出口。局部不合先适配；保留旧行为的代价过大时缩窄支持范围 |
 | 升级是否值得？ | [E3](V5-VALIDATION.md#e3) 已验证现有调用、原生工具和撤权机制可以沿用。代价主要在目录、费用绑定、压缩、输出与恢复。候选验收失败则保留原环境和配对备份，先定位问题，不自动退到中间版本 |
-| 范围过大时先延期什么？ | 先放下独立清理、增强交接、额外界面与只读工具桥接。保住三项完整任务，不能以取消安全检查、假报执行或自动切换宿主换进度 |
+| 范围过大时先延期什么？ | 先放下超出 M7.5 范围的历史退役、增强交接、额外界面与新增只读桥接。V25–V30 仍须签收。保住三项完整任务，不能以取消安全检查、假报执行或自动切换宿主换进度 |
 | 怎样算值得发布？ | 三项代表任务分别判定。已授权普通流程目标为零重复确认、零代跑。越权、泄露、误覆盖、重复副作用、超预算与伪报验证单列阻断，见[验收设计](#acceptance) |
 
 ### 首版取舍与停止条件
@@ -962,7 +1108,7 @@ flowchart LR
 | 首版核心 · 项目连续性 | 普通项目目标、限制、决定、近期进展和下一步可跨重启使用，按项目开新对话，稳定偏好沿用 Persona | 必要时只采用用户确认的现有记录。若持续授权不能可靠撤回，退回现行确认并标明接续未达标，不能用仅关联代替 |
 | 首版核心 · 共同入口 | 正确实例、一键打开与有效会话复用，真实能力、原位授权、失败回执、产物、暂停与恢复，必要的提示和 Watchdog 调整 | 沿用四个视图，优先修改三项任务实际经过的组件。无关设置、完整终端和全新首页不阻塞 |
 | 后续重评 | pi-env、新增 QuickJS 只读组合、独立摘要交接增强 | 分别以 0027 的重评条件、交付需要、接收方授权为准。可以换技术路径，不能延期撤权保护与停止反馈 |
-| 触及再处理 | 多实例会话冲突、重复连接器入口、技能快照缺陷、同步 Docker 去重、普通文件提交复用 | 与当前路径直接相关且验证边界清楚才合入。已有缺陷独立记录，不把修复扩大成技能、容器或连接器重写 |
+| 专项核查与按需处理 | 重复连接器操作、同步 Docker 和普通文件提交复用按 V27、V29、V30 处置。多实例冲突、技能快照缺陷只处理三项任务实际触及部分 | 有等价替代就合并或删除，独有行为继续保留。不扩大为技能、容器或连接器重写 |
 
 **先保住三个结果。** 运行中无缝切换执行权限、实时终端日志、首次自动配对、泛记忆持续继承、自动提炼项目进展明确移至[后续规划](#later)。稳定偏好可沿用 Persona，30 天有效会话已有重启实证，项目翻页后背景缺失却直接阻碍长期工作。尚无多日中断频率或偏好覆盖率数据。首版无须新建任务记忆库、完整虚拟文件系统、第二套会话循环或通用进程管理器。
 
@@ -972,9 +1118,9 @@ flowchart LR
 
 ### 怎样证明用户真的少做了工作
 
-**以下是 v5.0 产品验收条件，尚未执行。** 三项任务各自判断。先以确定性替身和合成数据检验判定器，固定重复次数、成本和时间上限。用已知正确的产物作正例，再故意漏掉一个地区、换错金额单位、使命令返回非零或向新会话提供已撤销的决定。并发手改、执行中撤权与恢复应可独立重复，不依赖模型随机碰到。另留 2–3 组不在仓库正文和提示中公开答案的合成题，如 CSV 与 JSON 对照转换、多文件测试修复。公开两组对账题只作回归锚点。
+**以下是 v5.0 产品验收条件，最终候选待验。** [M0 的判定器对照](V5-IMPLEMENTATION.md#m0-evidence)已完成，不能代替真实模型的独立交付。 三项任务各自判断。先以确定性替身和合成数据检验判定器，固定重复次数、成本和时间上限。用已知正确的产物作正例，再故意漏掉一个地区、换错金额单位、使命令返回非零或向新会话提供已撤销的决定。并发手改、执行中撤权与恢复应可独立重复，不依赖模型随机碰到。按[任务书预登记](V5-IMPLEMENTATION.md#tasks)另留两组不在仓库正文和提示中公开答案的合成题，如 CSV 与 JSON 对照转换、多文件测试修复。公开两组对账题只作回归锚点。
 
-**对照与归因。** 下文的对照组编号独立于 SDK 路线，候选 C0、C1 均不要求 pi-env。A 为隔离运行的原版 Pi Coding Agent 1.10.0，B 为 v4.1.0，C0 为同 SDK 下可复用的最小候选，若升级再用 C1 比较变动。无需维护两套完整 v5。无法同版本对齐的功能单列。统一模型、端点、思考档、题目、独立工作树、网络范围、预算与时间窗，保留各自原生提示。先比开箱体验，再比相同授权的完成度。对齐的任务记录 C/A、C/B 的耗时、轮次和 Token 比，失败、未完成及不可比较情况单列。既不预设 1.5 倍阈值，也不从少量样本推断模型和宿主各占多少责任。项目持久授权按本产品合同验，不要求原版 Pi 具有相同业务。真实模型另行取得授权，旧预算与许可不延续。
+**对照与归因。** 下文的对照组编号独立于 SDK 路线，候选 C0、C1 均不要求 pi-env。A 为隔离运行的原版 Pi Coding Agent 1.10.0，B 为 v4.1.0，C1 为已升级到 1.12.0 的目标候选。仅在可复用时补与旧基线同 SDK 的最小对照 C0，帮助区分版本影响。无需维护两套完整 v5。无法同版本对齐的功能单列。统一模型、端点、思考档、题目、独立工作树、网络范围、预算与时间窗，保留各自原生提示。先比开箱体验，再比相同授权的完成度。对齐的任务记录 C/A、C/B 的耗时、轮次和 Token 比，失败、未完成及不可比较情况单列。既不预设 1.5 倍阈值，也不从少量样本推断模型和宿主各占多少责任。项目持久授权按本产品合同验，不要求原版 Pi 具有相同业务。真实模型另行取得授权，旧预算与许可不延续。
 
 | 场景 | 通过时应看到什么 | 用什么反例检验 |
 |---|---|---|
@@ -1010,7 +1156,9 @@ flowchart LR
 
 一次性容器适合「给定输入，跑一次，拿结果」。若反复经历读项目、改代码、跑测试、再改、再跑，每轮重建镜像环境、恢复依赖与搬运快照会影响体验。可以比较一次性作业和任务内复用两种方案。后一种考虑把 pi-env 放进容器，在一次任务内保留工作副本。
 
-**图 10 · 未来可能的容器组合，尚未实现。** 虚线是研究选项。首版只保留既有隔离作业，官方 [Connection 接口](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/connection.ts)允许通过命令建立通信，本身不证明容器兼容性。
+<a id="fig10"></a>
+
+**图 10 · 未来可能的容器组合，不属于 v5.0。** 虚线是研究选项。首版只保留既有隔离作业，官方 [Connection 接口](https://github.com/earendil-works/pi/blob/v1.11.0/packages/env/src/connection.ts)允许通过命令建立通信，本身不证明容器兼容性。
 
 ```mermaid
 flowchart TB
@@ -1022,7 +1170,7 @@ flowchart TB
     Task -.-> Loop["修改、运行、复跑"]
     Loop -.-> Task
     Loop -.-> Out
-    Out --> Apply["版本一致才提交，否则保留冲突"]
+    Out --> Apply["复核授权、目标与版本，变更时保留冲突"]
 ```
 
 Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的文件、命令和终端。对比冷启动、总耗时、跨步一致性、资源残留、异常恢复与导入冲突。若多步任务并不常见或收益抵不过连接与回收成本，就继续保留一次性方案。不能为了省复制时间默认挂载可写源目录，也不让隔离失败自动进入本机。
@@ -1031,7 +1179,7 @@ Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的
 
 **让主动助理跟踪一项长期决定。** 例如用户希望每周提醒一次 Pi 的进程回收能力是否有新进展。以后可让一条明确的关注规则绑定获准来源、项目中的相关决定、执行频率、接收方与预算。发现新版本时展示「原来为什么暂缓、哪条依据发生变化」，用户可以查看证据、重新评估或暂时忽略。规则失效就停用相应资料。关注权不包含读取其他项目、运行本机命令、升级依赖或发布。首版沿用现有[项目关注](../../tests/follow/project-watch.ts)行为，仅检查它不会继承前台新权利。
 
-**近端候选（可在 v5.1 重新评估）。** 若先停再续仍显著打断工作，在证明旧执行已停、历史可安全重用后再评估无缝切换。若首版证明项目接续有效，但普通记忆更新仍频繁中断，再扩展来源分类、范围继承与纠错。若多实例、登录过期仍有显著摩擦，评估无 URL 凭据的配对。同步 Docker、Stage 兼容、历史门禁、影子评估定位和重复文件提交按调用方迁移证据独立清理。不要把这些事项捆成下一次整体重写。
+**近端候选（可在 v5.1 重新评估）。** 若先停再续仍显著打断工作，在证明旧执行已停、历史可安全重用后再评估无缝切换。若首版证明项目接续有效，但普通记忆更新仍频繁中断，再扩展来源分类、范围继承与纠错。若多实例、登录过期仍有显著摩擦，评估无 URL 凭据的配对。M7.5 后仍有独立职责的 Docker 路径、Stage 兼容、历史门禁、影子评估定位和重复文件提交按调用方迁移证据独立清理。不要把这些事项捆成下一次整体重写。
 
 **更远的产品设想。** 有稳定使用证据后，再考虑自动整理项目日志、个人长期状态变化、跨项目知识关联、模型信任组和主动规划。所有自动提炼先作候选，保留用户纠正、来源与撤销。桌面窗口、托盘、通知和可信设备管理只有在本地 Web 无法覆盖频繁发生的工作时才重评。以下条目保留方向，不承诺版本和工期。
 
@@ -1115,15 +1263,17 @@ Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的
 | [0029 · 计算与工具结果](../adr/0029-computation-and-tool-results.md) | H4-B 和 [E3 程序回读](V5-VALIDATION.md#e3-output)支持 B1。标准档前台默认纯计算，发现与桥接按授权过滤 | H3、H5、H7 及 H1，含输出溢写、长循环和独立正确交付 |
 | [0030 · 持续许可与项目接续](../adr/0030-project-continuity-and-grants.md) | [H9](V5-VALIDATION.md#h9-results)、[组合补证](V5-VALIDATION.md#h9-combined)、[串行复验](V5-VALIDATION.md#h9-recheck)、[5A–5C](V5-VALIDATION.md#h9-maintenance)与 0026。另见 [E2 项目错配及文件身份](V5-VALIDATION.md#e2) | H6 的 v26 迁移及跨周接续，H9 新来源、实际用途、重授与恢复 |
 
+**实施后如何读这张表。** 表中列的是各 ADR 的放行责任。M1 已在 Windows 与 WSL 验证目录与价格、受控误开和 v25 配对恢复，M2 已在两端验证单命令隔离夹具。M3 的 v26、实际工具入口、原生 Linux 和最终候选仍按[批次证据](V5-IMPLEMENTATION.md#record)另验。
+
 **模型出口不再单列第五项。** [0026](../adr/0026-in-flight-revocation.md) 已解决 v4.1 的请求级调整。0027 仅限定标准目录价格元数据。新许可若无法证明用途或需要额外解冻，先禁用受影响路径再裁决。
 
-**验收不能跨版本借用。** E1、E2 覆盖 Roam 原型。E3 的 1.12.0 跨版本恢复只在 Windows 做过，WSL 为同版恢复。第 16 节两端交叉恢复是 1.11.0 的证据。H3 纯计算、H5 正常资料与机密、H6 真实接续、H7 长循环和 H1 同模型独立完成度仍须按产品验证。H2、H4、H8、H9 也须覆盖最终装配。任何保护缺口先关闭对应入口，不能靠削减三项必达结果通过。
+**验收不能跨版本借用。** E1、E2 覆盖 Roam 原型。E3 的 1.12.0 跨版本恢复只在 Windows 做过，WSL 为同版恢复。[前置验证第 16 节](V5-VALIDATION.md#h8-adr26)两端交叉恢复是 1.11.0 的证据，后续 [M1](V5-IMPLEMENTATION.md#m1-evidence) 已另验 1.12.0 / v25。H3 纯计算、H5 正常资料与机密、H6 真实接续、H7 长循环和 H1 同模型独立完成度仍须按产品验证。H2、H4、H8、H9 也须覆盖最终装配。任何保护缺口先关闭对应入口，不能靠削减三项必达结果通过。
 
 #### 现行约束与待变更条款对照
 
 | 依据 | 第五版需要正式记录和验证的内容 |
 |---|---|
-| [AGENTS.md](../../AGENTS.md) §1、§2、§6 与 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) | 六包精确锁定 1.12.0，不加 pi-env。实施时同步核对运行时导入白名单、锁文件与完整性记录，不直接跟随 main |
+| [AGENTS.md](../../AGENTS.md) §1、§2、§6 与 [ADR-0019](../adr/0019-pi-sdk-upgrade.md) | 六包精确锁定 1.12.0，不加 pi-env。M1 已升级，候选继续核对运行时导入白名单、锁文件与完整性记录，不直接跟随 main |
 | [ADR-0004](../adr/0004-stage3-workspace-and-boundaries.md)、[ADR-0008](../adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) 与 AGENTS.md §4 | 账户级命令改变原有同用户进程假设；明确 Path Jail、13 类扫描、raw、凭据、SSRF、费用与外部审批能强制覆盖哪些路径。已选定标准档显式账户委托，产品验证完成前不开本机执行 |
 | [ADR-0006](../adr/0006-read-only-code-mode.md)、[0007](../adr/0007-tool-image-persistence-boundary.md)、[0009](../adr/0009-week2-docker-test-lifecycle.md) | 标准档默认计算与桥接范围、发现接口、图片和溢写、取消重放及容器资源归属。只读也要核实副作用 |
 | [ADR-0011](../adr/0011-v4-vault-disclosure.md)、[0024](../adr/0024-project-context-and-usage.md)、[0025](../adr/0025-project-quote-check.md) | 局部改变普通项目背景的确认期限与可用字段，继续保护原句、私密资料、知识来源与更严目录。旧通配和临时确认不自动升格 |
@@ -1142,16 +1292,16 @@ Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的
 |---|---|---|
 | V5-R01 | 采纳门槛 | 第四版的「均未成立」容易引起歧义。三项缺一不按本稿发 v5.0，尤其 D5 受阻时另议较小发行或等待。SDK 版本与产品门槛分开。见[范围](#scope) |
 | V5-R02 | 采纳 | 原稿已有耗时和 Token，新增同版本对照、留出合成题、故障注入及可比任务的比率。补长循环和撤权。缓存与效率比用于归因。两次对账不是两项独立泛化证据。见[验收](#acceptance) |
-| V5-R03 | 采纳 | [工具默认集](../../src/runtime/harness.ts#L741)和[搜索过滤](../../src/runtime/harness.ts#L1333)各有判断。区分注册、延迟发现和当前可执行。L3 统一解析，执行前重验，Web 无须隐藏全部缺配置项 |
+| V5-R03 | 采纳 | [工具默认集](../../src/runtime/harness.ts#L757)和[搜索过滤](../../src/runtime/harness.ts#L1384)各有判断。区分注册、延迟发现和当前可执行。L3 统一解析，执行前重验，Web 无须隐藏全部缺配置项 |
 | V5-R04 | 采纳 | [ChatActivity](../../web/src/components/ChatActivity.tsx#L88)只在成功时给步骤赋输出。补失败回执、差异、CSV 保存与产物。此证据说明用户看不到详情，不能据此推断模型也未收到错误 |
 | V5-R05 | 调整 | `writeFile` 没有预期版本参数，进程内队列不防外部修改。保留受管提交和图片边界，拒绝把最近读取摘要等同并发保证，放弃完整自研环境，原生工具保留必要薄适配。见[两种写入承诺](#simplify) |
 | V5-R06 | 采纳 | 发现列表缺 `api()`、扫描误拒与绑定环境后的潜在落盘各自处理。遮蔽 env 还需联测其他副作用。先验证纯计算，读桥接不自动包含所有标为只读的工具 |
 | V5-R07 | 调整 | 本地函数复现路径改写与同一行额外引号变化。1.11.0 修正前者，不能推断后者已修。环境收到路径前信息已丢失，单靠环境入口无法恢复。只差行尾空格也可能误改，精确失败默认复读。见[工具取舍](#execution) |
 | V5-R08 | 调整 | 前台当前主要观察，旧业务进展统计未覆盖新工具，但已有探索、重复和错误判断。用实际进展校验误停和空转，避免每次调用都重置保护 |
-| V5-R09 | 采纳 | [技能调用](../../src/index.ts#L909)未传两种快照输入中的任一种，前置检查通过后会到达[缺参抛错](../../src/capabilities/workspace/docker-sandbox.ts#L742)。只准备必要输入，不能挂整库。[后台工具](../../src/runtime/background-workers.ts#L231)要求 Worker 身份，从主对话发现中移除；修复前不向模型提供脚本入口，不扩大成技能重写 |
-| V5-R10 | 双方调整 | Gemini 在二审撤回锁定旧版的建议，第五版撤下 C 的优先级。默认升级六包采用 B，Node 不达标且正式版有实证收益才重开 C。零改动和最低总成本均未获证明。见[路线比较](#scope) |
+| V5-R09 | 采纳 | [技能调用](../../src/index.ts#L934)未传两种快照输入中的任一种，前置检查通过后会到达[缺参抛错](../../src/capabilities/workspace/docker-sandbox.ts#L742)。只准备必要输入，不能挂整库。[后台工具](../../src/runtime/background-workers.ts#L252)要求 Worker 身份，从主对话发现中移除；修复前不向模型提供脚本入口，不扩大成技能重写 |
+| V5-R10 | 双方调整 | Gemini 在二审撤回锁定旧版的建议，第五版撤下 C 的优先级。M1 已按 B 升级六包。是否重开 C 按 [0027](../adr/0027-pi-sdk-and-execution-environment.md) 核实执行前保护或等价保护下的实测维护收益。零改动和最低总成本均未获证明。见[路线比较](#scope) |
 | V5-R11 | 采纳 | [CurrentUser 与同账户密钥文件](../../src/governance/operator-credentials.ts#L26)不能隔开同一账户的任意命令。明确受管、隔离与账户委托的保证边界，前台许可不传给后台。见[矩阵](#matrix) |
-| V5-R12 | 采纳缺口，调整修法 | [发送前](../../src/runtime/models.ts#L1257)有检查，[增量预览](../../src/runtime/models.ts#L1369)受限仍可能继续消费结果。取消配合消费和终态复核，不预定只改一行或零误报。见[授权](#trust) |
+| V5-R12 | 采纳缺口，调整修法 | v4.1.0 只抑制部分预览仍有消费缺口。[0026](../adr/0026-in-flight-revocation.md) 已补[派发前复核](../../src/runtime/models.ts#L1429)、[在途失效](../../src/runtime/models.ts#L1354)、消费与终态检查。v5 按 [V10](V5-IMPLEMENTATION.md#revocation) 另验新增来源与恢复 |
 | V5-R13 | 部分采纳 | Cookie 名只减少互踢。优先正确实例、登录复用与导航恢复，首次配对延期，复制口令由用户主动触发。见[启动](#web) |
 | V5-R14 | 调整 | 泛记忆继承延期，优先项目接续，Persona 复用稳定偏好，动态个人事实仍留在记忆中。补进展与下一步，保留原句独立核对。每日减少 3–8 次打断、覆盖 80% 偏好均缺长期实测 |
 | V5-R15 | 采纳 | 可选项目目录、结构化引用、原位授权、保留草稿与选择、连接器状态和配置分工。未绑定的项目不无提示借用全局权限。见[Web 示意](#web) |
@@ -1179,7 +1329,7 @@ Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的
 |---|---|---|
 | V5-C01 | 将「明确放弃的做法」移回[首版范围](#scope)，恢复 D1–D7 连续表格。[工作方式原型](#web)默认受管，选可信本机后再选期限并明确允许 | 文本与原型已调整，实际交互留给浏览器验收 |
 | V5-C02 | [同一对话固定文件工具集合](#trust)。可信转仅分析不能只去掉写入和命令而保留账户级读取。跨集合按项目开新对话，保留草稿并重验引用 | 行为已选定。H6/H9 覆盖权限收窄、历史恢复、撤权和不继承旧执行权 |
-| V5-C03 | [精确编辑](#execution)优先验证单次调用的环境代理。核对实际快照和待写结果，不深层导入内部实现，不承诺固定代码行数或零竞态 | H2 决定是否可采用。已知反例包括混合换行、重叠命中、同一行额外字符变化及外部手改 |
+| V5-C03 | [精确编辑](#execution)优先验证单次调用的环境代理。核对实际快照和待写结果，不深层导入内部实现，不承诺固定代码行数或零竞态 | H2 与 E3 支持 F2，最终装配由 V17 验收。已知反例包括混合换行、重叠命中、同一行额外字符变化及外部手改 |
 
 ### 14 项分歧如何收口
 
@@ -1194,12 +1344,12 @@ Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的
 | 7 · 接续 | 项目事实优先，独立摘要另核。旧会话拒绝有既有合同依据 | 修订、归档和重启后能否安全继续 |
 | 8 · 已验证来源 | 保留手工入口防伪限制 | 新的证据写入路径仍须证明来源 |
 | 9 · 通配 | 旧许可按需重签，区分实际用途、任务角色与模型目标 | 同名槽位可能跨业务复用，不能只改槽位字符串 |
-| 10 · 撤权 | 优先消费侧复核、主动中止和执行前否决 | H9 最小证据提前，不预设现有出口一定无需修改 |
+| 10 · 撤权 | 三审后按 0026 增加请求级原依据复核，保留消费侧与执行前否决 | H9 已验证旧范围，M3–M7 还须覆盖新增来源。已发先停交付，限时等用量尾包 |
 | 11 · 命令输出 | 采纳状态与有界终态分离。不输出未检查的原始日志 | 截断边缘、异常、溢写与结构化结果仍需验证 |
 | 12 · 仅分析 | 先停再续，按 C02 保证读取也收窄 | 不能把取消请求视为所有进程退出 |
 | 13 · 登录 | 复用有效会话，用户主动复制口令 | 正确实例与注销联动仍须真实浏览器检查 |
 | 14 · 范围 | 保住三项代表任务。先用直接工具和纯计算交付，新增桥接须有实证 | 首版总工作量和独立完成率尚未测得 |
 
-**验证顺序的独立判断。** 采纳三审提前核实 H4、H8 的建议。H2 直接影响原生编辑复用，H9 可能改变冻结出口的裁决范围，因此也前移最小部分。真实模型 H1 尽量保留可比基线，但不要求用两题成绩决定全部 ADR。详见[验证时机与裁决边界](#decision-gates)。
+**三审后的实际进展。** H4、H8、H2、H9 前置实证已经完成。H2 影响原生编辑复用，H9 与 5A–5C 推动了 v4.1.1 的请求级修复。真实模型 H1 尽量保留可比基线，但不要求用两题成绩决定全部 ADR。详见[验证时机与裁决边界](#decision-gates)。
 
-**正式裁决后的边界。** [四项 ADR](#adrs) 已确定目标合同。仍待证明的是双端执行与回收、编辑保真、六包及治理库的组合恢复、压缩授权与撤权、真实浏览器体验和同模型独立完成度。已有试用、上游静态对照、纯函数及内存模拟不能替代这些证据。若证据不支持当前技术路线，优先替换实现或收窄条件项。三项结果或安全承诺无法成立时，回到范围裁决。
+**正式裁决后的边界。** [四项 ADR](#adrs) 已确定目标合同。M0–M2 的专项成绩见[实施记录](V5-IMPLEMENTATION.md#record)。最终候选仍须验证双端执行与回收、编辑保真、六包及治理库的组合恢复、压缩授权与撤权、真实浏览器体验和同模型独立完成度。已有试用、上游静态对照、纯函数及内存模拟不能替代这些证据。若证据不支持当前技术路线，优先替换实现或收窄条件项。三项结果或安全承诺无法成立时，回到范围裁决。
