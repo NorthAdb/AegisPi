@@ -72,24 +72,26 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
   const delegated = createDelegatedTools(options, resolveAuth, nowFn);
   const workflow = createWorkflowTools(options, resolveAuth, nowFn);
   const stageThree = createStageThreeTools(options, resolveAuth, nowFn);
+  const rawTools = [
+    sendEmailTool,
+    delegated.runWorkerTool,
+    delegated.memoryRecallTool,
+    delegated.mailReadLatestTool,
+    delegated.githubReadFileTool,
+    ...(options.workspaceWriteHandler ? [delegated.workspaceWriteManagedTool] : []),
+    githubWriteFileTool,
+    delegated.skillReadBodyTool,
+    delegated.skillRunScriptTool,
+    workflow.routineCreateTool,
+    ...(options.egressPolicy?.stage === 3 ? stageThree.tools : []),
+    ...(hasStageTwoCapabilities(options.egressPolicy?.stage) ? workflow.tools : []),
+    ...(options.egressPolicy?.stage === 3 ? stageThree.webTools : []),
+  ];
+  const guardedTools = options.requestGuard ? options.requestGuard.guardTools(rawTools) : rawTools;
 
   return defineExtension({
     name: AEGIS_POLICY_EXTENSION_NAME,
-    tools: [
-      sendEmailTool,
-      delegated.runWorkerTool,
-      delegated.memoryRecallTool,
-      delegated.mailReadLatestTool,
-      delegated.githubReadFileTool,
-      ...(options.workspaceWriteHandler ? [delegated.workspaceWriteManagedTool] : []),
-      githubWriteFileTool,
-      delegated.skillReadBodyTool,
-      delegated.skillRunScriptTool,
-      workflow.routineCreateTool,
-      ...(options.egressPolicy?.stage === 3 ? stageThree.tools : []),
-      ...(hasStageTwoCapabilities(options.egressPolicy?.stage) ? workflow.tools : []),
-      ...(options.egressPolicy?.stage === 3 ? stageThree.webTools : []),
-    ],
+    tools: guardedTools,
     hooks: [
       hook(ToolTask, {
         afterTool: (call, result, api) => {
@@ -115,10 +117,14 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           options.onWorkerToolOutput?.(String(api.conversationId), text);
           return result;
         },
-        beforeTool: async (call, api) => {
+        beforeTool: async (call, api, context) => {
           const id = String(api.conversationId);
           if (!projectToolAllowed(options.govDb,options.getRuntimeEpoch(),id,resolveAuth(id)))
             return {block:"disclosure_denied"};
+          if (options.requestGuard) {
+            const toolAuth = await options.requestGuard.verifyToolTaskAuthority(api, context);
+            if (!toolAuth.ok) return { block: "disclosure_denied" };
+          }
           if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
               !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
           if (options.egressPolicy?.stage === 3 && workspacePaused(options.govDb, {

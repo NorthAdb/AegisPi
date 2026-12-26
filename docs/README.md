@@ -21,7 +21,7 @@
 
 ### v4.1.1 在途撤权维护
 
-[ADR-0026](adr/0026-in-flight-revocation.md) 已采纳，开发未启动。先看[小型维护任务书](v4/V4.1.1-IMPLEMENTATION.md)和[5A–5C 实证](planning/V5-VALIDATION.md#h9-maintenance)。本次只裁决在途撤权，v5 的 SDK、信任方式和长期授权另议。
+[ADR-0026](adr/0026-in-flight-revocation.md) 已实施，[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4。先看[小型维护任务书](v4/V4.1.1-IMPLEMENTATION.md)和[5A–5C 实证](planning/V5-VALIDATION.md#h9-maintenance)。本次只裁决在途撤权，v5 的 SDK、信任方式和长期授权另议。
 
 ### v5 设计与下一步
 
@@ -83,7 +83,7 @@
 | [0023 Wiki 索引容量](adr/0023-wiki-index-enumeration.md) | 现行有效 | 主题目录单独设限，禁止按部分列表对账或跨请求复用授权。 |
 | [0024 项目状态、接续披露与用量归属](adr/0024-project-context-and-usage.md) | v4.1 有效 | 治理库 v25。新发送路径须另验撤权。 |
 | [0025 一次性项目原句核对](adr/0025-project-quote-check.md) | v4.1 有效 | 独立确认、原典登记与撤权。 |
-| [0026 在途撤权与连续执行](adr/0026-in-flight-revocation.md) | v4.1.1 已采纳，待实施 | 补充 0020 的请求级复核。保留现有模型方法，授权依据、工具与恢复要求见[维护任务书](v4/V4.1.1-IMPLEMENTATION.md#acceptance)。 |
+| [0026 在途撤权与连续执行](adr/0026-in-flight-revocation.md) | v4.1.1 已合并，未发布 | 补充 0020 的请求级复核。保留现有模型方法，授权依据、工具与恢复要求见[维护任务书](v4/V4.1.1-IMPLEMENTATION.md#acceptance)。 |
 
 ### 网页、研究与资料处理
 

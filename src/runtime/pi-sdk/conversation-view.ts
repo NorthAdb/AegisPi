@@ -12,6 +12,7 @@ export interface ConversationLiveSummary {
     canBranch?: true;
     failed?: boolean;
     stopped?: boolean;
+    stopCode?: "disclosure_denied";
     truncated?: boolean;
     timestamp?: number;
     durationMs?: number;
@@ -58,6 +59,8 @@ export function projectMessages(
       ...(typeof m.timestamp === "number" ? { timestamp: m.timestamp } : {}),
       ...(m.role === "assistant" && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
       ...(m.role === "assistant" && m.stopReason === "aborted" ? { stopped: true } : {}),
+      ...(m.role === "assistant" && (m.stopReason === "aborted" || m.stopReason === "error") && m.errorMessage === "disclosure_denied"
+        ? { stopCode: "disclosure_denied" as const } : {}),
       ...(m.role === "assistant" && m.stopReason === "length" ? { truncated: true } : {}),
       ...(m.role === "assistant" && (m.stopReason === "error" || m.stopReason === "aborted") ? { failed: true } : {}),
       ...(m.role === "assistant" && m.usage && m.stopReason !== "error" && m.stopReason !== "aborted" ? {
@@ -78,7 +81,8 @@ export function projectMessages(
       if (message.role !== "assistant" || message.stopReason !== "aborted") return [];
       const content = message.content.filter(block => block.type === "text").map(block => block.text).join("");
       return content.trim() ? [{ role: "assistant", timestamp: message.timestamp, content,
-        entryId: Number(entry.id), stopped: true, failed: true }] : [];
+        entryId: Number(entry.id), stopped: true, failed: true,
+        ...(message.errorMessage === "disclosure_denied" ? { stopCode: "disclosure_denied" as const } : {}) }] : [];
     });
   });
   if (!interrupted.length) return projected;

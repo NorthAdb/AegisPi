@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-**v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。开发未启动，发行基线仍为 v4.1.0。
+**v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，发行基线仍为 v4.1.0。
 
 **v5 规划**　[总体设计](../planning/V5-PROPOSAL.md)已定稿。[H8-1、H8-2](../planning/V5-VALIDATION.md#h8-results)、[H4](../planning/V5-VALIDATION.md#h4-results)、[H2](../planning/V5-VALIDATION.md#h2-results)、[H9](../planning/V5-VALIDATION.md#h9-results) 和 [H8-3](../planning/V5-VALIDATION.md#h83-results) 已有首轮结果，技术选择按[裁决边界](../planning/V5-PROPOSAL.md#decision-gates)分别判断。下文记录 v4.1 的开发与验收基线。
 

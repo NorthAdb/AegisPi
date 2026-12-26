@@ -11,6 +11,17 @@ type Consent = Identity & {
 // A fresh login cannot silently reauthorize an earlier transcript. The host
 // owns the confirmation and holds no reusable grant in the trajectory.
 const active = new WeakMap<DatabaseSync,Map<string,Consent>>();
+const projectRevocationListeners = new WeakMap<DatabaseSync, Set<(recordId: string) => void>>();
+
+export function onProjectConfirmationRevoked(db: DatabaseSync, listener: (recordId: string) => void): () => void {
+  let set = projectRevocationListeners.get(db);
+  if (!set) {
+    set = new Set();
+    projectRevocationListeners.set(db, set);
+  }
+  set.add(listener);
+  return () => { set?.delete(listener); };
+}
 
 export function hasProjectConfirmations(db:DatabaseSync) {
   return !!active.get(db)?.size;
@@ -32,7 +43,12 @@ export function projectRecord(db:DatabaseSync,runtimeEpoch:string,conversationId
 }
 
 export function forgetProjectConfirmation(db:DatabaseSync, recordId:string) {
-  active.get(db)?.delete(recordId);
+  const deleted = active.get(db)?.delete(recordId) === true;
+  if (deleted) {
+    for (const listener of projectRevocationListeners.get(db) ?? []) {
+      try { listener(recordId); } catch { /* ignore notification error */ }
+    }
+  }
 }
 
 export function liveProject(db:DatabaseSync, source:ConversationSourceRow, owner:{principalId:string;scopeId:string},

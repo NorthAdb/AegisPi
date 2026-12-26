@@ -1,6 +1,6 @@
 # AegisPi v5 总体设计方案（第五版·裁决定稿）
 
-**维护裁决更新（2026-12-24）**　[5A–5C](V5-VALIDATION.md#h9-maintenance) 后已采纳 [ADR-0026](../adr/0026-in-flight-revocation.md)。[v4.1.1 独立维护](../v4/V4.1.1-IMPLEMENTATION.md)尚未实施。v5 复用原授权和连续执行约束，目标 SDK、持续许可及新增工具仍需独立裁决和验收。
+**维护进展（2026-12-26）**　[5A–5C](V5-VALIDATION.md#h9-maintenance) 后已采纳 [ADR-0026](../adr/0026-in-flight-revocation.md)。[v4.1.1 独立维护](../v4/V4.1.1-IMPLEMENTATION.md)已通过[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 合入 v4 并同步至本地规划分支。v5 复用原授权和连续执行约束，目标 SDK、持续许可及新增工具仍需独立裁决和验收。
 
 **状态　总体设计文本已定稿，前置验证首轮完成，正式 ADR 待裁决。** [H8-1、H8-2](V5-VALIDATION.md#h8-results)、[H4](V5-VALIDATION.md#h4-results)、[H2](V5-VALIDATION.md#h2-results)、[H9](V5-VALIDATION.md#h9-results) 和 [H8-3](V5-VALIDATION.md#h83-results) 已有首轮结果，版本误开保护、Windows 命令停止与在途撤权仍有待决条件。三轮独立评审和复核已完成。正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。本稿以 `codex/v5.0.0` 分支 `2132f45` 的源码和本地第五版为基础。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，最终取舍见[逐项复核](#review)。
 
@@ -440,7 +440,7 @@ flowchart TB
 
 **撤权生效点。** 已发送的内容无法追回。撤销后阻止新的请求和工具操作，尝试中止相关在途请求，复核排队事件、最终结果、后续上下文与恢复。拒绝内容时仍记录真实用量，已启动的外部操作按回执核实。取消按钮和停止 SSE 预览都不足以完成撤权。
 
-[当前出口](../../src/runtime/models.ts#L1254)有发送前检查，[流式发布](../../src/runtime/models.ts#L1343)的专门检查取决于直接 Vault 来源。仅含普通工作区来源时，跳过预览仍可能让结果继续流入执行链。保留[项目消费侧复核](../../src/runtime/pi-sdk/project-publication.ts)和[项目模型适配](../../src/runtime/project-models.ts)的复用方向。5A 发现外围上下文和取消同时失效时旧请求仍可发出，[ADR-0026](../adr/0026-in-flight-revocation.md)据此限定由请求闭包复核原授权。流、完整返回、工具执行和恢复分别验收。
+v4.1.0 的流式发布专门检查依赖直接 Vault 来源。仅含普通工作区来源时，跳过预览仍可能让结果继续流入执行链。维护版已在[模型出口](../../src/runtime/models.ts)复核原依据，并将[消费侧复核](../../src/runtime/pi-sdk/project-publication.ts)通过[项目模型适配](../../src/runtime/project-models.ts)扩展至受保护请求。5A 发现外围上下文和取消同时失效时旧请求仍可发出，[ADR-0026](../adr/0026-in-flight-revocation.md)据此限定由请求闭包复核原授权。流、完整返回、工具执行和恢复分别验收。
 
 <a id="continuity"></a>
 

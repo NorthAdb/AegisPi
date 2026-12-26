@@ -241,6 +241,7 @@ export interface ChatMessage {
   canBranch?: true;
   failed?: boolean;
   stopped?: boolean;
+  stopCode?: string;
   truncated?: boolean;
   timestamp?: number;
   durationMs?: number;
@@ -348,6 +349,8 @@ export interface ConversationSnapshot {
     totalMs: number;
     requestId: string;
     completedAt: number;
+    stopReason?: string;
+    errorCode?: string | null;
   } | null;
 }
 

@@ -155,6 +155,21 @@ export function createVaultWorkspace(input: {
             return current.check(destination) !== null;
           } catch { return false; }
         },
+        vaultAuthorityGrants(source, owner, destination) {
+          try {
+            const active = binding(db, owner);
+            const meta = JSON.parse(source.metadata_json) as { vaultBinding?: string; grantIds?: string[] };
+            if (source.principal_id !== owner.principalId || meta.vaultBinding !== active.id ||
+                !Array.isArray(meta.grantIds) || !source.source_id.startsWith(VAULT_TOOL_PREFIX)) return null;
+            const current = read(db, owner, active, source.source_id.slice(VAULT_TOOL_PREFIX.length));
+            if (current.version.versionId !== source.version_ref || current.file.contentDigest !== source.content_digest) return null;
+            if (destination && meta.grantIds.some((id) => !db.prepare(
+              "SELECT 1 FROM model_disclosure_grants WHERE grant_id=? AND revoked_at IS NULL").get(id))) return null;
+            const checked = current.check(destination);
+            if (!checked) return null;
+            return [...new Set([...meta.grantIds, ...checked])].sort();
+          } catch { return null; }
+        },
       });
     },
     disclosureFile(db: DatabaseSync, owner: Owner, toolPath: string, markers: SlotMarkerSpec[] = []) {
