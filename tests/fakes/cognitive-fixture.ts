@@ -70,6 +70,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
     dataDir, vault, egressPolicy, onReservationRecorded: radar?.onReservationRecorded,
+    standardProfile: () => !radar?.strict,
     durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
     webFetchFixture: webOrigin ? { loopbackOrigins: [webOrigin] } : undefined,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },

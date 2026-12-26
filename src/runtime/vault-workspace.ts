@@ -1,3 +1,4 @@
+import { managedFiles, ordinaryPath } from "../capabilities/workspace/managed-files.ts";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import path from "node:path";
@@ -34,6 +35,12 @@ export function createVaultWorkspace(input: {
   legacyRoot: () => string | undefined;
   markers?: () => SlotMarkerSpec[];
 }) {
+  function managedRoot(root:string) {
+    const {vaultRoot,trustProfile} = input.preferences();
+    return trustProfile==="standard" && ordinaryPath(root.split(path.sep).join("/")) &&
+      validateVaultRoot(root,input.dataDir)===root &&
+      (!vaultRoot || (!pathWithin(vaultRoot,root) && !pathWithin(root,vaultRoot)));
+  }
   function excludesLegacy(target: string): boolean {
     const root = input.preferences().vaultRoot;
     return Boolean(root && pathWithin(root, target));
@@ -114,7 +121,7 @@ export function createVaultWorkspace(input: {
   return {
     configured: () => Boolean(input.preferences().vaultRoot),
     binding, synchronizeBinding,
-    excludesLegacy,
+    excludesLegacy, managedRoot,
     writer(db: DatabaseSync, owner: Owner, zone?: string) {
       return createVaultWriter({ dataDir: input.dataDir, zone, activeRoot: () => {
         const active = binding(db, owner);
@@ -125,6 +132,16 @@ export function createVaultWorkspace(input: {
     attach(db: DatabaseSync) {
       synchronizeBinding(db);
       registerWorkspaceAuthority(db, {
+        validateManagedFile(root,binding,src) {
+          try {
+            const file = managedFiles(root,binding,(input.markers?.() ?? []).map(m=>m.marker));
+            return file.verify(src.source_id,src.version_ref)===src.content_digest;
+          } catch { return false; }
+        },
+        validateDirectory(root,pin) {
+          return managedRoot(root) && (pin.future || managedFiles(root,"snapshot",
+            (input.markers?.() ?? []).map(m=>m.marker)).snapshot()===pin.version);
+        },
         ordinaryProject(fields) {
           return input.preferences().trustProfile === "standard" && fields.every(text =>
             classifyVaultPrivacy(text) === "normal" && scanMemoryText(text).clean &&

@@ -1,7 +1,7 @@
 import { ProjectError, projectEntries, projectContext, projectVersion } from "./project-fields.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { notifyProjectChange } from "./project-disclosure.ts";
-import { bindProjectChoice } from "./policy.ts";
+import { bindProjectChoice, bindDirectory } from "./policy.ts";
 import { changeChoice, type Choice } from "./continuity.ts";
 import { hasActiveScopeAccess } from "./access.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
@@ -39,7 +39,7 @@ export type ProjectCommand = { receipt: string } & (
     | { action: "entries"; entries: ProjectEntryInput[] }
     | { action: "link"; source: {kind:string; id:string; version:string}; excerpt?:string; fromLinkId?:string }
     | { action: "unlink"; linkId:string }
-    | { action: "continuity"; choice: Choice }
+    | { action: "continuity"; choice: Choice | import("./managed-directory.ts").DirectoryChoice }
     | { action: "alerts"; enabled:boolean }
     | { action: "handle"; impactId:string; disposition:"kept"|"ignored" }
   ))
@@ -243,7 +243,10 @@ export function createProjectStore(db: DatabaseSync, authorize: Authorize, acces
               if (old.binding || choice.version!==projectVersion(db,projectId,data))
                 throw new ProjectError(409,"project_changed");
             }
-            changeChoice(db, owner, projectId, revision, choice, now);
+            if (choice.kind==="directory") {
+              if (old.binding) throw new ProjectError(409,"project_changed");
+              bindDirectory(db, owner, projectId, revision, choice, now);
+            } else changeChoice(db, owner, projectId, revision, choice, now);
             if (choice.kind==="background" && !bindProjectChoice(db,{
               ...owner,conversationId:choice.conversationId,runtimeEpoch:choice.runtimeEpoch,
             },choice.target,now,{projectId,linkId:choice.linkId})) throw new ProjectError(409,"project_changed");

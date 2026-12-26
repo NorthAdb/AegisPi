@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, linkSync, readdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { managedFiles } from "../../src/capabilities/workspace/managed-files.ts";
 
+// Leave the child immediately after exclusive install, before returning its receipt.
+if (process.argv[2]==="--interrupt") {
+  const child = managedFiles(process.cwd(),"binding:1",[]);
+  await child.create("installed.csv","final",undefined,()=>{
+    if (readdirSync(".").includes("installed.csv")) process.exit(23);
+  });
+  process.exit(1);
+}
 const root = mkdtempSync(path.join(tmpdir(),"managed-files-"));
 try {
   const secret = "FIXTURE_ONLY_SECRET_502";
@@ -40,5 +50,11 @@ try {
     writeFileSync(path.join(root,name),'{"result": 123}');
     assert.equal(files.read(name).lines[0],'{"result": 123}');
   }
+  const interrupted = spawnSync(process.execPath,[fileURLToPath(import.meta.url),"--interrupt"],{cwd:root});
+  assert.equal(interrupted.status,23);
+  const installed = files.read("installed.csv");
+  assert.deepEqual(installed.lines,["final"]);
+  await assert.rejects(files.create("installed.csv","second",undefined,()=>{}),/exists/);
+  assert.equal(files.read("installed.csv").version,installed.version);
   console.log("managed files: version, identity, exact save-as, races, restricted inputs and pagination passed");
 } finally { rmSync(root,{recursive:true,force:true}); }

@@ -29,7 +29,7 @@ export function reviewConversationSources(host: WebServerConfig["host"], scope: 
       checked.add(source.record_id);
       const access = checkRecordedSourceReadStillAuthorized(host.govDb, { principalId, scopeId, source, now });
       if (!access.ok) revokedIds.push(source.record_id);
-      else if (id === conversationId) authorizedSources.push(source);
+      else if (id === conversationId && source.source_type!=="managed_directory") authorizedSources.push(source);
     }
   }
   return { boundTask, relatedConvIds: related, authorizedSources, revokedSourceCount: revokedIds.length, revokedIds };

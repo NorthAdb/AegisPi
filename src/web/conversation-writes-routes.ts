@@ -1,4 +1,5 @@
 import { writeAuditEvent } from "../governance/db.ts";
+import { referenceFile } from "../runtime/directory-console.ts";
 import { analysisOnly, restrictToAnalysis, setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { bodyLimit } from "hono/body-limit";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
@@ -117,6 +118,7 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       selectedOption?: string | null;
       expectedVersion?: number;
       attachmentIds?: unknown;
+      managedFile?: unknown;
       authorizeAttachments?: unknown;
       attachmentDestination?: unknown;
     };
@@ -165,6 +167,15 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       return c.json({ error: "missing_runtime_epoch" }, 400);
     }
 
+    if (body.managedFile!==undefined) {
+      if (body.runtimeEpoch!==config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(convIdStr,session.principalId))
+        return c.json({error:"forbidden"},403);
+      try {
+        const ref = referenceFile(config.host,{principalId:session.principalId,scopeId:config.host.config.defaultScopeId ?? "scope:default",
+          runtimeEpoch:body.runtimeEpoch,conversationId:convIdStr},body.managedFile);
+        body.content = "请用 managed_read 核对引用版本 "+ref+"\n"+body.content;
+      } catch { return c.json({ok:false,code:"managed_version_changed"},409); }
+    }
     const res = await config.host.submitChatCommand({
       principalId: session.principalId,
       runtimeEpoch: body.runtimeEpoch.trim(),
@@ -255,7 +266,7 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       setWorkspacePaused(host.govDb, owner, body.paused);
     }
     return c.json({ ok: true, paused: workspacePaused(host.govDb, owner), analysis:analysisOnly(host.govDb,owner),
-      canRead:host.canUseTool(owner.conversationId,"workspace_read_file") });
+      canRead:host.canUseTool(owner.conversationId,"managed_read") || host.canUseTool(owner.conversationId,"workspace_read_file") });
   });
 
   app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {
@@ -285,6 +296,7 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
   app.post("/api/conversations/:id/branch-retry", bodyLimit({ maxSize: 131_072 }), async (c) => {
     const body = await c.req.json().catch(() => null) as {
       runtimeEpoch?: unknown; entryId?: unknown; requestKey?: unknown; editedContent?: unknown;
+      managedFile?: unknown;
       authorizeAttachments?: unknown; attachmentDestination?: unknown;
     } | null;
     if (!body || typeof body.runtimeEpoch !== "string" || typeof body.entryId !== "number" ||

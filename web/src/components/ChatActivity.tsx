@@ -13,6 +13,7 @@ export const TOOL_LABELS: Record<string, string> = {
   ask_user_decision: "询问用户", routine_draft_propose: "编辑例程草稿", send_email: "准备邮件",
   run_worker: "委派子任务", memory_recall: "查找记忆", mail_read_latest: "读取邮件",
   github_read_file: "读取仓库文件", workspace_write_managed: "保存工作区文件",
+  managed_find:"查找受管文件", managed_read:"分段读取文件", managed_create:"另存受管文件", codemode:"运行 QuickJS 计算",
   workspace_read_file: "读取工作区文件", workspace_list_files: "列出工作区文件",
   mail_list_recent: "列出近期邮件", worker_run_sandbox_job: "运行沙箱作业", tool_search: "查找工具",
   web_fetch: "读取网页", web_search: "搜索网页",

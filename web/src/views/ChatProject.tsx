@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@earendil-works/elanor-react";
 import { projectPost, projectsChanged, searchSources, sourceRef, useProjectRefresh, type Summary } from "../client/projects";
+import { ProjectFiles, type FileRef, type Directory } from "./ProjectFiles";
 import { AUTH_ENDED } from "../client/tab-drafts";
 
 type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
+  directory?:Directory;
   linkId:string; entries:{entryId:string; kind:string; origin?:string; version:number; body:string; conditions?:string; reason?:string}[];
   continuation?:{fingerprint:string;preview:string;principal:string;active:boolean;compression:boolean;
     permission?:{includeFuture:boolean;expiresAt:number|null};target:{provider:string;modelId:string;baseUrl:string}};
@@ -11,7 +13,8 @@ type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
     destination:{provider:string;modelId:string;baseUrl:string}};
 };
 
-export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked }: {
+export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
+  reference:(file:FileRef)=>void;
   onRevoked: () => void;
   nextPage:(projectId?:string,revision?:number,fromLinkId?:string,linkOnly?:boolean)=>void;
   summary?:()=>void;
@@ -143,6 +146,9 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summ
     {!active && <p className="my-2">仅关联不会把项目背景发送给模型。</p>}
     {context ? <>
       <p>{context.goal}</p>
+      {context.directory && <ProjectFiles key={context.revision} directory={context.directory} reference={reference}
+        identity={{conversationId,runtimeEpoch,projectId:context.projectId,revision:context.revision}}
+        disabled={disabled||busy} refresh={()=>{projectsChanged();void reload();}}/>}
       {context.entries.map(e=><p key={e.entryId} className="my-1 whitespace-pre-wrap">
         {kinds[e.kind]} · {e.origin==="plan"?"计划 · ":""}{e.body}（v{e.version}）{e.reason && " · "+e.reason}{e.conditions && " · "+e.conditions}
       </p>)}

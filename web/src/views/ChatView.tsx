@@ -28,7 +28,7 @@ import { Button, Composer, CopyButton, Modal, TextArea } from "@earendil-works/e
 import { ActivityPanel, ActivityTicker, chatTurns, toolActivityLabel, TOOL_LABELS, WorkerToolElapsed } from "../components/ChatActivity";
 
 const sourceLabels: Record<string, string> = {
-  workspace_read: "工作区文件", vault_read: "Vault 文件", imap: "邮件", github_mcp: "GitHub 仓库",
+  managed_input:"受管文件", managed_artifact:"Agent 产物", workspace_read: "工作区文件", vault_read: "Vault 文件", imap: "邮件", github_mcp: "GitHub 仓库",
   memory: "记忆笔记", persona: "人设",
 };
 const approvalLabels: Record<string, string> = {
@@ -163,6 +163,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const lastBranchable = snapshot?.messages.filter((message) => message.canBranch).at(-1);
   const background = snapshot?.backgroundWorkers ?? [];
   const inFlight = useRef(false);
+  const [managedFile,setManagedFile] = useState<{path:string;version:string}>();
+  useEffect(()=>setManagedFile(undefined),[selectedConversationId,activeRuntimeEpoch]);
   const [references, setReferences] = useState<string[]>(initialPaths ?? []);
   useEffect(() => {
     if (initialPaths) onConsumePaths();
@@ -377,6 +379,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleSend = async (continuation?: string) => {
     const content = continuation ?? [
+      ...(managedFile ? ["核对所选受管文件。"] : []),
       ...references.map(path => "请先读取" + (path.startsWith("vault:") ? " Vault " : "工作区") + "文件 \x60" + path + "\x60"),
       chatInput.trim(),
     ].filter(Boolean).join("\n");
@@ -391,7 +394,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const whenBusy = foreground?.running && steer ? "steer" : undefined;
     const storageKey = draftKey(principalId, epoch, selectedConversationId, "retry", whenBusy);
     try {
-      const bytes = new TextEncoder().encode(JSON.stringify([content, attachmentIds]));
+      const bytes = new TextEncoder().encode(JSON.stringify(managedFile && !continuation ? [content,attachmentIds,managedFile] : [content,attachmentIds]));
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const fingerprint = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
       const saved = readDraft<{ key: string; fingerprint: string }>(storageKey);
@@ -399,6 +402,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       writeDraft(storageKey, { key: chatKey, fingerprint });
       const res = await api.sendChat(selectedConversationId, {
         content,
+        managedFile: continuation ? undefined : managedFile,
         chatKey,
         runtimeEpoch: epoch,
         whenBusy,
@@ -411,12 +415,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
         if (!continuation) {
           setChatInput("", chatInput);
           setReferences([]);
+          setManagedFile(undefined);
           markSent();
         }
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onSubmitted(selectedConversationId, epoch).catch(() => {});
       } else {
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
+          res.data.code === "managed_version_changed" ? "文件版本或权限已变化，请移除引用并重新选择。" :
           res.data.code === "model_image_input_unverified" ? "当前模型尚未核验图片输入。可移除图片后发送。" :
           `提交失败：${res.data.message ?? "本机暂时无法受理，请重试。"}`);
       }
@@ -695,7 +701,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ? <p role="status" className="text-xs px-4 py-2">已撤销背景授权。请新建对话继续，先前发送的内容无法收回。</p>
           : (snapshot?.revokedSourceCount ?? 0) > 0
           ? <p role="status" data-chat-unavailable className="text-xs px-4 py-2">此对话的部分来源已不可用。请新建对话继续。</p>
-          : <ChatProject key={projectKey} onRevoked={() => setRevokedProjectKey(projectKey)}
+          : <ChatProject key={projectKey} reference={setManagedFile} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
             summary={snapshot?.handoffAvailable && turns.length ? ()=>void handoff() : undefined}
             nextPage={(projectId,revision,fromLinkId,linkOnly)=>void onCreateConversation(undefined,undefined,undefined,
@@ -846,7 +852,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           }).catch(() => onToast("连接中断，未能存入记忆。")).finally(() => setSavingNote(false));
                         }}>存为笔记</Button>
                       <Button hierarchy="tertiary" type="button" data-action="save-answer-workspace"
-                        onClick={() => setSaveToWorkspaceText(content)}>存到工作区</Button>
+                        onClick={() => setSaveToWorkspaceText(content)}>另存回复到工作区</Button>
                     </>}
                     {turn.user?.canBranch && turn.user.entryId !== undefined && message.entryId !== undefined &&
                       <Button hierarchy="tertiary" data-action="retry-message" disabled={!canChangeHistory}
@@ -1109,6 +1115,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <Button hierarchy="tertiary" type="button" aria-label="引用工作区文件" data-action="reference-workspace-file"
                   onClick={() => setWorkspaceRefOpen(true)} disabled={sending || workspaceAccess?.paused}>工作区</Button>
               </>}
+              {managedFile && <button type="button" disabled={sending} onClick={()=>setManagedFile(undefined)}>
+                受管引用 · {managedFile.path} · {managedFile.version.slice(0,8)} ×</button>}
               {!!references.length && <div className="composer-files">{references.map(path =>
                 <button key={path} type="button" disabled={sending} aria-label={"移除 " + path}
                   onClick={() => setReferences(list => list.filter(p => p !== path))}>{path} ×</button>)}</div>}
@@ -1158,7 +1166,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 type="button" hierarchy="primary"
                 data-action="send-chat"
                 aria-describedby={attachments.length && !authorizedAttachments ? "attachment-send-reason" : undefined}
-                disabled={creatingConversation || !selectedConversationId || (!chatInput.trim() && !attachments.length && !references.length) || uploading || sending || Boolean(messageAction) ||
+                disabled={creatingConversation || !selectedConversationId || (!chatInput.trim() && !attachments.length && !references.length && !managedFile) || uploading || sending || Boolean(messageAction) ||
                   (attachments.length > 0 && (!attachmentEnabled || !authorizedAttachments))}
                 onClick={() => void handleSend()}
                 className="composer-send"

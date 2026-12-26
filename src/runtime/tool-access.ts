@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Context } from "@earendil-works/pi-ai";
-import { hasProductionConversation } from "../governance/conversation-authority.ts";
+import { hasInteractiveConversation, hasProductionConversation } from "../governance/conversation-authority.ts";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
-import { checkSourceReadAuthorized } from "../governance/policy.ts";
+import { managedRecord } from "../governance/managed-directory.ts";
+import { checkSourceReadAuthorized, managedAccess, getWorkerExecutionRoot } from "../governance/policy.ts";
 import { isCustomMcpToolName, type CustomMcpRegistry } from "./custom-mcp-registry.ts";
 import { CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME } from "./code-mode.ts";
 import type { AegisHostConfig } from "./harness.ts";
@@ -31,6 +32,15 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
         !(CODE_MODE_BUILTIN_READS.includes(name) || isCustomMcpToolName(name)))) return false;
     if (name === "tool_search") return true;
     const analysis = analysisOnly(db, auth);
+    const foreground = () => hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
+    if (name.startsWith("managed_")) {
+      const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+      const writing = name==="managed_create";
+      return foreground() && !!target?.outboundAuthorized && !nested && (!writing || !analysis) &&
+        scopeAllows(db,auth.scopeId,name) && !!managedAccess(db,auth,target,config.now?.() ?? Date.now(),writing);
+    }
+    if (["workspace_read_file","workspace_list_files","workspace_write_managed","run_worker"].includes(name) &&
+        managedRecord(db,auth.runtimeEpoch,id)) return false;
     if (isCustomMcpToolName(name)) {
       const selection = mcp()?.select(name, auth);
       return !!selection && !analysis && (!nested || selection.tool.readOnly);
@@ -48,7 +58,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
       case "workspace_write_managed": return !!config.workspaceWriteHandler;
       case "web_search": return !!config.webSearch?.status().provider;
       case CODEMODE_TOOL_NAME: return config.codeModeEnabled === true ||
-        (config.codeModeEnabled === undefined && config.standardProfile?.() === true);
+        (config.codeModeEnabled === undefined && foreground() && config.standardProfile?.() === true);
       case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
       case "github_read_file": return configured(config.githubMcpBridge);
       case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);

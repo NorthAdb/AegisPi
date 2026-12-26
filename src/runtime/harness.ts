@@ -772,7 +772,7 @@ export class AegisHostRuntime {
               "skill_run_script",
               "routine_create",
               ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
-                "web_fetch", "web_search"] : []),
+                "web_fetch", "web_search", "managed_find", "managed_read", "managed_create"] : []),
               ...(installCompute ? [CODEMODE_TOOL_NAME] : []),
             ]
           : ["send_email", "run_worker"];

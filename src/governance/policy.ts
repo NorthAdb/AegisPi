@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { temporaryProject, projectRecord, type Consent, type Identity } from "./project-disclosure.ts";
 import { hasInteractiveConversation } from "./conversation-authority.ts";
 import { projectEntries, projectContext, projectVersion, boundedProject } from "./project-fields.ts";
+import { directoryAccess, grantDirectory, managedRecord, type DirectoryChoice, isManagedSource } from "./managed-directory.ts";
 import { selectChoice } from "./continuity.ts";
 import type { VaultOwner } from "./vault-ledger.ts";
 import { canonicalJson, mintId, sha256Hex } from "./canonical.ts";
@@ -73,6 +74,8 @@ type VaultReference = VaultDestination & {
 };
 
 interface WorkspaceAuthority {
+  validateManagedFile?(root:string,binding:string,source:ConversationSourceRow):boolean;
+  validateDirectory?: Parameters<typeof directoryAccess>[5];
   ordinaryProject?(fields: string[]): boolean;
   recordVaultReference(auth: VaultReference, path: string): boolean;
   canReadLegacy(source: ConversationSourceRow): boolean;
@@ -83,6 +86,22 @@ const workspaceAuthorities = new WeakMap<DatabaseSync, WorkspaceAuthority>();
 
 export function registerWorkspaceAuthority(db: DatabaseSync, authority: WorkspaceAuthority): void {
   workspaceAuthorities.set(db, authority);
+}
+
+export function managedAccess(db:DatabaseSync, id:Identity, target:VaultDestination|undefined, now:number, writing=false) {
+  const validate = workspaceAuthorities.get(db)?.validateDirectory;
+  const src = managedRecord(db,id.runtimeEpoch,id.conversationId);
+  if (src && validate) return directoryAccess(db,id,src,target,now,validate,writing);
+}
+
+export function bindDirectory(db:DatabaseSync, owner:{principalId:string;scopeId:string}, projectId:string, revision:number,
+  choice:DirectoryChoice, now:number) {
+  const id = {...owner,runtimeEpoch:choice.runtimeEpoch,conversationId:choice.conversationId};
+  if (!db.isTransaction || managedRecord(db,id.runtimeEpoch,id.conversationId)) throw Error("directory_already_bound");
+  const grant = grantDirectory(db,id,projectId,revision,choice,now);
+  recordSourceInTx(db,{...id,...grant,sourceType:"managed_directory",sourceId:projectId,
+    versionRef:grant.contentDigest,title:"",now});
+  if (!managedAccess(db,id,choice.target,now,choice.write)) throw Error("directory_changed");
 }
 
 export function ordinaryProject(db: DatabaseSync, fields:string[]) {
@@ -713,6 +732,24 @@ function collectRecordedSourceReadAuthority(
 
   const src = params.source;
   const now = params.now ?? Date.now();
+  if (isManagedSource(src.source_type)) {
+    const access = managedAccess(db,{principalId:params.principalId,scopeId:params.scopeId,
+      conversationId:src.conversation_id,runtimeEpoch:src.runtime_epoch},params.vaultDestination,now);
+    const parent = managedRecord(db,src.runtime_epoch,src.conversation_id);
+    const validFile = access && parent && (src.source_type==="managed_directory" ? src.record_id===parent.record_id :
+      src.parent_source_ids_json===JSON.stringify([parent.record_id]) &&
+      workspaceAuthorities.get(db)?.validateManagedFile?.(access.root,parent.content_digest,src));
+    if (!validFile || !access || (params.destinationConversation && params.destinationConversation!==src.conversation_id) ||
+        (params.pinnedChoice && params.pinnedChoice!==access.pin.disclose)) {
+      return {ok:false,code:"source_read_revoked",blockedSource:{sourceType:src.source_type,sourceId:"",title:""},
+        reason:"Managed directory no longer authorized."};
+    }
+    if (params.captureSpecial && access.disclosureId) {
+      params.captureSpecial.choiceId = access.pin.disclose;
+      params.captureSpecial.disclosureGrantId = access.disclosureId;
+    }
+    return {ok:true};
+  }
   if (src.source_type === "project_context") {
     const consent = (!params.destinationConversation || params.destinationConversation === src.conversation_id)
       ? liveProject(db, src, params, params.vaultDestination, now, params.pinnedChoice)
@@ -1324,7 +1361,7 @@ export function evaluateConversationModelDisclosure(
       return readStillActive;
     }
 
-    if (src.source_type === "worker_output" || src.source_type === "vault_read" || src.source_type === "project_context") {
+    if (src.source_type === "worker_output" || src.source_type === "vault_read" || isManagedSource(src.source_type) || src.source_type === "project_context") {
       evidence.push({
         recordId: src.record_id,
         sourceType: src.source_type,
@@ -1394,7 +1431,7 @@ export function verifyRecordedSourceAuthority(
   const captured: Partial<SourceAuthorityEvidence> = {};
   const liveRead = collectRecordedSourceReadAuthority(db, {
     pinnedChoice: evidence.choiceId,
-    captureSpecial: src.source_type === "project_context" ? captured : undefined,
+    captureSpecial: isManagedSource(src.source_type) || src.source_type === "project_context" ? captured : undefined,
     readChain: required,
     principalId: params.principalId,
     scopeId: params.scopeId,
@@ -1442,7 +1479,7 @@ export function verifyRecordedSourceAuthority(
     }
   }
 
-  if (src.source_type === "project_context") {
+  if (isManagedSource(src.source_type) || src.source_type === "project_context") {
     if (captured.projectRecordId !== evidence.projectRecordId ||
         captured.projectNonce !== evidence.projectNonce || captured.projectId !== evidence.projectId ||
         captured.projectLinkId !== evidence.projectLinkId || captured.projectScopeEpoch !== evidence.projectScopeEpoch ||

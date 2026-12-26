@@ -232,7 +232,9 @@ try {
     assert.ok(requiredTools.includes("web_search"));
     for (const name of ["delegate","result","write_file","run_command"]) assert.ok(!requiredTools.includes(name));
     for (const [suffix,allowedTools,upgrade] of [
-      ["old",["send_email","run_worker"],true], ["pruned",["send_email"],false], ["wildcard",["*"],false],
+      ["old",["send_email","run_worker"],true],
+      ["stage2",["send_email","run_worker","memory_recall","mail_read_latest","github_read_file","github_write_file",
+        "workspace_write_managed","skill_read_body","skill_run_script","routine_create"],true], ["pruned",["send_email"],false], ["wildcard",["*"],false],
     ] as const) {
       const scopeId = "scope:test-"+suffix;
       ensureScope(host.govDb,{scopeId,allowedPrincipals:["owner"],allowedTools:[...allowedTools],allowedTargets:["*"]});

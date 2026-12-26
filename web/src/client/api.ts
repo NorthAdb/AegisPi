@@ -1017,7 +1017,7 @@ export const api = {
       `/api/conversations/${encodeURIComponent(conversationId)}/thinking-level`,
       { method: "PATCH", body: JSON.stringify({ runtimeEpoch, thinkingLevel }) },
     ),
-  sendChat: (conversationId: string, params: { content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
+  sendChat: (conversationId: string, params: { managedFile?:{path:string;version:string}; content: string; chatKey: string; runtimeEpoch: string; whenBusy?: "followUp" | "steer";
     attachmentIds?: string[]; authorizeAttachments?: boolean; attachmentDestination?: string }) =>
     reqJson<{
       ok: boolean;

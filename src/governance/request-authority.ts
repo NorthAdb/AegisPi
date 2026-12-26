@@ -1,3 +1,4 @@
+import { isManagedSource, managedRecord } from "./managed-directory.ts";
 import { projectRecord } from "./project-disclosure.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "./approvals.ts";
@@ -113,7 +114,7 @@ function isValidSourceEvidence(raw: unknown): raw is SourceAuthorityEvidence {
   if (entry.vaultGrantIds !== undefined && !isStringArray(entry.vaultGrantIds)) return false;
   if (entry.vaultBinding !== undefined && !isNonEmptyString(entry.vaultBinding)) return false;
   if (entry.vaultVersionId !== undefined && !isNonEmptyString(entry.vaultVersionId)) return false;
-  if (entry.choiceId !== undefined && (!isNonEmptyString(entry.choiceId) || !entry.disclosureGrantId || entry.sourceType !== "project_context")) return false;
+  if (entry.choiceId !== undefined && (!isNonEmptyString(entry.choiceId) || !entry.disclosureGrantId || (entry.sourceType !== "project_context" && !isManagedSource(entry.sourceType)))) return false;
   if (entry.projectRecordId !== undefined && !isNonEmptyString(entry.projectRecordId)) return false;
   if (entry.projectNonce !== undefined && !isNonEmptyString(entry.projectNonce)) return false;
   if (entry.projectId !== undefined && !isNonEmptyString(entry.projectId)) return false;
@@ -707,6 +708,11 @@ function verifyChain(db: DatabaseSync, binding: RequestAuthorityBinding, options
     slotName: binding.disclosureSlot,
   };
 
+  const directory = managedRecord(db,binding.runtimeEpoch,binding.conversationId);
+  if (directory && (binding.purpose!=="router" || binding.piTaskName!=="pi.generation" ||
+      !binding.sources.some(s=>s.recordId===directory.record_id && s.choiceId))) {
+    return {ok:false,code:"disclosure_denied",reason:"Missing original directory evidence."};
+  }
   const project = projectRecord(db,binding.runtimeEpoch,binding.conversationId);
   if (project?.version_ref.startsWith("v26:") &&
       !binding.sources.some(s => s.recordId===project.record_id && s.choiceId)) {

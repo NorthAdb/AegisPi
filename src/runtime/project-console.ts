@@ -1,3 +1,4 @@
+import { directoryConsole } from "./directory-console.ts";
 import { rejectWebSecret } from "../capabilities/web/reader.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
 import { createProjectStore, ProjectError, type ProjectAction, type ProjectCommand } from "../governance/project-store.ts";
@@ -81,9 +82,15 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       if (selection!==undefined || confirm!==undefined) throw new ProjectError(409,"project_changed");
       return {context:null};
     }
+    const request = selection as Record<string,unknown>|undefined;
+    const directoryAction = typeof request?.mode==="string" && request.mode.startsWith("directory");
+    if (directoryAction && request?.root) guard(request.root);
+    const directory = directoryConsole(host,store,{...owner,conversationId,runtimeEpoch},project.projectId,
+      project.revision,source.linkId,session,directoryAction ? request : undefined);
+    if (directoryAction) return {directory};
     const continuation = projectContinuation(host,store,project,owner,conversationId,source.linkId,session,guard,selection);
     if (selection !== undefined) return {context:null};
-    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,
+    return {context:{projectId:project.projectId,revision:project.revision,linkId:source.linkId,continuation,directory,
       ...projectContext(project,!!continuation?.active),disclosure:projectDisclosure(host,project,owner,conversationId,
         source.linkId,current,guard,session,confirm)}};
   }
