@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-**在 v5 分支接手时**，先看[任务书](../planning/V5-IMPLEMENTATION.md)和[当前证据](../planning/V5-IMPLEMENTATION.md#record)。[M3a](../planning/V5-IMPLEMENTATION.md#m3a-evidence) 与 [M3b](../planning/V5-IMPLEMENTATION.md#m3b-evidence) 已完成内部专项，[M4](../planning/V5-IMPLEMENTATION.md#m4-evidence) 已接入工具复核和标准档普通项目背景。下一批为 [M5 受管文件](../planning/V5-IMPLEMENTATION.md#m5)，新文件能力和本机委托仍关闭。M4–M7 按[Pi 与宿主分工](../planning/V5-IMPLEMENTATION.md#pi-ownership)当批接替，M7.5 复核[全仓清单](../planning/V5-IMPLEMENTATION.md#cost-map)和[退出计划](../planning/V5-IMPLEMENTATION.md#retirement)，M8 签收最终代码树。
+**在 v5 分支接手时**，先看[任务书](../planning/V5-IMPLEMENTATION.md)和[当前证据](../planning/V5-IMPLEMENTATION.md#record)。[M3a](../planning/V5-IMPLEMENTATION.md#m3a-evidence) 与 [M3b](../planning/V5-IMPLEMENTATION.md#m3b-evidence) 已完成内部专项，[M4](../planning/V5-IMPLEMENTATION.md#m4-evidence) 已接入工具复核和标准档普通项目背景。[M5 隔离候选](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入受管目录与纯计算。本机委托仍关闭。M4–M7 按[Pi 与宿主分工](../planning/V5-IMPLEMENTATION.md#pi-ownership)当批接替，M7.5 复核[全仓清单](../planning/V5-IMPLEMENTATION.md#cost-map)和[退出计划](../planning/V5-IMPLEMENTATION.md#retirement)，M8 签收最终代码树。
 
 **v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，发行基线仍为 v4.1.0。
 

@@ -2,7 +2,7 @@
 
 **2026-12-26 · 架构定稿。实施状态另见[任务书](V5-IMPLEMENTATION.md#record)。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张原图的编号、Web 设想与评审分歧，补入四张流程图，早期版本对照按当时的上游实现阅读。
 
-**实施衔接。** [M0–M2](V5-IMPLEMENTATION.md#m0-evidence) 已有专项证据，[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已有本地隔离证据。[M4](V5-IMPLEMENTATION.md#m4-evidence) 仅开放标准档普通项目背景的持续选择。任务书按[十个批次](V5-IMPLEMENTATION.md#batches)落实设计，M3–M7 当批精简，[M7.5](V5-IMPLEMENTATION.md#m75) 统一收尾，M8 签收最终代码树。接手先读[自主权与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)，下一批为 [M5](V5-IMPLEMENTATION.md#m5)。全仓按[18 项职责](V5-IMPLEMENTATION.md#cost-map)复查，涉及产品支持承诺的六类[历史退出](V5-IMPLEMENTATION.md#retirement)单独裁决。早期评审、旧版对照和远期设想按原时点阅读。
+**实施衔接。** [M0–M2](V5-IMPLEMENTATION.md#m0-evidence) 已有专项证据，[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已有本地隔离证据。[M4](V5-IMPLEMENTATION.md#m4-evidence) 仅开放标准档普通项目背景的持续选择。任务书按[十个批次](V5-IMPLEMENTATION.md#batches)落实设计，M3–M7 当批精简，[M7.5](V5-IMPLEMENTATION.md#m75) 统一收尾，M8 签收最终代码树。接手先读[自主权与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)，当前见 [M5 受管文件和计算](V5-IMPLEMENTATION.md#m5-evidence)。全仓按[18 项职责](V5-IMPLEMENTATION.md#cost-map)复查，涉及产品支持承诺的六类[历史退出](V5-IMPLEMENTATION.md#retirement)单独裁决。早期评审、旧版对照和远期设想按原时点阅读。
 
 **依据。** 正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。第五版原始源码快照为 `2132f45`。[5A–5C](V5-VALIDATION.md#h9-maintenance) 后，[v4.1.1 修复](../v4/V4.1.1-IMPLEMENTATION.md#status)合入 v4。裁决复核采用本地同步后的 `35dc5e6` 与 [H8 × ADR-0026](V5-VALIDATION.md#h8-adr26)。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，见[逐项复核](#review)。选型复核另见 [E1–E3 实证](V5-VALIDATION.md#evidence-e)和[两方意见处置](V5-ROUTE-REVIEW.md#outcome)。
 
@@ -419,7 +419,7 @@ flowchart TB
 | 网页、MCP、Skills | 保留已有接入，已知公开 URL 可直接读取 | 发现技能说明不等于同意执行脚本。项目配置不自动启动服务器、安装依赖或改变网络权限 |
 | 交接、审批、凭据、模型请求 | 交接由明确意图触发，审批交给用户，模型走唯一出口 | 参考 Durable 的 `callers` 限定调用来源，不向脚本开放自我授权或嵌套付费请求 |
 
-**M2 检出时的 QuickJS 装配，M5 尚未改为默认纯计算。** [入口](../../src/index.ts#L955)需阶段三和可信配置，作用域还要放行。[工具筛选](../../src/runtime/harness.ts#L1285)只允许 workspace_list_files、workspace_read_file、memory_recall 和符合条件的只读 MCP。支持循环、条件、聚合、工具发现；web_fetch 未在内置集合。源码 32 KiB、内存 32 MiB、30 秒、桥接调用编号上限 32、文本输出 8 KiB，另设 SDK 输出 4096 tokens。禁止嵌套模型，丢弃脚本持久写入。参见[原决议](../adr/0006-read-only-code-mode.md)与[测试](../../tests/runtime/code-mode.ts)。
+**M2 检出时的 QuickJS 装配。当前实现见 [M5](V5-IMPLEMENTATION.md#m5-evidence)。** [入口](../../src/index.ts#L955)需阶段三和可信配置，作用域还要放行。[工具筛选](../../src/runtime/harness.ts#L1285)只允许 workspace_list_files、workspace_read_file、memory_recall 和符合条件的只读 MCP。支持循环、条件、聚合、工具发现；web_fetch 未在内置集合。源码 32 KiB、内存 32 MiB、30 秒、桥接调用编号上限 32、文本输出 8 KiB，另设 SDK 输出 4096 tokens。禁止嵌套模型，丢弃脚本持久写入。参见[原决议](../adr/0006-read-only-code-mode.md)与[测试](../../tests/runtime/code-mode.ts)。
 
 **M5 沿用既有限额起步。** 先测算术、BigInt、断言、截断、取消和清理，只在单独验证通过后才把授权内搜索与分段读取接入脚本。只读工具仍可能访问网络、消耗预算或改变召回记录。逐个核对，特别是网页和 MCP。发现工具不授予权限，嵌套调用、返回、缓存和恢复均复核。不要把 QuickJS 当 Node，也不要承诺中间数据必然不持久化或一定节省 Token。
 

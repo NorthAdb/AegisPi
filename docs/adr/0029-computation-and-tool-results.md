@@ -1,6 +1,6 @@
 # ADR-0029 · 轻量计算、工具发现与结果交付
 
-**2026-12-26 采纳，目标 v5.0，M2 已验证命令输出收集，计算、发现与交付待验。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
+**2026-12-26 采纳，目标 v5.0，M2 已验证命令输出收集，[M5](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入计算与发现，最终交付待验。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
 
 **实施与精简验收。** [V26](../planning/V5-IMPLEMENTATION.md#trim4)、[V27](../planning/V5-IMPLEMENTATION.md#trim5)与[V28](../planning/V5-IMPLEMENTATION.md#trim6)分别核对实际能力、脚本子集和单次命令。[回执与长循环](../planning/V5-PROPOSAL.md#fig9)按不同用途复核。M2 的合成诊断须经 M6 真实测试输出验证，不能为减少代码移除结果披露检查。按 [M4a](../planning/V5-IMPLEMENTATION.md#m4a)查发现后的下一轮可见性，按 [M5](../planning/V5-IMPLEMENTATION.md#trim5)查纯计算的隐式输出文件。两项均以真实 SDK 接线和副作用为准。
 
