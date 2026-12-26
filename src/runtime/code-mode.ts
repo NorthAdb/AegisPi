@@ -66,13 +66,15 @@ class GovernedCodeSandbox extends CodemodeSandbox {
   override start(code: string, options: CodemodeRunOptions): CodemodeRun {
     const authority = this.#permission.getStore();
     const canCall = authority?.canCall ?? (() => false);
+    const tools = options.tools?.filter(tool=>canCall(tool.name));
     const run = super.start(code, {
       ...options,
       timeoutMs: Math.min(options.timeoutMs ?? MAX_TIMEOUT_MS, MAX_TIMEOUT_MS),
-      tools: options.tools?.filter((tool) => canCall(tool.name)),
+      tools,
       store: {},
       onCall: (call) => {
-        const allowed = call.id <= MAX_BRIDGE_CALLS && (call.target === "tool" ? canCall(call.name) : DISCOVERY.has(call.name)) &&
+        const allowed = call.id <= MAX_BRIDGE_CALLS && (call.target === "tool" ? canCall(call.name) :
+          DISCOVERY.has(call.name) && !tools?.some(tool=>!canCall(tool.name))) &&
           !unsafeArguments(call.args, this.#markers());
         // Reject before the durable bridge can record caller-controlled argument bytes.
         options.onCall(allowed ? call : { id: call.id, target: "global", name: "read_policy_denied", args: [] });

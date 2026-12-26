@@ -141,8 +141,52 @@ try {
   const timed = await newTurn("// @options: {\"timeout_ms\":100}\nwhile(true){}");
   assert.match(timed.result, /timed out/i);
   assert.equal((await fake.stats()).totalPhysicalRequests, 22);
+  const limits = process.argv.includes("--limits");
+  if (limits) {
+    const large = await newTurn("return new ArrayBuffer(40*1024*1024).byteLength;");
+    assert.match(large.result,/out of memory|allocation failed/i);
+    const lines = await newTurn("text('x\\n'.repeat(5000));");
+    assert.match(lines.result,/truncated/i);
+    assert.doesNotMatch(lines.result,/Full output:|pi-codemode-/);
+    const start = Date.now();
+    const capped = await newTurn('// @options: {"timeout_ms":90000}\nwhile(true){}');
+    assert.match(capped.result,/timed out/i);
+    const elapsed = Date.now()-start;
+    assert.ok(elapsed>=29000 && elapsed<60000,String(elapsed));
+    const conv = await active.createManagedConversation();
+    const original = CodemodeSandbox.prototype.start;
+    let started!:()=>void, fail!:(reason:Error)=>void;
+    const barrier = new Promise<void>((resolve,reject)=>{started=resolve;fail=reject;});
+    CodemodeSandbox.prototype.start = function(code,options) {
+      const run = original.call(this,code,options);
+      started();
+      return run;
+    };
+    try {
+      await fake.queue({scripts:[{kind:"tool_call",modelId,toolCall:{id:"cancel",name:"codemode",arguments:{code:"while(true){}"}}}]});
+      const submission = await conv.submit({type:"input",content:"Cancel after sandbox start."},context);
+      const timer = setTimeout(()=>fail(Error("sandbox never started")),15000);
+      try { await barrier; } finally { clearTimeout(timer); }
+      await conv.abort(context);
+      assert.equal((await submission.wait(context)).status,"unanswered");
+      await conv.waitForIdle(context);
+      console.log({elapsed,abort:true,oversizedAllocationRejected:true});
+    } finally { CodemodeSandbox.prototype.start = original; }
+  }
+  await active.close();
+  host = undefined;
+  for (const [enabled,standard,expected] of [[false,true,false],[undefined,false,false],[undefined,true,true]] as const) {
+    host = await AegisHostRuntime.start({...config,standardProfile:()=>standard,codeModeEnabled:enabled});
+    const conv = await host.createManagedConversation();
+    assert.equal(host.canUseTool(String(conv.id),"codemode"),expected);
+    assert.deepEqual({...(await host.harness.snapshot(CodemodeStoreDoc,aggregation.id,context))?.values},{});
+    await host.close();
+    host = undefined;
+  }
+  assert.equal(calls().length,3);
+  assert.equal((await fake.stats()).totalPhysicalRequests,limits?29:22);
   console.log(JSON.stringify({ safeMcpCalls: 3, writes: 0, unpinnedCalls: 0, driftedCalls: 0,
-    prefixStable: true, batchPhysicalModelRequests: 22, memoryLimitEnforced: true, wallTimeoutEnforced: true,
+    prefixStable: true, batchPhysicalModelRequests: limits?29:22, memoryLimitEnforced: true, wallTimeoutEnforced: true,
     spillReference: false, storeWrites: 0, node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await host?.close();
