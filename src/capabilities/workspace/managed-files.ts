@@ -105,5 +105,9 @@ export function managedFiles(root:string, binding:string, secrets:readonly strin
     }
     return sha256Hex(JSON.stringify(entries));
   }
-  return {read,search,create,snapshot};
+  function verify(path:string,version:string) {
+    if (!version) fail("managed_version_changed");
+    return load(path,version).digest;
+  }
+  return {read,search,create,snapshot,verify};
 }

@@ -130,6 +130,7 @@ try {
   const out = evidenceDir && path.join(evidenceDir, "r14c");
   const screenshots = await reviewConsoleThemes(cdp, out, "context-watermark");
   await cdp.evalJs("window.confirm = () => true");
+  await clickConsole(cdp, "[data-chat-project] > summary");
   await clickConsole(cdp, '[data-action="conversation-handoff"]');
   await cdp.waitFor("document.querySelector('.chat-transcript')?.textContent.includes('上一段对话的交接')");
   const newId = String(host.govDb.prepare("SELECT json_extract(details_json,'$.conversationId') AS id FROM audit_events WHERE event_type='conversation_handoff_created'").get()?.id);
