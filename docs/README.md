@@ -21,13 +21,32 @@
 
 ### v4.1.1 在途撤权维护
 
-[ADR-0026](adr/0026-in-flight-revocation.md) 已实施，[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4。先看[小型维护任务书](v4/V4.1.1-IMPLEMENTATION.md)和[5A–5C 实证](planning/V5-VALIDATION.md#h9-maintenance)。本次只裁决在途撤权，v5 的 SDK、信任方式和长期授权另议。
+[ADR-0026](adr/0026-in-flight-revocation.md) 已实施，[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4。先看[小型维护任务书](v4/V4.1.1-IMPLEMENTATION.md)和[5A–5C 实证](planning/V5-VALIDATION.md#h9-maintenance)。v5 沿用合并后的原授权合同。
 
-### v5 设计与下一步
+<a id="v5-adrs"></a>
 
-[第五版总体设计](planning/V5-PROPOSAL.md)已定稿。先看[首版范围](planning/V5-PROPOSAL.md#scope)和[验收设计](planning/V5-PROPOSAL.md#acceptance)，再按[验证与裁决边界](planning/V5-PROPOSAL.md#decision-gates)确定需要的证据。[SDK 兼容性](planning/V5-VALIDATION.md#h8-results)、[本机命令](planning/V5-VALIDATION.md#h4-results)、[文件工具](planning/V5-VALIDATION.md#h2-results)、[授权撤销](planning/V5-VALIDATION.md#h9-results)和[跨版本恢复](planning/V5-VALIDATION.md#h83-results)已有首轮结果，正式 ADR 尚待裁决，现行工程约束仍有效。
+### v5.0 架构裁决与放行条件
 
-下一步按[验证结果与裁决边界](planning/V5-VALIDATION.md#decisions)收敛未决条件，正式裁决后再编写实施任务书。评审意见的最终取舍见[逐项复核](planning/V5-PROPOSAL.md#review)。
+**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已制定，开发尚未开始。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
+
+**架构已定稿。** [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
+
+**2026-12-26　四份 ADR 已原位修订并采纳，尚未实施。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。当前代码仍执行 [AGENTS.md](../AGENTS.md)、Pi 1.10.0 与治理库 v25。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+
+| 决议与责任 | 取舍 | 实施后必须证明 |
+|---|---|---|
+| [0027 · 宿主、SDK 与执行环境](adr/0027-pi-sdk-and-execution-environment.md) · D1、D5 | AegisPi 唯一主应用，六包直接升 1.12.0，单 Durable，Node 加命令保护，首版不引入 pi-env | H8 目录、费用、凭据及误开保护，H4 双端回收，0026、真实压缩与 v26 配对恢复 |
+| [0028 · 工作方式与本机信任](adr/0028-work-modes-and-local-trust.md) · D3、D5、D6 | 默认受管、显式本机、隔离模板。单对话一套文件工具，复用认证与四视图 | H2 精确编辑、H4 真实修复与复跑、H9 撤权，冷启动与跨对话切换 |
+| [0029 · 计算与工具结果](adr/0029-computation-and-tool-results.md) · D2、D7 | 标准前台默认纯计算，统一能力判断，运行中仅状态，结束后返回有界结果 | H3 计算、H5 正常资料与机密、H7 长循环及压缩，H1 独立交付 |
+| [0030 · 持续许可与项目接续](adr/0030-project-continuity-and-grants.md) · D3、D4 | 治理库 v26，普通背景和目录显式复用，旧许可不升格，沿用 0026 | H6 跨周重启与变更失效，H9 同槽异用、混合来源及崩溃恢复 |
+
+**三个结果逐项放行。** 无 Docker、无 Shell 交付复读正确的四文件报表。显式本机委托后独立重现、修复并复跑原测试。隔周重启后新对话按最新项目事实接续，撤权不复活。缺一项即不按 v5.0 放行。已授权普通流程以零重复确认、零人工代跑为目标。泄露、越权、误覆盖、预算突破、重复副作用、无法控制的进程残留或伪报验证均单独阻断。
+
+**如何取证。** 按[验收设计](planning/V5-PROPOSAL.md#acceptance)固定正反例、留出题、次数、时间与费用上限。独立完成、提示后改正、代跑、正确拒绝、失败和缺测分列。H1 同模型对照与真实任务须另获授权，替身不能代替。最终候选按同一代码树核对[通用门禁](v4/DEVELOPMENT.md#gates)、完整回归、Windows 与 Linux CI、真实浏览器和配对恢复。记录平台、命令、退出码、首败与复验。维护版和隔离探针成绩不计作 v5 验收。
+
+[第五版设计与架构图](planning/V5-PROPOSAL.md#route) · [Web 设想](planning/V5-PROPOSAL.md#web) · [范围](planning/V5-PROPOSAL.md#scope) · [后续规划](planning/V5-PROPOSAL.md#later) · [前置证据](planning/V5-VALIDATION.md#decisions) · [组合验证](planning/V5-VALIDATION.md#h8-adr26) · [三轮评审复核](planning/V5-PROPOSAL.md#review)
+
+**宿主选型评审**　[原始问题](planning/V5-ROUTE-REVIEW.md) · [Gemini](planning/reviews/V5-GEMINI-ROUTE-REVIEW.md) · [Grok Bot](planning/reviews/V5-GROKBOT-ROUTE-REVIEW.md) · [复核与最终取舍](planning/V5-ROUTE-REVIEW.md#outcome)。原始报告保留当时判断，不替代 ADR。
 
 <details>
 <summary>三轮 Gemini 独立评审档案</summary>
@@ -56,7 +75,7 @@
 
 ## 架构决策
 
-下表以 v4.1.0 为准。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+[v5 目标决议 0027–0030](#v5-adrs) 与当前实现分列。下表以 v4.1.0 及已合并的 0026 为准。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 
