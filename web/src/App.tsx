@@ -526,7 +526,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
   const handleCreateConversation = async (draft?: string, title?: string, paths?: string[],
-    project?:{projectId:string;revision:number;fromLinkId?:string}) => {
+    project?:{projectId:string;revision:number;fromLinkId?:string;linkOnly?:boolean}) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     setCreatingConversation(true);
@@ -541,12 +541,20 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
             const source = (await searchSources({kind:"conversation",exactId:id})).sources[0];
             if (retired()) return;
             if (!source || epoch!==activeRuntimeEpoch) throw 409;
-            await projectPost("save",{action:"link",receipt:crypto.randomUUID(),projectId:project.projectId,
+            const linked = await projectPost<{revision:number}>("save",{action:"link",receipt:crypto.randomUUID(),projectId:project.projectId,
               expectedRevision:project.revision,source:sourceRef(source),fromLinkId:project.fromLinkId});
             projectsChanged();
-            if (!retired()) showToast("已仅关联项目。展开对话顶部可核对并授权背景。");
+            if (retired()) return;
+            if (!project.linkOnly) {
+              const identity = {conversationId:id,runtimeEpoch:epoch};
+              const {context} = await projectPost<{context:null|{projectId:string;revision:number;continuation?:{permission?:unknown}}}>("context",identity);
+              if (context?.projectId===project.projectId && context.revision===linked.revision &&
+                  context.continuation?.permission && !retired()) {
+                await projectPost("context",{...identity,selection:{mode:"reuse",projectId:project.projectId,revision:linked.revision}});
+              }
+            }
           } catch {
-            if (!retired()) showToast("已创建空白对话，项目关联未确认，请在顶部核对。");
+            if (!retired()) showToast("已创建对话，未能确认项目背景状态，请在顶部核对。");
           }
           if (retired()) return;
         }

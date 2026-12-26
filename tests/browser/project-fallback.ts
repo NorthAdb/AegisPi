@@ -60,7 +60,9 @@ try {
   async function projects() {
     await click("[data-nav-view=workspace]");
     await cdp.waitFor("!!document.querySelector('[data-action=open-topics]')");
-    if (!await cdp.evalJs("!!document.querySelector('.project-panel')")) await click("[data-action=open-topics]");
+    if (await cdp.evalJs("document.querySelector('[data-action=open-topics]').getAttribute('aria-expanded')==='false'"))
+      await click("[data-action=open-topics]");
+    await cdp.waitFor("!!document.querySelector('fieldset.project-panel:not(:disabled)')");
   }
   async function login(token: string) {
     await input("[data-login-token]", token);
@@ -268,6 +270,30 @@ try {
     await click(confirm);
     await cdp.waitFor("document.querySelector('article.project-entry')?.innerText.includes('核对后纠正')");
     assert.equal(await cdp.evalJs("document.querySelectorAll('article.project-entry').length"),4);
+    await click("[data-project-new]:enabled");
+    await input("[data-project-name]","MySQL");
+    await click("[data-project-save]");
+    await input(quick,"进展：锁已学完\n下一步：慢 SQL");
+    await click(confirm);
+    await cdp.waitFor("document.querySelectorAll('article.project-entry').length===2");
+    await click("[data-project-continue]:enabled");
+    await click("[data-chat-project] summary");
+    await input("[data-chat-input]","保留本地草稿");
+    await click("[data-project-remember-review]:enabled");
+    await cdp.waitFor("document.querySelector('[data-project-facts]')?.textContent.includes('慢 SQL')");
+    await click("[data-project-remember]:enabled");
+    await cdp.waitFor("document.querySelector('[data-chat-project] summary')?.innerText.includes('已带背景')");
+    assert.equal(await cdp.evalJs("document.querySelector('[data-chat-input]').value"),"保留本地草稿");
+    await reviewConsoleThemes(cdp,evidenceDir,"project-continuation","[data-chat-project]");
+    const count = () => drafts.host.govDb.prepare("SELECT count(*) n FROM conversation_sources WHERE source_type='project_context'").get()?.n;
+    assert.equal(count(),1);
+    await click("[data-project-page]:enabled");
+    await eventually(async()=>count()===2);
+    await cdp.waitFor("document.querySelector('[data-chat-project]:not([open]) summary')?.innerText.includes('已带背景')");
+    assert.equal(drafts.host.govDb.prepare("SELECT count(*) n FROM continuity_grants").get()?.n,1);
+    await click("[data-chat-project] summary");
+    await click("[data-project-withdraw]");
+    await cdp.waitFor("document.body.innerText.includes('已撤销背景授权')");
     assert.equal((await fake.stats()).totalPhysicalRequests,0);
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
@@ -334,6 +360,7 @@ try {
       await click("[data-action=send-chat]:enabled");
       await cdp.waitFor("document.querySelector('[data-chat-stream]')?.innerText.includes('本轮回复保留')");
       await cdp.evalJs("window.confirm = () => true");
+      await click("[data-chat-project]:not([open]) summary");
       await click("[data-action=conversation-handoff]:enabled");
       await cdp.waitFor("document.body.innerText.includes('未能生成交接，可在当前对话继续')");
       assert.equal(await cdp.evalJs("document.querySelector('[data-chat-stream]').innerText.includes('本轮回复保留')"),true);

@@ -72,7 +72,7 @@ interface ChatViewProps {
   initialPaths?: string[];
   onConsumePaths: () => void;
   onCreateConversation: (draft?: string, title?: string, paths?: string[],
-    project?:{projectId:string;revision:number;fromLinkId:string}) => Promise<void>;
+    project?:{projectId:string;revision:number;fromLinkId:string;linkOnly?:boolean}) => Promise<void>;
   onBranchCreated: (from: string | null, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
@@ -697,7 +697,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ? <p role="status" data-chat-unavailable className="text-xs px-4 py-2">此对话的部分来源已不可用。请新建对话继续。</p>
           : <ChatProject key={projectKey} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
-            nextPage={(projectId,revision,fromLinkId)=>void onCreateConversation(undefined,undefined,undefined,{projectId,revision,fromLinkId})}
+            summary={snapshot?.handoffAvailable && turns.length ? ()=>void handoff() : undefined}
+            nextPage={(projectId,revision,fromLinkId,linkOnly)=>void onCreateConversation(undefined,undefined,undefined,
+              projectId && revision && fromLinkId ? {projectId,revision,fromLinkId,linkOnly} : undefined)}
             disabled={!canChangeHistory || creatingConversation} />)}
         {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 
@@ -1172,14 +1174,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               {usage && totalInput > 0 && <span title="缓存读取占上次请求输入 Token 的比例">缓存 {Math.round(usage.cacheRead / totalInput * 100)}%</span>}
               {settledMu !== undefined && <span>会话已结算 <Money mu={settledMu} /></span>}
               {model && contextUsed !== undefined && contextPercent !== undefined && <span data-context-watermark className="inline-flex items-center gap-2"
-                title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用一键翻页交接）"}`}>
+                title={`估算 ${contextUsed} / ${model.contextWindow} Token${snapshot?.handoffAvailable ? "" : "（在连接器中配置摘要模型槽位后可启用独立交接摘要）"}`}>
                 上下文约 {contextPercent}%{contextPercent >= 75 ? (snapshot?.handoffAvailable
-                  ? " · 可继续，压缩或摘要翻页会调用模型" : " · 可继续，压缩会调用模型") : ""}
+                  ? " · 可继续，压缩或生成摘要会调用模型" : " · 可继续，压缩会调用模型") : ""}
                 <progress aria-label="上下文估算占用" value={contextUsed} max={model.contextWindow} />
               </span>}
-              {snapshot?.handoffAvailable && Boolean(turns.length) &&
-                <Button hierarchy="secondary" data-action="conversation-handoff" disabled={!canChangeHistory}
-                  onClick={() => void handoff()}>{messageAction === "handoff" ? "整理交接中…" : "摘要翻页到新对话"}</Button>}
             </Composer.Footer>
             <div className="composer-status" role="status">
               {!foreground?.running && snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token title="上次模型请求，可能包含思考">首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
