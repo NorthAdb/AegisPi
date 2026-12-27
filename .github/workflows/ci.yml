@@ -522,7 +522,7 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.sha }}
           WATCHDOG_PATH: tests/performance/watchdog.ts
-          EXPECTED_BLOB: a77ace23fa81bfd40ae2de16261c6fbdb05a4507
+          EXPECTED_BLOB: 55fc5e899f13d298468a374729e016457066da50
         run: &watchdog-ready |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -541,7 +541,7 @@ jobs:
           $reference = git rev-parse fe8f8232d09785f55d68a9df51518ed5129d9c50:tests/stage3/run-watchdog.ts
           if ($LASTEXITCODE -ne 0 -or $reference -ne '0e560810ec09269e18d5e03cb01113d2fb6673fc') { throw 'Wrong reference' }
           $actual = git hash-object tests/performance/watchdog.ts
-          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a77ace23fa81bfd40ae2de16261c6fbdb05a4507') { throw 'Unexpected candidate watchdog script' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '55fc5e899f13d298468a374729e016457066da50') { throw 'Unexpected candidate watchdog script' }
           node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
           exit $LASTEXITCODE
       - name: 记录候选测量后 Linux 负载
@@ -575,7 +575,7 @@ jobs:
           # Run the verified current test against the historical runtime, leaving its signed file intact.
           mkdir -p tests/performance
           cp "$GITHUB_WORKSPACE/tests/performance/watchdog.ts" tests/performance/watchdog.ts
-          test "$(git hash-object tests/performance/watchdog.ts)" = a77ace23fa81bfd40ae2de16261c6fbdb05a4507
+          test "$(git hash-object tests/performance/watchdog.ts)" = 55fc5e899f13d298468a374729e016457066da50
           code=0
           node tests/performance/watchdog.ts 2>&1 | tee "$RUNNER_TEMP/signed.log" || code=$?
           printf 'Historical runtime: node tests/performance/watchdog.ts exit=%d\n' "$code"

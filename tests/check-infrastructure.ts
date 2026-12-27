@@ -138,13 +138,16 @@ const prefix = original.slice(0, original.indexOf("    const p95AddedMs ="));
 assert(current.startsWith(prefix.replace("sample <= 30", `sample <= ${watchdogPairs}`)));
 assert(current.endsWith(original.slice(original.indexOf("      baseline: { p50: percentile"))));
 assert(current.includes(`assert.ok(p50AddedMs <= ${watchdogMedianLimitMs} && p95AddedMs <= ${watchdogLimitMs},`));
-const log = '{"samples":60,"extraModelRequests":0,"p50AddedMs":20,"p95AddedMs":100}';
+const log = JSON.stringify({ samples: watchdogPairs, extraModelRequests: 0,
+  p50AddedMs: watchdogMedianLimitMs, p95AddedMs: watchdogLimitMs });
 assert.match(watchdogRow("candidate", "success", log), /达标/);
 assert.match(watchdogRow("candidate", "failure", log), /其他失败/);
 assert.match(watchdogRow("candidate", "success", log.replace(":60,", ":30,")), /未完成/);
 assert.match(watchdogRow("candidate", "success", log.replace(":0,", ":1,")), /未完成/);
-for (const value of ["20", "100"]) {
-  assert.match(watchdogRow("candidate", "failure", log.replace(value, value + ".001")), /配对增量超限/);
+for (const field of ["p50AddedMs", "p95AddedMs"]) {
+  const over = JSON.parse(log);
+  over[field] += .001;
+  assert.match(watchdogRow("candidate", "failure", JSON.stringify(over)), /配对增量超限/);
 }
 assert.match(watchdogRow("candidate", "failure", ""), /未完成/);
 

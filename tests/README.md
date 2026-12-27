@@ -166,4 +166,4 @@ node tests/sandbox/download-and-execute.ts
 
 Pi 版本对照使用 `node tests/performance/pi-host.ts <可信源码根目录>`。每个目录先按该版本的锁安装依赖。脚本在临时双库运行合成会话，phases 依次记录创建、提交、等待空闲的毫秒数。跨版恢复用 `node tests/migration/pi-upgrade.ts <已安装依赖的 b1c6a59 目录>`。两个命令都会加载目标目录中的代码。详见 [升级报告](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v4/PI-SDK-UPGRADE.md)。
 
-性能对照输出 `performance-comparison.json`。五轮暖沙箱每轮 ≤60 秒，Watchdog 60 对增量 p50 ≤20 毫秒且 p95 ≤100 毫秒。详见 [ADR-0017](../docs/adr/0017-performance-targets.md)。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。
+性能对照输出 `performance-comparison.json`。按 [ADR-0017](../docs/adr/0017-performance-targets.md) 测量五轮暖沙箱，每轮 ≤60 秒。Watchdog 交替测量 60 对，每个会话恰好两次物理请求。按 [ADR-0031](../docs/adr/0031-watchdog-latency.md) 独立核对增量 p50 ≤250 毫秒且 p95 ≤1000 毫秒。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。

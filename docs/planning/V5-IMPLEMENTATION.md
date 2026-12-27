@@ -489,6 +489,18 @@ Windows 环境同上。使用独立临时目录、回环替身、合成项目和
 
 **截至本批。** 自动压缩技术通过范围为 413、阈值及手动路径；Windows 系统临时盘 Watchdog 通过，WSL p95 仍阻断。未签收原 D 盘性能、跨版在途压缩、关闭和停止全部时点、窄屏引用补权、真实断线与 Linux 浏览器、前台委托前后完整后台对照、全部 V23 与 V29 矩阵、同树完整 CI。继续 M7，D5 不开放，不进入 M7.5、M8。当前未使用正式数据或真实模型。
 
+### M7 · d062a33 后的性能口径
+
+依据本轮明确授权，采用 [ADR-0031](../adr/0031-watchdog-latency.md)。Windows 与 Ubuntu 24.04 WSL 均为 Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Pi 1.12.0、治理库 v26。本轮命令日志在本机隔离目录 M7-d062a33。串行、回环替身与合成目录。上文 20 / 100 ms 下的失败保留。
+
+- WSL trace 在本地 HEAD bundle 检出运行 `node --require <隔离目录>/trace.cjs tests/performance/probe.ts` 退出 0。只取会话段预热后两对，按 SQLite 方法和调用栈分组。关闭和开启各四次预算预留、四次结算，跟踪会话运行记录的 render、beforeRequest、afterTool、afterRun 各有 4、4、2、2 次提交。两组完整会话分别约 2295、2623 与 2301、2629 ms。仅用于诊断，不能定位唯一原因。按用户要求停止进一步磁盘调优，未合并治理事务或更改运行时。
+- Windows infra `node tests/check-infrastructure.ts` 退出 0。WSL gate 同命令首败 1，只带 HEAD 的检出缺少历史分支 1c6623c，且 Windows 叠加的两个文件行尾有差异。此时未启动计时。gate2 从本地归档分支补对象并还原 LF，核对 4 个文件的实际差异和脚本指纹后，同命令通过。无远程访问。
+- AC-17 · V29 保留可复制到历史运行时的单文件脚本，汇总沿用 verdict.ts，清单自检按这两处核对。边界输入复用常量，两个分位分别超过 0.001 ms 即报告超限，样本缺失、额外请求和非零退出不记成功。候选脚本指纹更新为 55fc5e899f13d298468a374729e016457066da50，签收版原始指纹不变。
+
+**完整计时与独立复核。** WSL gate2 在 D 盘机械硬盘上的原生 ext4、Windows win 在 C 盘 NVMe 独立 TEMP，分别单跑 `node tests/check.ts watchdog --run` 退出 0。WSL 685.3 秒，60 对增量 p50 / p95 为 −89.13 / 772.26 ms。Windows 65.9 秒，为 0.59 / 12.27 ms。两端循环、引导前后中断均各有 8 次请求（含 Worker 6 次），引导、终止各一次，额外请求和成本为零。WSL 仍超旧线，本次通过来自标准变更。未重跑 Windows D 盘或远程 CI。
+
+Windows review `node check-perf.cjs <f3 g0 perf perf2 l4 gate2 win 各日志>` 退出 0，记录器因引号未追加退出码，凭工具结果补录。独立逐字核对原测试仅两项上限变化，CI 三处现行指纹一致。对四组旧失败用原始数组复算分位，对三组成功复查样本和零额外请求。七组在新口径内，仅为观察。foundation `node tests/suites/regression.ts --check-foundation` 退出 0。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

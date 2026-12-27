@@ -123,7 +123,8 @@
 | [0005 Web 界面与可访问性](adr/0005-web-elanor-native-ui.md) | 现行有效 | 连同 v4 补遗使用。改布局时保留可观察行为、主题和键盘操作。 |
 | [0009 Docker 测试生命周期](adr/0009-week2-docker-test-lifecycle.md) | 现行有效 | 按本轮标识回收容器和卷，复查残留。现行测试入口见 0016。 |
 | [0016 按功能组织测试](adr/0016-functional-test-layout.md) | 现行有效 | 历史合同按原提交核对，当前命令见[测试指南](../tests/README.md)。 |
-| [0017 沙箱与 Watchdog 性能](adr/0017-performance-targets.md) | 现行有效 | 分别核对暖沙箱和增量延迟的测量条件。 |
+| [0017 沙箱与 Watchdog 性能](adr/0017-performance-targets.md) | 部分被替代 | 暖沙箱目标及 Watchdog 采样条件保留，v5 M7 起增量上限见 0031。 |
+| [0031 Watchdog 配对耗时](adr/0031-watchdog-latency.md) | v5 M7 起有效 | 60 对增量 p50 ≤250 ms、p95 ≤1000 ms，每个会话两次物理请求。 |
 
 ## 旧版本与现行校验
 
