@@ -58,7 +58,9 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 **M4 项目接续。** 依次运行 `node tests/governance/project-store.ts`、`node tests/governance/project-sources.ts`、`node tests/governance/project-http.ts`、`node tests/runtime/project-disclosure.ts`。最后一项内含两进程、跨 8 天受控时钟与回环请求实收，仍需另验自然跨周。构建 web 后串行跑 `node tests/browser/project-fallback.ts` 和 `node tests/browser/projects.ts`，覆盖持续选择、双标签草稿、旧临时确认和撤权。沿用 v41 分组，故障点不同的原句、回放、记忆和 Vault 用例见下文。
 
-**M4 起的自足增量。** `node tests/check.ts v5-ci --run` 只执行 M1 的打开、缺价、线协议，M2 准入和回收，M3 选择，以及 M5 文件与两版对账。与双端 v41 作业串行衔接，独立旧锁和配对输入仍须单验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
+**M4 起的自足增量。** `node tests/check.ts v5-ci --run` 只执行 M1 的打开、缺价、线协议，M2 准入和回收，M3 选择、M5 文件与两版对账、M6 原生文件与前台修复。与双端 v41 作业串行衔接，独立旧锁和配对输入仍须单验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
+
+**M6 专项。** `node tests/check.ts v5-m6 --run` 串行运行文件队列和字节核验、Git 项目修复和两轮四点中断、登录后单次提交读改测。须使用隔离临时目录、本机 Git、锁定的 Node 及系统 PowerShell 或 Bash。仅夹具在独立治理库中设置四项工具范围。宿主用例在工作树根下创建合成项目，停止后只清理本轮项目。构建 web 后单跑 `node evals/v5-m6/host.ts --browser` 核对风险确认、发送、回执和仅分析草稿。M2 进程与输出回归另跑 `node tests/check.ts v5-m2 --run`。不要对真实项目运行中断夹具。详细边界见 [M6 证据](../docs/planning/V5-IMPLEMENTATION.md#m6-evidence)。
 
 **M5 专项。** `node tests/check.ts v5-m5 --run` 串行执行文件、两版对账、旧桥接和工具图片。合成目录在普通工作树根下临时创建，须避开隐藏目录、浏览器资料与宿主数据目录。用 `node tests/runtime/code-mode.ts --limits` 实测堆、30 秒上限和启动后取消。构建 web 后可另跑 `node evals/v5-m5/report.ts --browser` 核对产物及引用。旧 Docker 路径单独使用 `npm run test:workspace` 与 `node tests/check.ts docker --run`。不以替身成绩代替真实模型验收。
 
