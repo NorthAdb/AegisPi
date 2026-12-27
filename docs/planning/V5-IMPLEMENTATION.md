@@ -537,6 +537,25 @@ c89d02d 起，Windows 环境同上。复用 M6 读改测和第二会话夹具，
 - 两笔独立结算各 60 合成微美元，均非前台会话且无 project_test 权限，本机测试回执 0。这里核对三种授权状态，未模拟委托变化和后台派发同时发生。
 - Ubuntu 24.04 WSL m7 在 d062a33 隔离检出叠加本轮实现与测试，运行 `node tests/check-infrastructure.ts`、`node tests/check.ts v5-m7 --run`（3/3，170.1、76.3、31.3 秒）、`npm run typecheck`、`node tests/suites/regression.ts --check-foundation`，按序全部退出 0。启动有代理与 systemd 用户会话告警，未依赖系统服务。此轮不含其后的登录浏览器增量。
 
+### M7 · V02、V10、V20、V21、V29 身份恢复与回归
+
+0f87348 后，Windows 锁定环境与 Edge 同上。AC-14、17 沿用原设置切换与无模型浏览夹具，提取手工登录动作供首次、过期和注销再开复用。未改生产会话策略。
+
+- expiry、expiry2 `node tests/browser/settings-refresh.ts --evidence-dir <隔离目录>` 依次退出 1、0。第一轮重登后等待尚未打开的项目表单超时。补上工作台和项目入口，先核对旧表单未恢复，再开新表单查空值。在隔离库中使唯一会话到期，刷新后重新输入口令。注销后有效会话为零，离开再打开仍需登录。三次登录页无工作台导航、目录列表、项目表单或 URL 查询与片段。重登后聊天输入为空，累计聊天命令、预算预留各 0。
+- manual `node tests/browser/manual-stop.ts --evidence-dir <隔离目录>`、auth `node tests/runtime/first-chat-recovery.ts` 退出 0。手停后保留已存内容，重开仍只有 1 次请求。目检中断、回复不完整提示、临时预留和继续入口。独立宿主、Host 与 Origin、过期、注销、限速通过。首发强杀 73，重放 409，未增加会话及预留。
+- websettings、websettings2 `node tests/runtime/web-settings.ts` 退出 1、0。首次本机隔离脚本在自定义 lookup 前按名称拦截 pinned.invalid，报 web_request_failed。仅在仓库外为这个合成域名包裹原 lookup，强制其结果为 IPv4 回环 127.0.0.1。解析一次，拦截 22 项，扫描 13 类，网页读取未传凭据，模型替身 13 次。未访问真实公网。
+- conv `node tests/runtime/conversations.ts` 退出 0。跨身份泄漏 0、撤权后索引 2→0，忙会话和外部效果未决均拒绝删除，桌面与窄屏两主题无横向溢出。type3 `npm run typecheck`、quick `node tests/check.ts quick --run`（含基础设施，3/3）、foundation3 `node tests/suites/regression.ts --check-foundation` 均退出 0。
+
+**本轮双端复核。** Windows wm7 `node tests/check.ts v5-m7 --run` 退出 0，3/3（88.2、5.8、15.5 秒）。Windows reviewHost、WSL auditM7 复用 `node review.cjs <长循环目录> <压缩目录> [Windows 停止目录]`，各退出 0。只读检查 v26、完整性、外键、请求 JSONL、结算与审计，两端结果一致。
+
+| 场景 | 复核结果 |
+|---|---|
+| 长循环 | 替身 69 次，结算 69 笔共 4140 合成微美元，提示和终止各 2 条，本机命令回执 2 条 |
+| 压缩 | 替身 42 次，router 29 笔和压缩 6 笔共结算 2100，另 router 6 笔和压缩 1 笔 HELD。不能将 36 个替身用量包直接作结算笔数，也不能用 33 个合成缓存字段认定供应商命中 |
+| Windows 关页和新任务手停 | 替身 8 次，结算 8 笔共 480，本机命令回执共 3 条，末次运行 ABORTED |
+
+对照方案图 8、9、9A，文件定位仍需原确认，停止展示仍取同一回执，未增加导航触发的自动执行。M7 保持阶段验收。WSL 未找到可用 Linux 浏览器，未安装新依赖。待补 Linux 真浏览器、完整宿主各派发切点与后台并发变更的组合核对。生产数据、真实供应商与公网、同一发行候选完整 CI 均未执行。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛
@@ -800,6 +819,7 @@ c89d02d 起，Windows 环境同上。复用 M6 读改测和第二会话夹具，
 | M4b · V09、V10、V12、V26 | `d5b13c1`、`b16c2b6` | [项目接续](#m4-evidence) | 受控跨周双端通过，默认摘要 0 | 浏览器首败与复验见下 | 自然跨周待验 |
 | M5 · V09–V11、V13–V16、V27 | `591c6f7` 至 `da38695` | [受管目录和计算](#m5-evidence) | 两版 CSV 独立复读 | 旧配对夹具已修复 | 限新建和另存，真实模型待验 |
 | M6 · V05–V07、V09–V11、V15、V17–V20、V28 | `553149a` 至 `d62242d` | [隔离修复与回执](#m6-evidence) | 双端项目专项与 Windows 浏览器 | 四处中断各两轮 | D5 未开放，范围与缺测见下 |
+| M7 · V02、V04、V10、V12、V20–V23、V29 | 阶段验收，本轮从 `d062a33` 接续 | [启动、恢复与长循环](#m7-evidence) | 双端增量各 3/3、跨版压缩及 Windows Edge | 首败保留，Watchdog 按 ADR-0031 复验 | Linux 浏览器、组合异常和真实回执待验 |
 
 <a id="m6-evidence"></a>
 
