@@ -40,15 +40,12 @@ try {
       source: { kind: "conversation", id: conversationId, version: source.version } });
     const context = (selection: object) => project("context", { runtimeEpoch: host.runtimeEpoch, conversationId, selection });
     const selection = { projectId, revision, root, write: true, includeFuture: true, trust: "remember", results: true };
-    for (const phase of ["before", "delegated", "revoked"]) {
-      if (phase === "delegated") {
-        const { directory } = await context({ ...selection, mode: "directoryPreview" });
-        await context({ ...selection, mode: "directoryAllow", read: true, disclose: true,
-          acceptAccountRisk: true, fingerprint: directory.fingerprint });
-      }
-      if (phase === "revoked") await context({ projectId, revision: revision + 1, mode: "directoryStopDelegate" });
+    function checkGrant(expected: boolean[]) {
       const grants = db.prepare("SELECT revoked_at FROM continuity_grants WHERE project_id=? AND operation='delegate'").all(projectId);
-      assert.deepEqual(grants.map(g => g.revoked_at === null), phase === "before" ? [] : [phase === "delegated"]);
+      assert.deepEqual(grants.map(g => g.revoked_at === null), expected);
+    }
+    for (const phase of ["before", "granting", "delegated", "revoking", "revoked"]) {
+      checkGrant(["before","granting"].includes(phase) ? [] : [phase !== "revoked"]);
       const last = db.prepare("SELECT max(rowid) n FROM budget_reservations").get()!.n;
       assert.equal(typeof last, "number");
       const start = (await fake.stats()).totalPhysicalRequests;
@@ -63,16 +60,35 @@ try {
       assert.equal((await client.call("/watch/create", { ...watchRequest, quoteTarget: { ...watchTarget, modelId: "other" } })).status, 403);
       assert.equal(state.requests, gets);
       assert.equal((await fake.stats()).totalPhysicalRequests, start);
+      const hold = (at: string) => phase === at ? { holdBarrierKey: phase, holdUntilRelease: true } : {};
       await fake.queue({ watchMarkers: [privateText, "private.txt", "project_test", statement, pageA],
-        scripts: [model({ tool: "finish", gap: true }), model({ evidenceQuote: pageA })] });
+        scripts: [{ ...model({ tool: "finish", gap: true }), ...hold("granting") },
+          { ...model({ evidenceQuote: pageA }), ...hold("revoking") }] });
       const { task: { taskId, revision: version } } = await client.json("/research/create", request);
+      if (phase === "granting") {
+        try {
+          assert((await fake.waitBarrier(phase, 30000)).arrived);
+          const { directory } = await context({ ...selection, mode: "directoryPreview" });
+          await context({ ...selection, mode: "directoryAllow", read: true, disclose: true,
+            acceptAccountRisk: true, fingerprint: directory.fingerprint });
+          checkGrant([true]);
+        } finally { await fake.releaseBarrier(phase); }
+      }
       const detail = await eventually(async () => {
         const { task } = await client.json("/research/detail", { taskId, revision: version });
         return task.report && task;
       });
       assert.deepEqual([detail.itemIds, detail.pages, detail.tools, detail.modelId], [[itemId], [], ["locate"], router]);
       const { watch: { watchId, ruleVersion } } = await client.json("/watch/create", { ...watchRequest, quoteTarget: watchTarget });
-      const result = await client.json("/watch/check", check(watchId, ruleVersion));
+      const checking = client.json("/watch/check", check(watchId, ruleVersion));
+      if (phase === "revoking") {
+        try {
+          assert((await fake.waitBarrier(phase, 30000)).arrived);
+          await context({ projectId, revision: revision + 1, mode: "directoryStopDelegate" });
+          checkGrant([false]);
+        } finally { await fake.releaseBarrier(phase); }
+      }
+      const result = await checking;
       assert.equal(result.check.outcome, "baseline");
       await client.json("/watch/cancel", { watchId, ruleVersion });
       assert.equal(state.requests, gets + 1);
