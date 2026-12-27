@@ -424,18 +424,49 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
 
     // Edit draft body -> verify approve button disabled while dirty!
     const editedBody = "浏览器内联改稿后的最终正文（Stage 2 E2E）。";
-    await cdp.evalJs(`(() => {
+    const editBody = (body: string) => cdp.evalJs(`(() => {
       const ta = document.querySelector('[data-field="draft-body"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(ta, ${JSON.stringify(editedBody)});
+      setter.call(ta, ${JSON.stringify(body)});
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
+    await editBody("待核实的第一次保存");
     const dirtyState = await cdp.evalJs<{ approveDisabled: boolean; warningVisible: boolean }>(`(() => ({
       approveDisabled: Boolean(document.querySelector('[data-action="approve"]')?.disabled),
       warningVisible: document.querySelector('[data-dirty-warning]') !== null
     }))()`);
     assert.equal(dirtyState.approveDisabled, true, "Approve MUST be disabled while draft has unsaved edits");
     assert.equal(dirtyState.warningVisible, true);
+
+    // Hold a successful save across unmount and a newer edit. Remount twice
+    // so React state cannot hide a late receipt deleting the newer draft.
+    await cdp.evalJs(`(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await original.apply(window, args);
+        if (String(args[0]).endsWith('/draft') && response.ok) {
+          window.fetch = original;
+          await new Promise(resolve => { window.releaseSave = resolve; });
+        }
+        return response;
+      };
+      document.querySelector('[data-action="save-draft"]').click();
+    })()`);
+    await cdp.waitFor("!!window.releaseSave", 10_000);
+    const reopenChat = async () => {
+      await cdp.evalJs(`document.querySelector('[data-nav-view="workspace"]').click()`);
+      await cdp.waitFor(`!!document.querySelector('[data-view-panel="workspace"]')`, 10_000);
+      await cdp.evalJs(`document.querySelector('[data-nav-view="chat"]').click()`);
+      await cdp.waitFor(`!!document.querySelector('[data-field="draft-body"]')`, 10_000);
+    };
+    await reopenChat();
+    await editBody(editedBody);
+    await cdp.evalJs("window.releaseSave()");
+    await reopenChat();
+    assert.equal(await cdp.evalJs(`document.querySelector('[data-field="draft-body"]').value`), editedBody);
+    await cdp.waitFor(`!!document.querySelector('[data-approval-draft-conflict]')`, 10_000);
+    await cdp.evalJs(`document.querySelector('[data-action="keep-local-draft"]').click()`);
+    await cdp.waitFor(`document.querySelector('[data-action="save-draft"]')?.disabled === false`, 10_000);
 
     // Save draft -> approve becomes enabled -> click Approve
     await cdp.evalJs(`document.querySelector('[data-action="save-draft"]').click()`);

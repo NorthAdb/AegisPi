@@ -1,5 +1,6 @@
 import { Button, Card } from "@earendil-works/elanor-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { currentSession } from "../client/request";
 import { api, type ProposalView } from "../client/api";
 import { clearDraft, draftKey, readDraft, writeDraft } from "../client/tab-drafts";
 
@@ -48,6 +49,15 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
   const isPending = proposal.approvalState === "PENDING" && !proposal.expired;
   const editable = isEmail && isPending && !proposal.draftRedacted;
   const storage = draftKey(principalId, proposal.runtimeEpoch, proposal.conversationId, "approval", proposal.proposalId);
+  // A receipt belongs to the mounted card and login that initiated it.
+  // Reopening the same proposal can already have created a newer draft.
+  const active = useRef(false);
+  const session = currentSession();
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const stillHere = () => active.current && currentSession() === session;
   type MailDraft = { revision: number; subject: string; body: string };
   const [draft, setDraft] = useState<MailDraft | null>(() => {
     const saved = editable ? readDraft<MailDraft>(storage) : undefined;
@@ -96,6 +106,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         target: proposal.target,
         payload: nextPayload,
       });
+      if (!stillHere()) return;
       if (!res.data.ok) {
         setFeedback(`保存失败 (${res.status}): ${res.data.message ?? res.data.code ?? "error"}`);
         if (res.status === 409) await onUpdated();
@@ -118,6 +129,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
     setFeedback(null);
     try {
       const chal = await api.fetchApprovalChallenge(proposal.approvalId, proposal.conversationId);
+      if (!stillHere()) return;
       if (!chal.data.ok || !chal.data.nonce) {
         setFeedback(`获取单次校验码失败 (${chal.status}): ${chal.data.message ?? chal.data.code ?? "denied"}`);
         await onUpdated();
@@ -132,6 +144,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         nonce: chal.data.nonce,
         decisionKey: `${decisionKey}-${choice.toLowerCase()}-r${proposal.revision}`,
       });
+      if (!stillHere()) return;
       if (!res.data.ok) {
         setFeedback(`决定被拒绝 (${res.status}): ${res.data.message ?? res.data.code ?? "conflict"}`);
       } else {
@@ -159,6 +172,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
         conclusion,
         evidenceRef: reconcileEvidence.trim(),
       });
+      if (!stillHere()) return;
       setFeedback(res.data.ok ? "人工核对已记录" : `核对失败: ${res.data.message ?? res.data.code}`);
       await onUpdated();
     } finally {
