@@ -941,6 +941,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 2d | 从 `12da47f` 接续 | [失败继续与批 2 收尾](#m752d) | 双端接纳、恢复、撤权及 Windows 浏览器 | 未决换键、旧键复用、慢回执、缓存已复验 | 停在批 3 之前 |
 | M7.5 · 批 3a | 从 `e4a93a4` 接续 | [审批回执](#m753a) | Windows 四视图 | 迟到保存覆盖已复验 | RET-01 进行中 |
 | M7.5 · 批 3b | 从 `6ec0f45` 接续 | W2-S6 强杀恢复 | Windows 四视图 | UNKNOWN 刷新通过 | RET-01 进行中 |
+| M7.5 · 批 3c | 从 `13e1408` 接续 | [旧页退出](#m753c) | Windows 浏览器与 Docker、WSL 恢复 | 过期、断线和设置已复验 | 仍需退出阶段装配 |
 
 <a id="m753a"></a>
 
@@ -954,6 +955,17 @@ Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。基线 `e4a93a4`，工作�
 ### 批 3b · 强杀恢复（RET-01）
 
 同批 3a 环境，基线 `6ec0f45`。仓外 ui01/unknown.json 记录 `node --input-type=module -e` 的完整调用和隔离目录，unknown.mjs 单独驱动 W1-B 和 W2-S6，首跑与 `npm.cmd run typecheck` 均退出 0。实跑替身 SMTP 收取后强杀，第二次重开直接在同一宿主登录四视图，按提案与效果 ID 核对 UNKNOWN 和“结果待核对”，刷新跨文档再核。检查后治理记录仍为 UNKNOWN、一次批准一次认领，SMTP 一次。复用存活替身和第三个进程，取消原额外启动及旧页选择器，保留重放和泄漏检查。尚未跑整个 workspace、Linux 和其他旧页交互。显示错位或重发即停止替换，保留待核状态。
+
+
+<a id="m753c"></a>
+
+### 批 3c · 退役旧页与设置别名（RET-01、COD-013/014、GEM-011）
+
+`13e1408` 上的代码树 `72041eacc3dd2a00063acbb9a83c00924c29bfac`，证据仍在 ui01，Windows 和 WSL Ubuntu 24.04 均为 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。删旧页、专属内联脚本例外、uiMode 参数和响应，四视图由本机构建提供，缺构建返回 503。工作流仍查宿主配置，设置仍限配置存在且操作者匹配。旧 CLI 参数显式拒绝。保留认证、审批、草稿与回放共用路由。设置 GET/PATCH 统一到 `/api/operator-settings`。批 5 提前退无调用的例程预览、三个客户端方法和独立记忆 SSE。原 memory_changed 与应用 memory_updated 不是相同事件，现有 MemoryView 消费后者。保留例程草稿、实际 POST 创建、应用事件与 /api/health。
+
+- Windows `node tests/browser/workspace-recovery.ts --data-dir <各轮新目录>`。w1 新界面实收与落盘通过后旧输入框选择器报错。w2 浏览器离线仍保持原环回 SSE，等待失败。改为关闭真实流并注入 error、网络离线实测请求失败，再上线核新流游标。w3 开卡 6 秒到期后等 15 秒仍未见 EXPIRED。以上均退出 1，清理通过。按登录后响应的主机时间校正卡片倒计时，服务端继续独立裁决。w4 旧页删除前、w5 删除后均退出 0。验来源与费用、真实 IMAP/MCP 替身、文件 SHA、同键、延迟回执、同主体重登、撤权、重复帧和跳帧、旧版本 409、过期 410 与零投递、暂停恢复、强杀 UNKNOWN。w5 运行 dc20f694-f54d-488f-a270-91cb660151cc，清理本轮容器和卷各一，余零。
+- Windows `npm.cmd run typecheck`、`npm.cmd --prefix web run build`、`node tests/<入口>.ts` 均退出 0。入口为 architecture/cli-boundary、security/trust-profile-and-vault-writer、runtime/stream-audit、runtime/routines-worker、browser/settings-refresh、browser/governance-console、inbox/delivery-browser。核层次、冻结与锁、旧设置地址 GET/PATCH 404、非主人拒绝、三项 SSE、真浏览器认证失效重开、1280×800 和 390×844。仍有构建体积提示。
+- WSL 用 linux.sh 解包上述树和 Windows Web 产物，比对根锁后独立复制 Linux 依赖。`node tests/runtime/stream-audit.ts`、`node tests/security/trust-profile-and-vault-writer.ts`、`node tests/governance/external-effect-recovery.ts --data-dir <隔离目录>` 均退出 0。WSL 提示用户 systemd 会话未启动，未改系统配置。未验原生 Linux、远程 CI、完整回归、付费模型。若权限扩大、失联重发、撤权未清或审批失真，关闭相应入口，连同 UI 和夹具一起回退，不重试未决效果。
 
 
 <a id="m752d"></a>

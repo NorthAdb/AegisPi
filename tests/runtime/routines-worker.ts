@@ -88,7 +88,7 @@ try {
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
     })),
   });
-  const web = server = await startWebServer({ host: active, port: 0, uiMode: "stage2", now: () => now,
+  const web = server = await startWebServer({ host: active, port: 0, now: () => now,
     consoleTokens: { owner, other } });
   const origin = web.baseUrl;
   const call = (route: string, cookie?: string, body?: Record<string, unknown>) => fetch(origin + route, {

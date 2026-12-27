@@ -85,6 +85,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
   settingsOpen = false,
 }) => {
   // Governance state
+  const [clockOffset, setClockOffset] = useState(0);
   const [approvals, setApprovals] = useState<ProposalView[]>([]);
   const [decisions, setDecisions] = useState<BusinessDecisionView[]>([]);
   const { editingTodo, editTodo, resetTodoForm, renderTodoForm } = useTodoEditor(onToast);
@@ -157,6 +158,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           clearDraft(draftKey(principalId, item.runtimeEpoch, item.conversationId, "approval", item.proposalId));
         }
       }
+      setClockOffset(aRes.data.serverNow - Date.now());
       setApprovals(aRes.data.approvals);
     }
     if (dRes.data.ok) {
@@ -360,6 +362,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           <div className="space-y-3">
             {displayedApprovals.map((p) => (
               <InlineApprovalCard
+                clockOffset={clockOffset}
                 key={`${p.runtimeEpoch}:${p.proposalId}`}
                 principalId={principalId}
                 proposal={p}

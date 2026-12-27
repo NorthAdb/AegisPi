@@ -57,7 +57,7 @@ try {
     modelChoices: [modelId], outputLimits: { router: 1024, worker: 1024 }, gmailMailboxes: [], githubWritesAvailable: false,
     minimumBudgetMu: () => 100,
   });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: tokens.get("owner"),
+  web = await startWebServer({ host, port: 0, consoleToken: tokens.get("owner"),
     consoleTokens: { observer: tokens.get("observer")! }, operatorSettings: state });
   const origin = web.baseUrl;
   const login = async (principal: string) => {

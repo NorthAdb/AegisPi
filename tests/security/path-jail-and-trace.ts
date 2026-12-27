@@ -101,7 +101,7 @@ try {
   const newer = { role: "user" as const, content: "补充中文内容".repeat(50), timestamp: Date.now() };
   assert.equal(estimateConversationTokens([...messages, newer]), 6220 + 2 * estimateMessageTokens(newer));
 
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+  web = await startWebServer({ host, port: 0, consoleToken: token });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },
     body: JSON.stringify({ token }) });

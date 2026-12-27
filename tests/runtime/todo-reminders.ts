@@ -165,7 +165,7 @@ try {
   assert.equal(active.startupReport.pairedCheck.ok, true);
   assert.deepEqual({ ...row(active.govDb) }, { ...original, remind_at: null, reminded_at: null });
   ensureScope(active.govDb, { scopeId: scope, allowedPrincipals: ["owner", "other"], allowedTools: [], allowedTargets: [] });
-  web = await startWebServer({ host: active, uiMode: "stage2", port: 0, now: () => now, consoleTokens: { owner: ownerToken, other: otherToken } });
+  web = await startWebServer({ host: active, port: 0, now: () => now, consoleTokens: { owner: ownerToken, other: otherToken } });
   assert.equal((await request("/api/events")).status, 401);
   const owner = await login(ownerToken);
   const other = await login(otherToken);
@@ -274,7 +274,7 @@ try {
   assert.equal(rolledBack.startupReport.pairedCheck.ok, true);
   assert.equal(rolledBack.runtimeEpoch, epoch);
   assert.deepEqual(row(rolledBack.govDb), original);
-  web = await startWebServer({ host: rolledBack, uiMode: "stage2", port: 0, consoleToken: ownerToken });
+  web = await startWebServer({ host: rolledBack, port: 0, consoleToken: ownerToken });
   const oldCookie = await login(ownerToken);
   const oldProjection = await request("/api/conversations/" + conversationId + "/snapshot", oldCookie);
   assert.equal(oldProjection.status, 200);

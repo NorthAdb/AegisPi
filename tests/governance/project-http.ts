@@ -19,7 +19,7 @@ try {
       smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
     try {
       let now = Date.now();
-      const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token,
+      const web = await startWebServer({ host, port: 0, consoleToken: token,
         consoleTokens: { observer }, now: () => now });
       try {
         const origin = web.baseUrl;

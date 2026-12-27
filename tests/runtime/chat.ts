@@ -54,7 +54,7 @@ try {
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 } }],
   });
   const runtime = host;
-  server = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token, consoleTokens: { observer } });
+  server = await startWebServer({ host, port: 0, consoleToken: token, consoleTokens: { observer } });
   const origin = server.baseUrl;
   const epoch = host.runtimeEpoch;
   const login = async (secret: string) => {

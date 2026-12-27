@@ -28,7 +28,7 @@ try {
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
       priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 } }],
   });
-  const origin = (web = await startWebServer({ host: active, port: 0, uiMode: "stage2", consoleToken: token })).baseUrl;
+  const origin = (web = await startWebServer({ host: active, port: 0, consoleToken: token })).baseUrl;
   const conv = await active.createManagedConversation();
   const route = `/api/conversations/${conv.id}`;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },

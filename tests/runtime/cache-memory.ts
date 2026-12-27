@@ -143,7 +143,7 @@ try {
   assert.match(freezeDomainL0Snapshot(host.govDb, actor).budgetStatus, /1\/12.*已过期 1 条/);
   assert.match(exportAuthorizedMemoryMarkdown(host.govDb, actor).markdown, /L0 预算：1\/12/);
   const token = "SYNTHETIC_R08E_CONSOLE_ONLY";
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token, now: () => now });
+  web = await startWebServer({ host, port: 0, consoleToken: token, now: () => now });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", {
     method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ token }),

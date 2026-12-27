@@ -1,5 +1,4 @@
 import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
 import {
   deleteMemoryNoteWithTombstone,
   freezeDomainL0Snapshot,
@@ -22,8 +21,8 @@ import {
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerMemory(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "projectionHub" | "canManageSettings" | "checkOperatorSettings" | "memoryScope" | "stageThreeMemory" | "isMemoryClosing" | "activeRouterDestination">) {
-  const { config, nowFn, projectionHub, canManageSettings, checkOperatorSettings, memoryScope, stageThreeMemory, isMemoryClosing, activeRouterDestination } = services;
+  "config" | "nowFn" | "projectionHub" | "canManageSettings" | "checkOperatorSettings" | "memoryScope" | "stageThreeMemory" | "activeRouterDestination">) {
+  const { config, nowFn, projectionHub, canManageSettings, checkOperatorSettings, memoryScope, stageThreeMemory, activeRouterDestination } = services;
 
   const readable = (note: MemoryNoteRow, principalId: string, scopeId: string, now: number) =>
     checkSourceReadAuthorized(config.host.govDb, { principalId, scopeId, sourceType: "memory",
@@ -95,32 +94,6 @@ export function registerMemory(app: WebApp, services: Pick<RouteServices,
       revokeModelDisclosureGrant(config.host.govDb, { grantId: entry.grant.grant_id, now, reason: "operator_revoked_memory_disclosure" });
     }
     return c.json({ ok: true });
-  });
-
-  app.get("/api/memory/events", (c) => {
-    if (!stageThreeMemory) return c.json({ error: "stage3_required" }, 404);
-    const session = c.get("authSession");
-    const scopeId = c.req.query("scopeId") ?? memoryScope;
-    const runtimeEpoch = config.host.runtimeEpoch;
-    if (!hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) {
-      return c.json({ error: "memory_forbidden" }, 403);
-    }
-    return streamSSE(c, async (stream) => {
-      let previous = "";
-      while (!isMemoryClosing() && !stream.aborted && config.host.runtimeEpoch === runtimeEpoch) {
-        const now = nowFn();
-        const live = config.host.govDb.prepare("SELECT 1 FROM sessions WHERE token_digest = ? AND revoked_at IS NULL AND expires_at > ?")
-          .get(session.tokenDigest, now);
-        if (!live || !hasActiveScopeAccess(config.host.govDb, scopeId, session.principalId)) break;
-        const review = memoryConsole(config.host, session.principalId, scopeId, now).review();
-        const digest = sha256Hex(JSON.stringify(review));
-        if (digest !== previous) {
-          await stream.writeSSE({ event: "memory_changed", data: "{}" });
-          previous = digest;
-        }
-        await stream.sleep(1000);
-      }
-    });
   });
 
   app.post("/api/memory", bodyLimit({ maxSize: 64_000 }), async (c) => {

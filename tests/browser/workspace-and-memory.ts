@@ -97,7 +97,7 @@ try {
       gmailMailbox: null, githubWritesEnabled: false },
     modelChoices: [modelId], outputLimits: { router: 128, worker: 128 }, gmailMailboxes: [], githubWritesAvailable: false,
   });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token, operatorSettings,
+  web = await startWebServer({ host, port: 0, consoleToken: token, operatorSettings,
     configuredWorkspaceReadPaths: ["docs/"] });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },

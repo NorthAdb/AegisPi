@@ -159,7 +159,7 @@ try {
   assert.equal(count(active, "SELECT count(*) AS n FROM budget_reservations WHERE purpose = 'summary' AND state = 'SETTLED' AND actual_mu = 0"), 10);
   assert.equal((await fake.stats()).totalPhysicalRequests - first, 0);
 
-  const server = web = await startWebServer({ host: active, uiMode: "stage2", port: 0,
+  const server = web = await startWebServer({ host: active, port: 0,
     consoleTokens: { owner: ownerToken, other: otherToken }, now: () => now });
   const post = (route: string, body: object, cookie?: string) => fetch(server.baseUrl + route, {
     method: "POST", headers: { "content-type": "application/json", origin: server.baseUrl, ...(cookie ? { cookie } : {}) },

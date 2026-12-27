@@ -47,7 +47,7 @@ for (const trustProfile of ["standard","strict"] as const) {
     egressPolicy: { stage: 3 }, fetchImpl: async () => { throw new Error("unexpected request"); },
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
   const db = host.govDb, epoch = host.runtimeEpoch;
-  const web = await startWebServer({ host, uiMode:"stage2", port:0, consoleToken:token, consoleTokens:{ observer }, now:()=>now });
+  const web = await startWebServer({ host, port:0, consoleToken:token, consoleTokens:{ observer }, now:()=>now });
   try {
     const origin = web.baseUrl;
     async function login(secret: string) {

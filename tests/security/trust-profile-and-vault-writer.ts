@@ -76,7 +76,9 @@ async function checkLiveSettings() {
     }
     const ownerCookie = await login(token);
     const observerCookie = await login(observerToken);
-    const settingsRoute = "/api/operator/settings";
+    const settingsRoute = "/api/operator-settings";
+    assert.equal((await call("/api/operator/settings", "GET", undefined, ownerCookie)).status, 404);
+    assert.equal((await call("/api/operator/settings", "PATCH", {}, ownerCookie)).status, 404);
     const patch = (body: unknown, cookie = ownerCookie) => call(settingsRoute, "PATCH", body, cookie);
     const workspace = { root, readPaths: ["outside/readable.md", "vault/legacy.md", "AegisWiki/wiki/"], writePaths: ["AegisWiki/raw/"] };
     assert.equal((await patch({ vaultRoot: vault }, observerCookie)).status, 403);

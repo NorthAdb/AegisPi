@@ -1,14 +1,5 @@
 import { reqJson } from "./request";
 
-export interface HealthInfo {
-  health: string;
-  uiMode?: string;
-  mobileHttpsEnabled?: boolean;
-  acceptingCommands: boolean;
-  runtimeEpoch: string;
-  pairedCheckOk: boolean;
-}
-
 export interface ConversationItem {
   conversationId: string;
   scopeId: string;
@@ -586,20 +577,6 @@ export interface SkillBodyDetail {
   }>;
 }
 
-export interface RoutinePreview {
-  name: string;
-  prompt: string;
-  timezone: string;
-  scheduleKind: "once" | "daily" | "weekly";
-  scheduleSpec: Record<string, unknown>;
-  skipCondition: { kind: string; label: string } | null;
-  nextRunUtcMs: number;
-  nextRunLocalText: string;
-  scopeSummary: string;
-  requiresConfirmation: boolean;
-  matchedRuleId: string | null;
-}
-
 export interface RoutineItem {
   routineId: string;
   scopeId: string;
@@ -965,7 +942,6 @@ export const cognitiveApi = {
 };
 
 export const api = {
-  health: () => reqJson<HealthInfo>("/api/health"),
   me: () =>
     reqJson<{ ok: boolean; principalId?: string; activeRuntimeEpoch?: string; mobileHttpsEnabled?: boolean; canManageSettings?: boolean; canManageWorkspace?: boolean }>(
       "/api/auth/me",
@@ -1147,7 +1123,7 @@ export const api = {
       method: "PUT", body: JSON.stringify({ authorized, confirmation }),
     }),
   updateOperatorSettings: (patch: Partial<OperatorPreferences>) =>
-    reqJson<OperatorSettingsResponse>("/api/operator/settings", {
+    reqJson<OperatorSettingsResponse>("/api/operator-settings", {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
@@ -1208,27 +1184,6 @@ export const api = {
       body: JSON.stringify({ reason }),
     }),
   listRoutines: () => reqJson<{ ok: boolean; routines: RoutineItem[] }>("/api/routines"),
-  previewRoutine: (text: string, timezone?: string) =>
-    reqJson<{ ok: boolean; preview?: RoutinePreview; error?: string }>("/api/routines/preview", {
-      method: "POST",
-      body: JSON.stringify({ text, timezone }),
-    }),
-  createRoutine: (params: {
-    name: string;
-    prompt: string;
-    timezone: string;
-    scheduleSpec: Record<string, unknown>;
-    skipCondition: { kind: string; label: string } | null;
-    nextRunUtcMs: number;
-    confirmed: boolean;
-    rememberRule: boolean;
-    precheck?: { kind: "imap_unread_delta" } | { kind: "workspace_mtime_delta"; path: string } |
-      { kind: "github_readonly_delta"; repoId: string; ref: string; path: string };
-  }) =>
-    reqJson<{ ok: boolean; routineId?: string; code?: string; error?: string }>("/api/routines", {
-      method: "POST",
-      body: JSON.stringify(params),
-    }),
   pauseRoutine: (routineId: string) =>
     reqJson<{ ok: boolean; error?: string }>(`/api/routines/${encodeURIComponent(routineId)}/pause`, {
       method: "POST",

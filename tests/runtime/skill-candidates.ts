@@ -58,7 +58,7 @@ try {
         syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
     })),
   });
-  const server = web = await startWebServer({ host: active, uiMode: "stage2", port: 0,
+  const server = web = await startWebServer({ host: active, port: 0,
     consoleTokens: { owner: token, other: otherToken } });
   const post = (route: string, body: object, cookie?: string) => fetch(server.baseUrl + route, {
     method: "POST", headers: { "content-type": "application/json", origin: server.baseUrl, ...(cookie ? { cookie } : {}) },

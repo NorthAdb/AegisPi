@@ -111,7 +111,7 @@ async function transport() {
       };
     },
   } as unknown as WebServerConfig["cognitive"];
-  const web = await startWebServer({ host, cognitive, consoleTokens: tokens, uiMode: "stage2", port: 0 });
+  const web = await startWebServer({ host, cognitive, consoleTokens: tokens, port: 0 });
   try {
     const { request, login } = await client(web.baseUrl);
     const other = await login();

@@ -109,7 +109,7 @@ try {
       return fetch(request);
     },
   });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: tokens.get("owner"),
+  web = await startWebServer({ host, port: 0, consoleToken: tokens.get("owner"),
     consoleTokens: { observer: tokens.get("observer")! } });
   const origin = web.baseUrl;
   const login = async (principal: string) => {

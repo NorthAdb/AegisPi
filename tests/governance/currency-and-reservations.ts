@@ -43,7 +43,7 @@ try {
   const conv = await host.createManagedConversation();
   const runtimeEpoch = host.runtimeEpoch;
   const route = "/api/conversations/" + conv.id;
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token, operatorSettings: settings });
+  web = await startWebServer({ host, port: 0, consoleToken: token, operatorSettings: settings });
   const origin = web.baseUrl;
   const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ token }) });
   assert.equal(login.status, 200);

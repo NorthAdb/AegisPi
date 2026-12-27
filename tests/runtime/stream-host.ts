@@ -320,7 +320,6 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const web1 = await startWebServer({
         host: host1,
         port: 0,
-        uiMode: "stage2",
         now: nowFn,
         consoleTokens: {
           owner: "owner-tok-ux",
@@ -502,7 +501,6 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const web2 = await startWebServer({
         host: host2,
         port: 0,
-        uiMode: "stage2",
         now: nowFn,
         consoleTokens: { owner: "owner-tok-ux" },
       });
@@ -629,7 +627,6 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const web = await startWebServer({
         host,
         port: 0,
-        uiMode: "stage2",
         now: nowFn,
         consoleTokens: {
           owner: "owner-main",

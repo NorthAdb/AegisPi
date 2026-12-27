@@ -1481,7 +1481,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       host,
       port: 0,
       consoleToken,
-      uiMode: "stage2",
       mobileHttps: { enabled: true, publicOrigin: httpsOrigin },
     });
     try {
@@ -2252,7 +2251,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     const auditWeb = await startWebServer({
       host,
       port: 0,
-      uiMode: "stage2",
       consoleTokens: { owner: consoleToken, guest: `guest-tok-${runId}` },
       defaultPrincipalId: "owner",
       now: () => fixedNow,

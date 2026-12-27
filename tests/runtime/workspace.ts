@@ -46,7 +46,7 @@ try {
     grantSourceRead(host.govDb, { principalId: "owner", scopeId: "scope:default", sourceType, resourceId: "workspace",
       operations: [operation], now: Date.now(), constraints: { allowedRelPaths, operatorWorkspaceRoot: workspace } });
   }
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: tokens.owner,
+  web = await startWebServer({ host, port: 0, consoleToken: tokens.owner,
     consoleTokens: { observer: tokens.observer }, operatorSettings: state });
   const origin = web.baseUrl;
   const login = async (token: string) => {

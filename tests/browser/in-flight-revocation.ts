@@ -133,7 +133,6 @@ const operatorSettings = openOperatorSettings(dataDir, {
 const web = await startWebServer({
   host,
   operatorSettings,
-  uiMode: "stage2",
   port: 0,
   consoleToken: token,
   configuredWorkspaceReadPaths: ["doc1.md"],

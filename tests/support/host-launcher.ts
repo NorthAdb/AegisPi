@@ -204,7 +204,6 @@ try {
   host = await AegisHostRuntime.start(hostConfig);
   web = await startWebServer({
     host,
-    uiMode: "stage2",
     port: config.port,
     consoleTokens: config.consoleTokens,
   });

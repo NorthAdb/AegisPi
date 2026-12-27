@@ -121,7 +121,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [chatFeedback, setChatFeedback] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const selected = conversations.find((c) => c.conversationId === selectedConversationId);
-  const { snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot } = useConversationStream(
+  const { clockOffset, snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot } = useConversationStream(
     principalId, selectedConversationId, selected?.runtimeEpoch ?? activeRuntimeEpoch, setChatError, setChatFeedback,
   );
   const [workspaceAccess, setWorkspaceAccess] = useState<{ id: string; paused: boolean; analysis:boolean; canRead:boolean }>();
@@ -914,6 +914,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Inline Approval Cards */}
           {(snapshot?.proposals ?? []).map((p) => (
             <InlineApprovalCard
+              clockOffset={clockOffset}
               key={`${p.runtimeEpoch}:${p.proposalId}`}
               principalId={principalId}
               proposal={p}

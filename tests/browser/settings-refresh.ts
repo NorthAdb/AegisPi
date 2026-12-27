@@ -45,7 +45,7 @@ try {
     durableExtensions: [cognitive.extension], smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     beforeResume(ready) { host = ready; vaultWorkspace.attach(ready.govDb); },
   });
-  web = await startWebServer({ host, cognitive, operatorSettings, uiMode: "stage2", port: 0, consoleToken: tokens.owner });
+  web = await startWebServer({ host, cognitive, operatorSettings, port: 0, consoleToken: tokens.owner });
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   await watchConsole(cdp);

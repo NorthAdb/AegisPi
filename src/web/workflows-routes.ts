@@ -5,7 +5,6 @@ import {
   formatUtcInTimezone,
   listRoutineDraftsForConversation,
   listRoutines,
-  parseNaturalLanguageRoutine,
   parseRoutinePrecheck,
   pauseRoutine,
   resumeRoutine,
@@ -194,27 +193,6 @@ export function registerWorkflows(app: WebApp, services: Pick<RouteServices,
       ];
     });
     return c.json({ ok: true, routines });
-  });
-
-  app.post("/api/routines/preview", async (c) => {
-    const session = c.get("authSession");
-    const body = (await c.req.json().catch(() => ({}))) as {
-      text?: string;
-      timezone?: string;
-      scopeId?: string;
-    };
-    if (!body.text || typeof body.text !== "string" || body.text.trim().length === 0) {
-      return c.json({ ok: false, error: "missing_routine_text" }, 400);
-    }
-    const scopeId = body.scopeId ?? config.host.config.defaultScopeId ?? "scope:default";
-    const preview = parseNaturalLanguageRoutine(config.host.govDb, {
-      text: body.text,
-      principalId: session.principalId,
-      scopeId,
-      timezone: body.timezone ?? config.host.config.zone ?? DEFAULT_TIME_ZONE,
-      now: nowFn(),
-    });
-    return c.json({ ok: true, preview });
   });
 
   app.post("/api/routines", async (c) => {

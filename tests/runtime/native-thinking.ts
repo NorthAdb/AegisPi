@@ -77,7 +77,7 @@ const host = await AegisHostRuntime.start({
   fetchImpl: transport,
 });
 const token = "SYNTHETIC_OPERATOR_THINKING_TOKEN";
-const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+const web = await startWebServer({ host, port: 0, consoleToken: token });
 let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 async function until(check: () => boolean | Promise<boolean>) {
   const deadline = performance.now() + 10_000;

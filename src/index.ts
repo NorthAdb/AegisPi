@@ -58,7 +58,7 @@ import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
 
-const { args, stage, stageTwo, uiMode, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
+const { args, stage, stageTwo, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
 const legacyDigest = args["import-v25-sha256"];
 if (legacyDigest !== undefined && !args["restore-paired-backup"] && !args["verify-paired-backup"]) {
   throw new Error("Legacy import requires verify or restore.");
@@ -1571,7 +1571,6 @@ const web = await startWebServer({
   cognitive,
   bindHost,
   port: listenPort,
-  uiMode,
   webDistDir,
   ...(mobileHttpsOrigin ? { mobileHttps: { enabled: true, publicOrigin: mobileHttpsOrigin } } : {}),
   consoleToken,

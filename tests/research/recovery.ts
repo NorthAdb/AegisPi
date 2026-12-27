@@ -114,7 +114,7 @@ async function open(dir: string, baseUrl: string, clock: { now: number }, cut?: 
     assert.equal(host.startupReport.pairedCheck.ok, true);
     assert.equal(host.health, "READY");
     pipeline.kick();
-    web = await startWebServer({ host, cognitive: pipeline, operatorSettings, uiMode: "stage2", port: 0,
+    web = await startWebServer({ host, cognitive: pipeline, operatorSettings, port: 0,
       consoleToken: tokens.owner, consoleTokens: { observer: tokens.observer } });
     const origin = web.baseUrl;
     const login = await fetch(origin + "/api/auth/login", { method: "POST", headers: { origin, "content-type": "application/json" },

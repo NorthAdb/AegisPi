@@ -24,8 +24,6 @@ async function spawnStage2Formal(opts: {
       path.resolve("src/index.ts"),
       "--stage",
       "2",
-      "--ui-mode",
-      "stage2",
       "--data-dir",
       opts.dataDir,
       "--port",

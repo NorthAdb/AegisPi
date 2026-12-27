@@ -127,7 +127,7 @@ try {
     dataDir, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
   });
-  web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+  web = await startWebServer({ host, port: 0, consoleToken: token });
   browser = await launchReliableHeadlessBrowser();
   const { cdp } = browser;
   await watchConsole(cdp);

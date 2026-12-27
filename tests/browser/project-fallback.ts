@@ -342,7 +342,7 @@ try {
     smtpConfig:{host:"127.0.0.1",port:9,fromAddress:"fixture@local.test"},
     modelSlots:[{...slot,slotName:"router",modelId:router},{...slot,slotName:"summary",modelId:summary,pool:"summary"}] });
   try {
-    const web = await startWebServer({ host, uiMode:"stage2", port:0, consoleToken:tokens.owner });
+    const web = await startWebServer({ host, port:0, consoleToken:tokens.owner });
     try {
       await cdp.send("Page.navigate", { url:web.baseUrl });
       await login(tokens.owner);

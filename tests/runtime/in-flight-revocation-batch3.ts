@@ -688,7 +688,7 @@ async function runController() {
         smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "agent@example.test", tlsMode: "none" },
       });
       const token = "a13-visibility-audit-token-001";
-      const web = await startWebServer({ host, uiMode: "stage2", port: 0, consoleToken: token });
+      const web = await startWebServer({ host, port: 0, consoleToken: token });
       try {
         const conv = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
         const convId = String(conv.id);

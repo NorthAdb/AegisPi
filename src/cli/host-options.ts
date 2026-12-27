@@ -24,8 +24,9 @@ export function parseHostOptions(argv: string[], env: NodeJS.ProcessEnv) {
   const stageRaw = args["stage"] ?? env["AEGISPI_STAGE"] ?? "1";
   const stage = parseStageProfile(stageRaw);
   const stageTwo = hasStageTwoCapabilities(stage);
-  const uiMode: "stage1" | "stage2" =
-    args["ui-mode"] === "stage2" ? "stage2" : args["ui-mode"] === "stage1" ? "stage1" : stageTwo ? "stage2" : "stage1";
+  if (argv.some(arg => arg === "--ui-mode" || arg.startsWith("--ui-mode="))) {
+    throw new Error("Remove --ui-mode. AegisPi now serves a single console.");
+  }
   const webDistDir = args["web-dist"] ?? env["AEGISPI_WEB_DIST"] ?? path.resolve("web/dist");
   const mobileHttpsOrigin = args["mobile-https-origin"] ?? env["AEGISPI_MOBILE_HTTPS_ORIGIN"];
   const dataDir = path.resolve(args["data-dir"] ?? env["AEGISPI_DATA_DIR"] ?? (process.platform === "win32" && env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, "AegisPi") : "data"));
@@ -36,5 +37,5 @@ export function parseHostOptions(argv: string[], env: NodeJS.ProcessEnv) {
   if (backupOperations.some((key) => !args[key] || args[key] === "true")) {
     throw new Error("A paired backup directory is required.");
   }
-  return { args, stage, stageTwo, uiMode, webDistDir, mobileHttpsOrigin, dataDir };
+  return { args, stage, stageTwo, webDistDir, mobileHttpsOrigin, dataDir };
 }

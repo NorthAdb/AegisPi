@@ -29,7 +29,6 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
 
   app.use("/api/operator-settings", checkOperatorSettings);
   app.use("/api/operator-settings/*", checkOperatorSettings);
-  app.use("/api/operator/settings", checkOperatorSettings);
   const checkWorkspaceOperator: typeof checkOperatorSettings = async (c, next) => {
     if (!canManageSettings(c.get("authSession").principalId) || config.host.config.egressPolicy?.stage !== 3) {
       return c.json({ error: "workspace_forbidden" }, 403);
@@ -97,7 +96,6 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
       webSearch: config.host.config.webSearch?.status(), customMcpAvailable: Boolean(config.host.customMcp) };
   };
   app.get("/api/operator-settings", (c) => c.json(operatorSettingsResponse()));
-  app.get("/api/operator/settings", (c) => c.json(operatorSettingsResponse()));
   app.put("/api/operator-settings/web-search", bodyLimit({ maxSize: 4096 }), async (c) => {
     const search = config.host.config.webSearch;
     if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
@@ -125,7 +123,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
       return c.json({ ok: false, error: code }, 502);
     }
   });
-  for (const route of ["/api/operator-settings", "/api/operator/settings"]) app.patch(route, bodyLimit({ maxSize: 4096 }), async (c) => {
+  app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
     if (input && typeof input === "object" && "trustProfile" in input && input.trustProfile === "strict" &&

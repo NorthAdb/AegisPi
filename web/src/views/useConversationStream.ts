@@ -7,6 +7,7 @@ export function useConversationStream(
   setChatError: (message: string | null) => void, setChatFeedback: (message: string | null) => void,
 ) {
   const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
+  const [clockOffset, setClockOffset] = useState(0);
   const [sseStatus, setSseStatus] = useState("正在同步对话…");
   const selectionGenRef = useRef(0);
   const refresh = useRef<() => Promise<boolean>>(async () => false);
@@ -55,6 +56,7 @@ export function useConversationStream(
       }
 
       const snap = result.data;
+      setClockOffset((snap.serverNow ?? Date.now()) - Date.now());
       setSnapshot(snap);
       let instance = snap.streamInstanceId;
       let lastSeq = snap.seq ?? 0;
@@ -97,5 +99,5 @@ export function useConversationStream(
     };
   }, [principalId, conversationId, epoch, setChatError, setChatFeedback]);
 
-  return { snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot: () => refresh.current() };
+  return { clockOffset, snapshot, setSnapshot, sseStatus, selectionGenRef, reloadSnapshot: () => refresh.current() };
 }

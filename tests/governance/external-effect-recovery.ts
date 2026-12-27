@@ -35,7 +35,6 @@ async function spawnHostProcess(opts: {
     LOCKED_NODE_EXE,
     [
       entry,
-      "--ui-mode", "stage2",
       "--data-dir",
       opts.dataDir,
       "--port",

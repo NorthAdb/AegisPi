@@ -35,7 +35,7 @@ writeAuditEvent(db, {
 assert.equal(listAuthorizedAuditLog(db, { principalId: "other", activeRuntimeEpoch: runtimeEpoch }).items.length, 0);
 
 for (const stage of [1, 2] as const) {
-  const web = await startWebServer({ port: 0, uiMode: stage === 1 ? "stage1" : "stage2",
+  const web = await startWebServer({ port: 0,
     defaultPrincipalId: "configured-owner", consoleTokens: { owner: "synthetic-test-token" }, now: () => now,
     host: { govDb: db, runtimeEpoch, config: { egressPolicy: { stage } }, onConversationChange: () => () => {} } as unknown as AegisHostRuntime,
   });

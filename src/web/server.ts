@@ -44,8 +44,7 @@ import {
   type MobileHttpsConfig,
 } from "./auth.ts";
 import { ConversationProjectionHub } from "./projection.ts";
-import { readStaticDistFile, STAGE2_CONSOLE_CSP } from "./static.ts";
-import { renderMinimalView1Html } from "./view1.ts";
+import { readStaticDistFile, CONSOLE_CSP } from "./static.ts";
 import { registerConversationWrites } from "./conversation-writes-routes.ts";
 import { registerApprovalActions } from "./approval-actions-routes.ts";
 import { registerAttachments } from "./attachments-routes.ts";
@@ -111,9 +110,7 @@ export interface WebServerConfig {
   host: AegisHostRuntime;
   bindHost?: string;
   port?: number;
-  /** UI profile: "stage1" serves minimal View 1 HTML; "stage2" serves built Vite+React+Tailwind web/dist. */
-  uiMode?: "stage1" | "stage2";
-  /** Directory containing built frontend assets (defaults to web/dist in stage2). */
+  /** Directory containing built frontend assets (defaults to web/dist). */
   webDistDir?: string;
   /** Optional explicit Mobile HTTPS profile (__Host- Secure cookie + exact trusted HTTPS Origin). */
   mobileHttps?: MobileHttpsConfig;
@@ -182,8 +179,7 @@ export interface RunningWebServer {
 
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
-  const uiMode = config.uiMode ?? "stage1";
-  const workflowEnabled = uiMode === "stage2" && hasStageTwoCapabilities(config.host.config.egressPolicy?.stage);
+  const workflowEnabled = hasStageTwoCapabilities(config.host.config.egressPolicy?.stage);
   const webDistDir = path.resolve(config.webDistDir ?? "web/dist");
   const mobileHttps = validateMobileHttpsConfig(config.mobileHttps);
   const cookieName = sessionCookieNameFor(mobileHttps.enabled);
@@ -198,7 +194,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   // G1: Build host-bound principal credentials map; refuse startup if no token configured!
   const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
   const canManageSettings = (principalId: string) =>
-    uiMode === "stage2" && Boolean(config.operatorSettings) && principalId === defaultPrincipalId;
+    Boolean(config.operatorSettings) && principalId === defaultPrincipalId;
   const principalCredentials = [...resolveConsoleCredentials(defaultPrincipalId, config.consoleToken, config.consoleTokens)]
     .map(([principalId, token]) => ({ principalId, token }));
   if (principalCredentials.length === 0) {
@@ -535,38 +531,30 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   });
 
   app.get("/", (c) => {
-    if (uiMode === "stage2") {
-      const idx = readStaticDistFile(webDistDir, "index.html");
-      if (idx.ok) {
-        c.header("content-security-policy", STAGE2_CONSOLE_CSP);
-        c.header("cache-control", "no-store");
-        c.header("x-content-type-options", "nosniff");
-        return c.body(new Uint8Array(idx.body), 200, { "content-type": idx.contentType });
-      }
-      return c.text("Stage 2 frontend build (web/dist/index.html) not found. Run npm --prefix web run build.", 503);
+    const idx = readStaticDistFile(webDistDir, "index.html");
+    if (idx.ok) {
+      c.header("content-security-policy", CONSOLE_CSP);
+      c.header("cache-control", "no-store");
+      c.header("x-content-type-options", "nosniff");
+      return c.body(new Uint8Array(idx.body), 200, { "content-type": idx.contentType });
     }
-    c.header(
-      "content-security-policy",
-      "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'",
-    );
-    return c.html(renderMinimalView1Html());
+    return c.text("Console frontend build (web/dist/index.html) not found. Run npm --prefix web run build.", 503);
   });
 
   for (const route of ["/assets/*", "/icons/*", "/manifest.json", "/sw.js", "/offline.html", "/theme-init.js"]) {
     app.get(route, (c) => {
-      if (uiMode !== "stage2") return c.text("Not found", 404);
       const assetRel = c.req.path.slice(1);
       const file = readStaticDistFile(webDistDir, assetRel);
       if (!file.ok) return c.text("Asset not found", 404);
       c.header("x-content-type-options", "nosniff");
       if (assetRel === "sw.js") {
-        c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+        c.header("content-security-policy", CONSOLE_CSP);
         c.header("cache-control", "no-cache");
       } else {
         c.header("x-aegispi-static", "1");
         c.header("cache-control", assetRel.startsWith("assets/")
           ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate");
-        if (assetRel === "offline.html") c.header("content-security-policy", STAGE2_CONSOLE_CSP);
+        if (assetRel === "offline.html") c.header("content-security-policy", CONSOLE_CSP);
       }
       return c.body(new Uint8Array(file.body), 200, { "content-type": file.contentType });
     });
@@ -580,7 +568,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
   app.get("/api/health", (c) => {
     return c.json({
       health: config.host.health,
-      uiMode,
       mobileHttpsEnabled: mobileHttps.enabled,
       acceptingCommands: config.host.isAcceptingCommands,
       runtimeEpoch: config.host.runtimeEpoch,
@@ -660,7 +647,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       principalId: session.principalId,
       expiresAt: session.expiresAt,
       activeRuntimeEpoch: config.host.runtimeEpoch,
-      uiMode,
       mobileHttpsEnabled: mobileHttps.enabled,
       canManageSettings: canManageSettings(session.principalId),
       canManageWorkspace: canManageSettings(session.principalId) && config.host.config.egressPolicy?.stage === 3,

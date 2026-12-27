@@ -26,6 +26,7 @@ export function statusBadgeTone(label: string): string {
 interface InlineApprovalCardProps {
   principalId: string;
   proposal: ProposalView;
+  clockOffset: number;
   onUpdated: () => Promise<void> | void;
   onJumpToConversation?: (conversationId: string) => void;
   showJumpButton?: boolean;
@@ -34,6 +35,7 @@ interface InlineApprovalCardProps {
 export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
   principalId,
   proposal,
+  clockOffset,
   onUpdated,
   onJumpToConversation,
   showJumpButton,
@@ -46,7 +48,25 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
   const initialTo = Array.isArray(payload["to"]) ? (payload["to"] as unknown[]).map(String).join(", ") : "";
   const sender = typeof payload["smtpSender"] === "string" ? payload["smtpSender"] : null;
 
-  const isPending = proposal.approvalState === "PENDING" && !proposal.expired;
+  // The host decides validity. Keep an idle, open card from offering an
+  // expired action even if no further events arrive during its lifetime.
+  const pending = proposal.approvalState === "PENDING" && !proposal.expired;
+  const [elapsedId, setElapsedId] = useState<string>();
+  const deadline = proposal.expiresAt - clockOffset;
+  useEffect(() => {
+    if (!pending) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function check() {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) timer = setTimeout(check, Math.min(remaining, 2_147_483_647));
+      else setElapsedId(proposal.approvalId);
+    }
+    check();
+    return () => clearTimeout(timer);
+  }, [deadline, pending, proposal.approvalId]);
+  const elapsed = pending && elapsedId === proposal.approvalId;
+  const label = elapsed ? "已过期" : proposal.uiStatusLabel;
+  const isPending = pending && !elapsed;
   const editable = isEmail && isPending && !proposal.draftRedacted;
   const storage = draftKey(principalId, proposal.runtimeEpoch, proposal.conversationId, "approval", proposal.proposalId);
   // A receipt belongs to the mounted card and login that initiated it.
@@ -83,11 +103,11 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
     setDraft(next);
   };
   useEffect(() => {
-    if (!editable) {
+    if (!editable && (!elapsed || proposal.draftRedacted)) {
       clearDraft(storage);
       setDraft(null);
     }
-  }, [editable, storage]);
+  }, [editable, elapsed, proposal.draftRedacted, storage]);
 
   const canApprove = isPending && !dirty && !busy && !proposal.draftRedacted && proposal.hasChallenge;
 
@@ -184,7 +204,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
     <Card
       data-approval-card={proposal.approvalId}
       data-proposal-id={proposal.proposalId}
-      data-approval-state={proposal.approvalState}
+      data-approval-state={elapsed ? "EXPIRED" : proposal.approvalState}
       data-effect-state={proposal.effect?.state ?? ""}
       className="inline-governance space-y-3"
     >
@@ -199,9 +219,9 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
           </span>
           <span
             data-ui-status-label
-            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusBadgeTone(proposal.uiStatusLabel)}`}
+            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusBadgeTone(label)}`}
           >
-            {proposal.uiStatusLabel}
+            {label}
           </span>
           <span className="font-mono text-[10px] text-muted">
             rev {proposal.revision} · hash {proposal.actionHash.slice(0, 12)}
