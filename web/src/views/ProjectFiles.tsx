@@ -7,6 +7,12 @@ export type Directory = {bound:true;local?:boolean;remember?:boolean;results?:bo
 type Page = {hits:(FileRef & {artifact:boolean})[];nextOffset:number|null;skipped:number};
 type Preview = {user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
 
+const testStatus: Record<string, string> = {
+  pending: "等待执行回执", exited: "主进程已退出", denied: "未获准启动",
+  not_started: "未确认派发，不会自动重试", cancelled: "已请求停止", closed: "宿主关闭时停止",
+  revoked: "许可失效，已请求停止", timeout: "已到执行时限", blocked: "已拦截重复派发",
+};
+
 export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   directory:Directory;identity:{conversationId:string;runtimeEpoch:string;projectId:string;revision:number};
   disabled:boolean;refresh:()=>void;reference:(file:FileRef)=>void;
@@ -60,9 +66,10 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
       {directory.bound && directory.local ? <>
         <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
-        {receipt && <p role="status">最近测试 · {receipt.status==="pending"?"等待执行回执":receipt.status==="exited"?"主进程已退出":receipt.status==="unknown"?"执行结果不明，请先核查产物，系统不会重发":receipt.status==="not_started"?"未确认派发，不会自动重试":"状态 "+receipt.status}
+        {receipt && <p role="status">最近测试 · {testStatus[receipt.status] ?? "执行结果不明，请先核查产物，系统不会重发"}
           {receipt.code!==undefined && " · 退出码 "+receipt.code}
-          {receipt.cleanup && (receipt.cleanup==="verified"?" · 后代已核实":" · 后代状态未核实")}
+          {receipt.cleanup && (receipt.cleanup==="verified"?" · 后代已核实":
+            ["not-started","not_started"].includes(receipt.cleanup)?" · 未启动":" · 后代状态未核实")}
           {receipt.passed!==undefined && " · 测试报告通过 "+receipt.passed+"，失败 "+receipt.failed}</p>}
         <div className="flex flex-wrap gap-3 text-accent">
           <button type="button" onClick={()=>void choose("directoryStopDelegate")}>撤销账户委托</button>

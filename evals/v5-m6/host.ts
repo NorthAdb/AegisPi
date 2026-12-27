@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
-import { openCognitiveFixture, owner, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
+import { eventually, openCognitiveFixture, owner, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
 import { createProjectStore } from "../../src/governance/project-store.ts";
 
 import { projectSources } from "../../src/runtime/project-sources.ts";
@@ -169,22 +169,92 @@ try {
         .get(projectId,conversationId);
       assert(next && !host.canUseTool(String(next.source_id),"read") && !host.canUseTool(String(next.source_id),"project_test"));
     }
-    if (!browser) {
-      const next = await host.createManagedConversation();
-      const second = String(next.id);
-      const source = (await post("projects/search",{kind:"conversation",exactId:second})).sources[0];
-      await post("projects/save",{action:"link",receipt:"next",projectId,expectedRevision:3,
-        source:{kind:"conversation",id:second,version:source.version}});
-      const select = {...selection,revision:4,trust:"remember",results:false};
-      const context = (selection:object)=>post("projects/context",{conversationId:second,runtimeEpoch,selection});
-      const {directory:remember} = await context({...select,mode:"directoryPreview"});
-      await context({...select,mode:"directoryAllow",read:true,disclose:true,acceptAccountRisk:true,
-        fingerprint:remember.fingerprint});
-      const one = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
-      const two = directoryPin(managedRecord(db,runtimeEpoch,second)!);
-      assert.deepEqual(one.binding,two.binding);
-      assert.notEqual(one.read,two.read);
-      assert.notEqual(one.local!.delegate,two.local!.delegate);
+    const next = await host.createManagedConversation();
+    const second = String(next.id);
+    const source = (await post("projects/search",{kind:"conversation",exactId:second})).sources[0];
+    const {revision} = await post("projects/save",{action:"link",receipt:"next",projectId,expectedRevision:store.get(owner,projectId).revision,
+      source:{kind:"conversation",id:second,version:source.version}});
+    if (!browser) assert.equal(revision,4);
+    const select = {...selection,revision,trust:"remember",results:false};
+    const context = (selection:object)=>post("projects/context",{conversationId:second,runtimeEpoch,selection});
+    const {directory:remember} = await context({...select,mode:"directoryPreview"});
+    await context({...select,mode:"directoryAllow",read:true,disclose:true,acceptAccountRisk:true,
+      fingerprint:remember.fingerprint});
+    const one = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
+    const two = directoryPin(managedRecord(db,runtimeEpoch,second)!);
+    assert.deepEqual(one.binding,two.binding);
+    assert.notEqual(one.read,two.read);
+    assert.notEqual(one.local!.delegate,two.local!.delegate);
+    if (long || browser) writeFileSync(join(root,"blocked.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1');");
+    const holdTest = (cut:string)=>fake.queue({clear:true,scripts:[
+      {kind:"tool_call",modelId:router,holdBarrierKey:cut,holdUntilRelease:true,
+        toolCall:{name:"project_test",id:cut,arguments:{file:"blocked.test.cjs"}}},
+      {kind:"text",modelId:router,text:"blocked"}]});
+    const noLaunch = () => {
+      assert(!existsSync(join(root,"unexpected-launch")));
+      assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+    };
+    if (browser) {
+      const { MinimalCdpClient } = await import("../../tests/support/cli-helpers.ts");
+      const { clickConsole } = await import("../../tests/support/browser-evidence.ts");
+      const endpoint = "http://127.0.0.1:"+browser.debugPort+"/json";
+      const target = await (await fetch(endpoint+"/new?about:blank",{method:"PUT"})).json();
+      const tab = await MinimalCdpClient.connect(target.webSocketDebuggerUrl);
+      await holdTest("close-tab");
+      try {
+        await tab.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
+        await tab.send("Page.navigate",{url:app.origin});
+        await tab.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+        await tab.send("Page.bringToFront");
+        await clickConsole(tab,'[data-conversation-item="'+second+'"]');
+        await tab.waitFor("document.querySelector('[data-managed-files] summary')?.textContent.includes('可信本机')");
+        assert.equal(await tab.evalJs("document.visibilityState"),"visible");
+        await clickConsole(tab,"[data-chat-input]");
+        await tab.send("Input.insertText",{text:"check after close"});
+        await clickConsole(tab,"[data-action=send-chat]");
+        assert((await fake.waitBarrier("close-tab",10000)).arrived);
+        assert(host.canUseTool(second,"project_test"));
+        const closed = await browser.cdp.send<{success:boolean}>("Target.closeTarget",{targetId:target.id});
+        assert(closed.success);
+        await new Promise(resolve=>setTimeout(resolve,16000));
+        assert(!(await (await fetch(endpoint+"/list")).json()).some((t:{id:string})=>t.id===target.id));
+        assert(!host.canUseTool(second,"project_test"));
+      } finally { tab.close(); await fake.releaseBarrier("close-tab"); }
+      await next.waitForIdle(ctx);
+      noLaunch();
+      const page = browser.cdp;
+      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"analysis draft");
+      console.log("PASS closed tab, other draft retained, no dispatch");
+
+      // A fresh explicit task on the remembered binding. Stop only after the child has actually run.
+      const marker = join(root,"started");
+      writeFileSync(join(root,"slow.test.cjs"),"require('node:fs').appendFileSync('started','x'); setTimeout(()=>{},25000);");
+      const beforeStop = (await fake.stats()).totalPhysicalRequests;
+      await fake.queue({clear:true,scripts:[{kind:"tool_call",modelId:router,
+        toolCall:{name:"project_test",id:"stop-now",arguments:{file:"slow.test.cjs"}}}]});
+      // The second conversation was created directly by the host after this tab loaded.
+      await page.send("Page.bringToFront");
+      await page.send("Page.reload");
+      await page.waitFor("document.querySelector('[data-chat-input]')?.value==='analysis draft'");
+      await clickConsole(page,'[data-conversation-item="'+second+'"]');
+      await page.waitFor("document.querySelector('[data-managed-files] summary')?.textContent.includes('可信本机')");
+      await clickConsole(page,"[data-chat-input]");
+      await page.send("Input.insertText",{text:"run a fresh test"});
+      await clickConsole(page,"[data-action=send-chat]");
+      await eventually(async()=>existsSync(marker),15000);
+      await clickConsole(page,"[data-action=abort-generation]");
+      await next.waitForIdle(ctx);
+      const receipt = db.prepare("SELECT action FROM project_receipts WHERE receipt GLOB 'local/*' ORDER BY rowid DESC LIMIT 1").get();
+      assert.match(String(receipt?.action),/^local_cancelled_verified(\/-?\d+)?$/);
+      await page.send("Page.reload");
+      await page.waitFor("['已请求停止','后代已核实'].every(label=>document.querySelector('[data-managed-files]')?.textContent.includes(label))");
+      assert.equal((await fake.stats()).totalPhysicalRequests,beforeStop+1);
+      assert.equal(readFileSync(marker,"utf8"),"x");
+      console.log("PASS stopped after child start, one dispatch, no automatic retry",receipt);
+      store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
+        choice:{kind:"revoke",grantId:one.local!.delegate}});
+      assert(!can("project_test"));
+    } else {
       await post("auth/logout",{});
       assert(!can("read"));
       await app.close();
@@ -208,10 +278,8 @@ try {
       }
       assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
       if (long) {
-        writeFileSync(join(root,"blocked.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1');");
         for (const cut of ["silence","logout"]) {
-          await fake.queue({clear:true,scripts:[{kind:"tool_call",modelId:router,holdBarrierKey:cut,holdUntilRelease:true,
-            toolCall:{name:"project_test",id:cut,arguments:{file:"blocked.test.cjs"}}},{kind:"text",modelId:router,text:"blocked"}]});
+          await holdTest(cut);
           await nextChat(cut);
           try {
             assert((await fake.waitBarrier(cut,10000)).arrived);
@@ -221,8 +289,7 @@ try {
             assert(!app.host.canUseTool(second,"project_test"));
           } finally { await fake.releaseBarrier(cut); }
           await reopened!.waitForIdle(ctx);
-          assert(!existsSync(join(root,"unexpected-launch")));
-          assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+          noLaunch();
           console.log("PASS no launch after",cut);
           if (cut==="logout") {
             cookie = "";
@@ -264,11 +331,6 @@ try {
       await context({mode:"directoryStopDelegate",projectId,revision:5});
       assert(!app.host.canUseTool(second,"read"));
       console.log("PASS same binding, distinct grants, logout, restart, once denied, remember twice, revoke");
-    } else {
-    const pin = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
-    store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
-      choice:{kind:"revoke",grantId:pin.local!.delegate}});
-    assert(!can("project_test"));
     }
     } finally { await browser?.close(); }
   } finally { await app.close(); }
