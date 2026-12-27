@@ -501,6 +501,14 @@ Windows 环境同上。使用独立临时目录、回环替身、合成项目和
 
 Windows review `node check-perf.cjs <f3 g0 perf perf2 l4 gate2 win 各日志>` 退出 0，记录器因引号未追加退出码，凭工具结果补录。独立逐字核对原测试仅两项上限变化，CI 三处现行指纹一致。对四组旧失败用原始数组复算分位，对三组成功复查样本和零额外请求。七组在新口径内，仅为观察。foundation `node tests/suites/regression.ts --check-foundation` 退出 0。
 
+### M7 · V04 / V22 跨版压缩
+
+从 ab48b58 继续，平台、隔离与工具链同上。Windows cross、WSL crossLinux 串行执行 `node evals/v5-m7/compact-recovery.ts <M0 ffd101c 独立旧检出>`，均退出 0。Windows type `npm run typecheck` 退出 0。复用 M1 的旧锁校验、配对备份、验备与空目录恢复。检查两端 pi-ai 和 pi-durable 模块路径分别来自 1.10.0 和 1.12.0。
+
+旧版三次问答完成，通过真实 HTTP 入口发起手动压缩，摘要请求到达回环替身且含目标后强杀旧进程。v26 接手新增一次摘要，重开零新增。上下文含一份恢复摘要和近期失败标记，未包含中断响应。两端另用 `node check-cross.cjs <合成目录>` 只读核查两份治理库和请求 JSONL，均退出 0。v25 原四行按请求身份、用途、金额与状态保持一致，旧摘要 HELD 100，v26 共五行累计结算 240，其中恢复摘要 60。完整性和外键正常。仅测无额外来源的压缩重试，不推断外部操作可重发。旧九组独立保留，未在此批复跑。
+
+AC-03、04、17 复用 Durable 的原切点和任务恢复、已有认知子进程与传输屏障，无第二份检查点或业务恢复器。独立旧锁是运行前提，不计入自足增量。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛
