@@ -63,7 +63,7 @@ export function VaultBrowser({ selectedPath, focusSelection = false }: { selecte
     void cognitiveApi.tree(section).then(({ data }) => {
       if (!active) return;
       if (data.ok) setRootFiles(data.files.map((entry) => entry.relPath));
-      else setError("无法浏览 Vault，请检查标准信任档与 Vault 设置。");
+      else setError("无法浏览 Vault，请检查Vault 设置与访问权限。");
     }).catch(() => { if (active) setError("无法载入 Vault。"); })
       .finally(() => { if (active) setLoadingTree(false); });
     return () => { active = false; };

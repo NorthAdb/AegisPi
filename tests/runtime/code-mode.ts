@@ -175,8 +175,8 @@ try {
   }
   await active.close();
   host = undefined;
-  for (const [enabled,standard,expected] of [[false,true,false],[undefined,false,false],[undefined,true,true]] as const) {
-    host = await AegisHostRuntime.start({...config,standardProfile:()=>standard,codeModeEnabled:enabled});
+  for (const [enabled,expected] of [[false,false],[undefined,true]] as const) {
+    host = await AegisHostRuntime.start({...config,codeModeEnabled:enabled});
     const conv = await host.createManagedConversation();
     assert.equal(host.canUseTool(String(conv.id),"codemode"),expected);
     assert.deepEqual({...(await host.harness.snapshot(CodemodeStoreDoc,aggregation.id,context))?.values},{});

@@ -179,7 +179,7 @@ export function WikiSearchPanel({ settingsOpen, focusRequest }: { settingsOpen: 
         setError({ kind: "forbidden", message: "当前身份、Vault 绑定或信任档无权检索此资料。" });
       } else if (status === 404) {
         clearSensitiveResults(false);
-        setError({ kind: "error", message: "知识库检索服务暂不可用，请检查 Vault 与标准信任档配置。" });
+        setError({ kind: "error", message: "知识库检索服务暂不可用，请检查 Vault 配置与访问权限。" });
       } else if (status === 429 || status === 409) {
         setError({ kind: "error", message: status === 429 ? "其他检索正在进行，请稍后重试。" :
           "资料或访问权限已变化，请重新检索。", canRetrySearch: true });

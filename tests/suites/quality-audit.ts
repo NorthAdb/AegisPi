@@ -6,11 +6,11 @@ import { listOperatorModelCatalog, resolveOperatorModel } from "../../src/runtim
 const catalog = listOperatorModelCatalog();
 const models = catalog.flatMap(p => p.models);
 const supported = models.filter(m => m.apiKeySupported);
-const removed = ["gpt-4", "gpt-4-turbo"].map(id => resolveOperatorModel("openai", id, "", "standard") === null);
+const removed = ["gpt-4", "gpt-4-turbo"].map(id => resolveOperatorModel("openai", id, "") === null);
 console.log({ providers: catalog.length, models: models.length, supported: supported.length, removed,
   zeroRates: supported.filter(m => m.cost.input === 0 && m.cost.output === 0).length });
 const resolved = catalog.flatMap(p => p.models.filter(m => m.apiKeySupported)
-  .map(m => resolveOperatorModel(p.id, m.id, "", "standard")));
+  .map(m => resolveOperatorModel(p.id, m.id, "")));
 console.log({ rejectedDefault: resolved.filter(m => !m).length,
   zeroSchedules: resolved.filter(m => m && m.priceSchedule.inputPerMTokMu === 0 &&
     m.priceSchedule.outputPerMTokMu === 0).length });

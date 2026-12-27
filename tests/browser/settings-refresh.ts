@@ -29,11 +29,11 @@ try {
   }
   const operatorSettings = openOperatorSettings(dataDir, {
     defaults: { routerModelId: "fixture", workerModelId: "fixture", routerMaxTokens: 4096, workerMaxTokens: 4096,
-      gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot: a },
+      gmailMailbox: null, githubWritesEnabled: false, vaultRoot: a },
     modelChoices: ["fixture"], outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false, minimumBudgetMu: () => 1,
     validateVaultRoot(value) {
-      if (value !== a && value !== b) throw Error("invalid_vault_root");
+      if (value !== null && value !== a && value !== b) throw Error("invalid_vault_root");
       return value;
     },
   });
@@ -81,7 +81,15 @@ try {
   assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"), false);
   assert.equal(await cdp.evalJs("document.querySelector('[data-action=empty-chat-input]').value"), "尚未配置时保留这条草稿");
   await captureConsole(cdp, evidenceDir, "local-without-model");
-  // Hold a real Standard response from before the change until Strict is active.
+  async function changeVault(value: string) {
+    await click("input[placeholder=AegisWiki]");
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", modifiers: 2, commands: ["selectAll"] });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: 2 });
+    if (value) await cdp.send("Input.insertText", { text: value });
+    else await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await click("form:has(input[placeholder=AegisWiki]) button[type=submit]");
+  }
+  // Delay a bound response until the Vault has been detached.
   await cdp.evalJs(`(() => {
     const fetch = window.fetch.bind(window);
     window.fetch = async (...args) => {
@@ -97,17 +105,17 @@ try {
   await click("[data-nav-view=workspace]");
   await cdp.waitFor("window.releaseOld && !!document.querySelector('[data-radar-section]')");
   await settings();
-  await click("input[name=trust-profile][value=strict]");
+  await changeVault("");
   await close();
-  await cdp.waitFor("window.freshAccess === 'read' && !document.querySelector('[data-radar-section]')");
+  await cdp.waitFor("window.freshAccess === 'none' && !document.querySelector('[data-radar-section]')");
   await cdp.evalJs("window.releaseOld()");
-  await captureConsole(cdp, evidenceDir, "strict");
+  await captureConsole(cdp, evidenceDir, "unbound");
   assert.equal(await cdp.evalJs("!!document.querySelector('[data-radar-section]')"), false);
-  assert.equal(operatorSettings.get().active.trustProfile, "strict");
+  assert.equal(operatorSettings.get().active.vaultRoot, null);
   await settings();
-  await click("input[name=trust-profile][value=standard]");
+  await changeVault(a);
   await close();
-  await cdp.waitFor("window.freshAccess === 'standard' && !!document.querySelector('[data-radar-section]')");
+  await cdp.waitFor("window.freshAccess === 'capture' && !!document.querySelector('[data-radar-section]')");
   await click("[data-vault-toggle]");
   await cdp.waitFor("document.querySelector('[data-vault-browser]')?.innerText.includes('first.md')");
   await click("[data-action=open-topics]");
@@ -150,7 +158,7 @@ try {
   console.log("PASS session expiry, explicit login, logout, reopen and login without replay");
   assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM chat_commands").get()?.n, 0);
   assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
-  console.log("PASS Standard to Strict and back, late Standard response, Vault A to B, project draft, zero reservations");
+  console.log("PASS detach and rebind, late Vault response, Vault A to B, project draft, zero reservations");
 } finally {
   await browser?.close();
   await web?.close();

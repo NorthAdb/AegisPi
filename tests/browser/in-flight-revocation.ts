@@ -122,8 +122,7 @@ const token = "v411-browser-e2e-token-001";
 const operatorSettings = openOperatorSettings(dataDir, {
   defaults: {
     routerModelId: "m1", workerModelId: "m1", routerMaxTokens: 512, workerMaxTokens: 512,
-    gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard",
-  },
+    gmailMailbox: null, githubWritesEnabled: false, },
   modelChoices: ["m1"],
   outputLimits: { router: 512, worker: 512 },
   gmailMailboxes: [],

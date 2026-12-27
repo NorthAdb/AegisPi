@@ -31,7 +31,7 @@ export async function eventually<T>(read: () => Promise<T | undefined | false>, 
   throw new Error("fixture condition timed out");
 }
 
-type RadarFixture = { handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; strict?: boolean; imap?: ImapEndpointConfig };
+type RadarFixture = { handoff?:boolean; onReservationRecorded?: (info: { purpose: string }) => void; now: number; unbound?: boolean; imap?: ImapEndpointConfig };
 export const fixtureImapSecret = "SYNTHETIC_RADAR_IMAP";
 
 export async function openCognitiveFixture(dataDir: string, vaultRoot: string, baseUrl: string, webOrigin?: string,
@@ -45,7 +45,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 };
   const egressPolicy = { allowedRemoteModelHosts: live ? [new URL(baseUrl).hostname] : [] };
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
-    preferences: () => ({ trustProfile: radar?.strict ? "strict" : "standard", vaultRoot }) });
+    preferences: () => ({ vaultRoot: radar?.unbound ? null : operatorSettings.get().active.vaultRoot }) });
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl],
     allowedModelIds: [...new Set(roles.map(([, id]) => id))], priceVersion: priceSchedule.priceVersion },
     live?.key ?? "SYNTHETIC_COGNITIVE_MODEL", egressPolicy);
@@ -59,10 +59,11 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   ensureVaultStructure(vaultRoot, dataDir);
   const operatorSettings = openOperatorSettings(dataDir, {
     defaults: { routerModelId: roles[0][1], workerModelId: roles[1][1], routerMaxTokens: 4096, workerMaxTokens: 4096,
-      gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot },
+      gmailMailbox: null, githubWritesEnabled: false, vaultRoot },
     modelChoices: roles.map(([, id]) => id), outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
     validateVaultRoot: value => {
+      if (value === null) return null;
       if (value !== vaultRoot) throw Error("invalid_vault_root");
       return vaultRoot;
     },
@@ -70,7 +71,6 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
   host = await AegisHostRuntime.start({
     ...(radar ? { now: () => time!, zone: "UTC", imapEndpoint: imap } : {}),
     dataDir, vault, egressPolicy, onReservationRecorded: radar?.onReservationRecorded,
-    standardProfile: () => !radar?.strict,
     durableExtensions: [cognitive.extension], vaultWorkspace: workspace,
     webFetchFixture: webOrigin ? { loopbackOrigins: [webOrigin] } : undefined,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },

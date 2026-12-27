@@ -39,7 +39,7 @@ const subject = { principalId: "operator", scopeId: "scope:fixture" };
 const runtimeEpoch = ensureActiveEpochAndManifest(db, time).epoch.runtime_epoch;
 ensureScope(db, { scopeId: subject.scopeId, allowedPrincipals: [subject.principalId], allowedTools: [], allowedTargets: [] });
 const workspace = createVaultWorkspace({ owner: subject, dataDir, legacyRoot: () => undefined,
-  preferences: () => ({ trustProfile: "standard", vaultRoot }) });
+  preferences: () => ({ vaultRoot }) });
 const owner = { ...subject, vaultBinding: workspace.binding(db, subject).id };
 const fake = await startFakeModelServer(join(folder, "model"));
 const egressPolicy = {};

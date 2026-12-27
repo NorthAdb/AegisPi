@@ -415,7 +415,6 @@ export type WorkspaceDirectories = {
 export const workspaceDownloadUrl = (relPath: string) => "/api/workspace/files/download?path=" + encodeURIComponent(relPath);
 
 export interface OperatorPreferences {
-  trustProfile: "standard" | "strict";
   vaultRoot?: string | null;
   workspace?: OperatorWorkspace | null;
   taskLimitMu?: number;
@@ -934,7 +933,7 @@ export const api = {
     }),
   logout: () => reqJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   listConversations: (id?: string) =>
-    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "standard" | "read" | "none"; conversationManagement?: boolean }>(
+    reqJson<{ principalId: string; activeRuntimeEpoch: string; conversations: ConversationItem[]; cognitiveAccess?: "capture" | "read" | "none"; conversationManagement?: boolean }>(
       id === undefined ? "/api/conversations" : `/api/conversations?conversationId=${encodeURIComponent(id)}`,
     ),
   searchConversations: (query: string, signal: AbortSignal) =>

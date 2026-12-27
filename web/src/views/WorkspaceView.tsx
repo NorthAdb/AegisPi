@@ -40,7 +40,7 @@ interface WorkspaceViewProps {
   onOpenAuditLog?: (target: { triggerId: string }) => void;
   onOpenWorkspaceSettings?: () => void;
   settingsOpen: boolean;
-  vaultAccess: "standard" | "read" | "none";
+  vaultAccess: "capture" | "read" | "none";
   focusSearch: number;
   vaultPath?: string;
   pinRequest?: number;
@@ -171,7 +171,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
               data-action="open-watch" onClick={() => watch.onTarget("list")}>关注与复查</Button>}
           </PageHeader.Row>
         </PageHeader.Root>
-        {topics && <ProjectPanel key={principalId} vault={vaultAccess === "standard"} initialId={projectId}
+        {topics && <ProjectPanel key={principalId} vault={vaultAccess === "capture"} initialId={projectId}
           restrictions={{
             ...(!research && { research: "当前身份无法打开研究任务。" }),
             ...(!watch && { watch: "当前身份无法打开关注记录。" }),
@@ -185,7 +185,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
 
         {onOpenWorkspaceSettings && (
           <>
-            {vaultAccess === "standard" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
+            {vaultAccess === "capture" && <WikiSearchPanel settingsOpen={settingsOpen} focusRequest={focusSearch} />}
             {vaultAccess !== "none" ? <VaultBrowser key={wikiRequest} selectedPath={vaultPath}
               focusSelection={wikiRequest > 0 && !projectId} /> :
               <p className="text-sm text-muted">绑定知识库后，可在这里浏览资料和检索 Wiki 正文。</p>}
@@ -196,7 +196,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           <WorkspaceFiles inventory={inventory} disclosure={files} openSettings={onOpenWorkspaceSettings} refresh={loadAll} toast={onToast} />
         )}
 
-        {onOpenWorkspaceSettings && vaultAccess === "standard" && (
+        {onOpenWorkspaceSettings && vaultAccess === "capture" && (
           <details className="rounded-xl border border-line bg-canvas p-4" data-radar-section
             onToggle={event => { if (event.currentTarget.open) setRadarVisited(true); }}>
             <summary className="cursor-pointer text-sm font-semibold text-ink">雷达源与网页哨兵配置</summary>
@@ -206,7 +206,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </details>
         )}
 
-        {vaultAccess === "standard" && <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。
+        {vaultAccess === "capture" && <p className="text-xs text-muted">雷达与网页哨兵收集资料，早报汇总当天内容。
           {watch && "要复查某项决定，请用「关注与复查」。"}例程用于定时执行任务。</p>}
         </>}
         {!!pinRequest && <h1>高级设置 · 工具、技能与例程</h1>}

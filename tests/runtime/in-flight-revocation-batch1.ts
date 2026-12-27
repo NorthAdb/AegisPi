@@ -233,7 +233,7 @@ try {
       const vaultFile = path.join(vaultDir, "wiki/topics/Private.md");
       writeFileSync(vaultFile, "---\nsensitivity: private\n---\n# Private\nVault secret note.\n", "utf8");
       const vaultWs = createVaultWorkspace({
-        preferences: () => ({ trustProfile: "standard", vaultRoot: vaultDir }),
+        preferences: () => ({ vaultRoot: vaultDir }),
         dataDir: dataDirA02,
         owner: { principalId: "owner", scopeId: "scope:default" },
         legacyRoot: () => undefined,

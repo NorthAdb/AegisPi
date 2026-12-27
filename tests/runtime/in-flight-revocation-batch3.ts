@@ -547,9 +547,9 @@ async function runController() {
     // ---- A12 & A13: Budget RELEASED/HELD/CHARGED_BOUND/late trusted usage + Visibility Leak Audit + Standard/Strict check ----
     {
       // Standard vs Strict contract check
-      assert.ok(resolveOperatorModel("deepseek", "deepseek-flash", "https://api.deepseek.com", "strict"));
-      assert.ok(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, "standard", { apiMode: "custom-openai", allowLoopback: true }));
-      assert.equal(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, "strict", { apiMode: "custom-openai", allowLoopback: true }), null);
+      assert.ok(resolveOperatorModel("deepseek", "deepseek-flash", "https://api.deepseek.com"));
+      assert.ok(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, { apiMode: "custom-openai", allowLoopback: true }));
+      assert.equal(resolveOperatorModel("custom-openai", "local-m1", srv.baseUrl, { apiMode: "custom-openai", allowLoopback: false }), null);
 
       const dir = path.join(workDir, "a12-a13");
       const dataDir = path.join(dir, "data");

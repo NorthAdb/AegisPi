@@ -175,7 +175,6 @@ export function projectSources(host: AegisHostRuntime, owner: ProjectOwner) {
       const vault = active();
       if (!vault) return null;
       const identity = { ...owner, vaultBinding: vault.id };
-      const standard = vault.trustProfile === "standard";
       if (kind === "material" || kind === "wiki") {
         const item = kind === "material" ? store.getItem(identity, id) : null;
         if (kind === "material" && (!item || (item.status !== "READY" &&
@@ -184,11 +183,10 @@ export function projectSources(host: AegisHostRuntime, owner: ProjectOwner) {
           item ? "item" : "wiki", id);
         const title = item?.title ?? id;
         guard(title);
-        const automatic = standard && item?.status === "READY" && item.injection_warnings_json === "[]" &&
+        const automatic = item?.status === "READY" && item.injection_warnings_json === "[]" &&
           snapshot.coverage !== "truncated" && normalTree(identity, snapshot.versionId);
         return { kind, id, title, version: snapshot.versionId, binding: vault.id, epoch: null, text: snapshot.content, automatic };
       }
-      if (!standard) return null;
       if (kind === "watch" || kind === "watch-event") return watch(identity, id, kind === "watch-event");
       if (kind !== "research") return null;
       const row = db.prepare(`SELECT revision FROM research_tasks WHERE principal_id=? AND scope_id=?

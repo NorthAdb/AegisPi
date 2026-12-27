@@ -301,16 +301,16 @@ try {
   } finally { second?.close(); await drafts.close(); }
 
   mkdirSync(path.join(root,"vault"));
-  const strict = await openCognitiveFixture(path.join(root,"strict"),path.join(root,"vault"),fake.baseUrl,
-    undefined,{ strict:true, now:Date.now() });
+  const detached = await openCognitiveFixture(path.join(root,"detached"),path.join(root,"vault"),fake.baseUrl,
+    undefined,{ unbound:true, now:Date.now() });
   try {
-    await cdp.send("Page.navigate", { url: strict.origin + "/offline.html" });
+    await cdp.send("Page.navigate", { url: detached.origin + "/offline.html" });
     await cdp.waitFor("document.body?.innerText.includes('本机 AegisPi 服务离线')");
     await cdp.evalJs("caches.open('aegispi-static-fixture-old').then(c=>c.put('/api/projects/detail',new Response('严格档隔离标记'))).then(()=>true)");
-    await cdp.send("Page.navigate", { url: strict.origin });
+    await cdp.send("Page.navigate", { url: detached.origin });
     await login(tokens.owner);
     await create("严格档隔离标记");
-    await reviewConsoleThemes(cdp, evidenceDir, "strict-project", "[data-project-picker]");
+    await reviewConsoleThemes(cdp, evidenceDir, "detached-project", "[data-project-picker]");
     await click("[data-action=logout]");
     await login(tokens.observer);
     await checkStorage();
@@ -318,7 +318,7 @@ try {
     assert.equal(await cdp.evalJs("!!document.querySelector('[data-project-new]:disabled')"), true);
     assert.equal(await cdp.evalJs("document.body.innerText.includes('严格档隔离标记')"), false);
     await reviewConsoleThemes(cdp, evidenceDir, "observer-denied", ".project-panel");
-    strict.host.govDb.prepare("UPDATE scopes SET allowed_principals_json=?,scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'")
+    detached.host.govDb.prepare("UPDATE scopes SET allowed_principals_json=?,scope_epoch=scope_epoch+1 WHERE scope_id='scope:default'")
       .run(JSON.stringify(["owner","observer"]));
     await click(".project-panel [data-project-new] + button");
     await cdp.waitFor("!!document.querySelector('[data-project-new]:enabled')");
@@ -328,8 +328,8 @@ try {
     assert.equal((await fake.stats()).totalPhysicalRequests, 0);
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
-    console.log("PASS strict, observer denied then granted, isolated project, conversation only, 0 calls");
-  } finally { await strict.close(); }
+    console.log("PASS detached, observer denied then granted, isolated project, conversation only, 0 calls");
+  } finally { await detached.close(); }
 
   const vault = new HostCredentialVault();
   const router = "fallback-router", summary = "fallback-summary";

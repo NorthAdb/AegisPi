@@ -76,7 +76,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       future:pin.future};
   }
   const slot = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
-  if (!slot?.outboundAuthorized || !config.standardProfile?.() ||
+  if (!slot?.outboundAuthorized ||
       !scopeAllows(db,auth.scopeId,"managed_read") || !scopeAllows(db,auth.scopeId,"managed_find") ||
       db.prepare("SELECT 1 FROM chat_commands WHERE runtime_epoch=? AND conversation_id=?").get(runtimeEpoch,conversationId))
     return request ? denied() : undefined;

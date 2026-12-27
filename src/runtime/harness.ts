@@ -183,7 +183,6 @@ type CandidateSummaryRequest = {
 
 export interface AegisHostConfig {
   codeModeEnabled?: boolean;
-  standardProfile?: () => boolean;
   /** Retain provider affinity when a user branch inherits exactly the current agent configuration. */
   reuseForkProviderSession?: boolean;
   dataDir: string;
@@ -692,8 +691,7 @@ export class AegisHostRuntime {
       const opened = openGovernanceDb(govPath);
       govDb = opened.db;
       if (config.consoleCredentials) synchronizeConsoleTokenFingerprints(govDb, config.consoleCredentials, nowFn());
-      const installCompute = (config.codeModeEnabled === true ||
-        (config.codeModeEnabled === undefined && !!config.standardProfile));
+      const installCompute = config.codeModeEnabled !== false;
       const attachments = new ConversationAttachments(absDataDir, govDb, (value) => {
         const asText = typeof value === "string" ? value : value.toString("latin1");
         const markers = config.vault.registeredSecretMarkersForAudit().concat([...(config.consoleCredentials?.values() ?? [])]);

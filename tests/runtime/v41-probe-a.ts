@@ -14,7 +14,7 @@ const groups = [
   ["complete","queued"],
   ["consumer","result","accepted","midstream"],
 ];
-for (const modes of groups) for (const profile of ["strict", "standard"] as const) {
+for (const modes of groups) {
   const { db } = openGovernanceDb(":memory:");
   const runtimeEpoch = "fixture";
   const auth = { runtimeEpoch, principalId: "one", scopeId: "scope-a", now: Date.now() };
@@ -25,7 +25,7 @@ for (const modes of groups) for (const profile of ["strict", "standard"] as cons
   const modelId = "deepseek-flash";
   const baseUrl = "https://api.deepseek.com";
   const target = { provider, modelId, baseUrl };
-  const verified = resolveOperatorModel(provider, modelId, baseUrl, profile)!;
+  const verified = resolveOperatorModel(provider, modelId, baseUrl)!;
   const vault = new HostCredentialVault();
   const egressPolicy = { allowedRemoteModelHosts: [new URL(baseUrl).hostname] };
   const priceVersion = "fixture";
@@ -173,7 +173,7 @@ for (const modes of groups) for (const profile of ["strict", "standard"] as cons
         const sent = !["dispatch","retry"].includes(mode);
         const visible = mode === "normal" || mode === "queued" || mode === "accepted" ||
           (["stream","complete"].includes(mode) && (id === "pure" || id === "parent"));
-        const label = [profile, id, slot, mode, result.errorMessage].join("/");
+        const label = [provider, id, slot, mode, result.errorMessage].join("/");
         assert.equal(calls - previous, Number(sent), label);
         for (const token of ["probe_text", "probe_reason", "probe_tool"]) {
           assert.equal(events.includes(token), mode !== "complete" && visible, label + token);
@@ -183,6 +183,6 @@ for (const modes of groups) for (const profile of ["strict", "standard"] as cons
       }
     }
   }
-  console.log(profile, "24 project denials, transport controls", attempts, calls, "mock dispatches");
+  console.log(provider, "24 project denials, transport controls", attempts, calls, "mock dispatches");
   db.close();
 }

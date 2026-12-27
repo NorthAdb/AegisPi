@@ -33,15 +33,15 @@ for (const provider of legacyModels.listOperatorModelCatalog()) {
     const next = models.find(item => item.id === model.id);
     if (model.verified) {
       for (const url of model.verifiedEndpoints) {
-        const profile = legacyModels.resolveOperatorModel(provider.id, model.id, url, "strict");
+        const profile = legacyModels.resolveOperatorModel(provider.id, model.id, url);
         assert.ok(profile);
-        assert.deepEqual(resolveOperatorModel(provider.id, model.id, url, "strict"), profile);
+        assert.deepEqual(resolveOperatorModel(provider.id, model.id, url), profile);
         strict++;
       }
     }
     if (!model.apiKeySupported) continue;
     if (!next) {
-      assert.equal(resolveOperatorModel(provider.id, model.id, model.defaultBaseUrl ?? "", "standard"), null);
+      assert.equal(resolveOperatorModel(provider.id, model.id, model.defaultBaseUrl ?? ""), null);
       removed++;
     } else if (JSON.stringify(model.cost) !== JSON.stringify(next.cost)) changedCost++;
   }

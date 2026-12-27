@@ -21,7 +21,7 @@ const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "aegis-m2-lint-"));
 const dataDir = join(dir, "data"), root = join(dir, "vault"), file = join(dataDir, "gov.sqlite");
 const identity = { principalId: "fixture", scopeId: "scope:fixture" };
 const workspace = createVaultWorkspace({ owner: identity, dataDir, legacyRoot: () => undefined,
-  preferences: () => ({ trustProfile: "standard", vaultRoot: root }) });
+  preferences: () => ({ vaultRoot: root }) });
 const topic = "wiki/topics/Almanac.md";
 const original = "# Almanac\nA missing [[Entry|citation]].\n";
 const router = { slotName: "router", provider: "synthetic", modelId: "fixture", baseUrl: "http://127.0.0.1:9",
@@ -82,7 +82,7 @@ async function run() {
   let calls = 0;
   const events: string[] = [];
   const radar = createRadarScheduler({ host: () => host, owner: () => owner, assertActive: () => ({ root }),
-    wiki: (_owner, _standard, disclosure) => wiki(disclosure), writer: () => writer, permission, guard,
+    wiki: (_owner, disclosure) => wiki(disclosure), writer: () => writer, permission, guard,
     enqueue: () => assert.fail("unexpected intake"), emit: (_, event, id) => {
       assert.equal(event, "wiki_proposal_created"); events.push(id);
     }, analyze: async (_, request) => {

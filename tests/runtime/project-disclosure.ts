@@ -13,7 +13,7 @@ import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
 await continuity();
-for (const strict of [false,true]) {
+for (const unbound of [false,true]) {
 const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
 mkdirSync(path.join(root,"vault"));
 const fake = await startFakeModelServer(path.join(root,"fake"));
@@ -21,7 +21,7 @@ try {
   let saved: { id:string; entries:string; projectId:string; entryId:string; revision:number } | undefined;
   let beforeSend: (()=>void)|undefined;
   const fixture = await openCognitiveFixture(path.join(root,"data"),path.join(root,"vault"),fake.baseUrl,
-    undefined,{strict,now:Date.now(),onReservationRecorded:()=>beforeSend?.()});
+    undefined,{unbound,now:Date.now(),onReservationRecorded:()=>beforeSend?.()});
   try {
     const {origin,host} = fixture;
     const runtimeEpoch = host.runtimeEpoch;
@@ -75,7 +75,11 @@ try {
           {kind:"decision",origin:"external_claim",status:"confirmed",body:external}]});
       }
       const {disclosure,continuation} = (await context()).context;
-      if (strict) assert.equal(continuation,undefined);
+      if (unbound) {
+        // A project is independent of the Vault. Preview alone must not authorize future use.
+        assert.equal(continuation?.active ?? false, false);
+        assert.equal(continuation?.compression ?? false, false);
+      }
       assert.equal(disclosure.available,true);
       assert.equal(disclosure.active,false);
       let confirm = disclosure.fingerprint;
@@ -170,7 +174,7 @@ try {
           assert.deepEqual(rows.map(row=>[row.input_tokens,row.output_tokens,row.actual_mu]),[[100,20,60]]);
         }
         assert.equal((await fake.stats()).totalPhysicalRequests,before+3);
-        console.log("PASS completeSimple strict roles, tool continuation, terminal revocation and usage");
+        console.log("PASS completeSimple role isolation, tool continuation, terminal revocation and usage");
         continue;
       }
       if (mode==="dispatch") {
@@ -234,10 +238,10 @@ try {
         };
         assert.equal(reference("private","---\nsensitive: true\n---\nprivate"),false);
         assert.equal(reference("local","---\nsensitivity: local-only\n---\nlocal"),false);
-        assert.equal(reference("public","# Public\nVerified"),!strict);
-        if (strict) {
+        assert.equal(reference("public","# Public\nVerified"),!unbound);
+        if (unbound) {
           assert.equal((await fake.stats()).totalPhysicalRequests,before);
-          console.log("PASS strict Vault without grant");
+          console.log("PASS unbound Vault without grant");
           continue;
         }
         assert.ok(check());
@@ -397,7 +401,7 @@ try {
     saved.revision = revision;
   } finally {await fixture.close();}
   const reopened = await openCognitiveFixture(path.join(root,"data"),path.join(root,"vault"),fake.baseUrl,
-    undefined,{strict,now:Date.now()});
+    undefined,{unbound,now:Date.now()});
   try {
     const {host,origin} = reopened;
     const login = await fetch(origin+"/api/auth/login",{method:"POST",headers:{origin,"content-type":"application/json"},

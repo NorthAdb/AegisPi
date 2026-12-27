@@ -24,8 +24,8 @@ let catalog: ReturnType<typeof listOperatorModelCatalog> | undefined;
 
 // Both saved profiles and explicit hot switches pass through the same catalog admission.
 export function admitOperatorModel(provider: string, modelId: string, baseUrl: string,
-  trust: "standard" | "strict", options: OperatorModelOptions, requested = 0) {
-  const profile = resolveOperatorModel(provider, modelId, baseUrl, trust, options);
+  options: OperatorModelOptions, requested = 0) {
+  const profile = resolveOperatorModel(provider, modelId, baseUrl, options);
   if (!profile) return { reason: "unverified_model_profile" } as const;
   if (profile.standardCatalog && options.apiMode !== "custom-openai") {
     const model = (catalog ??= listOperatorModelCatalog()).find(p => p.id === provider)?.models.find(m => m.id === modelId);
@@ -70,6 +70,9 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("operator_connections_read_failed");
   }
+  if ("trustProfile" in active || (active.model && "trustProfile" in active.model)) {
+    throw new Error("Remove trustProfile from operator-connections.json and configure the model explicitly.");
+  }
   let saved = active;
   let modelWarning: string | undefined;
   let saving = false;
@@ -96,10 +99,11 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
       applying = true;
       return true;
     },
-    async save(input: unknown, trustProfile: "standard" | "strict" = "strict"): Promise<string | null> {
+    async save(input: unknown): Promise<string | null> {
       if (applying || saving) return "settings_busy";
       if (!credentials.available()) return "credential_protection_unavailable";
       if (!input || typeof input !== "object" || Array.isArray(input)) return "invalid_connection";
+      if ("trustProfile" in input) return "invalid_connection";
       const fields = input as Record<string, unknown>;
       const get = (key: string) => typeof fields[key] === "string" ? fields[key].trim() : "";
       const kind = fields["kind"] as Kind;
@@ -131,7 +135,7 @@ export function openOperatorConnections(dataDir: string, prepareGithub: () => Pr
               modelOptions[key] = value;
             }
           }
-          const admission = admitOperatorModel(provider, modelId, get("baseUrl"), trustProfile, modelOptions,
+          const admission = admitOperatorModel(provider, modelId, get("baseUrl"), modelOptions,
             savedOutputLimit(dataDir, modelId));
           if (!admission.profile) return admission.reason;
           modelProfile = admission.profile;

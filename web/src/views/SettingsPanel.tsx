@@ -321,7 +321,6 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
           invalid_vault_root: "请选择现有的 AegisWiki 目录，并确认它与宿主数据目录分开。",
           vault_managed_workspace_overlap: "请选择与受管 Docker 工作区互不重叠的目录。",
           workspace_write_binding_required: "受管写入需要使用已配置沙箱镜像的工作区。",
-          strict_verified_model_required: "请先切换到已核验的官方模型端点，再启用严格档。",
           budget_below_model_reservation: "两项预算都不得低于模型单次保守预留上界。",
         };
         setIssue(issues[data.error ?? ""] ?? "保存失败，请重试。");
@@ -335,9 +334,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
           write: current?.writePaths.join("\n") ?? "" }));
       }
       if ("vaultRoot" in patch) setVaultRoot(data.settings.active.vaultRoot ?? "");
-      const workspaceChanged = "workspace" in patch || "vaultRoot" in patch || "trustProfile" in patch;
+      const workspaceChanged = "workspace" in patch || "vaultRoot" in patch;
       if (workspaceChanged) {
-        onWorkspaceSaved("vaultRoot" in patch || "trustProfile" in patch);
+        onWorkspaceSaved("vaultRoot" in patch);
         await refreshWorkspaceDisclosure().catch(() => setWorkspaceDisclosure(null));
       }
       setThinking({ router: data.settings.saved.routerThinkingLevel, worker: data.settings.saved.workerThinkingLevel });
@@ -446,7 +445,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                       onPick={(root) => { setVaultRoot(root); setBrowsingVault(false); }} />}
                   </div>
                   <p className="break-all text-muted">{state?.vaultWarning ? "上次保存的 Vault 无法安全打开，请重新选择。" :
-                    settings.active.vaultRoot ? `当前生效目录 ${settings.active.vaultRoot}` : "尚未绑定 Vault，保存后即时生效。"}</p>
+                    settings.active.vaultRoot ? `当前生效目录 ${settings.active.vaultRoot}` : "尚未绑定 Vault。绑定后普通资料可发送至授权模型，私密资料须单独授权，仅本地资料禁止发送。"}</p>
                 </form>
               </section>
             )}
@@ -554,16 +553,6 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                 </form>
                 <section className={card + " space-y-3"}>
                 <h3 tabIndex={-1} id="workspace-section-1" className="text-sm font-semibold">隐私与送模授权</h3>
-                <fieldset className="flex flex-wrap gap-x-4 gap-y-2" disabled={busy}>
-                  <legend className="mb-2 font-semibold">信任档位</legend>
-                  {([["standard", "Standard 个人认知工作台"], ["strict", "Strict 严苛兼容档"]] as const).map(([profile, label]) => (
-                    <label key={profile} className="flex items-center gap-2">
-                      <input type="radio" name="trust-profile" value={profile} checked={settings.active.trustProfile === profile}
-                        onChange={() => void save({ trustProfile: profile })} />{label}
-                    </label>
-                  ))}
-                </fieldset>
-                <p>Standard 支持知识归档和按目录授权。Strict 仅使用核准模型与受管沙箱。切换后立即生效。</p>
                 <p>知识库文件单独受保护，不计入工作区。对话和后台分析分别授权。</p>
                 <div className="flex flex-wrap gap-3">
                   <label>送模用途<SelectField className={field} value={purpose} disabled={busy}
@@ -657,11 +646,10 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
             ) : !settings || !connections ? (!issue && <p role="status" className="text-sm text-muted">正在读取本机设置…</p>) : section === "models" ? (
               <div className="space-y-4">
               {settings?.active.vaultRoot !== undefined && <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-full border border-line px-2 py-1">{settings.active.trustProfile === "standard" ? "标准信任档" : "严格信任档"}</span>
                 <Button hierarchy="tertiary" type="button" className={action} onClick={() => setSection("workspace")}>工作区与预算</Button>
               </div>}
               {accounts?.modelWarning && <p role="alert" className="text-xs text-critical">已暂停此模型。{modelWarning(accounts.modelWarning)}</p>}
-              {accounts?.available && <AccountConnectionForm kind="model" standard={settings?.active.trustProfile === "standard"} saved={accounts.saved} busy={busy} onSave={saveConnection} />}
+              {accounts?.available && <AccountConnectionForm kind="model" saved={accounts.saved} busy={busy} onSave={saveConnection} />}
               {accounts?.active.model && <Button hierarchy="tertiary" type="button" className={action} disabled={busy || testing} onClick={() => void verifyModel()}>测试模型连接（计入预算）</Button>}
               {modelTest && <div role="status" className="space-y-2 rounded-lg bg-surface p-3 text-xs">
                 <p>{modelTest.message}</p>

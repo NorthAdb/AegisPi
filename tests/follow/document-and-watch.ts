@@ -26,9 +26,9 @@ try {
   assert.ok(!(await api.call(route + "/review-summary", { digest: "wrong" })).ok);
   assert.ok(!(await api.call(route + "/retry", {})).ok);
   await lab.fake.queue({ scripts: [skim("Solar release.")] });
-  lab.state.strict = true;
+  lab.state.unbound = true;
   assert.ok(!(await api.call(route + "/review-summary", { digest: isolated })).ok);
-  lab.state.strict = false;
+  lab.state.unbound = false;
   await api.json(route + "/review-summary", { digest: isolated });
   await eventually(async () => (await item()).triage);
   assert.equal((await item()).errorCode, "cognitive_injection_quarantined");

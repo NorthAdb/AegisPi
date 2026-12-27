@@ -14,9 +14,9 @@ const dataDir = mkdtempSync(join(tmpdir(), "aegis-price-"));
 const policy = { allowedRemoteModelHosts: [] as string[] };
 const received: { url: string; model: string; cap: number }[] = [];
 const targets = [
-  ["huggingface", "Qwen/Qwen3-14B", "standard"],
-  ["deepseek", "deepseek-flash", "strict", "https://api.deepseek.com"],
-  ["huggingface", "Qwen/Qwen3-14B", "standard"],
+  ["huggingface", "Qwen/Qwen3-14B", undefined],
+  ["deepseek", "deepseek-flash", "https://api.deepseek.com"],
+  ["huggingface", "Qwen/Qwen3-14B", undefined],
 ] as const;
 for (const cold of [false, true]) {
   const vault = new HostCredentialVault();
@@ -26,7 +26,7 @@ for (const cold of [false, true]) {
     outputLimits: { router: 4096, worker: 4096 }, modelChoices: [], gmailMailboxes: [], githubWritesAvailable: false,
   });
   const initial: ModelSlotConfig[] = [];
-  const first = admitOperatorModel("huggingface", "Qwen/Qwen3-14B", "", "standard", {}).profile!;
+  const first = admitOperatorModel("huggingface", "Qwen/Qwen3-14B", "", {}).profile!;
   assert.ok(first);
   if (cold) {
     policy.allowedRemoteModelHosts = first.allowedRemoteHosts;
@@ -51,8 +51,8 @@ for (const cold of [false, true]) {
   });
   try {
     const apply = reloadOperatorModel(host, settings, policy);
-    for (const [provider, modelId, trust, url] of cold ? targets.slice(0, 1) : targets) {
-      const p = admitOperatorModel(provider, modelId, url ?? "", trust, {}).profile!;
+    for (const [provider, modelId, url] of cold ? targets.slice(0, 1) : targets) {
+      const p = admitOperatorModel(provider, modelId, url ?? "", {}).profile!;
       assert.ok(p);
       if (!cold) apply(p, "SYNTHETIC_M1", () => {});
       const slot = host.config.modelSlots.find(s => s.slotName === "router")!;

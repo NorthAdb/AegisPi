@@ -34,26 +34,23 @@ try {
   // Reuse the real DB with mutable preferences. Apply each update through
   // the same synchronizeBinding + kick sequence as the settings endpoint.
   let vaultRoot = a;
-  let trustProfile: "strict" | "standard" = "standard";
   const vault = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
-    preferences: () => ({ trustProfile, vaultRoot }) });
+    preferences: () => ({ vaultRoot }) });
   const pipeline = service = createCognitivePipeline({ ...owner, vault, host: () => host });
-  function change(root: string, profile: typeof trustProfile) {
+  function change(root: string) {
     vaultRoot = root;
-    trustProfile = profile;
     vault.synchronizeBinding(host.govDb);
     pipeline.kick();
     return vault.binding(host.govDb, owner).id;
   }
-  assert.equal(change(a, "standard"), first);
-  const second = change(b, "strict");
+  assert.equal(change(a), first);
+  const second = change(b);
   assert.notEqual(first, second);
-  assert.ok(!indexed(second, "Second"));
-  assert.equal(change(b, "standard"), second);
+  assert.equal(change(b), second);
   assert.ok(indexed(second, "Second"));
   assert.ok(!indexed(second, "First"));
   add(a, "Offline");
-  assert.equal(change(a, "standard"), first);
+  assert.equal(change(a), first);
   assert.ok(indexed(first, "Offline"));
   assert.ok(!indexed(first, "Second"));
   add(a, "Missed");
@@ -66,7 +63,7 @@ try {
   assert.ok(!indexed(first, "AfterStop"));
   assert.equal((await fake.stats()).totalPhysicalRequests, 0);
   console.log(JSON.stringify({ status: "PASS", startup: true, switched: true, periodic: true, stopped: true,
-    strictIndexed: false, modelSends: 0 }));
+    reboundIndex: true, modelSends: 0 }));
 } finally {
   await service?.stop();
   await fixture?.close();

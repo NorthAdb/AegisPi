@@ -517,9 +517,9 @@ const decision = "personal-decision: " + JSON.stringify(personal);
 const original = "---\ncustom: preserved\n---\n# Cobalt\n" + record + "\n" + decision + "\n";
 writeFileSync(join(root, path), original);
 const actor = { principalId: "operator", scopeId: "sample" }, runtimeEpoch = "fixture-epoch";
-let trust: "standard" | "strict" = "standard";
+let bound = true;
 const vault = createVaultWorkspace({ dataDir, owner: actor, legacyRoot: () => undefined,
-  preferences: () => ({ trustProfile: trust, vaultRoot: root }) });
+  preferences: () => ({ vaultRoot: bound ? root : null }) });
 const slot = { slotName: "worker" as const, provider: "fake-local", modelId: "fixture", baseUrl: "http://127.0.0.1:9" };
 const guard = (text: string) => assert.ok(scanMemoryText(text, { capacityChars: 256 * 1024 }).clean);
 let db = openGovernanceDb(file).db;
@@ -833,9 +833,9 @@ try {
     assert.throws(() => api.resolve(latest.origin), blocked);
     h03.revoked++;
   }
-  trust = "strict";
+  bound = false;
   assert.throws(() => open().resolve(gap), blocked);
-  trust = "standard";
+  bound = true;
   revokeVaultPolicy(db, owner); // Disclosure withdrawn: still locally readable, not runnable.
   for (const w of saved) {
     assert.ok(createWatchStore(db).canRead(w));

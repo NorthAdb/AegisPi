@@ -126,16 +126,12 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   app.patch("/api/operator-settings", bodyLimit({ maxSize: 4096 }), async (c) => {
     const input: unknown = await c.req.json().catch(() => null);
     if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
-    if (input && typeof input === "object" && "trustProfile" in input && input.trustProfile === "strict" &&
-        config.host.config.modelSlots.some((slot) => slot.standardCatalog)) {
-      return c.json({ ok: false, error: "strict_verified_model_required" }, 409);
-    }
-    const previousProfile = config.operatorSettings!.get().active.trustProfile;
+    const previousRoot = config.operatorSettings!.get().active.vaultRoot;
     try {
       if (!config.operatorSettings!.update(input, config.hotApplyModelSettings, config.hotApplyWorkspace, config.hotApplyBudget)) {
         return c.json({ ok: false, error: "invalid_settings" }, 400);
       }
-      if (config.operatorSettings!.get().active.trustProfile !== previousProfile) config.cognitive?.quoteCheck.clear();
+      if (config.operatorSettings!.get().active.vaultRoot !== previousRoot) config.cognitive?.quoteCheck.clear();
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (["invalid_workspace", "invalid_workspace_root", "invalid_vault_root", "vault_managed_workspace_overlap",
@@ -170,7 +166,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
       const grants = listDestinationDisclosureGrants(db, key)
         .filter((grant) => grant.source_type === "vault_read" && grant.source_id.startsWith(prefix));
       return { target, sourceType: "vault_read", sourceId, grants, contentDigest, automatic, forbidden,
-        confirmation: sha256Hex(JSON.stringify([sourceId, item.policyRevision, item.trustProfile, automatic, forbidden])),
+        confirmation: sha256Hex(JSON.stringify([sourceId, item.policyRevision, automatic, forbidden])),
         granted: automatic || (!forbidden && Boolean(vaultGrantId(db, key))) };
     }
     if (selection.purpose !== "conversation" || selection.slotName !== "router" || relPath.startsWith(VAULT_TOOL_PREFIX)) return null;
@@ -253,7 +249,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   app.put("/api/operator-settings/connections", bodyLimit({ maxSize: 8192 }), async (c) => {
     if (!config.operatorConnections) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const input: unknown = await c.req.json().catch(() => null);
-    const error = await config.operatorConnections.save(input, config.operatorSettings?.get().active.trustProfile);
+    const error = await config.operatorConnections.save(input);
     if (error) return c.json({ ok: false, error }, error === "settings_busy" ? 409 : 400);
     config.cognitive?.kick();
     return c.json(operatorSettingsResponse());

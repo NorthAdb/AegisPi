@@ -16,10 +16,9 @@ for (const id of ["deepseek", "openai", "anthropic", "google", "mistral"]) {
   const entry = catalog.find((provider) => provider.id === id)?.models.find((model) => model.apiKeySupported);
   assert.ok(entry);
   const endpoint = entry.defaultBaseUrl!;
-  assert.ok(resolveOperatorModel(id, entry.id, endpoint, "standard"));
-  if (!entry.verified) assert.equal(resolveOperatorModel(id, entry.id, endpoint, "strict"), null);
+  assert.ok(resolveOperatorModel(id, entry.id, endpoint));
 }
-assert.equal(resolveOperatorModel("custom-openai", "test", "http://localhost:9000/v1", "standard",
+assert.equal(resolveOperatorModel("custom-openai", "test", "http://localhost:9000/v1",
   { apiMode: "custom-openai" }), null);
 
 const root = mkdtempSync(path.join(tmpdir(), "aegis-v31-model-"));
@@ -113,8 +112,9 @@ try {
     assert.equal(state.connections.active.model.modelId, model.modelId);
     assert.equal(state.settings.active.routerMaxTokens, 4096);
   };
+  assert.equal((await call(settings + "/connections", "PUT", { ...model, trustProfile: "standard", secret: markerA })).status, 400);
   await save(markerA);
-  assert.equal((await call(settings, "PATCH", { trustProfile: "strict" })).status, 409);
+  assert.equal((await call(settings, "PATCH", { trustProfile: "strict" })).status, 400);
   const create = await call("/api/conversations", "POST", {});
   assert.equal(create.status, 200);
   const { conversationId, runtimeEpoch } = await create.json();
@@ -214,7 +214,7 @@ try {
     assert.equal(messages.filter((m:{content:unknown})=>m.content==="Synthetic restart").length,cycle+1);
     console.log("PASS active SSE and in-flight restart",cycle+1);
   }
-  console.log(JSON.stringify({ status: "PASS", officialCatalog: true, blockedPrivateEndpoints: 3, strictRejection: true,
+  console.log(JSON.stringify({ status: "PASS", officialCatalog: true, blockedPrivateEndpoints: 3, obsoleteProfileRejected: true,
     rotatedKeySameEpoch: true, defaultMaxTokens: 4096, compactionMaxTokens: model.maxTokens, truncation: true, compactionMetricsStable: true }));
 } finally {
   killProcessForce(child.pid!);

@@ -51,7 +51,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
       if (directory && directoryPin(directory).local) {
         const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
         return localName && !nested && !analysis && foreground() &&
-          config.standardProfile?.()===true && !!target?.outboundAuthorized &&
+          !!target?.outboundAuthorized &&
           inScope(name) && !!currentLocalSubmission(db,auth) &&
           !!managedAccess(db,auth,target,Date.now(),name!=="read");
       }
@@ -80,7 +80,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
         case "workspace_write_managed": return !!config.workspaceWriteHandler;
         case "web_search": return !!config.webSearch?.status().provider;
         case CODEMODE_TOOL_NAME: return config.codeModeEnabled === true ||
-          (config.codeModeEnabled === undefined && foreground() && config.standardProfile?.() === true);
+          (config.codeModeEnabled === undefined && foreground());
         case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
         case "github_read_file": return configured(config.githubMcpBridge);
         case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);

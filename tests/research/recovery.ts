@@ -56,12 +56,12 @@ async function boot(dir: string, baseUrl: string, clock: { now: number }, cut?: 
   const vault = new HostCredentialVault();
   const egressPolicy = {};
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
-    preferences: () => ({ trustProfile: "standard", vaultRoot: root }) });
+    preferences: () => ({ vaultRoot: root }) });
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [baseUrl],
     allowedModelIds: [router, worker], priceVersion: "fixture" }, "SYNTHETIC_M3_MODEL", egressPolicy);
   const operatorSettings = openOperatorSettings(dataDir, {
     defaults: { routerModelId: router, workerModelId: worker, routerMaxTokens: 4096, workerMaxTokens: 4096,
-      gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard", vaultRoot: root },
+      gmailMailbox: null, githubWritesEnabled: false, vaultRoot: root },
     modelChoices: [router, worker], outputLimits: { router: 4096, worker: 4096 },
     gmailMailboxes: [], githubWritesAvailable: false,
   });

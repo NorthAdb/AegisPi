@@ -14,7 +14,7 @@ const owner = {principalId:"owner",scopeId:"scope:default"};
 export function projectAtSeam(host:AegisHostRuntime, conversationId:string, baseUrl:string, resume=false) {
   const db=host.govDb;
   createVaultWorkspace({owner, dataDir:host.config.dataDir, legacyRoot:()=>undefined,
-    preferences:()=>({trustProfile:"standard",vaultRoot:null})}).attach(db);
+    preferences:()=>({vaultRoot:null})}).attach(db);
   const target={provider:"fake-local",modelId:"m1",baseUrl,slotName:"router"};
   const identity={...owner,runtimeEpoch:host.runtimeEpoch,conversationId};
   const store=createProjectStore(db,()=>true,projectSources(host,owner));

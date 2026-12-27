@@ -29,15 +29,15 @@ type Owner = { principalId: string; scopeId: string };
 type Destination = { provider: string; modelId: string; baseUrl: string; slotName: string; outboundAuthorized: boolean };
 
 export function createVaultWorkspace(input: {
-  preferences: () => Pick<OperatorPreferences, "trustProfile" | "vaultRoot">;
+  preferences: () => Pick<OperatorPreferences, "vaultRoot">;
   dataDir: string;
   owner: Owner;
   legacyRoot: () => string | undefined;
   markers?: () => SlotMarkerSpec[];
 }) {
   function managedRoot(root:string) {
-    const {vaultRoot,trustProfile} = input.preferences();
-    return trustProfile==="standard" && ordinaryPath(root.split(path.sep).join("/")) &&
+    const {vaultRoot} = input.preferences();
+    return ordinaryPath(root.split(path.sep).join("/")) &&
       validateVaultRoot(root,input.dataDir)===root &&
       (!vaultRoot || (!pathWithin(vaultRoot,root) && !pathWithin(root,vaultRoot)));
   }
@@ -47,7 +47,7 @@ export function createVaultWorkspace(input: {
   }
 
   function binding(db: DatabaseSync, owner: Owner) {
-    const { vaultRoot, trustProfile } = input.preferences();
+    const { vaultRoot } = input.preferences();
     if (!vaultRoot || owner.principalId !== input.owner.principalId || owner.scopeId !== input.owner.scopeId ||
         !hasActiveScopeAccess(db, owner.scopeId, owner.principalId)) throw new WorkspaceReadError("workspace_read_denied");
     try {
@@ -55,7 +55,7 @@ export function createVaultWorkspace(input: {
       const { dev, ino, birthtimeNs } = lstatSync(root, { bigint: true });
       const id = sha256Hex(JSON.stringify([root, String(dev), String(ino), String(birthtimeNs)]));
       rotateVaultBinding(db, owner.principalId, owner.scopeId, id);
-      return { root, id, trustProfile };
+      return { root, id };
     } catch { throw new WorkspaceReadError("workspace_read_denied"); }
   }
 
@@ -80,8 +80,8 @@ export function createVaultWorkspace(input: {
       const allowed = (document: typeof file, source: typeof version) => {
         if (scanBufferInMemory(JSON.stringify(document), allMarkers).totalForbiddenHits) return false;
         if (!destination) return true;
-        if (source.restriction === "normal" && active.trustProfile === "standard") return true;
-        if (source.restriction !== "normal" && source.restriction !== "private") return false;
+        if (source.restriction === "normal") return true;
+        if (source.restriction !== "private") return false;
         const grant = vaultGrantId(db, { ...identity, ...destination, purpose: "conversation",
           relPath: document.relPath, versionId: source.versionId, digest: document.contentDigest });
         if (!grant) return false;
@@ -125,7 +125,6 @@ export function createVaultWorkspace(input: {
     writer(db: DatabaseSync, owner: Owner, zone?: string) {
       return createVaultWriter({ dataDir: input.dataDir, zone, activeRoot: () => {
         const active = binding(db, owner);
-        if (active.trustProfile !== "standard") throw new WorkspaceReadError("vault_standard_required");
         return active.root;
       }, auditDenial: (code, reasons) => auditVaultDenial(db, owner, code, reasons) });
     },
@@ -143,7 +142,7 @@ export function createVaultWorkspace(input: {
             (input.markers?.() ?? []).map(m=>m.marker)).snapshot()===pin.version);
         },
         ordinaryProject(fields) {
-          return input.preferences().trustProfile === "standard" && fields.every(text =>
+          return fields.every(text =>
             classifyVaultPrivacy(text) === "normal" && scanMemoryText(text).clean &&
             !scanBufferInMemory(text, input.markers?.() ?? []).totalForbiddenHits);
         },
@@ -188,9 +187,9 @@ export function createVaultWorkspace(input: {
         const { file, version, identity, check } = read(db, owner, active, toolPath.slice(VAULT_TOOL_PREFIX.length), markers);
         if (!check()) return null;
         return { binding: active.id, contentDigest: file.contentDigest, versionId: version.versionId,
-          policyRevision: vaultPolicyRevision(db, identity), trustProfile: active.trustProfile,
+          policyRevision: vaultPolicyRevision(db, identity),
           forbidden: version.restriction === "unknown" || version.restriction === "local-only",
-          automatic: active.trustProfile === "standard" && version.restriction === "normal" };
+          automatic: version.restriction === "normal" };
       } catch { return null; }
     },
     disclosurePaths(db: DatabaseSync, owner: Owner) {

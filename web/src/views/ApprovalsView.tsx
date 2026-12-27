@@ -507,7 +507,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           </PageHeader.Root>
           {cogChecked && (
             <div className="rounded-xl border border-line bg-surface px-4 py-3 text-xs text-muted">
-              当前处于未绑定 Vault 或严格信任档模式，仅展示治理审批、待回答决策、个人待办与记住规则。
+              当前处于未获得 Vault 投递权限，仅展示治理审批、待回答决策、个人待办与记住规则。
             </div>
           )}
           {renderReminders()}

@@ -29,7 +29,7 @@ const relPath = `vault:${note}`;
 const owner = { principalId: "owner", scopeId: "scope:default" };
 const destination = { provider: "fake-local", modelId: "fake-router-1", baseUrl: "http://127.0.0.1:9", slotName: "router", outboundAuthorized: true };
 const baseSettings = { routerModelId: "router", workerModelId: "worker", routerMaxTokens: 20, workerMaxTokens: 20,
-  gmailMailbox: null, githubWritesEnabled: false, trustProfile: "standard" as const, workspace: undefined };
+  gmailMailbox: null, githubWritesEnabled: false, workspace: undefined };
 
 function directoryLink(target: string, link: string): "symlink" | "junction" {
   try { symlinkSync(target, link, "dir"); return "symlink"; }
@@ -82,11 +82,11 @@ async function checkLiveSettings() {
     const patch = (body: unknown, cookie = ownerCookie) => call(settingsRoute, "PATCH", body, cookie);
     const workspace = { root, readPaths: ["outside/readable.md", "vault/legacy.md", "AegisWiki/wiki/"], writePaths: ["AegisWiki/raw/"] };
     assert.equal((await patch({ vaultRoot: vault }, observerCookie)).status, 403);
-    const bound = await patch({ vaultRoot: vault, workspace, trustProfile: "standard" });
+    const bound = await patch({ vaultRoot: vault, workspace });
     const boundBody = await bound.json();
     assert.equal(bound.status, 200, boundBody.error);
     const settings = boundBody.settings;
-    assert.equal(settings.active.trustProfile, "standard");
+    assert.ok(!("trustProfile" in settings.active));
     assert.equal(settings.active.vaultRoot, vault);
     assert.equal(settings.pendingRestart, false);
     assert.equal((await call("/api/workspace/files/preview?path=outside%2Freadable.md", "GET", undefined, ownerCookie)).status, 200);
@@ -164,12 +164,11 @@ async function checkLiveSettings() {
     const snapshot = await call('/api/conversations/' + privateChat.conversationId + '/snapshot', "GET", undefined, ownerCookie);
     assert.equal(snapshot.status, 200, stderr.replaceAll(root, "<fixture>"));
     assert.equal((await snapshot.text()).includes("LATE_RESULT_BLOCKED"), false);
-    const strict = (await (await patch({ trustProfile: "strict" })).json()).settings;
-    assert.equal(strict.active.trustProfile, "strict");
-    assert.equal(strict.active.vaultRoot, vault);
-    assert.equal(strict.pendingRestart, false);
-    assert.equal((await disclosures()).find((file) => file.relPath === "vault:wiki/public.md")?.granted, false);
-    const changed = (await (await patch({ vaultRoot: secondVault, trustProfile: "standard", workspace: null })).json()).settings;
+    for (const trustProfile of ["standard", "strict"]) {
+      assert.equal((await patch({ trustProfile, vaultRoot: null })).status, 400);
+    }
+    assert.ok((await disclosures()).some(file => file.relPath === "vault:wiki/public.md"));
+    const changed = (await (await patch({ vaultRoot: secondVault, workspace: null })).json()).settings;
     assert.equal(changed.active.vaultRoot, secondVault);
     assert.equal(changed.active.workspace, null);
     assert.equal(changed.pendingRestart, false);
@@ -199,14 +198,20 @@ try {
   const openSettings = () => openOperatorSettings(dataDir, { defaults: baseSettings, modelChoices: ["router", "worker"],
     outputLimits: { router: 100, worker: 100 }, gmailMailboxes: [], githubWritesAvailable: false,
     validateWorkspace: () => null, validateVaultRoot: (input) => input === null ? null : validateVaultRoot(input, dataDir) });
-  assert.equal(openSettings().get().active.trustProfile, "standard");
+  for (const trustProfile of ["standard", "strict", "unknown", null]) {
+    const file = path.join(dataDir, "operator-settings.json");
+    const raw = JSON.stringify({ trustProfile });
+    writeFileSync(file, raw);
+    assert.throws(openSettings, /Remove trustProfile/);
+    assert.equal(readFileSync(file, "utf8"), raw);
+  }
   writeFileSync(path.join(dataDir, "operator-settings.json"), JSON.stringify({ routerMaxTokens: 40 }));
   const settings = openSettings();
-  assert.equal(settings.get().active.trustProfile, "strict");
-  assert.equal(settings.update({ vaultRoot: vault, trustProfile: "standard" }), true);
+  assert.equal(settings.get().active.vaultRoot, null);
+  assert.equal(settings.update({ vaultRoot: vault }), true);
   assert.equal(settings.get().pendingRestart, false);
-  assert.throws(() => settings.update({ vaultRoot: alias, trustProfile: "strict" }), /invalid_vault_root/);
-  assert.equal(settings.get().active.trustProfile, "standard");
+  assert.throws(() => settings.update({ vaultRoot: alias }), /invalid_vault_root/);
+  assert.equal(settings.get().active.vaultRoot, vault);
   assert.equal(openSettings().get().active.vaultRoot, vault);
 
   const { db } = openGovernanceDb(path.join(dataDir, "aegis-gov.sqlite"));
@@ -346,12 +351,13 @@ try {
     registerConversationScope(db, { ...plainAuth, now: Date.now() });
     assert.equal(execute("vault:" + plain, plainAuth).denied, undefined);
     assert.equal(checkConversationModelDisclosure(db, { ...plainAuth, ...destination }).ok, true);
-    settings.update({ trustProfile: "strict" });
-    assert.equal(execute("vault:" + plain, plainAuth).denied, true);
+    settings.update({ vaultRoot: null });
+    assert.equal(openSettings().get().active.vaultRoot, null);
+    assert.throws(() => execute("vault:" + plain, plainAuth), /workspace_read_denied/);
     assert.equal(checkConversationModelDisclosure(db, { ...plainAuth, ...destination }).ok, false);
-    assert.equal(execute(relPath).denied, true);
-    assert.throws(() => write("wiki/new.md", base), /vault_standard_required/);
-    settings.update({ trustProfile: "standard" });
+    assert.throws(() => execute(relPath), /workspace_read_denied/);
+    assert.throws(() => write("wiki/new.md", base), /workspace_read_denied/);
+    settings.update({ vaultRoot: vault });
     const current = runtime.disclosureFile(db, owner, protectedFile)!;
     grantModelDisclosure(db, { ...owner, ...destination, sourceType: "vault_read",
       sourceId: vaultGrantSourceId({ ...grantKey, versionId: current.versionId }), now: Date.now() });
@@ -361,7 +367,7 @@ try {
     assert.equal(checkConversationModelDisclosure(db, { ...switched, ...destination }).ok, true);
     ensureVaultStructure(secondVault, dataDir);
     writeFileSync(path.join(secondVault, protectedPath), consent);
-    settings.update({ vaultRoot: secondVault, trustProfile: "standard" });
+    settings.update({ vaultRoot: secondVault });
     assert.equal(execute(protectedFile, switched).denied, true);
     assert.equal(checkConversationModelDisclosure(db, { ...switched, ...destination }).ok, false);
     settings.update({ vaultRoot: vault });
@@ -372,7 +378,7 @@ try {
   await checkLiveSettings();
   console.log(JSON.stringify({ status: "PASS", platform: process.platform, node: process.version, sqlite: process.versions.sqlite,
     directoryLinkKind, escapeCasesRejected: 9, immutableRawOperationsRejected: 3, preservedConflicts: 2,
-    liveSettings: true, standardDisclosure: true, sensitiveConsent: true, strictDisclosure: true, actualRequests: 6, forbiddenMarkerHits: 0 }));
+    liveSettings: true, ordinaryDisclosure: true, sensitiveConsent: true, unboundDenied: true, actualRequests: 6, forbiddenMarkerHits: 0 }));
 } finally {
   await rmDirWithRetry(root);
 }

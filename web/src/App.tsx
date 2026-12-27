@@ -101,7 +101,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [cognitiveItemId, setCognitiveItemId] = useState<string>();
   const [captureRequest, setCaptureRequest] = useState(0);
   // Only transient host identities cross views. Reports and drafts never enter navigation storage.
-  const [vaultAccess, setVaultAccess] = useState<"standard" | "read" | "none">("none");
+  const [vaultAccess, setVaultAccess] = useState<"capture" | "read" | "none">("none");
   const [focusSearch, setFocusSearch] = useState(0);
   const [canCapture, setCanCapture] = useState(false);
   const [probeResearch, setProbeResearch] = useState(false);
@@ -272,8 +272,8 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     setVaultAccess(cRes.status === 200 ? access ?? "read" : "none");
     // Older consoles omit cognitiveAccess. Let the research endpoint
     // advertise its own capability, without exposing an unbound capture form.
-    setProbeResearch(cRes.status === 200 && (access === undefined || access === "standard"));
-    setCanCapture(cRes.status === 200 && access === "standard" && !!wiki?.data.ok);
+    setProbeResearch(cRes.status === 200 && (access === undefined || access === "capture"));
+    setCanCapture(cRes.status === 200 && access === "capture" && !!wiki?.data.ok);
     if (cRes.status === 200 && cRes.data.conversations) {
       const incoming = cRes.data.conversations;
       setConversationManagement(Boolean(cRes.data.conversationManagement));
@@ -318,7 +318,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     if (retired()) return;
     setWorkspaceRevision(value => value + 1);
     if (!vaultChanged) return;
-    // Invalidate even standard -> standard when the root changed. Keep the
+    // Invalidate even capture -> capture when the root changed. Keep the
     // view mounted so unrelated project and conversation drafts survive.
     setVaultAccess("none");
     setVaultPath(undefined);
@@ -646,7 +646,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     ...(canCapture ? [{ id: "capture", title: "投递资料", group: "知识库", keywords: "capture", run: () => {
       navigateInbox("items"); setCaptureRequest(v => v + 1); changeView("approvals");
     } }] : []),
-    ...(canManageWorkspace && vaultAccess === "standard" ? [{ id: "wiki-search", title: "检索知识库正文", group: "知识库", keywords: "wiki search 搜索", run: () => {
+    ...(canManageWorkspace && vaultAccess === "capture" ? [{ id: "wiki-search", title: "检索知识库正文", group: "知识库", keywords: "wiki search 搜索", run: () => {
       setVaultPath(undefined); setFocusSearch(v => v + 1); changeView("workspace");
     } }] : []),
     { id: "new-chat", title: "新建对话", group: "会话", keywords: "new chat", run: () => void handleCreateConversation() },

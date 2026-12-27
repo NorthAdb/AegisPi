@@ -1011,6 +1011,12 @@ stage01 下 `npm.cmd run typecheck`、`node tests/governance/core.ts`、`npm.cmd
 
 Windows 隔离归档 `node tests/runtime/operations.ts` 0，错误实例和覆盖备份均拒绝，正常退出双 WAL 清零，8 组截图无溢出、零模型请求。WSL Ubuntu 24.04 `bash stage01/linux.sh` 中 posix-management、stream-audit、pinned-cancellation、撤权 batch1、external-effect-recovery 均 0。CLI 首两次退出 1，归档无基线 Git 对象，补入 d159900 后发现 CRLF。仅在隔离目录确认忽略行尾差异为空并规范索引，`bash stage01/retest3.sh` 退出 0。未跑原生 Linux、远程 CI 或真实服务。若越权、重复派发、凭据泄露或恢复不一致，停机核实，以匹配构建和配对数据整体回退，禁止重发。
 
+### 批 3j · 退出信任档位与旧目录对照（RET-03）
+
+`a428798` 到文档前树 `d1333c0d8d47f193eb535518c1556a061972aaa2`。移除设置、选择器、热切换、任务装配和认知路径的档位参数。旧设置、连接、PATCH 显式拒绝。保留已核验端点优先、目录准入和价格、图片、凭据、固定地址防护，`standardCatalog` 表示目录运输合同，不代表用户档位。0020 只适配选择并刷新指纹。计算默认限普通前台，嵌套工具仍须单独启用。显式绑定 Vault 后普通资料沿用 0011 目标与来源约束，私密按版本、用途授权，仅本地拒绝；解绑不回落到默认目录。项目预览不自动授予持续权限。目录检查退出安装历史 SDK，独立核算当前价格、费用上界、换址、缩窗及同名自定义身份，纳入 tests/check.ts。
+
+Windows 环境同 3i，stage01 中 j1–j5 JSON 和日志。`npm.cmd --prefix web run build` 0；`npm.cmd run typecheck` 首次 2（删除的参数及夹具，j2 缺逗号），j3、j5 为 0。`node evals/v5-m1/{catalog,missing-price,wire}.ts` 各 0，1347 个模型、2 个核验端点。`node tests/<目录>/<名称>.ts` 各项最终 0，含 runtime 下 model-reload、v41-probe-a/b、native-thinking、code-mode、project-quote、project-disclosure、attachments、in-flight-revocation-batch3，architecture/cli-boundary、security/trust-profile-and-vault-writer、browser 下 settings-refresh、project-fallback、governance-console，search/wiki-refresh、wiki/lint-pagination、follow 下 projection、evidence、document-and-watch，research/evidence、governance 下 usage、project-sources。首败 1 分别因解绑抛拒绝错误、夹具禁止解绑、复用解绑已失效的引用、将独立项目预览误当作 Vault 读取。改为验证明确拒绝、重开仍解绑、独立失效场景和零默认授权。实核 9 类逃逸、3 类 raw 改写拒绝，2 份冲突保全，6 次替身请求无禁止标记，迟到响应不恢复访问，跨周连续性与在途撤权通过。未验原生 Linux、真实服务及远程 CI。若错误授权或预算漂移，关闭相应出口，回退匹配构建与数据。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对

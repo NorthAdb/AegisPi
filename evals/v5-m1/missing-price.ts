@@ -12,8 +12,8 @@ const hooks = registerHooks({ load(url, context, next) {
 } });
 const { admitOperatorModel } = await import("../../src/runtime/operator-connections.ts");
 hooks.deregister();
-const result = admitOperatorModel("huggingface", "Qwen/Qwen3-14B", "https://router.huggingface.co/v1", "standard", {});
+const result = admitOperatorModel("huggingface", "Qwen/Qwen3-14B", "https://router.huggingface.co/v1", {});
 assert.equal(result.reason, "model_price_missing");
 assert.equal(result.profile, undefined);
-assert.ok(admitOperatorModel("deepseek", "deepseek-flash", "https://api.deepseek.com", "strict", {}).profile);
-console.log("Missing output price rejected, strict contract available");
+assert.ok(admitOperatorModel("deepseek", "deepseek-flash", "https://api.deepseek.com", {}).profile);
+console.log("Missing output price rejected, verified contract available");

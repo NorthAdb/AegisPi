@@ -710,15 +710,14 @@ export type OperatorModelOptions = {
 };
 
 export function resolveOperatorModel(provider: string, modelId: string, rawBaseUrl: string,
-  trustProfile: "standard" | "strict" = "strict", options: OperatorModelOptions = {}) {
+  options: OperatorModelOptions = {}) {
   const builtin = builtinCatalog().getProvider(provider);
   const model = builtinCatalog().getModel(provider, modelId);
   const contract = getVerifiedModelBoundContract(provider, modelId);
-  const baseUrl = (rawBaseUrl.trim() || (trustProfile === "standard" ? model?.baseUrl ?? builtin?.baseUrl ?? "" : "")).replace(/\/+$/, "");
+  const baseUrl = (rawBaseUrl.trim() || (model?.baseUrl ?? builtin?.baseUrl ?? "")).replace(/\/+$/, "");
   if (options.apiMode !== "custom-openai" && model && contract?.allowedOfficialBaseUrls.includes(baseUrl)) {
     return verifiedOperatorModel(provider, modelId, baseUrl, contract);
   }
-  if (trustProfile !== "standard") return null;
   const custom = options.apiMode === "custom-openai" && provider === "custom-openai";
   if (!custom && (!builtin || !model || !apiKeySupported(builtin, model))) return null;
   if (!modelId.trim() || modelId.length > 200 || /[\s<>]/u.test(modelId)) return null;

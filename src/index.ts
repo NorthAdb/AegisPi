@@ -40,7 +40,7 @@ import {
   createSaltedMarkerCommitments,
   scanBufferInMemory,
 } from "./governance/leak-scanner.ts";
-import { openOperatorSettings, savedOutputLimit, readOperatorTrustProfile, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
+import { openOperatorSettings, savedOutputLimit, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
 import { validateEmailRecipientsAllowlist, type GithubWriteAllowlistEntry } from "./governance/rules.ts";
@@ -244,6 +244,7 @@ if (connectorsConfigPath) {
       ["tier", "confirmedNonProtectedRefs", "protectedRefs"].some(key => Object.hasOwn(entry, key)))) {
       throw new Error("Remove obsolete GitHub approval fields. Every allowed write requires approval.");
     }
+    if (Object.hasOwn(trustedConfig, "trustProfile")) throw new Error("Remove trustProfile and configure permissions explicitly.");
     if (Object.hasOwn(trustedConfig, "stage") || Object.hasOwn(trustedConfig, "stageThreeSandbox")) {
       throw new Error("Remove stage and use sandbox for explicit templates.");
     }
@@ -289,11 +290,10 @@ function loadBrowserCredential(ref: string): string | undefined {
     return undefined;
   }
 }
-const startupTrustProfile = readOperatorTrustProfile(dataDir, syntheticOptIn ? "strict" : "standard");
 const admission = savedBrowserModel && (typeof savedBrowserModel.baseUrl !== "string" || !savedBrowserModel.baseUrl.trim()
   ? { reason: "model_endpoint_changed", profile: undefined }
   : admitOperatorModel(savedBrowserModel.provider, savedBrowserModel.modelId,
-    savedBrowserModel.baseUrl, startupTrustProfile, savedBrowserModel, savedOutputLimit(dataDir, savedBrowserModel.modelId)));
+    savedBrowserModel.baseUrl, savedBrowserModel, savedOutputLimit(dataDir, savedBrowserModel.modelId)));
 const browserModelProfile = admission?.profile;
 const browserModel = browserModelProfile ? savedBrowserModel : undefined;
 if (savedBrowserModel && !browserModelProfile) {
@@ -505,7 +505,6 @@ const minimumOperatorBudget = (next: OperatorPreferences): number => Math.max(1,
 const operatorSettings = openOperatorSettings(dataDir, {
   defaults: {
     workspace: undefined, taskLimitMu, dayLimitMu,
-      trustProfile: allowSyntheticFakeModel ? "strict" as const : "standard" as const,
     routerModelId: configuredRouterModelId,
     workerModelId: configuredWorkerModelId,
     routerMaxTokens: defaultModelMaxTokens,
@@ -921,7 +920,6 @@ const host = await AegisHostRuntime.start({
   ...(trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
   ...(trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
   codeModeEnabled: trustedConfig?.codeModeEnabled,
-  standardProfile: () => operatorSettings?.get().active.trustProfile === "standard",
   ...(trustedConfig?.skillDrafting === true ? { skillDrafting: true } : {}),
   ...(Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
     trustedConfig!.dreamingSummary!.nightlyLimitMu > 0 ? { dreamingSummary: trustedConfig!.dreamingSummary } : {}),
