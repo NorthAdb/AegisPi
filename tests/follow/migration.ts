@@ -237,12 +237,16 @@ async function paired(root: string) {
     assert.equal(archived.prepare("SELECT actual_mu FROM budget_reservations WHERE request_id='paired-after'").get()?.actual_mu, 41);
   } finally { archived.close(); }
   const restored = openGovernanceDb(gov).db;
+  let watchChecks: number, watchReminders: number;
   try {
     assert.equal(schema(restored), 26);
     authorizeFixture(restored);
     assert.equal(readFileSync(note, "utf8"), "manual edit");
     rotateVaultBinding(restored, synthetic.principalId, synthetic.scopeId, synthetic.vaultBinding);
     assert.deepEqual(take(restored, facts), saved);
+    watchChecks = Number(restored.prepare("SELECT count(*) n FROM watch_checks").get()?.n);
+    watchReminders = Number(restored.prepare("SELECT count(*) n FROM watch_reminders").get()?.n);
+    assert.deepEqual([watchChecks, watchReminders], [2, 1]);
     assert.equal(restored.prepare("SELECT read_revoked FROM watches WHERE watch_id=?").get(watchId)?.read_revoked, 1);
     assert.equal(restored.prepare("SELECT count(*) n FROM vault_revocations WHERE grant_id='later'").get()?.n, 1);
     assert.equal(restored.prepare("SELECT actual_mu FROM budget_reservations WHERE request_id='paired-before'").get()?.actual_mu, 37);
@@ -257,7 +261,7 @@ async function paired(root: string) {
     clean(restored);
   } finally { restored.close(); }
   console.log(JSON.stringify({ status: "PASS", schema: 26, paired: "restored", oldRefsReadable: false,
-    laterRevocation: "retained", watchChecks: 2, watchReminders: 1, vaultEdit: "untouched", restoredMu: 37,
+    laterRevocation: "retained", watchChecks, watchReminders, vaultEdit: "untouched", restoredMu: 37,
     afterBackupMuOnlyInRollbackCopy: 41, automaticReconciliation: false, ...platform }));
 }
 

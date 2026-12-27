@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 批 0 范围已定，批 1–6 和 M8 尚未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)正在核验判定器与清理前反例，批 2–6 和 M8 尚未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -614,7 +614,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ## 十一、M7.5 · 架构收敛与历史冗余清理
 
-**批 0 已形成范围决议。批 1–6 尚未执行，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
+**批 0 已形成范围决议，[批 1](#m751-evidence)进行中，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
 
 **范围变化。** 取消 v4.x 及开发中间版本的升级承诺。历史材料留存，旧目录原样不动。全新配置、无默认授权，新库直接建成。仍须证明当前构建从创建到重启、撤权、备份、还原和中断恢复全部可用。旧版专属断言归档，仍保护当前行为的断言必须有新入口。既不复造升级器，也不借退役删除故障证明。
 
@@ -819,7 +819,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ### 从测试登记查到实际执行
 
-**批 1 先校验判定器。** `tests/suites/follow.ts` 158、163、167 期待 v25，`follow/migration.ts` 181、259 和 `follow/store.ts` 888 已输出 v26。到达这些断言会不匹配，未证明 CI 的唯一失败。使用正确和错误报告验证汇总器，运行原入口须有独立 baseline、out 与谱系前提。保留当前关注、重启、撤权和费用判据，旧升级专属场景随 RET-06 退出。不把固定历史起点和独立期望全部改为读取被测常量。
+**批 1 先校验判定器。** 以下位置指向清理前的 `79aeefe`，实测和修订见[批 1 记录](#m751-evidence)。 `tests/suites/follow.ts` 158、163、167 期待 v25，`follow/migration.ts` 181、259 和 `follow/store.ts` 888 已输出 v26。到达这些断言会不匹配，未证明 CI 的唯一失败。使用正确和错误报告验证汇总器，运行原入口须有独立 baseline、out 与谱系前提。保留当前关注、重启、撤权和费用判据，旧升级专属场景随 RET-06 退出。不把固定历史起点和独立期望全部改为读取被测常量。
 
 **批 5 再结算门禁。** 从测试文件独立枚举，沿 [check.ts](../../tests/check.ts)、[清单自检](../../tests/check-infrastructure.ts)、[完整回归](../../tests/suites/regression.ts)、npm 别名、import、子进程及[CI](../../.github/workflows/ci.yml)双向追踪。每项登记入口、参数、平台、触发条件、工作目录、故障点、期望、实际选择与退出码。区分已登记、静态可选、实际执行与通过。不得自动执行发现的文件。远程运行按当次授权。
 
@@ -934,6 +934,48 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M6 · V05–V07、V09–V11、V15、V17–V20、V28 | `553149a` 至 `d62242d` | [隔离修复与回执](#m6-evidence) | 双端项目专项与 Windows 浏览器 | 四处中断各两轮 | D5 未开放，范围与缺测见下 |
 | M7 · V02、V04、V10、V12、V20–V23、V29 | 隔离专项通过，收尾 `9ac27d6`、`b40df5a` | [启动、恢复与长循环](#m7-evidence) | 双端增量各 4/4，跨版压缩和 Windows Edge 分列 | 首败保留，Watchdog 按 ADR-0031 复验 | 浏览器补验不阻断，真实回执另验 |
 | M7.5 · 批 0 | 范围已裁决，产品未改 | `79aeefe` 文档与审计交叉核对 | [原编号处置](#audit-map)与[退役范围](#retirement) | 反查 COD 36、GEM 28、AC 18、RET 6、V 30 及历史段落，未运行产品测试 | 批 1–6、V30 和 M8 待验 |
+| M7.5 · 批 1 | 判定器和清理前对照进行中 | [命令与实测](#m751-evidence) | Windows 原入口确认三份 v26 报告误判 | 已验证正确及错误回执，原入口非零退出 | 完整复验、平台对照和中断反例另记 |
+
+<a id="m751-evidence"></a>
+
+### M7.5 批 1 · 清理前对照
+
+**范围与证据。** `codex/v5.0.0` 从 `b3e1bf3` 接续。与 `79aeefe` 的差异只有 13 份 Markdown，源码树同为 `81b4e02`。本机证据在 `D:\AegisPi\.validation-v5\m75-implementation\batch1\r01`。命令、时间、平台、提交及退出码见同名 JSON 和日志。Windows 10.0.26300，Node 22.23.5、SQLite 3.54.1、npm 10.9.9，直接依赖、实装和两套锁一致。仅使用合成输入。
+
+**GEM-001 · AC-17。** 研究对照 `1c6623c` 独立完整检出，离线 `npm ci` 和 `npm ci --prefix web`，两检出各 `npm run build --prefix web` 均 0。Windows `node tests/suites/follow.ts --baseline <r01>/research --out <r01>/original` 以清洁树启动，退出 1。20 个子进程均退出 0，旧判定把 migration、--paired、store 三项报成 INVALID_RECEIPT，余 17 项通过。Edge 和 Chrome 的七组证据共 268 张，`python review.py` 核对选择、退出和逐文件 SHA-256 通过。原入口启动后改动了已加载的判定器，配对测试改动在对应子进程退出之后。此结论限本地这次运行。
+
+三处终点改用一个独立 v26 预期，保留历史起点及失败版本。配对关注数由还原库实查，`node tests/follow/migration.ts --paired` 退出 0，2 次检查、1 条提醒，37 微美元在还原库、后续 41 只在回退副本。保留账目、撤权和手改笔记断言。外部 `node receipt.mjs` 提取实际解析与判定函数，用三份原报告对照旧新结果，改后 3 正 33 反均符合预期。此局部验证不代替改后完整汇总。旧判定会误拒正确结果，若修订出现误放，暂停签收并保留子项独立结果，不跳过汇总。
+
+**共同门禁。** Windows `npm run typecheck`、`node tests/check.ts quick --run`（3/3）、`node tests/suites/regression.ts --check-foundation` 均 0。分层违规 0，锁和冻结检查通过。`node evals/v5-m0/tasks.ts` 退出 0，4 正 30 反，只验独立判题。未运行远程 CI、原生 Linux、真实模型或正式实例。
+
+**成本和选择 · COD-001、011、012、017、020、027–029，GEM-002、010、020。** `python baseline-lf.py b3e1bf35` 退出 0。按 Git 归档和 LF 重算，src 62,481、web/src 17,512、tests 62,872、evals 11,318 行。相对 M7 的测试评测合计多 2 行，全部来自 tests/README.md。scripts 558、docker 860、工作流 698 行。首轮 splitlines 误计二进制文档，改按原口径排除。目录 `b3e1bf35/` 中 references.csv 保留符号与调用位置，test-index.csv 从文件反查显式选择和文本引用，groups.json 取实际导出，ci.csv 按工作目录及平台列出条件与命令。9 个作业、13 个实例、39 次显式安装、12 次旧桥安装、10 次候选与 4 次对照构建。v5-ci 14 项。均为静态展开，未测 CI 耗时。文本引用还须核动态注册和子进程。
+
+**空库 · AC-10、RET-06，COD-009、030，GEM-028。** `node catalog.mjs empty` 退出 0。文件库 v26，WAL、FULL、外键开启。完整 SQL、列及默认值、外键、索引键、触发器和初始行见 empty/snapshot.json。重开相同，完整性与外键检查通过，重复 vault_recovery 主键拒绝，事务内删除后抛错可回滚。92 张普通表、4 个虚表、20 张 FTS 内部表、1 个视图，31 个触发器、179 个索引（含自动索引）。普通初始行在 audit_events 和 vault_recovery。静态推算多出的一张为 [cognitive_capture_history](../../src/governance/cognitive-store.ts)，新增带备注的材料或替换失败采集时才建，保留去重、备注及级联删除。批 4 要核操作后结构，不能只复制空库。这里未验新装中断或旧目录拒绝。
+
+`node behavior.mjs` 在另一份空库实测，从 92 张普通表到带备注采集后的 93 张。缺 scope 的写入被外键拒绝。默认工具范围为空。同一材料去重，跨绑定拒绝，重开读回备注，删除材料后历史行级联清空。记忆改写触发 dirty generation 加一，FTS 可查。
+
+#### 当前任务反例 · 批 2 的复验输入
+
+Windows 运行 `node --import <探针 URL> evals/v5-m6/host.ts <模式>`，只替换合成夹具入口。模式、路径与命令见 once、http-probes、refs 的 JSON。透过真实登录、HTTP、宿主及 Pi 观察，使用本机回环替身。探针退出 0 表示完成观测，表中缺陷仍待修。独立观察点是治理库命令与回执、实际租约、执行标志文件和替身物理请求。
+
+| 编号 | 触发与清理前结果 | 复验必须守住 |
+|---|---|---|
+| COD-024、032 | 一次委托下空附件列表 400，命令 0 条，租约已占用，纠正后 409。记住委托时阻塞 A，同键 409，异键 B 却 200 并覆盖 A，放行后共 2 次请求。B 带非法附件 400 也覆盖 A，但只有 A 登记和 1 次实收 | 同键先核身份和原提交。未接纳不消费，A 保持原租约。Pi 1.12.0 公开 submit 的 reject 对照已实测，同键原 ID、异键 ConversationBusy、仅 1 次实收。普通受管另验排队 |
+| COD-025、026、GEM-006 | 非法相对路径下任务结束仍显示 pending，无持久回执。合法名称 token.test.cjs 被命令保护拒绝，内存 not-started、治理 not_started。两者都无执行标志 | 明确未启动和未知派发，不扩大命令范围、原文诊断或重放。仍验准备失败、TAP 和清理 |
+| COD-032 | 受管文件、文本附件分别首发 200，同键 200，异文和换附件 409，其他主体 403。手改受管文件或以过期附件目标查询，原键也 409。两组各 1 条 ADMITTED、1 次实收 | 能区分已接纳的原请求、异文、失权与未知。不得因为查询而重新绑定来源或再次派发 |
+| COD-034 | 两次连续 HTTP 400。继续键 A 首次受理后忽略响应，第二次失败仍用 A，返回 continued 但实收停在 2 且仍可继续。新键 B 后实收 3，终态不可继续 | 按具体失败去重。此处模拟忽略响应，浏览器断线、迟到响应和连点另验 |
+| COD-035、036、GEM-013 | `node --expose-gc projection.mjs` 退出 0。双读正常只挂一次，空值能退。首读抛错、撤权后第二读抛错、提前结束各残留 1 个挂接。构建中 closeAll 后仍返回快照。1/10/50 个 4 KiB 合成会话、无订阅时 20 次全局通知分别重读 20/200/1000 次 | 失败、关闭净挂接为零。双订阅后撤权拒旧游标，关闭订阅只留 resync。保留先挂后读与流续期。此项是投影对象探针，不代表真实页面延迟或泄露 |
+
+#### 清理前的独立断言与去向
+
+| 原入口和依据 | 继续验证的结果与接替位置 | 取消或归档条件 |
+|---|---|---|
+| follow 聚合、migration、store、recovery | store 的同一事实、延迟确认、四切点各两次重开、竞争及重授后无提醒。recovery 三次崩溃、六次重开与回放、一次实收及一次投递。配对场景保留撤权、两笔费用分列和手改 Markdown | 批 4 先验证同构建独立空目标恢复，再退 v22/23 升级和旧目标覆盖断言。历史结果随原提交留存 |
+| research、follow、knowledge-workflows、旧 G05 视觉比对 | 真实浏览器核选择、拒绝、审批、冲突、回执、停止、重启、布局和字体。旧截图不能证明新界面可用 | 批 3 迁四视图，批 5 退旧检出、前后同屏比较与仅用于原 PR 的谱系。保留当前独立期望、错漏与异常退出 |
+| v5-m0、v5-m1、migration、历史依赖与签名脚本 | T1 两版、T2 原命令及独立边界、T3 新会话纠正。保留错锁无写入、当前同版中断、冻结摘要、撤权和未知效果。sdk-compat 子进程已调 sdk-contracts | 批 4 取消升级、旧 SDK 及导入。批 5 核 S1–S5 明细与失败传播再退本地重复调用。保留 M6 短流程与 M7 长循环差异 |
+| regression、check、check-infrastructure | pinned-cancellation、stream-recovery、storage-and-budget 在 v5-m1，code-mode、tool-image-validation 在 v5-m5。另六项 late-usage、routines-worker、operator-workspace、operations、mcp、background-worker 与前五项均在完整回归清单 | 批 5 逐项核实际参数、平台、选中与退出码，再替代 ae1b43e 增量发现。仅运行 --check-foundation 不算跑过这些场景 |
+| performance/compare、session-audit、watchdog、suites/quality-audit | compare 的负载首响应、取消回执、异步清理及两阶段零残留。session-audit 每 15 轮核请求与回复，至 60 轮。Watchdog 单独保留 60 对交替采样、额外请求和增量阈值 | 批 5 迁当前断言后退旧速度对照。quality-audit 是人工探索报告，先核读者，不作通过判据 |
+| 旧档位与后台、注入接缝和实验 | 保留权限矩阵、嵌套和派生任务、后台撤权、账户和费用隔离、历史未知效果、离线错误答案反例。撤权 batch2/3 的故障时点分别保留 | 批 3 退档位及生产实验，按旧输入拒绝与零派发验。批 5 以真实项目来源接替 seam，核 mu 和诊断导出读者后再删 |
 
 <a id="m6-evidence"></a>
 

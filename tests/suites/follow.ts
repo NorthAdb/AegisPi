@@ -151,20 +151,26 @@ const counts = (row: Report, keys: string[], minimum = 0) => {
   for (const k of keys) assert(Number.isSafeInteger(row[k]) && Number(row[k]) >= minimum, "Incomplete count: " + k);
 };
 
+// Independent candidate expectation. The historical inputs and interrupted
+// transaction must still report their original versions.
+const expectedSchema = 26;
 function check(entry: string, report: Report) {
   switch (entry) {
     case "tests/follow/migration.ts":
       assert.deepEqual([report.schema, report.direct, report.blank, report.interrupted, report.collision, report.reopenedAfterKill],
-        [[22, 23, 25, 25], [22, 25], [25, 25], 23, 23, 2]);
+        [[22, 23, expectedSchema, expectedSchema], [22, expectedSchema], [expectedSchema, expectedSchema], 23, 23, 2]);
+      assert.deepEqual(report.retained,
+        { heldMu: 100, settledMu: 37, oldReminders: 1, published: 1, running: 1, completed: 1 });
       break;
     case "tests/follow/migration.ts --paired":
       assert.deepEqual([report.schema, report.paired, report.oldRefsReadable, report.laterRevocation, report.vaultEdit,
         report.restoredMu, report.afterBackupMuOnlyInRollbackCopy, report.automaticReconciliation],
-        [25, "restored", false, "retained", "untouched", 37, 41, false]);
+        [expectedSchema, "restored", false, "retained", "untouched", 37, 41, false]);
+      assert.deepEqual([report.watchChecks, report.watchReminders], [2, 1]);
       break;
     case "tests/follow/store.ts":
       assert.deepEqual([report.schema, report.returnTrip, report.retrigger, report.killPoints, report.reopensPerPoint],
-        [25, [3, 2, 1], 2, 4, 2]);
+        [expectedSchema, [3, 2, 1], 2, 4, 2]);
       counts(report, ["delayedConfirmation", "observations", "versions", "races"], 1);
       assert.deepEqual(report.factIdentity, { cases: 16, events: 19, reminders: 11, delayed: 4, replayed: 16, duplicates: 0 });
       assert.deepEqual(report.watchHints, { sameInstant: 2, projected: 2, delivered: 2, afterRegrant: 0, ordinary: 1, stored: 0 });
