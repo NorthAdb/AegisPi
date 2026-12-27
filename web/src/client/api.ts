@@ -325,15 +325,6 @@ export interface ConversationSnapshot {
   backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null;
     canCancel: boolean; activity?: { tool: { taskId: string; name: string; elapsedSeconds: number } | null;
       queuedSteers: number; recentOutput: string | null } | null }>;
-  workerTasks: Array<{
-    workerConversationId: string;
-    parentConversationId: string;
-    ownerTaskId: string;
-    status: string;
-    slotName: string;
-    summary?: string;
-    updatedAt: number;
-  }>;
   streamMetrics?: {
     firstTokenMs: number | null;
     totalMs: number;

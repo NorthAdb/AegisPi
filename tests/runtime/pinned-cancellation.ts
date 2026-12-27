@@ -1,3 +1,4 @@
+import { ensureScope, registerConversationScope } from "../../src/governance/approvals.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -18,12 +19,15 @@ socket.listen(0, "127.0.0.1");
 await once(socket, "listening");
 try {
   db.exec("INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('test','fixture','ACTIVE')");
+  const actor = { principalId: "fixture", scopeId: "scope" };
+  ensureScope(db, { scopeId: actor.scopeId, allowedPrincipals: [actor.principalId], allowedTools: [], allowedTargets: [] });
+  registerConversationScope(db, { ...actor, runtimeEpoch: "test", conversationId: "1", now: Date.now() });
   const address = socket.address();
   assert.ok(address && typeof address !== "string");
   const baseUrl = "http://127.0.0.1:" + address.port + "/v1";
   const provider = "custom-openai";
   const modelId = "synthetic";
-  const egressPolicy = { stage: 1 as const };
+  const egressPolicy = {};
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl], allowedModelIds: [modelId],
     priceVersion: "fixture" }, "SYNTHETIC_PIN_FIXTURE", egressPolicy);
   for (const cancel of [true, false]) {
@@ -32,6 +36,8 @@ try {
     let attempts = 0;
     const { models } = createHostModelsEgress({
       govDb: db, telemetry, getRuntimeEpoch: () => "test", vault, egressPolicy,
+      resolveTaskConversation: taskId => taskId === 1 ? "1" : undefined,
+      resolveConversationAuth: () => actor,
       resolveBudgetOwner: () => ({ ownerTaskId, conversationId: "1", purpose: "router" }),
       onHttpFetchAttempt() {
         attempts++;

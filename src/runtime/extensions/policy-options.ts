@@ -5,7 +5,7 @@ import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ImapEndpointConfig } from "../../capabilities/mail/imap-client.ts";
 import type { WebHttpFixture } from "../../capabilities/web/http.ts";
 import type { openWebSearch } from "../../capabilities/web/search.ts";
-import type { HostCredentialVault, StageEgressPolicy } from "../../governance/credentials.ts";
+import type { HostCredentialVault, EgressPolicy } from "../../governance/credentials.ts";
 import type { GithubWriteAllowlistEntry } from "../../governance/rules.ts";
 import type { GitHubMcpBridge } from "../mcp-bridge.ts";
 import type { CustomMcpRegistry } from "../custom-mcp-registry.ts";
@@ -52,7 +52,7 @@ export interface AegisPolicyExtensionOptions {
   defaultMemoryDomain?: string;
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string };
   smtpConfig: SmtpEndpointConfig;
-  egressPolicy?: StageEgressPolicy;
+  egressPolicy?: EgressPolicy;
   allowedEmailRecipients?: string[];
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   resolveSkillLockKey?: (conversationId: string) => string;

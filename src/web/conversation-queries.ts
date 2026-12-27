@@ -11,7 +11,7 @@ export function conversationVisibility(config: QueryConfig) {
   const hasConversationMetadata = Boolean(config.host.govDb.prepare(
     "SELECT 1 FROM sqlite_schema WHERE name = 'conversation_metadata' AND type = 'table'",
   ).get());
-  const conversationManagement = hasConversationMetadata && config.host.config.egressPolicy?.stage === 3;
+  const conversationManagement = hasConversationMetadata;
   const conversationMetadataJoin = hasConversationMetadata ? "LEFT JOIN conversation_metadata m USING (runtime_epoch, conversation_id)" : "";
   const undeleted = hasConversationMetadata ? "AND m.deleted_at IS NULL " : "";
   const visibleConversation = undeleted + excludeBackgroundConversations;
@@ -23,7 +23,6 @@ export function registerConversationQueries(
   app: Hono<{ Variables: { authSession: AuthSession } }>,
   config: QueryConfig,
   visibility: ReturnType<typeof conversationVisibility>,
-  workflowEnabled: boolean,
 ) {
   const { hasConversationMetadata, conversationManagement, conversationMetadataJoin, managementListing, visibleConversation } = visibility;
   // Direct mutations bypass the SQL visibility filter.
@@ -58,7 +57,7 @@ export function registerConversationQueries(
     }>;
     let cognitiveAccess: "standard" | "read" | "none" = "none";
     const scope = config.host.config.defaultScopeId ?? "scope:default";
-    if (config.cognitive && workflowEnabled && hasActiveScopeAccess(config.host.govDb, scope, session.principalId)) {
+    if (config.cognitive && hasActiveScopeAccess(config.host.govDb, scope, session.principalId)) {
       try { cognitiveAccess = cognitiveConsole(config.cognitive, session.principalId, scope).canCapture ? "standard" : "read"; }
       catch { /* No active Vault for this principal. */ }
     }

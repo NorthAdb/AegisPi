@@ -27,7 +27,7 @@ export function projectDisclosure(host:AegisHostRuntime,project:Project,owner:{p
     if (confirm!==undefined) throw new ProjectError(409,"project_changed");
     return {available:false as const};
   };
-  if (!slot?.outboundAuthorized || host.config.egressPolicy?.stage!==3 || !current()) return unavailable();
+  if (!slot?.outboundAuthorized || !current()) return unavailable();
   const destination = {provider:slot.provider,modelId:slot.modelId,baseUrl:slot.baseUrl,slotName:"router"};
   const scope = db.prepare("SELECT scope_epoch,policy_version FROM scopes WHERE scope_id=?").get(owner.scopeId);
   if (!scope) return unavailable();
@@ -92,8 +92,7 @@ export function projectContinuation(host:AegisHostRuntime, store:ReturnType<type
   }
   const unavailable = () => request ? changed() : undefined;
   const slot = host.config.modelSlots.find(s => s.slotName==="router" && (s.pool ?? "prod")==="prod");
-  if (!slot?.outboundAuthorized || host.config.egressPolicy?.stage!==3 ||
-      db.prepare("SELECT 1 FROM projects WHERE project_id=? AND vault_binding IS NOT NULL").get(projectId))
+  if (!slot?.outboundAuthorized || db.prepare("SELECT 1 FROM projects WHERE project_id=? AND vault_binding IS NOT NULL").get(projectId))
     return unavailable();
   const data = projectContext(project);
   const preview = boundedProject(data,fields => {

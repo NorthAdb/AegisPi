@@ -63,7 +63,7 @@ try {
   const vault = new HostCredentialVault();
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedModelIds: ["fixture"],
     allowedBaseUrls: [fake.baseUrl], priceVersion: "fixture" }, "SYNTHETIC_LEDGER_FIXTURE");
-  const host = await AegisHostRuntime.start({ dataDir, vault, egressPolicy: { stage: 3 },
+  const host = await AegisHostRuntime.start({ dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId: "fixture", baseUrl: fake.baseUrl,
       contextWindow: 8192, maxTokens: 128, credentialSlotId: "fixture", outboundAuthorized: true,

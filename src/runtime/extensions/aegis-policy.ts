@@ -6,7 +6,6 @@ import { createStreamingSecretScanner } from "../../governance/leak-scanner.ts";
 import { proposeOrGetApproval, readProposalGovernanceState } from "../../governance/approvals.ts";
 import { hasConversationAccess } from "../../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../../governance/conversation-authority.ts";
-import { hasStageTwoCapabilities } from "../../governance/credentials.ts";
 import { verifyLiveMcpToolPin } from "../../governance/mcp-pin.ts";
 import {
 evaluateGithubWritePolicy,
@@ -26,7 +25,7 @@ type GithubWriteSubmissionPayload,
 import { createExternalWriteTools } from "./external-write-tools.ts";
 import { createDelegatedTools } from "./delegated-tools.ts";
 import { createWorkflowTools } from "./workflow-tools.ts";
-import { createStageThreeTools } from "./stage-three-tools.ts";
+import { createScopedTools } from "./scoped-tools.ts";
 import type { AegisPolicyExtensionOptions } from "./policy-options.ts";
 
 export const AegisApprovalSignal = defineSignal({
@@ -58,7 +57,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
   const { sendEmailTool, githubWriteFileTool } = createExternalWriteTools(options, nowFn);
   const delegated = createDelegatedTools(options, resolveAuth, nowFn);
   const workflow = createWorkflowTools(options, resolveAuth, nowFn);
-  const stageThree = createStageThreeTools(options, resolveAuth, nowFn);
+  const scoped = createScopedTools(options, resolveAuth, nowFn);
   const rawTools = [
     sendEmailTool,
     delegated.runWorkerTool,
@@ -69,9 +68,9 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     githubWriteFileTool,
     delegated.skillReadBodyTool,
     workflow.routineCreateTool,
-    ...(options.egressPolicy?.stage === 3 ? stageThree.tools : []),
-    ...(hasStageTwoCapabilities(options.egressPolicy?.stage) ? workflow.tools : []),
-    ...(options.egressPolicy?.stage === 3 ? stageThree.webTools : []),
+    ...scoped.tools,
+    ...workflow.tools,
+    ...scoped.webTools,
   ];
   const guardedTools = options.requestGuard ? options.requestGuard.guardTools(rawTools) : rawTools;
 
@@ -113,24 +112,23 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
           }
           if (options.requestGuard?.toolAllowed?.(id, call.name, !!call.parent) === false)
             return { block: "Tool unavailable for this conversation." };
-          if (isShadowConversation(options.govDb, id) || (options.egressPolicy?.stage === 3 &&
-              !hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
-          if (options.egressPolicy?.stage === 3 && workspacePaused(options.govDb, {
+          if (isShadowConversation(options.govDb, id) || (!hasProductionConversation(options.govDb, { runtimeEpoch: options.getRuntimeEpoch(), conversationId: id }))) return { block: "Production conversation authority is required." };
+          if (workspacePaused(options.govDb, {
             ...resolveAuth(id), runtimeEpoch: options.getRuntimeEpoch(), conversationId: id,
           })) return { block: "This conversation is text-only." };
-          if (call.name === CODEMODE_TOOL_NAME) return !call.parent && options.codeModeEnabled && stageThree.authorize(id, call.name) ?
+          if (call.name === CODEMODE_TOOL_NAME) return !call.parent && options.codeModeEnabled && scoped.authorize(id, call.name) ?
             undefined : { block: "Code Mode is unavailable for this scope." };
-          if (call.parent && options.codeModeEnabled && (!stageThree.authorize(id, CODEMODE_TOOL_NAME) ||
-              (!isCustomMcpToolName(call.name) && (!CODE_MODE_BUILTIN_READS.includes(call.name) || !stageThree.authorize(id, call.name))))) {
+          if (call.parent && options.codeModeEnabled && (!scoped.authorize(id, CODEMODE_TOOL_NAME) ||
+              (!isCustomMcpToolName(call.name) && (!CODE_MODE_BUILTIN_READS.includes(call.name) || !scoped.authorize(id, call.name))))) {
             return { block: "Code Mode permits only authorized read-only tools." };
           }
           if (workflowNames.has(call.name)) {
             const conversationId = String(api.conversationId);
             const target = { ...resolveAuth(conversationId), conversationId, runtimeEpoch: options.getRuntimeEpoch() };
-            return hasStageTwoCapabilities(options.egressPolicy?.stage) && hasConversationAccess(options.govDb, target)
+            return hasConversationAccess(options.govDb, target)
               ? undefined : { block: "Workflow tool is unavailable for this conversation" };
           }
-          if (options.egressPolicy?.stage === 3 && call.name === "tool_search") return undefined;
+          if (call.name === "tool_search") return undefined;
           if (isCustomMcpToolName(call.name)) {
             const registry = options.customMcp;
             const auth = { ...resolveAuth(id), conversationId: id, runtimeEpoch: options.getRuntimeEpoch() };
@@ -152,8 +150,8 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             return proposal?.state === "APPROVED" && proposal.effectState === "READY" ? undefined : { block: "mcp_write_approval_required" };
           }
           if (rawTools.some(tool => tool.name === call.name && tool !== sendEmailTool && tool !== githubWriteFileTool)) {
-            if ([...stageThree.tools, ...stageThree.webTools].some(tool => tool.name === call.name) &&
-                !stageThree.authorize(id, call.name)) return { block: "Stage-three tool is unavailable for this scope." };
+            if ([...scoped.tools, ...scoped.webTools].some(tool => tool.name === call.name) &&
+                !scoped.authorize(id, call.name)) return { block: "Tool is unavailable for this scope." };
             return undefined;
           }
 

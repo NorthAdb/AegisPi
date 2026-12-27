@@ -34,7 +34,7 @@ const run = (exe: string, args: string[]) => {
   commands.push({ command: [exe, ...args], exitCode: result.status });
 };
 const maintenance = (entry: string, action: string) =>
-  run(LOCKED_NODE_EXE, [entry, "--stage", "3", "--data-dir", dataDir, action, backup]);
+  run(LOCKED_NODE_EXE, [entry, "--data-dir", dataDir, action, backup]);
 const hashes = (dir: string) => ["aegis-gov.sqlite", "pi-durable.sqlite"].map((file) =>
   createHash("sha256").update(readFileSync(path.join(dir, file))).digest("hex"));
 
@@ -53,7 +53,7 @@ try {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_MIGRATION_MODEL");
   const config: AegisHostConfig = { dataDir, vault, now: () => Date.parse("2026-12-01T12:00:00Z"),
-    zone: "UTC", egressPolicy: { stage: 3 },
+    zone: "UTC",
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: model.baseUrl, contextWindow: 8192,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true, priceSchedule: {
@@ -139,7 +139,7 @@ try {
       if (!forwardRef || baselineVersion >= 20) {
         config.dataDir = path.join(root, "restored");
         mkdirSync(config.dataDir);
-        run(LOCKED_NODE_EXE, [oldEntry, "--stage", "3", "--data-dir", config.dataDir, "--restore-paired-backup", backup]);
+        run(LOCKED_NODE_EXE, [oldEntry, "--data-dir", config.dataDir, "--restore-paired-backup", backup]);
         assert.equal(hashes(config.dataDir)[1], snapshots[1]);
         if (baselineVersion < 20) assert.deepEqual(hashes(config.dataDir), snapshots);
       } else {

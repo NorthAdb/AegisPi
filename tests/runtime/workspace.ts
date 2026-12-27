@@ -40,7 +40,7 @@ try {
     validateWorkspace: () => workspaceConfig, minimumBudgetMu: () => 100,
   });
   host = await AegisHostRuntime.start({ dataDir, vault: new HostCredentialVault(), modelSlots: [],
-    workspaceReadRoot: workspace, workspaceReadPaths: readPaths, egressPolicy: { stage: 3 },
+    workspaceReadRoot: workspace, workspaceReadPaths: readPaths,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
   for (const [sourceType, operation, allowedRelPaths] of [["workspace", "read", readPaths], ["workspace_write", "write", writePaths]] as const) {
     grantSourceRead(host.govDb, { principalId: "owner", scopeId: "scope:default", sourceType, resourceId: "workspace",

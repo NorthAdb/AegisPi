@@ -59,12 +59,12 @@ export function synchronizeConsoleTokenFingerprints(
   });
 }
 
-export class Stage1EgressBlockedError extends Error {
-  readonly code = "stage1_egress_blocked";
+export class EgressBlockedError extends Error {
+  readonly code = "egress_blocked";
   readonly target: string;
   constructor(target: string, message: string) {
     super(message);
-    this.name = "Stage1EgressBlockedError";
+    this.name = "EgressBlockedError";
     this.target = target;
   }
 }
@@ -76,124 +76,63 @@ export function isLoopbackHost(hostname: string): boolean {
   return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "::1" || normalized === "[::1]";
 }
 
-export function assertStage1LoopbackModelUrl(rawUrl: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Stage1EgressBlockedError(rawUrl, `Stage 1 blocks malformed model base URL: ${rawUrl}`);
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Stage1EgressBlockedError(
-      rawUrl,
-      `Stage 1 blocks non-HTTP(S) model base URL protocol: ${parsed.protocol}`,
-    );
-  }
-  if (parsed.username !== "" || parsed.password !== "") {
-    throw new Stage1EgressBlockedError(rawUrl, "Stage 1 blocks embedded credentials in model base URL");
-  }
-  if (!isLoopbackHost(parsed.hostname)) {
-    throw new Stage1EgressBlockedError(
-      rawUrl,
-      `Stage 1 blocks non-loopback model endpoint: ${parsed.hostname}`,
-    );
-  }
-  return rawUrl.replace(/\/+$/, "");
-}
-
-export function assertStage1LoopbackSmtpHost(host: string, port: number): void {
-  if (!host || !isLoopbackHost(host)) {
-    throw new Stage1EgressBlockedError(
-      `${host}:${port}`,
-      `Stage 1 blocks non-loopback SMTP host: ${host}`,
-    );
-  }
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    throw new Stage1EgressBlockedError(
-      `${host}:${port}`,
-      `Stage 1 blocks invalid SMTP port: ${String(port)}`,
-    );
-  }
-}
-
-export type StageProfile = 1 | 2 | 3;
-
-export function parseStageProfile(value: string): StageProfile {
-  if (value === "1" || value === "2" || value === "3") return Number(value) as StageProfile;
-  throw new Error("Invalid stage profile. Expected 1, 2 or 3.");
-}
-
-export function hasStageTwoCapabilities(stage: StageProfile | undefined): boolean {
-  return stage === 2 || stage === 3;
-}
-
-export interface StageEgressPolicy {
-  stage: StageProfile;
+export interface EgressPolicy {
   allowedRemoteModelHosts?: string[];
   allowedRemoteSmtpHosts?: string[];
 }
 
-export function assertModelUrlForStage(rawUrl: string, policy?: StageEgressPolicy): string {
-  const stage = policy?.stage ?? 1;
-  if (stage === 1) {
-    return assertStage1LoopbackModelUrl(rawUrl);
-  }
+export function assertModelUrl(rawUrl: string, policy?: EgressPolicy): string {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new Stage1EgressBlockedError(rawUrl, "Stage 2 blocks malformed model base URL");
+    throw new EgressBlockedError(rawUrl, "Policy blocks malformed model base URL");
   }
   if (parsed.username !== "" || parsed.password !== "") {
-    throw new Stage1EgressBlockedError(rawUrl, "Stage 2 blocks embedded credentials in model base URL");
+    throw new EgressBlockedError(rawUrl, "Policy blocks embedded credentials in model base URL");
   }
   if (isLoopbackHost(parsed.hostname)) {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      throw new Stage1EgressBlockedError(rawUrl, `Stage 2 blocks non-HTTP(S) loopback model URL: ${parsed.protocol}`);
+      throw new EgressBlockedError(rawUrl, `Policy blocks non-HTTP(S) loopback model URL: ${parsed.protocol}`);
     }
     return rawUrl.replace(/\/+$/, "");
   }
   if (parsed.protocol !== "https:") {
-    throw new Stage1EgressBlockedError(rawUrl, "Stage 2 requires HTTPS for remote model endpoints");
+    throw new EgressBlockedError(rawUrl, "Policy requires HTTPS for remote model endpoints");
   }
   const allowed = (policy?.allowedRemoteModelHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean);
   if (!allowed.includes(parsed.hostname.trim().toLowerCase())) {
-    throw new Stage1EgressBlockedError(
+    throw new EgressBlockedError(
       rawUrl,
-      `Stage 2 blocks non-allowlisted remote model host: ${parsed.hostname}`,
+      `Policy blocks non-allowlisted remote model host: ${parsed.hostname}`,
     );
   }
   return rawUrl.replace(/\/+$/, "");
 }
 
-export function assertSmtpHostForStage(
+export function assertSmtpHost(
   host: string,
   port: number,
-  policy?: StageEgressPolicy,
+  policy?: EgressPolicy,
   opts?: { tlsEnabled?: boolean },
 ): void {
-  const stage = policy?.stage ?? 1;
-  if (stage === 1) {
-    assertStage1LoopbackSmtpHost(host, port);
-    return;
-  }
   if (!host || !Number.isSafeInteger(port) || port < 1 || port > 65535) {
-    throw new Stage1EgressBlockedError(`${host}:${port}`, `Stage 2 blocks invalid SMTP endpoint: ${host}:${String(port)}`);
+    throw new EgressBlockedError(`${host}:${port}`, `Policy blocks invalid SMTP endpoint: ${host}:${String(port)}`);
   }
   if (isLoopbackHost(host)) {
     return;
   }
   if (!opts?.tlsEnabled) {
-    throw new Stage1EgressBlockedError(
+    throw new EgressBlockedError(
       `${host}:${port}`,
-      `Stage 2 requires verified TLS for remote SMTP host: ${host}`,
+      `Policy requires verified TLS for remote SMTP host: ${host}`,
     );
   }
   const allowed = (policy?.allowedRemoteSmtpHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean);
   if (!allowed.includes(host.trim().toLowerCase())) {
-    throw new Stage1EgressBlockedError(
+    throw new EgressBlockedError(
       `${host}:${port}`,
-      `Stage 2 blocks non-allowlisted remote SMTP host: ${host}`,
+      `Policy blocks non-allowlisted remote SMTP host: ${host}`,
     );
   }
 }
@@ -767,7 +706,7 @@ export class HostCredentialVault {
     return entry.secret;
   }
 
-  registerSlot(binding: CredentialSlotBinding, secretValue: string, egressPolicy?: StageEgressPolicy): void {
+  registerSlot(binding: CredentialSlotBinding, secretValue: string, egressPolicy?: EgressPolicy): void {
     if (!binding.slotId || !binding.provider) {
       throw new Error("Credential slot requires slotId and provider");
     }
@@ -777,7 +716,7 @@ export class HostCredentialVault {
     if (!Array.isArray(binding.allowedBaseUrls) || binding.allowedBaseUrls.length === 0) {
       throw new Error(`Credential slot ${binding.slotId} requires at least one allowed base URL`);
     }
-    const normalizedUrls = binding.allowedBaseUrls.map((u) => assertModelUrlForStage(u, egressPolicy));
+    const normalizedUrls = binding.allowedBaseUrls.map((u) => assertModelUrl(u, egressPolicy));
     this.#bindings.set(binding.slotId, {
       ...binding,
       allowedBaseUrls: normalizedUrls,
@@ -802,11 +741,11 @@ export class HostCredentialVault {
       modelId: string;
       baseUrl: string;
     },
-    egressPolicy?: StageEgressPolicy,
+    egressPolicy?: EgressPolicy,
   ): { ok: true; binding: CredentialSlotBinding } | { ok: false; reason: string } {
     let normalizedUrl: string;
     try {
-      normalizedUrl = assertModelUrlForStage(params.baseUrl, egressPolicy);
+      normalizedUrl = assertModelUrl(params.baseUrl, egressPolicy);
     } catch (err) {
       return {
         ok: false,

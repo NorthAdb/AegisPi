@@ -40,7 +40,7 @@ function run(exe: string, args: string[]): string {
 }
 
 function maintenance(entry: string, action: string): void {
-  run(LOCKED_NODE_EXE, [entry, "--stage", "3", "--data-dir", dataDir, action, backup]);
+  run(LOCKED_NODE_EXE, [entry, "--data-dir", dataDir, action, backup]);
 }
 
 function hashes(dir: string): string[] {
@@ -129,7 +129,7 @@ try {
   }, "SYNTHETIC_R04_MODEL");
   let now = Date.now();
   const config: AegisHostConfig = {
-    dataDir, vault, egressPolicy: { stage: 3 }, now: () => now, todoReminderPollIntervalMs: 25,
+    dataDir, vault, now: () => now, todoReminderPollIntervalMs: 25,
     smtpConfig: { host: smtp.host, port: smtp.smtpPort, fromAddress: "r04@local.test" },
     modelSlots: [{
       slotName: "router", provider: "fake-local", modelId, baseUrl: model.baseUrl, credentialSlotId: "r04",

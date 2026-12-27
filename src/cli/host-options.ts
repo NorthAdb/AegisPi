@@ -1,5 +1,4 @@
 import path from "node:path";
-import { hasStageTwoCapabilities, parseStageProfile } from "../governance/credentials.ts";
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -21,9 +20,9 @@ function parseArgs(argv: string[]): Record<string, string> {
 
 export function parseHostOptions(argv: string[], env: NodeJS.ProcessEnv) {
   const args = parseArgs(argv);
-  const stageRaw = args["stage"] ?? env["AEGISPI_STAGE"] ?? "1";
-  const stage = parseStageProfile(stageRaw);
-  const stageTwo = hasStageTwoCapabilities(stage);
+  if (env["AEGISPI_STAGE"] !== undefined || argv.some(arg => arg === "--stage" || arg.startsWith("--stage="))) {
+    throw new Error("Remove --stage and AEGISPI_STAGE. Capabilities depend on configuration and grants.");
+  }
   if (argv.some(arg => arg === "--ui-mode" || arg.startsWith("--ui-mode="))) {
     throw new Error("Remove --ui-mode. AegisPi now serves a single console.");
   }
@@ -37,5 +36,5 @@ export function parseHostOptions(argv: string[], env: NodeJS.ProcessEnv) {
   if (backupOperations.some((key) => !args[key] || args[key] === "true")) {
     throw new Error("A paired backup directory is required.");
   }
-  return { args, stage, stageTwo, webDistDir, mobileHttpsOrigin, dataDir };
+  return { args, webDistDir, mobileHttpsOrigin, dataDir };
 }

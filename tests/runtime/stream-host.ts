@@ -198,7 +198,7 @@ function buildVault(modelBaseUrl: string): HostCredentialVault {
       priceVersion: "ux-test-v1",
     },
     "SYNTHETIC_UX_MODEL_SECRET_001",
-    { stage: 2 },
+    {},
   );
   return vault;
 }
@@ -251,7 +251,7 @@ function createHostConfig(params: {
 }): AegisHostConfig {
   return {
     dataDir: params.dataDir,
-    egressPolicy: { stage: 2 },
+
     vault: buildVault(params.modelBaseUrl),
     routinesEnabled: true,
     routinePollIntervalMs: 60_000, // manual pollOnce() in tests for deterministic clock control
@@ -1048,7 +1048,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         operations: ["read"],
         now: fakeNow,
       });
-      const nKeep = upsertMemoryNote(host.govDb, {
+      const nKeep = upsertMemoryNote(host.govDb, { operator: true,
         noteId: "ux_note_keep_1",
         principalId: "owner",
         scopeId: "scope:default",
@@ -1058,7 +1058,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         body: "VISIBLE_MEMORY_FACT_1",
         now: fakeNow,
       });
-      const nForget = upsertMemoryNote(host.govDb, {
+      const nForget = upsertMemoryNote(host.govDb, { operator: true,
         noteId: "ux_note_forget_2",
         principalId: "owner",
         scopeId: "scope:default",

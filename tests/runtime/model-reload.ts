@@ -63,7 +63,7 @@ const removed = { provider: "huggingface", modelId: "Qwen/Qwen3.8-Flash-Next", b
 writeFileSync(path.join(root, "operator-connections.json"), JSON.stringify({
   model: { ...removed, connectionId: "synthetic", credentialRef: "" },
 }));
-const child = spawn(process.execPath, ["src/index.ts", "--stage", "3", "--port", "0", "--data-dir", root],
+const child = spawn(process.execPath, ["src/index.ts", "--port", "0", "--data-dir", root],
   { env: { ...env, AEGISPI_CONSOLE_TOKEN: token }, stdio: ["ignore", "pipe", "pipe"] });
 const closed = once(child, "close");
 let stdout = "";

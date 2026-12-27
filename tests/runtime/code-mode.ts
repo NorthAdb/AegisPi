@@ -39,7 +39,7 @@ try {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [fake.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, secret);
   const config: AegisHostConfig = {
-    dataDir, vault, egressPolicy: { stage: 3 }, codeModeEnabled: true,
+    dataDir, vault, codeModeEnabled: true,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,

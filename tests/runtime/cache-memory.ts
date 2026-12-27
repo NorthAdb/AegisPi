@@ -90,7 +90,7 @@ try {
   const now = Date.parse("2026-12-03T12:00:00Z");
   const dataDir = path.join(root, "data");
   runtime = await AegisHostRuntime.start({
-    dataDir, vault, now: () => now, egressPolicy: { stage: 3 },
+    dataDir, vault, now: () => now,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 8192,
       maxTokens: 256, credentialSlotId: "fixture", outboundAuthorized: true,

@@ -36,12 +36,16 @@ async function withFixtureCase<T>(
 
 assert.ok(existsSync(path.resolve("src/cli/trace.ts")), "src/cli/trace.ts must exist");
 const defaults = parseHostOptions([], {});
-assert.equal(defaults.stage, 1);
+assert.ok(!("stage" in defaults));
 for (const args of [["--ui-mode","stage1"], ["--ui-mode=stage2"], ["--ui-mode"]]) {
   assert.throws(() => parseHostOptions(args, {}), /ui-mode/);
 }
-const options = parseHostOptions(["--stage", "3", "--web-dist", "fixture"], { AEGISPI_STAGE: "1" });
-assert.equal(options.stage, 3);
+for (const value of ["", "1", "2", "3", "4", "03", "true"]) {
+  assert.throws(() => parseHostOptions(["--stage", value], {}), /Remove --stage/);
+  assert.throws(() => parseHostOptions(["--stage=" + value], {}), /Remove --stage/);
+  assert.throws(() => parseHostOptions([], { AEGISPI_STAGE: value }), /Remove --stage/);
+}
+const options = parseHostOptions(["--web-dist", "fixture"], {});
 assert.equal(options.webDistDir, "fixture");
 assert.throws(() => parseHostOptions(["--paired-backup"], {}), /directory/);
 assert.throws(() => parseHostOptions(["--paired-backup", "a", "--restore-paired-backup", "b"], {}), /single/);

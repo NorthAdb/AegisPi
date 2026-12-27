@@ -30,7 +30,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   app.use("/api/operator-settings", checkOperatorSettings);
   app.use("/api/operator-settings/*", checkOperatorSettings);
   const checkWorkspaceOperator: typeof checkOperatorSettings = async (c, next) => {
-    if (!canManageSettings(c.get("authSession").principalId) || config.host.config.egressPolicy?.stage !== 3) {
+    if (!canManageSettings(c.get("authSession").principalId)) {
       return c.json({ error: "workspace_forbidden" }, 403);
     }
     c.header("cache-control", "private, no-store");
@@ -91,14 +91,14 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   const operatorSettingsResponse = () => {
     const { workspaceWarning, vaultWarning, ...settings } = config.operatorSettings!.get();
     return { ok: true, settings, workspaceWarning, vaultWarning,
-      sandboxConfigured: Boolean(config.host.config.stageThreeSandbox?.templates.length),
+      sandboxConfigured: Boolean(config.host.config.sandbox?.templates.length),
       credentials: config.operatorCredentialStatus, connections: config.operatorConnections?.status(),
       webSearch: config.host.config.webSearch?.status(), customMcpAvailable: Boolean(config.host.customMcp) };
   };
   app.get("/api/operator-settings", (c) => c.json(operatorSettingsResponse()));
   app.put("/api/operator-settings/web-search", bodyLimit({ maxSize: 4096 }), async (c) => {
     const search = config.host.config.webSearch;
-    if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
+    if (!search) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const input: unknown = await c.req.json().catch(() => null);
     const error = search.save(input);
     if (error) return c.json({ ok: false, error }, error === "search_settings_write_failed" ? 500 : 400);
@@ -106,7 +106,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   });
   app.post("/api/operator-settings/web-search/test", async (c) => {
     const search = config.host.config.webSearch;
-    if (!search || config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "settings_unavailable" }, 404);
+    if (!search) return c.json({ ok: false, error: "settings_unavailable" }, 404);
     const current = search.status();
     if (!current.provider) return c.json({ ok: false, error: "search_not_configured" }, 400);
     try {
@@ -175,7 +175,7 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
     }
     if (selection.purpose !== "conversation" || selection.slotName !== "router" || relPath.startsWith(VAULT_TOOL_PREFIX)) return null;
     const root = config.host.config.workspaceReadRoot;
-    if (config.host.config.egressPolicy?.stage !== 3 || !root || !target ||
+    if (!root || !target ||
         !hasActiveScopeAccess(config.host.govDb, target.scopeId, principalId)) return null;
     const readGrant = checkSourceReadAuthorized(config.host.govDb, { ...target, sourceType: "workspace", resourceId: "workspace",
       operation: "read", path: relPath });

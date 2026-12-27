@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { createRoutineWithGovernance, recordRoutineTriggerCompletion, RoutinePoller } from "../../src/capabilities/timers/routines.ts";
 import { sandboxInstallationId, type SandboxTemplate } from "../../src/capabilities/sandbox/index.ts";
-import { docker, dockerIdentity, stageThreeResources } from "../../src/capabilities/sandbox/resources.ts";
+import { docker, dockerIdentity, sandboxResources } from "../../src/capabilities/sandbox/resources.ts";
 import { cleanupTaskVolumeAsync, runTaskInDockerSandboxAsync, stopAndRemoveContainerAsync } from "../../src/capabilities/workspace/docker-sandbox.ts";
 import { ManagedWorkspaceImporter } from "../../src/capabilities/workspace/importer.ts";
 import { setBudgetAccountLimit, taskAccountIdFor } from "../../src/governance/budget.ts";
@@ -61,7 +61,7 @@ let beforeDispatch: (() => void) | undefined;
 let beforeInstall: (() => void) | undefined;
 const config: AegisHostConfig = {
   onBackgroundWorkerCheckpoint(phase) { if (phase === "before_dispatch") beforeDispatch?.(); },
-  dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 }, workspaceReadRoot: workspace,
+  dataDir: path.join(root, "host"), vault, workspaceReadRoot: workspace,
   followActiveModelSlots: true,
   managedWorkspaceImporter: importer,
   async workspaceWriteHandler(request) {
@@ -462,7 +462,7 @@ try {
     row.status === "RUNNING"), "sandbox report candidate");
   const installationId = sandboxInstallationId(config.dataDir);
   const jobId = "job_uncertain_fixture";
-  const planned = stageThreeResources({ installationId, runtimeEpoch, jobId, phase: "execution", attempt: 1 });
+  const planned = sandboxResources({ installationId, runtimeEpoch, jobId, phase: "execution", attempt: 1 });
   const digest = sha256Hex("synthetic sandbox uncertainty");
   active.govDb.prepare(`
     INSERT INTO sandbox_jobs(job_id, phase, attempt, logical_key, runtime_epoch, worker_task_id, call_id,
@@ -560,8 +560,8 @@ async function runDockerWorker(config: AegisHostConfig, previousEpoch: string) {
         }).listen(80);
       `]);
     host = await AegisHostRuntime.start({ ...config,
-      stageThreeSandbox: { managedAcquisition: true, templates: [sandbox, longRunning] },
-      stageThreeSandboxFixture: { network },
+      sandbox: { managedAcquisition: true, templates: [sandbox, longRunning] },
+      sandboxFixture: { network },
     });
     assert.equal(host.runtimeEpoch, previousEpoch);
     web = await startWeb(host);
@@ -639,7 +639,7 @@ function makeCrashHostConfig(fixture: CrashFixture): AegisHostConfig {
     allowedModelIds: [fixture.routerId, fixture.workerId], priceVersion: "worker-crash-fixture",
   }, "SYNTHETIC_STAGE3_CRASH_MODEL");
   return {
-    dataDir: fixture.dataDir, vault, egressPolicy: { stage: 3 },
+    dataDir: fixture.dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "synthetic@local.test" },
     modelSlots: (["router", "worker"] as const).map((slotName) => ({
       slotName, modelId: slotName === "router" ? fixture.routerId : fixture.workerId, provider: "fake-local", baseUrl: fixture.baseUrl,

@@ -65,9 +65,9 @@ assert.throws(() => extractAttachmentText("fixture.md", Buffer.alloc(2_097_153, 
 
 const contract = getVerifiedModelBoundContract("deepseek", "deepseek-flash")!;
 const baseUrl = contract.allowedOfficialBaseUrls[0]!;
-assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 3)?.verifiedLiveWire, true);
-assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl }, 2), undefined);
-assert.equal(allowedModelImages({ provider: "unverified", modelId: "unknown", baseUrl }, 3), undefined);
+assert.equal(allowedModelImages({ provider: "deepseek", modelId: contract.modelId, baseUrl })?.verifiedLiveWire, true);
+assert.equal(allowedModelImages({ provider: "deepseek", modelId: "unknown", baseUrl }), undefined);
+assert.equal(allowedModelImages({ provider: "unverified", modelId: "unknown", baseUrl }), undefined);
 assert.equal(estimateModelSlotMaximumMu({ slotName: "router", modelId: contract.modelId, provider: "deepseek",
   contextWindow: 4096, maxTokens: 16, baseUrl, credentialSlotId: "fixture", outboundAuthorized: false, priceSchedule: {
     priceVersion: "verified-peak-usd-fixture", allowTokenBoundEstimation: true, provider: "deepseek", modelId: contract.modelId,
@@ -97,7 +97,7 @@ let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
   const requests: Array<{ messages: Array<{ role: string; content: unknown }>; max_tokens: number }> = [];
   host = await AegisHostRuntime.start({
-    dataDir, vault, egressPolicy: { stage: 3 }, consoleCredentials: tokens,
+    dataDir, vault, consoleCredentials: tokens,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,

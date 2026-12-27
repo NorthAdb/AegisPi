@@ -23,7 +23,7 @@ const token = "SYNTHETIC_OPERATOR_WORKSPACE_TOKEN";
 const other = "SYNTHETIC_OTHER_OPERATOR_TOKEN";
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key)));
 const fake = await startFakeModelServer(path.join(root, "fake"));
-const nodeArgs = [path.resolve("src/index.ts"), "--stage", "3", "--port", "0", "--data-dir", dataDir,
+const nodeArgs = [path.resolve("src/index.ts"), "--port", "0", "--data-dir", dataDir,
   "--allow-synthetic-fake-model", "--model-base-url", fake.baseUrl];
 const child = spawn(process.execPath, nodeArgs, {
   env: { ...env, AEGISPI_CONSOLE_TOKEN: token, AEGISPI_PRINCIPAL_TOKENS_JSON: JSON.stringify({ observer: other }) },

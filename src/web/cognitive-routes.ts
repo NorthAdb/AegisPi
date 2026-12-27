@@ -15,14 +15,14 @@ import { parseCookieHeader, validateWebSession } from "./auth.ts";
 import type { WebEnv, WebApp, RouteServices } from "./route-services.ts";
 
 export function registerCognitive(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "workflowEnabled" | "cookieName" | "wikiHttp" | "reviewRefs" | "todoStreams">) {
-  const { config, nowFn, workflowEnabled, cookieName, wikiHttp, reviewRefs, todoStreams } = services;
+  "config" | "nowFn" | "cookieName" | "wikiHttp" | "reviewRefs" | "todoStreams">) {
+  const { config, nowFn, cookieName, wikiHttp, reviewRefs, todoStreams } = services;
 
   type V3Context = Context<WebEnv>;
   type V3Console = ReturnType<typeof cognitiveConsole>;
   const withCognitive = (action: (c: V3Context, service: V3Console) => Response | Promise<Response>) =>
     async (c: V3Context) => {
-      if (!config.cognitive || !workflowEnabled) return c.json({ ok: false, error: "cognitive_unavailable" }, 404);
+      if (!config.cognitive) return c.json({ ok: false, error: "cognitive_unavailable" }, 404);
       const { principalId } = c.get("authSession");
       const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
       if (!hasActiveScopeAccess(config.host.govDb, scopeId, principalId)) return c.json({ ok: false, error: "cognitive_forbidden" }, 403);

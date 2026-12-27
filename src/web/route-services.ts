@@ -22,7 +22,6 @@ export interface RouteServices {
   config: WebServerConfig;
   nowFn: () => number;
   projectionHub: RunningWebServer["projectionHub"];
-  workflowEnabled: boolean;
   conversationManagement: boolean;
   verifyActiveEpochConversationAccess: (id: string, principalId: string) => boolean;
   countRevokedSourcesForConversation: (scope: ConversationSourceScope) => number;
@@ -35,7 +34,6 @@ export interface RouteServices {
   reviewRefs: ReturnType<typeof createWikiReviewRefs>;
   todoStreams: Map<() => void, string>;
   memoryScope: string;
-  stageThreeMemory: boolean;
   isMemoryClosing: () => boolean;
   verifyConversationAccess: (epoch: string, id: string, principalId: string) => boolean;
   isWebClosing: () => boolean;

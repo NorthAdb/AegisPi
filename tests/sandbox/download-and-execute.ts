@@ -17,7 +17,7 @@ import { openGovernanceDb } from "../../src/governance/db.ts";
 import { ensureActiveEpochAndManifest } from "../../src/governance/recovery.ts";
 import { sandboxInstallationId, SandboxJobService, type SandboxTemplate } from "../../src/capabilities/sandbox/index.ts";
 import { evaluateJobOracle } from "../../src/capabilities/sandbox/oracle.ts";
-import { docker, dockerIdentity, stageThreeResources } from "../../src/capabilities/sandbox/resources.ts";
+import { docker, dockerIdentity, sandboxResources } from "../../src/capabilities/sandbox/resources.ts";
 import { listWorkspaceFiles, readWorkspaceFile } from "../../src/capabilities/workspace/reader.ts";
 import { cleanupStage3Installations, fixtureLabel } from "./cleanup.ts";
 
@@ -286,7 +286,7 @@ try {
 
   // A resource with the installation's exact planned identity but no governance row is an orphan.
   const installationId = sandboxInstallationId(dataDir);
-  const orphan = stageThreeResources({
+  const orphan = sandboxResources({
     installationId, runtimeEpoch, jobId: "orphan-fixture", phase: "execution", attempt: 1,
   }).find((resource) => resource.role === "output")!;
   await docker(["volume", "create", ...Object.entries(orphan.labels).flatMap(([k, v]) => ["--label", k + "=" + v]), orphan.name]);

@@ -164,7 +164,7 @@ export function createExternalWriteTools(
       const typed = args as unknown as GithubWriteSubmissionPayload;
       const finalTarget = `github:${typed.repoId}@${typed.ref}:${typed.path}`;
       const res = await submitApprovedGithubWriteEffect({
-        requireProductionAuthority: options.egressPolicy?.stage === 3,
+        requireProductionAuthority: true,
         govDb: options.govDb,
         runtimeEpoch,
         effectId: govState.effectId,

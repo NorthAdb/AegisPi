@@ -1,8 +1,8 @@
 import net from "node:net";
 import tls from "node:tls";
 import {
-  assertSmtpHostForStage,
-  type StageEgressPolicy,
+  assertSmtpHost,
+  type EgressPolicy,
 } from "../../governance/credentials.ts";
 import { validateEmailEnvelopeSingleLine } from "../../governance/rules.ts";
 
@@ -16,7 +16,7 @@ export interface SmtpSendRequest {
   headers?: Record<string, string>;
   timeoutMs?: number;
   /** Stage egress policy (defaults to Stage 1 loopback-only). */
-  egressPolicy?: StageEgressPolicy;
+  egressPolicy?: EgressPolicy;
   /** TLS transport mode: none (loopback fake), direct_tls (SMTPS 465), or starttls (587). */
   tlsMode?: "none" | "direct_tls" | "starttls";
   servername?: string;
@@ -230,13 +230,13 @@ export async function sendSmtpMessage(req: SmtpSendRequest): Promise<SmtpSendRes
     };
   }
   try {
-    assertSmtpHostForStage(req.host, req.port, req.egressPolicy, {
+    assertSmtpHost(req.host, req.port, req.egressPolicy, {
       tlsEnabled: tlsMode === "direct_tls" || tlsMode === "starttls",
     });
   } catch {
     return {
       status: "failed_local",
-      reason: "stage_egress_blocked",
+      reason: "smtp_egress_blocked",
       bytesSent: 0,
       tlsVerified: false,
     };
@@ -494,7 +494,7 @@ export async function sendSmtpMessage(req: SmtpSendRequest): Promise<SmtpSendRes
 export async function testSmtpConnectivity(req: {
   host: string;
   port: number;
-  egressPolicy?: StageEgressPolicy;
+  egressPolicy?: EgressPolicy;
   tlsMode?: "none" | "direct_tls" | "starttls";
   servername?: string;
   caPem?: string;
@@ -504,7 +504,7 @@ export async function testSmtpConnectivity(req: {
 }): Promise<{ ok: boolean; tlsVerified: boolean; tlsPeerSubject?: string; message: string }> {
   const tlsMode = req.tlsMode ?? "none";
   try {
-    assertSmtpHostForStage(req.host, req.port, req.egressPolicy, {
+    assertSmtpHost(req.host, req.port, req.egressPolicy, {
       tlsEnabled: tlsMode === "direct_tls" || tlsMode === "starttls",
     });
   } catch (err) {

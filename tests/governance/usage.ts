@@ -44,7 +44,7 @@ for (const trustProfile of ["standard","strict"] as const) {
   const host = await AegisHostRuntime.start({ dataDir, vault: new HostCredentialVault(), modelSlots: [],
     vaultWorkspace: createVaultWorkspace({dataDir,owner:{principalId:"owner",scopeId:"scope:default"},
       legacyRoot:()=>undefined,preferences:()=>({trustProfile,vaultRoot:null})}),
-    egressPolicy: { stage: 3 }, fetchImpl: async () => { throw new Error("unexpected request"); },
+    fetchImpl: async () => { throw new Error("unexpected request"); },
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
   const db = host.govDb, epoch = host.runtimeEpoch;
   const web = await startWebServer({ host, port:0, consoleToken:token, consoleTokens:{ observer }, now:()=>now });

@@ -54,7 +54,7 @@ function barrier(at: Cut): never {
 async function boot(dir: string, baseUrl: string, clock: { now: number }, cut?: Cut) {
   const dataDir = data(dir), root = vaultRoot(dir);
   const vault = new HostCredentialVault();
-  const egressPolicy = { stage: 3 as const };
+  const egressPolicy = {};
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
     preferences: () => ({ trustProfile: "standard", vaultRoot: root }) });
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [baseUrl],

@@ -8,8 +8,8 @@ import { answerBusinessDecision } from "../governance/decisions.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
 export function registerConversationWrites(app: WebApp, services: Pick<RouteServices,
-  "config" | "nowFn" | "projectionHub" | "workflowEnabled" | "conversationManagement" | "verifyActiveEpochConversationAccess">) {
-  const { config, nowFn, projectionHub, workflowEnabled, conversationManagement, verifyActiveEpochConversationAccess } = services;
+  "config" | "nowFn" | "projectionHub" | "conversationManagement" | "verifyActiveEpochConversationAccess">) {
+  const { config, nowFn, projectionHub, conversationManagement, verifyActiveEpochConversationAccess } = services;
 
   app.patch("/api/conversations/:id", bodyLimit({ maxSize: 2048 }), async (c) => {
     if (!conversationManagement) return c.json({ ok: false, code: "conversation_management_unavailable" }, 404);
@@ -126,7 +126,6 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
     // §3.2.2: Targeted chat answer explicitly identifying a pending decision card
     if (typeof body.targetDecisionId === "string" && body.targetDecisionId.trim().length > 0) {
       if (body.attachmentIds !== undefined) return c.json({ error: "invalid_attachment_selection" }, 400);
-      if (!workflowEnabled) return c.json({ error: "stage2_required" }, 404);
       if (body.runtimeEpoch !== config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(convIdStr, session.principalId)) {
         return c.json({ error: "forbidden" }, 403);
       }
@@ -181,7 +180,7 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       attachmentIds: body.attachmentIds,
       authorizeAttachments: body.authorizeAttachments,
       attachmentDestination: body.attachmentDestination,
-      whenBusy: config.host.config.egressPolicy?.stage === 3 ? body.whenBusy : undefined,
+      whenBusy: body.whenBusy,
     });
 
     if (res.ok && !res.idempotentReplay) {
@@ -246,7 +245,7 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
     const { host } = config;
     const owner = { runtimeEpoch: host.runtimeEpoch, conversationId: c.req.param("id"), principalId: c.get("authSession").principalId };
     const body = await c.req.json<{ runtimeEpoch?: unknown; paused?: unknown; analysis?: unknown }>().catch(() => null);
-    if (host.config.egressPolicy?.stage !== 3 || !host.isAcceptingCommands || body?.runtimeEpoch !== owner.runtimeEpoch ||
+    if (!host.isAcceptingCommands || body?.runtimeEpoch !== owner.runtimeEpoch ||
         !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId)) return c.json({ ok: false }, 403);
     if (body.analysis !== undefined) {
       if (body.analysis !== true || body.paused !== undefined) return c.json({ok:false},400);
@@ -267,7 +266,6 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
   });
 
   app.patch("/api/conversations/:id/thinking-level", bodyLimit({ maxSize: 1024 }), async (c) => {
-    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false }, 503);
     const conversationId = c.req.param("id");
     const principalId = c.get("authSession").principalId;
@@ -312,7 +310,6 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
   });
 
   app.post("/api/workers/:taskId/cancel", async (c) => {
-    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
     const session = c.get("authSession");
     const body = (await c.req.json().catch(() => ({}))) as { runtimeEpoch?: unknown };
@@ -322,7 +319,6 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
   });
 
   app.post("/api/workers/:taskId/interrupt", async (c) => {
-    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, code: "stage3_required" }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, code: "host_not_ready" }, 503);
     const body = await c.req.json().catch(() => null) as { runtimeEpoch?: unknown; toolTaskId?: unknown } | null;
     if (!body || typeof body.runtimeEpoch !== "string" || (body.toolTaskId !== undefined &&

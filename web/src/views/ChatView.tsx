@@ -469,7 +469,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold text-muted">后台 Worker 队列</span>
           <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-accent-surface text-accent">
-            {(snapshot?.workerTasks.length ?? 0) + background.length} 项
+            {background.length} 项
           </span>
         </div>
         <div className="space-y-1.5 max-h-36 overflow-y-auto custom-scroll">
@@ -493,21 +493,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>}
             </div>
           ))}
-          {(snapshot?.workerTasks ?? []).length + background.length === 0 ? (
-            <div className="text-xs text-muted">当前无后台 Worker</div>
-          ) : (
-            (snapshot?.workerTasks ?? []).map((w) => (
-              <div key={w.workerConversationId} className="p-2 rounded-lg bg-canvas border border-line text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono font-semibold text-ink">Worker #{w.workerConversationId}</span>
-                  <span className={`px-1.5 py-0.5 rounded text-xs border ${statusBadgeTone(w.status)}`}>
-                    {w.status}
-                  </span>
-                </div>
-                {w.summary && <div className="text-muted mt-1 line-clamp-2">{w.summary}</div>}
-              </div>
-            ))
-          )}
+          {background.length === 0 && <div className="text-xs text-muted">当前无后台 Worker</div>}
         </div>
       </div>
   );
@@ -728,7 +714,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             nextPage={(projectId,revision,fromLinkId,linkOnly,analysis)=>void onCreateConversation(analysis ? chatInput : undefined,undefined,undefined,
               projectId && revision && fromLinkId ? {projectId,revision,fromLinkId,linkOnly,analysis} : undefined)}
             disabled={!canChangeHistory || creatingConversation} />)}
-        {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
+        {(background.length > 0) && renderWorkerQueue()}
 
         {/* Stream Body */}
         <div

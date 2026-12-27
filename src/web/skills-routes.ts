@@ -18,7 +18,6 @@ export function registerSkills(app: WebApp, services: Pick<RouteServices,
 
   app.get("/api/skill-candidates", (c) => {
     c.header("cache-control", "no-store");
-    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
     try {
       const session = c.get("authSession");
       const scopeId = c.req.query("scopeId") ?? config.host.config.defaultScopeId ?? "scope:default";
@@ -31,7 +30,6 @@ export function registerSkills(app: WebApp, services: Pick<RouteServices,
 
   app.post("/api/skill-candidates/:action", bodyLimit({ maxSize: 16_384 }), async (c) => {
     c.header("cache-control", "no-store");
-    if (config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
     if (!config.host.isAcceptingCommands) return c.json({ ok: false, error: "host_not_ready" }, 503);
     const session = c.get("authSession");
     const action = c.req.param("action");
@@ -132,7 +130,7 @@ export function registerSkills(app: WebApp, services: Pick<RouteServices,
     if (typeof body.version !== "number" || !Number.isInteger(body.version) || body.version < 1) {
       return c.json({ ok: false, error: "invalid_version" }, 400);
     }
-    if (config.host.config.egressPolicy?.stage === 3) {
+    {
       if (session.principalId !== defaultPrincipalId) return c.json({ ok: false, error: "forbidden" }, 403);
       const live = config.host.govDb.prepare("SELECT active_version FROM skills WHERE skill_id = ?").get(skillId);
       if (live?.active_version !== body.version) return c.json({ ok: false, error: "candidate_version_change_required" }, 409);
@@ -153,7 +151,7 @@ export function registerSkills(app: WebApp, services: Pick<RouteServices,
     const session = c.get("authSession");
     const skillId = c.req.param("skillId");
     const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
-    if (config.host.config.egressPolicy?.stage === 3 && session.principalId !== defaultPrincipalId) {
+    if (session.principalId !== defaultPrincipalId) {
       return c.json({ ok: false, error: "forbidden" }, 403);
     }
     const res = revokeSkill(config.host.govDb, {

@@ -46,7 +46,7 @@ async function checkLiveSettings() {
   const observerToken = "SYNTHETIC_BATCH2_OBSERVER_TOKEN";
   const hostData = path.join(root, "host-data");
   const fake = await startFakeModelServer(path.join(root, "fake-model"));
-  const child = spawn(process.execPath, ["src/index.ts", "--stage", "3", "--port", "0", "--data-dir", hostData,
+  const child = spawn(process.execPath, ["src/index.ts", "--port", "0", "--data-dir", hostData,
     "--allow-synthetic-fake-model", "--model-base-url", fake.baseUrl], {
     env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key))),
       AEGISPI_CONSOLE_TOKEN: token, AEGISPI_PRINCIPAL_TOKENS_JSON: JSON.stringify({ observer: observerToken }) },

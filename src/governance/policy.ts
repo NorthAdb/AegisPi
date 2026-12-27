@@ -11,23 +11,6 @@ import { withImmediateTx, writeAuditEvent } from "./db.ts";
 export { grantSourceRead, grantModelDisclosure } from "./grant-writes.ts";
 export type SourceType = "memory" | "imap" | "github_mcp" | "workspace" | "workspace_write" | "skill";
 
-export function requireStoredMemorySources(db: DatabaseSync, now: number): void {
-  writeAuditEvent(db, {
-    entityType: "governance_policy",
-    entityId: "memory_sources",
-    eventKey: "stage3_memory_sources_enforced",
-    eventType: "stage3_memory_sources_enforced",
-    occurredAt: now,
-  });
-}
-
-export function requiresStoredMemorySources(db: DatabaseSync): boolean {
-  return Boolean(db.prepare(`
-    SELECT 1 FROM audit_events WHERE entity_type = 'governance_policy' AND entity_id = 'memory_sources'
-      AND event_key = 'stage3_memory_sources_enforced'
-  `).get());
-}
-
 export interface SourceReadGrantRow {
   grant_id: string;
   principal_id: string;
@@ -622,17 +605,12 @@ function readCheckParamsForRecordedSource(
     `).get(
       noteId, principalId, scopeId, now, src.version_ref, src.content_digest,
     ) as { domain: string } | undefined : undefined;
-    const legacyGrantOnly = !note && noteId && !requiresStoredMemorySources(db) && !db.prepare(`
-      SELECT 1 FROM memory_notes WHERE note_id = ?
-      UNION ALL SELECT 1 FROM memory_tombstones WHERE note_id = ?
-      LIMIT 1
-    `).get(noteId, noteId);
-    if ((!note && !legacyGrantOnly) || src.principal_id !== principalId ||
-        (note && ((meta["domain"] !== undefined && meta["domain"] !== note.domain) ||
-          !memoryDerivationIsCurrent(db, { principalId, scopeId, domain: note.domain, now }, noteId!)))) {
+    if (!note || !noteId || src.principal_id !== principalId ||
+        (meta["domain"] !== undefined && meta["domain"] !== note.domain) ||
+        !memoryDerivationIsCurrent(db, { principalId, scopeId, domain: note.domain, now }, noteId)) {
       return { kind: "denied", reason: "Recorded memory version is unavailable." };
     }
-    const domain = note?.domain ?? (typeof meta["domain"] === "string" ? meta["domain"] : "");
+    const domain = note.domain;
     const resourceId = domain ? `memory:${domain}` : src.source_id;
     return { kind: "grant", params: { principalId, scopeId, sourceType: "memory", resourceId, operation: "read" } };
   }

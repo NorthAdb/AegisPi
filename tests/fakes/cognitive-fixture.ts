@@ -43,7 +43,7 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     ...(!live && radar?.handoff ? [["summary","fixture-summary"] as const] : [])] as const;
   const priceSchedule = live?.slot.priceSchedule ?? { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0,
     syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 };
-  const egressPolicy = { stage: 3 as const, allowedRemoteModelHosts: live ? [new URL(baseUrl).hostname] : [] };
+  const egressPolicy = { allowedRemoteModelHosts: live ? [new URL(baseUrl).hostname] : [] };
   const workspace = createVaultWorkspace({ dataDir, owner, legacyRoot: () => undefined,
     preferences: () => ({ trustProfile: radar?.strict ? "strict" : "standard", vaultRoot }) });
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [baseUrl],

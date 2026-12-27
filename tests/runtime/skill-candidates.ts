@@ -40,7 +40,7 @@ let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefin
 const draftPayloads: object[] = [];
 try {
   const active = host = await AegisHostRuntime.start({
-    dataDir: path.join(dir, "host"), vault, egressPolicy: { stage: 3 }, skillsEnabled: true, skillDrafting: true,
+    dataDir: path.join(dir, "host"), vault, skillsEnabled: true, skillDrafting: true,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     fetchImpl(input, init) {
       if (typeof init?.body === "string") {

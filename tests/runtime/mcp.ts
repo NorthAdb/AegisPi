@@ -45,7 +45,7 @@ const callCount = () => fixtureEvents().filter((event) => event.kind === "call")
 
 try {
   host = await AegisHostRuntime.start({
-    dataDir, vault, egressPolicy: { stage: 3 }, consoleCredentials: tokens,
+    dataDir, vault, consoleCredentials: tokens,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,

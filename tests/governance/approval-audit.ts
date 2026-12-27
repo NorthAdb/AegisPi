@@ -21,7 +21,7 @@ import {
 } from "../../src/governance/budget.ts";
 import {
   HostCredentialVault,
-  Stage1EgressBlockedError,
+  EgressBlockedError,
 } from "../../src/governance/credentials.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import {
@@ -67,7 +67,7 @@ export async function spawnMatrixHost(opts: {
     opts.dataDir,
     "--port",
     "0",
-    "--model-base-url",
+    "--allow-synthetic-fake-model", "--model-base-url",
     opts.modelBaseUrl,
     "--smtp-host",
     opts.smtpHost,
@@ -503,7 +503,7 @@ export async function testG2Egress(rootDir: string): Promise<MatrixCaseResult> {
       "0",
       "--console-token",
       "SYNTHETIC_G2_TOK",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       "https://api.openai.com/v1",
       "--smtp-host",
       "127.0.0.1",
@@ -525,7 +525,7 @@ export async function testG2Egress(rootDir: string): Promise<MatrixCaseResult> {
       "0",
       "--console-token",
       "SYNTHETIC_G2_TOK",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       "http://127.0.0.1:4391",
       "--smtp-host",
       "smtp.example.com",
@@ -550,7 +550,7 @@ export async function testG2Egress(rootDir: string): Promise<MatrixCaseResult> {
         },
         "SYNTHETIC_KEY",
       ),
-    Stage1EgressBlockedError,
+    EgressBlockedError,
   );
 
   // 4. Controlled transport observer on SMTP client proves 0 socket connections for non-loopback host!
@@ -612,7 +612,7 @@ export async function testG2Egress(rootDir: string): Promise<MatrixCaseResult> {
           modelDispatchCalls++;
         },
       }),
-    Stage1EgressBlockedError,
+    EgressBlockedError,
   );
   assert.equal(modelDispatchCalls, 0, "G2: disallowed model endpoint must produce 0 transport dispatches");
 
@@ -969,7 +969,11 @@ export async function testR1Attribution(rootDir: string): Promise<MatrixCaseResu
     await (await convA.submit({ type: "input", content: "delegate to worker" }, BACKGROUND_CONTEXT)).wait(
       BACKGROUND_CONTEXT,
     );
-    await new Promise((r) => setTimeout(r, 60));
+    const deniedDeadline = Date.now() + 10_000;
+    while (!hostA.listBackgroundWorkers(hostA.runtimeEpoch, String(convA.id)).some(w => w.status === "FAILED")) {
+      assert.ok(Date.now() < deniedDeadline, "R1-A: exhausted worker never reached a terminal receipt");
+      await new Promise(r => setTimeout(r, 30));
+    }
     const mAfterADeny = (await fakeModel.stats()).totalPhysicalRequests;
     // Exactly 1 physical send (Router's initial tool-call turn); Worker got 0 physical sends!
     assert.equal(mAfterADeny - mBeforeA, 1, "R1-A: exhausted parent budget must allow 1 router call and 0 worker calls");
@@ -983,11 +987,12 @@ export async function testR1Attribution(rootDir: string): Promise<MatrixCaseResu
       "R1-A: must NOT create evil-free-money or any default worker task account!",
     );
 
-    // Now fund r1-delegate-task (with explicit approval) to 300 mu and prove funded run_worker charges r1-delegate-task with purpose='worker'!
+    // The foreground acknowledgement may still hold 100 when the worker finishes.
+    // Initial 60 + funded dispatch 60 + worker 60 + held 100 + report ceiling 100.
     setBudgetAccountLimit(hostA.govDb, {
       accountId: taskAccountIdFor("r1-delegate-task"),
       kind: "TASK",
-      limitMu: 300,
+      limitMu: 380,
       now: Date.now(),
       approvedBy: "owner",
     });
@@ -1002,17 +1007,25 @@ export async function testR1Attribution(rootDir: string): Promise<MatrixCaseResu
             arguments: { prompt: "funded worker subtask" },
           },
         },
-        { kind: "text", text: "Worker result text" },
-        { kind: "text", text: "Router synthesized final answer" },
+        { kind: "text", modelId: "fake-worker-1", text: "Worker result text" },
+        { kind: "text", modelId: "fake-router-1", text: "Delegation acknowledged" },
+        { kind: "text", modelId: "fake-router-1", text: "Router synthesized final answer" },
       ],
     });
     const mBeforeAOk = (await fakeModel.stats()).totalPhysicalRequests;
     await (await convA.submit({ type: "input", content: "delegate funded" }, BACKGROUND_CONTEXT)).wait(
       BACKGROUND_CONTEXT,
     );
-    await new Promise((r) => setTimeout(r, 60));
-    const mAfterAOk = (await fakeModel.stats()).totalPhysicalRequests;
-    assert.equal(mAfterAOk - mBeforeAOk, 3, "R1-A: funded delegation runs router + worker + router final (3 sends)");
+    const reportDeadline = Date.now() + 15_000;
+    while (!(await hostA.readConversationMessages(String(convA.id))).some(m =>
+      m.role === "assistant" && JSON.stringify(m.content).includes("Router synthesized final answer"))) {
+      assert.ok(Date.now() < reportDeadline, "R1-A: missing reply after worker report");
+      await new Promise(r => setTimeout(r, 30));
+    }
+    const arrivals = (await fakeModel.stats()).records.slice(mBeforeAOk);
+    assert.equal(arrivals.length, 4);
+    assert.equal(arrivals.filter(r => r.model === "fake-worker-1").length, 1);
+    assert.match(arrivals.at(-1)!.lastUserPreview, /Worker result text/);
 
     const workerResRow = hostA.govDb
       .prepare("SELECT * FROM budget_reservations WHERE purpose = 'worker' AND owner_task_id = 'r1-delegate-task'")
@@ -1020,7 +1033,7 @@ export async function testR1Attribution(rootDir: string): Promise<MatrixCaseResu
     assert.ok(workerResRow, "R1-A: worker reservation must be attributed to owning host task r1-delegate-task");
     assert.equal(workerResRow.state, "SETTLED");
     const taskAcctA = getBudgetAccount(hostA.govDb, taskAccountIdFor("r1-delegate-task"))!;
-    assert.equal(taskAcctA.charged_mu, 240); // 1 deny-phase router (60) + 3 funded turns (180)
+    assert.equal(taskAcctA.charged_mu, 300); // Initial 60 + dispatch, acknowledgement, worker and report (4 × 60)
     await hostA.close();
 
     // Part B: Restart continuation (persisted budget_task_bindings survives restart without re-binding in memory!)
@@ -1469,6 +1482,7 @@ export async function testR3EpochAcl(rootDir: string): Promise<MatrixCaseResult>
       assert.equal(aliceHist.runtimeEpoch, ep1);
       assert.equal(aliceHist.isActiveEpoch, false);
       assert.equal(aliceHist.messages.length, 0);
+      assert.ok(!("foreground" in aliceHist) && !("contextTokens" in aliceHist));
       assert.ok(aliceHist.proposals.length >= 1 && aliceHist.proposals.every((p) => p.runtimeEpoch === ep1));
       assert.ok(aliceHist.budgetReservations.length >= 1 && aliceHist.budgetReservations.every((r) => r.runtime_epoch === ep1));
 

@@ -76,7 +76,7 @@ try {
   vault.registerConnectorSlot({ slotId: "github", kind: "github_mcp", target: serverId,
     secretValue: "SYNTHETIC_GITHUB_R08F", githubMcpBinding: { ...mcpPin, readOnlyRequired: true } });
   const active = host = await AegisHostRuntime.start({
-    dataDir: path.join(root, "host"), vault, now: () => now, egressPolicy: { stage: 3 },
+    dataDir: path.join(root, "host"), vault, now: () => now,
     routinesEnabled: true, routinePollIntervalMs: 3600_000, zone: "UTC", workspaceReadRoot: workspace, imapEndpoint: endpoint,
     githubMcpBridge: () => github ?? null,
     webFetchFixture: { loopbackOrigins: [slowOrigin] },

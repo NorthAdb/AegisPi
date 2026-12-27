@@ -4,7 +4,6 @@ import { createWikiHttp } from "../runtime/wiki-http.ts";
 import { conversationVisibility, registerConversationQueries } from "./conversation-queries.ts";
 import { isShadowConversation } from "../governance/conversation-authority.ts";
 import {
-  hasStageTwoCapabilities,
   resolveConsoleCredentials,
   synchronizeConsoleTokenFingerprints,
 } from "../governance/credentials.ts";
@@ -178,7 +177,6 @@ export interface RunningWebServer {
 
 export async function startWebServer(config: WebServerConfig): Promise<RunningWebServer> {
   const bindHost = config.bindHost ?? "127.0.0.1";
-  const workflowEnabled = hasStageTwoCapabilities(config.host.config.egressPolicy?.stage);
   const webDistDir = path.resolve(config.webDistDir ?? "web/dist");
   const mobileHttps = validateMobileHttpsConfig(config.mobileHttps);
   const cookieName = sessionCookieNameFor(mobileHttps.enabled);
@@ -267,7 +265,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     const isActiveEpoch = targetEpoch === activeEpoch;
     const live = isActiveEpoch
       ? await config.host.readConversationLiveState(convIdStr)
-      : { messages: [], livePartial: null, activeTools: [], workerTasks: [] };
+      : { messages: [], livePartial: null, activeTools: [] };
     const thinking = isActiveEpoch ? await config.host.conversationThinking(convIdStr) : null;
     if (activeEpoch !== config.host.runtimeEpoch || !verifyConversationAccess(targetEpoch, convIdStr, principalId)) return null;
     const now = nowFn();
@@ -372,11 +370,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
           )
         : live.messages;
     const safeLivePartial = revokedSourceCount > 0 ? null : live.livePartial;
-    const safeWorkerTasks =
-      revokedSourceCount > 0
-        ? live.workerTasks.map((w) => ({ ...w, summary: "[redacted_after_source_revocation]" }))
-        : live.workerTasks;
-
     const fileImports = listManagedFileImportsForConversation(
       config.host.govDb,
       targetEpoch,
@@ -397,11 +390,11 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       updatedAt: f.updated_at,
     }));
 
-    const businessDecisions = workflowEnabled ? listBusinessDecisionsForPrincipal(config.host.govDb, {
+    const businessDecisions = listBusinessDecisionsForPrincipal(config.host.govDb, {
       principalId,
       runtimeEpoch: targetEpoch,
       conversationId: convIdStr,
-    }) : [];
+    });
 
     const routineDrafts = listRoutineDraftsForConversation(config.host.govDb, {
       runtimeEpoch: targetEpoch,
@@ -447,14 +440,13 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
         attachmentsAvailable: true, attachmentDestination: config.host.getAttachmentDestination(convIdStr, targetEpoch),
       } : {}),
       livePartial: safeLivePartial,
-      ...(isActiveEpoch && revokedSourceCount === 0 && "contextTokens" in live ? {
+      ...(isActiveEpoch && revokedSourceCount === 0 && "contextTokens" in live && live.contextTokens !== undefined ? {
         contextTokens: live.contextTokens, handoffAvailable: config.host.handoffAvailable,
       } : {}),
       thinking,
       activeTools: live.activeTools,
-      workerTasks: safeWorkerTasks,
-      ...(config.host.config.egressPolicy?.stage === 3 ? { foreground: "foreground" in live ? live.foreground : undefined } : {}),
-      ...(backgroundWorkers.length || config.host.config.egressPolicy?.stage === 3 ? { backgroundWorkers } : {}),
+      ...("foreground" in live && live.foreground ? { foreground: live.foreground } : {}),
+      backgroundWorkers,
       streamMetrics: isActiveEpoch ? config.host.getLastStreamMetrics(convIdStr) : null,
       ...extra,
     };
@@ -617,7 +609,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       principalId: matchedPrincipal,
       expiresAt: session.expiresAt,
       canManageSettings: canManageSettings(matchedPrincipal),
-      canManageWorkspace: canManageSettings(matchedPrincipal) && config.host.config.egressPolicy?.stage === 3,
+      canManageWorkspace: canManageSettings(matchedPrincipal),
     });
   });
 
@@ -633,9 +625,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       return c.json({ error: "unauthorized" }, 401);
     }
     c.set("authSession", session);
-    if (!workflowEnabled && /^\/api\/(?:decisions|routine-drafts|todos|audit-log|persona|memory\/export)(?:\/|$)/.test(c.req.path)) {
-      return c.json({ error: "stage2_required" }, 404);
-    }
     await next();
   });
 
@@ -648,7 +637,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       activeRuntimeEpoch: config.host.runtimeEpoch,
       mobileHttpsEnabled: mobileHttps.enabled,
       canManageSettings: canManageSettings(session.principalId),
-      canManageWorkspace: canManageSettings(session.principalId) && config.host.config.egressPolicy?.stage === 3,
+      canManageWorkspace: canManageSettings(session.principalId),
     });
   });
 
@@ -668,7 +657,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     return c.json({ ok: true });
   });
 
-  registerConversationQueries(app, config, visibility, workflowEnabled);
+  registerConversationQueries(app, config, visibility);
 
   const checkOperatorSettings: MiddlewareHandler<{ Variables: { authSession: AuthSession } }> = async (c, next) => {
     if (!canManageSettings(c.get("authSession").principalId)) {
@@ -679,7 +668,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     await next();
   };
   // Snapshots are authoritative on reconnect. Only currently authorized rows enter deltas.
-  const stageThreeMemory = config.host.config.egressPolicy?.stage === 3;
   const memoryScope = config.host.config.defaultScopeId ?? "scope:default";
   let closingMemoryStreams = false;
   const activeRouterDestination = routerDestination(config);
@@ -687,7 +675,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     config,
     nowFn,
     projectionHub,
-    workflowEnabled,
     conversationManagement,
     verifyActiveEpochConversationAccess,
     countRevokedSourcesForConversation: scope => reviewConversationSources(config.host, scope).revokedSourceCount,
@@ -700,7 +687,6 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     reviewRefs,
     todoStreams,
     memoryScope,
-    stageThreeMemory,
     isMemoryClosing: () => closingMemoryStreams,
     verifyConversationAccess,
     isWebClosing: () => closingWeb,
@@ -756,7 +742,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
     (server as { keepAliveTimeout: number; headersTimeout: number }).headersTimeout = 66_000;
   }
 
-  const stopProjects = workflowEnabled ? startProjectUpdates(config.host) : undefined;
+  const stopProjects = startProjectUpdates(config.host);
   return {
     server,
     port: boundPort,

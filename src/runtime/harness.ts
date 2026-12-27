@@ -69,19 +69,18 @@ import {
 } from "../governance/budget.ts";
 import { canonicalJson, mintId, sha256Hex } from "../governance/canonical.ts";
 import {
-  assertModelUrlForStage,
-  hasStageTwoCapabilities,
+  assertModelUrl,
   synchronizeConsoleTokenFingerprints,
-  assertSmtpHostForStage,
+  assertSmtpHost,
   type HostCredentialVault,
-  type StageEgressPolicy,
+  type EgressPolicy,
 } from "../governance/credentials.ts";
 import {
   validateEmailRecipientsAllowlist,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
 import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
-import { hasInteractiveConversation, hasProductionConversation, isShadowConversation, isExecutionConversation, excludeBackgroundConversations } from "../governance/conversation-authority.ts";
+import { hasInteractiveConversation, hasProductionConversation, isShadowConversation, excludeBackgroundConversations } from "../governance/conversation-authority.ts";
 import {
   advanceConversationIndex, changeConversationMetadata, findConversationMatches, getConversationMetadata,
   normalizeConversationSearch, purgeConversationSearch,
@@ -89,7 +88,7 @@ import {
 import {
   conversationMarkdown, defaultConversationTitle, readTranscriptEntries, RESTRICTED_CONVERSATION_TEXT, sanitizeConversationText,
 } from "./conversation-transcript.ts";
-import { checkSandboxDowngrade, SandboxJobService, sandboxInstallationId, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
+import { SandboxJobService, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
 import { createWatchdog, parseWatchdogVerdict } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } from "./background-workers.ts";
 import { CREDENTIAL_REDACTION, scanBufferInMemory } from "../governance/leak-scanner.ts";
@@ -113,7 +112,7 @@ import {
   expireOverdueBusinessDecisions,
 } from "../governance/decisions.ts";
 import { openGovernanceDb, withImmediateTx, writeAuditEvent, type GovDbPragmas } from "../governance/db.ts";
-import { bindConversationRunTask, bindWorkerConversationToRun, conversationRunId, finishConversationRun, getConversationRunForTask } from "../governance/runs.ts";
+import { bindConversationRunTask, conversationRunId, finishConversationRun, getConversationRunForTask } from "../governance/runs.ts";
 import {
   quarantineReadyEffect,
   recoverSubmittingEffectsToUnknown,
@@ -137,7 +136,6 @@ import {
   createAegisPolicyExtension,
 } from "./extensions/aegis-policy.ts";
 import { createCustomMcpExtension } from "./extensions/custom-mcp-tools.ts";
-import { derivedRequests } from "../governance/request-authority.ts";
 import type { ManagedWorkspaceWriteHandler } from "./extensions/policy-options.ts";
 import { drainOutbox, replayApprovalSignal, type OutboxDeliveryResult } from "./pi-sdk/signal-delivery.ts";
 import { createToolImageProcessor, installToolImageBoundary } from "./extensions/tool-images.ts";
@@ -155,9 +153,7 @@ import {
   memorySourceVersionIsCurrent,
   onModelDisclosureGrantRevoked,
   onSourceReadGrantRevoked,
-  persistWorkerExecutionRoot,
   recordConversationSource,
-  requireStoredMemorySources,
   verifyAllConversationSourcesReadAuthorized,
 } from "../governance/policy.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
@@ -195,15 +191,15 @@ export interface AegisHostConfig {
   modelSlots: ModelSlotConfig[];
   followActiveModelSlots?: boolean;
   smtpConfig: SmtpEndpointConfig;
-  egressPolicy?: StageEgressPolicy;
+  egressPolicy?: EgressPolicy;
   consoleCredentials?: ReadonlyMap<string, string>;
   workspaceReadRoot?: string;
   workspaceReadPaths?: readonly string[];
   vaultWorkspace?: ReturnType<typeof import("./vault-workspace.ts").createVaultWorkspace>;
   webSearch?: ReturnType<typeof openWebSearch>;
   webFetchFixture?: WebHttpFixture;
-  stageThreeSandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
-  stageThreeSandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
+  sandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
+  sandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
   onShadowCheckpoint?: ShadowCheckpoint;
   watchdogFixture?: { disabled?: boolean; checkpoint?: Parameters<typeof createWatchdog>[0]["checkpoint"] };
   watchdogClassifier?: boolean;
@@ -222,7 +218,6 @@ export interface AegisHostConfig {
   dreamingStaleDays?: number;
   skillDrafting?: boolean;
   onDreamingReserved?: () => void;
-  l0RequiresDisclosure?: boolean;
   allowedEmailTargets?: string[];
   /** S2-P0-1: Explicit host-bound SMTP recipient allowlist (mandatory with zero '*' for non-loopback SMTP). */
   allowedEmailRecipients?: string[];
@@ -345,7 +340,7 @@ export interface StartupReport {
 
 export interface ConversationLiveChange {
   conversationId: string;
-  kind: "pi_view" | "pi_task_graph" | "worker_completed" | "governance";
+  kind: "pi_view" | "pi_task_graph" | "governance";
   detail?: Record<string, unknown>;
 }
 
@@ -419,18 +414,6 @@ export class AegisHostRuntime {
   readonly #conversationActions = new Set<string>();
   readonly #conversationIndexing = new Map<string, Promise<void>>();
   readonly #changeListeners = new Set<(ev: ConversationLiveChange) => void>();
-  readonly #workerTasksByParent: Map<
-    string,
-    Array<{
-      workerConversationId: string;
-      parentConversationId: string;
-      ownerTaskId: string;
-      status: "running" | "done" | "error";
-      slotName: string;
-      summary?: string;
-      updatedAt: number;
-    }>
-  >;
   readonly #defaultPrincipalId: string;
   #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
@@ -469,18 +452,6 @@ export class AegisHostRuntime {
     taskBudgetOwner: Map<number, { ownerTaskId: string; purpose: BudgetPurpose; conversationId: string }>;
     conversationBudgetOwner: Map<number, { ownerTaskId: string; purpose: BudgetPurpose }>;
     knownTaskConversation: Map<number, number>;
-    workerTasksByParent: Map<
-      string,
-      Array<{
-        workerConversationId: string;
-        parentConversationId: string;
-        ownerTaskId: string;
-        status: "running" | "done" | "error";
-        slotName: string;
-        summary?: string;
-        updatedAt: number;
-      }>
-    >;
     changeListeners: Set<(ev: ConversationLiveChange) => void>;
     liveStreamOverlay: Map<string, { requestId: string; chars: number; thinking?: string }>;
     requestGuard: RequestAuthorityGuard;
@@ -517,7 +488,6 @@ export class AegisHostRuntime {
     this.#taskBudgetOwner = params.taskBudgetOwner;
     this.#conversationBudgetOwner = params.conversationBudgetOwner;
     this.#knownTaskConversation = params.knownTaskConversation;
-    this.#workerTasksByParent = params.workerTasksByParent;
     this.#changeListeners = params.changeListeners;
     this.#liveStreamOverlay = params.liveStreamOverlay;
     this.#requestGuard = params.requestGuard;
@@ -677,7 +647,7 @@ export class AegisHostRuntime {
    * 6-Step Startup & Recovery Sequence (Taskbook 1 Section 2).
    */
   static async start(config: AegisHostConfig): Promise<AegisHostRuntime> {
-    const egressPolicy: StageEgressPolicy = config.egressPolicy ?? { stage: 1 };
+    const egressPolicy: EgressPolicy = config.egressPolicy ?? {};
     if (config.strictPlainTextEmail === false) {
       throw new Error("strictPlainTextEmail cannot be disabled");
     }
@@ -691,11 +661,11 @@ export class AegisHostRuntime {
     };
     const smtpTlsEnabled = config.smtpConfig.tlsMode === "direct_tls" || config.smtpConfig.tlsMode === "starttls";
     // Hard egress boundary check BEFORE opening any writable DB or lock
-    assertSmtpHostForStage(config.smtpConfig.host, config.smtpConfig.port, egressPolicy, {
+    assertSmtpHost(config.smtpConfig.host, config.smtpConfig.port, egressPolicy, {
       tlsEnabled: smtpTlsEnabled,
     });
     for (const s of config.modelSlots) {
-      assertModelUrlForStage(s.baseUrl, egressPolicy);
+      assertModelUrl(s.baseUrl, egressPolicy);
     }
 
     const nowFn = config.now ?? (() => Date.now());
@@ -722,23 +692,9 @@ export class AegisHostRuntime {
       const opened = openGovernanceDb(govPath);
       govDb = opened.db;
       if (config.consoleCredentials) synchronizeConsoleTokenFingerprints(govDb, config.consoleCredentials, nowFn());
-      if (egressPolicy.stage < 3) {
-        const unresolved = govDb.prepare(`
-          SELECT 1 FROM sandbox_jobs
-           WHERE state IN ('PREPARED','RUNNING','PENDING_RECONCILE') OR cleanup_state <> 'CLEANED'
-          UNION ALL SELECT 1 FROM background_worker_bindings WHERE status IN ('PREPARED','RUNNING','REPORT_READY')
-          UNION ALL SELECT 1 FROM shadow_runs WHERE state IN ('PREPARED','BOUND','RUNNING')
-          LIMIT 1
-        `).get();
-        if (unresolved || !await checkSandboxDowngrade(govDb, sandboxInstallationId(absDataDir))) {
-          throw new Error("Stage three recovery required. Restart with --stage 3 before downgrading.");
-        }
-      }
-      const stageThree = egressPolicy.stage === 3;
-      const installCompute = stageThree && (config.codeModeEnabled === true ||
+      const installCompute = (config.codeModeEnabled === true ||
         (config.codeModeEnabled === undefined && !!config.standardProfile));
-      if (stageThree) requireStoredMemorySources(govDb, nowFn());
-      const attachments = stageThree ? new ConversationAttachments(absDataDir, govDb, (value) => {
+      const attachments = new ConversationAttachments(absDataDir, govDb, (value) => {
         const asText = typeof value === "string" ? value : value.toString("latin1");
         const markers = config.vault.registeredSecretMarkersForAudit().concat([...(config.consoleCredentials?.values() ?? [])]);
         try { config.webSearch?.guard(asText); }
@@ -748,27 +704,24 @@ export class AegisHostRuntime {
           (typeof value === "string" && sanitizeConversationText(value, []) !== value)) {
           throw new AttachmentError("attachment_sensitive_data");
         }
-      }) : undefined;
+      });
       attachments?.recover(nowFn());
       const defaultPrincipalId = config.defaultPrincipalId ?? "owner";
       const defaultScopeId = config.defaultScopeId ?? "scope:default";
-      const defaultAllowedTools =
-        hasStageTwoCapabilities(egressPolicy.stage)
-          ? [
-              "send_email",
-              "run_worker",
-              "memory_recall",
-              "mail_read_latest",
-              "github_read_file",
-              "github_write_file",
-              "workspace_write_managed",
-              "skill_read_body",
-              "routine_create",
-              ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
-                "web_fetch", "web_search", "managed_find", "managed_read", "managed_create"] : []),
-              ...(installCompute ? [CODEMODE_TOOL_NAME] : []),
-            ]
-          : ["send_email", "run_worker"];
+      const defaultAllowedTools = [
+        "send_email",
+        "run_worker",
+        "memory_recall",
+        "mail_read_latest",
+        "github_read_file",
+        "github_write_file",
+        "workspace_write_managed",
+        "skill_read_body",
+        "routine_create",
+        "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
+          "web_fetch", "web_search", "managed_find", "managed_read", "managed_create",
+        ...(installCompute ? [CODEMODE_TOOL_NAME] : []),
+      ];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
       const remoteSmtpRecipCheck = validateEmailRecipientsAllowlist({
         to: [],
@@ -791,7 +744,7 @@ export class AegisHostRuntime {
         allowedTools: defaultAllowedTools,
         allowedTargets: defaultScopeTargets,
       });
-      if (stageThree && hasActiveScopeAccess(govDb, defaultScopeId, defaultPrincipalId)) {
+      if (hasActiveScopeAccess(govDb, defaultScopeId, defaultPrincipalId)) {
         const resourceId = `memory:${config.defaultMemoryDomain ?? "default"}`;
         // Include revoked rows so startup cannot silently restore a revoked grant.
         const existing = govDb.prepare(`SELECT 1 FROM source_read_grants WHERE principal_id = ?
@@ -812,17 +765,17 @@ export class AegisHostRuntime {
       const { epoch, manifest } = ensureActiveEpochAndManifest(govDb, nowFn());
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
-      const shadow = stageThree ? new ShadowReplay(govDb, () => epochBox.current, nowFn, config.modelSlots, {
+      const shadow = new ShadowReplay(govDb, () => epochBox.current, nowFn, config.modelSlots, {
         zone: config.zone, defaultTaskLimitMu: config.defaultTaskLimitMu, defaultDayLimitMu: config.defaultDayLimitMu,
         markers: () => config.vault.registeredSlotMarkersForAudit(),
-      }) : undefined;
+      });
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
-      sandboxJobs = stageThree ? new SandboxJobService({
+      sandboxJobs = new SandboxJobService({
         db: govDb, dataDir: absDataDir,
-        templates: config.stageThreeSandbox?.templates ?? [],
-        managedAcquisition: config.stageThreeSandbox?.managedAcquisition === true,
-        fixture: config.stageThreeSandboxFixture,
-      }) : undefined;
+        templates: config.sandbox?.templates ?? [],
+        managedAcquisition: config.sandbox?.managedAcquisition === true,
+        fixture: config.sandboxFixture,
+      });
       let background: BackgroundWorkers | undefined;
       const selfCheckErrors: string[] = [];
       if (config.faultInjectMissingPolicyHook) {
@@ -850,18 +803,6 @@ export class AegisHostRuntime {
         }
         return undefined;
       };
-      const workerTasksByParent = new Map<
-        string,
-        Array<{
-          workerConversationId: string;
-          parentConversationId: string;
-          ownerTaskId: string;
-          status: "running" | "done" | "error";
-          slotName: string;
-          summary?: string;
-          updatedAt: number;
-        }>
-      >();
       const parentByWorkerConv = new Map<string, string>();
       const workerExecutionRootByConv = new Map<string, string>();
       const resolveExecutionRootTaskId = async (conversationId: string, taskId: string): Promise<string> => {
@@ -982,7 +923,7 @@ export class AegisHostRuntime {
         if (offline && attr.taskName === "aegis.host.summary" && attr.phase === "summarize") return offline.owner;
         const activeEpoch = epochBox.current;
         const conversation = knownTaskConversation.get(attr.taskId);
-        if (stageThree && conversation !== undefined && isShadowConversation(govDb!, String(conversation))) {
+        if (conversation !== undefined && isShadowConversation(govDb!, String(conversation))) {
           return shadow?.modelOwner(String(conversation), attr.taskName) ?? null;
         }
         // 1. Authoritative per-Pi-task binding wins (handles concurrent compaction & generation in same conversation!)
@@ -1077,8 +1018,8 @@ export class AegisHostRuntime {
         ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId,
       }), () => customMcp, id => background?.sandboxAvailable(id) === true);
       const requestGuard = createRequestAuthorityGuard({
-        foregroundMaxTurns: stageThree ? 30 : undefined,
-        toolAllowed: stageThree ? toolAllowed : undefined,
+        foregroundMaxTurns: 30,
+        toolAllowed,
         govDb,
         getRuntimeEpoch: () => epochBox.current,
         getHarness: () => harnessRef,
@@ -1138,17 +1079,15 @@ export class AegisHostRuntime {
           if (info.purpose !== "compaction") {
             activePreviewSeq.set(info.conversationId, info.requestId);
           }
-          if (hasStageTwoCapabilities(egressPolicy.stage)) {
-            try {
-              const reservation = govDb!.prepare(
-                "SELECT json_extract(binding_json, '$.piTaskId') AS task_id FROM budget_reservations WHERE request_id = ?",
-              ).get(info.requestId) as { task_id: number } | undefined;
-              const taskId = reservation?.task_id;
-              const runId = taskId !== undefined ? findWorkflowRun(taskId) : undefined;
-              if (runId) bindConversationRunTask(govDb!, epochBox.current, String(taskId), runId);
-            } catch {
-              // Missing presentation attribution leaves the budget ledger authoritative.
-            }
+          try {
+            const reservation = govDb!.prepare(
+              "SELECT json_extract(binding_json, '$.piTaskId') AS task_id FROM budget_reservations WHERE request_id = ?",
+            ).get(info.requestId) as { task_id: number } | undefined;
+            const taskId = reservation?.task_id;
+            const runId = taskId !== undefined ? findWorkflowRun(taskId) : undefined;
+            if (runId) bindConversationRunTask(govDb!, epochBox.current, String(taskId), runId);
+          } catch {
+            // Missing presentation attribution leaves the budget ledger authoritative.
           }
           emitChange({ conversationId: info.conversationId, kind: "governance", detail: { event: "budget_reserved" } });
           config.onReservationRecorded?.(info);
@@ -1254,7 +1193,7 @@ export class AegisHostRuntime {
         effectiveConfig.modelSlots.find((slot) => slot.slotName === role && (slot.pool ?? "prod") === "prod") ?? effectiveConfig.modelSlots[0];
       const registry = createRegistry();
       for (const extension of config.durableExtensions ?? []) registry.install(extension);
-      if (stageThree) customMcp = new CustomMcpRegistry({
+      customMcp = new CustomMcpRegistry({
         db: govDb, dataDir: absDataDir, principalId: defaultPrincipalId, scopeId: defaultScopeId, now: nowFn,
         guard: (value) => {
           const markers = [...config.vault.registeredSecretMarkersForAudit(), ...(config.consoleCredentials?.values() ?? [])];
@@ -1269,7 +1208,7 @@ export class AegisHostRuntime {
         ...[...(config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker })),
       ]), (id) => {
         const slot = currentSlot(conversationBudgetOwner.get(Number(id))?.purpose === "worker" ? "worker" : "router");
-        const contract = slot && allowedModelImages(slot, egressPolicy.stage);
+        const contract = slot && allowedModelImages(slot);
         const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
         return slot?.outboundAuthorized && contract && model ? { contract, model } : undefined;
       });
@@ -1286,7 +1225,7 @@ export class AegisHostRuntime {
         });
         registry.install(codeMode.extension);
       }
-      background = stageThree ? new BackgroundWorkers({
+      background = new BackgroundWorkers({
         db: govDb, epoch: () => epochBox.current, harness: () => harnessRef,
         slots: () => config.modelSlots, sandbox: sandboxJobs, now: nowFn, checkpoint: config.onBackgroundWorkerCheckpoint,
         sanitizeActivity: (text) => sanitizeConversationText(text, [
@@ -1305,82 +1244,79 @@ export class AegisHostRuntime {
           const dayRemaining = day ? availableMu(day) : config.defaultDayLimitMu ?? DEFAULT_DAY_LIMIT_MU;
           return taskRemaining >= upper && dayRemaining >= upper;
         },
-      }) : undefined;
-      if (background) {
-        registry.install(background.extension);
-        if (!config.watchdogFixture?.disabled) registry.install(createWatchdog({
-          db: govDb, epoch: () => epochBox.current, now: nowFn, checkpoint: config.watchdogFixture?.checkpoint,
-          workerMaxTurns: WORKER_MAX_TURNS,
-          classify: config.watchdogClassifier === true ? async (req, context) => {
-            const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
-            const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
-            if (!slot || !model) throw new Error("watchdog_summary_slot_unavailable");
-            const { principalId, scopeId, conversationId, workerTaskId, taskId, rounds } = req;
-            const runtimeEpoch = epochBox.current;
-            if (!workerTaskId || !background?.watchdogTarget(conversationId) ||
-                !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
-                  provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
-              throw new Error("watchdog_summary_disclosure_denied");
+      });
+      registry.install(background.extension);
+      if (!config.watchdogFixture?.disabled) registry.install(createWatchdog({
+        db: govDb, epoch: () => epochBox.current, now: nowFn, checkpoint: config.watchdogFixture?.checkpoint,
+        workerMaxTurns: WORKER_MAX_TURNS,
+        classify: config.watchdogClassifier === true ? async (req, context) => {
+          const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
+          const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
+          if (!slot || !model) throw new Error("watchdog_summary_slot_unavailable");
+          const { principalId, scopeId, conversationId, workerTaskId, taskId, rounds } = req;
+          const runtimeEpoch = epochBox.current;
+          if (!workerTaskId || !background?.watchdogTarget(conversationId) ||
+              !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
+                provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
+            throw new Error("watchdog_summary_disclosure_denied");
+          }
+          const ownerTaskId = `watchdog-summary:${workerTaskId}`;
+          govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
+            VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
+          const payload = canonicalJson(rounds);
+          const markers = config.vault.registeredSlotMarkersForAudit();
+          if (scanBufferInMemory(payload, markers).totalForbiddenHits) throw new Error("watchdog_summary_scan_blocked");
+          knownTaskConversation.set(taskId, Number(conversationId));
+          taskBudgetOwner.set(taskId, { conversationId, ownerTaskId, purpose: "summary" });
+          const timeout = AbortSignal.timeout(5_000);
+          const signal = context.abortSignal ? AbortSignal.any([timeout, context.abortSignal]) : timeout;
+          let onAbort: (() => void) | undefined;
+          try {
+            signal.throwIfAborted();
+            const cancelled = new Promise<never>((_, reject) => {
+              onAbort = () => reject(signal.reason);
+              signal.addEventListener("abort", onAbort, { once: true });
+            });
+            const answer = await Promise.race([cancelled, modelsController.models.completeSimple(model, {
+              systemPrompt: 'Classify repeated tool rounds. Return only JSON with action "continue", "steer", or "terminate", and an optional short hint.',
+              messages: [{ role: "user", content: payload, timestamp: nowFn() }],
+            }, { telemetry: context.telemetry, signal, maxTokens: 256 })]);
+            if (answer.stopReason !== "stop") throw new Error("watchdog_summary_incomplete");
+            const raw = answer.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+            if (raw.includes(CREDENTIAL_REDACTION) || scanBufferInMemory(raw, markers).totalForbiddenHits || !scanMemoryText(raw).clean) {
+              throw new Error("watchdog_verdict_scan_blocked");
             }
-            const ownerTaskId = `watchdog-summary:${workerTaskId}`;
-            govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
-              VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
-            const payload = canonicalJson(rounds);
-            const markers = config.vault.registeredSlotMarkersForAudit();
-            if (scanBufferInMemory(payload, markers).totalForbiddenHits) throw new Error("watchdog_summary_scan_blocked");
-            knownTaskConversation.set(taskId, Number(conversationId));
-            taskBudgetOwner.set(taskId, { conversationId, ownerTaskId, purpose: "summary" });
-            const timeout = AbortSignal.timeout(5_000);
-            const signal = context.abortSignal ? AbortSignal.any([timeout, context.abortSignal]) : timeout;
-            let onAbort: (() => void) | undefined;
-            try {
-              signal.throwIfAborted();
-              const cancelled = new Promise<never>((_, reject) => {
-                onAbort = () => reject(signal.reason);
-                signal.addEventListener("abort", onAbort, { once: true });
-              });
-              const answer = await Promise.race([cancelled, modelsController.models.completeSimple(model, {
-                systemPrompt: 'Classify repeated tool rounds. Return only JSON with action "continue", "steer", or "terminate", and an optional short hint.',
-                messages: [{ role: "user", content: payload, timestamp: nowFn() }],
-              }, { telemetry: context.telemetry, signal, maxTokens: 256 })]);
-              if (answer.stopReason !== "stop") throw new Error("watchdog_summary_incomplete");
-              const raw = answer.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
-              if (raw.includes(CREDENTIAL_REDACTION) || scanBufferInMemory(raw, markers).totalForbiddenHits || !scanMemoryText(raw).clean) {
-                throw new Error("watchdog_verdict_scan_blocked");
-              }
-              return parseWatchdogVerdict(raw);
-            } finally {
-              if (onAbort) signal.removeEventListener("abort", onAbort);
-              taskBudgetOwner.delete(taskId);
-            }
-          } : undefined,
-          workerAuthorized: (taskId, input) => background?.watchdogWorkerAuthorized(taskId, input) === true,
-          target: (conversationId) => {
-            const target = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
-            if (!hasProductionConversation(govDb!, target)) return;
-            return background?.watchdogTarget(conversationId) ?? target;
+            return parseWatchdogVerdict(raw);
+          } finally {
+            if (onAbort) signal.removeEventListener("abort", onAbort);
+            taskBudgetOwner.delete(taskId);
+          }
+        } : undefined,
+        workerAuthorized: (taskId, input) => background?.watchdogWorkerAuthorized(taskId, input) === true,
+        target: (conversationId) => {
+          const target = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
+          if (!hasProductionConversation(govDb!, target)) return;
+          return background?.watchdogTarget(conversationId) ?? target;
+        },
+      }));
+      const searchExtension = createToolSearchExtension();
+      const search = createToolSearchTool();
+      registry.install({
+        ...searchExtension, tools: [requestGuard.guardTool({ ...search,
+          execute(args, api, context) {
+            const conversationId = String(api.conversationId);
+            const request = args as Parameters<typeof search.execute>[0];
+            const filtered: typeof api = Object.create(api);
+            filtered.agent = async (ctx) => {
+              const agent = await api.agent(ctx);
+              const allowed = toolAllowed.forProjection(conversationId);
+              return { ...agent, deferred: agent.deferred.filter((tool) => allowed(tool.name)) };
+            };
+            return search.execute(request, filtered, context);
           },
-        }));
-        const searchExtension = createToolSearchExtension();
-        const search = createToolSearchTool();
-        registry.install({
-          ...searchExtension, tools: [requestGuard.guardTool({ ...search,
-            execute(args, api, context) {
-              const conversationId = String(api.conversationId);
-              const request = args as Parameters<typeof search.execute>[0];
-              const filtered: typeof api = Object.create(api);
-              filtered.agent = async (ctx) => {
-                const agent = await api.agent(ctx);
-                const allowed = toolAllowed.forProjection(conversationId);
-                return { ...agent, deferred: agent.deferred.filter((tool) => allowed(tool.name)) };
-              };
-              return search.execute(request, filtered, context);
-            },
-          })],
-        });
-      }
+        })],
+      });
 
-        let contextExtRef: ReturnType<typeof createAegisContextExtension> | null = null;
         const policyExt = createAegisPolicyExtension({
           govDb,
           vault: config.vault,
@@ -1404,7 +1340,7 @@ export class AegisHostRuntime {
               : (config.githubMcpBridge ?? null),
           githubWriteMcpBridge: config.githubWriteMcpBridge,
           workspaceWriteHandler: config.workspaceWriteHandler,
-          get workspaceReadRoot() { return stageThree ? config.workspaceReadRoot : undefined; },
+          get workspaceReadRoot() { return config.workspaceReadRoot; },
           get workspaceReadPaths() { return config.workspaceReadPaths; },
           vaultWorkspace: config.vaultWorkspace,
           workspaceProtectedDataDir: absDataDir,
@@ -1476,149 +1412,17 @@ export class AegisHostRuntime {
             }
 
             const parentScope = resolveScopeRow(parentConversationId);
-            if (background) {
-              const parentExecRoot = await resolveExecutionRootTaskId(parentConversationId, parentTaskId);
-              const runId = findWorkflowRun(parentTidNum);
-              if (!runId || parentExecRoot.startsWith("__MISSING_WORKER_EXECUTION_ROOT__:")) {
-                return { ok: false, text: "", error: "worker_lineage_unavailable" };
-              }
-              return background.launch({
-                ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId, parentRequestId,
-                ownerTaskId: parentOwnerTaskId, executionRootTaskId: parentExecRoot, runId,
-                provider: delegatedSlot.provider, modelId: delegatedSlot.modelId, prompt,
-              }, api, context);
-            }
-            const workerConv = await harnessRef.createConversation(
-              {
-                ownership: { kind: "ownerless" },
-                agent: {
-                  model: { provider: delegatedSlot.provider, modelId: delegatedSlot.modelId },
-                  extensions: contextExtRef ? [policyExt, requestGuard.extension, contextExtRef] : [policyExt, requestGuard.extension],
-                },
-              },
-              BACKGROUND_CONTEXT,
-            );
-            conversationBudgetOwner.set(workerConv.id, {
-              ownerTaskId: parentOwnerTaskId,
-              purpose: "worker",
-            });
-            persistBudgetTaskBinding(govDb!, {
-              runtimeEpoch: activeEpoch,
-              bindingKind: "CONVERSATION",
-              bindingKey: String(workerConv.id),
-              conversationId: String(workerConv.id),
-              ownerTaskId: parentOwnerTaskId,
-              purpose: "worker",
-              now: nowFn(),
-              overwrite: true,
-            });
-            registerConversationScope(govDb!, {
-              conversationId: String(workerConv.id),
-              scopeId: parentScope.scopeId,
-              principalId: parentScope.principalId,
-              runtimeEpoch: activeEpoch,
-              now: nowFn(),
-            });
-            // Inherit parent provenance/taint into worker BEFORE worker model call (V02 disclosure propagation!)
-            inheritConversationSources(govDb!, {
-              runtimeEpoch: activeEpoch,
-              fromConversationId: parentConversationId,
-              toConversationId: String(workerConv.id),
-              principalId: parentScope.principalId,
-              now: nowFn(),
-            });
-            const workerEntry: {
-              workerConversationId: string;
-              parentConversationId: string;
-              ownerTaskId: string;
-              status: "running" | "done" | "error";
-              slotName: string;
-              summary?: string;
-              updatedAt: number;
-            } = {
-              workerConversationId: String(workerConv.id),
-              parentConversationId,
-              ownerTaskId: parentOwnerTaskId,
-              status: "running",
-              slotName: delegatedSlot.slotName,
-              updatedAt: nowFn(),
-            };
-            const list = workerTasksByParent.get(parentConversationId) ?? [];
-            list.push(workerEntry);
-            workerTasksByParent.set(parentConversationId, list);
-            parentByWorkerConv.set(String(workerConv.id), parentConversationId);
+            if (!background) return { ok: false, text: "", error: "worker_unavailable" };
             const parentExecRoot = await resolveExecutionRootTaskId(parentConversationId, parentTaskId);
-            if (parentExecRoot.startsWith("__MISSING_WORKER_EXECUTION_ROOT__:")) {
-              return {
-                ok: false,
-                text: "",
-                error: `worker_execution_root_missing: cannot confirm execution root for parent conversation ${parentConversationId}`,
-              };
+            const runId = findWorkflowRun(parentTidNum);
+            if (!runId || parentExecRoot.startsWith("__MISSING_WORKER_EXECUTION_ROOT__:")) {
+              return { ok: false, text: "", error: "worker_lineage_unavailable" };
             }
-            persistWorkerExecutionRoot(govDb!, {
-              runtimeEpoch: activeEpoch,
-              workerConversationId: String(workerConv.id),
-              parentConversationId,
-              executionRootTaskId: parentExecRoot,
-              now: nowFn(),
-            });
-            workerExecutionRootByConv.set(String(workerConv.id), parentExecRoot);
-            if (hasStageTwoCapabilities(egressPolicy.stage)) {
-              const runId = findWorkflowRun(parentTidNum);
-              if (runId) bindWorkerConversationToRun(govDb!, activeEpoch, String(workerConv.id), runId);
-            }
-            emitChange({
-              conversationId: parentConversationId,
-              kind: "pi_task_graph",
-              detail: { workerConversationId: String(workerConv.id), status: "running" },
-            });
-
-            derivedRequests(govDb!, "worker", activeEpoch, String(workerConv.id), parentConversationId,
-              { ids: [parentRequestId], now: nowFn() });
-            if (!requestGuard.isToolTaskStillAuthorizedSync(parentTaskId)) return { ok: false, text: "", error: "disclosure_denied" };
-            const sub = await workerConv.submit({ type: "input", content: prompt }, BACKGROUND_CONTEXT);
-            const settled = await sub.wait(BACKGROUND_CONTEXT);
-            // Propagate any sources read by the worker back into parent conversation provenance!
-            inheritConversationSources(govDb!, {
-              runtimeEpoch: activeEpoch,
-              fromConversationId: String(workerConv.id),
-              toConversationId: parentConversationId,
-              principalId: parentScope.principalId,
-              now: nowFn(),
-            });
-            if (settled.status === "done") {
-              const ctxView = await workerConv.context(BACKGROUND_CONTEXT);
-              const lastMsg = [...ctxView.messages].reverse().find((m) => m.role === "assistant");
-              const text =
-                lastMsg && Array.isArray(lastMsg.content)
-                  ? lastMsg.content
-                      .map((b) => (b.type === "text" ? b.text : ""))
-                      .join("\n")
-                  : "ok";
-              workerEntry.status = "done";
-              workerEntry.summary = text.slice(0, 200);
-              workerEntry.updatedAt = nowFn();
-              emitChange({
-                conversationId: parentConversationId,
-                kind: "worker_completed",
-                detail: { workerConversationId: String(workerConv.id), status: "done" },
-              });
-              return { ok: true, text, workerConversationId: workerConv.id };
-            }
-            workerEntry.status = "error";
-            workerEntry.summary = `worker_${settled.reason}: ${String(settled.detail ?? "")}`;
-            workerEntry.updatedAt = nowFn();
-            emitChange({
-              conversationId: parentConversationId,
-              kind: "worker_completed",
-              detail: { workerConversationId: String(workerConv.id), status: "error" },
-            });
-            return {
-              ok: false,
-              text: "",
-              error: `worker_${settled.reason}: ${String(settled.detail ?? "")}`,
-              workerConversationId: workerConv.id,
-            };
+            return background.launch({
+              ...parentScope, runtimeEpoch: activeEpoch, parentConversationId, parentToolTaskId: parentTaskId, parentRequestId,
+              ownerTaskId: parentOwnerTaskId, executionRootTaskId: parentExecRoot, runId,
+              provider: delegatedSlot.provider, modelId: delegatedSlot.modelId, prompt,
+            }, api, context);
           },
         });
         registry.install(policyExt);
@@ -1653,14 +1457,11 @@ export class AegisHostRuntime {
             };
           },
           skillsEnabled: config.skillsEnabled,
-          workflowEnabled: hasStageTwoCapabilities(egressPolicy.stage),
-          l0RequiresDisclosure: stageThree || config.l0RequiresDisclosure,
-          productionAuthorityRequired: stageThree,
-          workspacePolicyEnabled: stageThree && (() => Boolean(config.workspaceReadRoot || config.vaultWorkspace?.configured() || config.managedWorkspaceImporter)),
+          workspacePolicyEnabled: (() => Boolean(config.workspaceReadRoot || config.vaultWorkspace?.configured() || config.managedWorkspaceImporter)),
           workspaceVaultEnabled: config.vaultWorkspace?.configured,
           resolveSkillLockKey,
           onRunFinished: (conversationId) => {
-            if (stageThree) void host.#queueConversationIndex(conversationId);
+            void host.#queueConversationIndex(conversationId);
             emitChange({
               conversationId,
               kind: "governance",
@@ -1669,9 +1470,8 @@ export class AegisHostRuntime {
           },
           now: nowFn,
         });
-        contextExtRef = contextExt;
         registry.install(contextExt);
-        if (stageThree) registry.install(imageBoundary.extension);
+        registry.install(imageBoundary.extension);
       }
 
       // Verify installed extension & wrapped models before opening Pi
@@ -1727,7 +1527,7 @@ export class AegisHostRuntime {
             const touchedConvs = new Set<string>();
             for (const node of Object.values(call.value.tasks)) {
               knownTaskConversation.set(node.id, node.conversationId);
-              if (hasStageTwoCapabilities(egressPolicy.stage) && node.owner !== undefined) {
+              if (node.owner !== undefined) {
                 knownTaskParents.set(node.id, node.owner);
                 if (node.kind !== "pi.generation") {
                   try {
@@ -1781,11 +1581,6 @@ export class AegisHostRuntime {
       }
 
       const inspBeforeRelease: HarnessInspection = await harness.inspect(BACKGROUND_CONTEXT);
-      if (egressPolicy.stage < 3 && Object.values(taskGraphObs.value.tasks).some(
-        (node) => node.kind.startsWith("aegis.stage3."),
-      )) {
-        throw new Error("Stage three Pi tasks require recovery. Restart with --stage 3 before downgrading.");
-      }
       for (const item of inspBeforeRelease.tasks) {
         knownTaskConversation.set(item.record.id, item.record.conversationId);
       }
@@ -1821,7 +1616,6 @@ export class AegisHostRuntime {
           taskBudgetOwner,
           conversationBudgetOwner,
           knownTaskConversation,
-          workerTasksByParent,
           changeListeners,
           liveStreamOverlay,
           requestGuard,
@@ -1910,7 +1704,6 @@ export class AegisHostRuntime {
           taskBudgetOwner,
           conversationBudgetOwner,
           knownTaskConversation,
-          workerTasksByParent,
           changeListeners,
           liveStreamOverlay,
           requestGuard,
@@ -2171,7 +1964,6 @@ export class AegisHostRuntime {
         taskBudgetOwner,
         conversationBudgetOwner,
         knownTaskConversation,
-        workerTasksByParent,
         changeListeners,
         liveStreamOverlay,
         requestGuard,
@@ -2216,12 +2008,12 @@ export class AegisHostRuntime {
           govDb,
           now: nowFn,
           intervalMs: config.routinePollIntervalMs ?? 30_000,
-          precheck: stageThree ? createRoutinePrecheck({
+          precheck: createRoutinePrecheck({
             db: govDb, vault: config.vault, now: nowFn, get workspaceRoot() { return config.workspaceReadRoot; },
             get workspacePaths() { return config.workspaceReadPaths; }, workspaceProtectedDataDir: absDataDir,
             imap: () => typeof config.imapEndpoint === "function" ? config.imapEndpoint() : config.imapEndpoint ?? null,
             github: () => typeof config.githubMcpBridge === "function" ? config.githubMcpBridge() : config.githubMcpBridge ?? null,
-          }) : undefined,
+          }),
           admitTrigger: async ({ routine, trigger }) => {
             const conv = await host.createManagedConversation({
               principalId: routine.principal_id,
@@ -2275,7 +2067,7 @@ export class AegisHostRuntime {
       // STRICTLY BEFORE harness.resume() releases any suspended/recovered Pi tasks!
       await shadow?.reconcile(storage, harness);
       host.#shadow = shadow;
-      if (stageThree && config.skillDrafting === true) host.#draftCandidateSummary = async (req) => {
+      if (config.skillDrafting === true) host.#draftCandidateSummary = async (req) => {
         const { principalId, scopeId, conversationId, candidateId, payload } = req;
         const runtimeEpoch = epochBox.current;
         const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
@@ -2304,7 +2096,7 @@ export class AegisHostRuntime {
           offlineSummaries.delete(taskId);
         }
       };
-      if (stageThree) host.#summarizeHandoff = async (target, payload, requestKey, signal) => {
+      host.#summarizeHandoff = async (target, payload, requestKey, signal) => {
         const slot = config.modelSlots.find((entry) => entry.pool === "summary" && entry.slotName === "summary" && entry.outboundAuthorized);
         const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
         if (!slot || !model || signal.aborted) return null;
@@ -2330,21 +2122,19 @@ export class AegisHostRuntime {
       host.#background = background;
       host.#codeMode = codeMode;
       host.#sandboxJobs = sandboxJobs;
-      if (stageThree) {
-        host.#dreaming = new DreamingPoller({
-          db: govDb, epoch: () => epochBox.current, now: nowFn,
-          hours: config.dreamingQuietHours ?? { zone: config.zone ?? "Asia/Hong_Kong", start: "01:00", end: "05:00" },
-          get taskLimitMu() { return config.defaultTaskLimitMu; },
-          get dayLimitMu() { return config.defaultDayLimitMu; },
-          budgetZone: config.zone ?? DEFAULT_TIME_ZONE, checkpoint: config.onDreamingReserved,
-          staleDays: config.dreamingStaleDays,
-          summarize: config.dreamingSummary ? summarizeDreaming : undefined,
-          markers: () => config.vault.registeredSlotMarkersForAudit(),
-        });
-      }
+      host.#dreaming = new DreamingPoller({
+        db: govDb, epoch: () => epochBox.current, now: nowFn,
+        hours: config.dreamingQuietHours ?? { zone: config.zone ?? "Asia/Hong_Kong", start: "01:00", end: "05:00" },
+        get taskLimitMu() { return config.defaultTaskLimitMu; },
+        get dayLimitMu() { return config.defaultDayLimitMu; },
+        budgetZone: config.zone ?? DEFAULT_TIME_ZONE, checkpoint: config.onDreamingReserved,
+        staleDays: config.dreamingStaleDays,
+        summarize: config.dreamingSummary ? summarizeDreaming : undefined,
+        markers: () => config.vault.registeredSlotMarkersForAudit(),
+      });
       if (sandboxJobs) {
         const reconciled = await sandboxJobs.reconcile();
-        if (reconciled.conflicts) throw new Error("Stage three Docker resources require reconciliation.");
+        if (reconciled.conflicts) throw new Error("Docker resources require reconciliation.");
       }
       await background?.sweep(true);
       if (config.followActiveModelSlots) {
@@ -2396,17 +2186,15 @@ export class AegisHostRuntime {
         host.#routinePoller.start();
       }
 
-      if (hasStageTwoCapabilities(egressPolicy.stage)) {
-        host.#todoReminderPoller = new TodoReminderPoller({
-          govDb,
-          now: nowFn,
-          pollIntervalMs: config.todoReminderPollIntervalMs,
-          onFired: (principalId) => {
-            for (const listener of host.#todoReminderListeners) listener(principalId);
-          },
-        });
-        host.#todoReminderPoller.start();
-      }
+      host.#todoReminderPoller = new TodoReminderPoller({
+        govDb,
+        now: nowFn,
+        pollIntervalMs: config.todoReminderPollIntervalMs,
+        onFired: (principalId) => {
+          for (const listener of host.#todoReminderListeners) listener(principalId);
+        },
+      });
+      host.#todoReminderPoller.start();
       return host;
     } catch (err) {
       // A failed first drain can leave the timer and pollers running against closed databases.
@@ -2506,7 +2294,7 @@ export class AegisHostRuntime {
   }
 
   async conversationThinking(conversationId: string, requested?: unknown) {
-    if (this.config.egressPolicy?.stage !== 3 || !this.#allowsInteraction(conversationId)) return null;
+    if (!this.#allowsInteraction(conversationId)) return null;
     const conv = await this.harness.conversation(Number(conversationId) as ConversationId, BACKGROUND_CONTEXT);
     if (!conv) return null;
     const agent = await this.harness.snapshot(AgentDoc, conv.id, BACKGROUND_CONTEXT);
@@ -2612,9 +2400,7 @@ export class AegisHostRuntime {
 
   #allowsInteraction(conversationId: string): boolean {
     const target = { runtimeEpoch: this.runtimeEpoch, conversationId };
-    return this.config.egressPolicy?.stage === 3
-      ? hasInteractiveConversation(this.govDb, target)
-      : !isExecutionConversation(this.govDb, target);
+    return hasInteractiveConversation(this.govDb, target);
   }
 
   #conversationIdentity(conversationId: string, principalId?: string) {
@@ -2710,7 +2496,7 @@ export class AegisHostRuntime {
   }
 
   #queueConversationIndex(conversationId: string): Promise<void> {
-    if (this.#closed || this.config.egressPolicy?.stage !== 3) return Promise.resolve();
+    if (this.#closed) return Promise.resolve();
     const previous = this.#conversationIndexing.get(conversationId) ?? Promise.resolve();
     const task = previous.then(() => this.#indexConversation(conversationId)).catch(() => {
       // Search can retry indexing without changing the outcome of an already admitted chat.
@@ -2826,7 +2612,6 @@ export class AegisHostRuntime {
   }
 
   async #idleConversationAction(target: ConversationTarget, action: (conv: Conversation, scopeId: string) => Promise<ConversationActionResult>): Promise<ConversationActionResult> {
-    if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
     if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
     const { principalId, runtimeEpoch, conversationId } = target;
     const authorized = () => runtimeEpoch === this.runtimeEpoch && hasInteractiveConversation(this.govDb, target);
@@ -3080,8 +2865,7 @@ export class AegisHostRuntime {
         message: `Host health is ${this.#health}`,
       };
     }
-    if (params.whenBusy !== undefined && (this.config.egressPolicy?.stage !== 3 ||
-        (params.whenBusy !== "followUp" && params.whenBusy !== "steer"))) {
+    if (params.whenBusy !== undefined && ((params.whenBusy !== "followUp" && params.whenBusy !== "steer"))) {
       return { ok: false, httpStatus: 400, code: "invalid_chat_mode" };
     }
     const activeEpoch = this.#epochBox.current;
@@ -3194,7 +2978,7 @@ export class AegisHostRuntime {
       }
       const rows = ids.map((id) => this.#attachments!.get(id));
       if (rows.some((row) => !attachmentBelongsTo(row, target))) return { ok: false, httpStatus: 403, code: "attachment_unavailable" };
-      if (rows.some((row) => row?.kind === "image") && !allowedModelImages(slot, this.config.egressPolicy?.stage)) {
+      if (rows.some((row) => row?.kind === "image") && !allowedModelImages(slot)) {
         return { ok: false, httpStatus: 409, code: "model_image_input_unverified" };
       }
       attachmentBinding = { target, ids, destination: attachmentDestination(slot) };
@@ -3271,14 +3055,12 @@ export class AegisHostRuntime {
         now: this.#now(),
       });
 
-      if (hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
-        void sub.wait(BACKGROUND_CONTEXT).then((result) => {
-          if (this.#closed || result.status !== "unanswered" || result.entry === undefined ||
-              this.#epochBox.current !== activeEpoch) return;
-          const runId = conversationRunId(activeEpoch, params.conversationId, Number(result.entry));
-          this.finishFailedWorkflowRun(params.conversationId, runId, result.reason);
-        }).catch(() => {});
-      }
+      void sub.wait(BACKGROUND_CONTEXT).then((result) => {
+        if (this.#closed || result.status !== "unanswered" || result.entry === undefined ||
+            this.#epochBox.current !== activeEpoch) return;
+        const runId = conversationRunId(activeEpoch, params.conversationId, Number(result.entry));
+        this.finishFailedWorkflowRun(params.conversationId, runId, result.reason);
+      }).catch(() => {});
 
       this.emitConversationChange({
         conversationId: params.conversationId,
@@ -3324,7 +3106,6 @@ export class AegisHostRuntime {
     runtimeEpoch: string; conversationId: string; principalId: string;
     action: "abort" | "continue"; requestKey?: string;
   }): Promise<{ status: 200 | 400 | 403 | 404 | 409 | 503; code: string }> {
-    if (this.config.egressPolicy?.stage !== 3) return { status: 404, code: "stage3_required" };
     if (!this.isAcceptingCommands) return { status: 503, code: "host_not_ready" };
     if (params.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, params)) {
       return { status: 403, code: "forbidden" };
@@ -3498,10 +3279,9 @@ export class AegisHostRuntime {
   async readConversationLiveState(conversationId: string): Promise<ConversationLiveSummary> {
     let contextTokens: number | undefined;
     const messages = await this.readConversationMessages(conversationId, (tokens) => { contextTokens = tokens; });
-    const workerTasks = (this.#workerTasksByParent.get(conversationId) ?? []).map((w) => ({ ...w }));
     const cid = Number(conversationId) as ConversationId;
     if (!Number.isFinite(cid)) {
-      return { messages, livePartial: null, activeTools: [], workerTasks };
+      return { messages, livePartial: null, activeTools: [] };
     }
     let livePartial: ConversationLiveSummary["livePartial"] = null;
     let foreground: ConversationLiveSummary["foreground"];
@@ -3511,15 +3291,13 @@ export class AegisHostRuntime {
       if (conv) {
         const liveDoc = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
         const failure = liveDoc?.runFailure;
-        if (this.config.egressPolicy?.stage === 3) {
-          const local = localDirectory(this.govDb, this.runtimeEpoch, conversationId);
-          const failed = !liveDoc?.run && failure;
-          foreground = { running: Boolean(liveDoc?.run), canContinue: !!failed && !local,
-            local: !!local, reviewLocal: !!failed && !!local,
-            ...(failed && !local ? { continueKey: failureKey(this.runtimeEpoch, conversationId, failed.taskId) } : {}),
-            compacting: Boolean(liveDoc?.compactions?.length) };
-        }
-        if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
+        const local = localDirectory(this.govDb, this.runtimeEpoch, conversationId);
+        const failed = !liveDoc?.run && failure;
+        foreground = { running: Boolean(liveDoc?.run), canContinue: !!failed && !local,
+          local: !!local, reviewLocal: !!failed && !!local,
+          ...(failed && !local ? { continueKey: failureKey(this.runtimeEpoch, conversationId, failed.taskId) } : {}),
+          compacting: Boolean(liveDoc?.compactions?.length) };
+        if (failure) {
           const epoch = this.#epochBox.current;
           const runId = failure.first !== undefined
             ? conversationRunId(epoch, conversationId, failure.first)
@@ -3555,7 +3333,7 @@ export class AegisHostRuntime {
       const thinking = (livePartial?.thinking?.length ?? 0) > (overlay.thinking?.length ?? 0) ? livePartial!.thinking : overlay.thinking;
       livePartial = { text, thinking, attempt: livePartial?.attempt ?? 1, pendingText: overlay.chars > text.length };
     }
-    return { messages, livePartial, activeTools, workerTasks, foreground, contextTokens };
+    return { messages, livePartial, activeTools, foreground, contextTokens };
   }
 
   async triggerCompaction(params: {
@@ -3621,7 +3399,7 @@ export class AegisHostRuntime {
     if (!this.#allowsInteraction(conversationId)) return [];
     const ctxView = await conv.context(BACKGROUND_CONTEXT);
     if (onContextEstimate) onContextEstimate(estimateConversationTokens(ctxView.messages));
-    return projectMessages(ctxView, this.config.egressPolicy?.stage === 3, conversationId, this.runtimeEpoch, this.#attachments);
+    return projectMessages(ctxView, conversationId, this.runtimeEpoch, this.#attachments);
   }
 
   async syncPairedManifestWatermark(): Promise<void> {

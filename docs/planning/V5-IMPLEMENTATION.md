@@ -1003,6 +1003,14 @@ Windows 环境同 3c。从 `027b6b6` 到文档前树 `ab9538023803fcab2e43951b39
 
 stage01 下 `npm.cmd run typecheck`、`node tests/governance/core.ts`、`npm.cmd --prefix web run build`、`node tests/browser/governance-console.ts`、`node --input-type=module -e`（ghOld.json 逐字段启动）和 `node tests/performance/watchdog.ts` 均首次退出 0。pinCore 的个人仓库自动写入 1 次，ghCore 同目标批准前 PENDING 无效果、零写入，重复决定后一次认领一次写入，未列分支零写入。两种断连各派发一次，UNKNOWN 不重发。旧配置三项分别启动退出 1。浏览器及连接设置通过，未在浏览器操作 GitHub 写入。Watchdog 三切点各转向一次，60 对完整会话增量 p50 1.47 ms、p95 14.03 ms，额外模型请求 0。未验 Linux 和真实服务。若误发、越权或重复派发，停用写桥并人工核实，不恢复免审。
 
+### 批 3i · 单一装配与异步 Worker（RET-02、ADR-0034）
+
+`110e756` 到文档前树 `cb5ad0264125db99b623541f054cd89bcf718bb1`。退出数字阶段、同步 Worker、按阶段降级、重复工具过滤及前端旧投影。拒绝旧 CLI、环境和连接配置。未配置只初始化，替身须显式开启。保留受管、账户委托、隔离快照与真实来源授权。Worker 和 Docker 资源标识不作为能力开关。模型出口核对任务及原授权、图片合同、来源与凭据，更新 0020 指纹，未改流模块、审批或效果状态机。独立反查发现历史快照缺少前台任务时序列化 undefined 返回 500，改为省略字段。
+
+证据在 `batch3/stage01`，环境同 3c。各 u 系列 JSON 与同名日志记录命令、差异、版本、退出码。Windows `npm.cmd run typecheck` 首次 2（旧阶段字段及可空设置），u7Types 0，`npm.cmd --prefix web run build` 0。`node tests/<目录>/<名称>.ts` 的 architecture/cli-boundary、runtime 下 stream-audit、attachments、background-worker、native-thinking、pinned-cancellation、v41-probe-a/b、web-settings、in-flight-revocation-batch1/2/3、governance 下 core、storage-and-budget、queue-and-budget、external-effect-recovery、security/connector-redaction、browser 下 workspace-recovery 和 governance-console 最终均 0。`node --input-type=module -e` 的 G1–3、R1、R3 最终均 0。首次退出 1 包括旧夹具缺来源、任务或孤儿归属，撤权重复授予，缺身份提前拒绝，R3 上述 500，R1 预算 340 不能同时预留回报（升至 380，实扣 300，159 仍阻止 Worker），浏览器沿用折叠面板及重启预期。修正后实核无身份零发送、授权记忆撤销后无新增请求、同编号跨主体 403、本人历史 200，三处崩溃切点 Worker 实收及回报各一次。真实浏览器确认热切换及角色上限、GitHub 两次独立审批各一次写、受限启动及预算拒绝。额外 unused 诊断仍报既有测试未用声明，移除本次遗留生产导入。
+
+Windows 隔离归档 `node tests/runtime/operations.ts` 0，错误实例和覆盖备份均拒绝，正常退出双 WAL 清零，8 组截图无溢出、零模型请求。WSL Ubuntu 24.04 `bash stage01/linux.sh` 中 posix-management、stream-audit、pinned-cancellation、撤权 batch1、external-effect-recovery 均 0。CLI 首两次退出 1，归档无基线 Git 对象，补入 d159900 后发现 CRLF。仅在隔离目录确认忽略行尾差异为空并规范索引，`bash stage01/retest3.sh` 退出 0。未跑原生 Linux、远程 CI 或真实服务。若越权、重复派发、凭据泄露或恢复不一致，停机核实，以匹配构建和配对数据整体回退，禁止重发。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对

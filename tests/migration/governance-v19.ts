@@ -26,8 +26,8 @@ const run = (label: string, exe: string, args: string[]) => {
   commands.push({ command: label, exitCode: result.status });
 };
 const maintenance = (entry: string, flag: string, destination: string) =>
-  run("node src/index.ts --stage 3 --data-dir <fixture> " + flag + " <snapshot>", process.execPath,
-    [entry, "--stage", "3", "--data-dir", data, flag, destination]);
+  run("node src/index.ts --data-dir <fixture> " + flag + " <snapshot>", process.execPath,
+    [entry, "--data-dir", data, flag, destination]);
 const hashes = () => [gov, pi].map((file) => createHash("sha256").update(readFileSync(file)).digest("hex"));
 
 const fake = await startFakeModelServer(path.join(root, "fake"));
@@ -43,7 +43,7 @@ try {
   const vault = new HostCredentialVault();
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedModelIds: ["migration-fixture"],
     allowedBaseUrls: [fake.baseUrl], priceVersion: "fixture" }, "SYNTHETIC_V19_MIGRATION");
-  const host = await AegisHostRuntime.start({ dataDir: data, vault, egressPolicy: { stage: 3 },
+  const host = await AegisHostRuntime.start({ dataDir: data, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId: "migration-fixture", baseUrl: fake.baseUrl,
       contextWindow: 8192, maxTokens: 128, credentialSlotId: "fixture", outboundAuthorized: true,

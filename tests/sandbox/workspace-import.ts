@@ -82,7 +82,7 @@ async function spawnFormalHost(opts: {
       opts.dataDir,
       "--port",
       "0",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       opts.modelBaseUrl,
       "--smtp-host",
       opts.smtpHost,

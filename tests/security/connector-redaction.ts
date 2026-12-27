@@ -19,7 +19,7 @@ import {
   sha256File,
 } from "../../src/governance/mcp-pin.ts";
 import {
-  grantModelDisclosure,
+  grantModelDisclosure, recordConversationSource,
   grantSourceRead,
   revokeModelDisclosureGrant,
   revokeSourceReadGrant,
@@ -251,17 +251,15 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     // =========================================================================
     // 1. Memory & L0 Isolation + Per-Hop Domain Grant (W2-S2) + Tombstone + 13-Class Scanner
     // =========================================================================
-    // Grant ONLY memory:projects (NOT memory:finance and NOT memory:*)
-    const projectsMemGrant = grantSourceRead(host.govDb, {
-      principalId: "owner",
-      scopeId: "scope:default",
-      sourceType: "memory",
-      resourceId: "memory:projects",
-      operations: ["read"],
-      now,
-    });
+    // Revoke the actual initial grant. A second equivalent grant would leave the first live.
+    const grants = host.govDb.prepare(`
+      SELECT grant_id, resource_id FROM source_read_grants
+       WHERE principal_id = 'owner' AND scope_id = 'scope:default' AND source_type = 'memory' AND revoked_at IS NULL
+    `).all();
+    assert.deepEqual(grants.map(row => row.resource_id), ["memory:projects"]);
+    const projectsGrantId = String(grants[0]!.grant_id);
 
-    upsertMemoryNote(host.govDb, {
+    const stored = upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-l0-helios",
       principalId: "owner",
       scopeId: "scope:default",
@@ -272,7 +270,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-l1-detail",
       principalId: "owner",
       scopeId: "scope:default",
@@ -284,7 +282,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       now,
     });
     // W2-S2: Referenced note in unauthorized domain "finance" (same principal & scope!)
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-finance-ref",
       principalId: "owner",
       scopeId: "scope:default",
@@ -295,7 +293,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-other-private",
       principalId: "other-user",
       scopeId: "scope:other",
@@ -306,7 +304,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    upsertMemoryNote(host.govDb, {
+    upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-deleted-ref",
       principalId: "owner",
       scopeId: "scope:default",
@@ -317,7 +315,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       version: 1,
       now,
     });
-    const injRes = upsertMemoryNote(host.govDb, {
+    const injRes = upsertMemoryNote(host.govDb, { operator: true,
       noteId: "mem-injected",
       principalId: "owner",
       scopeId: "scope:default",
@@ -789,15 +787,27 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       ],
     });
 
-    // 4a. Read ALLOWED, Model Disclosure DENIED -> 0 sends
+    // Fresh prompts exclude unauthorized memory. Already attached sources must block dispatch.
     const mBeforeDiscDenied = (await fakeModel.stats()).totalPhysicalRequests;
     const convDiscDenied = await host.createManagedConversation({ slotName: "router", budgetTaskId: "v02-disc-denied" });
+    const clean = await host.createManagedConversation({ slotName: "router" });
+    await (await clean.submit({ type: "input", content: "Recall Project Helios" }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
+    const cleanRequests = (await fakeModel.stats()).records.slice(mBeforeDiscDenied);
+    assert.equal(cleanRequests.length, 2);
+    assert.ok(cleanRequests.every(row => !row.markerHits?.[RESTRICTED_MARKER]));
+    recordConversationSource(host.govDb, {
+      principalId: "owner", runtimeEpoch: host.runtimeEpoch, conversationId: String(convDiscDenied.id),
+      sourceType: "memory", sourceId: "memory:mem-l0-helios", versionRef: "v1", title: stored.note.title,
+      contentDigest: stored.note.content_digest, metadata: { domain: "projects" }, now,
+    });
+    const beforeAttached = (await fakeModel.stats()).totalPhysicalRequests;
     const subDenied = await convDiscDenied.submit(
       { type: "input", content: "Read Project Helios memory" },
       BACKGROUND_CONTEXT,
     );
     await subDenied.wait(BACKGROUND_CONTEXT);
-    assert.equal((await fakeModel.stats()).totalPhysicalRequests - mBeforeDiscDenied, 0);
+    const attachedDeniedSends = (await fakeModel.stats()).totalPhysicalRequests - beforeAttached;
+    assert.equal(attachedDeniedSends, 0);
 
     // 4b. Positive control: Grant model disclosure for memory (kept ACTIVE during 4c!)
     const discGrantRouter = grantModelDisclosure(host.govDb, {
@@ -849,8 +859,9 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
             arguments: { prompt: `Delegate summary for ${RESTRICTED_MARKER}` },
           },
         },
-        { kind: "text", text: "Worker delegated output ok." },
-        { kind: "text", text: "Parent router saw worker output ok." },
+        { kind: "text", modelId: "fake-worker-1", text: "Worker delegated output ok." },
+        { kind: "text", modelId: "fake-router-1", text: "Delegation accepted." },
+        { kind: "text", modelId: "fake-router-1", text: "Parent router saw worker output ok." },
       ],
     });
     const subPos = await convDiscPos.submit(
@@ -858,11 +869,19 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       BACKGROUND_CONTEXT,
     );
     await subPos.wait(BACKGROUND_CONTEXT);
+    const reportDeadline = Date.now() + 12_000;
+    while (!(await host.readConversationMessages(String(convDiscPos.id))).some(m =>
+      m.role === "assistant" && JSON.stringify(m.content).includes("Parent router saw worker output ok."))) {
+      assert.ok(Date.now() < reportDeadline, "missing delegated report");
+      await new Promise(r => setTimeout(r, 30));
+    }
     const statsAfterPos = await fakeModel.stats();
+    assert.match(statsAfterPos.records.at(-1)!.lastUserPreview, /Worker delegated output ok/);
     const posMarkerHits = statsAfterPos.records.reduce(
       (sum, r) => sum + (r.markerHits?.[RESTRICTED_MARKER] ?? 0),
       0,
     );
+    assert.ok(statsAfterPos.records[beforeAttached]?.markerHits?.[RESTRICTED_MARKER]);
     assert.ok(posMarkerHits >= 1, "Positive control must hit RESTRICTED_MARKER on fake model");
 
     // Locate the REAL delegated worker conversation created by run_worker!
@@ -889,7 +908,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     const reqsBeforeRetryTest = (await fakeModel.stats()).totalPhysicalRequests;
     retryRevokeHook = () => {
       revokeSourceReadGrant(host.govDb, {
-        grantId: projectsMemGrant.grant_id,
+        grantId: projectsGrantId,
         reason: "w2_s2_revoke_read_before_durable_retry",
         now: now + 5,
       });
@@ -1129,7 +1148,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       },
       modelDisclosureAndSourceRevocation: {
         markerLabel: "RESTRICTED_DISCLOSURE_MARKER",
-        deniedBeforeGrantPhysicalSends: 0,
+        freshWithoutDisclosureRequests: cleanRequests.length, attachedDeniedSends,
         positiveControlMarkerHitsOnFakeModel: posMarkerHits,
         realDelegatedWorkerUsed: true,
         realDelegatedWorkerConvId,

@@ -6,7 +6,6 @@ parseNaturalLanguageRoutine,
 type RoutineScheduleSpec,
 type RoutineSkipCondition,
 } from "../../capabilities/timers/routines.ts";
-import { hasStageTwoCapabilities } from "../../governance/credentials.ts";
 import { createDecisionTool } from "./decision-tool.ts";
 import { createPersonalTodo, setPersonalTodoStatus, updatePersonalTodo } from "../../governance/todos.ts";
 import type { AegisPolicyExtensionOptions, ResolveAuth } from "./policy-options.ts";
@@ -41,27 +40,12 @@ export function createWorkflowTools(
         now,
       });
       if (preview.requiresConfirmation) {
-        if (hasStageTwoCapabilities(options.egressPolicy?.stage)) {
-          const draft = createOrUpdateRoutineDraft(options.govDb, {
-            ...auth, conversationId, runtimeEpoch: options.getRuntimeEpoch(),
-            text: typed.text, timezone: typed.timezone, sourceKind: "chat", now,
-          });
-          if (draft.ok) options.onGovernanceMutated?.(conversationId, "routine_draft_updated");
-          return { isError: !draft.ok, output: [{ type: "text", text: JSON.stringify(draft) }] };
-        }
-        return {
-          isError: true,
-          output: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                code: "tier1_confirmation_required",
-                message: "创建并启用例程需要 Tier 1 人工确认（或在规则台启用记住规则）。请在视图②确认预览。",
-                preview,
-              }),
-            },
-          ],
-        };
+        const draft = createOrUpdateRoutineDraft(options.govDb, {
+          ...auth, conversationId, runtimeEpoch: options.getRuntimeEpoch(),
+          text: typed.text, timezone: typed.timezone, sourceKind: "chat", now,
+        });
+        if (draft.ok) options.onGovernanceMutated?.(conversationId, "routine_draft_updated");
+        return { isError: !draft.ok, output: [{ type: "text", text: JSON.stringify(draft) }] };
       }
       const created = createRoutineWithGovernance(options.govDb, {
         principalId: auth.principalId,

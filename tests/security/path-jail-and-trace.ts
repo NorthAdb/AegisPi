@@ -73,7 +73,7 @@ try {
       syntheticFixedUpperMu: 1000, syntheticFixedActualMu: 600 },
   };
   const host = runtime = await AegisHostRuntime.start({
-    dataDir, vault, egressPolicy: { stage: 3 }, workspaceReadRoot: workspace, workspaceReadPaths: ["uploads/"],
+    dataDir, vault, workspaceReadRoot: workspace, workspaceReadPaths: ["uploads/"],
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ ...slot, slotName: "router", modelId }, { ...slot, slotName: "summary", modelId: summaryId, pool: "summary" }],
   });

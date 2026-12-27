@@ -106,7 +106,7 @@ vault.registerSlot({
 
 const host = await AegisHostRuntime.start({
   dataDir,
-  egressPolicy: { stage: 3 },
+
   vault,
   workspaceReadRoot: wsDir,
   workspaceReadPaths: ["doc1.md"],

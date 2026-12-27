@@ -15,7 +15,7 @@ let projectId = "";
 try {
   for (const reopen of [false, true]) {
     const host = await AegisHostRuntime.start({ dataDir, vault: new HostCredentialVault(), modelSlots: [],
-      egressPolicy: { stage: 3 }, fetchImpl: async () => { sends++; throw new Error("unexpected request"); },
+      fetchImpl: async () => { sends++; throw new Error("unexpected request"); },
       smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" } });
     try {
       let now = Date.now();

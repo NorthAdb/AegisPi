@@ -2,7 +2,6 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Harness, TaskId } from "@earendil-works/pi-durable";
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalJson } from "../../governance/canonical.ts";
-import { hasStageTwoCapabilities } from "../../governance/credentials.ts";
 import { listPendingDecisionOutboxItems, recordDecisionOutboxOutcome } from "../../governance/decisions.ts";
 import {
   listPendingOutboxItems, recordOutboxDeliveryOutcome, type DuplicateCheckOutcome,
@@ -92,7 +91,7 @@ export async function replayApprovalSignal(govDb: DatabaseSync, harness: Harness
 interface DeliveryContext {
   govDb: DatabaseSync;
   harness: Harness;
-  config: Pick<AegisHostConfig, "egressPolicy" | "onAfterSignalBeforeAck" | "onAfterDecisionSignalBeforeAck">;
+  config: Pick<AegisHostConfig, "onAfterSignalBeforeAck" | "onAfterDecisionSignalBeforeAck">;
   now: () => number;
   epoch: () => string;
   closed: () => boolean;
@@ -167,8 +166,7 @@ export async function drainOutbox(ctx: DeliveryContext): Promise<OutboxDeliveryR
     });
   }
 
-  const decisionItems = hasStageTwoCapabilities(config.egressPolicy?.stage)
-    ? listPendingDecisionOutboxItems(govDb, ctx.epoch()) : [];
+  const decisionItems = listPendingDecisionOutboxItems(govDb, ctx.epoch());
   for (const item of decisionItems) {
     if (ctx.closed()) break;
     const tid = Number(item.tool_task_id) as TaskId;

@@ -18,7 +18,7 @@ export function createDelegatedTools(
   const runWorkerTool = defineTool({
     name: "run_worker",
     description: "Delegate a task to the isolated Worker model slot under the host's owning budget task.",
-    replay: options.egressPolicy?.stage === 3 ? "safe" : "unsafe",
+    replay: "safe",
     parameters: {
       type: "object",
       properties: {
@@ -74,7 +74,7 @@ export function createDelegatedTools(
       const auth = resolveAuth(conversationId);
       const now = nowFn();
       const destination = options.resolveWorkspaceDestination?.(conversationId);
-      const grants = options.egressPolicy?.stage !== 3 ? undefined : destination?.outboundAuthorized
+      const grants = destination?.outboundAuthorized
         ? listDestinationDisclosureGrants(options.govDb, { ...auth, ...destination }) : [];
       const res = recallMemory(options.govDb, {
         forModel: true,
@@ -84,8 +84,7 @@ export function createDelegatedTools(
         scopeId: auth.scopeId,
         // The chat UI selects the operator's default memory domain.
         // Background workers retain their explicit cross-domain policy.
-        domain: typed.domain ?? (options.egressPolicy?.stage === 3 &&
-          destination?.slotName === "router"
+        domain: typed.domain ?? (destination?.slotName === "router"
           ? options.defaultMemoryDomain ?? "default" : undefined),
         query: typed.query,
         maxHops: typed.maxHops ?? 2,

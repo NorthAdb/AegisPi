@@ -11,7 +11,7 @@ import { admitOperatorModel } from "../../src/runtime/operator-connections.ts";
 import { reloadOperatorModel } from "../../src/runtime/operator-model-reload.ts";
 
 const dataDir = mkdtempSync(join(tmpdir(), "aegis-price-"));
-const policy = { stage: 3 as const, allowedRemoteModelHosts: [] as string[] };
+const policy = { allowedRemoteModelHosts: [] as string[] };
 const received: { url: string; model: string; cap: number }[] = [];
 const targets = [
   ["huggingface", "Qwen/Qwen3-14B", "standard"],

@@ -146,7 +146,7 @@ export function createResearchRuntime(options: ResearchServices) {
 
     return (operation: string, raw: unknown): Record<string, unknown> => {
       const input = record(raw);
-      if (stopping || !h.isAcceptingCommands || h.config.egressPolicy?.stage !== 3) throw new Error("research_unavailable");
+      if (stopping || !h.isAcceptingCommands) throw new Error("research_unavailable");
       switch (operation) {
         case "options": {
           only(input, []);

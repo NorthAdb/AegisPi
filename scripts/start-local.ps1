@@ -50,7 +50,7 @@ try {
     $uri = "http://127.0.0.1:$Port/"
     Write-Host "AegisPi console: $uri"
     $repo = Split-Path -Parent $PSScriptRoot
-    $nodeArgs = @((Join-Path $repo 'src/index.ts'), '--stage', '3', '--data-dir', $directory, '--port', [string]$Port)
+    $nodeArgs = @((Join-Path $repo 'src/index.ts'), '--data-dir', $directory, '--port', [string]$Port)
     if ($OpenBrowser) { $nodeArgs += '--open-browser' }
     if ($BackgroundManagementId) {
         $nodeArgs += @('--windows-management-id', $BackgroundManagementId)

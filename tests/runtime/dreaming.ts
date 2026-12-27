@@ -43,7 +43,7 @@ function config(fixture: Fixture, now: () => number): AegisHostConfig {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [fixture.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, marker);
   return {
-    now, dataDir: fixture.dataDir, vault, egressPolicy: { stage: 3 }, zone: "UTC", dreamingQuietHours: hours,
+    now, dataDir: fixture.dataDir, vault, zone: "UTC", dreamingQuietHours: hours,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "synthetic@local.test" },
     modelSlots: (["prod", "shadow"] as const).map((pool) => ({
       pool, slotName: "router", provider: "fake-local", modelId, baseUrl: fixture.baseUrl,

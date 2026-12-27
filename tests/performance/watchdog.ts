@@ -28,7 +28,7 @@ function config(fixture: Fixture): AegisHostConfig {
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [fixture.baseUrl],
     allowedModelIds: [router, worker, summary], priceVersion: "fixture" }, "SYNTHETIC_WATCHDOG_KEY");
   return {
-    dataDir: fixture.dataDir, vault, egressPolicy: { stage: 3 },
+    dataDir: fixture.dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: (["router", "worker", "summary"] as const).map((slotName) => ({
       slotName, pool: slotName === "summary" ? "summary" : "prod", provider,

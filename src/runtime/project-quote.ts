@@ -25,7 +25,7 @@ function snapshot(ctx: Context, selected: Selection) {
   const { host, owner, current, guard } = ctx;
   const db = host.govDb;
   const slot = host.config.modelSlots.find(s => s.slotName === "router" && (s.pool ?? "prod") === "prod");
-  if (!current() || ctx.signal?.aborted || !slot?.outboundAuthorized || host.config.egressPolicy?.stage !== 3) return;
+  if (!current() || ctx.signal?.aborted || !slot?.outboundAuthorized) return;
   const row = db.prepare(`SELECT p.state_revision,p.vault_binding,i.entry_id,i.entry_version,e.body,
     o.start_byte,o.end_byte,s.source_id,s.version_ref,a.scope_epoch,a.policy_version
     FROM projects p JOIN scopes a USING(scope_id) JOIN project_impacts i USING(project_id)

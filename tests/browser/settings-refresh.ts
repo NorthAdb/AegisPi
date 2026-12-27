@@ -41,7 +41,7 @@ try {
     preferences: () => operatorSettings.get().active });
   const cognitive = pipeline = createCognitivePipeline({ host: () => host!, vault: vaultWorkspace, ...owner });
   host = await AegisHostRuntime.start({
-    dataDir, vaultWorkspace, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
+    dataDir, vaultWorkspace, vault: new HostCredentialVault(), modelSlots: [],
     durableExtensions: [cognitive.extension], smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     beforeResume(ready) { host = ready; vaultWorkspace.attach(ready.govDb); },
   });

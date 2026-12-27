@@ -7,7 +7,7 @@ import path from "node:path";
 import { LOCKED_NODE_EXE, startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import { launchReliableHeadlessBrowser, parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 
-async function spawnStage2Formal(opts: {
+async function spawnConsoleFormal(opts: {
   dataDir: string;
   modelBaseUrl: string;
   smtpPort: number;
@@ -22,8 +22,6 @@ async function spawnStage2Formal(opts: {
     LOCKED_NODE_EXE,
     [
       path.resolve("src/index.ts"),
-      "--stage",
-      "2",
       "--data-dir",
       opts.dataDir,
       "--port",
@@ -47,7 +45,7 @@ async function spawnStage2Formal(opts: {
   let stdout = "";
   let stderr = "";
   const ready = await new Promise<{ pid: number; baseUrl: string; runtimeEpoch: string }>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`Stage 2 start timeout. stderr=${stderr}`)), 25_000);
+    const t = setTimeout(() => reject(new Error(`start timeout. stderr=${stderr}`)), 25_000);
     child.stderr.on("data", (d: Buffer) => {
       stderr += d.toString("utf8");
     });
@@ -72,7 +70,7 @@ async function spawnStage2Formal(opts: {
     child.stdout.on("data", onOut);
     child.once("exit", (c) => {
       clearTimeout(t);
-      reject(new Error(`Stage 2 exited early code=${String(c)} stderr=${stderr}`));
+      reject(new Error(`exited early code=${String(c)} stderr=${stderr}`));
     });
   });
 
@@ -124,7 +122,7 @@ async function main(): Promise<void> {
   mkdirSync(hostDataDir, { recursive: true });
   const consoleToken = "ux-browser-e2e-tok-001";
 
-  let host = await spawnStage2Formal({
+  let host = await spawnConsoleFormal({
     dataDir: hostDataDir,
     modelBaseUrl: fakeModel.baseUrl,
     smtpPort: fakeSmtp.smtpPort,
@@ -244,7 +242,7 @@ async function main(): Promise<void> {
     const restartPort = Number(new URL(host.baseUrl).port);
     const priorEpoch = host.runtimeEpoch;
     await host.forceStop();
-    host = await spawnStage2Formal({ dataDir: hostDataDir, modelBaseUrl: fakeModel.baseUrl,
+    host = await spawnConsoleFormal({ dataDir: hostDataDir, modelBaseUrl: fakeModel.baseUrl,
       smtpPort: fakeSmtp.smtpPort, consoleToken, port: restartPort });
     assert.equal(host.runtimeEpoch, priorEpoch);
     await cdp.send("Page.navigate", { url: host.baseUrl });

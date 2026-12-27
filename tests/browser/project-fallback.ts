@@ -338,7 +338,7 @@ try {
   const slot = { provider:"fake-local", baseUrl:fake.baseUrl, credentialSlotId:"fixture", outboundAuthorized:true,
     contextWindow:8192, maxTokens:512, priceSchedule:{ priceVersion:"fixture", inputPerMTokMu:0, outputPerMTokMu:0,
       syntheticFixedUpperMu:100, syntheticFixedActualMu:60 } };
-  const host = await AegisHostRuntime.start({ dataDir:path.join(root,"plain"), vault, egressPolicy:{stage:3},
+  const host = await AegisHostRuntime.start({ dataDir:path.join(root,"plain"), vault,
     smtpConfig:{host:"127.0.0.1",port:9,fromAddress:"fixture@local.test"},
     modelSlots:[{...slot,slotName:"router",modelId:router},{...slot,slotName:"summary",modelId:summary,pool:"summary"}] });
   try {

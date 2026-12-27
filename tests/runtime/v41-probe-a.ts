@@ -27,7 +27,7 @@ for (const modes of groups) for (const profile of ["strict", "standard"] as cons
   const target = { provider, modelId, baseUrl };
   const verified = resolveOperatorModel(provider, modelId, baseUrl, profile)!;
   const vault = new HostCredentialVault();
-  const egressPolicy = { stage: 3 as const, allowedRemoteModelHosts: [new URL(baseUrl).hostname] };
+  const egressPolicy = { allowedRemoteModelHosts: [new URL(baseUrl).hostname] };
   const priceVersion = "fixture";
   vault.registerSlot({ slotId: priceVersion, provider, allowedBaseUrls: [baseUrl],
     allowedModelIds: [modelId], priceVersion }, "SYNTHETIC_PROBE_A", egressPolicy);

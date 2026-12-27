@@ -24,21 +24,20 @@ workspacePathMatchesRule,
 } from "../../governance/policy.ts";
 import type { AegisPolicyExtensionOptions, ResolveAuth } from "./policy-options.ts";
 
-export function createStageThreeTools(
+export function createScopedTools(
   options: AegisPolicyExtensionOptions,
   resolveAuth: ResolveAuth,
   nowFn: () => number,
 ) {
-  function stageThreeAuthority(conversationId: string, tool: string) {
+  function authorizeTool(conversationId: string, tool: string) {
     const runtimeEpoch = options.getRuntimeEpoch();
     const auth = resolveAuth(conversationId);
-    if (options.egressPolicy?.stage !== 3 ||
-        !hasConversationAccess(options.govDb, { ...auth, runtimeEpoch, conversationId })) return null;
+    if (!hasConversationAccess(options.govDb, { ...auth, runtimeEpoch, conversationId })) return null;
     return scopeAllows(options.govDb, auth.scopeId, tool)
       ? { ...auth, runtimeEpoch, conversationId } : null;
   }
 
-  const stageThreeReadTools = (["workspace_read_file", "workspace_list_files"] as const).map((name) => defineTool({
+  const workspaceReadTools = (["workspace_read_file", "workspace_list_files"] as const).map((name) => defineTool({
     name,
     description: name === "workspace_read_file"
       ? "Read an authorized UTF-8 file from either the knowledge base (知识库/Wiki) or the workspace (工作区). For knowledge-base-only requests use only vault: paths returned by workspace_list_files, e.g. vault:wiki/topics/SQLite.md."
@@ -54,7 +53,7 @@ export function createStageThreeTools(
       } : {}) },
       ...(name === "workspace_read_file" ? { required: ["path"] } : {}) },
     async execute(args, api): Promise<ToolExecutionResult> {
-      const auth = stageThreeAuthority(String(api.conversationId), name);
+      const auth = authorizeTool(String(api.conversationId), name);
       const root = options.workspaceReadRoot;
       const argument = (args as { path?: string }).path;
       if (!auth || workspacePaused(options.govDb, auth) || (argument !== undefined && (typeof argument !== "string" || argument.length > 512))) {
@@ -169,7 +168,7 @@ export function createStageThreeTools(
         domain: { type: "string" } }, required: ["title", "body", "tier"], additionalProperties: false,
     },
     async execute(args, api): Promise<ToolExecutionResult> {
-      const auth = stageThreeAuthority(String(api.conversationId), "memory_save");
+      const auth = authorizeTool(String(api.conversationId), "memory_save");
       try {
         if (!auth || !options.vault || !hasProductionConversation(options.govDb, auth)) throw new MemoryWriteError(403, "memory_forbidden");
         const { title, body, tier, domain } = validateMemoryEditorInput(args, options.defaultMemoryDomain ?? "default");
@@ -196,7 +195,7 @@ export function createStageThreeTools(
     replay: "safe",
     parameters: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["limit"] },
     async execute(args, api): Promise<ToolExecutionResult> {
-      const auth = stageThreeAuthority(String(api.conversationId), "mail_list_recent");
+      const auth = authorizeTool(String(api.conversationId), "mail_list_recent");
       const endpoint = options.imapEndpoint?.();
       if (!auth || !endpoint || !options.vault) return { isError: true, output: [{ type: "text", text: "imap_read_denied" }] };
       const { limit } = args as { limit: number };
@@ -210,7 +209,7 @@ export function createStageThreeTools(
       const currentEndpoint = options.imapEndpoint?.();
       const remainedBound = currentEndpoint && (["host", "port", "servername", "username", "mailbox", "mode",
         "credentialSlotId", "operatorConnectionId"] as const).every((field) => endpoint[field] === currentEndpoint[field]);
-      if (!result.ok || !result.headers || !allowed.ok || !stageThreeAuthority(auth.conversationId, "mail_list_recent") ||
+      if (!result.ok || !result.headers || !allowed.ok || !authorizeTool(auth.conversationId, "mail_list_recent") ||
           !remainedBound || (options.requestGuard && !options.requestGuard.isToolTaskStillAuthorizedSync(String(api.taskId)))) {
         return { isError: true, output: [{ type: "text", text: result.ok ? "imap_read_denied" : result.code }] };
       }
@@ -235,7 +234,7 @@ export function createStageThreeTools(
     deferred: true, replay: "safe",
     parameters: { type: "object", properties: { templateId: { type: "string" } }, required: ["templateId"] },
     async execute(args, api, context): Promise<ToolExecutionResult> {
-      const auth = stageThreeAuthority(String(api.conversationId), "worker_run_sandbox_job");
+      const auth = authorizeTool(String(api.conversationId), "worker_run_sandbox_job");
       const result = auth && options.runSandboxJob ? await options.runSandboxJob({
         conversationId: auth.conversationId, taskId: String(api.taskId), callId: api.callId,
         templateId: (args as { templateId: string }).templateId, signal: context.abortSignal ?? new AbortController().signal,
@@ -257,7 +256,7 @@ export function createStageThreeTools(
       ...(name === "web_search" ? { deferred: true as const } : {}), replay: "safe",
       parameters: { type: "object", properties: { [field]: { type: "string" } }, required: [field] },
       async execute(args, api, context): Promise<ToolExecutionResult> {
-        if (!stageThreeAuthority(String(api.conversationId), name)) {
+        if (!authorizeTool(String(api.conversationId), name)) {
           return { isError: true, output: [{ type: "text", text: "web_read_denied" }] };
         }
         const arg = (args as Record<string, string>)[field]!;
@@ -290,8 +289,8 @@ export function createStageThreeTools(
   });
 
   return {
-    authorize: stageThreeAuthority,
-    tools: [...localTools(options,resolveAuth), ...managedTools(options,resolveAuth,nowFn), ...stageThreeReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool],
+    authorize: authorizeTool,
+    tools: [...localTools(options,resolveAuth), ...managedTools(options,resolveAuth,nowFn), ...workspaceReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool],
     webTools,
   };
 }

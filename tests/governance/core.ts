@@ -1,3 +1,4 @@
+import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -250,7 +251,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       to: ["rcpt@stage2.local.test"],
       subject: "Stage 2 Direct TLS SMTP",
       body: "Direct verified TLS body.",
-      egressPolicy: { stage: 2 },
+
       tlsMode: "direct_tls",
       servername: "smtp.stage2.local.test",
       caPem: tlsSmtp.certPem,
@@ -266,7 +267,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       to: ["rcpt@stage2.local.test"],
       subject: "Stage 2 CONNECT Tunnel TLS SMTP",
       body: "Tunneled verified TLS body.",
-      egressPolicy: { stage: 2 },
+
       tlsMode: "direct_tls",
       servername: "smtp.stage2.local.test",
       caPem: tlsSmtp.certPem,
@@ -284,7 +285,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       to: ["rcpt@stage2.local.test"],
       subject: "Should fail TLS",
       body: "Never sent",
-      egressPolicy: { stage: 2 },
+
       tlsMode: "direct_tls",
       servername: "wrong.smtp.test",
       caPem: tlsSmtp.certPem,
@@ -308,7 +309,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     const hostDataDir = path.join(rootDir, "host-data");
     const vault = new HostCredentialVault();
     const deepSeekBaseUrl = "https://api.deepseek.com";
-    const egressPolicy = { stage: 2 as const, allowedRemoteModelHosts: [new URL(deepSeekBaseUrl).hostname] };
+    const egressPolicy = { allowedRemoteModelHosts: [new URL(deepSeekBaseUrl).hostname] };
     const fetchDeepSeekFixture: typeof fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       assert.equal(url.origin, deepSeekBaseUrl);
@@ -1626,8 +1627,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       LOCKED_NODE_EXE,
       [
         path.resolve("src/index.ts"),
-        "--stage",
-        "2",
         "--data-dir",
         path.join(rootDir, "reject-stage2-no-profile"),
         "--port",
@@ -1648,7 +1647,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       0,
       "Stage 2 without modelProfile and without --allow-synthetic-fake-model MUST refuse startup",
     );
-    assert.ok(stage2NoProfileProc.stderr.includes("stage2_model_profile_required"));
+    assert.ok(stage2NoProfileProc.stderr.includes("model_profile_required"));
 
     const realProfile = {
       provider: "deepseek",
@@ -1661,8 +1660,8 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     const modelRequestsBeforeInvalidProfiles = (await fakeModel.stats()).totalPhysicalRequests;
     const invalidModelProfiles = [];
     for (const { name, baseUrl, code } of [
-      { name: "missing", baseUrl: undefined, code: "stage2_real_model_base_url_required" },
-      { name: "blank", baseUrl: " ", code: "stage2_real_model_base_url_required" },
+      { name: "missing", baseUrl: undefined, code: "real_model_base_url_required" },
+      { name: "blank", baseUrl: " ", code: "real_model_base_url_required" },
       { name: "loopback", baseUrl: fakeModel.baseUrl, code: "unverified_model_endpoint" },
       { name: "unverified", baseUrl: "https://unverified.example", code: "unverified_model_endpoint" },
     ]) {
@@ -1670,7 +1669,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       const configPath = `${dataDir}.json`;
       writeFileSync(configPath, JSON.stringify({ modelProfile: { ...realProfile, baseUrl } }));
       const attempt = spawnSync(LOCKED_NODE_EXE, [
-        path.resolve("src/index.ts"), "--stage", "2", "--data-dir", dataDir, "--port", "0",
+        path.resolve("src/index.ts"), "--data-dir", dataDir, "--port", "0",
         "--connectors-config", configPath, "--model-base-url", fakeModel.baseUrl,
         "--allow-synthetic-fake-model", "--console-token", consoleToken,
       ], {
@@ -2106,7 +2105,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test",
         username: "owner@local.test", credentialSlotId: "slot:synthetic-sender", credentialRequired: true,
       },
-      egressPolicy: { stage: 2 },
+
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2144,7 +2143,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb, runtimeEpoch: host.runtimeEpoch, effectId: boundDecision.effectId!,
       conversationId: String(convEcho.id), toolTaskId: "88010", callId: "bound_tls_sender", toolName: "send_email",
       finalTarget: "smtp:approved@local.test", finalPayload: boundPayload, smtpConfig: tlsTransport,
-      egressPolicy: { stage: 2 as const }, allowedEmailRecipients: ["approved@local.test"], vault, now: () => fixedNow,
+      allowedEmailRecipients: ["approved@local.test"], vault, now: () => fixedNow,
     };
     const boundResult = await submitApprovedEmailEffect(boundSubmission);
     assert.equal(boundResult.effectState, "SUCCEEDED", JSON.stringify(boundResult));
@@ -2287,6 +2286,10 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         operations: ["read"],
         now: fixedNow,
       });
+      const sourceNote = upsertMemoryNote(host.govDb, {
+        operator: true, principalId: "owner", scopeId: "scope:default", noteId: "secret-note-r1",
+        domain: "rev-test-domain", tier: "L1", title: "Secret Source", body: "Synthetic source", now: fixedNow,
+      }).note;
       recordConversationSource(host.govDb, {
         runtimeEpoch: host.runtimeEpoch,
         conversationId: String(convRev.id),
@@ -2295,7 +2298,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         sourceId: "memory:secret-note-r1",
         versionRef: "v1",
         title: "Secret Source",
-        contentDigest: "deadbeef",
+        contentDigest: sourceNote.content_digest,
         metadata: { domain: "rev-test-domain" },
         now: fixedNow,
       });
@@ -2654,13 +2657,15 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
          ) VALUES (?, ?, ?, ?, 'router', 'acct:task:old', 'acct:day:Asia/Hong_Kong:2020-01-01', '2020-01-01', 'Asia/Hong_Kong', '{}', 100, 99, ?, ?, 'SETTLED')`,
       );
       for (let i = 0; i < 105; i++) {
-        stmtIns.run(`req_old_${runId}_${i}`, host.runtimeEpoch, "1", "task_old", fixedNow + 5000 + i, fixedNow + 60000);
+        stmtIns.run(`req_old_${runId}_${i}`, host.runtimeEpoch, String(convRev.id), "task_old", fixedNow + 5000 + i, fixedNow + 60000);
       }
+      stmtIns.run(`orphan_${runId}`, host.runtimeEpoch, "unowned", "orphan", fixedNow + 9000, fixedNow + 60000);
       const budgetAfter = (await (
         await fetch(`${auditWeb.baseUrl}/api/budget/summary`, { headers: { cookie: cookieHdr } })
-      ).json()) as { totals: { settledMu: number }; reservations: unknown[] };
+      ).json()) as { totals: { settledMu: number }; reservations: Array<{requestId: string}> };
       assert.equal(budgetAfter.totals.settledMu, budgetBefore.totals.settledMu);
       assert.equal(budgetAfter.reservations.length, 100);
+      assert.ok(budgetAfter.reservations.every(r => r.requestId.startsWith(`req_old_${runId}_`)));
     } finally {
       await auditWeb.close();
     }

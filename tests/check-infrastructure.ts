@@ -7,7 +7,7 @@ import { checks } from "./check.ts";
 import assert from "node:assert/strict";
 import { warmTargetMet, watchdogPairs, watchdogMedianLimitMs, watchdogLimitMs, firstTokenMs, performanceVerdict, performanceExitCode } from "./performance/verdict.ts";
 import { commandSummary } from "./support/ci-summary.ts";
-import { stageThreeResources } from "../src/capabilities/sandbox/resources.ts";
+import { sandboxResources } from "../src/capabilities/sandbox/resources.ts";
 import { watchdogRow } from "./watchdog-summary.ts";
 
 for (const [, ...commands] of Object.values(checks)) {
@@ -96,8 +96,8 @@ for (const dir of scratch) assert(!existsSync(dir));
 
 for (const phase of ["acquisition", "execution"] as const) {
   const identity = { installationId: "test", runtimeEpoch: "epoch", phase, attempt: 1 };
-  const fixture = stageThreeResources({ ...identity, jobId: "job_test_example" });
-  const original = stageThreeResources({ ...identity, jobId: "job_example" });
+  const fixture = sandboxResources({ ...identity, jobId: "job_test_example" });
+  const original = sandboxResources({ ...identity, jobId: "job_example" });
   assert.equal(new Set(fixture.map(r => r.name)).size, fixture.length);
   for (const resource of fixture) {
     assert(resource.name.startsWith(phase === "acquisition" ? "aegispi-test-fetch-" : "aegispi-test-offline-"));

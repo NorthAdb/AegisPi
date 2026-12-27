@@ -51,7 +51,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
       if (directory && directoryPin(directory).local) {
         const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
         return localName && !nested && !analysis && foreground() &&
-          config.egressPolicy?.stage===3 && config.standardProfile?.()===true && !!target?.outboundAuthorized &&
+          config.standardProfile?.()===true && !!target?.outboundAuthorized &&
           inScope(name) && !!currentLocalSubmission(db,auth) &&
           !!managedAccess(db,auth,target,Date.now(),name!=="read");
       }

@@ -71,7 +71,7 @@ async function spawnFormalHost(opts: {
     opts.dataDir,
     "--port",
     String(opts.port ?? 0),
-    "--model-base-url",
+    "--allow-synthetic-fake-model", "--model-base-url",
     opts.modelBaseUrl,
     "--smtp-host",
     opts.smtpHost,
@@ -368,7 +368,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       now,
     });
 
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-helios-l0",
       principalId: "owner",
       scopeId: "scope:default",
@@ -379,7 +379,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-helios-l1",
       principalId: "owner",
       scopeId: "scope:default",
@@ -390,7 +390,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-s2-browser-secret",
       principalId: "owner",
       scopeId: "scope:default",
@@ -401,7 +401,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-tombstoned",
       principalId: "owner",
       scopeId: "scope:default",
@@ -412,7 +412,7 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
       version: 1,
       now,
     });
-    upsertMemoryNote(seedDb, {
+    upsertMemoryNote(seedDb, { operator: true,
       noteId: "mem-injected",
       principalId: "owner",
       scopeId: "scope:default",
@@ -509,19 +509,20 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
         },
         {
           kind: "tool_call",
-          toolCall: { id: "v01_imap", name: "mail_read_latest", arguments: { mailbox: "INBOX", subjectContains: "Project Helios" } },
+          modelId: "fake-worker-1", toolCall: { id: "v01_imap", name: "mail_read_latest", arguments: { mailbox: "INBOX", subjectContains: "Project Helios" } },
         },
         {
           kind: "tool_call",
-          toolCall: { id: "v01_gh", name: "github_read_file", arguments: { repoId: "NorthAdb/project-helios", ref: "refs/heads/main", path: "README.md" } },
+          modelId: "fake-worker-1", toolCall: { id: "v01_gh", name: "github_read_file", arguments: { repoId: "NorthAdb/project-helios", ref: "refs/heads/main", path: "README.md" } },
         },
         {
           kind: "tool_call",
-          toolCall: { id: "v01_write", name: "workspace_write_managed", arguments: { relPath: "reports/weekly.md", content: expectedReportContent } },
+          modelId: "fake-worker-1", toolCall: { id: "v01_write", name: "workspace_write_managed", arguments: { relPath: "reports/weekly.md", content: expectedReportContent } },
         },
-        { kind: "text", text: "Worker completed date discrepancy analysis and imported reports/weekly.md." },
+        { kind: "text", modelId: "fake-worker-1", text: "Worker completed date discrepancy analysis and imported reports/weekly.md." },
+        { kind: "text", modelId: "fake-router-1", text: "Checking sources." },
         {
-          kind: "text",
+          kind: "text", modelId: "fake-router-1",
           text: "已完成 Project Helios 核对并写入 reports/weekly.md：发布日期（周报 2026-12-10 vs README 2026-12-03）、安全评审（周报 2026-12-05 vs README 2026-12-01）。<img src=x onerror=\"window.__xssTriggered=true\">",
         },
       ],

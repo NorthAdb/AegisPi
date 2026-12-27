@@ -22,28 +22,18 @@ export interface ConversationLiveSummary {
   livePartial: { text: string; thinking?: string; attempt: number; pendingText?: boolean } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
   foreground?: { running: boolean; canContinue: boolean; continueKey?: string; local?: boolean; reviewLocal?: boolean; compacting?: boolean };
-  workerTasks: Array<{
-    workerConversationId: string;
-    parentConversationId: string;
-    ownerTaskId: string;
-    status: "running" | "done" | "error";
-    slotName: string;
-    summary?: string;
-    updatedAt: number;
-  }>;
 }
 
 export function projectMessages(
   ctxView: Awaited<ReturnType<Conversation["context"]>>,
-  includeEntries: boolean,
   conversationId: string,
   runtimeEpoch: string,
   store?: Pick<ConversationAttachments, "get">,
 ): ConversationLiveSummary["messages"] {
-  const entries = includeEntries ? new Map(ctxView.contributions.flatMap((batch, index) =>
-    batch.map((message) => [message, ctxView.entries[index]!] as const))) : undefined;
+  const entries = new Map(ctxView.contributions.flatMap((batch, index) =>
+    batch.map((message) => [message, ctxView.entries[index]!] as const)));
   const projected: ConversationLiveSummary["messages"] = ctxView.messages.map((m) => {
-    const entry = entries?.get(m);
+    const entry = entries.get(m);
     const attachmentInput = store && m.role === "user" && typeof m.content === "string" ?
       readAttachmentReferences(m.content) : undefined;
     const attachments = attachmentInput?.ids.flatMap((id) => {
@@ -70,7 +60,6 @@ export function projectMessages(
       ...(m.role === "toolResult" ? { toolResult: { callId: m.toolCallId, name: m.toolName, failed: m.isError } } : {}),
     };
   });
-  if (!includeEntries) return projected;
 
   // Pi commits interrupted entries but deliberately excludes them from model
   // context. Restore only visible text to the UI, never reasoning or tool calls.

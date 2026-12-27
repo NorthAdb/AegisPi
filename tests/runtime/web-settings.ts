@@ -175,7 +175,7 @@ try {
     vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [model.baseUrl],
       allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_R08C_MODEL_KEY");
     const config: Parameters<typeof AegisHostRuntime.start>[0] = {
-      dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 }, webFetchFixture: fixture, webSearch: search,
+      dataDir: path.join(root, "host"), vault, webFetchFixture: fixture, webSearch: search,
       smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
       modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: model.baseUrl, contextWindow: 32_768,
         maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,

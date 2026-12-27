@@ -144,7 +144,7 @@ async function createHostEnv(
 
   const host = await AegisHostRuntime.start({
     dataDir,
-    egressPolicy: { stage: 3 },
+
     vault,
     codeModeEnabled: true,
     workspaceReadRoot: wsDir,

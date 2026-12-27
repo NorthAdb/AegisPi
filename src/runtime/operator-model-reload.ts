@@ -1,11 +1,11 @@
-import type { StageEgressPolicy } from "../governance/credentials.ts";
+import type { EgressPolicy } from "../governance/credentials.ts";
 import type { openOperatorSettings } from "../governance/operator-settings.ts";
 import type { AegisHostRuntime } from "./harness.ts";
 import { normalizeOperatorThinking, type ModelSlotConfig } from "./models.ts";
 import type { ApplyOperatorModel } from "./operator-connections.ts";
 
 export function reloadOperatorModel(host: AegisHostRuntime, settings: ReturnType<typeof openOperatorSettings>,
-  egress: StageEgressPolicy): ApplyOperatorModel {
+  egress: EgressPolicy): ApplyOperatorModel {
   return (profile, secret, persist) => {
     const { provider, routerModelId: modelId, baseUrl, priceSchedule } = profile;
     const { maxOutputTokens: outputLimit, maxTokens, contextWindow, standardCatalog, allowLoopback } = profile;

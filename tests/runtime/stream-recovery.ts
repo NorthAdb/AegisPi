@@ -29,7 +29,7 @@ function setupVault(baseUrl: string) {
   vault.registerSlot({
     slotId: "model:router", provider: "fake-local", allowedBaseUrls: [baseUrl],
     allowedModelIds: ["fake-ux-model"], priceVersion: "ux-audit",
-  }, "SYNTHETIC_AUDIT_MODEL_KEY", { stage: 2 });
+  }, "SYNTHETIC_AUDIT_MODEL_KEY", {});
   return vault;
 }
 
@@ -45,7 +45,7 @@ async function child(mode: string, root: string, baseUrl: string, smtpPort: numb
   const marker = path.join(root, mode + ".json");
   const host = await AegisHostRuntime.start({
     dataDir: path.join(root, "host"),
-    egressPolicy: { stage: 2 },
+
     vault: setupVault(baseUrl),
     defaultScopeId: "scope:default",
     defaultMemoryDomain: "default",

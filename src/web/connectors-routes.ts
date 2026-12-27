@@ -123,7 +123,7 @@ export function registerConnectors(app: WebApp, services: Pick<RouteServices,
 
   const customMcpRoute: MiddlewareHandler<WebEnv> = async (c, next) => {
     if (!canManageSettings(c.get("authSession").principalId)) return c.json({ ok: false, error: "settings_forbidden" }, 403);
-    if (!config.host.customMcp) return c.json({ ok: false, error: "stage3_required" }, 404);
+    if (!config.host.customMcp) return c.json({ ok: false, error: "mcp_unavailable" }, 404);
     c.header("cache-control", "no-store");
     await next();
   };
@@ -219,7 +219,7 @@ export function registerConnectors(app: WebApp, services: Pick<RouteServices,
       const serverId = c.req.query("serverId");
       if (serverId && isCustomMcpServerId(serverId)) {
         if (!canManageSettings(c.get("authSession").principalId)) return c.json({ ok: false, error: "settings_forbidden" }, 403);
-        if (!config.host.customMcp) return c.json({ ok: false, error: "stage3_required" }, 404);
+        if (!config.host.customMcp) return c.json({ ok: false, error: "mcp_unavailable" }, 404);
         const result = await config.host.customMcp.connect(serverId);
         return c.json({ ok: result.connected, ...result }, result.connected ? 200 : 409);
       }

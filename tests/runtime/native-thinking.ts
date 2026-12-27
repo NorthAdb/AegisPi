@@ -28,7 +28,7 @@ for (const level of ["off", "low", "high", "max"] as const) {
 const dir = mkdtempSync(path.join(tmpdir(), "aegis-thinking-"));
 const profile = resolveOperatorModel("deepseek", "deepseek-flash", baseUrl)!;
 const vault = new HostCredentialVault();
-const egressPolicy = { stage: 3 as const, allowedRemoteModelHosts: [new URL(baseUrl).hostname] };
+const egressPolicy = { allowedRemoteModelHosts: [new URL(baseUrl).hostname] };
 const makeSlot = (slotName: "router" | "worker", priceVersion: string, maxTokens: number): ModelSlotConfig => {
   vault.registerSlot({ slotId: priceVersion, provider: "deepseek", allowedBaseUrls: [baseUrl],
     allowedModelIds: ["deepseek-flash"], priceVersion }, "SYNTHETIC_THINKING_FIXTURE", egressPolicy);
@@ -181,9 +181,10 @@ try {
       .run(host.runtimeEpoch, ownerTaskId, "owner", "scope:default", "summary");
     const models = createHostModelsEgress({
       govDb: host.govDb, getRuntimeEpoch: () => host.runtimeEpoch, vault, telemetry, fetchImpl: transport,
-      egressPolicy: { ...egressPolicy, stage: 2 },
+      egressPolicy,
       slots: [{ ...router, slotName: purpose, pool: purpose === "summary" ? "summary" : "prod", thinkingLevel: "high" }],
       resolveConversationAuth: () => ({ principalId: "owner", scopeId: "scope:default" }),
+      resolveTaskConversation: task => task === 100 ? id : undefined,
       resolveBudgetOwner: () => ({ conversationId: id, ownerTaskId, purpose }),
     }).models;
     const index = requests.length;

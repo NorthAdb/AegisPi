@@ -2,9 +2,9 @@ import { hasProductionConversation, isShadowConversation } from "../governance/c
 import type { DatabaseSync } from "node:sqlite";
 import { sendSmtpMessage } from "../capabilities/mail/smtp-client.ts";
 import {
-  assertSmtpHostForStage,
+  assertSmtpHost,
   type HostCredentialVault,
-  type StageEgressPolicy,
+  type EgressPolicy,
 } from "../governance/credentials.ts";
 import {
   claimEffectForSubmission,
@@ -119,7 +119,7 @@ export interface SubmitEmailEffectParams {
   finalTarget: string;
   finalPayload: EmailSubmissionPayload;
   smtpConfig: SmtpEndpointConfig;
-  egressPolicy?: StageEgressPolicy;
+  egressPolicy?: EgressPolicy;
   allowedEmailRecipients?: string[];
   vault?: HostCredentialVault;
   now: () => number;
@@ -150,13 +150,13 @@ export async function submitApprovedEmailEffect(
   params: SubmitEmailEffectParams,
 ): Promise<SubmitEmailEffectResult> {
   if (isShadowConversation(params.govDb, params.conversationId) ||
-      (params.egressPolicy?.stage === 3 && !hasProductionConversation(params.govDb, params))) {
+      (!hasProductionConversation(params.govDb, params))) {
     return { ok: false, claimed: false, effectId: params.effectId, effectState: "REFUSED", code: "production_authority_required", message: "Production conversation authority is required." };
   }
   const tlsMode = params.smtpConfig.tlsMode ?? "none";
   // Hard egress guard BEFORE claiming or connecting
   try {
-    assertSmtpHostForStage(params.smtpConfig.host, params.smtpConfig.port, params.egressPolicy, {
+    assertSmtpHost(params.smtpConfig.host, params.smtpConfig.port, params.egressPolicy, {
       tlsEnabled: tlsMode === "direct_tls" || tlsMode === "starttls",
     });
   } catch (err) {
@@ -165,7 +165,7 @@ export async function submitApprovedEmailEffect(
       claimed: false,
       effectId: params.effectId,
       effectState: "REFUSED",
-      code: "stage1_egress_blocked",
+      code: "egress_blocked",
       message: err instanceof Error ? err.message : String(err),
     };
   }

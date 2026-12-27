@@ -70,7 +70,7 @@ try {
       await restorePairedBackupSnapshot(late, pair, inspectPairedBackupTraceIdentity, receipt);
       await assert.rejects(AegisHostRuntime.start({
         smtpConfig: {host:"127.0.0.1",port:9,fromAddress:"test@local.test"},
-        dataDir: late, vault: new HostCredentialVault(), modelSlots: [], egressPolicy:{stage:3},
+        dataDir: late, vault: new HostCredentialVault(), modelSlots: [],
         beforeResume(host) {
           assert.equal(host.runtimeEpoch,manifest.runtime_epoch);
           assert.ok(host.startupReport.pairedCheck.ok);

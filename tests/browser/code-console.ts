@@ -22,7 +22,7 @@ let host: AegisHostRuntime | undefined;
 let web: Awaited<ReturnType<typeof startWebServer>> | undefined;
 let browser: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
-  const active = host = await AegisHostRuntime.start({ dataDir: path.join(root, "host"), vault, egressPolicy: { stage: 3 },
+  const active = host = await AegisHostRuntime.start({ dataDir: path.join(root, "host"), vault,
     consoleCredentials: new Map([["owner", token]]), smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId: id, baseUrl: model.baseUrl, contextWindow: 32_768,
       maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,

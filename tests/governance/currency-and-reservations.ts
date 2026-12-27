@@ -26,7 +26,7 @@ try {
   vault.registerSlot({ slotId: "fixture", provider: "fake-local", allowedBaseUrls: [fake.baseUrl],
     allowedModelIds: [modelId], priceVersion: "fixture" }, "SYNTHETIC_R14B_MODEL");
   const dataDir = path.join(root, "host");
-  const host = runtime = await AegisHostRuntime.start({ dataDir, vault, egressPolicy: { stage: 3 },
+  const host = runtime = await AegisHostRuntime.start({ dataDir, vault,
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
     defaultDayLimitMu: 1_000_000, defaultTaskLimitMu: 1_000_000,
     modelSlots: [{ slotName: "router", provider: "fake-local", modelId, baseUrl: fake.baseUrl,

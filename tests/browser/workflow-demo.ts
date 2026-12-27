@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 // S3-PR7 ten-minute demo (TASKBOOK-3-STAGE3 §九, line 215).
-// Boots the formal stage-3 host (`src/index.ts --stage 3`) against local fakes and real
+// Boots the formal stage-3 host (`src/index.ts`) against local fakes and real
 // Docker, then drives the real Edge UI at 1280x800 and 390x844 through the official
 // Web/API entry: foreground streaming + stop/steer/continue, background sandbox worker
 // dispatch with forensics and reflow, workspace read/write, recent-mail list, draft save +
@@ -793,7 +793,7 @@ async function main(): Promise<void> {
       totalMs,
       hardCapMs: DEMO_HARD_CAP_MS,
       firstRoundTargetMs: 120_000,
-      formalEntrypoint: "src/index.ts --stage 3 --connectors-config (real Edge, real Docker)",
+      formalEntrypoint: "src/index.ts --connectors-config (real Edge, real Docker)",
       desktopViewport: "1280x800",
       narrowViewport: "390x844",
       forceKill: "killProcessForce",

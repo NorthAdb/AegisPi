@@ -218,7 +218,6 @@ export function registerWorkflows(app: WebApp, services: Pick<RouteServices,
     } catch {
       return c.json({ ok: false, error: "invalid_routine_precheck" }, 400);
     }
-    if (precheck && config.host.config.egressPolicy?.stage !== 3) return c.json({ ok: false, error: "stage3_required" }, 404);
     if (precheck && scanBufferInMemory(JSON.stringify(precheck), [
       ...config.host.config.vault.registeredSlotMarkersForAudit(),
       ...[...(config.host.config.consoleCredentials?.values() ?? [])].map((marker) => ({ slotId: "console", marker })),

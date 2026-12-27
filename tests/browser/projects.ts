@@ -124,7 +124,7 @@ async function verifyHandoff(page: MinimalCdpClient, title: string, expected = [
 
 try {
   host = await AegisHostRuntime.start({
-    dataDir, vault: new HostCredentialVault(), modelSlots: [], egressPolicy: { stage: 3 },
+    dataDir, vault: new HostCredentialVault(), modelSlots: [],
     smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "fixture@local.test" },
   });
   web = await startWebServer({ host, port: 0, consoleToken: token });

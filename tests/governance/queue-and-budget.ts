@@ -1,3 +1,4 @@
+import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -58,7 +59,7 @@ async function spawnHost(opts: {
       opts.dataDir,
       "--port",
       "0",
-      "--model-base-url",
+      "--allow-synthetic-fake-model", "--model-base-url",
       opts.modelBaseUrl,
       "--smtp-host",
       opts.smtpHost,
@@ -773,8 +774,9 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
         clear: true,
         scripts: [
           { kind: "tool_call", toolCall: { id: `call_wrk_${runId}`, name: "run_worker", arguments: { prompt: "worker background task" } } },
-          { kind: "text", text: "WORKER_DONE_RESULT_V05" },
-          { kind: "text", text: "ROUTER_AFTER_WORKER_V05" },
+          { kind: "text", modelId: "fake-worker-1", text: "WORKER_DONE_RESULT_V05" },
+          { kind: "text", modelId: "fake-router-1", text: "Worker started." },
+          { kind: "text", modelId: "fake-router-1", text: "ROUTER_AFTER_WORKER_V05" },
         ],
       });
       const snapPreWrk = (await (
@@ -790,7 +792,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
 
       type SnapPostWrk = {
         seq: number;
-        workerTasks: Array<{ status: string }>;
+        backgroundWorkers: Array<{ status: string }>;
         messages: Array<{ role: string; content: unknown }>;
       };
       let snapPostWrk: SnapPostWrk | null = null;
@@ -803,7 +805,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
         ).json()) as SnapPostWrk;
         if (
           s &&
-          s.workerTasks.some((w) => w.status === "done") &&
+          s.backgroundWorkers.some((w) => w.status === "COMPLETED") &&
           s.messages.some((m) => m.role === "assistant" && JSON.stringify(m.content).includes("ROUTER_AFTER_WORKER_V05"))
         ) {
           snapPostWrk = s;
@@ -812,14 +814,14 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
         await new Promise((r) => setTimeout(r, 40));
       }
       assert.ok(snapPostWrk, "V05: background worker completion and post-worker Router reply must project deterministically");
-      assert.ok(snapPostWrk.workerTasks.some((w) => w.status === "done"), "V05: background worker completion tracked in projection");
+      assert.ok(snapPostWrk.backgroundWorkers.some((w) => w.status === "COMPLETED"), "V05: background worker completion tracked in projection");
       const postWrkReqs = (await fakeModel.stats()).records.slice(reqCountBeforeWorker);
       workerDelegationRequestOrder = postWrkReqs.map((r) => r.model ?? "<null>");
-      assert.deepEqual(
-        workerDelegationRequestOrder,
-        ["fake-router-1", "fake-worker-1", "fake-router-1"],
-        `W2-R4-E1: Expected clean [router -> worker -> router] request order, got ${JSON.stringify(workerDelegationRequestOrder)}`,
-      );
+      assert.equal(workerDelegationRequestOrder[0], "fake-router-1");
+      assert.deepEqual(workerDelegationRequestOrder.slice(1, 3).sort(), ["fake-router-1", "fake-worker-1"]);
+      assert.equal(workerDelegationRequestOrder.length, 4);
+      assert.equal(workerDelegationRequestOrder[3], "fake-router-1");
+      assert.match(postWrkReqs[3]!.lastUserPreview, /WORKER_DONE_RESULT_V05/);
 
       // Eviction gap test: lower maxHistory to 5, push 8 changes, subscribe with old cursor -> MUST get resync!
       web5.projectionHub.setLimits({ maxHistory: 5 });
@@ -940,6 +942,10 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
         slotName: "*",
         now: Date.now(),
       });
+      const sourceNote = upsertMemoryNote(host5.govDb, {
+        operator: true, principalId: "owner", scopeId: "scope:default", noteId: "sse-note-1",
+        domain: "projects", tier: "L1", title: `Restricted Note ${restrictedMarker}`, body: "Synthetic source", now: Date.now(),
+      }).note;
       recordConversationSource(host5.govDb, {
         runtimeEpoch: host5.runtimeEpoch,
         conversationId: srcConv.conversationId,
@@ -948,7 +954,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
         sourceId: "memory:sse-note-1",
         versionRef: "v1",
         title: `Restricted Note ${restrictedMarker}`,
-        contentDigest: "a".repeat(64),
+        contentDigest: sourceNote.content_digest,
         metadata: { domain: "projects", tier: "L1" },
         now: Date.now(),
       });
@@ -965,9 +971,9 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
               arguments: { prompt: `Analyze restricted data: ${workerInputSecretMarker}` },
             },
           },
-          { kind: "text", text: `Worker analyzed ${restrictedMarker}` },
+          { kind: "text", modelId: "fake-worker-1", text: `Worker analyzed ${restrictedMarker}` },
           {
-            kind: "tool_call",
+            kind: "tool_call", modelId: "fake-router-1",
             toolCall: {
               id: `tc_v05_mail_draft_${runId}`,
               name: "send_email",
@@ -1191,6 +1197,10 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
           operations: ["read"],
           now: Date.now(),
         });
+        const sourceNote = upsertMemoryNote(claimDb, {
+          operator: true, principalId: "owner", scopeId: "scope:default", noteId: "claim-note-1",
+          domain: "claim-recheck", tier: "L1", title: "Claim recheck note", body: "Synthetic source", now: Date.now(),
+        }).note;
         recordConversationSource(claimDb, {
           runtimeEpoch: claimEpochForRevCheck,
           conversationId: claimConvIdForRevCheck,
@@ -1199,7 +1209,7 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
           sourceId: "memory:claim-note-1",
           versionRef: "v1",
           title: "Claim recheck note",
-          contentDigest: "d".repeat(64),
+          contentDigest: sourceNote.content_digest,
           metadata: { domain: "claim-recheck", tier: "L1" },
           now: Date.now(),
         });

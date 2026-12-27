@@ -9,10 +9,10 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { sandboxInstallationId } from "../../src/capabilities/sandbox/index.ts";
 import { createRoutineWithGovernance, RoutinePoller } from "../../src/capabilities/timers/routines.ts";
-import { docker, stageThreeResources } from "../../src/capabilities/sandbox/resources.ts";
+import { docker, sandboxResources } from "../../src/capabilities/sandbox/resources.ts";
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { reserveBudget, settleBudgetReservation } from "../../src/governance/budget.ts";
-import { HostCredentialVault, parseStageProfile, synchronizeConsoleTokenFingerprints } from "../../src/governance/credentials.ts";
+import { HostCredentialVault, synchronizeConsoleTokenFingerprints } from "../../src/governance/credentials.ts";
 import { GOV_SCHEMA_SQL, openGovernanceDb } from "../../src/governance/db.ts";
 import { checkRecordedSourceReadStillAuthorized, grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "../../src/governance/recovery.ts";
@@ -27,11 +27,9 @@ const scopeId = "scope:default";
 const principalId = "owner";
 const now = Date.now();
 
-assert.deepEqual(["1", "2", "3"].map(parseStageProfile), [1, 2, 3]);
-for (const input of ["", "0", "4", "03", "true"]) assert.throws(() => parseStageProfile(input));
 const invalidStage = spawnSync(process.execPath, [path.resolve("src/index.ts"), "--stage", "4"], { encoding: "utf8" });
 assert.equal(invalidStage.status, 1);
-assert.match(invalidStage.stderr, /Invalid stage/);
+assert.match(invalidStage.stderr, /Remove --stage/);
 
 const legacyPath = path.join(directory, "migration10.sqlite");
 const legacy = new DatabaseSync(legacyPath);
@@ -63,7 +61,7 @@ vault.registerSlot({
   allowedModelIds: ["fixture-router", "fixture-worker"], priceVersion: "s3-fixture",
 }, "SYNTHETIC_STAGE_THREE_MODEL_KEY");
 const config: AegisHostConfig = {
-  dataDir, vault, egressPolicy: { stage: 3 },
+  dataDir, vault,
   smtpConfig: { host: "127.0.0.1", port: 9, fromAddress: "synthetic@local.test" },
   modelSlots: (["router", "worker"] as const).map((slotName) => ({
     slotName, provider: "fake-local", modelId: `fixture-${slotName}`,
@@ -288,20 +286,18 @@ try {
   `).run(runtimeEpoch, conversationId, principalId, scopeId);
   await host.close();
   host = undefined;
-  await assert.rejects(AegisHostRuntime.start({ ...config, egressPolicy: { stage: 2 } }), /Stage three recovery required/);
   host = await AegisHostRuntime.start(config);
   host.govDb.exec("UPDATE background_worker_bindings SET status = 'CANCELLED'");
   await host.close();
   host = undefined;
   const installationId = sandboxInstallationId(dataDir);
-  const orphan = stageThreeResources({ installationId, runtimeEpoch, jobId: "orphan-downgrade", phase: "execution", attempt: 1 })
+  const orphan = sandboxResources({ installationId, runtimeEpoch, jobId: "orphan-recovery", phase: "execution", attempt: 1 })
     .find((resource) => resource.role === "output")!;
   const labelArgs = Object.entries(orphan.labels).flatMap(([key, value]) => ["--label", key + "=" + value]);
   await docker(["volume", "create", ...labelArgs, orphan.name]);
   const orphanCount = async () => (await docker(["volume", "ls", "--filter",
     "label=io.aegispi.stage3.installation=" + installationId, "--quiet"])).split(/\r?\n/).filter(Boolean).length;
   try {
-    await assert.rejects(AegisHostRuntime.start({ ...config, egressPolicy: { stage: 2 } }), /Stage three recovery required/);
     assert.equal(await orphanCount(), 1);
     host = await AegisHostRuntime.start(config);
     assert.equal(await orphanCount(), 0);
@@ -321,20 +317,19 @@ try {
         AND entity_id = ? ORDER BY seq DESC LIMIT 1`).get(installationId)?.["event_type"], "sandbox_inventory_pending_reconcile");
     } finally { inspect.close(); }
     await docker(["volume", "rm", conflict]);
-    await assert.rejects(AegisHostRuntime.start({ ...config, egressPolicy: { stage: 2 } }), /Stage three recovery required/);
     host = await AegisHostRuntime.start(config);
     await host.close();
     host = undefined;
   } finally {
     if (await orphanCount()) await docker(["volume", "rm", conflict]);
   }
-  host = await AegisHostRuntime.start({ ...config, egressPolicy: { stage: 2 } });
+  host = await AegisHostRuntime.start(config);
   await host.close();
   host = undefined;
 
   const backup = path.join(directory, "backup");
   const maintenance = (...args: string[]) => spawnSync(process.execPath, [
-    path.resolve("src/index.ts"), "--stage", "3", "--data-dir", dataDir, ...args,
+    path.resolve("src/index.ts"), "--data-dir", dataDir, ...args,
   ], { encoding: "utf8" });
   const drill = path.join(directory, "restore-drill");
   for (const args of [["--paired-backup", drill], ["--verify-paired-backup", drill]]) {
@@ -389,7 +384,7 @@ try {
   assert.match(corrupt.stderr, /digest mismatch/);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
     migrationRollback: true, budgetPools: reservations.length, oldCookieStatus: 401, oldSseClosed: true,
-    downgradeBlocked: true, inventoryConflictPersisted: true, inFlightPollDrained: true, orphanCleanupCount: await orphanCount(), tamperedPairRejected: true,
+    obsoleteStageRejected: invalidStage.status === 1, inventoryConflictPersisted: true, inFlightPollDrained: true, orphanCleanupCount: await orphanCount(), tamperedPairRejected: true,
     crossDayContention: contention, memoryChecks, physicalRequests }));
 } finally {
   try { await web?.close(); } finally {

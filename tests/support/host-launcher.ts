@@ -3,7 +3,7 @@
 // Spawns as a child process so the ten-minute demo can force kill a real host
 // PID and restart on the same port + epoch. Wires the real AegisHostRuntime, the real
 // web server (web/dist + the official API surface), the real Docker sandbox templates,
-// and the test-only stageThreeSandboxFixture network seam that every accepted stage-three
+// and the test-only sandboxFixture network seam that every accepted stage-three
 // suite uses: the formal CLI acquisition path is fail-closed against synthetic origins by
 // design (PR2 removed gateway exceptions; ADR-0004), so the fixture network is the
 // sanctioned seam for local acceptance runs.
@@ -68,7 +68,7 @@ mkdirSync(path.join(config.dataDir, "demo-empty-mount"), { recursive: true });
 const hostConfig: AegisHostConfig = {
   dataDir: config.dataDir,
   vault,
-  egressPolicy: { stage: 3 },
+
   ...(importer && config.workspaceDir ? {
     workspaceReadRoot: config.workspaceDir,
     managedWorkspaceImporter: importer,
@@ -116,11 +116,11 @@ const hostConfig: AegisHostConfig = {
   skillsEnabled: true,
   ...(config.dreamingQuietHours ? { dreamingQuietHours: config.dreamingQuietHours } : {}),
   ...(config.sandbox ? {
-    stageThreeSandbox: {
+    sandbox: {
       managedAcquisition: config.sandbox.managedAcquisition,
       templates: config.sandbox.templates,
     },
-    stageThreeSandboxFixture: { network: config.sandbox.fixtureNetwork },
+    sandboxFixture: { network: config.sandbox.fixtureNetwork },
   } : {}),
   modelSlots: [
     {

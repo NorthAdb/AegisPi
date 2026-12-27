@@ -44,7 +44,7 @@ function config(fixture: Fixture): AegisHostConfig {
   vault.registerSlot({ slotId: "slot:fixture", provider: "fake-local", allowedBaseUrls: [fixture.baseUrl],
     allowedModelIds: [modelId], priceVersion: "shadow-fixture" }, "SYNTHETIC_SHADOW_MODEL");
   return {
-    dataDir: fixture.dir, vault, egressPolicy: { stage: 3 },
+    dataDir: fixture.dir, vault,
     smtpConfig: { host: "127.0.0.1", port: fixture.smtpPort, fromAddress: "synthetic@local.test" },
     modelSlots: (["prod", "shadow"] as const).map((pool) => ({
       pool, slotName: "router", provider: "fake-local", modelId, baseUrl: fixture.baseUrl,
