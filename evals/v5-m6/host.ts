@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
@@ -15,7 +15,9 @@ const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
 writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
-writeFileSync(join(root,"amount.test.cjs"),"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs'),99));");
+const markers = ["M6_PRIVATE_7a32","TAIL_58f0c9"];
+const noise = markers.map(marker=>"process.stderr.write("+JSON.stringify(marker)+");").join("");
+writeFileSync(join(root,"amount.test.cjs"),noise+"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs'),99));");
 const fake = await startFakeModelServer(join(dir,"fake"));
 try {
   const open = ()=>openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
@@ -65,7 +67,18 @@ try {
     assert(!can("read"));
     const calls = [["project_test",{file:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
       ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["project_test",{file:"amount.test.cjs"}]] as const;
-    await fake.queue({scripts:[...calls.map(([name,args],i)=>({kind:"tool_call" as const,modelId:router,
+    const stream = await fetch(app.origin+"/api/conversations/"+conversationId+"/events",{headers:{cookie}});
+    assert.equal(stream.status,200);
+    const reader = stream.body!.getReader();
+    const frames:Uint8Array[] = [];
+    const collect = (async()=>{
+      for (;;) {
+        const {done,value} = await reader.read();
+        if (done) return;
+        frames.push(value);
+      }
+    })();
+    await fake.queue({watchMarkers:markers,scripts:[...calls.map(([name,args],i)=>({kind:"tool_call" as const,modelId:router,
       toolCall:{name,id:"call"+i,arguments:JSON.parse(JSON.stringify(args))}})),{kind:"text",modelId:router,text:"end"}]});
     if (browser) {
       const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
@@ -102,7 +115,21 @@ try {
     const heartbeat = !browser && setInterval(()=>{
       void post("projects/context",{runtimeEpoch,conversationId,selection:{mode:"directoryPulse",projectId,revision:3}});
     },4000);
-    try { await conv.waitForIdle(ctx); } finally { if (heartbeat) clearInterval(heartbeat); }
+    try { await conv.waitForIdle(ctx); } finally { if (heartbeat) clearInterval(heartbeat); await reader.cancel(); await collect; }
+    const events = Buffer.concat(frames);
+    assert(events.includes("data:"));
+    const records = (await fake.stats()).records;
+    assert(records.length>=5);
+    const data = join(dir,"data");
+    const files = readdirSync(data).filter(file=>/\.sqlite(-wal)?$/.test(file));
+    for (const name of ["pi-durable","aegis-gov"]) for (const suffix of [".sqlite",".sqlite-wal"])
+      assert(files.includes(name+suffix),files.join(","));
+    for (const marker of markers) {
+      assert(!events.includes(marker));
+      assert(records.every(record=>!record.markerHits?.[marker]));
+      for (const file of files) assert(!readFileSync(join(data,file)).includes(marker),file);
+    }
+    console.log("checked",events.length,records.length,files);
     assert(names.every(can));
     for (const other of ["workspace_read_file","workspace_write_managed","managed_read","codemode","run_worker","bash"])
       assert(!can(other),other);
