@@ -18,12 +18,14 @@ writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
 writeFileSync(join(root,"amount.test.cjs"),"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs'),99));");
 const fake = await startFakeModelServer(join(dir,"fake"));
 try {
-  const app = await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
+  const open = ()=>openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
+  let app = await open();
   try {
-    const {host,origin} = app;
+    const {host} = app;
     const db = host.govDb;
     let cookie = "";
     async function post(endpoint:string,body:object,status=200,extra={}) {
+      const {origin} = app;
       const res = await fetch(origin+"/api/"+endpoint,{method:"POST",
         headers:{origin,cookie,...extra,"content-type":"application/json"},body:JSON.stringify(body)});
       if (!cookie) cookie = res.headers.get("set-cookie")!.split(";")[0]!;
@@ -68,6 +70,7 @@ try {
     if (browser) {
       const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
       const page = browser.cdp;
+      const {origin} = app;
       const equals = cookie.indexOf("=");
       await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
       await page.send("Network.setCookie",{url:origin,name:cookie.slice(0,equals),value:cookie.slice(equals+1),httpOnly:true});
@@ -125,10 +128,53 @@ try {
         .get(projectId,conversationId);
       assert(next && !host.canUseTool(String(next.source_id),"read") && !host.canUseTool(String(next.source_id),"project_test"));
     }
+    if (!browser) {
+      const next = await host.createManagedConversation();
+      const second = String(next.id);
+      const source = (await post("projects/search",{kind:"conversation",exactId:second})).sources[0];
+      await post("projects/save",{action:"link",receipt:"next",projectId,expectedRevision:3,
+        source:{kind:"conversation",id:second,version:source.version}});
+      const select = {...selection,revision:4,trust:"remember",results:false};
+      const context = (selection:object)=>post("projects/context",{conversationId:second,runtimeEpoch,selection});
+      const {directory:remember} = await context({...select,mode:"directoryPreview"});
+      await context({...select,mode:"directoryAllow",read:true,disclose:true,acceptAccountRisk:true,
+        fingerprint:remember.fingerprint});
+      const one = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
+      const two = directoryPin(managedRecord(db,runtimeEpoch,second)!);
+      assert.deepEqual(one.binding,two.binding);
+      assert.notEqual(one.read,two.read);
+      assert.notEqual(one.local!.delegate,two.local!.delegate);
+      await post("auth/logout",{});
+      assert(!can("read"));
+      await app.close();
+      app = await open();
+      cookie = "";
+      await post("auth/login",{token:tokens.owner});
+      assert(!app.host.canUseTool(second,"project_test"));
+      const previous = await app.host.harness.conversation(conv.id,ctx);
+      const history = (await previous!.context(ctx)).messages.filter(m=>m.role==="toolResult");
+      assert.deepEqual(history.map(m=>[m.toolName,m.toolCallId]),results.map(m=>[m.toolName,m.toolCallId]));
+      await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"reopened",content:"retry"},409);
+      const nextChat = (chatKey:string)=>post("conversations/"+second+"/chat",{runtimeEpoch,chatKey,content:"read source"});
+      const reopened = await app.host.harness.conversation(next.id,ctx);
+      for (const key of ["remember-a","remember-b"]) {
+        await fake.queue({scripts:[{kind:"tool_call",modelId:router,toolCall:{name:"read",id:key,arguments:{path:"sum.cjs"}}},
+          {kind:"text",modelId:router,text:"end"}]});
+        await nextChat(key);
+        await reopened!.waitForIdle(ctx);
+        const last = (await reopened!.context(ctx)).messages.filter(m=>m.role==="toolResult").at(-1);
+        assert(last && !last.isError && last.toolName==="read" && last.toolCallId===key,JSON.stringify(last));
+      }
+      assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+      await context({mode:"directoryStopDelegate",projectId,revision:5});
+      assert(!app.host.canUseTool(second,"read"));
+      console.log("PASS same binding, distinct grants, logout, restart, once denied, remember twice, revoke");
+    } else {
     const pin = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
     store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
       choice:{kind:"revoke",grantId:pin.local!.delegate}});
     assert(!can("project_test"));
+    }
     } finally { await browser?.close(); }
   } finally { await app.close(); }
 } finally { await fake.stop(); rmSync(root,{recursive:true,force:true}); }
