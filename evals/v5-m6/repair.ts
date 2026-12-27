@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
@@ -13,6 +13,23 @@ import { sha256Hex } from "../../src/governance/canonical.ts";
 import type { Choice } from "../../src/governance/continuity.ts";
 import { nativeFiles } from "../../src/runtime/foreground/files.ts";
 import { localAccount, projectTest } from "../../src/runtime/foreground/project-test.ts";
+
+if (process.argv[2]==="--cut") {
+  // Separate process, abrupt death. Only observe the real committed rows and
+  // file produced by the test process. No runtime fault injection switches.
+  const input = JSON.parse(readFileSync(join(process.argv[3]!,"cut.json"),"utf8"));
+  const {db} = openGovernanceDb(input.database);
+  const {phase,call,auth,file} = input;
+  const current = ()=>{
+    const status = db.prepare("SELECT action FROM project_receipts WHERE receipt LIKE 'local/%' ORDER BY rowid DESC LIMIT 1").get()?.action;
+    if (phase==="before" || (phase==="pending" && status==="local_pending") ||
+        (phase==="started" && existsSync(join(auth.root,file+".run"))) ||
+        (phase==="delivery" && status==="local_exited_verified/0" && existsSync(join(auth.root,file+".run")))) process.exit(71);
+    return true;
+  };
+  await projectTest(db,call,{...auth,signal:new AbortController().signal,current},file);
+  throw Error("cut_not_reached");
+}
 
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(),"repair-")));
 const root = join(dir,"repo"), scratch = join(dir,"tmp");
@@ -94,6 +111,32 @@ assert.equal((await run("first")).status,"blocked");
 assert.equal((await run("again")).status,"blocked");
 assert.equal(read("runs"),"xx");
 await assert.rejects(run("again","bounds.test.cjs"),/local_intent_changed/);
+for (let i=0;i<2;i++) for (const phase of ["before","pending","started","delivery"]) {
+  const taskId = phase+i;
+  const name = taskId+".test.cjs";
+  const marker = name+".run";
+  put(name,"require('node:fs').appendFileSync('"+marker+"','x');"+
+    (phase==="started" ? "setTimeout(()=>{},10000);" : "require('node:test')('ok',()=>{});"));
+  const call = {...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",taskId,callId:"test"};
+  writeFileSync(join(dir,"cut.json"),JSON.stringify({database,phase,call,auth,file:name}));
+  const previous = db.prepare("SELECT COUNT(*) n FROM project_receipts").get()!.n;
+  db.close();
+  const child = spawnSync(process.execPath,[import.meta.filename,"--cut",dir],{timeout:35000,encoding:"utf8",windowsHide:true});
+  assert.equal(child.status,71,child.stderr);
+  db = openGovernanceDb(database).db;
+  const count = db.prepare("SELECT COUNT(*) n FROM project_receipts").get()!.n;
+  assert.equal(Number(count)-Number(previous),phase==="before" ? 0 : 1);
+  live = phase!=="before";
+  const replay = await run(taskId,name);
+  assert.equal(replay.status,phase==="before" ? "denied" : "blocked");
+  if (replay.status==="blocked") assert.equal(replay.prior,phase==="started" ? "local_unknown" :
+    phase==="pending" ? "local_pending" : "local_exited_verified/0");
+  live = true;
+  if (phase==="started" || phase==="delivery") assert.equal(read(marker),"x");
+  else assert(!existsSync(join(root,marker)));
+  console.log(phase,i,replay.status);
+}
+
 live=false;
 assert.equal((await run("logged-out")).status,"denied");
 live=true;

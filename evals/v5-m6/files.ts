@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
@@ -23,8 +23,8 @@ const path = "@types 中文　a.ts", file = join(root,path);
 const disk = ()=>readFileSync(file,"utf8");
 const put = (content:string)=>writeFileSync(file,content);
 const edit = (oldText:string,newText="result")=>({oldText,newText});
-async function call(name:string, args:object, fail=false) {
-  const result = await tools.find(t=>t.name===name)!.execute({path,...args},{env} as unknown as ToolExecutionApi,BACKGROUND_CONTEXT);
+async function call(name:string, args:object, fail=false, context=BACKGROUND_CONTEXT) {
+  const result = await tools.find(t=>t.name===name)!.execute({path,...args},{env} as unknown as ToolExecutionApi,context);
   assert("output" in result && !!result.isError===fail,JSON.stringify(result));
   return JSON.stringify(result.output);
 }
@@ -103,5 +103,29 @@ try {
       env.canonicalPath=canonical;
     }
   }
+  env.readTextFile=read;
+  const abort = new AbortController();
+  const context = Object.create(BACKGROUND_CONTEXT,{abortSignal:{value:abort.signal}});
+  const before = writes;
+  abort.abort();
+  await call("write",{path:"cancelled/a.ts",content:"x"},true,context);
+  assert(!existsSync(join(root,"cancelled")));
+  assert.equal(writes,before);
+  // The OS write is not cross-process CAS. An edit made after the last
+  // comparison can be lost. Keep this witness even when the readback matches.
+  put("old");
+  env.writeFile = async (...args)=>{
+    put("late external change");
+    return write(...args);
+  };
+  await call("edit",{edits:[edit("old","ours")]});
+  assert.equal(disk(),"ours");
+  env.writeFile = async (...args)=>{
+    const result = await write(...args);
+    put("after write");
+    return result;
+  };
+  assert.match(await call("write",{content:"candidate"},true),/unknown/);
+  assert.equal(disk(),"after write");
   console.log("native Pi queue, bytes, identity, denial and revocation passed", {writes});
 } finally { rmSync(root,{recursive:true,force:true}); }
