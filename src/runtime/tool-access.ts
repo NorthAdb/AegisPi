@@ -10,14 +10,22 @@ import { CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME } from "./code-mode.ts";
 import type { AegisHostConfig } from "./harness.ts";
 
 export function scopeAllows(db: DatabaseSync, scopeId: string, name: string) {
+  return scopeRule(db, scopeId)(name);
+}
+
+function scopeRule(db: DatabaseSync, scopeId: string) {
   const row = db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?").get(scopeId);
   const names: unknown = row ? JSON.parse(String(row.allowed_tools_json)) : [];
-  return Array.isArray(names) && (names.includes(name) ||
+  return (name: string) => Array.isArray(names) && (names.includes(name) ||
     (name !== "send_email" && name !== "github_write_file" && names.includes("*")));
 }
 
 type Auth = { principalId: string; scopeId: string; runtimeEpoch: string; conversationId: string };
-export type ToolCheck = (id: string, name: string, nested?: boolean) => boolean;
+type Decision = (name: string, nested?: boolean) => boolean;
+export type ToolCheck = {
+  (id: string, name: string, nested?: boolean): boolean;
+  forProjection(id: string): Decision;
+};
 
 function configured(value:object | undefined) {
   return typeof value === "function" ? !!value() : !!value;
@@ -26,65 +34,73 @@ function configured(value:object | undefined) {
 // Pi decides which installed definitions to offer. Never extend that set here.
 export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (id:string) => Auth,
   mcp: () => CustomMcpRegistry | undefined, sandbox: (id:string) => boolean): ToolCheck {
-  return function allowed(id, name, nested = false): boolean {
+  // One synchronous projection shares conversation facts, never an execution grant.
+  function forProjection(id: string): Decision {
     const auth = authFor(id);
-    if (!hasProductionConversation(db, auth) || workspacePaused(db, auth)) return false;
-    if (nested && (config.codeModeEnabled !== true || !allowed(id, CODEMODE_TOOL_NAME) ||
-        !(CODE_MODE_BUILTIN_READS.includes(name) || isCustomMcpToolName(name)))) return false;
-    if (name === "tool_search") return true;
+    if (!hasProductionConversation(db, auth) || workspacePaused(db, auth)) return () => false;
     const analysis = analysisOnly(db, auth);
-    const foreground = () => hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
-    const localName = localNames.some(tool=>tool===name);
     const directory = managedRecord(db,auth.runtimeEpoch,id);
-    if (directory && directoryPin(directory).local) {
-      const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
-      return localName && !nested && !analysis && foreground() &&
-        config.egressPolicy?.stage===3 && config.standardProfile?.()===true && !!target?.outboundAuthorized &&
-        scopeAllows(db,auth.scopeId,name) && !!currentLocalSubmission(db,auth) &&
-        !!managedAccess(db,auth,target,Date.now(),name!=="read");
-    }
-    if (localName) return false;
-    if (name.startsWith("managed_")) {
-      const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
-      const writing = name==="managed_create";
-      return foreground() && !!target?.outboundAuthorized && !nested && (!writing || !analysis) &&
-        scopeAllows(db,auth.scopeId,name) && !!managedAccess(db,auth,target,config.now?.() ?? Date.now(),writing);
-    }
-    if (["workspace_read_file","workspace_list_files","workspace_write_managed","run_worker"].includes(name) &&
-        directory) return false;
-    if (isCustomMcpToolName(name)) {
-      const selection = mcp()?.select(name, auth);
-      return !!selection && !analysis && (!nested || selection.tool.readOnly);
-    }
-    if (analysis && !CODE_MODE_BUILTIN_READS.includes(name) && name !== CODEMODE_TOOL_NAME) return false;
-    if (workflowNames.has(name)) return true; // Existing workflow contract uses conversation access.
-    if (!scopeAllows(db, auth.scopeId, name)) return false;
-    switch (name) {
-      case "skill_read_body": return !!config.skillsEnabled;
-      case "skill_run_script": return false; // No verified sandbox input snapshot in this adapter.
-      case "worker_run_sandbox_job": return sandbox(id);
-      case "workspace_read_file": case "workspace_list_files":
-        return !!config.vaultWorkspace?.configured() || (!!config.workspaceReadRoot &&
-          checkSourceReadAuthorized(db, {...auth, sourceType:"workspace", resourceId:"workspace", operation:"read"}).ok);
-      case "workspace_write_managed": return !!config.workspaceWriteHandler;
-      case "web_search": return !!config.webSearch?.status().provider;
-      case CODEMODE_TOOL_NAME: return config.codeModeEnabled === true ||
-        (config.codeModeEnabled === undefined && foreground() && config.standardProfile?.() === true);
-      case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
-      case "github_read_file": return configured(config.githubMcpBridge);
-      case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);
-      default: return true;
-    }
-  };
+    let rule: ReturnType<typeof scopeRule> | undefined;
+    const inScope = (name: string) => (rule ??= scopeRule(db, auth.scopeId))(name);
+    return function allowed(name, nested = false): boolean {
+      if (nested && (config.codeModeEnabled !== true || !allowed(CODEMODE_TOOL_NAME) ||
+          !(CODE_MODE_BUILTIN_READS.includes(name) || isCustomMcpToolName(name)))) return false;
+      if (name === "tool_search") return true;
+      const foreground = () => hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
+      const localName = localNames.some(tool=>tool===name);
+      if (directory && directoryPin(directory).local) {
+        const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+        return localName && !nested && !analysis && foreground() &&
+          config.egressPolicy?.stage===3 && config.standardProfile?.()===true && !!target?.outboundAuthorized &&
+          inScope(name) && !!currentLocalSubmission(db,auth) &&
+          !!managedAccess(db,auth,target,Date.now(),name!=="read");
+      }
+      if (localName) return false;
+      if (name.startsWith("managed_")) {
+        const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+        const writing = name==="managed_create";
+        return foreground() && !!target?.outboundAuthorized && !nested && (!writing || !analysis) &&
+          inScope(name) && !!managedAccess(db,auth,target,config.now?.() ?? Date.now(),writing);
+      }
+      if (["workspace_read_file","workspace_list_files","workspace_write_managed","run_worker"].includes(name) &&
+          directory) return false;
+      if (isCustomMcpToolName(name)) {
+        const selection = mcp()?.select(name, auth);
+        return !!selection && !analysis && (!nested || selection.tool.readOnly);
+      }
+      if (analysis && !CODE_MODE_BUILTIN_READS.includes(name) && name !== CODEMODE_TOOL_NAME) return false;
+      if (workflowNames.has(name)) return true; // Existing workflow contract uses conversation access.
+      if (!inScope(name)) return false;
+      switch (name) {
+        case "skill_read_body": return !!config.skillsEnabled;
+        case "skill_run_script": return false; // No verified sandbox input snapshot in this adapter.
+        case "worker_run_sandbox_job": return sandbox(id);
+        case "workspace_read_file": case "workspace_list_files":
+          return !!config.vaultWorkspace?.configured() || (!!config.workspaceReadRoot &&
+            checkSourceReadAuthorized(db, {...auth, sourceType:"workspace", resourceId:"workspace", operation:"read"}).ok);
+        case "workspace_write_managed": return !!config.workspaceWriteHandler;
+        case "web_search": return !!config.webSearch?.status().provider;
+        case CODEMODE_TOOL_NAME: return config.codeModeEnabled === true ||
+          (config.codeModeEnabled === undefined && foreground() && config.standardProfile?.() === true);
+        case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
+        case "github_read_file": return configured(config.githubMcpBridge);
+        case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);
+        default: return true;
+      }
+    };
+  }
+  return Object.assign((id: string, name: string, nested?: boolean) =>
+    forProjection(id)(name, nested), { forProjection });
 }
 
 export const workflowNames = new Set(["ask_user_decision", "routine_draft_propose", "todo_create", "todo_set_reminder", "todo_complete"]);
 
 export function projectTools(context: Context, id: string, check: ToolCheck): Context {
   // Only share decisions within this synchronous projection, never across an await.
+  const decide = check.forProjection(id);
   const decisions = new Map<string,boolean>();
   const allowed = (name:string) => {
-    if (!decisions.has(name)) decisions.set(name,check(id,name));
+    if (!decisions.has(name)) decisions.set(name,decide(name));
     return decisions.get(name)!;
   };
   return {...context, tools:context.tools?.filter(t => allowed(t.name)), messages:context.messages.map(m => {

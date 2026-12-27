@@ -438,6 +438,25 @@ Windows red `node evals/v5-m7/compact.ts` 首败 1，413 后 unanswered。green 
 
 Ubuntu 24.04 WSL l1 执行相同压缩、batch1 和 typecheck 各 0，最后基础门禁退出 1。归档缺历史，l2 补本地完整 HEAD bundle 后仍为 1，Git 显示 Windows 生成的归档在 Linux 有 675 项模式或行尾等差异。l3 从 Linux Git 索引新检出，只叠加上述两个 TS 文件，`git diff --stat` 核对后原命令 `node tests/suites/regression.ts --check-foundation` 退出 0。未调整 Git 比较选项或冻结清单。WSL 有代理和用户会话提示，测试不依赖桌面或公网。Windows 性能复核另列。
 
+### M7b · Watchdog 性能与工具清单复核
+
+与上一批共用隔离目录，原 D 盘 SATA 和系统临时目录 C 盘 NVMe 分开记录。未改 SQLite 同步策略、原测试脚本、60 对交替时序和 ADR-0017 分位门槛。以下诊断不作为门禁。
+
+- 同锁对照取 1cd0aa3 和 8dedcdd 的 tests/performance/watchdog.ts 会话段，独立目录中缩为预热后 6 对，每次仍要求恰好 2 次物理请求。首个基线探针因依赖目录联接被 checkProgram 拒绝，退出 1。改用独立依赖副本，`node --require <隔离目录>/profile.cjs tests/performance/probe.ts` 四组均 0。按原生 SQLite 方法累计时长，用 stats.cjs 独立汇总。
+- Windows D 盘旧版关闭 / 开启会话平均 1543 / 1438 ms，新版 1408 / 1441 ms。新版开启时 COMMIT 和 INSERT 分别占 921 和 246 ms。C 盘旧版 309 / 248 ms，新版 154 / 145 ms，后者开启时两项为 16 和 7 ms。说明落盘成本值得单列，不能仅据此认定唯一成因。
+- Windows 系统临时盘，压缩修复后 perf `node tests/check.ts watchdog --run` 退出 1，独立排序时间数组复算 p50 / p95 为 4.00 / 311.49 ms，4 对超过 100 ms。继续用同一探针统计 SQL 准备次数（sql、sql2 用 sql.cjs 预加载，各 0）。第六对开启场景的 scopes 全行查询从 142 到 88，受管来源查询从 103 到 51，归属查询从 98 到 44。仅比较相同会话段，不把耗时差全部归因于此。
+- f0281a6 后合并同步投影读取，Windows t2 `npm run typecheck`、code `node tests/runtime/code-mode.ts`、rev2 `node tests/runtime/in-flight-revocation-batch2.ts` 各 0。Code Mode 3 次授权读取，未固定、漂移和写入均 0。perf2 同一完整命令单跑退出 0，60 对 p50 / p95 增量 1.73 / 12.95 ms，关闭和开启整轮 p95 分别 110.79 和 109.60 ms，额外模型请求 0。循环、引导前后中断各 8 次物理请求，其中 Worker 6 次，引导与终止各一次。未据此覆盖原 D 盘失败。
+
+| V29 | 新路径和删除 | 保留 |
+|---|---|---|
+| AC-03、14、17 | 模型工具投影和 Pi 搜索结果共用一次同步清单内的会话归属、工作区状态、目录与范围读取，移除按工具重复读和解析范围 | 不跨 await 持有投影。单次执行、嵌套调用准入、具体授权、历史恢复和再次请求各自复核。权限通配规则不变 |
+
+**Linux 未放行。** l4 在同一 Linux Git 检出叠加 f0281a6 及本批两个运行时文件，WSL 原生 /var/tmp 隔离，单跑 `node tests/check.ts watchdog --run` 634.6 秒退出 1。已到 60 对计时断言，原始数组逐对复算第 30、57 项为 −113.97 / 496.93 ms，20 对超过 100 ms。关闭时整轮均值 2762.54 ms（2167–3714），开启时 2679.35 ms（1887–3639）。进程采样见 D 等待状态，尚不能归因到某个具体磁盘或 SDK 方法。负中位数不能抵销长尾超标。不重跑挑结果，不用内存盘或改变同步、预算、恢复边界。下一步需要在同锁 Linux 基线上分解持久化与调度等待，区分原生 Linux 与本机 WSL，后续独立候选仍按原门槛判断。
+
+l5 再用原生 Linux 同锁 1cd0aa3 和 l4 候选做上述 6 对诊断（测试文件与锁逐字比较相同，`node --require <隔离目录>/profile.cjs tests/performance/probe.ts` 各 0，stats-linux.cjs 退出 0）。旧版关闭 / 开启平均 3067 / 2794 ms，候选 2420 / 2364 ms，候选开启时 COMMIT、INSERT 各 1700 和 447 ms，关闭时各 1727 和 510 ms。共同写入路径在两版均占主要耗时。单独的 Watchdog 逻辑无法解释该共同成本，不能从均值推断 p95 达标。后续优先核对治理写事务次数与必须单独落盘的边界。
+
+Windows 收尾 `node tests/check.ts quick --run` 3/3、`node tests/suites/regression.ts --check-foundation` 各 0，另见下批同树专项。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

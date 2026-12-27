@@ -1386,7 +1386,8 @@ export class AegisHostRuntime {
               const filtered: typeof api = Object.create(api);
               filtered.agent = async (ctx) => {
                 const agent = await api.agent(ctx);
-                return { ...agent, deferred: agent.deferred.filter((tool) => toolAllowed(conversationId, tool.name)) };
+                const allowed = toolAllowed.forProjection(conversationId);
+                return { ...agent, deferred: agent.deferred.filter((tool) => allowed(tool.name)) };
               };
               return search.execute(request, filtered, context);
             },
