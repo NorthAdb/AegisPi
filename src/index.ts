@@ -220,13 +220,10 @@ interface TrustedConnectorsConfig {
   };
   sandbox?: AegisHostConfig["sandbox"];
   dreamingQuietHours?: AegisHostConfig["dreamingQuietHours"];
-  watchdogClassifier?: boolean;
   codeModeEnabled?: boolean;
   dreamingSummary?: AegisHostConfig["dreamingSummary"];
   dreamingStaleDays?: number;
   summaryModelSlot?: "router" | "worker";
-  shadowModelSlot?: "router" | "worker";
-  skillDrafting?: boolean;
   workspace?: {
     allowedReadRelPaths?: string[];
     workspaceDir: string;
@@ -243,6 +240,9 @@ if (connectorsConfigPath) {
     if (trustedConfig.githubMcp?.writeAllowlist?.some(entry =>
       ["tier", "confirmedNonProtectedRefs", "protectedRefs"].some(key => Object.hasOwn(entry, key)))) {
       throw new Error("Remove obsolete GitHub approval fields. Every allowed write requires approval.");
+    }
+    if ("shadowModelSlot" in trustedConfig || "skillDrafting" in trustedConfig || "watchdogClassifier" in trustedConfig) {
+      throw new Error("Remove shadowModelSlot, skillDrafting and watchdogClassifier from connectors-config.");
     }
     if (Object.hasOwn(trustedConfig, "trustProfile")) throw new Error("Remove trustProfile and configure permissions explicitly.");
     if (Object.hasOwn(trustedConfig, "stage") || Object.hasOwn(trustedConfig, "stageThreeSandbox")) {
@@ -850,14 +850,6 @@ if (browserModel && syntheticOptIn) {
     const selected = modelSlots.find((slot) => slot.slotName === summaryRole && (slot.pool ?? "prod") === "prod");
     if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "summary", pool: "summary", thinkingLevel: "off" });
   }
-  const shadowRole = trustedConfig?.shadowModelSlot;
-  if (shadowRole === "router" || shadowRole === "worker") {
-    const selected = modelSlots.find((slot) => slot.slotName === shadowRole && (slot.pool ?? "prod") === "prod");
-    if (selected?.outboundAuthorized) modelSlots.push({ ...selected, slotName: "router", pool: "shadow", thinkingLevel: "off" });
-  }
-  const replaySlot = modelSlots.find((slot) => slot.slotName === "router" && slot.provider === "fake-local" &&
-    isLoopbackHost(new URL(slot.baseUrl).hostname));
-  if (replaySlot) modelSlots.push({ ...replaySlot, pool: "shadow" });
 }
 
 // W2-S1 / W2-S3: Host-managed workspace importer with isolated per-task frozen input snapshots & baselines
@@ -918,9 +910,7 @@ const host = await AegisHostRuntime.start({
   defaultPrincipalId,
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),
-  ...(trustedConfig?.watchdogClassifier === true ? { watchdogClassifier: true } : {}),
   codeModeEnabled: trustedConfig?.codeModeEnabled,
-  ...(trustedConfig?.skillDrafting === true ? { skillDrafting: true } : {}),
   ...(Number.isSafeInteger(trustedConfig?.dreamingSummary?.nightlyLimitMu) &&
     trustedConfig!.dreamingSummary!.nightlyLimitMu > 0 ? { dreamingSummary: trustedConfig!.dreamingSummary } : {}),
   ...(Number.isSafeInteger(trustedConfig?.dreamingStaleDays) &&

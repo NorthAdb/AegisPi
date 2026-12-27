@@ -10,7 +10,6 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { HostCredentialVault } from "../../src/governance/credentials.ts";
 import { grantModelDisclosure, grantSourceRead } from "../../src/governance/policy.ts";
-import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
 import { stableWatchdogOutput, WatchdogDoc, WATCHDOG_STEER, updateWatchdogReads } from "../../src/runtime/watchdog.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
@@ -22,7 +21,7 @@ const summary = "watchdog-summary";
 const provider = "fake-local";
 const fixtureWaitMs = 45_000;
 type Phase = "before_steer" | "after_steer";
-type Fixture = { dataDir: string; baseUrl: string; checkpoint?: Phase; classifier?: boolean };
+type Fixture = { dataDir: string; baseUrl: string; checkpoint?: Phase };
 function config(fixture: Fixture): AegisHostConfig {
   const vault = new HostCredentialVault();
   vault.registerSlot({ slotId: "fixture", provider, allowedBaseUrls: [fixture.baseUrl],
@@ -36,7 +35,6 @@ function config(fixture: Fixture): AegisHostConfig {
       contextWindow: 8192, maxTokens: 1024, credentialSlotId: "fixture", outboundAuthorized: true,
       priceSchedule: { priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60 },
     })),
-    watchdogClassifier: fixture.classifier,
     watchdogFixture: { checkpoint(phase) {
       if (phase !== fixture.checkpoint) return;
       writeFileSync(path.join(fixture.dataDir, phase), "reached");
@@ -304,50 +302,6 @@ try {
     assert.equal((await model.stats()).totalPhysicalRequests - beforeCancel, 5);
     assert.equal(count(parked, "watchdog_terminated"), 0);
   } finally { await parked.close(); }
-
-  for (const [name, verdict, delayMs] of [
-    ["classified", '{"action":"terminate"}', 0],
-    ["bad-json", "{", 0],
-    ["timeout", '{"action":"continue"}', 5_300],
-    ["disclosure-denied", '{"action":"continue"}', 0],
-  ] as const) {
-    const tested = await AegisHostRuntime.start(config({
-      dataDir: path.join(root, name), baseUrl: model.baseUrl, classifier: true,
-    }));
-    try {
-      if (name === "disclosure-denied") {
-        allowReads(tested);
-        const actor = { principalId: "owner", scopeId: "scope:default", now: Date.now() };
-        upsertMemoryNote(tested.govDb, { ...actor, noteId: "fixture", domain: "default", tier: "L2",
-          title: "fixture", body: "Synthetic memory.", operator: true });
-        grantModelDisclosure(tested.govDb, { ...actor, sourceType: "memory", sourceId: "memory:fixture@v1",
-          provider, modelId: worker, baseUrl: model.baseUrl, slotName: "worker" });
-      }
-      const before = (await model.stats()).totalPhysicalRequests;
-      await model.queue({ clear: true, scripts: [...loopScripts.slice(0, 8),
-        { kind: "text", modelId: summary, text: verdict, delayMs }] });
-      await submit(tested, "Classifier fixture.");
-      if (name === "timeout") {
-        const started = performance.now();
-        while (!(await model.stats()).records.slice(before).some((request) => request.model === summary)) {
-          assert.ok(performance.now() - started < fixtureWaitMs, "Classifier never reached the fake transport");
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-        const independent = await tested.createManagedConversation({ principalId: "owner" });
-        assert.ok(independent.id);
-        assert.equal(count(tested, "watchdog_classifier_fallback"), 0, "Pi writes must finish while the classifier transport is still pending");
-      }
-      assert.equal((await awaitReceipt(tested)).status, "FAILED");
-      assert.equal(count(tested, "watchdog_classify_claimed"), 1);
-      assert.equal(count(tested, "watchdog_classifier_fallback"), name === "classified" ? 0 : 1);
-      assert.equal(count(tested, "watchdog_terminated"), 1);
-      const childId = Number(tested.govDb.prepare("SELECT child_conversation_id FROM background_worker_bindings").get()?.child_conversation_id);
-      assert.equal((await tested.harness.snapshot(WatchdogDoc, childId as ConversationId, context))?.classified, true);
-      const summaryRequests = name === "disclosure-denied" ? 0 : 1;
-      assert.equal((await model.stats()).records.slice(before).filter((r) => r.model === summary).length, summaryRequests);
-      assert.equal(tested.govDb.prepare("SELECT count(*) AS n FROM budget_reservations WHERE purpose = 'summary'").get()?.n, summaryRequests);
-    } finally { await tested.close(); }
-  }
 
   const times: number[][] = [[], []];
   const hosts = await Promise.all([true, false].map((disabled) => AegisHostRuntime.start({

@@ -1017,6 +1017,12 @@ Windows 隔离归档 `node tests/runtime/operations.ts` 0，错误实例和覆�
 
 Windows 环境同 3i，stage01 中 j1–j5 JSON 和日志。`npm.cmd --prefix web run build` 0；`npm.cmd run typecheck` 首次 2（删除的参数及夹具，j2 缺逗号），j3、j5 为 0。`node evals/v5-m1/{catalog,missing-price,wire}.ts` 各 0，1347 个模型、2 个核验端点。`node tests/<目录>/<名称>.ts` 各项最终 0，含 runtime 下 model-reload、v41-probe-a/b、native-thinking、code-mode、project-quote、project-disclosure、attachments、in-flight-revocation-batch3，architecture/cli-boundary、security/trust-profile-and-vault-writer、browser 下 settings-refresh、project-fallback、governance-console，search/wiki-refresh、wiki/lint-pagination、follow 下 projection、evidence、document-and-watch，research/evidence、governance 下 usage、project-sources。首败 1 分别因解绑抛拒绝错误、夹具禁止解绑、复用解绑已失效的引用、将独立项目预览误当作 Vault 读取。改为验证明确拒绝、重开仍解绑、独立失效场景和零默认授权。实核 9 类逃逸、3 类 raw 改写拒绝，2 份冲突保全，6 次替身请求无禁止标记，迟到响应不恢复访问，跨周连续性与在途撤权通过。未验原生 Linux、真实服务及远程 CI。若错误授权或预算漂移，关闭相应出口，回退匹配构建与数据。
 
+### 批 3k · 生产实验路径退出（RET-04、ADR-0034）
+
+`47af6cb` 到文档前树 `332f30936c8c8023682e044effbe14541c1093d6`。移除生产回放与批量 fork、候选生成 / 编辑 / 晋升、额外分类请求和专用检查点，删除专属 UI、路由、配置、测试、CI 选择及演示片段。所有 GenerationTask 复核准备记录，模型出口拒绝 shadow 池，流、费率和协议不变，更新 0020 指纹。保留三池独立计量、确定性进展和预算判断、静态技能正文、记忆整理与审阅、独立摘要及 Wiki / Radar。旧表读取拒绝守卫待批 4 新格式切换时一并处理。
+
+Windows 环境同 3i，stage01/k1–k3。`npm.cmd --prefix web run build` 0。额外未用声明诊断 2，发现旧回放调用和可空配置，清除后 `npm.cmd run typecheck` 0。`node tests/runtime/dreaming.ts` 首次 1，旧断言计入回放两次，改为单独核实 10 次记忆请求、旧 API 读写 404 且零发送、主动启用摘要 1 次、崩溃恢复 0 次重发，复验 0。`node tests/performance/watchdog.ts` 0，三切点各一次转向与终止，60 对增量 p50 2.77 ms、p95 20.10 ms，无附加模型请求或费用。architecture/cli-boundary、runtime/stream-audit、governance/usage、governance/queue-and-budget 各 0。`node --input-type=module -e` 见 k3obsolete.json，旧四字段均退出 1，判定器 0。独立反查再移除测试宿主影子槽位。未跑完整演示、原生 Linux 和远程 CI。WSL `bash linux-k3.sh` 的 CLI、目录、Vault 和 wire 已通过，模型重载首次等待启动超时，复验和性能另记。如出现实验派发、预算串池或记忆越权，停用出口，核实实际费用，隔离配对实例。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对

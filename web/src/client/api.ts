@@ -769,41 +769,6 @@ export function extractPlainMessageText(content: unknown): string {
   return String(content ?? "");
 }
 
-export interface ShadowBatchMetric {
-  calls: number;
-  failureRate: number;
-  elapsedMs: number;
-  costMu: number;
-  heldMu: number;
-  passed: boolean;
-}
-
-export interface SkillCandidateView {
-  candidateId: string;
-  skillId: string;
-  sourceRunId: string;
-  digest: string;
-  revision: number;
-  state: "DRAFT" | "SHADOW_VERIFIED" | "DISCLOSURE_RESTRICTED" | "PROMOTED" | "REJECTED" | "ROLLED_BACK";
-  body: string | null;
-  steps: Array<{ step: number; toolClass: string; code: string }>;
-  originalToolCalls: number | null;
-  activeVersion: number;
-  previousVersion: number | null;
-  promotedVersion: number | null;
-  revoked: boolean;
-  eligible: boolean;
-  shadowRuns: Array<{
-    runId: string;
-    state: string;
-    comparison: { passed: boolean; expected: number; calls: number; success: number; failed: number } | null;
-  }>;
-  shadowBatches: Array<{
-    batchId: string; state: string; controlVersion: number; upperMu: number;
-    pairs: Array<{ runId: string; recordingSha256: string; control: ShadowBatchMetric | null; treatment: ShadowBatchMetric | null }>;
-  }>;
-}
-
 export type CognitiveView = "active" | "dismissed" | "failed" | "all";
 export type CaptureMode = "auto" | "briefing" | "batch" | "note";
 
@@ -1137,17 +1102,6 @@ export const api = {
       `/api/mcp/pins/${encodeURIComponent(serverId)}/${encodeURIComponent(toolName)}/revoke`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
-  listSkillCandidates: () => reqJson<{
-    ok: boolean; candidates: SkillCandidateView[]; runs: Array<{ runId: string; status: string }>;
-    replayAvailable: boolean; batchAvailable: boolean; draftingAvailable: boolean; canManage: boolean; error?: string;
-  }>("/api/skill-candidates"),
-  skillCandidateAction: (
-    action: "create" | "edit" | "replay" | "draft" | "batch" | "promote" | "rollback",
-    body: { skillId: string; runId: string } | { candidateId: string; digest: string; body?: string;
-      expectedVersion?: number; operationKey?: string; hint?: string; runIds?: string[] },
-  ) => reqJson<{ ok: boolean; candidate?: SkillCandidateView; error?: string }>("/api/skill-candidates/" + action, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  }),
   listSkills: () => reqJson<{ ok: boolean; skillSetHash: string; skills: SkillIndexItem[] }>("/api/skills"),
   getSkillBody: (skillId: string) =>
     reqJson<{ ok: boolean; error?: string } & SkillBodyDetail>(

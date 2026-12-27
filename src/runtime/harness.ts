@@ -79,7 +79,6 @@ import {
   validateEmailRecipientsAllowlist,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
-import { ShadowReplay, type ShadowCheckpoint, type ShadowRecording } from "./shadow-replay.ts";
 import { hasInteractiveConversation, hasProductionConversation, isShadowConversation, excludeBackgroundConversations } from "../governance/conversation-authority.ts";
 import {
   advanceConversationIndex, changeConversationMetadata, findConversationMatches, getConversationMetadata,
@@ -89,10 +88,9 @@ import {
   conversationMarkdown, defaultConversationTitle, readTranscriptEntries, RESTRICTED_CONVERSATION_TEXT, sanitizeConversationText,
 } from "./conversation-transcript.ts";
 import { SandboxJobService, type SandboxTemplate } from "../capabilities/sandbox/index.ts";
-import { createWatchdog, parseWatchdogVerdict } from "./watchdog.ts";
+import { createWatchdog } from "./watchdog.ts";
 import { BackgroundWorkers, listBackgroundWorkerReceipts, WORKER_MAX_TURNS } from "./background-workers.ts";
 import { CREDENTIAL_REDACTION, scanBufferInMemory } from "../governance/leak-scanner.ts";
-import { scanMemoryText } from "../governance/scanner.ts";
 import type { openWebSearch } from "../capabilities/web/search.ts";
 import type { WebHttpFixture } from "../capabilities/web/http.ts";
 import {
@@ -103,7 +101,6 @@ import { AttachmentError } from "../capabilities/attachments/images.ts";
 import { estimateConversationTokens, formatHandoff, HANDOFF_SYSTEM_PROMPT } from "./conversation-handoff.ts";
 import { attachmentBelongsTo, attachmentDestination, hydrateAttachmentInputs } from "./conversation-attachments.ts";
 import { ensureDefaultSkills } from "../capabilities/skills/store.ts";
-import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DREAMING_SUMMARY_PROMPT, DreamingPoller, recoverDreamingReservations, validateDreamingSummary, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
 import { recordRoutineTriggerCompletion, RoutinePoller } from "../capabilities/timers/routines.ts";
@@ -177,10 +174,6 @@ import { CODEMODE_TOOL_NAME, createReadOnlyCodeMode } from "./code-mode.ts";
 
 export type HostHealthState = "RECOVERING" | "READY" | "NEEDS_ATTENTION" | "STOPPED";
 
-type CandidateSummaryRequest = {
-  principalId: string; scopeId: string; conversationId: string; candidateId: string; payload: string;
-};
-
 export interface AegisHostConfig {
   codeModeEnabled?: boolean;
   /** Retain provider affinity when a user branch inherits exactly the current agent configuration. */
@@ -199,9 +192,7 @@ export interface AegisHostConfig {
   webFetchFixture?: WebHttpFixture;
   sandbox?: { managedAcquisition: boolean; templates: SandboxTemplate[] };
   sandboxFixture?: ConstructorParameters<typeof SandboxJobService>[0]["fixture"];
-  onShadowCheckpoint?: ShadowCheckpoint;
   watchdogFixture?: { disabled?: boolean; checkpoint?: Parameters<typeof createWatchdog>[0]["checkpoint"] };
-  watchdogClassifier?: boolean;
   onBackgroundWorkerCheckpoint?: (phase: "before_dispatch" | "before_report" | "after_report_commit", taskId: string) => void | Promise<void>;
   strictPlainTextEmail?: boolean;
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
@@ -215,7 +206,6 @@ export interface AegisHostConfig {
   dreamingQuietHours?: QuietHours;
   dreamingSummary?: { nightlyLimitMu: number };
   dreamingStaleDays?: number;
-  skillDrafting?: boolean;
   onDreamingReserved?: () => void;
   allowedEmailTargets?: string[];
   /** S2-P0-1: Explicit host-bound SMTP recipient allowlist (mandatory with zero '*' for non-loopback SMTP). */
@@ -395,8 +385,6 @@ export class AegisHostRuntime {
   #background: BackgroundWorkers | undefined;
   #dreaming: DreamingPoller | undefined;
   #summarizeHandoff?: (target: ConversationTarget & { scopeId: string }, payload: string, requestKey: string, signal: AbortSignal) => Promise<string | null>;
-  #draftCandidateSummary?: (req: CandidateSummaryRequest) => Promise<string>;
-  readonly #draftingCandidates = new Map<string, Promise<string>>();
   #sandboxJobs: SandboxJobService | undefined;
   #workerSweepAt = 0;
   #schedulingReleased = false;
@@ -414,7 +402,6 @@ export class AegisHostRuntime {
   readonly #conversationIndexing = new Map<string, Promise<void>>();
   readonly #changeListeners = new Set<(ev: ConversationLiveChange) => void>();
   readonly #defaultPrincipalId: string;
-  #shadow?: ShadowReplay;
   readonly #defaultScopeId: string;
   readonly #now: () => number;
   readonly #liveStreamOverlay: Map<string, { requestId: string; chars: number; thinking?: string }>;
@@ -763,10 +750,6 @@ export class AegisHostRuntime {
       const { epoch, manifest } = ensureActiveEpochAndManifest(govDb, nowFn());
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
-      const shadow = new ShadowReplay(govDb, () => epochBox.current, nowFn, config.modelSlots, {
-        zone: config.zone, defaultTaskLimitMu: config.defaultTaskLimitMu, defaultDayLimitMu: config.defaultDayLimitMu,
-        markers: () => config.vault.registeredSlotMarkersForAudit(),
-      });
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
       sandboxJobs = new SandboxJobService({
         db: govDb, dataDir: absDataDir,
@@ -922,7 +905,7 @@ export class AegisHostRuntime {
         const activeEpoch = epochBox.current;
         const conversation = knownTaskConversation.get(attr.taskId);
         if (conversation !== undefined && isShadowConversation(govDb!, String(conversation))) {
-          return shadow?.modelOwner(String(conversation), attr.taskName) ?? null;
+          return null;
         }
         // 1. Authoritative per-Pi-task binding wins (handles concurrent compaction & generation in same conversation!)
         const direct = taskBudgetOwner.get(attr.taskId);
@@ -1058,7 +1041,6 @@ export class AegisHostRuntime {
           return session?.dreaming === true && session.owner === owner && session.epoch === epochBox.current &&
             hasActiveScopeAccess(govDb!, session.scopeId, session.principalId);
         },
-        allowShadowModel: (conversationId, taskName) => Boolean(shadow?.modelOwner(conversationId, taskName)),
         resolveConversationAuth: (conversationId) => resolveScopeRow(conversationId),
         resolveAttachmentInputs: attachments && ((context, owner, slot, textOnly) =>
           hydrateAttachmentInputs(context, attachments, { runtimeEpoch: epochBox.current, conversationId: owner.conversationId,
@@ -1210,7 +1192,6 @@ export class AegisHostRuntime {
         const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
         return slot?.outboundAuthorized && contract && model ? { contract, model } : undefined;
       });
-      if (shadow) registry.install(shadow.extension);
       if (!config.faultInjectMissingPolicyHook) {
       registry.install(requestGuard.extension);
       if (installCompute) {
@@ -1247,49 +1228,6 @@ export class AegisHostRuntime {
       if (!config.watchdogFixture?.disabled) registry.install(createWatchdog({
         db: govDb, epoch: () => epochBox.current, now: nowFn, checkpoint: config.watchdogFixture?.checkpoint,
         workerMaxTurns: WORKER_MAX_TURNS,
-        classify: config.watchdogClassifier === true ? async (req, context) => {
-          const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
-          const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
-          if (!slot || !model) throw new Error("watchdog_summary_slot_unavailable");
-          const { principalId, scopeId, conversationId, workerTaskId, taskId, rounds } = req;
-          const runtimeEpoch = epochBox.current;
-          if (!workerTaskId || !background?.watchdogTarget(conversationId) ||
-              !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
-                provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
-            throw new Error("watchdog_summary_disclosure_denied");
-          }
-          const ownerTaskId = `watchdog-summary:${workerTaskId}`;
-          govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
-            VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
-          const payload = canonicalJson(rounds);
-          const markers = config.vault.registeredSlotMarkersForAudit();
-          if (scanBufferInMemory(payload, markers).totalForbiddenHits) throw new Error("watchdog_summary_scan_blocked");
-          knownTaskConversation.set(taskId, Number(conversationId));
-          taskBudgetOwner.set(taskId, { conversationId, ownerTaskId, purpose: "summary" });
-          const timeout = AbortSignal.timeout(5_000);
-          const signal = context.abortSignal ? AbortSignal.any([timeout, context.abortSignal]) : timeout;
-          let onAbort: (() => void) | undefined;
-          try {
-            signal.throwIfAborted();
-            const cancelled = new Promise<never>((_, reject) => {
-              onAbort = () => reject(signal.reason);
-              signal.addEventListener("abort", onAbort, { once: true });
-            });
-            const answer = await Promise.race([cancelled, modelsController.models.completeSimple(model, {
-              systemPrompt: 'Classify repeated tool rounds. Return only JSON with action "continue", "steer", or "terminate", and an optional short hint.',
-              messages: [{ role: "user", content: payload, timestamp: nowFn() }],
-            }, { telemetry: context.telemetry, signal, maxTokens: 256 })]);
-            if (answer.stopReason !== "stop") throw new Error("watchdog_summary_incomplete");
-            const raw = answer.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
-            if (raw.includes(CREDENTIAL_REDACTION) || scanBufferInMemory(raw, markers).totalForbiddenHits || !scanMemoryText(raw).clean) {
-              throw new Error("watchdog_verdict_scan_blocked");
-            }
-            return parseWatchdogVerdict(raw);
-          } finally {
-            if (onAbort) signal.removeEventListener("abort", onAbort);
-            taskBudgetOwner.delete(taskId);
-          }
-        } : undefined,
         workerAuthorized: (taskId, input) => background?.watchdogWorkerAuthorized(taskId, input) === true,
         target: (conversationId) => {
           const target = { ...resolveScopeRow(conversationId), conversationId, runtimeEpoch: epochBox.current };
@@ -1497,7 +1435,6 @@ export class AegisHostRuntime {
           telemetry,
           now: nowFn,
           settings: {
-            ...(shadow ? { extensions: registry.snapshot().installed().filter((ext) => ext.name !== shadow.extension.name) } : {}),
             stream: { maxRetries: 0 },
             retry: {
               enabled: config.durableRetryEnabled ?? false,
@@ -2063,37 +2000,6 @@ export class AegisHostRuntime {
 
       // W2-S1: Allow caller (e.g. formal entrypoint) to bind hostRef and connect MCP/connector dependencies
       // STRICTLY BEFORE harness.resume() releases any suspended/recovered Pi tasks!
-      await shadow?.reconcile(storage, harness);
-      host.#shadow = shadow;
-      if (config.skillDrafting === true) host.#draftCandidateSummary = async (req) => {
-        const { principalId, scopeId, conversationId, candidateId, payload } = req;
-        const runtimeEpoch = epochBox.current;
-        const slot = config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
-        const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
-        if (!slot || !model) throw new Error("candidate_model_unavailable");
-        if (principalId !== defaultPrincipalId || !hasInteractiveConversation(govDb!, { runtimeEpoch, principalId, scopeId, conversationId }) ||
-            !checkConversationModelDisclosure(govDb!, { runtimeEpoch, principalId, scopeId, conversationId,
-              provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: nowFn() }).ok) {
-          throw new Error("candidate_summary_disclosure_denied");
-        }
-        if (scanBufferInMemory(payload, config.vault.registeredSlotMarkersForAudit()).totalForbiddenHits) throw new Error("candidate_summary_scan_blocked");
-        const ownerTaskId = `candidate-summary:${candidateId}`;
-        govDb!.prepare(`INSERT OR IGNORE INTO budget_pool_bindings(runtime_epoch, owner_task_id, principal_id, scope_id, pool)
-          VALUES (?, ?, ?, ?, 'summary')`).run(runtimeEpoch, ownerTaskId, principalId, scopeId);
-        const taskId = --offlineSequence;
-        offlineSummaries.set(taskId, { owner: { conversationId, ownerTaskId, purpose: "summary" }, principalId, scopeId, epoch: runtimeEpoch, dreaming: false });
-        try {
-          const text = await invokeOfflineSummary({
-            models: modelsController.models, model, telemetry, taskId, payload, timestamp: nowFn(),
-            systemPrompt: "Write a revised Skill as plain Markdown using the four JSON fields as reference data. Return Markdown only. Omit scripts, executable commands and code fences.",
-            signal: AbortSignal.timeout(15_000), maxTokens: 2048,
-          });
-          if (text === null) throw new Error("candidate_summary_failed");
-          return text.trim();
-        } finally {
-          offlineSummaries.delete(taskId);
-        }
-      };
       host.#summarizeHandoff = async (target, payload, requestKey, signal) => {
         const slot = config.modelSlots.find((entry) => entry.pool === "summary" && entry.slotName === "summary" && entry.outboundAuthorized);
         const model = slot && modelsController.models.getModel(slot.provider, slot.modelId);
@@ -2330,70 +2236,6 @@ export class AegisHostRuntime {
       bindingKey: conversationId,
     });
     return row?.owner_task_id ?? null;
-  }
-
-  get shadowReplayAvailable(): boolean {
-    return Boolean(this.#shadow?.slot) && this.isAcceptingCommands;
-  }
-
-  get shadowBatchAvailable(): boolean {
-    return Boolean(this.#shadow?.batchSlot) && this.isAcceptingCommands;
-  }
-
-  get skillDraftingAvailable(): boolean {
-    return Boolean(this.#draftCandidateSummary) && this.isAcceptingCommands &&
-      this.config.modelSlots.some((slot) => slot.pool === "summary" && slot.slotName === "summary" && slot.outboundAuthorized);
-  }
-
-  canReviewCandidateDraftSource(source: Parameters<ShadowReplay["canReviewSource"]>[0]) {
-    if (!this.skillDraftingAvailable || source.principalId !== this.#defaultPrincipalId ||
-        source.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, source)) return false;
-    const slot = this.config.modelSlots.find((s) => s.pool === "summary" && s.slotName === "summary" && s.outboundAuthorized);
-    return Boolean(slot && checkConversationModelDisclosure(this.govDb, {
-      ...source, provider: slot.provider, modelId: slot.modelId, baseUrl: slot.baseUrl, slotName: slot.slotName, now: this.config.now?.() ?? Date.now(),
-    }).ok);
-  }
-
-  async draftCandidate(actor: { principalId: string; scopeId: string; runtimeEpoch: string }, candidateId: string, digest: string, hint: string) {
-    if (!this.skillDraftingAvailable || !this.#draftCandidateSummary) throw new Error("candidate_model_unavailable");
-    if (actor.principalId !== this.#defaultPrincipalId) throw new SkillCandidateError(403, "candidate_management_forbidden");
-    if (this.#draftingCandidates.has(candidateId)) throw new Error("candidate_drafting_busy");
-    const markers = () => this.config.vault.registeredSlotMarkersForAudit();
-    const request = candidateDraftRequest(this.govDb, actor, candidateId, digest, hint, markers());
-    const promise = this.#draftCandidateSummary({ ...actor, candidateId, conversationId: request.conversationId,
-      payload: JSON.stringify(request.payload) });
-    this.#draftingCandidates.set(candidateId, promise);
-    try {
-      const body = await promise;
-      const current = candidateDraftRequest(this.govDb, actor, candidateId, digest, hint, markers());
-      if (current.activeVersion !== request.activeVersion) throw new SkillCandidateError(409, "candidate_version_conflict");
-      return editSkillCandidate(this.govDb, actor, candidateId, digest, body, markers());
-    } finally { this.#draftingCandidates.delete(candidateId); }
-  }
-
-  reviewShadowBatches(input: Parameters<ShadowReplay["reviewBatches"]>[0]) {
-    return this.#shadow?.reviewBatches(input) ?? [];
-  }
-
-  replayShadowBatch(input: Parameters<ShadowReplay["startBatch"]>[1]) {
-    if (!this.#shadow || !this.isAcceptingCommands) throw new Error("shadow_unavailable");
-    return this.#shadow.startBatch(this.harness, input, this.config.onShadowCheckpoint);
-  }
-
-  reviewShadow(input: Parameters<ShadowReplay["review"]>[0]) {
-    return this.#shadow?.review(input) ?? null;
-  }
-
-  canReviewShadowSource(input: Parameters<ShadowReplay["canReviewSource"]>[0]): boolean {
-    return this.#shadow?.canReviewSource(input) ?? false;
-  }
-
-  async replayShadow(input: {
-    principalId: string; scopeId: string; parentConversationId: string; forkEntryId: number;
-    candidateSha256: string; instructions: string; recording: ShadowRecording;
-  }) {
-    if (!this.#shadow || !this.isAcceptingCommands) throw new Error("shadow_unavailable");
-    return this.#shadow.start(this.harness, input, this.config.onShadowCheckpoint);
   }
 
   #allowsInteraction(conversationId: string): boolean {
@@ -3514,7 +3356,7 @@ export class AegisHostRuntime {
       this.#maintenanceTimer = null;
     }
     await Promise.allSettled([this.#dreaming?.stop(), this.#routinePoller?.stop(), this.#drainingOutbox, this.#workerSweep,
-      this.#shadow?.waitForBatch(), ...this.#draftingCandidates.values(), ...this.#conversationIndexing.values()]);
+      ...this.#conversationIndexing.values()]);
   }
 
   async #close(): Promise<void> {

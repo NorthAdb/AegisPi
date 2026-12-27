@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 // S3-PR7 ten-minute demo (TASKBOOK-3-STAGE3 §九, line 215).
-// Boots the formal stage-3 host (`src/index.ts`) against local fakes and real
+// Boots the formal host (`src/index.ts`) against local fakes and real
 // Docker, then drives the real Edge UI at 1280x800 and 390x844 through the official
 // Web/API entry: foreground streaming + stop/steer/continue, background sandbox worker
 // dispatch with forensics and reflow, workspace read/write, recent-mail list, draft save +
 // stale-revision 409 + approval with force kill crash restart showing 结果待核对,
-// shadow replay with manual promote/rollback, deterministic watchdog terminate with zero
+// deterministic watchdog terminate with zero
 // extra model calls, and view-4 memory creation with dreaming review + accept/ignore +
 // invalidation refresh. Formal-entry acquisition runs with an empty manifest (private
 // fixture egress stays covered by run-sandbox-pipeline); the execution phase is a real
@@ -613,72 +613,6 @@ async function main(): Promise<void> {
     await evalJs(`document.querySelector('[data-nav-view="chat"]').click()`);
     mark("C.end");
 
-    // ---------- Segment D: shadow replay, manual promote, rollback (narrow) ----------
-    mark("D.start");
-    await setViewport(390, 844, true, 1);
-    const runRow = await until(async () => {
-      const db = govReadOnly();
-      try {
-        return db.prepare("SELECT run_id FROM conversation_runs WHERE conversation_id = ? AND status = 'DONE' ORDER BY started_at DESC LIMIT 1")
-          .get(readConvId) as { run_id?: string } | undefined;
-      } finally {
-        db.close();
-      }
-    }, "conversation run for candidate source");
-    const skillId = "weekly-brief-helper";
-    const createRes = await apiPost("/api/skill-candidates/create", { skillId, runId: runRow.run_id });
-    assert.equal(createRes.status, 200, await createRes.clone().text());
-    const candidate = ((await createRes.json()) as { candidate: { candidateId: string } }).candidate;
-    await evalJs(`document.querySelector('[data-nav-view="workspace"]').click()`);
-    await waitForExpr(`document.querySelector('[data-view-panel="workspace"]')`, 10_000, "workspace view panel");
-    const panel = `document.querySelector('[data-candidate-id="${candidate.candidateId}"]')`;
-    await waitForExpr(`Boolean(${panel}) && ${panel}.textContent.includes('待编辑或回放')`, 15_000, "candidate pending edit");
-    const clickPanelButton = (label: string) => evalJs(
-      `Array.from(${panel}.querySelectorAll('button')).find((b) => b.textContent === ${JSON.stringify(label)}).click()`,
-    );
-    await evalJs(`(() => {
-      const area = document.querySelector('[data-candidate-body]');
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(area, 'Inspect the authorized demo fixture.');
-      area.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
-    await clickPanelButton("保存修订");
-    await waitForExpr(`${panel}.textContent.includes('修订 2')`, 10_000, "revision 2 saved");
-    await fakeModel.queue({ clear: false, scripts: [
-      { kind: "tool_call", toolCall: { name: "workspace_list_files", arguments: {}, id: "demo-shadow-list" } },
-      { kind: "tool_call", toolCall: { name: "workspace_read_file", arguments: { path: "synthetic.txt" }, id: "demo-shadow-read" } },
-      { kind: "tool_call", toolCall: { name: "mail_list_recent", arguments: { limit: 1 }, id: "demo-shadow-mail" } },
-      { kind: "text", text: "Synthetic demo shadow replay answered." },
-    ] });
-    await clickPanelButton("运行影子回放");
-    await waitForExpr(`${panel}.textContent.includes('成功 3 次，失败 0 次')`, 20_000, "shadow replay passed");
-    const smtpBeforeShadow = (await fakeSmtp.stats()).totalReceived;
-    const dbCounts = () => {
-      const db = govReadOnly();
-      try {
-        return {
-          effects: Number(db.prepare("SELECT count(*) AS n FROM effects").get()?.n),
-          approvals: Number(db.prepare("SELECT count(*) AS n FROM approvals").get()?.n),
-          sandboxJobs: Number(db.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.n),
-          memoryNotes: Number(db.prepare("SELECT count(*) AS n FROM memory_notes").get()?.n),
-        };
-      } finally {
-        db.close();
-      }
-    };
-    const dbCountsBefore = dbCounts();
-    await clickPanelButton("晋升…");
-    await waitForExpr(`${panel}.textContent.includes('确认晋升')`, 8_000, "promote confirm shown");
-    await clickPanelButton("确认晋升");
-    await waitForExpr(`${panel}.textContent.includes('已晋升 · 当前 v2')`, 12_000, "promoted v2");
-    await clickPanelButton("回滚…");
-    await waitForExpr(`${panel}.textContent.includes('确认回滚')`, 8_000, "rollback confirm shown");
-    await clickPanelButton("确认回滚");
-    await waitForExpr(`${panel}.textContent.includes('已回滚 · 当前 v1')`, 12_000, "rolled back v1");
-    assert.equal((await fakeSmtp.stats()).totalReceived, smtpBeforeShadow);
-    assert.deepEqual(dbCounts(), dbCountsBefore);
-    mark("D.end");
-
     // ---------- Segment E: deterministic watchdog terminate (desktop) ----------
     mark("E.start");
     await setViewport(1280, 800, false, 1);
@@ -807,7 +741,6 @@ async function main(): Promise<void> {
         flagsUnchanged: true },
       approvalCrash: { staleRevisionStatus: 409, smtpTotalReceived: finalSmtp.totalReceived,
         sameRecordAfterRestart: true, unknownOutcomeLabel: "结果待核对", runtimeEpochStable: true },
-      shadow: { promotedVersion: "v2", rolledBackVersion: "v1", productionSideEffects: 0 },
       watchdog: { terminated: 1, extraModelRequests: 0, steerPreviewSeen: true },
       dreaming: { suggestionsAccepted: 1, suggestionsIgnored: 1, invalidatedByRevoke: 1,
         manualMemoryCreated: true, narrowOverflowOk: overflowOk },

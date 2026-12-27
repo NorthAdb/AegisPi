@@ -60,7 +60,6 @@ try {
         priceVersion: "fixture", inputPerMTokMu: 0, outputPerMTokMu: 0, syntheticFixedUpperMu: 100, syntheticFixedActualMu: 60,
       } }],
   };
-  config.modelSlots.push({ ...config.modelSlots[0]!, pool: "shadow" });
   const noteId = "legacy-memory";
   const schema = (host: AegisHostRuntime) => Number(host.govDb.prepare("PRAGMA user_version").get()?.user_version);
   const legacy = open = await BaselineHost.start(config) as AegisHostRuntime;
@@ -80,17 +79,6 @@ try {
   }
   const entries = (await conversation.entries({ order: "ascending" }, 30, undefined, context)).items;
   assert.ok(entries.length > 0);
-  await model.queue({ scripts: [
-    { kind: "tool_call", modelId, toolCall: { name: "workspace_read_file", arguments: { path: "legacy.txt" }, id: "legacy-read" } },
-    { kind: "text", modelId, text: "Synthetic legacy replay." },
-  ] });
-  const shadow = await legacy.replayShadow({ principalId: "owner", scopeId: "scope:default",
-    parentConversationId: String(conversationId), forkEntryId: entries[0]!.id, candidateSha256: "a".repeat(64),
-    instructions: "Replay the legacy fixture.", recording: {
-      steps: [{ tool: "workspace_read_file", request: { path: "legacy.txt" }, result: "available" }],
-    } });
-  assert.equal(shadow.passed, true);
-  const shadowRow = legacy.govDb.prepare("SELECT * FROM shadow_runs WHERE shadow_run_id = ?").get(shadow.runId);
   const bills = legacy.govDb.prepare("SELECT * FROM budget_reservations ORDER BY request_id").all();
   const ledger = legacy.govDb.prepare("SELECT * FROM budget_accounts ORDER BY account_id").all();
   assert.ok(ledger.some(({ charged_mu }) => Number(charged_mu) > 0));
@@ -209,9 +197,6 @@ try {
     const restored = await host.harness.conversation(conversationId, context);
     assert.ok(restored);
     assert.deepEqual((await restored.entries({ order: "ascending" }, 30, undefined, context)).items, entries);
-    assert.deepEqual(host.govDb.prepare("SELECT * FROM shadow_runs WHERE shadow_run_id = ?").get(shadow.runId), shadowRow);
-    assert.equal(host.reviewShadow({ principalId: "owner", scopeId: "scope:default",
-      runId: shadow.runId, candidateSha256: "a".repeat(64) })?.comparison?.passed, true);
     await host.close();
     open = undefined;
   }
@@ -220,7 +205,7 @@ try {
     commands, snapshots, physicalRequests: 3,
     titleAndSearchWritten: expected >= 15, attachmentWritten: expected >= 16 && baselineVersion === 15,
     restoredPairByteIdentical: baselineVersion < 20, vaultRecoveryBlocked: baselineVersion >= 20,
-    preserved: ["memory", "ledger", "epoch", "Pi trace", "single-session shadow"], node: process.version, sqlite: process.versions.sqlite }));
+    preserved: ["memory", "ledger", "epoch", "Pi trace"], node: process.version, sqlite: process.versions.sqlite }));
 } finally {
   await open?.close();
   await model.stop();

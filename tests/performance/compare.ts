@@ -5,8 +5,8 @@ import type { TestHost } from "../support/test-host.ts";
 // the perf baseline d159900 (checked out at --baseline-dir with this script copied to
 // tests/performance/compare.ts there). Measures what both sides can run (governance
 // DB open, bare fork over 50 history entries, stage-2 browser e2e core metric), what only
-// the candidate has (background-load first token, sandbox warm two-phase, shadow
-// orchestration/watchdog/dreaming/demo are harvested from this round's suite evidence),
+// the candidate has (background-load first token, sandbox warm two-phase,
+// watchdog/dreaming/demo are harvested from this round's suite evidence),
 // then writes the §九 comparison matrix with verdicts.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -576,7 +576,6 @@ async function main(): Promise<void> {
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : undefined;
   };
   const watchdogEvidence = readJson("watchdog-result.json");
-  const shadowEvidence = readJson("shadow-replay-result.json");
   const dreamingEvidence = readJson("dreaming-result.json");
   const sandboxEvidence = readJson("download-and-execute-result.json");
   const demoEvidence = readJson("workflow-demo-evidence.json");
@@ -589,19 +588,6 @@ async function main(): Promise<void> {
       extraModelRequests: reportInner?.["extraModelRequests"],
       threshold: `p50 added <= ${watchdogMedianLimitMs}ms, p95 added <= ${watchdogLimitMs}ms, extra model requests 0`,
     };
-  }
-  if (shadowEvidence) {
-    const reportInner = shadowEvidence["report"] as Record<string, unknown> | undefined;
-    const orchestrated = (reportInner?.["orchestratedMs"] as number[] | undefined) ?? [];
-    const bareFork = (reportInner?.["bareForkMs"] as number[] | undefined) ?? [];
-    if (orchestrated.length) {
-      harvested["shadowOrchestration"] = {
-        samples: orchestrated.length,
-        p95Ms: Math.round(percentile(orchestrated, 0.95)),
-        threshold: "p95 <= 150ms (stage-three capability: no baseline counterpart)",
-        bareForkP95Ms: bareFork.length ? Math.round(percentile(bareFork, 0.95)) : undefined,
-      };
-    }
   }
   if (dreamingEvidence) {
     const jsonLines = (dreamingEvidence["jsonLines"] as Array<Record<string, unknown>> | undefined) ?? [];

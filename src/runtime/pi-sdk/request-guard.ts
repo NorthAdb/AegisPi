@@ -303,9 +303,9 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       inherited.add(priorTaskReqId);
     }
 
-    // 2. For Pi GenerationTask (except isolated shadow-replay forks which pin their own single extension),
+    // 2. For Pi GenerationTask,
     // beforeRequest MUST have completed cleanly and verified lineage.
-    if (info.piTaskName === GenerationTask.definition.name && !isShadowConversation(options.govDb, info.conversationId)) {
+    if (info.piTaskName === GenerationTask.definition.name) {
       const prepared = preparedLineageByTask.get(info.piTaskId);
       preparedLineageByTask.delete(info.piTaskId);
       if (!prepared) {

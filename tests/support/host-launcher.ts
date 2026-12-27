@@ -159,24 +159,6 @@ const hostConfig: AegisHostConfig = {
         syntheticFixedActualMu: 60,
       },
     },
-    {
-      pool: "shadow",
-      slotName: "router",
-      provider: "fake-local",
-      modelId: config.model.routerModelId,
-      baseUrl: config.model.baseUrl,
-      credentialSlotId: "slot:demo-model",
-      contextWindow: 128_000,
-      maxTokens: 1024,
-      outboundAuthorized: true,
-      priceSchedule: {
-        priceVersion: config.model.priceVersion,
-        inputPerMTokMu: 0,
-        outputPerMTokMu: 0,
-        syntheticFixedUpperMu: 100,
-        syntheticFixedActualMu: 60,
-      },
-    },
   ],
 };
 

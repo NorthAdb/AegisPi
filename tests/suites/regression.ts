@@ -323,8 +323,6 @@ const functionalSuites: SuiteSpec[] = [
   { key: "mcp", script: "tests/runtime/mcp.ts", args: browserEvidenceArgs, timeoutMs: 180_000 },
   { key: "download-and-execute", script: "tests/sandbox/download-and-execute.ts", timeoutMs: 20 * 60_000 },
   { key: "background-worker", script: "tests/runtime/background-worker.ts", timeoutMs: 20 * 60_000 },
-  { key: "shadow-replay", script: "tests/runtime/shadow-replay.ts", timeoutMs: 20 * 60_000 },
-  { key: "skill-candidates", script: "tests/runtime/skill-candidates.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
   { key: "dreaming", script: "tests/runtime/dreaming.ts", args: browserEvidenceArgs, timeoutMs: 20 * 60_000 },
 ];
 const demoSuite: SuiteSpec = {

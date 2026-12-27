@@ -200,8 +200,6 @@ jobs:
         run: npm run eval:cognition:ci
       - name: 认知评测回归
         run: node evals/cognition/scoring-regression.ts
-      - name: 影子回放
-        run: node tests/runtime/shadow-replay.ts
       - name: 历史数据库升级
         run: node tests/migration/schema-upgrades.ts
       -
