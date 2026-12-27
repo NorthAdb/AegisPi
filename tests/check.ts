@@ -21,11 +21,13 @@ const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "t
 
 const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
 
+const m6 = ["evals/v5-m6/files.ts","evals/v5-m6/repair.ts","evals/v5-m6/host.ts"];
 const groups = {
+  "v5-m6": ["可信项目原生读改、命令回执与隔离前台",...m6],
   "v5-ci": ["v5 自足增量（独立旧锁与跨版导入另验）",
     "evals/v5-m1/open.ts","evals/v5-m1/missing-price.ts","evals/v5-m1/wire.ts",
     "evals/v5-m2/admission.ts","evals/v5-m2/check.ts","evals/v5-m3/choices.ts",
-    "evals/v5-m5/files.ts","evals/v5-m5/report.ts"],
+    "evals/v5-m5/files.ts","evals/v5-m5/report.ts",...m6],
   "v5-m5": ["受管文件、对账和脚本隔离","evals/v5-m5/files.ts","evals/v5-m5/report.ts",
     "tests/runtime/code-mode.ts","tests/security/tool-image-validation.ts"],
   "v5-m3": ["治理迁移、独立选择与原授权复核（隔离合成数据）",

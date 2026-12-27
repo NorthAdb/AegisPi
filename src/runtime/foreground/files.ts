@@ -60,9 +60,12 @@ function inspect(root:string, name:string, create:boolean) {
   return {entity:"",version:""};
 }
 
-export function nativeFiles(access:Access):ToolRegistration[] {
-  const installed = new Map<string,string>();
-  const pages = new Map<string,string>();
+export function nativeDefinitions() {
+  return [createReadTool(),createWriteTool(),createEditTool()] as ToolRegistration[];
+}
+
+export function nativeFiles(access:Access, state={installed:new Map<string,string>(),pages:new Map<string,string>()}):ToolRegistration[] {
+  const {installed,pages} = state;
   function wrap(tool:ToolRegistration):ToolRegistration {
     const name = tool.name;
     return {...tool,replay:"unsafe",async execute(args,api,context) {
@@ -150,5 +153,5 @@ export function nativeFiles(access:Access):ToolRegistration[] {
       }
     }};
   }
-  return [wrap(createReadTool()),wrap(createWriteTool()),wrap(createEditTool())];
+  return nativeDefinitions().map(wrap);
 }

@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
+import { startFakeModelServer } from "../../tests/fakes/client.ts";
+import { openCognitiveFixture, owner, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
+import { createProjectStore } from "../../src/governance/project-store.ts";
+
+import { projectSources } from "../../src/runtime/project-sources.ts";
+import { directoryPin, managedRecord } from "../../src/governance/managed-directory.ts";
+
+const dir = mkdtempSync(join(tmpdir(),"m6-host-"));
+const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
+const vault = join(dir,"vault");
+mkdirSync(vault);
+writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
+writeFileSync(join(root,"amount.test.cjs"),"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs'),99));");
+const fake = await startFakeModelServer(join(dir,"fake"));
+try {
+  const app = await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
+  try {
+    const {host,origin} = app;
+    const db = host.govDb;
+    let cookie = "";
+    async function post(endpoint:string,body:object,status=200,extra={}) {
+      const res = await fetch(origin+"/api/"+endpoint,{method:"POST",
+        headers:{origin,cookie,...extra,"content-type":"application/json"},body:JSON.stringify(body)});
+      if (!cookie) cookie = res.headers.get("set-cookie")!.split(";")[0]!;
+      const data = await res.json();
+      assert.equal(res.status,status,endpoint+JSON.stringify(data));
+      return data;
+    }
+    await post("auth/login",{token:tokens.owner});
+
+    const {projectId} = await post("projects/save",{action:"create",receipt:"new",name:"Repair",goal:"check"});
+    const conv = await host.createManagedConversation();
+    const conversationId = String(conv.id), runtimeEpoch = host.runtimeEpoch;
+    const id = {...owner,conversationId,runtimeEpoch};
+    const {sources} = await post("projects/search",{kind:"conversation",exactId:conversationId});
+    await post("projects/save",{action:"link",receipt:"link",projectId,expectedRevision:1,
+      source:{kind:"conversation",id:conversationId,version:sources[0].version}});
+    const can = (name:string)=>host.canUseTool(conversationId,name);
+    assert(!can("read"));
+    const store = createProjectStore(db,()=>true,projectSources(host,owner));
+    // This isolated scope explicitly allows the candidate. Production ACLs stay untouched.
+    const names = ["read","edit","write","project_test"];
+    const installed = JSON.parse(String(db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=?").get(owner.scopeId)!.allowed_tools_json));
+    db.prepare("UPDATE scopes SET allowed_tools_json=? WHERE scope_id=?").run(JSON.stringify([...installed,...names]),owner.scopeId);
+    assert(!can("read"));
+    const chatKey = "local-request";
+    const selection = {projectId,revision:2,root,write:true,includeFuture:true,trust:"once",results:true};
+    const preview = {conversationId,runtimeEpoch,selection:{...selection,mode:"directoryPreview"}};
+    await post("projects/context",preview,409,{"x-forwarded-for":"127.0.0.1"});
+    const {directory} = await post("projects/context",preview);
+    assert(directory.user && directory.interpreter);
+    const allow = {...selection,mode:"directoryAllow",read:true,disclose:true,fingerprint:directory.fingerprint};
+    await post("projects/context",{conversationId,runtimeEpoch,selection:allow},409);
+    const browser = process.argv.includes("--browser") ?
+      await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
+    try {
+    if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
+    assert(!can("read"));
+    const calls = [["project_test",{file:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
+      ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["project_test",{file:"amount.test.cjs"}]] as const;
+    await fake.queue({scripts:[...calls.map(([name,args],i)=>({kind:"tool_call" as const,modelId:router,
+      toolCall:{name,id:"call"+i,arguments:JSON.parse(JSON.stringify(args))}})),{kind:"text",modelId:router,text:"end"}]});
+    if (browser) {
+      const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
+      const page = browser.cdp;
+      const equals = cookie.indexOf("=");
+      await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
+      await page.send("Network.setCookie",{url:origin,name:cookie.slice(0,equals),value:cookie.slice(equals+1),httpOnly:true});
+      await page.send("Page.navigate",{url:origin});
+      await page.waitFor("!!document.querySelector('[data-nav-view=chat]')");
+      if (!await page.evalJs("document.querySelector('[data-chat-input]')!==null"))
+        await clickConsole(page,"[data-nav-view=chat]");
+      await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
+      await clickConsole(page,"[data-chat-input]");
+      await page.send("Input.insertText",{text:"check amount"});
+      await clickConsole(page,"[data-chat-project] summary");
+      const panel = "[data-managed-files]";
+      await clickConsole(page,panel+" summary");
+      await clickConsole(page,panel+" input");
+      await page.send("Input.insertText",{text:root});
+      assert.equal(await page.evalJs("document.querySelector('[data-managed-files] select').value"),"");
+      await page.evalJs("(()=>{const s=document.querySelector('[data-managed-files] select');s.value='once';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+      await clickConsole(page,panel+" input[type=checkbox]");
+      await clickConsole(page,panel+" button");
+      await page.waitFor("document.body.innerText.includes('联网、花费或发布')");
+      await clickConsole(page,panel+" button");
+      await page.waitFor("document.querySelector('[data-managed-files] summary')?.innerText.includes('可信本机')");
+      await clickConsole(page,"[data-action=send-chat]");
+      await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
+    } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:"check amount"});
+    await conv.waitForIdle(ctx);
+    assert(names.every(can));
+    for (const other of ["workspace_read_file","workspace_write_managed","managed_read","codemode","run_worker","bash"])
+      assert(!can(other),other);
+    const results = (await conv.context(ctx)).messages.filter(m=>m.role==="toolResult");
+    const outputs = results.map(r=>r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join(""));
+    console.log(outputs);
+    assert.deepEqual(results.map(r=>r.toolName),calls.map(c=>c[0]));
+    assert(results.every(r=>!r.isError));
+    assert.equal(JSON.parse(outputs[0]!).tap.failed,1);
+    assert.equal(JSON.parse(outputs[3]!).tap.passed,1);
+    assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = 99;");
+    await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"other",content:"again"},409);
+    const pin = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
+    store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:3,
+      choice:{kind:"revoke",grantId:pin.local!.delegate}});
+    assert(!can("project_test"));
+    } finally { await browser?.close(); }
+  } finally { await app.close(); }
+} finally { await fake.stop(); rmSync(root,{recursive:true,force:true}); }

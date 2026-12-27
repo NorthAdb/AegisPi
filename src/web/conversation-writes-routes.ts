@@ -1,3 +1,6 @@
+import { directConsole } from "./local-request.ts";
+import { beginLocalSubmission } from "../runtime/foreground/lease.ts";
+import { directoryPin, managedRecord } from "../governance/managed-directory.ts";
 import { writeAuditEvent } from "../governance/db.ts";
 import { referenceFile } from "../runtime/directory-console.ts";
 import { analysisOnly, restrictToAnalysis, setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
@@ -176,6 +179,18 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
         body.content = "请用 managed_read 核对引用版本 "+ref+"\n"+body.content;
       } catch { return c.json({ok:false,code:"managed_version_changed"},409); }
     }
+    const source = managedRecord(config.host.govDb,body.runtimeEpoch,convIdStr);
+    if (source && directoryPin(source).local) {
+      const id = {runtimeEpoch:body.runtimeEpoch,conversationId:convIdStr,principalId:session.principalId,
+        scopeId:config.host.config.defaultScopeId ?? "scope:default"};
+      if (!directConsole(config,c.env,c.req.raw) || !verifyActiveEpochConversationAccess(convIdStr,session.principalId) ||
+          id.runtimeEpoch!==config.host.runtimeEpoch || body.whenBusy || analysisOnly(config.host.govDb,id) ||
+          workspacePaused(config.host.govDb,id)) return c.json({ok:false,code:"local_unavailable"},403);
+      try {
+        const lease = beginLocalSubmission(config.host.govDb,id,session.tokenDigest,body.chatKey.trim());
+        if (!config.host.canUseTool(convIdStr,"read")) { lease.close(); throw Error("local_unavailable"); }
+      } catch { return c.json({ok:false,code:"local_unavailable"},409); }
+    }
     const res = await config.host.submitChatCommand({
       principalId: session.principalId,
       runtimeEpoch: body.runtimeEpoch.trim(),
@@ -254,7 +269,8 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
         !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId)) return c.json({ ok: false }, 403);
     if (body.analysis !== undefined) {
       if (body.analysis !== true || body.paused !== undefined) return c.json({ok:false},400);
-      if ((await host.readConversationMessages(owner.conversationId)).length ||
+      const directory = managedRecord(host.govDb,owner.runtimeEpoch,owner.conversationId);
+      if ((directory && directoryPin(directory).local) || (await host.readConversationMessages(owner.conversationId)).length ||
           host.govDb.prepare("SELECT 1 FROM chat_commands WHERE runtime_epoch=? AND conversation_id=? LIMIT 1")
             .get(owner.runtimeEpoch,owner.conversationId) ||
           !verifyActiveEpochConversationAccess(owner.conversationId, owner.principalId) ||

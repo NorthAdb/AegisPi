@@ -1,3 +1,4 @@
+import { directConsole } from "./local-request.ts";
 import { bodyLimit } from "hono/body-limit";
 import { projectConsole, ProjectError } from "../runtime/project-console.ts";
 import { createHandoffs } from "../runtime/project-handoff.ts";
@@ -30,7 +31,7 @@ export function registerProjects(app: WebApp, services: RouteServices, credentia
       if (!current()) return c.json({ ok: false, error: "unauthorized" }, 401);
       try {
         const result = await projectConsole(config.host, session.principalId, current, [...credentials, token!], operation, input,
-          (project,fields,authority) => handoff(project,fields,session.tokenDigest,nowFn(),authority),session.tokenDigest,config.cognitive?.quoteCheck,c.req.raw.signal);
+          (project,fields,authority) => handoff(project,fields,session.tokenDigest,nowFn(),authority),session.tokenDigest,config.cognitive?.quoteCheck,c.req.raw.signal,directConsole(config,c.env,c.req.raw));
         return c.json({ ok: true, ...result });
       } catch (error) {
         if (error instanceof ProjectError) return c.json({ ok: false, error: error.message }, error.status);

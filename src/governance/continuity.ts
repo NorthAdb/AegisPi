@@ -64,6 +64,8 @@ export function changeChoice(db: DatabaseSync, owner: ProjectOwner, projectId: s
   }
   if (choice.kind === "bind") {
     const key = entity(choice.root);
+    if (db.prepare("SELECT 1 FROM directory_bindings WHERE project_id=? AND root=? AND entity=? AND detached_at IS NULL")
+      .get(projectId,choice.root,key)) return;
     const update = db.prepare(`UPDATE directory_bindings SET root=?,entity=?,generation=generation+1
       WHERE project_id=? AND detached_at IS NULL`).run(choice.root,key,projectId);
     if (!update.changes) db.prepare("INSERT INTO directory_bindings VALUES(?,?,?,?,?,?,1,NULL)")
@@ -106,6 +108,7 @@ export function changeChoice(db: DatabaseSync, owner: ProjectOwner, projectId: s
     .run(grant,principalId,scopeId,epoch,projectId,binding?.id ?? null,binding?.generation ?? null,operation,
       purpose(choice),read,disclosure,accountKey(choice.account),choice.version,Number(choice.includeFuture),
       revision,now,choice.expiresAt ?? null);
+  return grant;
 }
 
 export type ChoiceUse = Scope & ProjectOwner & {projectId:string; ordinary:boolean; now:number};

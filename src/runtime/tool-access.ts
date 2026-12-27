@@ -1,8 +1,9 @@
+import { currentLocalSubmission } from "./foreground/lease.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Context } from "@earendil-works/pi-ai";
 import { hasInteractiveConversation, hasProductionConversation } from "../governance/conversation-authority.ts";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
-import { managedRecord } from "../governance/managed-directory.ts";
+import { directoryPin, managedRecord } from "../governance/managed-directory.ts";
 import { checkSourceReadAuthorized, managedAccess, getWorkerExecutionRoot } from "../governance/policy.ts";
 import { isCustomMcpToolName, type CustomMcpRegistry } from "./custom-mcp-registry.ts";
 import { CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME } from "./code-mode.ts";
@@ -33,6 +34,15 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
     if (name === "tool_search") return true;
     const analysis = analysisOnly(db, auth);
     const foreground = () => hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
+    const directory = managedRecord(db,auth.runtimeEpoch,id);
+    if (directory && directoryPin(directory).local) {
+      const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+      return ["read","write","edit","project_test"].includes(name) && !nested && !analysis && foreground() &&
+        config.egressPolicy?.stage===3 && config.standardProfile?.()===true && !!target?.outboundAuthorized &&
+        scopeAllows(db,auth.scopeId,name) && !!currentLocalSubmission(db,auth) &&
+        !!managedAccess(db,auth,target,Date.now(),name!=="read");
+    }
+    if (["read","write","edit","project_test"].includes(name)) return false;
     if (name.startsWith("managed_")) {
       const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
       const writing = name==="managed_create";
@@ -40,7 +50,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
         scopeAllows(db,auth.scopeId,name) && !!managedAccess(db,auth,target,config.now?.() ?? Date.now(),writing);
     }
     if (["workspace_read_file","workspace_list_files","workspace_write_managed","run_worker"].includes(name) &&
-        managedRecord(db,auth.runtimeEpoch,id)) return false;
+        directory) return false;
     if (isCustomMcpToolName(name)) {
       const selection = mcp()?.select(name, auth);
       return !!selection && !analysis && (!nested || selection.tool.readOnly);

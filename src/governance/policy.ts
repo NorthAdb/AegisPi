@@ -736,9 +736,20 @@ function collectRecordedSourceReadAuthority(
     const access = managedAccess(db,{principalId:params.principalId,scopeId:params.scopeId,
       conversationId:src.conversation_id,runtimeEpoch:src.runtime_epoch},params.vaultDestination,now);
     const parent = managedRecord(db,src.runtime_epoch,src.conversation_id);
-    const validFile = access && parent && (src.source_type==="managed_directory" ? src.record_id===parent.record_id :
-      src.parent_source_ids_json===JSON.stringify([parent.record_id]) &&
-      workspaceAuthorities.get(db)?.validateManagedFile?.(access.root,parent.content_digest,src));
+    let validFile = false;
+    if (access && parent) {
+      if (src.source_type==="managed_directory") validFile = src.record_id===parent.record_id;
+      else if (src.parent_source_ids_json===JSON.stringify([parent.record_id])) {
+        const {local,binding,version} = access.pin;
+        if (local && src.source_type==="native_file") validFile = access.pin.future;
+        else if (local && src.source_type==="local_test" && local.result) {
+          const target = params.vaultDestination;
+          validFile = !target || !!selectChoice(db,{principalId:params.principalId,scopeId:params.scopeId,
+            projectId:parent.source_id,binding,version,operation:"result",target,ordinary:true,now},
+            {grantId:local.result,version})?.disclosureId;
+        } else if (!local) validFile = !!workspaceAuthorities.get(db)?.validateManagedFile?.(access.root,parent.content_digest,src);
+      }
+    }
     if (!validFile || !access || (params.destinationConversation && params.destinationConversation!==src.conversation_id) ||
         (params.pinnedChoice && params.pinnedChoice!==access.pin.disclose)) {
       return {ok:false,code:"source_read_revoked",blockedSource:{sourceType:src.source_type,sourceId:"",title:""},

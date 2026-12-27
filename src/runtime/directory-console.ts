@@ -1,3 +1,8 @@
+import { authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
+import { localAccount } from "./foreground/project-test.ts";
+import { interpreter } from "./foreground/environment.ts";
+import { userInfo } from "node:os";
+import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { sha256Hex } from "../governance/canonical.ts";
@@ -30,16 +35,22 @@ export function referenceFile(host:AegisHostRuntime, id:Identity, ref:unknown) {
 }
 
 export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof createProjectStore>,auth:Identity,
-  projectId:string,revision:number,linkId:string,session:string,request?:Record<string,unknown>) {
+  projectId:string,revision:number,linkId:string,session:string,request?:Record<string,unknown>,direct=false) {
   const {config,govDb:db} = host;
   const {runtimeEpoch,conversationId} = auth;
   const source = managedRecord(db,runtimeEpoch,conversationId);
   const denied = ():never=>{throw new ProjectError(409,"directory_changed");};
   if (request && (request.projectId!==projectId || request.revision!==revision)) return denied();
   const base = {projectId,expectedRevision:revision,receipt:randomUUID(),action:"continuity" as const};
+  const localAvailable = direct && localScope(db,auth.scopeId) && !analysisOnly(db,auth) && !workspacePaused(db,auth);
   if (source) {
     if (source.source_id!==projectId) return denied();
     const pin = directoryPin(source);
+    if (pin.local && request?.mode==="directoryPulse") {
+      if (!localAvailable) return denied();
+      const active = pulse(db,auth,session);
+      return {active,lastTest:active ? currentLocalSubmission(db,auth)?.lastTest : undefined};
+    }
     if (request?.mode==="directoryFiles") {
       if (!host.canUseTool(conversationId,"managed_find")) return denied();
       const {files} = currentFiles(host,auth);
@@ -50,11 +61,15 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     }
     if (request) {
       const grantId = request.mode==="directoryStopWrite" ? pin.write : request.mode==="directoryStopRead" ? pin.read :
-        request.mode==="directoryStopDisclosure" ? pin.disclose : undefined;
+        request.mode==="directoryStopDisclosure" ? pin.disclose :
+        request.mode==="directoryStopDelegate" ? pin.local?.delegate :
+        request.mode==="directoryStopResult" ? pin.local?.result : undefined;
       if (!grantId) return denied();
       store.save(auth,{...base,choice:{kind:"revoke",grantId}});
       return;
     }
+    if (pin.local) return {bound:true,local:true,remember:pin.local.remember,results:!!pin.local.result,
+      active:localAvailable && host.canUseTool(conversationId,"read"),future:true,write:false};
     return {bound:true,active:host.canUseTool(conversationId,"managed_read"),write:host.canUseTool(conversationId,"managed_create"),
       future:pin.future};
   }
@@ -64,8 +79,12 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       db.prepare("SELECT 1 FROM chat_commands WHERE runtime_epoch=? AND conversation_id=?").get(runtimeEpoch,conversationId))
     return request ? denied() : undefined;
   const target = {provider:slot.provider,modelId:slot.modelId,baseUrl:slot.baseUrl,slotName:"router"};
-  if (!request) return {bound:false,target};
+  if (!request) return {bound:false,target,localAvailable};
   const {mode,write,includeFuture,root} = request;
+  const local = request.trust==="once" || request.trust==="remember" ?
+    {account:localAccount(),results:request.results===true,remember:request.trust==="remember"} : undefined;
+  if (request.trust!==undefined && (!local || !localAvailable || write!==true || includeFuture!==true ||
+      typeof request.results!=="boolean")) return denied();
   if (typeof root!=="string" || typeof write!=="boolean" || typeof includeFuture!=="boolean" ||
       (write && (!includeFuture || !scopeAllows(db,auth.scopeId,"managed_create"))) ||
       (mode!=="directoryPreview" && mode!=="directoryAllow")) return denied();
@@ -74,12 +93,14 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     if (!config.vaultWorkspace?.managedRoot(canonical)) return denied();
     const stat = lstatSync(canonical,{bigint:true});
     const fingerprint = sha256Hex(JSON.stringify([session,auth,linkId,projectId,revision,canonical,
-      String(stat.dev),String(stat.ino),String(stat.birthtimeNs),target,write,includeFuture]));
-    if (mode==="directoryPreview") return {fingerprint,root:canonical,target};
+      String(stat.dev),String(stat.ino),String(stat.birthtimeNs),target,write,includeFuture,local ?? null]));
+    if (mode==="directoryPreview") return {fingerprint,root:canonical,target,...(local ? {interpreter,user:userInfo().username} : {})};
+    if (local && request.acceptAccountRisk!==true) return denied();
     if (request.fingerprint!==fingerprint || request.read!==true || request.disclose!==true) return denied();
     const version = includeFuture ? fingerprint :
       managedFiles(canonical,"snapshot",config.vault.registeredSecretMarkersForAudit()).snapshot();
     store.save(auth,{...base,choice:{kind:"directory",root:canonical,runtimeEpoch,conversationId,linkId,target,
-      write,includeFuture,version,expiresAt:(config.now?.() ?? Date.now())+7*86400000}});
+      write,includeFuture,version,...(local ? {local} : {}),expiresAt:(config.now?.() ?? Date.now())+7*86400000}});
+    if (local && !local.remember) authorizeOnce(db,auth,session);
   } catch { return denied(); }
 }

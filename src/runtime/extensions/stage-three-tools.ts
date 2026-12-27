@@ -1,3 +1,4 @@
+import { localTools } from "./local-tools.ts";
 import { managedTools } from "./managed-tools.ts";
 import { scopeAllows } from "../tool-access.ts";
 import { workspacePaused } from "../../governance/conversation-workspace.ts";
@@ -290,7 +291,7 @@ export function createStageThreeTools(
 
   return {
     authorize: stageThreeAuthority,
-    tools: [...managedTools(options,resolveAuth,nowFn), ...stageThreeReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool],
+    tools: [...localTools(options,resolveAuth), ...managedTools(options,resolveAuth,nowFn), ...stageThreeReadTools, listRecentMailTool, sandboxJobTool, memorySaveTool],
     webTools,
   };
 }

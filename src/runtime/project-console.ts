@@ -42,7 +42,7 @@ const actions: Record<"list" | "detail" | "save" | "search" | "highlight" | "han
 
 export function projectConsole(host: AegisHostRuntime, principalId: string, current: () => boolean,
   consoleSecrets: readonly string[], operation: keyof typeof actions, input: unknown,
-  handoff: HandoffAction, session:string, quoteCheck?: QuoteCheck, signal?: AbortSignal) {
+  handoff: HandoffAction, session:string, quoteCheck?: QuoteCheck, signal?: AbortSignal, direct=false) {
   const owner = { principalId, scopeId: host.config.defaultScopeId ?? "scope:default" };
   const access = projectSources(host,owner);
   const store = createProjectStore(host.govDb, (target, action) =>
@@ -86,7 +86,7 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     const directoryAction = typeof request?.mode==="string" && request.mode.startsWith("directory");
     if (directoryAction && request?.root) guard(request.root);
     const directory = directoryConsole(host,store,{...owner,conversationId,runtimeEpoch},project.projectId,
-      project.revision,source.linkId,session,directoryAction ? request : undefined);
+      project.revision,source.linkId,session,directoryAction ? request : undefined,direct);
     if (directoryAction) return {directory};
     const continuation = projectContinuation(host,store,project,owner,conversationId,source.linkId,session,guard,selection);
     if (selection !== undefined) return {context:null};

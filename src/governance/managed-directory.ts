@@ -6,11 +6,13 @@ import type { ConversationSourceRow, VaultDestination } from "./policy.ts";
 
 export type DirectoryChoice = {
   kind:"directory"; root:string; linkId:string; runtimeEpoch:string; conversationId:string;
+  local?:{account:{machine:string;user:string};results:boolean;remember:boolean};
   target:VaultDestination; write:boolean; includeFuture:boolean; version:string; expiresAt:number;
 };
 type Pin = {
   binding:{id:string;generation:number}; linkId:string; read:string; write?:string; disclose:string;
   version:string; future:boolean;
+  local?:{delegate:string;result?:string;remember:boolean};
 };
 
 export function managedRecord(db:DatabaseSync, epoch:string, conversation:string) {
@@ -23,18 +25,21 @@ export function grantDirectory(db:DatabaseSync, id:Identity, projectId:string, r
   const row = db.prepare("SELECT binding_id,generation FROM directory_bindings WHERE project_id=? AND detached_at IS NULL").get(projectId)!;
   const binding = {id:String(row.binding_id),generation:Number(row.generation)};
   const {version,includeFuture,expiresAt,linkId} = choice;
-  function grant(operation:"read"|"write"|"disclose") {
-    const target = operation==="disclose" ? choice.target : undefined;
-    changeChoice(db,id,projectId,revision,{kind:"grant",operation,binding,version,includeFuture,expiresAt,target},now);
-    return selectChoice(db,{...id,projectId,binding,version,operation,target,ordinary:true,now})!.grantId;
+  function grant(operation:"read"|"write"|"disclose"|"delegate"|"result") {
+    const target = operation==="disclose" || operation==="result" ? choice.target : undefined;
+    const account = operation==="delegate" ? choice.local?.account : undefined;
+    return changeChoice(db,id,projectId,revision,{kind:"grant",operation,binding,version,includeFuture,
+      expiresAt,target,account},now)!;
   }
-  const metadata:Pin = {binding,linkId,version,future:includeFuture,read:grant("read"),disclose:grant("disclose"),
+  const local = choice.local && {delegate:grant("delegate"),remember:choice.local.remember,
+    ...(choice.local.results ? {result:grant("result")} : {})};
+  const metadata:Pin = {binding,linkId,version,future:includeFuture,...(local ? {local} : {}),read:grant("read"),disclose:grant("disclose"),
     ...(choice.write ? {write:grant("write")} : {})};
   return {metadata,contentDigest:sha256Hex(canonicalJson(metadata))};
 }
 
 export function isManagedSource(type:string) {
-  return type==="managed_directory" || type==="managed_input" || type==="managed_artifact";
+  return type==="managed_directory" || type==="managed_input" || type==="managed_artifact" || type==="native_file" || type==="local_test";
 }
 export function directoryPin(src:ConversationSourceRow):Pin {
   const pin = JSON.parse(src.metadata_json);

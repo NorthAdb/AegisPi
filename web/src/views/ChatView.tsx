@@ -422,6 +422,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         void onSubmitted(selectedConversationId, epoch).catch(() => {});
       } else {
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
+          res.data.code === "local_unavailable" ? "可信本机授权不可用或本次任务已结束。请核对回执，另开受管对话继续。" :
           res.data.code === "managed_version_changed" ? "文件版本或权限已变化，请移除引用并重新选择。" :
           res.data.code === "model_image_input_unverified" ? "当前模型尚未核验图片输入。可移除图片后发送。" :
           `提交失败：${res.data.message ?? "本机暂时无法受理，请重试。"}`);
