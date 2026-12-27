@@ -1,5 +1,7 @@
 # ADR-0030 · 持续许可、项目背景与跨重启接续
 
+> **v5.0 后续裁决（待实施）。** M7.5 起产品档位按 [0032](0032-v5-product-retirement.md) 退出，v25 → v26 仅为 M3 记录。[0033](0033-v5-fresh-install.md) 接替跨版迁移与回退。当前许可、原依据、单次确认、持续选择和撤权继续分别验证。
+
 **2026-12-26 采纳，目标 v5.0，M3a 已验存储和配对恢复，M3b 已验内部许可和原依据，[M4](../planning/V5-IMPLEMENTATION.md#m4-evidence) 在标准档接入普通项目背景，[M5](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入普通目录，本机委托仍未开放。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
 
 **实施与精简验收。** [M3a 隔离验证](../planning/V5-IMPLEMENTATION.md#m3a-evidence)与 [M3b 原依据复核](../planning/V5-IMPLEMENTATION.md#m3b-evidence)。[V25](../planning/V5-IMPLEMENTATION.md#trim3)区分新执行的持久选择、临时确认和原请求证据。见[撤权时序](../planning/V5-PROPOSAL.md#fig5a)和[按项目接续](../planning/V5-PROPOSAL.md#fig7)。[V26](../planning/V5-IMPLEMENTATION.md#trim4)合并接续操作，仍分开核实摘要与原句的用途。

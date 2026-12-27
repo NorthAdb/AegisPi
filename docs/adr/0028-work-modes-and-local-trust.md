@@ -1,5 +1,7 @@
 # ADR-0028 · 工作方式、原生文件与本机账户委托
 
+> **v5.0 后续裁决（待实施）。** M7.5 起由 [0032](0032-v5-product-retirement.md) 接替产品分档和数字阶段，补充本机忙时拒绝、租约与恢复条件。三种工作方式及账户级风险边界不变。
+
 **2026-12-26 采纳，目标 v5.0，可信本机入口尚未开放。** 对应 D5、D6 和 D3 的操作边界。在标准档显式委托的前台路径，为 [0004](0004-stage3-workspace-and-boundaries.md)、[0008](0008-v3-runtime-boundary-and-cross-platform-governance.md) 与 [工程约束](../../AGENTS.md) §4 定义有限例外。严格档、现有受管工具、后台与隔离合同不放宽。本机入口在验收前保持关闭。[共同门槛](../README.md#v5-adrs)
 
 **实施与精简验收。** [V27–V29](../planning/V5-IMPLEMENTATION.md#trim5)分别检查受管、可信与 Web 的重复路径。[M2](../planning/V5-IMPLEMENTATION.md#m2-evidence)只证明隔离夹具，用户入口仍关闭。移除同义工具不改变旧会话解释、受管与隔离边界。按[工具选择流程](../planning/V5-PROPOSAL.md#fig2a)分别复验模型直接调用、按需发现、嵌套与恢复。可信文件按需安装原生工厂，不能随文件工具附带另一条 Shell。受管入口遗留的执行位置参数不能代替真实许可。

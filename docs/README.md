@@ -27,20 +27,23 @@
 
 ### v5.0 架构裁决与放行条件
 
-**[v5.0 实施任务书](planning/V5-IMPLEMENTATION.md)已完成 [M2 隔离验证](planning/V5-IMPLEMENTATION.md#m2-evidence)，[M3a 治理升级与恢复](planning/V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b 原授权复核](planning/V5-IMPLEMENTATION.md#m3b-evidence)。** [接手边界](planning/V5-IMPLEMENTATION.md#latitude) · [M0–M8 依赖与顺序](planning/V5-IMPLEMENTATION.md#batches) · [逐批精简 V25–V29](planning/V5-IMPLEMENTATION.md#reduction) · [M7.5 架构收敛 V30](planning/V5-IMPLEMENTATION.md#m75) · [三项独立验收](planning/V5-IMPLEMENTATION.md#tasks) · [测试复用](planning/V5-IMPLEMENTATION.md#tests) · [切换与回退](planning/V5-IMPLEMENTATION.md#rollback)
+**当前进度**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
 
-**[M4 工具和项目接续](planning/V5-IMPLEMENTATION.md#m4-evidence)已有隔离证据。** 标准档可按项目继续，复用[工具选择](planning/V5-PROPOSAL.md#fig2a)。[M5 受管文件与纯计算](planning/V5-IMPLEMENTATION.md#m5-evidence)已接入隔离候选。M6 本机委托尚未接入。按[Pi 与宿主分工](planning/V5-IMPLEMENTATION.md#pi-ownership)逐批替换，M7.5 核对[全仓 18 项](planning/V5-IMPLEMENTATION.md#cost-map)、[历史退出计划](planning/V5-IMPLEMENTATION.md#retirement)与[测试覆盖](planning/V5-IMPLEMENTATION.md#coverage)。历史退役另行裁决。
+M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 批 0 已确定单一入口与全新安装路线，批 1–6 和 M8 未执行。现有代码仍有旧档位与升级桥。
 
-**架构已定稿。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
+**原方案与前置证据。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
-**2026-12-26　四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+**2026-12-26　首批四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。后续 0031–0033 在各自范围接替旧条款。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
 
 | 决议与责任 | 取舍 | 实施后必须证明 |
 |---|---|---|
-| [0027 · 宿主、SDK 与执行环境](adr/0027-pi-sdk-and-execution-environment.md) · D1、D5 | AegisPi 唯一主应用，六包直接升 1.12.0，单 Durable，Node 加命令保护，首版不引入 pi-env | H8 目录、费用、凭据及误开保护，H4 双端回收，0026、真实压缩与 v26 配对恢复 |
+| [0027 · 宿主、SDK 与执行环境](adr/0027-pi-sdk-and-execution-environment.md) · D1、D5 | AegisPi 唯一主应用，六包直接升 1.12.0，单 Durable，Node 加命令保护，首版不引入 pi-env | H8 目录、费用、凭据及误开保护，H4 双端回收，0026、真实压缩与同构建配对恢复 |
 | [0028 · 工作方式与本机信任](adr/0028-work-modes-and-local-trust.md) · D3、D5、D6 | 默认受管、显式本机、隔离模板。单对话一套文件工具，复用认证与四视图 | H2 精确编辑、H4 真实修复与复跑、H9 撤权，冷启动与跨对话切换 |
 | [0029 · 计算与工具结果](adr/0029-computation-and-tool-results.md) · D2、D7 | 标准前台默认纯计算，统一能力判断，运行中仅状态，结束后返回有界结果 | H3 计算、H5 正常资料与机密、H7 长循环及压缩，H1 独立交付 |
-| [0030 · 持续许可与项目接续](adr/0030-project-continuity-and-grants.md) · D3、D4 | 治理库 v26，普通背景和目录显式复用，旧许可不升格，沿用 0026 | H6 跨周重启与变更失效，H9 同槽异用、混合来源及崩溃恢复 |
+| [0030 · 持续许可与项目接续](adr/0030-project-continuity-and-grants.md) · D3、D4 | M3 治理库 v26，普通背景和目录显式复用，旧许可不升格，沿用 0026 | H6 跨周重启与变更失效，H9 同槽异用、混合来源及崩溃恢复 |
+| [0031 · Watchdog](adr/0031-watchdog-latency.md) | 60 对增量延迟，M7 起执行 | 独立判定、物理请求与功能反例 |
+| [0032 · 产品退役](adr/0032-v5-product-retirement.md) | 单一装配、四视图、取消档位与旧实验入口 | 未配置受限、旧参数拒绝、实际权限与效果 |
+| [0033 · 全新安装](adr/0033-v5-fresh-install.md) | 退出旧版导入及升级门禁 | 当前构建双端备份恢复、错版无损拒绝 |
 
 **三个结果逐项放行。** 无 Docker、无 Shell 交付复读正确的四文件报表。显式本机委托后独立重现、修复并复跑原测试。隔周重启后新对话按最新项目事实接续，撤权不复活。缺一项即不按 v5.0 放行。已授权普通流程以零重复确认、零人工代跑为目标。泄露、越权、误覆盖、预算突破、重复副作用、无法控制的进程残留或伪报验证均单独阻断。
 
@@ -77,7 +80,7 @@
 
 ## 架构决策
 
-[v5 目标决议 0027–0030](#v5-adrs) 与当前实现分列。下表以 v4.1.0 及已合并的 0026 为准。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+[v5 目标决议 0027–0033](#v5-adrs) 与当前实现分列。下表保留 v4.1.0 及已合并的 0026 基线。v5.0 的替代范围见上表，0032、0033 已采纳待实施。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 
@@ -86,7 +89,7 @@
 | [0019 Pi 升级与成对回退](adr/0019-pi-sdk-upgrade.md) | 版本条款由 0027 接替 | v4 发行基线的 Pi 家族与 chord 锁定 1.10.0。用旧程序验证配对备份，旧版禁止直接打开迁移后的执行库。 |
 | [0020 模型出口](adr/0020-model-egress.md) | 现行有效 | 只暴露受控调用与元数据查询。SDK 新增接口不自动开放。 |
 | [0008 Pi 适配与宿主数据](adr/0008-v3-runtime-boundary-and-cross-platform-governance.md) | 部分被替代 | 保留适配边界、长期数据归属和跨平台治理。测试路径按 0016，SDK 版本按 0019。 |
-| [0010 模型目录与工作台](adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) | 现行有效 | 区分标准档与严格档，核对模型切换和共享事件。出口方法另受 0020 限制。 |
+| [0010 模型目录与工作台](adr/0010-v3-1-standard-provider-catalog-and-ux-hardening.md) | v4 有效，v5 档位由 0032 接替 | 区分标准档与严格档，核对模型切换和共享事件。出口方法另受 0020 限制。 |
 | [0018 私有包版本](adr/0018-private-package-versions.md) | 现行有效 | 包版本跟随产品基线，文中的 4.0.0 是当次变更值。实际构建以提交为准。 |
 | [0002 v2 工程迁移](adr/0002-v2-pi-durable-migration.md) | 部分被替代 | 保留原生 TypeScript 与隔离原则。分支切换已结束，Pi 版本按 0019。 |
 | [0001 模型请求的归属](adr/0001-model-path-pi-host-execution.md) | 部分被替代 | 容器提议、宿主执行。Pi 1.5.2 与当时的实施状态仅作背景，版本及出口见 0019、0020。 |
@@ -122,7 +125,7 @@
 |---|---|---|
 | [0005 Web 界面与可访问性](adr/0005-web-elanor-native-ui.md) | 现行有效 | 连同 v4 补遗使用。改布局时保留可观察行为、主题和键盘操作。 |
 | [0009 Docker 测试生命周期](adr/0009-week2-docker-test-lifecycle.md) | 现行有效 | 按本轮标识回收容器和卷，复查残留。现行测试入口见 0016。 |
-| [0016 按功能组织测试](adr/0016-functional-test-layout.md) | 现行有效 | 历史合同按原提交核对，当前命令见[测试指南](../tests/README.md)。 |
+| [0016 按功能组织测试](adr/0016-functional-test-layout.md) | 旧版门禁按 0033 退出 | 历史合同按原提交核对，当前命令见[测试指南](../tests/README.md)。 |
 | [0017 沙箱与 Watchdog 性能](adr/0017-performance-targets.md) | 部分被替代 | 暖沙箱目标及 Watchdog 采样条件保留，v5 M7 起增量上限见 0031。 |
 | [0031 Watchdog 配对耗时](adr/0031-watchdog-latency.md) | v5 M7 起有效 | 60 对增量 p50 ≤250 ms、p95 ≤1000 ms，每个会话两次物理请求。 |
 

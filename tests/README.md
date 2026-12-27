@@ -1,5 +1,7 @@
 # 按功能运行测试
 
+**v5 接续。** 下列命令描述现有检出。M7.5 批 0 仅修订范围，旧版支持和测试入口尚未移除。后续按[门禁映射](../docs/planning/V5-IMPLEMENTATION.md#coverage)先迁当前独有断言，按[同构建恢复](../docs/planning/V5-IMPLEMENTATION.md#rollback)验证，随入口变更同步更新本指南。旧锁与跨版命令用于追查原始证据，不作为新装候选的升级要求。
+
 在仓库根运行 `node tests/check.ts` 查看分组。只给组名会显示实际命令，追加 `--run` 执行。单个脚本也可直接用 Node 启动。先在完整 Git 检出中安装锁定依赖。
 
 ```powershell

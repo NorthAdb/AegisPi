@@ -2,7 +2,7 @@
 
 **2026-12-26 · 架构定稿。实施状态另见[任务书](V5-IMPLEMENTATION.md#record)。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张原图的编号、Web 设想与评审分歧，补入四张流程图，早期版本对照按当时的上游实现阅读。
 
-**实施衔接。** [M0–M2](V5-IMPLEMENTATION.md#m0-evidence) 已有专项证据，[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已有本地隔离证据。[M4](V5-IMPLEMENTATION.md#m4-evidence) 仅开放标准档普通项目背景的持续选择。任务书按[十个批次](V5-IMPLEMENTATION.md#batches)落实设计，M3–M7 当批精简，[M7.5](V5-IMPLEMENTATION.md#m75) 统一收尾，M8 签收最终代码树。接手先读[自主权与须再裁决的边界](V5-IMPLEMENTATION.md#latitude)，当前见 [M5 受管文件和计算](V5-IMPLEMENTATION.md#m5-evidence)。全仓按[18 项职责](V5-IMPLEMENTATION.md#cost-map)复查，涉及产品支持承诺的六类[历史退出](V5-IMPLEMENTATION.md#retirement)单独裁决。早期评审、旧版对照和远期设想按原时点阅读。
+**M7.5 适用说明。** 本方案保留原设计、图示和评审语境。M0–M7 已有隔离专项，见[实施记录](V5-IMPLEMENTATION.md#record)。v5.0 候选的旧页面、阶段、档位和实验入口按 [0032](../adr/0032-v5-product-retirement.md)，安装、升级支持与恢复按 [0033](../adr/0033-v5-fresh-install.md)。以[任务书](V5-IMPLEMENTATION.md#m75)的批次、退出矩阵与验收为准。退役尚未实施。
 
 **依据。** 正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。第五版原始源码快照为 `2132f45`。[5A–5C](V5-VALIDATION.md#h9-maintenance) 后，[v4.1.1 修复](../v4/V4.1.1-IMPLEMENTATION.md#status)合入 v4。裁决复核采用本地同步后的 `35dc5e6` 与 [H8 × ADR-0026](V5-VALIDATION.md#h8-adr26)。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，见[逐项复核](#review)。选型复核另见 [E1–E3 实证](V5-VALIDATION.md#evidence-e)和[两方意见处置](V5-ROUTE-REVIEW.md#outcome)。
 

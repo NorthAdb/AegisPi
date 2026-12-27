@@ -1,5 +1,7 @@
 # ADR-0027 · 唯一宿主、Pi SDK 版本、执行环境与成对切换
 
+> **v5.0 后续裁决（待实施）。** 保留宿主、Pi 版本、执行保护与单出口。M1 的指纹变更范围仍按原记录。M7.5 的档位与目录选择窄改见 [0032](0032-v5-product-retirement.md)，旧版切换、安装及锁调整范围由 [0033](0033-v5-fresh-install.md) 接替。
+
 **2026-12-26 采纳，目标 v5.0，M1 已完成版本与打开保护，M2 已完成 Windows 与 WSL 隔离验证，原生 Linux 和最终放行待验。** 对应 D1 和 D5 的执行底座。范围从 [v4.1.1 合并结果](../v4/V4.1.1-IMPLEMENTATION.md#status)起算。仅在 v5 实施时替代 [0019](0019-pi-sdk-upgrade.md) 的六包版本、补充切换保护，并限定 [0020](0020-model-egress.md) 的价格元数据变更。M1 将六包从 1.10.0 升至 1.12.0，当时治理库保持 v25。M3a 已在隔离副本完成 v26 组合验证。[四项决议与放行条件](../README.md#v5-adrs)
 
 **实施与精简验收。** 按 [Pi 与宿主分工](../planning/V5-IMPLEMENTATION.md#pi-ownership)核对六包公开接口及宿主保留的具体差异。[M7.5](../planning/V5-IMPLEMENTATION.md#m75)复查版本判断、单命令路径、旧锁桥接与依赖消费者。已能由公开接口承接的行为随调用方迁移删除，历史支持范围按[退出计划](../planning/V5-IMPLEMENTATION.md#retirement)另行裁决。合并重复事实时保留锁内复核、打开前保护、独立指纹与平台回收证据。

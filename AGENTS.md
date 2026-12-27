@@ -2,6 +2,8 @@
 
 AegisPi 在本机处理个人资料、知识修订、研究和持续关注。先看[当前任务](docs/v4/README.md)和当前分支。产品方向见[设计取舍](docs/v4/AEGISPI-V4-MASTER-BLUEPRINT.md)，现有行为查[架构与源码](docs/v4/ARCHITECTURE.md)和[发行限制](docs/v4/CHANGELOG.md#v410)。范围讨论稿、样机、评审意见不能代替开发授权、实现或验收。
 
+**v5 分支适用范围。** M7.5 按[任务书](docs/planning/V5-IMPLEMENTATION.md#m75)、[0032](docs/adr/0032-v5-product-retirement.md)和[0033](docs/adr/0033-v5-fresh-install.md)实施。下文第 3–5 节的旧版升级、双档和阶段合同描述 v4 与退役前基线。v5.0 目标为单一装配、新目录初始化、同构建配对恢复。退役先接替仍有效的保护与独立断言，旧输入明确拒绝，不自动增权、迁入或改写旧数据。未经对应批次验证不得提前放宽现有保护。其他限制、冻结与授权边界继续有效。
+
 ## 1. 开发环境
 
 - Windows 与 Linux（含 GitHub Actions `ubuntu-latest`）双端运行与验收。锁定 Node `22.23.5`、内置 SQLite `3.54.1`、npm `10.9.9`。Windows 本机有 `D:\AegisPi\tools\node-v22.23.5\node.exe` 时优先显式调用，Linux 与 CI 使用同版本 `node`。
