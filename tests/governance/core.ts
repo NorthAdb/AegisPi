@@ -491,17 +491,19 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
           },
           now: fixedNow,
         });
-        bridge = new GitHubMcpBridge({
+        const bridgeConfig = {
           serverId: "github-s2",
           command: LOCKED_NODE_EXE,
           args: mcpArgs,
           pinnedArtifactPath: mcpScriptCopy,
           credentialSlotId: "slot:github-mcp-pat",
-          stage: 2,
           govDb: readyHost.govDb,
           vault,
           now: () => fixedNow,
-        });
+        };
+        const denied = await new GitHubMcpBridge(bridgeConfig).connect();
+        assert.equal(denied.code, "mcp_not_read_only");
+        bridge = new GitHubMcpBridge({ ...bridgeConfig, allowWrites: true });
         const c = await bridge.connect();
         assert.equal(c.ok, true, `MCP connect failed: ${c.code} ${c.reason}`);
         assert.deepEqual(c.quarantinedTools, []);

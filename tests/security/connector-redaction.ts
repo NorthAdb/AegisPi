@@ -706,7 +706,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
       },
     );
     assert.equal(mcpWriteDenied.ok, false);
-    assert.equal(mcpWriteDenied.code, "stage1_github_write_disabled");
+    assert.equal(mcpWriteDenied.code, "github_write_disabled");
 
     writeFileSync(mcpTamperFlagPath, "tamper", "utf8");
     const recheck = await mcpBridge.recheckToolPins();

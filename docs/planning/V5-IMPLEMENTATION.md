@@ -985,6 +985,12 @@ Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。基线 `e4a93a4`，工作�
 `npm.cmd run typecheck` 首次退出 2，拒绝提示仍引用 scriptId。修复后退出 0。`npm.cmd --prefix web run build`、`node tests/browser/governance-console.ts`、`node tests/runtime/web-settings.ts`、`node tests/governance/core.ts`（数据参数见各 JSON）均退出 0。验真实工具表、请求无旧工具、静态正文、同会话版本锁、撤权、未授权 403、浏览器与替身投递。最后去掉 SQL 空值显式写入并修正报告名，`node --input-type=module -e` 专项首两次退出 1，先缺合成 scope 触发外键，后缺控制台身份被拒。补齐夹具后第三次退出 0，空库授权正文与旧配置拒绝通过。未验 Linux、完整回归和真实服务。若退出后工具可达、重授旧权或正文越权，关闭技能入口，保留记录，不恢复脚本执行。
 
 
+### 批 3f · GitHub MCP 写权限与阶段解耦（RET-02、05）
+
+Windows 环境同 3c。从 `027b6b6` 到文档前树 `ab9538023803fcab2e43951b39e4cad24c01257d`。凭据槽和桥接器要求可信配置允许写、白名单非空、设置启用且实际 Pin 可写，浏览器只读桥不借用独立写桥权限。阶段参数退出。stage01 下 mcpTypes 及提取共享判断后的 pinTypes、pinCore、pinSecrets 分别执行 `npm.cmd run typecheck`、`node tests/governance/core.ts`、`node tests/security/connector-redaction.ts`，均首跑退出 0。可写 Pin 缺显式许可返回 mcp_not_read_only，授权后连接成功，另验只读拒绝、凭据脱敏和撤权。尚未取消个人前缀免审，未验 Linux 和外部服务。若只读桥可写则停用连接并回退此组。
+
+退役前对照 ui01/workerBaseline，代码基于 `67f146a` 加 3e 工作树（差异摘要见 JSON）。`node tests/runtime/background-worker.ts` 退出 0，派发前、报告前和提交报告后三个切点各一次报告和送达，真实 Docker 取消清理通过。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对

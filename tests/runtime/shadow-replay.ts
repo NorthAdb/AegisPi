@@ -219,7 +219,7 @@ if (process.argv[2] === "--crash-child") {
       });
       github = new GitHubMcpBridge({
         serverId, command: process.execPath, args, pinnedArtifactPath: artifact, credentialSlotId: "slot:shadow-github",
-        stage: 3, govDb: active.govDb, vault: mainConfig.vault,
+        govDb: active.govDb, vault: mainConfig.vault,
       });
       const connection = await github.connect();
       assert.ok(connection.ok, JSON.stringify(connection));

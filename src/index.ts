@@ -655,13 +655,15 @@ if (connectorsCfg?.imap) {
   }
 }
 
+function canUseGithubWritePin(mc: NonNullable<TrustedConnectorsConfig["githubMcp"]>): boolean {
+  return mc.readOnlyMode === false && githubWritesAvailable && activePreferences?.githubWritesEnabled === true;
+}
 let githubCredentialConfigured = false;
 function registerGithubCredential(
   mc: NonNullable<TrustedConnectorsConfig["githubMcp"]>,
   slotId: string,
   mcpPat: string | undefined,
 ): boolean {
-  const allowWritePin = stageTwo && mc.readOnlyMode === false;
   if (!mcpPat) return false;
   vault.registerConnectorSlot({
     slotId,
@@ -674,7 +676,7 @@ function registerGithubCredential(
       args: mc.args,
       executablePath: mc.pinnedArtifactPath,
       executableSha256: mc.pinnedArtifactSha256,
-      readOnlyRequired: !allowWritePin,
+      readOnlyRequired: !canUseGithubWritePin(mc),
     },
   });
   return true;
@@ -988,7 +990,7 @@ const host = await AegisHostRuntime.start({
         args: mc.args,
         pinnedArtifactPath: mc.pinnedArtifactPath,
         credentialSlotId: mc.credentialSlotId ?? "slot:github-mcp-pat",
-        stage,
+        allowWrites: canUseGithubWritePin(mc),
         govDb: readyHost.govDb,
         vault,
         operatorConnectionId: browserGithub?.connectionId,
@@ -1006,7 +1008,7 @@ const host = await AegisHostRuntime.start({
       const bridge = new GitHubMcpBridge({
         serverId: mc.serverId, command: mc.command, args: mc.args,
         pinnedArtifactPath: mc.pinnedArtifactPath, credentialSlotId: githubWriteSlotId,
-        stage, govDb: readyHost.govDb, vault,
+        allowWrites: canUseGithubWritePin(mc), govDb: readyHost.govDb, vault,
       });
       const result = await bridge.connect();
       if (result.ok) githubWriteBridge = bridge;
