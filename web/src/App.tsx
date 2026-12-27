@@ -12,6 +12,7 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { ConversationDialog } from "./components/ConversationDialog";
 import { setTheme, themes, type Theme } from "./theme";
 import type { InboxTab } from "./views/ApprovalsView";
+import type { SettingsTarget } from "./views/SettingsPanel";
 import type { WatchDraft } from "./client/watch";
 import type { WatchTarget } from "./views/WatchPanel";
 import { researchApi, taskRef, type ResearchOrigin, type TaskRef } from "./client/research";
@@ -82,7 +83,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
   const [canManageWorkspace, setCanManageWorkspace] = useState(false);
   const [workspaceRevision, setWorkspaceRevision] = useState(0);
   const [workspaceWarning, setWorkspaceWarning] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<"models" | "connectors" | "persona" | "workspace" | "privacy-router" | "privacy-worker" | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsTarget | null>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
   const [pinRequest, setPinRequest] = useState(0);
@@ -726,7 +727,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
                 void refreshGlobalData().catch(() => showToast("会话已创建，列表稍后刷新。"));
               }}
               onToast={showToast}
-              onOpenWorkspaceSettings={canManageWorkspace ? () => setSettingsSection("workspace") : undefined}
+              onOpenWorkspaceSettings={canManageWorkspace ? reference => setSettingsSection(reference ? { reference } : "workspace") : undefined}
               onOpenMemory={() => changeView("memory")}
               onResearch={canResearch ? () => setResearchDraft({}) : undefined}
               onOpenCapture={canCapture ? () => { navigateInbox("items"); setCaptureRequest((v) => v + 1); changeView("approvals"); } : undefined}

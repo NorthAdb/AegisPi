@@ -23,6 +23,7 @@ const card = "rounded-xl border border-line bg-canvas p-4";
 const detail = "rounded-lg bg-surface px-3 py-2.5";
 
 type Section = "models" | "connectors" | "persona" | "workspace";
+export type SettingsTarget = Section | "privacy-router" | "privacy-worker" | { reference: string };
 type Connector = "gmail" | "github_mcp";
 
 function Credential({ configured, synthetic }: { configured?: boolean; synthetic?: boolean }) {
@@ -40,13 +41,13 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   dayLimitMu: number;
   onOpenConversation: (id: string) => void;
   onOpenPins: () => void;
-  initialSection?: Section | "privacy-router" | "privacy-worker";
+  initialSection?: SettingsTarget;
 }) {
   const phone = usePhoneLayout();
   const [jump, setJump] = useState(0);
   const [sectionIndex, setSectionIndex] = useState(false);
   const privacy = initialSection === "privacy-router" || initialSection === "privacy-worker";
-  const [section, setSection] = useState<Section>(privacy ? "workspace" : initialSection);
+  const [section, setSection] = useState<Section>(privacy || typeof initialSection === "object" ? "workspace" : initialSection);
   const [connector, setConnector] = useState<Connector | null>(null);
   const [state, setState] = useState<OperatorSettingsResponse | null>(null);
   const [connections, setConnections] = useState<ConnectorsStatus | null>(null);
@@ -84,7 +85,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   const [disclosure, setDisclosure] = useState<OperatorDisclosure | null>(null);
   const [confirmDisclosure, setConfirmDisclosure] = useState(false);
   const [previewPersona, setPreviewPersona] = useState(false);
-  const [disclosureQuery, setDisclosureQuery] = useState("");
+  const reference = typeof initialSection === "object" ? initialSection.reference : undefined;
+  const referenceRow = useRef<HTMLDivElement>(null);
+  const [disclosureQuery, setDisclosureQuery] = useState(reference ?? "");
   const [personaText, setPersonaText] = useState("");
   const [personaTemplate, setPersonaTemplate] = useState("");
   const [personaVersion, setPersonaVersion] = useState(0);
@@ -131,14 +134,20 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
   }, []);
 
   const settings = state?.settings;
-  const revealPrivacy = useRef(privacy);
+  const revealPrivacy = useRef(privacy || !!reference);
   useEffect(() => {
-    if (!revealPrivacy.current || !settings) return;
+    if (!revealPrivacy.current || !settings || section !== "workspace") return;
+    if (reference && !workspaceDisclosure) return;
+    // Focus the file, never the grant or revoke action under a held Enter key.
+    const target = referenceRow.current;
+    const group = target?.closest("details");
+    if (group) group.open = true;
     revealPrivacy.current = false;
-    const heading = document.getElementById("workspace-section-1");
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: "start" });
-  }, [settings]);
+    setJump(1);
+    const node = target ?? document.getElementById("workspace-section-1");
+    node?.focus({ preventScroll: true });
+    node?.scrollIntoView({ block: target ? "center" : "start" });
+  }, [settings, section, reference, workspaceDisclosure]);
   const savedWorkspace = settings?.saved.workspace;
   const workspaceDirty = workspace.root.trim() !== (savedWorkspace?.root ?? "") ||
     lines(workspace.read).join("\n") !== (savedWorkspace?.readPaths ?? []).join("\n") ||
@@ -577,7 +586,9 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                     onChange={(event) => setDisclosureQuery(event.target.value)} />
                   {label === "本机工作区" && workspaceDisclosure.root && <p className="break-all">当前工作区 {workspaceDisclosure.root}</p>}
                   <p className="break-all">接收模型 {workspaceDisclosure.target!.provider} / {workspaceDisclosure.target!.modelId} · {workspaceDisclosure.target!.baseUrl}</p>
-                  {rows.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath} className="flex flex-wrap items-center justify-between gap-2">
+                  {rows.filter((file) => file.relPath.toLowerCase().includes(disclosureQuery.trim().toLowerCase())).map((file) => <div key={file.relPath}
+                    ref={file.relPath === reference ? referenceRow : undefined} tabIndex={file.relPath === reference ? -1 : undefined}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg focus:outline-2 focus:outline-accent focus:outline-offset-2">
                     <span className="break-all">{file.relPath} {!file.forbidden && file.managedGrant && !file.granted ? "（当前版本待授权）" : ""}</span>
                     {file.forbidden && <span className="text-muted">禁止发送，仅限本地</span>}
                     {file.forbidden && !file.managedGrant ? null : file.automatic && !file.managedGrant ? <span className="text-muted">由 Standard 档按目录授权</span> : <Button hierarchy="tertiary" className={action} data-workspace-disclosure={file.relPath} disabled={busy || (!file.contentDigest && !file.managedGrant)} onClick={async () => {

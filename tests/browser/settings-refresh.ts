@@ -66,6 +66,14 @@ try {
   await cdp.send("Input.insertText", { text: tokens.owner });
   await click("[data-action=login]");
   await cdp.waitFor("!!document.querySelector('[data-action=empty-open-capture]')");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"), false);
+  await click("[data-action=empty-chat-input]");
+  await cdp.send("Input.insertText", { text: "尚未配置时保留这条草稿" });
+  await click("[data-action=empty-send-chat]");
+  await cdp.waitFor("document.body.innerText.includes('请先配置可用模型')");
+  assert.equal(await cdp.evalJs("!!document.querySelector('[data-settings-dialog]')"), false);
+  assert.equal(await cdp.evalJs("document.querySelector('[data-action=empty-chat-input]').value"), "尚未配置时保留这条草稿");
+  await captureConsole(cdp, evidenceDir, "local-without-model");
   // Hold a real Standard response from before the change until Strict is active.
   await cdp.evalJs(`(() => {
     const fetch = window.fetch.bind(window);
@@ -114,6 +122,7 @@ try {
   await click("[data-vault-toggle]");
   await cdp.waitFor("document.querySelector('[data-vault-browser]')?.innerText.includes('second.md')");
   await captureConsole(cdp, evidenceDir, "vault-changed");
+  assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM chat_commands").get()?.n, 0);
   assert.equal(host.govDb.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, 0);
   console.log("PASS Standard to Strict and back, late Standard response, Vault A to B, project draft, zero reservations");
 } finally {

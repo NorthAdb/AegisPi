@@ -80,7 +80,7 @@ interface ChatViewProps {
   onOpenCapture?: () => void;
   onResearch?: () => void;
   settingsOpen?: boolean;
-  onOpenWorkspaceSettings?: () => void;
+  onOpenWorkspaceSettings?: (reference?: string) => void;
   onOpenConnectors?: () => void;
   onOpenModelSettings?: () => void;
   onThinking: (state: { conversationId: string; runtimeEpoch: string; thinking: ConversationThinking } | null) => void;
@@ -756,7 +756,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <Button
                     type="button"
                     hierarchy="tertiary"
-                    onClick={onOpenWorkspaceSettings}
+                    onClick={() => onOpenWorkspaceSettings()}
                     className="px-3 py-2 rounded-lg text-xs text-muted hover:text-ink"
                   >
                     工作区与 Vault 设置
@@ -1015,7 +1015,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {lastDenial.sourceType === "memory" &&
                     <button type="button" className="font-semibold underline" onClick={onOpenMemory}>管理记忆授权</button>}
                   {onOpenWorkspaceSettings && ["workspace_read", "workspace"].includes(lastDenial.sourceType ?? "") &&
-                    <button type="button" className="font-semibold underline" onClick={onOpenWorkspaceSettings}>前往工作区授权</button>}
+                    <button type="button" className="font-semibold underline" onClick={() => onOpenWorkspaceSettings()}>前往工作区授权</button>}
                   {onOpenConnectors && ["imap", "github_mcp"].includes(lastDenial.sourceType ?? "") &&
                     <button type="button" className="font-semibold underline" onClick={onOpenConnectors}>管理连接器授权</button>}
                   {lastUser && <button type="button" className="font-semibold underline"
@@ -1035,7 +1035,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <div role="status" data-revocation-stopped className="mb-2 space-y-1 rounded-lg bg-caution-surface p-2 text-xs text-caution">
                 <p>当前运行因原授权已撤销或失效而停止，未继续发送或执行后续工具。已核对或更新授权后，请直接发起新消息。</p>
                 {onOpenWorkspaceSettings && (
-                  <button type="button" className="font-semibold underline" onClick={onOpenWorkspaceSettings}>前往工作区授权</button>
+                  <button type="button" className="font-semibold underline" onClick={() => onOpenWorkspaceSettings()}>前往工作区授权</button>
                 )}
               </div>
             )}
@@ -1060,7 +1060,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         if (data.ok) setWorkspaceAccess(old => old?.id === workspaceAccess.id ? {...old,...data} : old);
                       } finally { setSwitchingAccess(false); }
                     }}>仅分析</button>}
-                {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={onOpenWorkspaceSettings}>查看授权</button>}
+                {onOpenWorkspaceSettings && <button type="button" className="text-accent" onClick={() => onOpenWorkspaceSettings()}>查看授权</button>}
                 <button type="button" className="text-accent" data-action="toggle-workspace" disabled={switchingAccess || sending}
                   onClick={async () => {
                     setSwitchingAccess(true);
@@ -1194,7 +1194,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <div className="composer-status" role="status">
               {!foreground?.running && snapshot?.streamMetrics?.firstTokenMs != null && <span data-metric-first-token title="上次模型请求，可能包含思考">首 Token {snapshot.streamMetrics.firstTokenMs} ms</span>}
               {selectedConversationId && <span>Enter 发送 · Shift+Enter 换行</span>}
-              {selectedConversationId && sseStatus !== "已连接" && <span>{sseStatus}</span>}
+              {selectedConversationId && sseStatus !== "已连接" && <span data-connection-issue>{sseStatus}</span>}
               {chatFeedback && !chatError && !blocked && !snapshot?.livePartial &&
                 snapshot?.messages.at(-1)?.role !== "assistant" && <span>{chatFeedback}</span>}
             </div>

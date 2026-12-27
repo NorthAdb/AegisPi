@@ -14,7 +14,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
   selected?: string[];
   onClose: () => void;
   onSelect: (relPath: string) => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (reference?: string) => void;
 }) {
   useEffect(() => {
     const close = (event: KeyboardEvent) => {
@@ -66,7 +66,7 @@ export function WorkspaceReferenceModal({ onClose, onSelect, onOpenSettings, sel
                       disabled={!shared && !onOpenSettings}
                       onClick={() => {
                         if (shared) onSelect(file.relPath);
-                        else { onClose(); onOpenSettings?.(); }
+                        else { onClose(); onOpenSettings?.(file.relPath); }
                       }}>
                       <span title={file.relPath} className="min-w-0 flex-1 truncate text-left">{selected.includes(file.relPath) ? "✓ " : ""}{file.relPath.length > 26 ? "…" + file.relPath.slice(-16) : file.relPath}</span>
                       <small className="ml-auto shrink-0 text-muted">{shared ? "已授权可发送" : "仅本机可读 · 需授权"}</small>
