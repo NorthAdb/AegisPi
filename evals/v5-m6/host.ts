@@ -230,11 +230,16 @@ try {
           }
         }
         const {WATCHDOG_STEER} = await import("../../src/runtime/watchdog.ts");
-        for (const stalled of [true,false]) {
-          const key = stalled ? "stall" : "limit";
+        for (const key of ["stall","errors","limit"]) {
+          const stalled = key !== "limit";
+          const runStart = app.host.govDb.prepare("SELECT max(rowid) n FROM conversation_runs").get()!.n;
+          assert(typeof runStart === "number");
           const before = (await fake.stats()).totalPhysicalRequests;
           await fake.queue({clear:true,watchMarkers:[WATCHDOG_STEER],scripts:pages.map(([name,args],i)=>({
-            kind:"tool_call",modelId:router,toolCall:{name,id:key+i,arguments:stalled ? {path:"sum.cjs"} : {...args}}
+            kind:"tool_call",modelId:router,toolCall:key==="errors" ?
+              (i%2 ? {name:"edit",id:key+i,arguments:{path:"sum.cjs",edits:[{oldText:"never-present",newText:"unexpected"}]}} :
+                {name,id:key+i,arguments:{path:"absent.cjs"}}) :
+              {name,id:key+i,arguments:stalled ? {path:"sum.cjs"} : {...args}}
           }))});
           await nextChat(key);
           const pulse = setInterval(()=>{ void context({mode:"directoryPulse",projectId,revision:5}); },4000);
@@ -242,12 +247,18 @@ try {
           await app.host.readConversationLiveState(second);
           const arrivals = (await fake.stats()).records.slice(before);
           const reason = stalled ? "watchdog_loop" : "turn_limit";
-          const rows = app.host.govDb.prepare("SELECT status,failure_reason FROM conversation_runs WHERE conversation_id=?").all(second);
+          const rows = app.host.govDb.prepare("SELECT status,failure_reason FROM conversation_runs WHERE conversation_id=? AND rowid>?").all(second,runStart);
           console.log(key,arrivals.length,rows);
           if (stalled) assert(arrivals.length>=6 && arrivals.length<=7);
           else assert.equal(arrivals.length,30);
           assert.equal(arrivals.filter(row=>row.markerHits?.[WATCHDOG_STEER]).length,stalled ? 1 : 0);
-          assert(rows.some(row=>row.status==="FAILED" && row.failure_reason===reason));
+          assert.deepEqual(rows.map(row=>[row.status,row.failure_reason]),[["FAILED",reason]]);
+          if (key==="errors") {
+            assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = 99;");
+            const errors = (await reopened!.context(ctx)).messages.filter(m=>m.role==="toolResult" && m.toolCallId.startsWith(key));
+            assert.equal(errors.length,arrivals.length);
+            assert(errors.every(m=>m.role==="toolResult" && m.isError));
+          }
         }
       }
       await context({mode:"directoryStopDelegate",projectId,revision:5});

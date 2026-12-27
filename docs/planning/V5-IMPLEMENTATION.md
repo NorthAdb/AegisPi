@@ -457,6 +457,19 @@ l5 再用原生 Linux 同锁 1cd0aa3 和 l4 候选做上述 6 对诊断（测试
 
 Windows 收尾 `node tests/check.ts quick --run` 3/3、`node tests/suites/regression.ts --check-foundation` 各 0，另见下批同树专项。
 
+### M7a、M7b · 3da755c 后的异常路径
+
+| V29 | 本批增量与删除 | 兼容限制 |
+|---|---|---|
+| AC-14、16、17 | operations.ts 把单次热开替身改为受控阻塞的 URL 处理器，在持锁时发起第二个进程。长流程用本次新增回执精确断言，删除可误命中旧失败的全历史查找 | Windows URL 处理器和 WSL xdg-open 为替身，实际宿主与管理锁真实运行。WSL 并发脚本只留本机 |
+| AC-03、13、17 | 复用长流程、压缩替身和同一治理库读回器。交替读改错误与摘要拒绝、在途撤权共用现有实现 | 合成工作区来源只验证权限链，未对应真实供应商或真实资料。未新增生产入口 |
+
+- Windows t3 `npm run typecheck` 退出 2，新断言用 SQLite 可空结果作参数。先断言 rowid 数字再绑定，t4 同命令 0。m7 `node tests/check.ts v5-m7 --run` 2/2 退出 0（85.2、5.5 秒）。`node review.cjs <长流程> <压缩>` 退出 0。长流程 69 次请求全结算共 4140 合成微美元。重复读取和交替读缺失文件、编辑未命中各 7 轮，提示审计及终止各 2 次。修复文件仍为 99，未增加本机命令，30 轮触顶单列。
+- Windows operations `node tests/runtime/operations.ts` 退出 0。首个热开导航一次，并发第二次、错端口、错实例均退出 1 且无导航，原 PID 不变。强制中断后 status 清陈旧记录，没有重启。配对验备成功、拒绝覆盖。桌面和窄屏两主题无横溢、模型请求 0。WSL l5 使用独立 XDG_RUNTIME_DIR、合成数据和端口 41379，以陈旧 socket 记录冷开 `bash scripts/manage-local.sh open`，阻塞 xdg-open 的同时第二次打开被锁拒绝，改 41380 也拒绝。仅 1 条正确 URL，stop 清记录，再跑 `node tests/runtime/posix-management.ts`，总退出 0。
+- Windows compact2 `node evals/v5-m7/compact.ts`、t5 `npm run typecheck`、authreview `node review.cjs <压缩>` 各 0。新增 413 后 router 单独授权的 4 次到达、摘要在途撤权的 5 次到达。前者没有物理摘要，后者未交付摘要，两者均未续发，最近证据仍在。42 次请求，29 笔 router 与 6 笔压缩合计 2100 已结算，另 7 笔 HELD。在途撤权的摘要已有可信尾包，实际记 60，未按零费用处理。
+
+WSL l6 同树执行 `node tests/check.ts v5-m7 --run` 2/2 退出 0（152.2、72.8 秒），随后 `npm run typecheck` 退出 2，原因是本机临时统计探针的 globalThis.take 没有类型声明。l7 先逐字核对该临时文件后移出隔离检出的测试目录，git status 确认只有上述六项已跟踪差异，原 typecheck 和 `node tests/suites/regression.ts --check-foundation` 均 0。未调整编译选项。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

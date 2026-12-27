@@ -1,7 +1,7 @@
 import { chooseField } from "../support/select-field.ts";
 import { killProcessForce, windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo } from "node:net";
@@ -66,12 +66,35 @@ try {
   assert.match(managedStatus, new RegExp(String(pid)));
   assert.match(managedStatus, /Running.*READY/u);
   // Substitute only the shell URL handler. The actual managed host and HTTP listener stay live.
-  const open = (key: string, target: number, expected = 0) => run(key, powershell, [
+  const openArgs = (target: number, handler = 'Write-Output "NAV $url"') => [
     "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-    `$ErrorActionPreference="Stop"; function Start-Process($url) { Write-Output "NAV $url" }; & ./scripts/manage-local.ps1 -Action open -DataDir '${dataDir.replaceAll("'", "''")}' -Port ${target}`,
-  ], expected);
-  assert.deepEqual(open("hotOpen", port).stdout.match(/NAV http:\/\/127\.0\.0\.1:\d+\//g), ["NAV " + origin + "/"]);
-  assert(!open("wrongPort", port === 65535 ? 65534 : port + 1, 1).stdout.includes("NAV "));
+    `$ErrorActionPreference="Stop"; function Start-Process($url) { ${handler} }; & ./scripts/manage-local.ps1 -Action open -DataDir '${dataDir.replaceAll("'", "''")}' -Port ${target}`,
+  ];
+  const rejectOpen = (key: string, target: number) =>
+    assert(!run(key, powershell, openArgs(target), 1).stdout.includes("NAV "));
+  const nav = path.join(root, "nav");
+  const release = path.join(root, "release");
+  const first = spawn(powershell, openArgs(port, `
+    [IO.File]::AppendAllText($env:TEST_NAV, $url)
+    while (!(Test-Path -LiteralPath $env:TEST_RELEASE)) { Start-Sleep -Milliseconds 50 }
+  `), { env: { ...env, TEST_NAV: nav, TEST_RELEASE: release }, windowsHide: true, timeout: 60_000 });
+  const closed = once(first, "close");
+  try {
+    await until(() => existsSync(nav));
+    rejectOpen("concurrentOpen", port);
+  } finally {
+    writeFileSync(release, "");
+    [commands.hotOpen] = await closed;
+  }
+  assert.equal(commands.hotOpen, 0);
+  assert.equal(readFileSync(nav, "utf8"), origin + "/");
+  rejectOpen("wrongPort", port === 65535 ? 65534 : port + 1);
+  const record = path.join(dataDir, "managed-host.json");
+  const original = readFileSync(record);
+  try {
+    writeFileSync(record, JSON.stringify({...startup, Id: (startup.Id[0] === "0" ? "1" : "0") + startup.Id.slice(1)}));
+    rejectOpen("wrongInstance", port);
+  } finally { writeFileSync(record, original); }
   assert.equal(pidRecord().Pid, pid);
   const rejected = connect(`\\\\.\\pipe\\aegispi-manage-${startup.Id}`);
   await once(rejected, "connect");
@@ -161,6 +184,8 @@ try {
   pid = undefined;
   const pending = wals();
   assert.ok(pending.every((size) => size > 0), JSON.stringify(pending));
+  assert.match(manage("staleStatus", "status").stdout, /Stopped/);
+  assert(!existsSync(record));
   const backup = path.join(root, "new", "parent", "snapshot");
   const args = [path.resolve("src/index.ts"), "--data-dir", dataDir, "--paired-backup", backup];
   const backupResult = run("checkpointBackup", process.execPath, args);

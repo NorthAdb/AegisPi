@@ -6,6 +6,9 @@ import type { SubmissionId } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { openCognitiveFixture, owner, router } from "../../tests/fakes/cognitive-fixture.ts";
+import { sha256Hex } from "../../src/governance/canonical.ts";
+import { grantSourceRead, grantModelDisclosure, recordConversationSource, revokeModelDisclosureGrant,
+  workspaceModelSourceId } from "../../src/governance/policy.ts";
 
 const dir = mkdtempSync(join(tmpdir(),"m7-compact-"));
 const vault = join(dir,"vault");
@@ -18,19 +21,36 @@ try {
   let app = await open();
   try {
     const {host} = app;
-    for (const mode of ["manual","threshold","overflow","repeat","ambiguous","interrupt"]) {
+    for (const mode of ["manual","threshold","overflow","repeat","ambiguous","interrupt","denied","revoked"]) {
       const conv = await host.createManagedConversation();
       const id = {runtimeEpoch:host.runtimeEpoch,principalId:owner.principalId,conversationId:String(conv.id)};
       const start = (await fake.stats()).totalPhysicalRequests;
       const summary = "retain-goal-17 preserve-comments sum.cjs failed-99 untested-edge rerun-test";
       const last = "recent-evidence-76";
       const tooLarge = {kind:"http_error" as const,httpStatus:413,errorMessage:"discard-remote-detail-413"};
-      const automatic = mode==="overflow" || mode==="repeat";
+      const restricted = mode==="denied" || mode==="revoked";
+      let summaryGrant: string | undefined;
+      if (restricted) {
+        const file = mode+".txt";
+        const digest = sha256Hex(last);
+        const now = Date.now();
+        grantSourceRead(host.govDb,{...owner,sourceType:"workspace",resourceId:"workspace",operations:["read"],
+          constraints:{allowedRelPaths:[file],operatorWorkspaceRoot:dir},now});
+        recordConversationSource(host.govDb,{...id,sourceType:"workspace_read",sourceId:"workspace:"+file,
+          versionRef:digest,title:file,contentDigest:digest,metadata:{operatorWorkspaceRoot:dir},now});
+        const grant = (slotName:string)=>grantModelDisclosure(host.govDb,{...owner,sourceType:"workspace_read",
+          sourceId:workspaceModelSourceId("workspace:"+file,digest,dir),provider:"fake-local",
+          modelId:router,baseUrl:fake.baseUrl,slotName,now});
+        grant("router");
+        if (mode==="revoked") summaryGrant = grant("compaction").grant_id;
+      }
+      const automatic = mode==="overflow" || mode==="repeat" || restricted;
       await fake.queue({clear:true,watchMarkers:[summary,last,tooLarge.errorMessage],scripts:[
         reply("plan ".repeat(40)),reply("changed ".repeat(40)),reply(last+" details ".repeat(20),mode==="threshold" ? 32600 : 100),
         ...(automatic ? [tooLarge] : mode==="ambiguous" ?
           [{kind:"http_error" as const,httpStatus:400,errorMessage:"maximum context length is 32768 tokens"}] : []),
-        mode==="interrupt" ? {kind:"hold_then_text" as const,modelId:router,holdBarrierKey:"summary",text:"discard-this-summary"} :
+        mode==="interrupt" || summaryGrant ? {kind:"hold_then_text" as const,modelId:router,
+          holdBarrierKey:mode,holdUntilRelease:true,text:"discard-this-summary"} :
           reply(summary),mode==="repeat" ? tooLarge : reply("next step")
       ]});
       let sequence = 0;
@@ -48,9 +68,9 @@ try {
       if (mode==="interrupt") {
         const task = await conv.compact("stop mid summary",ctx);
         try {
-          assert((await fake.waitBarrier("summary",15000)).arrived);
+          assert((await fake.waitBarrier(mode,15000)).arrived);
           assert.equal(await host.harness.abortTask(task,ctx),"marked");
-        } finally { await fake.releaseBarrier("summary"); }
+        } finally { await fake.releaseBarrier(mode); }
         const receipt = await host.harness.waitForTask(task,ctx);
         assert.equal(receipt.state.outcome.status,"aborted");
         const view = JSON.stringify((await conv.context(ctx)).messages);
@@ -67,7 +87,14 @@ try {
         console.log(result);
         assert.equal(result.code,"compacted");
       }
-      let status = await send("continue from evidence");
+      const pendingTurn = send("continue from evidence");
+      if (summaryGrant) {
+        try {
+          assert((await fake.waitBarrier(mode,15000)).arrived);
+          assert.equal(revokeModelDisclosureGrant(host.govDb,{grantId:summaryGrant,reason:"fixture",now:Date.now()}),1);
+        } finally { await fake.releaseBarrier(mode); }
+      }
+      let status = await pendingTurn;
       if (mode==="ambiguous") {
         // The HTTP boundary discards remote error text. Pi cannot infer overflow from 400.
         assert.equal(status,"unanswered");
@@ -80,6 +107,16 @@ try {
       const records = (await fake.stats()).records.slice(start);
       const rows = host.govDb.prepare("SELECT purpose,state,upper_mu,actual_mu FROM budget_reservations WHERE conversation_id=? ORDER BY rowid").all(id.conversationId);
       console.log(mode,status,records.map(r=>[r.statusCode,r.markerHits]),rows);
+      if (restricted) {
+        assert.equal(status,"unanswered");
+        assert.equal(records[3]?.statusCode,413);
+        assert.equal(records.length,summaryGrant ? 5 : 4);
+        const view = JSON.stringify((await conv.context(ctx)).messages);
+        assert(view.includes(last) && !view.includes("discard-this-summary") && !view.includes(summary));
+        assert.equal(rows.filter(r=>r.purpose==="compaction").length,summaryGrant ? 1 : 0);
+        assert.equal(rows.length,records.length);
+        continue;
+      }
       assert.equal(status,mode==="repeat" ? "unanswered" : "done");
       assert.equal(records.length,automatic || mode==="ambiguous" ? 6 : 5);
       assert.equal(rows.length,records.length);
