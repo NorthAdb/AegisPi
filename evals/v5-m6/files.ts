@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync } from "node:fs";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { nativeFiles } from "../../src/runtime/foreground/files.ts";
+
+function gate() {
+  let resolve!:()=>void;
+  const promise = new Promise<void>(done=>{ resolve=done; });
+  return {resolve,promise};
+}
+
+const root = realpathSync.native(mkdtempSync(join(tmpdir(),"native-")));
+const env = new NodeExecutionEnv({cwd:root});
+let writes = 0, allowed = true;
+const tools = nativeFiles({root,secrets:()=>[],check:()=>assert(allowed),record(){}});
+const write = env.writeFile.bind(env);
+env.writeFile = (...args)=>{ writes++; return write(...args); };
+const path = "@types 中文　a.ts", file = join(root,path);
+const disk = ()=>readFileSync(file,"utf8");
+const put = (content:string)=>writeFileSync(file,content);
+const edit = (oldText:string,newText="result")=>({oldText,newText});
+async function call(name:string, args:object, fail=false) {
+  const result = await tools.find(t=>t.name===name)!.execute({path,...args},{env} as unknown as ToolExecutionApi,BACKGROUND_CONTEXT);
+  assert("output" in result && !!result.isError===fail,JSON.stringify(result));
+  return JSON.stringify(result.output);
+}
+try {
+  assert.deepEqual(tools.map(t=>t.name),["read","write","edit"]);
+  const neighbor = join(root,path.replace("　"," "));
+  writeFileSync(neighbor,"other");
+  await call("read",{},true);
+  await call("edit",{edits:[edit("other")]},true);
+  const original = "\ufeff“a”\r\none\r\ntwo\r\n";
+  await call("write",{content:original});
+  assert.match(await call("read",{limit:1}),/“a”/);
+  await call("edit",{edits:[edit("two","2"),edit("one","1")]});
+  assert.equal(disk(),"\ufeff“a”\r\n1\r\n2\r\n");
+  await call("read",{offset:2},true);
+  assert.equal(readFileSync(neighbor,"utf8"),"other");
+  await call("write",{path:"folder/test.js",content:"ok"});
+  assert.equal(readFileSync(join(root,"folder/test.js"),"utf8"),"ok");
+  const count = writes;
+  put("aaa\n“quote”\nabc \na\u00a0b\nunique\n");
+  for (const edits of [[edit("missing")],[edit("a")],[edit('"quote"')],[edit("abc\n")],
+    [edit("a b")],[edit("unique"),edit('"quote"')],[edit("aa")],[edit("uni"),edit("ique")]]) {
+    await call("edit",{edits},true);
+  }
+  for (const invalid of ["abc\r\nz\n",Buffer.from([97,98,99,255]),"abc".repeat(100000)]) {
+    writeFileSync(file,invalid);
+    await call("edit",{edits:[edit("abc")]},true);
+  }
+  for (const path of ["raw/x.ts","wiki/x.ts","../escape.ts",".env","data.sqlite","a.png","secret.json"])
+    await call("write",{path,content:"x"},true);
+  linkSync(file,join(root,"hard.ts"));
+  await call("write",{content:"x"},true);
+  unlinkSync(join(root,"hard.ts"));
+  assert.equal(writes,count);
+
+  const read = env.readTextFile.bind(env);
+  const canonical = env.canonicalPath.bind(env);
+  for (const next of ["edit","write","alias","revoke","manual","replace"]) {
+    put("start");
+    const start = writes;
+    const entered = gate(), release = gate(), queued = gate();
+    env.readTextFile = async (...args)=>{
+      const result = await read(...args);
+      entered.resolve();
+      await release.promise;
+      return result;
+    };
+    const reject = ["manual","replace","revoke"].includes(next);
+    const first = call("edit",{edits:[edit("start","first")]},reject);
+    await entered.promise;
+    if (reject) {
+      if (next==="revoke") allowed=false;
+      else {
+        if (next==="replace") renameSync(file,file+".old");
+        put("manual");
+      }
+      release.resolve();
+      await first;
+      allowed=true;
+      assert.equal(writes,start);
+      assert.equal(disk(),next==="revoke" ? "start" : "manual");
+    } else {
+      env.canonicalPath = async (...args)=>{
+        const result = await canonical(...args);
+        setImmediate(queued.resolve);
+        return result;
+      };
+      const second = next==="write" ? call("write",{content:"second"}) :
+        call("edit",{path:next==="alias" ? "./"+path : path,edits:[edit("first","second")]});
+      await queued.promise;
+      assert.equal(writes,start);
+      release.resolve();
+      await first;
+      await second;
+      assert.equal(disk(),"second");
+      env.canonicalPath=canonical;
+    }
+  }
+  console.log("native Pi queue, bytes, identity, denial and revocation passed", {writes});
+} finally { rmSync(root,{recursive:true,force:true}); }

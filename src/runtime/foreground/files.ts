@@ -1,0 +1,154 @@
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { createEditTool, createReadTool, createWriteTool, type EditToolInput } from "@earendil-works/pi-durable/tools";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
+import { checkOrdinaryText, ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
+import { sha256Hex } from "../../governance/canonical.ts";
+
+type Evidence = { path:string; version:string; before?:string; after?:string };
+type Access = {
+  root:string;
+  secrets():readonly string[];
+  check(name:string, path:string):void;
+  record(evidence:Evidence):void;
+};
+
+function requireExact(ok:unknown):asserts ok {
+  if (!ok) throw Error("native_conflict");
+}
+
+// Independent byte expectation only. Pi still decides whether to edit and supplies the diff.
+function expected(original:string, edits:EditToolInput["edits"]) {
+  const bom = original.startsWith("\ufeff") ? "\ufeff" : "";
+  const body = original.slice(bom.length);
+  const crlf = body.includes("\r\n");
+  requireExact(!/\r(?!\n)/.test(body) && !(crlf && /(?<!\r)\n/.test(body)));
+  const text = body.replaceAll("\r\n","\n");
+  requireExact(Array.isArray(edits) && edits.length && edits.length<=64);
+  const spans = edits.map(({oldText,newText})=>{
+    requireExact(oldText && !oldText.includes("\r") && !newText.includes("\r"));
+    const start = text.indexOf(oldText);
+    requireExact(start>=0 && text.indexOf(oldText,start+1)<0);
+    return {start,end:start+oldText.length,newText};
+  }).sort((a,b)=>a.start-b.start);
+  let result = bom, cursor = 0;
+  for (const {start,end,newText} of spans) {
+    requireExact(start>=cursor);
+    result += text.slice(cursor,start)+newText;
+    cursor = end;
+  }
+  result += text.slice(cursor);
+  return crlf ? result.replaceAll("\n","\r\n") : result;
+}
+
+// The caller grants ordinary project text only. No image, URL, alternate stream or guessed spelling.
+function inspect(root:string, name:string, create:boolean) {
+  requireExact(realpathSync.native(root)===root && ordinaryPath(name) &&
+    /\.(?:[cm]?[jt]sx?|json|md|py|txt|csv|sql|toml|yaml|yml|lock|css)$/i.test(name));
+  let path = root;
+  for (const part of name.split("/")) {
+    requireExact(part && !/[:*?"<>|\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part));
+    path = join(path,part);
+    const stat = lstatSync(path,{bigint:true,throwIfNoEntry:false});
+    if (!stat) { requireExact(create); continue; }
+    requireExact(!stat.isSymbolicLink() && realpathSync.native(path)===path);
+    if (path!==resolve(root,name)) { requireExact(stat.isDirectory()); continue; }
+    requireExact(stat.isFile() && stat.nlink===1n && stat.ino && stat.size<=262144n);
+    const entity = [stat.dev,stat.ino,stat.birthtimeNs].join("/");
+    return {entity,version:sha256Hex([entity,stat.size,stat.ctimeNs,stat.mtimeNs].join("/"))};
+  }
+  return {entity:"",version:""};
+}
+
+export function nativeFiles(access:Access):ToolRegistration[] {
+  const installed = new Map<string,string>();
+  const pages = new Map<string,string>();
+  function wrap(tool:ToolRegistration):ToolRegistration {
+    const name = tool.name;
+    return {...tool,replay:"unsafe",async execute(args,api,context) {
+      let state:"unwritten"|"unknown"|"verified" = "unwritten";
+      try {
+        const input = args as {path:string;offset?:number;content?:string;edits:EditToolInput["edits"]};
+        const path = input.path.replace(/^\.\//,"");
+        const key = JSON.stringify([api.conversationId,path]);
+        const base = api.env;
+        requireExact(base);
+        const safe = (value:string)=>checkOrdinaryText(value.replace(/^\ufeff/u,""),access.secrets());
+        safe(path);
+        const absolute = resolve(access.root,path);
+        function check(actual:string) {
+          requireExact(actual===absolute && !context.abortSignal?.aborted);
+          access.check(name,path);
+          return inspect(access.root,path,name==="write");
+        }
+        const initial = check(absolute);
+        function queued(actual:string) {
+          const current = check(actual);
+          requireExact(current.entity===initial.entity &&
+            (current.version===initial.version || installed.get(key)===current.version));
+          return current;
+        }
+        if (name==="read" && (input.offset ?? 1)>1) requireExact(pages.get(key)===initial.version);
+        let snapshot:string|undefined, proposed:string|undefined, before:string|undefined;
+        let version = initial.version;
+        const env:typeof base = Object.create(base);
+        env.openBinaryReader = async (actual,options,ctx)=>{
+          requireExact(name==="read" && check(actual).version===version);
+          return base.openBinaryReader(actual,options,ctx);
+        };
+        env.readTextFile = async (actual,ctx)=>{
+          const current = queued(actual);
+          requireExact(name==="edit" && current.entity===initial.entity);
+          const result = await base.readTextFile(actual,ctx);
+          if (result.ok) {
+            snapshot = result.value;
+            safe(snapshot);
+            version = current.version;
+            requireExact(check(actual).version===version && readFileSync(actual).equals(Buffer.from(snapshot)));
+            proposed = expected(snapshot,input.edits);
+          }
+          return result;
+        };
+        env.writeFile = async (actual,content,ctx)=>{
+          requireExact(typeof content==="string" && content===(name==="edit" ? proposed : input.content));
+          safe(content);
+          const current = queued(actual);
+          requireExact(name!=="edit" || current.version===version);
+          if (current.entity) {
+            const bytes = readFileSync(actual);
+            safe(bytes.toString());
+            requireExact(bytes.equals(Buffer.from(snapshot ?? bytes.toString())));
+            before = sha256Hex(bytes.toString());
+          }
+          requireExact(check(actual).version===current.version);
+          state = "unknown";
+          const result = await base.writeFile(actual,content,ctx);
+          if (result.ok) {
+            const written = inspect(access.root,path,false);
+            requireExact(!current.entity || written.entity===current.entity);
+            requireExact(readFileSync(actual).equals(Buffer.from(content)));
+            version = written.version;
+            state = "verified";
+            installed.set(key,version);
+            access.record({path,version,before,after:sha256Hex(content)});
+          }
+          return result;
+        };
+        const result = await tool.execute(args,{...api,env},context);
+        requireExact(check(absolute).version===version && "output" in result && result.output);
+        for (const part of result.output) {
+          requireExact(part.type==="text");
+          safe(part.text);
+        }
+        if (name==="read") {
+          access.record({path,version});
+          pages.set(key,version);
+        }
+        return result;
+      } catch {
+        return {isError:true,output:[{type:"text",text:"native_denied_or_changed:"+state}]};
+      }
+    }};
+  }
+  return [wrap(createReadTool()),wrap(createWriteTool()),wrap(createEditTool())];
+}

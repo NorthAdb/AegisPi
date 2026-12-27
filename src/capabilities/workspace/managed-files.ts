@@ -15,15 +15,16 @@ export function ordinaryPath(name:string) {
 }
 function fail(code:string):never { throw new WorkspaceReadError(code); }
 
-export function managedFiles(root:string, binding:string, secrets:readonly string[]) {
-  function safe(value:string) {
+export function checkOrdinaryText(value:string,secrets:readonly string[]) {
     if (typeof value!=="string" || /[\ud800-\udfff]/u.test(value) || Buffer.byteLength(value)>256*1024) fail("managed_capacity");
     try { rejectWebSecret(value,secrets); } catch { fail("managed_restricted"); }
     if (classifyVaultPrivacy(value)!=="normal" ||
         /-----BEGIN [^-\n]*PRIVATE KEY-----|(?:api[_-]?key|password|secret|authorization)["']?\s*[:=]\s*\S|sk-[a-z0-9_-]{16,}/i.test(value))
       fail("managed_restricted");
     if (!scanMemoryText(value,{capacityChars:256*1024}).clean || /\0|<\|(?:system|assistant|user)\|>/i.test(value)) fail("managed_suspicious");
-  }
+}
+export function managedFiles(root:string, binding:string, secrets:readonly string[]) {
+  const safe = (value:string) => checkOrdinaryText(value,secrets);
   function check(name:string) {
     safe(name);
     const result = validateAndResolveWorkspacePath(root,name);
