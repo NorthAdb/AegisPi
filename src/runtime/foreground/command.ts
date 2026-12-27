@@ -13,6 +13,7 @@ type Status = "denied" | "exited" | "timeout" | "cancelled" | "revoked" | "close
 type Result = NonNullable<Awaited<ReturnType<typeof execute>>>;
 type Request = {
   cwd: string; scratch: string; command: string; timeoutMs: number;
+  authorizeRelease?: () => boolean;
   signal: AbortSignal; shell?: string; diagnosticFile?: string;
 };
 type Receipt = {
@@ -56,6 +57,10 @@ export async function foreground(request: Request): Promise<Receipt> {
     release() {
       if (Date.now() >= deadline) stop.abort("timeout");
       if (cleanupUnverified || released || stop.signal.aborted) return false;
+      try {
+        if (request.authorizeRelease && !request.authorizeRelease()) return false;
+      } catch { return false; }
+      if (stop.signal.aborted || Date.now() >= deadline) return false;
       return released = true;
     },
   };

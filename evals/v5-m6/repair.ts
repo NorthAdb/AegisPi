@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { openGovernanceDb } from "../../src/governance/db.ts";
+import { ensureScope } from "../../src/governance/approvals.ts";
+import { createProjectStore } from "../../src/governance/project-store.ts";
+import { sha256Hex } from "../../src/governance/canonical.ts";
+import type { Choice } from "../../src/governance/continuity.ts";
+import { nativeFiles } from "../../src/runtime/foreground/files.ts";
+import { localAccount, projectTest } from "../../src/runtime/foreground/project-test.ts";
+
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(),"repair-")));
+const root = join(dir,"repo"), scratch = join(dir,"tmp");
+mkdirSync(root);
+mkdirSync(scratch);
+const put = (file:string,text:string)=>writeFileSync(join(root,file),text);
+const read = (file:string)=>readFileSync(join(root,file),"utf8");
+const git = (...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
+  env:{...process.env,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(dir,"empty"),GIT_TERMINAL_PROMPT:"0"}});
+git("init","-q");
+git("config","core.autocrlf","false");
+const original = "module.exports = n => n > 100 ? n - 1 : n;\n";
+const test = "require('node:test')('amount',()=>{\n"+
+  "  require('node:fs').appendFileSync('runs','x');\n"+
+  "  console.log('SYNTHETIC_PRIVATE');\n"+
+  "  require('node:assert/strict').equal(require('./sum.cjs')(100),99);\n});\n";
+const file = "amount.test.cjs";
+put("sum.cjs",original);
+put(file,test);
+git("add","sum.cjs",file);
+put("sum.cjs","// user change\n"+original);
+put("notes.txt","untracked");
+const database = join(dir,"gov.sqlite");
+let {db} = openGovernanceDb(database);
+const owner = {principalId:"owner",scopeId:"scope:test"};
+ensureScope(db,{scopeId:owner.scopeId,allowedPrincipals:["owner"],allowedTools:["*"],allowedTargets:["*"]});
+const store = ()=>createProjectStore(db,()=>true);
+const {projectId} = store().save(owner,{action:"create",name:"Repair",goal:"test",receipt:"new"});
+let revision = 1;
+function change(choice:Choice) {
+  revision = store().save(owner,{action:"continuity",projectId,expectedRevision:revision,receipt:"step"+revision,choice}).revision;
+  return String(db.prepare("SELECT grant_id FROM continuity_grants WHERE project_id=? AND revision=?").get(projectId,revision)?.grant_id);
+}
+change({kind:"bind",root});
+const binding = {id:String(db.prepare("SELECT binding_id FROM directory_bindings").get()!.binding_id),generation:1};
+const version = sha256Hex("test");
+const grant = {kind:"grant",binding,version,includeFuture:false} as const;
+const target = {provider:"fake",modelId:"test",slotName:"router",baseUrl:"http://127.0.0.1:1"};
+const delegate = change({...grant,operation:"delegate",account:localAccount()});
+const result = {grantId:change({...grant,operation:"result",target}),target};
+let live = true;
+const auth = {root,scratch,version,binding,delegate,result,signal:new AbortController().signal,current:()=>live};
+const run = (id:string,name=file,options=auth)=>projectTest(db,{...owner,projectId,runtimeEpoch:"epoch",
+  conversationId:"chat",taskId:id,callId:"test"},options,name);
+console.log(dir);
+const first = await run("first");
+assert.equal(first.status,"exited");
+assert("projection" in first && first.projection && first.projection.code!==0);
+const tap = first.projection.tap;
+assert(tap && tap.failed===1 && "assertion" in tap && tap.assertion);
+assert.deepEqual(tap.assertion,{line:4,column:33,expected:99,actual:100});
+assert.doesNotMatch(JSON.stringify(first),/SYNTHETIC_PRIVATE/);
+assert.equal(read("runs"),"x");
+const tools = nativeFiles({root,secrets:()=>[],check:()=>assert(live),record(){}});
+const env = new NodeExecutionEnv({cwd:root});
+async function apply(name:string,args:object) {
+  const answer = await tools.find(t=>t.name===name)!.execute({path:"sum.cjs",...args},
+    {env,conversationId:"chat"} as unknown as ToolExecutionApi,BACKGROUND_CONTEXT);
+  assert("output" in answer && !answer.isError,JSON.stringify(answer));
+  return JSON.stringify(answer.output);
+}
+assert.match(await apply("read",{}),/n > 100/);
+await apply("edit",{edits:[{oldText:"n > 100",newText:"n >= 100"}]});
+assert.equal(read("sum.cjs"),"// user change\nmodule.exports = n => n >= 100 ? n - 1 : n;\n");
+assert.equal(read(file),test);
+assert.equal(read("notes.txt"),"untracked");
+assert.equal(git("diff","--name-only").trim(),"sum.cjs");
+assert.equal(git("show",":sum.cjs"),original);
+const fixed = await run("again");
+assert("projection" in fixed && fixed.projection?.code===0 && fixed.projection.tap?.passed===1);
+assert.equal(read("runs"),"xx");
+put("bounds.test.cjs","const fn=require('./sum.cjs'); require('node:test')('boundaries',()=>"+
+  "require('node:assert/strict').deepEqual([0,99,100,101].map(fn),[0,99,99,100]));");
+const bounds = await run("independent","bounds.test.cjs");
+assert("projection" in bounds && bounds.projection?.code===0 && bounds.projection.tap?.passed===1);
+db.close();
+db = openGovernanceDb(database).db;
+assert.equal((await run("first")).status,"blocked");
+assert.equal((await run("again")).status,"blocked");
+assert.equal(read("runs"),"xx");
+await assert.rejects(run("again","bounds.test.cjs"),/local_intent_changed/);
+live=false;
+assert.equal((await run("logged-out")).status,"denied");
+live=true;
+change({kind:"revoke",grantId:result.grantId});
+const withheld = await run("local");
+assert.equal(withheld.status,"exited");
+assert(!("projection" in withheld));
+assert.equal(read("runs"),"xxx");
+put("slow.test.cjs","require('node:fs').writeFileSync('started','x'); setTimeout(()=>{},20000);");
+const timer = setInterval(()=>{
+  if (!existsSync(join(root,"started"))) return;
+  clearInterval(timer);
+  change({kind:"revoke",grantId:delegate});
+},30);
+const stopped = await run("inflight","slow.test.cjs");
+clearInterval(timer);
+assert(stopped.status==="revoked" && "cleanup" in stopped && stopped.cleanup==="verified",JSON.stringify(stopped));
+assert.equal((await run("revoked")).status,"denied");
+assert.equal(read("runs"),"xxx");
+db.close();
+console.log("T2 TAP",tap,fixed.projection.tap,bounds.projection.tap,"reopen, disclosure-only withdrawal and stop passed");
