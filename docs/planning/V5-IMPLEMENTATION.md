@@ -942,6 +942,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 3a | 从 `e4a93a4` 接续 | [审批回执](#m753a) | Windows 四视图 | 迟到保存覆盖已复验 | RET-01 进行中 |
 | M7.5 · 批 3b | 从 `6ec0f45` 接续 | W2-S6 强杀恢复 | Windows 四视图 | UNKNOWN 刷新通过 | RET-01 进行中 |
 | M7.5 · 批 3c | 从 `13e1408` 接续 | [旧页退出](#m753c) | Windows 浏览器与 Docker、WSL 恢复 | 过期、断线和设置已复验 | 仍需退出阶段装配 |
+| M7.5 · 批 3d | 从 `4728b7a` 接续 | COD-014、GEM-018 管理路径 | Windows 与 WSL | 错版拒绝、状态无建目录 | 装配待收口 |
 
 <a id="m753a"></a>
 
@@ -966,6 +967,14 @@ Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。基线 `e4a93a4`，工作�
 - Windows `node tests/browser/workspace-recovery.ts --data-dir <各轮新目录>`。w1 新界面实收与落盘通过后旧输入框选择器报错。w2 浏览器离线仍保持原环回 SSE，等待失败。改为关闭真实流并注入 error、网络离线实测请求失败，再上线核新流游标。w3 开卡 6 秒到期后等 15 秒仍未见 EXPIRED。以上均退出 1，清理通过。按登录后响应的主机时间校正卡片倒计时，服务端继续独立裁决。w4 旧页删除前、w5 删除后均退出 0。验来源与费用、真实 IMAP/MCP 替身、文件 SHA、同键、延迟回执、同主体重登、撤权、重复帧和跳帧、旧版本 409、过期 410 与零投递、暂停恢复、强杀 UNKNOWN。w5 运行 dc20f694-f54d-488f-a270-91cb660151cc，清理本轮容器和卷各一，余零。
 - Windows `npm.cmd run typecheck`、`npm.cmd --prefix web run build`、`node tests/<入口>.ts` 均退出 0。入口为 architecture/cli-boundary、security/trust-profile-and-vault-writer、runtime/stream-audit、runtime/routines-worker、browser/settings-refresh、browser/governance-console、inbox/delivery-browser。核层次、冻结与锁、旧设置地址 GET/PATCH 404、非主人拒绝、三项 SSE、真浏览器认证失效重开、1280×800 和 390×844。仍有构建体积提示。
 - WSL 用 linux.sh 解包上述树和 Windows Web 产物，比对根锁后独立复制 Linux 依赖。`node tests/runtime/stream-audit.ts`、`node tests/security/trust-profile-and-vault-writer.ts`、`node tests/governance/external-effect-recovery.ts --data-dir <隔离目录>` 均退出 0。WSL 提示用户 systemd 会话未启动，未改系统配置。未验原生 Linux、远程 CI、完整回归、付费模型。若权限扩大、失联重发、撤权未清或审批失真，关闭相应入口，连同 UI 和夹具一起回退，不重试未决效果。
+
+
+### 批 3d · 管理脚本（COD-014、GEM-018）
+
+同 3c 环境及 ui01。Windows 隔离副本以 linux.tar 的 3c 代码树和物理复制的依赖执行 `node tests/runtime/operations.ts`，ops 退出 0。副本无 .git，包装器读取 Git 元数据失败，树以 tree.txt 为准。3d 由 `4728b7a` 接续，脚本和夹具取自 `8de7f0fad9cebee6067d594219f482a065d87061` 的 manage.tar。移除个人盘符，Windows 显式 NodeExe、AEGISPI_NODE_EXE、PATH 依次选择，双端验证 Node 与 SQLite，缺失或错版拒绝。Linux 空目录查询不再建数据和运行目录。
+
+- Windows manageWin.json 记录 Node 切换到上述独立副本并导入 operations.ts 的完整命令，退出 0。未启动查询无新目录，指定无效路径拒绝，错误管道证明拒绝、错端口与错实例均不导航，冷启、热开、两主题桌面窄屏、停止、强杀、备份和验备通过，模型请求零。
+- WSL manager.sh 先在隔离目录复现旧 status 返回 1 仍建目录，再换脚本，`bash -n scripts/manage-local.sh` 和 `node tests/runtime/posix-management.ts` 均退出 0，错版拒绝，指定路径成功查询缺实例且无目录，套接字、错误证明、信号及双 WAL 通过。未安装自启或运行正式实例。若错实例误开或路径选择漂移，停用管理入口并回退该组脚本与夹具。
 
 
 <a id="m752d"></a>

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)]
     [ValidateSet('start', 'status', 'stop', 'open', 'copy-token', 'backup', 'install-autostart', 'autostart-status', 'uninstall-autostart')]
     [string] $Action,
-    [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
+    [string] $NodeExe = $env:AEGISPI_NODE_EXE,
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [ValidateRange(1, 600)] [int] $TimeoutSec = 60,
@@ -19,6 +19,9 @@ $ErrorActionPreference = 'Stop'
 $directory = [IO.Path]::GetFullPath($DataDir)
 $repo = Split-Path -Parent $PSScriptRoot
 $recordFile = Join-Path $directory 'managed-host.json'
+if ($Action -in @('start', 'open', 'backup', 'install-autostart')) {
+    $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
+}
 
 function Get-AutostartShortcutPath() {
     if (-not $StartupDir) { throw 'Startup directory path is unavailable.' }
@@ -55,7 +58,6 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
         [pscustomobject] @{ Installed = $false; Removed = $removed; Shortcut = $shortcutPath }
         return
     }
-    if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
     [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($shortcutPath))
     $sysRoot = if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\Windows' }
     $psExe = Join-Path $sysRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -263,7 +265,6 @@ try {
             }
         }
     } elseif ($Action -eq 'backup') {
-        if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
         $wasRunning = [bool]$process
         $previousPort = if ($record) { [int]$record.Port } else { $Port }
         if ($process) {

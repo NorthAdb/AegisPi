@@ -3,6 +3,10 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 node_exe=${AEGISPI_NODE_EXE:-node}
+if [[ $("$node_exe" -p "process.versions.node + '/' + process.versions.sqlite") != 22.23.5/3.54.1 ]]; then
+  echo "Expected Node 22.23.5 with SQLite 3.54.1." >&2
+  exit 2
+fi
 env_args=()
 [[ ! -f .env ]] || env_args+=(--env-file=.env)
 read_setting() {
@@ -14,9 +18,18 @@ case "$action" in start|open|stop|status|restart) ;; *) echo "Usage: $0 {start|o
 
 data_dir=$(read_setting AEGISPI_DATA_DIR)
 data_dir=${data_dir:-data}
-mkdir -p -- "$data_dir"
+if [[ $action == status || $action == stop ]]; then
+  if [[ ! -d "$data_dir" ]]; then
+    if [[ $action == stop ]]; then echo "AegisPi is already stopped."; exit 0; fi
+    echo "AegisPi is not reachable."
+    exit 1
+  fi
+else
+  mkdir -p -- "$data_dir"
+fi
 data_dir=$(cd -- "$data_dir" && pwd -P)
 run_dir="${XDG_RUNTIME_DIR:-/tmp}/aegis-pi-$(id -u)"
+if [[ $action == status && ! -d "$run_dir" ]]; then echo "AegisPi is not reachable."; exit 1; fi
 mkdir -m 700 -- "$run_dir" 2>/dev/null || true
 if [[ -L "$run_dir" || $(stat -c '%u:%a' -- "$run_dir") != "$(id -u):700" ]]; then
   echo "Unsafe AegisPi runtime directory." >&2

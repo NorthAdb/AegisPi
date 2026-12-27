@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +25,22 @@ async function verifyManagement() {
     });
   }
   try {
+    // Isolate the manager from the developer checkout and its optional .env.
+    const manager = path.join(directory, "scripts", "manage-local.sh");
+    mkdirSync(path.dirname(manager));
+    copyFileSync("scripts/manage-local.sh", manager);
+    const status = (node: string) => spawnSync("bash", [manager, "status"], {
+      env: { PATH: "/usr/bin:/bin", AEGISPI_NODE_EXE: node, AEGISPI_DATA_DIR: dataDir, XDG_RUNTIME_DIR: directory },
+      encoding: "utf8",
+    });
+    const wrong = status("/bin/false");
+    assert.equal(wrong.status, 2);
+    assert.match(wrong.stderr, /22\.23\.5/);
+    const absent = status(process.execPath);
+    assert.equal(absent.status, 1);
+    assert.match(absent.stdout, /not reachable/);
+    assert.equal(existsSync(dataDir), false);
+    assert.deepEqual(readdirSync(directory), ["scripts"]);
     for (const action of ["stop", "SIGTERM", "SIGINT"] as const) {
       child = spawn(process.execPath, ["src/index.ts", "--port", "0", "--data-dir", dataDir,
         "--unix-management-socket", socketPath], {

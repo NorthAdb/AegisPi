@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $NodeExe = 'D:\AegisPi\tools\node-v22.23.5\node.exe',
+    [string] $NodeExe = $env:AEGISPI_NODE_EXE,
     [string] $DataDir = (Join-Path $env:LOCALAPPDATA 'AegisPi'),
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [switch] $OpenBrowser,
@@ -15,7 +15,7 @@ if ($listeners.Port -contains $Port) {
         Select-Object -ExpandProperty OwningProcess -Unique)
     if ($owners.Count -gt 0) { throw "Port $Port is already listening (PID $($owners -join ', '))." }
 }
-if (-not (Test-Path -LiteralPath $NodeExe -PathType Leaf)) { throw "Node executable not found: $NodeExe" }
+$NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
 
 $directory = [IO.Path]::GetFullPath($DataDir)
 [void] [IO.Directory]::CreateDirectory($directory)

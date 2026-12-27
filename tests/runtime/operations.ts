@@ -57,6 +57,13 @@ const alive = (pid: number) => {
 let pid: number | undefined;
 let edge: Awaited<ReturnType<typeof launchReliableHeadlessBrowser>> | undefined;
 try {
+  const absent = path.join(root, "absent");
+  const options = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+    path.resolve("scripts/manage-local.ps1"), "-DataDir", absent];
+  assert.match(run("absent", powershell, [...options, "-Action", "status"]).stdout, /Stopped/);
+  assert.match(run("wrongNode", powershell, [...options, "-Action", "start", "-NodeExe",
+    path.join(root, "missing-node.exe")], 1).stderr, /Node executable not found/);
+  assert.ok(!existsSync(absent));
   assert.match(manage("portConflict", "start", 1).stderr, new RegExp(`PID ${process.pid}`));
   await new Promise<void>((resolve) => reserve.close(() => resolve()));
   assert.match(manage("managedStart", "start").stdout, /READY/);
