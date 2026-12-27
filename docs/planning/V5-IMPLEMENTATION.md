@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，下一步是批 2 当前任务可靠性，V30 和 M8 未验。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，批 2 当前任务可靠性实施中，V30 和 M8 未验。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -614,7 +614,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ## 十一、M7.5 · 架构收敛与历史冗余清理
 
-**批 0 已形成范围决议，[批 1](#m751-evidence)已留清理前对照，批 2 待修，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
+**批 0 已形成范围决议，[批 1](#m751-evidence)已留清理前对照，批 2 实施中，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
 
 **范围变化。** 取消 v4.x 及开发中间版本的升级承诺。历史材料留存，旧目录原样不动。全新配置、无默认授权，新库直接建成。仍须证明当前构建从创建到重启、撤权、备份、还原和中断恢复全部可用。旧版专属断言归档，仍保护当前行为的断言必须有新入口。既不复造升级器，也不借退役删除故障证明。
 
@@ -935,6 +935,19 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7 · V02、V04、V10、V12、V20–V23、V29 | 隔离专项通过，收尾 `9ac27d6`、`b40df5a` | [启动、恢复与长循环](#m7-evidence) | 双端增量各 4/4，跨版压缩和 Windows Edge 分列 | 首败保留，Watchdog 按 ADR-0031 复验 | 浏览器补验不阻断，真实回执另验 |
 | M7.5 · 批 0 | 范围已裁决，产品未改 | `79aeefe` 文档与审计交叉核对 | [原编号处置](#audit-map)与[退役范围](#retirement) | 反查 COD 36、GEM 28、AC 18、RET 6、V 30 及历史段落，未运行产品测试 | 批 1–6、V30 和 M8 待验 |
 | M7.5 · 批 1 | 判定器修订 `32f2aa3`，已留清理前对照 | [命令与实测](#m751-evidence) | Windows 原入口确认三份 v26 报告误判 | 已验证正确及错误回执，原入口非零退出 | Windows 复验 20/20，双端 T1–T3 与中断反例见下，批 2 仍待修 |
+| M7.5 · 批 2a | 从 `41a48da` 接续 | [投影初始化及失效](#m752a) | 双端宿主和队列验证 | 失败和中断拆除、旧游标重同步 | 余下批 2 行为待验 |
+
+<a id="m752a"></a>
+
+### M7.5 批 2a · 投影生命周期
+
+**COD-035、036、GEM-013 · AC-14、15 · V12、20、29。** 从 `41a48da` 起，隔离证据在 `m75-implementation\batch2\projection-r01`，命令及参数、工作差异摘要、环境和退出码见 JSON，文件散列见 overlay.json。保持先挂后读、刷新串行、订阅前复核和流续期。初始化期间只记是否需要补读，去掉无读者的事件明细缓冲和刷新时间。关闭、结束、失败或连续两次读取期间撤权变化都不会发布该快照。异步刷新失败关闭过期流，清除队列。反查补测一个会话失败时另一个会话仍需处理撤权。
+
+全局变更时释放无订阅且未刷新中的投影，断线旧游标转入重新同步。没有全局通知时不按时间淘汰。Windows `node --expose-gc projection-queue.mjs` 退出 0。沿用批 1 同一探针，1、10、50 会话各 20 次通知的空闲重读从 20、200、1000 降至 0，堆增量约 87、24、18 kB，p95 约 0.009、0.002、0.022 ms。双订阅单侧 8506 字节，撤权仅余 resync。首轮淘汰成本可能落在 p95 之外，不承诺实际页面时延。
+
+Windows `node tests/runtime/stream-host.ts` 新断言首跑 1，首读抛错后应拆 1 个而实拆 0 个。修后 `node cuts.mjs`、`node stream-races.mjs` 两次均 0。Windows `npm run typecheck`、`node tests/suites/regression.ts --check-foundation`、`node tests/check.ts quick --run`（3/3）均 0。
+
+Windows 和 WSL Ubuntu 24.04（均 Node 22.23.5、SQLite 3.54.1、npm 10.9.9）各跑 `node tests/runtime/stream-host.ts`、`node tests/governance/queue-and-budget.ts`，各带独立 --data-dir 和 --evidence-dir，均 0。Windows 首次通过后补充双会话反例并复验。WSL 从批 1 归档覆盖本轮全部差异，复用相同锁文件的隔离依赖。`python confirm.py` 退出 0，核对三份变更代码散列、双端各三项宿主场景和两份队列报告。登出后、撤权后旧流、撤权前游标重订阅的业务帧均为 0，慢客户端、逐出历史和重启触发各自的重同步。此处只验宿主与 HTTP，真实页面断线、停止、错实例和慢响应另验。若发生漏撤权、漏订阅或错误复用游标，单独回退本提交，保留失败样本。
 
 <a id="m751-evidence"></a>
 

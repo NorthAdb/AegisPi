@@ -75,7 +75,6 @@ interface ConversationProjection<TSnapshot extends Record<string, unknown>> {
   rebuilding: Promise<void> | null;
   pendingRefresh: { reason: string; detail?: Record<string, unknown>; forcedEventKind?: "delta" | "partial" } | null;
   refreshGeneration: number;
-  lastRefreshAt: number;
 }
 
 export function formatCursor(streamInstanceId: string, seq: number): string {
@@ -98,7 +97,12 @@ export function parseCursor(raw: string | null | undefined): { streamInstanceId:
 export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>> {
   readonly #options: ProjectionHubOptions<TSnapshot>;
   readonly #projections = new Map<string, ConversationProjection<TSnapshot>>();
-  readonly #initializing = new Map<string, Promise<ConversationProjection<TSnapshot> | null>>();
+  readonly #initializing = new Map<string, {
+    runtimeEpoch: string;
+    cancel(): void;
+    ready: Promise<ConversationProjection<TSnapshot> | null>;
+  }>();
+  #closed = false;
   #maxHistory: number;
   #maxClientQueue: number;
   readonly #now: () => number;
@@ -138,146 +142,110 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
     runtimeEpoch: string,
     conversationId: string,
   ): Promise<ConversationProjection<TSnapshot> | null> {
+    if (this.#closed) return null;
     const key = this.#keyOf(principalId, runtimeEpoch, conversationId);
-    const existing = this.#projections.get(key);
-    if (existing && !existing.invalidated) {
-      return existing;
-    }
     const inflight = this.#initializing.get(key);
-    if (inflight) return inflight;
+    if (inflight) return inflight.ready;
+    const existing = this.#projections.get(key);
+    if (existing) return existing;
 
-    const initPromise = (async (): Promise<ConversationProjection<TSnapshot> | null> => {
-      // Buffer-first initialization (Taskbook V05):
-      // 1. Attach Pi source observer first and buffer any concurrent changes.
-      const bufferedEvents: Array<{ kind: string; detail?: Record<string, unknown> }> = [];
-      let initialized = false;
-      let projectionRef: ConversationProjection<TSnapshot> | null = null;
-      let piAttach: ProjectionSourceAttach | null = null;
-      let sourceEndedEarly = false;
-      let viewTimer: ReturnType<typeof setTimeout> | undefined;
-
-      if (this.#options.attachPiObserver) {
-        piAttach = await this.#options.attachPiObserver({
-          runtimeEpoch,
-          conversationId,
-          onUpdate: (kind, detail) => {
-            if (!initialized || !projectionRef) {
-              bufferedEvents.push({ kind, detail });
-              return;
-            }
-            // The overlay and SDK observer signal the same generation.
-            // Coalesce hints only. Rebuild and authorize every snapshot.
-            if (kind === "pi_view" && (detail?.streaming === true || typeof detail?.entries === "number")) {
-              viewTimer ??= setTimeout(() => {
-                viewTimer = undefined;
-                const active = projectionRef;
-                if (active && !active.invalidated) void this.#refreshProjection(active, kind).catch(() => {
-                  this.#invalidateProjection(active, "snapshot_refresh_failed");
-                });
-              }, 40);
-              return;
-            }
+    const identity = { principalId, runtimeEpoch, conversationId };
+    let cancelled = false;
+    let buffered = false;
+    let viewTimer: ReturnType<typeof setTimeout> | undefined;
+    let observer: ProjectionSourceAttach | null = null;
+    let proj: ConversationProjection<TSnapshot> | undefined;
+    const detach = () => {
+      cancelled = true;
+      clearTimeout(viewTimer);
+      const handle = observer;
+      observer = null;
+      try {
+        handle?.detach();
+      } catch {
+        // A failed source close must not prevent purging history and subscriber queues.
+        console.warn("projection_detach_failed");
+      }
+    };
+    const cancel = (reason: string) => {
+      if (proj) this.#invalidateProjection(proj, reason);
+      else detach();
+    };
+    const refresh = (kind: string, detail?: Record<string, unknown>) => {
+      viewTimer = undefined;
+      if (!proj || cancelled) return;
+      // Failed refreshes already close the stream. Observer callbacks have no caller to reject to.
+      void this.#refreshProjection(proj, kind, detail).catch(() => {});
+    };
+    const initialize = async () => {
+      if (cancelled) return null;
+      // Subscribe before reading. One dirty bit is sufficient because reconciliation reads all state.
+      observer = await this.#options.attachPiObserver?.({
+        runtimeEpoch, conversationId,
+        onUpdate: (kind, detail) => {
+          if (cancelled) return;
+          if (!proj) {
+            buffered = true;
+          } else if (kind === "pi_view" && (detail?.streaming === true || typeof detail?.entries === "number")) {
+            viewTimer ??= setTimeout(() => refresh(kind), 40);
+          } else {
             clearTimeout(viewTimer);
-            viewTimer = undefined;
-            void this.#refreshProjection(projectionRef, kind, detail);
-          },
-          onEnd: (reason) => {
-            sourceEndedEarly = true;
-            if (projectionRef) {
-              this.#invalidateProjection(projectionRef, `source_observer_ended:${reason}`);
-            }
-          },
-        });
-      }
+            refresh(kind, detail);
+          }
+        },
+        onEnd: reason => cancel(`source_observer_ended:${reason}`),
+      }) ?? null;
+      if (cancelled) return null;
 
-      // 2. Read initial authoritative state from SDK + Governance DB, bound to live revocation watermark.
-      let initWatermark = this.#readRevocationWatermark(principalId, runtimeEpoch, conversationId);
-      let initialSnap = await this.#options.buildSnapshot({
-        principalId,
-        runtimeEpoch,
-        conversationId,
-      });
-      if (!initialSnap) {
-        piAttach?.detach();
-        return null;
-      }
-      const postInitWatermark = this.#readRevocationWatermark(principalId, runtimeEpoch, conversationId);
-      if (postInitWatermark !== initWatermark) {
-        initWatermark = postInitWatermark;
-        initialSnap = await this.#options.buildSnapshot({
-          principalId,
-          runtimeEpoch,
-          conversationId,
-        });
-        if (!initialSnap) {
-          piAttach?.detach();
-          return null;
-        }
+      const watermark = () => this.#readRevocationWatermark(principalId, runtimeEpoch, conversationId);
+      let revision = watermark();
+      let snapshot = await this.#options.buildSnapshot(identity);
+      if (!snapshot || cancelled) return null;
+      const after = watermark();
+      if (after !== revision) {
+        revision = after;
+        snapshot = await this.#options.buildSnapshot(identity);
+        if (!snapshot || cancelled || watermark() !== revision) return null;
       }
 
       const streamInstanceId = `str_${randomUUID().slice(0, 12)}`;
       const seq = 1;
-      const stampedSnap = {
-        ...initialSnap,
-        streamInstanceId,
-        seq,
-        cursor: formatCursor(streamInstanceId, seq),
-        snapshotVersion: seq,
-      } as TSnapshot;
-
-      const proj: ConversationProjection<TSnapshot> = {
-        key,
-        principalId,
-        runtimeEpoch,
-        conversationId,
-        streamInstanceId,
-        seq,
-        latestSnapshot: stampedSnap,
-        latestSnapshotDigest: canonicalJson(initialSnap),
-        lastRevocationWatermark: initWatermark,
-        events: [
-          {
-            seq,
-            streamInstanceId,
-            event: "snapshot",
-            cursor: formatCursor(streamInstanceId, seq),
-            occurredAt: this.#now(),
-            revocationWatermark: initWatermark,
-            payload: stampedSnap,
-          },
-        ],
+      const cursor = formatCursor(streamInstanceId, seq);
+      const stamped = { ...snapshot, streamInstanceId, seq, cursor, snapshotVersion: seq };
+      proj = {
+        key, ...identity, streamInstanceId, seq,
+        latestSnapshot: stamped,
+        latestSnapshotDigest: canonicalJson(snapshot),
+        lastRevocationWatermark: revision,
+        events: [{
+          seq, streamInstanceId, event: "snapshot", cursor, occurredAt: this.#now(),
+          revocationWatermark: revision, payload: stamped,
+        }],
         subscribers: new Set(),
-        piAttach: piAttach && {
-          detach() {
-            clearTimeout(viewTimer);
-            piAttach?.detach();
-          },
-        },
-        invalidated: sourceEndedEarly,
-        invalidationReason: sourceEndedEarly ? "source_observer_ended" : null,
+        piAttach: { detach },
+        invalidated: false,
+        invalidationReason: null,
         rebuilding: null,
         pendingRefresh: null,
         refreshGeneration: 0,
-        lastRefreshAt: this.#now(),
       };
-
-      projectionRef = proj;
-      initialized = true;
+      if (buffered) await this.#refreshProjection(proj, "buffered_reconcile");
+      if (cancelled || proj.invalidated) return null;
       this.#projections.set(key, proj);
-
-      // 3. Reconcile any buffered changes that occurred during initial state load.
-      if (bufferedEvents.length > 0 && !proj.invalidated) {
-        await this.#refreshProjection(proj, "buffered_reconcile");
-      }
-
       return proj;
-    })();
+    };
 
-    this.#initializing.set(key, initPromise);
+    // Register cancellation before calling into either source, including synchronous callbacks.
+    const pending = {
+      runtimeEpoch, cancel: () => cancel("initialization_cancelled"),
+      ready: Promise.resolve().then(initialize),
+    };
+    this.#initializing.set(key, pending);
     try {
-      return await initPromise;
+      return await pending.ready;
     } finally {
       this.#initializing.delete(key);
+      if (!proj || this.#projections.get(key) !== proj) detach();
     }
   }
 
@@ -295,13 +263,14 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
     // Always reconcile latest committed governance/SDK state before copying snapshot & cursor atomically
     await this.#refreshProjection(proj, "snapshot_read");
     if (proj.invalidated) {
+      if (proj.invalidationReason !== "source_read_revoked") return null;
       // Re-init fresh stream instance after invalidation
       const rebuilt = await this.#getOrInitProjection(
         params.principalId,
         params.runtimeEpoch,
         params.conversationId,
       );
-      if (!rebuilt) return null;
+      if (!rebuilt || rebuilt.invalidated) return null;
       return {
         snapshot: structuredClone(rebuilt.latestSnapshot),
         cursor: formatCursor(rebuilt.streamInstanceId, rebuilt.seq),
@@ -345,10 +314,20 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
   }
 
   async notifyAllActive(reason = "global_mutation"): Promise<void> {
-    const targets = [...this.#projections.values()].filter((p) => !p.invalidated);
-    for (const proj of targets) {
-      await this.#refreshProjection(proj, reason);
+    // A global change makes idle history stale. Reconnect through a new authorized snapshot.
+    const failures: unknown[] = [];
+    for (const proj of [...this.#projections.values()]) {
+      if (!proj.subscribers.size && !proj.rebuilding) this.#invalidateProjection(proj, "idle");
+      else {
+        try {
+          await this.#refreshProjection(proj, reason);
+        } catch (error) {
+          // A broken source cannot suppress another conversation's revocation.
+          failures.push(error);
+        }
+      }
     }
+    if (failures.length) throw new AggregateError(failures, "projection_refresh_failed");
   }
 
   async #refreshProjection(
@@ -440,7 +419,6 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
             proj.seq = nextSeq;
             proj.latestSnapshot = stampedSnap;
             proj.latestSnapshotDigest = freshDigest;
-            proj.lastRefreshAt = this.#now();
             proj.events.push(ev);
             if (proj.events.length > this.#maxHistory) {
               proj.events.splice(0, proj.events.length - this.#maxHistory);
@@ -470,6 +448,9 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
     proj.rebuilding = p;
     try {
       await p;
+    } catch (error) {
+      this.#invalidateProjection(proj, "snapshot_refresh_failed");
+      throw error;
     } finally {
       if (proj.rebuilding === p) {
         proj.rebuilding = null;
@@ -707,10 +688,13 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
       sub.wake?.();
     }
     proj.subscribers.clear();
-    this.#projections.delete(proj.key);
+    if (this.#projections.get(proj.key) === proj) this.#projections.delete(proj.key);
   }
 
   invalidateEpoch(runtimeEpoch: string, reason = "epoch_rotated"): void {
+    for (const init of this.#initializing.values()) {
+      if (init.runtimeEpoch === runtimeEpoch) init.cancel();
+    }
     for (const proj of [...this.#projections.values()]) {
       if (proj.runtimeEpoch === runtimeEpoch) {
         this.#invalidateProjection(proj, reason);
@@ -723,6 +707,7 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
     reason = "source_read_revoked",
   ): void {
     const key = this.#keyOf(params.principalId, params.runtimeEpoch, params.conversationId);
+    this.#initializing.get(key)?.cancel();
     const proj = this.#projections.get(key);
     if (proj) {
       this.#invalidateProjection(proj, reason);
@@ -755,6 +740,8 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
   }
 
   closeAll(): void {
+    this.#closed = true;
+    for (const init of this.#initializing.values()) init.cancel();
     for (const proj of [...this.#projections.values()]) {
       proj.invalidated = true;
       proj.piAttach?.detach();

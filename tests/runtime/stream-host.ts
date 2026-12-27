@@ -18,6 +18,113 @@ import { startFakeModelServer, startFakeSmtpServer } from "../fakes/client.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import { streamIdleGuard } from "../../src/runtime/pi-sdk/stream-idle.ts";
 
+// Initialization owns the observer until a live projection takes it over.
+for (const cut of ["first", "second", "unstable", "closed", "ended", "buffered", "epoch", "revoked", "attach", "ok"]) {
+  const id = { principalId:"fixture", runtimeEpoch:"e", conversationId:"1" };
+  let attached = 0, detached = 0, reads = 0, revision = 0;
+  const hub = new ConversationProjectionHub<{ value:number }>({
+    getRevocationWatermark: () => String(revision),
+    async attachPiObserver({onUpdate,onEnd}) {
+      attached++;
+      if (cut === "attach") hub.closeAll();
+      if (cut === "ended") onEnd("fixture");
+      if (cut === "buffered") onUpdate("pi_view");
+      return { detach() { detached++; } };
+    },
+    async buildSnapshot() {
+      assert.equal(attached, 1, "attach before first read");
+      reads++;
+      if (cut === "epoch") hub.invalidateEpoch("e");
+      if (cut === "revoked") hub.invalidateConversation(id);
+      if (cut === "closed") hub.closeAll();
+      if (cut === "unstable" || (cut === "second" && reads === 1)) revision++;
+      if (cut === "first" || (["second","buffered"].includes(cut) && reads === 2)) throw Error("snapshot_cut");
+      return { value: reads };
+    },
+  });
+  const pair = Promise.all([hub.getSnapshotAndCursor(id),hub.getSnapshotAndCursor(id)]);
+  if (["first","second","buffered"].includes(cut)) {
+    await assert.rejects(pair,/snapshot_cut/);
+  } else if (cut === "ok") {
+    const [a,b] = await pair;
+    assert(a && b && a.streamInstanceId === b.streamInstanceId);
+    assert.equal(detached,0);
+  } else {
+    assert.deepEqual(await pair,[null,null],cut);
+  }
+  assert.equal(attached,1);
+  assert.equal(detached,cut === "ok" ? 0 : 1,cut);
+  hub.closeAll();
+  assert.equal(detached,1,cut);
+}
+
+{
+  const id = { principalId:"fixture", runtimeEpoch:"e", conversationId:"1" };
+  let reads = 0, detached = 0, fail = false;
+  let trigger!: () => void;
+  const hub = new ConversationProjectionHub({
+    async attachPiObserver({onUpdate}) {
+      trigger = () => onUpdate("pi_task_graph");
+      return { detach() { detached++; } };
+    },
+    async buildSnapshot() {
+      if (fail) throw Error("refresh_cut");
+      return {value: ++reads};
+    },
+  });
+  const snap = await hub.getSnapshotAndCursor(id);
+  assert(snap);
+  const baseline = reads;
+  await hub.notifyAllActive();
+  assert.equal(reads,baseline);
+  assert.equal(detached,1);
+  const old = await hub.openSubscription({...id,tokenDigest:"a",cursorRaw:snap.cursor});
+  assert(!old.ok);
+  const open = (tokenDigest:string) => hub.openSubscription({...id,tokenDigest});
+  const a = await open("a"), b = await open("b");
+  assert(a.ok && b.ok);
+  const active = reads;
+  await hub.notifyAllActive();
+  assert.equal(reads,active+1);
+  a.unsubscribe();
+  fail = true;
+  trigger();
+  await sleep(0);
+  assert.equal(detached,2);
+  assert(b.subscriber.closed);
+  assert.deepEqual(b.subscriber.queue.map(frame => frame.event),["resync"]);
+  fail = false;
+  assert(await hub.getSnapshotAndCursor(id));
+  fail = true;
+  await assert.rejects(hub.getSnapshotAndCursor(id),/refresh_cut/);
+  assert.equal(detached,3);
+  hub.closeAll();
+  assert.equal(await hub.getSnapshotAndCursor(id),null);
+}
+
+{
+  let revoked = false;
+  const hub = new ConversationProjectionHub({
+    getRevocationWatermark: ({conversationId}) => String(revoked && conversationId === "2"),
+    async buildSnapshot({conversationId}) {
+      if (revoked && conversationId === "1") throw Error("first_failed");
+      return {conversationId};
+    },
+  });
+  const open = (conversationId: string) => hub.openSubscription({
+    principalId: "fixture", runtimeEpoch: "e", conversationId, tokenDigest: "a",
+  });
+  const a = await open("1"), b = await open("2");
+  assert(a.ok && b.ok);
+  revoked = true;
+  await assert.rejects(hub.notifyAllActive(), AggregateError);
+  for (const { subscriber } of [a,b]) {
+    assert(subscriber.closed);
+    assert.deepEqual(subscriber.queue.map(frame => frame.event), ["resync"]);
+  }
+  hub.closeAll();
+}
+
 {
   let trigger!: () => void;
   let builds = 0;

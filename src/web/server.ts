@@ -493,7 +493,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       conversationId: ev.conversationId,
       reason: ev.kind,
       detail: ev.detail,
-    });
+    }).catch(() => console.warn("projection_refresh_failed"));
   });
 
   const app = new Hono<{ Variables: { authSession: AuthSession } }>();
