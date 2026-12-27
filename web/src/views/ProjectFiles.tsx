@@ -69,7 +69,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
         {receipt && <p role="status">最近测试 · {testStatus[receipt.status] ?? "执行结果不明，请先核查产物，系统不会重发"}
           {receipt.code!==undefined && " · 退出码 "+receipt.code}
           {receipt.cleanup && (receipt.cleanup==="verified"?" · 后代已核实":
-            ["not-started","not_started"].includes(receipt.cleanup)?" · 未启动":" · 后代状态未核实")}
+            receipt.cleanup==="not_started"?" · 未启动":" · 后代状态未核实")}
           {receipt.passed!==undefined && " · 测试报告通过 "+receipt.passed+"，失败 "+receipt.failed}</p>}
         <div className="flex flex-wrap gap-3 text-accent">
           <button type="button" onClick={()=>void choose("directoryStopDelegate")}>撤销账户委托</button>

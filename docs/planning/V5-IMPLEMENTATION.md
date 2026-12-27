@@ -936,6 +936,15 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 0 | 范围已裁决，产品未改 | `79aeefe` 文档与审计交叉核对 | [原编号处置](#audit-map)与[退役范围](#retirement) | 反查 COD 36、GEM 28、AC 18、RET 6、V 30 及历史段落，未运行产品测试 | 批 1–6、V30 和 M8 待验 |
 | M7.5 · 批 1 | 判定器修订 `32f2aa3`，已留清理前对照 | [命令与实测](#m751-evidence) | Windows 原入口确认三份 v26 报告误判 | 已验证正确及错误回执，原入口非零退出 | Windows 复验 20/20，双端 T1–T3 与中断反例见下，批 2 仍待修 |
 | M7.5 · 批 2a | 从 `41a48da` 接续 | [投影初始化及失效](#m752a) | 双端宿主和队列验证 | 失败和中断拆除、旧游标重同步 | 余下批 2 行为待验 |
+| M7.5 · 批 2b | 从 `bc3b232` 接续 | [本机命令回执](#m752b) | 双端命令、TAP、进程恢复 | 首败 pending 与类型错误已修 | 接纳及页面另验 |
+
+<a id="m752b"></a>
+
+### M7.5 批 2b · 本机命令回执
+
+**COD-025、026、GEM-006 · V06、07、19、28。** `m75-implementation\batch2\receipts-r01` 存逐条命令、提交、树、差异摘要及日志。Windows 和 WSL Ubuntu 24.04，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。临时目录由 projectTest 在登记后创建并负责非递归清理，取消调用方重复准备。拒绝非法路径与含敏感词的 token.test.cjs，明确工具文件范围，统一 not_started，保留 diagnosticFile、命令保护及派发前核权。只记录受限状态，未扩展诊断持久化。终态回执落库失败按未知处置，禁止重发。
+
+Windows `node evals/v5-m6/host.ts` 新断言先退出 1，非法路径仍 pending。修后短流程与 --long 逐笔查新回执并核未启动。首次 `npm run typecheck` 退出 2，未启动分支没有退出码，改为按字段判断后与 `npm run build --prefix web` 均 0，仍有体积提示。双端 `node evals/v5-m2/admission.ts`、`node evals/v5-m2/check.ts`（23 项）、`node evals/v5-m6/repair.ts`、上述 host 两组和 `node evals/v5-m7/host-recovery.ts` 均 0。双端故障注入 faults2、l-faults 均 0，创建目录失败、放行写入失败、终态落库失败分别实测未启动、未派发且清理已核实、实际执行但结果未知。独立 `python verify.py` 核文件摘要、标志、TAP、四切点重开和实收，退出 0。若误报未启动、重复派发或清理失证后仍放行，停用该路径并回退此提交。真实页面、慢响应另验，未运行远程 CI。
 
 <a id="m752a"></a>
 

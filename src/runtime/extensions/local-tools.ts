@@ -1,6 +1,3 @@
-import { mkdtempSync, realpathSync, rmdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type ToolRegistration } from "@earendil-works/pi-durable";
 import { fileEnvironment } from "../foreground/exec.ts";
 import { managedAccess, recordConversationSource } from "../../governance/policy.ts";
@@ -13,7 +10,7 @@ import type { AegisPolicyExtensionOptions, ResolveAuth } from "./policy-options.
 
 export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAuth):ToolRegistration[] {
   const db = options.govDb;
-  const test = {name:"project_test",description:"Run a single Node test file in this project. Only a checked summary may be returned.",
+  const test = {name:"project_test",description:"Run one *.test.cjs in the project root. Use a 1-41 character ASCII stem (letters, digits, underscores, non-leading hyphens). Credential-like names may be refused. Only a checked summary may be returned.",
     parameters:{type:"object",properties:{file:{type:"string"}},required:["file"],additionalProperties:false}};
   return [...nativeDefinitions(),test].map(definition=>({
     ...definition,replay:"unsafe",callers:["model"],
@@ -47,17 +44,20 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
         };
         if (name==="project_test") {
           const {delegate,result} = access.pin.local;
+          const file = (args as {file:string}).file;
           lease.lastTest = {status:"pending"};
-          const scratch = realpathSync.native(mkdtempSync(join(tmpdir(),"aegis-local-")));
           const receipt = await projectTest(db,{...id,projectId:source.source_id,taskId,callId:api.callId},{
-            root,scratch,binding:pin.binding,
+            root,binding:pin.binding,
             version:pin.version,delegate,current,signal:context.abortSignal ?? new AbortController().signal,
             result:result ? {grantId:result,target} : undefined
-          },(args as {file:string}).file).finally(()=>{
-            try { rmdirSync(scratch); } catch { /* Never recursively remove child-created objects. */ }
+          },file).catch(error=>{
+            // A failed receipt write may follow a real dispatch. Never infer non-execution.
+            lease.lastTest = {status:"unknown"};
+            throw error;
           });
           const tap = "projection" in receipt ? receipt.projection?.tap : undefined;
-          lease.lastTest = {status:receipt.status,...("cleanup" in receipt ? {cleanup:receipt.cleanup,code:receipt.code} : {}),
+          lease.lastTest = {status:receipt.status,cleanup:"cleanup" in receipt ? receipt.cleanup : undefined,
+            code:"code" in receipt ? receipt.code : undefined,
             passed:tap?.passed,failed:tap?.failed};
           if (!("projection" in receipt) || !receipt.projection) return denied;
           const text = JSON.stringify(receipt.projection);

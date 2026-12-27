@@ -310,6 +310,20 @@ try {
           }
         }
       }
+      writeFileSync(join(root,"token.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1')");
+      for (const [key,file] of [["path","../amount.test.cjs"],["guard","token.test.cjs"]] as const) {
+        const before = app.host.govDb.prepare("SELECT max(rowid) n FROM project_receipts").get()!.n;
+        await fake.queue({clear:true,scripts:[
+          {kind:"tool_call",modelId:router,toolCall:{name:"project_test",id:key,arguments:{file}}},
+          {kind:"text",modelId:router,text:"blocked"}]});
+        await nextChat(key);
+        await reopened!.waitForIdle(ctx);
+        const {directory} = await context({mode:"directoryPulse",projectId,revision:5});
+        assert.deepEqual(directory.lastTest,{status:"denied",cleanup:"not_started"});
+        assert(!existsSync(join(root,"unexpected-launch")));
+        const rows = app.host.govDb.prepare("SELECT action FROM project_receipts WHERE receipt GLOB 'local/*' AND rowid>?").all(Number(before));
+        assert.deepEqual(rows.map(row=>row.action),["local_denied_not_started"]);
+      }
       await context({mode:"directoryStopDelegate",projectId,revision:5});
       assert(!app.host.canUseTool(second,"read"));
       console.log("PASS same binding, distinct grants, logout, restart, once denied, remember twice, revoke");

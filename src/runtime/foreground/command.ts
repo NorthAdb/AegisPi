@@ -17,7 +17,7 @@ type Request = {
   signal: AbortSignal; shell?: string; diagnosticFile?: string;
 };
 type Receipt = {
-  status: Status; cleanup: "verified" | "unknown" | "not-started";
+  status: Status; cleanup: "verified" | "unknown" | "not_started";
   effects: "possible" | "none"; code?: number; output?: Result["output"];
 };
 type Control = {
@@ -30,7 +30,7 @@ let cleanupUnverified = false;
 // Internal only. No caller-supplied env, interpreter search, stdin or progress stream.
 export async function foreground(request: Request): Promise<Receipt> {
   const { cwd, scratch, command, timeoutMs, signal } = request;
-  const denied: Receipt = { status: "denied", cleanup: "not-started", effects: "none" };
+  const denied: Receipt = { status: "denied", cleanup: "not_started", effects: "none" };
   if (cleanupUnverified) return denied;
   const deadline = Date.now() + timeoutMs;
   try {

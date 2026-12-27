@@ -33,9 +33,8 @@ if (process.argv[2]==="--cut") {
 }
 
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(),"repair-")));
-const root = join(dir,"repo"), scratch = join(dir,"tmp");
+const root = join(dir,"repo");
 mkdirSync(root);
-mkdirSync(scratch);
 const put = (file:string,text:string)=>writeFileSync(join(root,file),text);
 const read = (file:string)=>readFileSync(join(root,file),"utf8");
 const git = (...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
@@ -72,7 +71,7 @@ const target = {provider:"fake",modelId:"test",slotName:"router",baseUrl:"http:/
 const delegate = change({...grant,operation:"delegate",account:localAccount()});
 const result = {grantId:change({...grant,operation:"result",target}),target};
 let live = true;
-const auth = {root,scratch,version,binding,delegate,result,signal:new AbortController().signal,current:()=>live};
+const auth = {root,version,binding,delegate,result,signal:new AbortController().signal,current:()=>live};
 const run = (id:string,name=file,options=auth)=>projectTest(db,{...owner,projectId,runtimeEpoch:"epoch",
   conversationId:"chat",taskId:id,callId:"test"},options,name);
 console.log(dir);
