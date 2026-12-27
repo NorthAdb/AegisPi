@@ -64,9 +64,9 @@ M7 浏览器验收先构建 web。单跑 `node tests/browser/workspace-and-memor
 
 M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的可信独立旧锁目录，不占原九组的名额。在旧版摘要请求抵达回环替身后强杀子进程，旧程序备份并验备，新程序恢复至空目录。核对原预留、唯一的新摘要及再开零增量。临时目录 m7-cross-* 留供只读复核。
 
-**M7 专项。** 继承 M6 隔离要求，运行 `node tests/check.ts v5-m7 --run`。第一项复用 M6 宿主并追加 --long，先核对 12 页与真实修复，再停心跳、注销、重复读取、交替读改错误和连续分页触顶。第二项用回环替身和 Durable 压缩，检查手动、阈值、HTTP 413 自动压缩及再次 413 停止、摘要拒绝及在途撤权、HTTP 400 拒绝自动重试、显式恢复、中断、排队与重开。仅用宿主保留的 413 状态识别请求体过大，400 仍需显式恢复。真实缓存、跨版中断另计。Web 构建后按平台单跑 Windows `node tests/runtime/operations.ts` 或 Linux `node tests/runtime/posix-management.ts`。真实浏览器另跑下述 --browser，以及 sidebar、manual-stop、governance-console。详见 [M7 阶段记录](../docs/planning/V5-IMPLEMENTATION.md#m7-evidence)。
+**M7 专项。** 继承 M6 隔离要求，运行 `node tests/check.ts v5-m7 --run`。第一项复用 M6 宿主并追加 --long，先核对 12 页与真实修复，再停心跳、注销、重复读取、交替读改错误和连续分页触顶。第二项用回环替身和 Durable 压缩，检查手动、阈值、HTTP 413 自动压缩及再次 413 停止、摘要拒绝及在途撤权、HTTP 400 拒绝自动重试、显式恢复、中断、排队与重开。仅用宿主保留的 413 状态识别请求体过大，400 仍需显式恢复。第三项复用关注 HTTP 夹具，分委托前、记住委托和撤销后三次核对研究、关注的实际工具、请求、费用和无本机派发。真实缓存、跨版中断另计。Web 构建后按平台单跑 Windows `node tests/runtime/operations.ts` 或 Linux `node tests/runtime/posix-management.ts`。真实浏览器另跑下述 --browser，以及 sidebar、manual-stop、governance-console。详见 [M7 阶段记录](../docs/planning/V5-IMPLEMENTATION.md#m7-evidence)。
 
-**M6 专项。** `node tests/check.ts v5-m6 --run` 串行运行文件队列和字节核验、Git 项目修复和两轮四点中断、登录后单次提交读改测。须使用隔离临时目录、本机 Git、锁定的 Node 及系统 PowerShell 或 Bash。仅夹具在独立治理库中设置四项工具范围。宿主用例在工作树根下创建合成项目，停止后只清理本轮项目。构建 web 后单跑 `node evals/v5-m6/host.ts --browser` 核对风险确认、发送、回执和仅分析草稿。M2 进程与输出回归另跑 `node tests/check.ts v5-m2 --run`。不要对真实项目运行中断夹具。详细边界见 [M6 证据](../docs/planning/V5-IMPLEMENTATION.md#m6-evidence)。
+**M6 专项。** `node tests/check.ts v5-m6 --run` 串行运行文件队列和字节核验、Git 项目修复和两轮四点中断、登录后单次提交读改测。须使用隔离临时目录、本机 Git、锁定的 Node 及系统 PowerShell 或 Bash。仅夹具在独立治理库中设置四项工具范围。宿主用例在工作树根下创建合成项目，停止后只清理本轮项目。构建 web 后单跑 `node evals/v5-m6/host.ts --browser` 核对风险确认、发送、回执和仅分析草稿，再关闭第二标签、等前台许可失效，最后用新任务实测启动后停止及重载回执。M2 进程与输出回归另跑 `node tests/check.ts v5-m2 --run`。不要对真实项目运行中断夹具。详细边界见 [M6 证据](../docs/planning/V5-IMPLEMENTATION.md#m6-evidence)。
 
 **M5 专项。** `node tests/check.ts v5-m5 --run` 串行执行文件、两版对账、旧桥接和工具图片。合成目录在普通工作树根下临时创建，须避开隐藏目录、浏览器资料与宿主数据目录。用 `node tests/runtime/code-mode.ts --limits` 实测堆、30 秒上限和启动后取消。构建 web 后可另跑 `node evals/v5-m5/report.ts --browser` 核对产物及引用。旧 Docker 路径单独使用 `npm run test:workspace` 与 `node tests/check.ts docker --run`。不以替身成绩代替真实模型验收。
 
