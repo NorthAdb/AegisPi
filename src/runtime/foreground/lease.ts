@@ -30,10 +30,11 @@ export function pulse(db:DatabaseSync,id:Identity,session:string) {
   return true;
 }
 
+export const localNames = ["read","edit","write","project_test"] as const;
 export function localScope(db:DatabaseSync,scope:string) {
   const row = db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=? AND cancelled=0").get(scope);
   const names:unknown = row && JSON.parse(String(row.allowed_tools_json));
-  return Array.isArray(names) && ["read","edit","write","project_test"].every(name=>names.includes(name));
+  return Array.isArray(names) && localNames.every(name=>names.includes(name));
 }
 
 export function beginLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string) {

@@ -97,7 +97,20 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
         const env:typeof base = Object.create(base);
         env.openBinaryReader = async (actual,options,ctx)=>{
           requireExact(name==="read" && check(actual).version===version);
-          return base.openBinaryReader(actual,options,ctx);
+          const opened = await base.openBinaryReader(actual,options,ctx);
+          if (!opened.ok) return opened;
+          // Check the same opened object, including text outside the requested
+          // page. A split marker must not become two separately allowed pages.
+          try {
+            const bytes = await opened.value.read(0,262145,ctx);
+            requireExact(bytes.ok && bytes.value.length<=262144);
+            safe(new TextDecoder("utf-8",{fatal:true}).decode(bytes.value));
+            requireExact(check(actual).version===version);
+            return opened;
+          } catch (error) {
+            await opened.value.close(ctx);
+            throw error;
+          }
         };
         env.readTextFile = async (actual,ctx)=>{
           const current = queued(actual);

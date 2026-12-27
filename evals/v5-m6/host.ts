@@ -90,10 +90,16 @@ try {
       await page.waitFor("document.body.innerText.includes('联网、花费或发布')");
       await clickConsole(page,panel+" button");
       await page.waitFor("document.querySelector('[data-managed-files] summary')?.innerText.includes('可信本机')");
+      console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
+      if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
+      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"check amount");
       await clickConsole(page,"[data-action=send-chat]");
       await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
     } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:"check amount"});
-    await conv.waitForIdle(ctx);
+    const heartbeat = !browser && setInterval(()=>{
+      void post("projects/context",{runtimeEpoch,conversationId,selection:{mode:"directoryPulse",projectId,revision:3}});
+    },4000);
+    try { await conv.waitForIdle(ctx); } finally { if (heartbeat) clearInterval(heartbeat); }
     assert(names.every(can));
     for (const other of ["workspace_read_file","workspace_write_managed","managed_read","codemode","run_worker","bash"])
       assert(!can(other),other);
@@ -106,8 +112,21 @@ try {
     assert.equal(JSON.parse(outputs[3]!).tap.passed,1);
     assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = 99;");
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"other",content:"again"},409);
+    if (browser) {
+      const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
+      const page = browser.cdp;
+      await clickConsole(page,"[data-chat-input]");
+      await page.send("Input.insertText",{text:"analysis draft"});
+      if (!await page.evalJs("document.querySelector('[data-chat-project]')?.open"))
+        await clickConsole(page,"[data-chat-project] summary");
+      await clickConsole(page,"[data-action=new-analysis]");
+      await page.waitFor("document.body.innerText.includes('仅分析 · 限已授权读取') && document.querySelector('[data-chat-input]')?.value==='analysis draft'");
+      const next = db.prepare("SELECT source_id FROM project_sources WHERE kind='conversation' AND project_id=? AND source_id<>?")
+        .get(projectId,conversationId);
+      assert(next && !host.canUseTool(String(next.source_id),"read") && !host.canUseTool(String(next.source_id),"project_test"));
+    }
     const pin = directoryPin(managedRecord(db,runtimeEpoch,conversationId)!);
-    store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:3,
+    store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
       choice:{kind:"revoke",grantId:pin.local!.delegate}});
     assert(!can("project_test"));
     } finally { await browser?.close(); }

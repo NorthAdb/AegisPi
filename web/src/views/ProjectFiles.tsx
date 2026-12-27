@@ -60,7 +60,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     <fieldset disabled={(!local && disabled)||busy} className="space-y-2 py-2">
       {directory.bound && directory.local ? <>
         <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
-        {receipt && <p role="status">最近测试 · {receipt.status==="pending"?"等待执行回执":receipt.status==="exited"?"主进程已退出":"状态 "+receipt.status}
+        {receipt && <p role="status">最近测试 · {receipt.status==="pending"?"等待执行回执":receipt.status==="exited"?"主进程已退出":receipt.status==="unknown"?"执行结果不明，请先核查产物，系统不会重发":receipt.status==="not_started"?"未确认派发，不会自动重试":"状态 "+receipt.status}
           {receipt.code!==undefined && " · 退出码 "+receipt.code}
           {receipt.cleanup && (receipt.cleanup==="verified"?" · 后代已核实":" · 后代状态未核实")}
           {receipt.passed!==undefined && " · 测试报告通过 "+receipt.passed+"，失败 "+receipt.failed}</p>}

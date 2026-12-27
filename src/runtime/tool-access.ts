@@ -1,4 +1,4 @@
-import { currentLocalSubmission } from "./foreground/lease.ts";
+import { currentLocalSubmission, localNames } from "./foreground/lease.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Context } from "@earendil-works/pi-ai";
 import { hasInteractiveConversation, hasProductionConversation } from "../governance/conversation-authority.ts";
@@ -34,15 +34,16 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
     if (name === "tool_search") return true;
     const analysis = analysisOnly(db, auth);
     const foreground = () => hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
+    const localName = localNames.some(tool=>tool===name);
     const directory = managedRecord(db,auth.runtimeEpoch,id);
     if (directory && directoryPin(directory).local) {
       const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
-      return ["read","write","edit","project_test"].includes(name) && !nested && !analysis && foreground() &&
+      return localName && !nested && !analysis && foreground() &&
         config.egressPolicy?.stage===3 && config.standardProfile?.()===true && !!target?.outboundAuthorized &&
         scopeAllows(db,auth.scopeId,name) && !!currentLocalSubmission(db,auth) &&
         !!managedAccess(db,auth,target,Date.now(),name!=="read");
     }
-    if (["read","write","edit","project_test"].includes(name)) return false;
+    if (localName) return false;
     if (name.startsWith("managed_")) {
       const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
       const writing = name==="managed_create";

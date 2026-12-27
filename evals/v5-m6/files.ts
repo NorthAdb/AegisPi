@@ -43,6 +43,8 @@ try {
   assert.equal(readFileSync(neighbor,"utf8"),"other");
   await call("write",{path:"folder/test.js",content:"ok"});
   assert.equal(readFileSync(join(root,"folder/test.js"),"utf8"),"ok");
+  put("normal\npassword: synthetic-credential\n");
+  await call("read",{limit:1},true);
   const count = writes;
   put("aaa\n“quote”\nabc \na\u00a0b\nunique\n");
   for (const edits of [[edit("missing")],[edit("a")],[edit('"quote"')],[edit("abc\n")],

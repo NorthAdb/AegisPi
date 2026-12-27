@@ -526,7 +526,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
 
   const [retry, setRetry] = useState<{ key: string; paths: string[] }>();
   const handleCreateConversation = async (draft?: string, title?: string, paths?: string[],
-    project?:{projectId:string;revision:number;fromLinkId?:string;linkOnly?:boolean}) => {
+    project?:{projectId:string;revision:number;fromLinkId?:string;linkOnly?:boolean;analysis?:boolean}) => {
     if (creatingConversationRef.current) return;
     creatingConversationRef.current = true;
     setCreatingConversation(true);
@@ -536,6 +536,14 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
       if (res.data.ok && res.data.conversationId) {
         const id = res.data.conversationId;
         const epoch = res.data.runtimeEpoch || activeRuntimeEpoch;
+        if (project?.analysis) {
+          const access = await api.workspaceAccess(id,epoch,undefined,true);
+          if (retired()) return;
+          if (!access.data.ok || !access.data.analysis) {
+            showToast("未能核实仅分析权限，保留原对话与草稿。");
+            return;
+          }
+        }
         if (project) {
           try {
             const source = (await searchSources({kind:"conversation",exactId:id})).sources[0];

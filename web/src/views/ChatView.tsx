@@ -72,7 +72,7 @@ interface ChatViewProps {
   initialPaths?: string[];
   onConsumePaths: () => void;
   onCreateConversation: (draft?: string, title?: string, paths?: string[],
-    project?:{projectId:string;revision:number;fromLinkId:string;linkOnly?:boolean}) => Promise<void>;
+    project?:{projectId:string;revision:number;fromLinkId:string;linkOnly?:boolean;analysis?:boolean}) => Promise<void>;
   onBranchCreated: (from: string | null, id: string) => void;
   onToast: (message: string) => void;
   onOpenMemory: () => void;
@@ -705,8 +705,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           : <ChatProject key={projectKey} reference={setManagedFile} onRevoked={() => setRevokedProjectKey(projectKey)}
             conversationId={selectedConversationId} runtimeEpoch={activeRuntimeEpoch} open={onProject}
             summary={snapshot?.handoffAvailable && turns.length ? ()=>void handoff() : undefined}
-            nextPage={(projectId,revision,fromLinkId,linkOnly)=>void onCreateConversation(undefined,undefined,undefined,
-              projectId && revision && fromLinkId ? {projectId,revision,fromLinkId,linkOnly} : undefined)}
+            nextPage={(projectId,revision,fromLinkId,linkOnly,analysis)=>void onCreateConversation(analysis ? chatInput : undefined,undefined,undefined,
+              projectId && revision && fromLinkId ? {projectId,revision,fromLinkId,linkOnly,analysis} : undefined)}
             disabled={!canChangeHistory || creatingConversation} />)}
         {((snapshot?.workerTasks.length ?? 0) + background.length > 0) && renderWorkerQueue()}
 

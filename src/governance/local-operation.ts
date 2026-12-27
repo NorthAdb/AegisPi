@@ -8,11 +8,27 @@ export type LocalCall = ProjectOwner & {
   projectId:string; runtimeEpoch:string; conversationId:string; taskId:string; callId:string;
 };
 
+function prefix(epoch:string,conversation:string) {
+  return "local/"+sha256Hex(canonicalJson([epoch,conversation]))+"/";
+}
+
+// The status view reads the same receipt as dispatch. Never reconstruct
+// launch state from the latest message, PID or a completed model turn.
+export function latestLocalTest(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
+  const row = db.prepare(`SELECT action FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
+    AND receipt GLOB ? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
+    .get(id.principalId,id.scopeId,projectId,prefix(id.runtimeEpoch,id.conversationId)+"*");
+  if (!row) return;
+  const match = /^local_(exited|denied|revoked|closed|timeout|cancelled|unknown)_(verified|unknown|not_started)(?:\/(-?\d+))?$/.exec(String(row.action));
+  if (!match) return {status:row.action==="local_pending" ? "not_started" : "unknown"};
+  return {status:match[1]!,cleanup:match[2],code:match[3]===undefined ? undefined : Number(match[3])};
+}
+
 export function localOperation(db:DatabaseSync, call:LocalCall, intent:object) {
   const {principalId,scopeId,projectId,runtimeEpoch,conversationId,taskId,callId} = call;
   if (![runtimeEpoch,conversationId,taskId,callId].every(Boolean) || db.isTransaction)
     throw Error("local_identity_missing");
-  const key = "local/"+sha256Hex(canonicalJson([runtimeEpoch,conversationId,taskId,callId]));
+  const key = prefix(runtimeEpoch,conversationId)+sha256Hex(canonicalJson([taskId,callId]));
   const digest = sha256Hex(canonicalJson(intent));
   const id = [principalId,scopeId,key];
   function status() {

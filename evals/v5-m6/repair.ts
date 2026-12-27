@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, exis
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { latestLocalTest } from "../../src/governance/local-operation.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { createProjectStore } from "../../src/governance/project-store.ts";
@@ -127,6 +128,11 @@ for (let i=0;i<2;i++) for (const phase of ["before","pending","started","deliver
   const count = db.prepare("SELECT COUNT(*) n FROM project_receipts").get()!.n;
   assert.equal(Number(count)-Number(previous),phase==="before" ? 0 : 1);
   live = phase!=="before";
+  if (phase!=="before") {
+    const latest = latestLocalTest(db,call,projectId);
+    assert.equal(latest?.status,phase==="started" ? "unknown" : phase==="pending" ? "not_started" : "exited");
+    assert.equal(latestLocalTest(db,{...call,conversationId:"unrelated"},projectId),undefined);
+  }
   const replay = await run(taskId,name);
   assert.equal(replay.status,phase==="before" ? "denied" : "blocked");
   if (replay.status==="blocked") assert.equal(replay.prior,phase==="started" ? "local_unknown" :

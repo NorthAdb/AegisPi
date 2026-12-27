@@ -16,7 +16,7 @@ type Context = Pick<Summary,"name"|"goal"|"projectId"|"revision"> & {
 export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summary, disabled, onRevoked, reference }: {
   reference:(file:FileRef)=>void;
   onRevoked: () => void;
-  nextPage:(projectId?:string,revision?:number,fromLinkId?:string,linkOnly?:boolean)=>void;
+  nextPage:(projectId?:string,revision?:number,fromLinkId?:string,linkOnly?:boolean,analysis?:boolean)=>void;
   summary?:()=>void;
   conversationId:string; runtimeEpoch:string; open:(id:string)=>void; disabled:boolean;
 }) {
@@ -135,6 +135,8 @@ export function ChatProject({ conversationId, runtimeEpoch, open, nextPage, summ
     <div className="flex flex-wrap gap-2 my-2">
       <Button hierarchy="primary" data-project-page disabled={busy || disabled}
         onClick={()=>nextPage(context?.projectId,context?.revision,context?.linkId)}>继续到新对话</Button>
+      {context?.directory?.bound && context.directory.local && <Button hierarchy="secondary" data-action="new-analysis" disabled={busy||disabled}
+        onClick={()=>nextPage(context.projectId,context.revision,context.linkId,false,true)}>新开仅分析对话并保留输入</Button>}
       {context && continued?.permission && <Button hierarchy="secondary" disabled={busy||disabled}
         onClick={()=>nextPage(context.projectId,context.revision,context.linkId,true)}>只关联新对话</Button>}
       {summary && <Button hierarchy="secondary" data-action="conversation-handoff" disabled={busy||disabled}

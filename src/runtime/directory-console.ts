@@ -1,3 +1,4 @@
+import { latestLocalTest } from "../governance/local-operation.ts";
 import { authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
 import { localAccount } from "./foreground/project-test.ts";
 import { interpreter } from "./foreground/environment.ts";
@@ -49,7 +50,8 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     if (pin.local && request?.mode==="directoryPulse") {
       if (!localAvailable) return denied();
       const active = pulse(db,auth,session);
-      return {active,lastTest:active ? currentLocalSubmission(db,auth)?.lastTest : undefined};
+      const latest = latestLocalTest(db,auth,projectId);
+      return {active,lastTest:(active && currentLocalSubmission(db,auth)?.lastTest) || latest};
     }
     if (request?.mode==="directoryFiles") {
       if (!host.canUseTool(conversationId,"managed_find")) return denied();
