@@ -1092,6 +1092,7 @@ export class AegisHostRuntime {
         ...resolveScopeRow(conversationId), runtimeEpoch: epochBox.current, conversationId,
       }), () => customMcp, id => background?.sandboxAvailable(id) === true);
       const requestGuard = createRequestAuthorityGuard({
+        foregroundMaxTurns: stageThree ? 30 : undefined,
         toolAllowed: stageThree ? toolAllowed : undefined,
         govDb,
         getRuntimeEpoch: () => epochBox.current,

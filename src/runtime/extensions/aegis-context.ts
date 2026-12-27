@@ -1,3 +1,4 @@
+import { WatchdogDoc } from "../watchdog.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { hasProductionConversation } from "../../governance/conversation-authority.ts";
 import {
@@ -239,9 +240,12 @@ export function createAegisContextExtension(options: AegisContextExtensionOption
             if (!page.next) break;
             page = await api.entries(query, 100, page.next, context);
           }
+          const stopped = run.reason === "terminate" &&
+            (await api.snapshot(WatchdogDoc, api.conversationId, context))?.termination?.generation === api.taskId;
           finishConversationRun(options.govDb, {
             runId,
-            status: "DONE",
+            status: stopped ? "FAILED" : "DONE",
+            ...(stopped ? { failureReason: "watchdog_loop" } : {}),
             firstEntryId: Number(run.first),
             lastEntryId: Number(run.last),
             answerEntryId: Number(run.answer),

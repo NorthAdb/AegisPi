@@ -1,6 +1,8 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
+  AgentDoc,
+  configure,
   AssistantEntry,
   CompactionTask,
   defineExtension,
@@ -70,6 +72,7 @@ type ToolLike = {
 };
 
 export interface RequestAuthorityGuardOptions {
+  foregroundMaxTurns?: number;
   toolAllowed?: import("../tool-access.ts").ToolCheck;
   govDb: DatabaseSync;
   getRuntimeEpoch: () => string;
@@ -153,6 +156,13 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       if (existing) return existing.id;
       const run = (await tx.doc(LiveDoc, conv.id)).run;
       const first = run?.first;
+      // Apply to new user inputs, including old conversations and forks. Keep tighter caps.
+      if (options.foregroundMaxTurns && !run && draft.type === "input") {
+        const agent = await tx.doc(AgentDoc, conv.id);
+        if ((agent.maxTurns ?? Infinity) > options.foregroundMaxTurns) {
+          await configure(tx, conv.id, { maxTurns: options.foregroundMaxTurns });
+        }
+      }
       const id = await conv.admit(tx, draft);
       if (first !== undefined) {
         const stored = persistQueuedInputAnchor(options.govDb, {

@@ -70,6 +70,8 @@ test -d "$AEGISPI_DATA_DIR" && bash scripts/manage-local.sh status
 
 启动用 `bash scripts/manage-local.sh start`，停止用 `bash scripts/manage-local.sh stop`，重启用 `bash scripts/manage-local.sh restart`。默认连接 [本机控制台](http://127.0.0.1:4310)。
 
+v5 开发分支另支持 `bash scripts/manage-local.sh open`。先核准数据目录与端口，未运行时会启动。已运行时复用私有管理套接字核对目标和就绪状态。无桌面或缺少 xdg-open 时使用输出的本机地址。Windows 的受管 open 也要求就绪。首次登录、过期或注销后仍须手工输入口令。不同端口可共享浏览器 Cookie，多实例建议分别使用独立浏览器配置。
+
 若未自行设置 `AEGISPI_CONSOLE_TOKEN`，脚本在私有运行目录生成口令。下方只显示文件路径，请在本机私下打开并复制到登录框，登录后清理剪贴板。运行目录清理后，原文件可能不再存在。
 
 ```bash

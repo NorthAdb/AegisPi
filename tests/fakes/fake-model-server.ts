@@ -49,6 +49,7 @@ export interface ScriptedResponse {
   };
   delayMs?: number;
   holdBarrierKey?: string;
+  holdUntilRelease?: boolean;
   /** Optional progressive streaming chunks emitted sequentially with chunkDelayMs pauses. */
   chunks?: string[];
   chunkDelayMs?: number;
@@ -314,7 +315,7 @@ const server = http.createServer(async (req, res) => {
         await new Promise((r) => setTimeout(r, script.delayMs));
       }
 
-      if (script.kind === "hold_then_text" && script.holdBarrierKey) {
+      if ((script.kind === "hold_then_text" || script.holdUntilRelease) && script.holdBarrierKey) {
         notifyBarrierArrived(script.holdBarrierKey);
         await new Promise<void>((resolve) => {
           const list = heldBarriers.get(script.holdBarrierKey!) ?? [];

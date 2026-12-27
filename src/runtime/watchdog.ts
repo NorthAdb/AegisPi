@@ -15,7 +15,7 @@ type Target = { principalId: string; scopeId: string; conversationId: string; wo
 type Signature = { exact: string; struct: string; isAllError: boolean };
 type Summary = { toolName: string; status: "ok" | "error"; reducedErrorCode?: string; summary: string };
 type Observation = { fingerprint: string; progress: number; reset: boolean; signature?: Signature; reads?: string[] };
-type Round = Observation & { summary?: Summary[]; preface?: Array<Observation & { inputs: number[] }> };
+type Round = Observation & { project?: boolean; summary?: Summary[]; preface?: Array<Observation & { inputs: number[] }> };
 type Verdict = { action: "continue" | "steer" | "terminate"; hint?: string };
 type Intervention = { key: string; target: Target; generation: number };
 type Checkpoint = { phase: "inspect" } |
@@ -23,11 +23,12 @@ type Checkpoint = { phase: "inspect" } |
   (Intervention & { phase: "apply"; verdict: Verdict });
 export type WatchdogClassifier = (req: Target & { taskId: number; rounds: Summary[][] }, context: Context) => Promise<Verdict>;
 
-const READ_TOOLS = new Set(["workspace_read_file", "workspace_list_files", "mail_list_recent",
+const PROJECT_TOOLS = new Set(["read", "edit", "write", "project_test", "managed_find", "managed_read", "managed_create"]);
+const READ_TOOLS = new Set(["read", "project_test", "managed_find", "managed_read", "workspace_read_file", "workspace_list_files", "mail_list_recent",
   "mail_read_latest", "github_read_file", "memory_recall", "skill_read_body"]);
 const SUMMARY_TOOLS = new Set([...READ_TOOLS, "run_worker", "worker_run_sandbox_job", "memory_save", "tool_search",
   "workspace_write_managed", "todo_create", "todo_complete", "routine_draft_propose", "ask_user_decision", "send_email", "github_write_file"]);
-const TARGET_KEYS = new Set(["path", "filePath", "uid", "url", "noteId", "repo", "repoId", "ref", "query", "domain", "mailbox", "subjectContains", "skillId"]);
+const TARGET_KEYS = new Set(["file", "path", "filePath", "uid", "url", "noteId", "repo", "repoId", "ref", "query", "domain", "mailbox", "subjectContains", "skillId"]);
 const VOLATILE = /^(?:timestamp|cursor|offset|page|limit|nonce|request[_-]?id|trace[_-]?id|(?:created|updated|fetched|received|generated)[_-]?at)$/i;
 
 export function stableWatchdogOutput(value: unknown): unknown {
@@ -72,6 +73,7 @@ type State = {
   progress: number;
   consecutive: number;
   steered: boolean;
+  hintPending?: boolean;
   window?: Signature[];
   consecutiveErrors?: number;
   seenReads?: string[];
@@ -115,6 +117,8 @@ export function createWatchdog(options: {
   const progress = db.prepare(`
     SELECT (SELECT count(DISTINCT artifact_sha256) FROM managed_file_imports
       WHERE runtime_epoch = $epoch AND conversation_id = $id AND state = 'INSTALLED')
+    + (SELECT count(DISTINCT content_digest) FROM conversation_sources
+      WHERE runtime_epoch = $epoch AND conversation_id = $id AND source_type = 'native_file')
     + (SELECT count(DISTINCT plan_sha256) FROM sandbox_jobs
       WHERE runtime_epoch = $epoch AND worker_task_id = $worker AND phase = 'execution' AND state = 'COMPLETED')
     + (SELECT coalesce(sum(head_rev), 0) FROM proposals WHERE runtime_epoch = $epoch AND conversation_id = $id AND cancelled = 0)
@@ -198,6 +202,18 @@ export function createWatchdog(options: {
           Object.assign(doc, next, { first, round: live.turns, inputs, summaries,
             steered: alreadySteered, classified: sameRun && doc.classified === true });
           delete doc.termination;
+          delete doc.hintPending;
+          // A steering submission would change the identity of a delegated run.
+          // Give the next request one hint without changing its user inputs.
+          if (!target.workerTaskId && task.input.project && stalled) {
+            if (alreadySteered) {
+              doc.termination = { key, generation: generation.id, assistant: task.input.assistant, target };
+              return terminal({ terminate: true });
+            }
+            audit("watchdog_loop", key, target);
+            Object.assign(doc, { steered: true, hintPending: true, consecutive: 0, consecutiveErrors: 0, window: [] });
+            return terminal();
+          }
           const eligible = (stalled || budgetGate) && target.workerTaskId;
           if (eligible && (!worker || !options.workerAuthorized(eligible, worker.input))) return terminal();
           if (eligible && !alreadySteered) {
@@ -278,6 +294,17 @@ export function createWatchdog(options: {
 
   return defineExtension({
     name: "aegis-stage3-watchdog", tasks: [inspect, receipt], hooks: [hook(GenerationTask, {
+      beforeRequest: async ({ messages }, api, context) => {
+        const last = messages.at(-1);
+        if (last?.role !== "toolResult") return;
+        const state = await api.snapshot(WatchdogDoc, api.conversationId, context);
+        if (!state?.hintPending) return;
+        const run = (await api.snapshot(LiveDoc, api.conversationId, context))?.run;
+        if (!run || run.first !== state.first || run.turns !== state.round ||
+            canonicalJson(run.inputs) !== canonicalJson(state.inputs)) return;
+        return { messages: [...messages.slice(0, -1), { ...last,
+          content: [...last.content, { type: "text" as const, text: WATCHDOG_STEER }] }] };
+      },
       afterTools: async (assistant, results, api, context) => {
         const conversationId = String(api.conversationId);
         const target = options.target(conversationId);
@@ -324,8 +351,9 @@ export function createWatchdog(options: {
           isAllError: outputs.length > 0 && outputs.length === calls.length && outputs.every((output) => output.isError === true) };
         const observation = { fingerprint: exact, reset, progress: count, signature, reads };
         const run = live?.run;
-        if (!target.workerTaskId && run?.first !== undefined && run.turns <= 2) {
-          // A foreground observer cannot intervene, and a stall needs three rounds.
+        const project = calls.length > 0 && calls.every(call => PROJECT_TOOLS.has(call.name));
+        if (!project && !target.workerTaskId && run?.first !== undefined && run.turns <= 2) {
+          // A stall needs three rounds.
           // Persist the first two rounds on the generation task without scheduling a child.
           const inbox = await api.snapshot(InboxDoc, api.conversationId, context);
           await api.memo(`aegis-watchdog:${run.first}:${run.turns}`, {
@@ -340,7 +368,8 @@ export function createWatchdog(options: {
             if (prior) preface.push(prior as Observation & { inputs: number[] });
           }
         }
-        return { tasks: [hookTask(inspect, { assistant, ...observation, summary, preface })] };
+        return { tasks: [hookTask(inspect, { assistant, ...observation, summary, preface,
+          project })] };
       },
       afterRun: async (run, api, context) => {
         if (run.reason !== "terminate") return;

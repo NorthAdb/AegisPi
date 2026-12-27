@@ -929,6 +929,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <summary className="cursor-pointer font-semibold text-ink flex flex-wrap items-center justify-between gap-2">
                   <span>
                     工作回执 · {RUN_STATUS_LABELS[latestRun.status] ?? latestRun.status}
+                    {latestRun.failureReason === "turn_limit" && " · 已达工具轮次上限，任务未完成。请核对最后结果后决定是否继续。"}
+                    {latestRun.failureReason === "watchdog_loop" && " · 多次尝试没有新进展，已停止。请核对文件和测试结果后换一种做法。"}
                     {latestRun.durationMs !== null ? ` · ${(latestRun.durationMs / 1000).toFixed(1)}s` : ""}
                   </span>
                   <span className="font-mono text-xs text-muted"

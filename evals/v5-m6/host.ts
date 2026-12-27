@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
@@ -15,6 +15,9 @@ const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
 writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
+const long = process.argv.includes("--long");
+const pages = Array.from({length:30},(_,i)=>["read",{path:"notes.txt",offset:i+1,limit:1}] as const);
+if (long) writeFileSync(join(root,"notes.txt"),pages.map((_,i)=>"evidence-"+(i+1)).join("\n"));
 const markers = ["M6_PRIVATE_7a32","TAIL_58f0c9"];
 const noise = markers.map(marker=>"process.stderr.write("+JSON.stringify(marker)+");").join("");
 writeFileSync(join(root,"amount.test.cjs"),noise+"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs'),99));");
@@ -65,7 +68,7 @@ try {
     try {
     if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
     assert(!can("read"));
-    const calls = [["project_test",{file:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
+    const calls = [...(long ? pages.slice(0,12) : []),["project_test",{file:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
       ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["project_test",{file:"amount.test.cjs"}]] as const;
     const stream = await fetch(app.origin+"/api/conversations/"+conversationId+"/events",{headers:{cookie}});
     assert.equal(stream.status,200);
@@ -78,11 +81,13 @@ try {
         frames.push(value);
       }
     })();
+    try {
     await fake.queue({watchMarkers:markers,scripts:[...calls.map(([name,args],i)=>({kind:"tool_call" as const,modelId:router,
       toolCall:{name,id:"call"+i,arguments:JSON.parse(JSON.stringify(args))}})),{kind:"text",modelId:router,text:"end"}]});
     if (browser) {
-      const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
+      const {clickConsole,watchConsole,captureConsole} = await import("../../tests/support/browser-evidence.ts");
       const page = browser.cdp;
+      await watchConsole(page);
       const {origin} = app;
       const equals = cookie.indexOf("=");
       await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
@@ -102,10 +107,14 @@ try {
       assert.equal(await page.evalJs("document.querySelector('[data-managed-files] select').value"),"");
       await page.evalJs("(()=>{const s=document.querySelector('[data-managed-files] select');s.value='once';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
       await clickConsole(page,panel+" input[type=checkbox]");
+      await page.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
       await clickConsole(page,panel+" button");
-      await page.waitFor("document.body.innerText.includes('联网、花费或发布')");
+      await page.waitFor("document.body?.innerText.includes('联网、花费或发布')");
+      await page.evalJs("document.querySelector('[data-managed-files] button').scrollIntoView({block:'center'})");
+      console.log("evidence",dir,await captureConsole(page,dir,"narrow-grant"));
       await clickConsole(page,panel+" button");
       await page.waitFor("document.querySelector('[data-managed-files] summary')?.innerText.includes('可信本机')");
+      await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
       console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
       assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"check amount");
@@ -115,11 +124,12 @@ try {
     const heartbeat = !browser && setInterval(()=>{
       void post("projects/context",{runtimeEpoch,conversationId,selection:{mode:"directoryPulse",projectId,revision:3}});
     },4000);
-    try { await conv.waitForIdle(ctx); } finally { if (heartbeat) clearInterval(heartbeat); await reader.cancel(); await collect; }
+    try { await conv.waitForIdle(ctx); } finally { if (heartbeat) clearInterval(heartbeat); }
+    } finally { await reader.cancel(); await collect; }
     const events = Buffer.concat(frames);
     assert(events.includes("data:"));
     const records = (await fake.stats()).records;
-    assert(records.length>=5);
+    assert.equal(records.length,calls.length+1);
     const data = join(dir,"data");
     const files = readdirSync(data).filter(file=>/\.sqlite(-wal)?$/.test(file));
     for (const name of ["pi-durable","aegis-gov"]) for (const suffix of [".sqlite",".sqlite-wal"])
@@ -138,8 +148,9 @@ try {
     console.log(outputs);
     assert.deepEqual(results.map(r=>r.toolName),calls.map(c=>c[0]));
     assert(results.every(r=>!r.isError));
-    assert.equal(JSON.parse(outputs[0]!).tap.failed,1);
-    assert.equal(JSON.parse(outputs[3]!).tap.passed,1);
+    if (long) for (let i=0;i<12;i++) assert(outputs[i]!.includes("evidence-"+(i+1)));
+    assert.equal(JSON.parse(outputs.at(-4)!).tap.failed,1);
+    assert.equal(JSON.parse(outputs.at(-1)!).tap.passed,1);
     assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = 99;");
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"other",content:"again"},409);
     if (browser) {
@@ -150,7 +161,10 @@ try {
       if (!await page.evalJs("document.querySelector('[data-chat-project]')?.open"))
         await clickConsole(page,"[data-chat-project] summary");
       await clickConsole(page,"[data-action=new-analysis]");
-      await page.waitFor("document.body.innerText.includes('仅分析 · 限已授权读取') && document.querySelector('[data-chat-input]')?.value==='analysis draft'");
+      await page.waitFor("document.body?.innerText.includes('仅分析 · 限已授权读取') && document.querySelector('[data-chat-input]')?.value==='analysis draft'");
+      await page.send("Page.reload");
+      await page.waitFor("document.body?.innerText.includes('仅分析 · 限已授权读取') && document.querySelector('[data-chat-input]')?.value==='analysis draft'");
+      assert.equal((await fake.stats()).totalPhysicalRequests,records.length);
       const next = db.prepare("SELECT source_id FROM project_sources WHERE kind='conversation' AND project_id=? AND source_id<>?")
         .get(projectId,conversationId);
       assert(next && !host.canUseTool(String(next.source_id),"read") && !host.canUseTool(String(next.source_id),"project_test"));
@@ -193,6 +207,49 @@ try {
         assert(last && !last.isError && last.toolName==="read" && last.toolCallId===key,JSON.stringify(last));
       }
       assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+      if (long) {
+        writeFileSync(join(root,"blocked.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1');");
+        for (const cut of ["silence","logout"]) {
+          await fake.queue({clear:true,scripts:[{kind:"tool_call",modelId:router,holdBarrierKey:cut,holdUntilRelease:true,
+            toolCall:{name:"project_test",id:cut,arguments:{file:"blocked.test.cjs"}}},{kind:"text",modelId:router,text:"blocked"}]});
+          await nextChat(cut);
+          try {
+            assert((await fake.waitBarrier(cut,10000)).arrived);
+            assert(app.host.canUseTool(second,"project_test"));
+            if (cut==="logout") await post("auth/logout",{});
+            else await new Promise(resolve=>setTimeout(resolve,16000));
+            assert(!app.host.canUseTool(second,"project_test"));
+          } finally { await fake.releaseBarrier(cut); }
+          await reopened!.waitForIdle(ctx);
+          assert(!existsSync(join(root,"unexpected-launch")));
+          assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+          console.log("PASS no launch after",cut);
+          if (cut==="logout") {
+            cookie = "";
+            await post("auth/login",{token:tokens.owner});
+          }
+        }
+        const {WATCHDOG_STEER} = await import("../../src/runtime/watchdog.ts");
+        for (const stalled of [true,false]) {
+          const key = stalled ? "stall" : "limit";
+          const before = (await fake.stats()).totalPhysicalRequests;
+          await fake.queue({clear:true,watchMarkers:[WATCHDOG_STEER],scripts:pages.map(([name,args],i)=>({
+            kind:"tool_call",modelId:router,toolCall:{name,id:key+i,arguments:stalled ? {path:"sum.cjs"} : {...args}}
+          }))});
+          await nextChat(key);
+          const pulse = setInterval(()=>{ void context({mode:"directoryPulse",projectId,revision:5}); },4000);
+          try { await reopened!.waitForIdle(ctx); } finally { clearInterval(pulse); }
+          await app.host.readConversationLiveState(second);
+          const arrivals = (await fake.stats()).records.slice(before);
+          const reason = stalled ? "watchdog_loop" : "turn_limit";
+          const rows = app.host.govDb.prepare("SELECT status,failure_reason FROM conversation_runs WHERE conversation_id=?").all(second);
+          console.log(key,arrivals.length,rows);
+          if (stalled) assert(arrivals.length>=6 && arrivals.length<=7);
+          else assert.equal(arrivals.length,30);
+          assert.equal(arrivals.filter(row=>row.markerHits?.[WATCHDOG_STEER]).length,stalled ? 1 : 0);
+          assert(rows.some(row=>row.status==="FAILED" && row.failure_reason===reason));
+        }
+      }
       await context({mode:"directoryStopDelegate",projectId,revision:5});
       assert(!app.host.canUseTool(second,"read"));
       console.log("PASS same binding, distinct grants, logout, restart, once denied, remember twice, revoke");
