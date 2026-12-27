@@ -8,11 +8,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
-import { ensureScope } from "../../src/governance/approvals.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { approveMcpToolDefinition, pinMcpServerBinary, sha256File } from "../../src/governance/mcp-pin.ts";
 import { grantModelDisclosure, grantSourceRead } from "../../src/governance/policy.ts";
-import { ensureActiveEpochAndManifest } from "../../src/governance/recovery.ts";
 import {
   LOCKED_NODE_EXE,
   startFakeImapServer,
@@ -152,6 +150,9 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
   const browserPat = `github_pat_synthetic_${randomUUID().replaceAll("-", "")}`;
   const deepseekKey = `sk-synthetic-${randomUUID()}`;
 
+  // Install a complete current-generation pair before seeding any governance rows.
+  const initial = await spawnStage2Host({dataDir:hostDataDir,consoleToken,env:{}});
+  await initial.stop();
   const fakeModel = await startFakeModelServer(path.join(rootDir, "fake-model"));
   const fakeSmtp = await startFakeSmtpServer(path.join(rootDir, "fake-smtp"), { mode: "normal" });
   const fakeImap = await startFakeImapServer(path.join(rootDir, "fake-imap"), {
@@ -168,24 +169,6 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
   // Seed governance DB with memory notes, read grants, and MCP binary/tool pins
   const now = Date.now();
   const { db: seedDb } = openGovernanceDb(path.join(hostDataDir, "aegis-gov.sqlite"));
-  ensureActiveEpochAndManifest(seedDb, now);
-  ensureScope(seedDb, {
-    scopeId: "scope:default",
-    allowedPrincipals: ["owner"],
-    allowedTools: [
-      "send_email",
-      "run_worker",
-      "memory_recall",
-      "mail_read_latest",
-      "github_read_file",
-      "github_write_file",
-      "workspace_write_managed",
-      "skill_read_body",
-      "skill_run_script",
-      "routine_create",
-    ],
-    allowedTargets: ["*"],
-  });
   grantSourceRead(seedDb, {
     principalId: "owner",
     scopeId: "scope:default",
@@ -478,6 +461,11 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.ok(gmailLabel.includes("Host Adapter"), "Gmail MUST be shown as Host Adapter, not MCP");
     await cdp.evalJs(`document.querySelector('[data-action="test-all-connectors"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-connectivity-result]') !== null`, 10_000);
+
+    const probe = await cdp.evalJs<string>("document.querySelector('[data-connectivity-result]').innerText");
+    assert.match(probe, /IMAP .*SMTP /);
+    assert.match(probe, /GitHub MCP/);
+    assert(!probe.includes("approvedTools"));
 
     // Skills on-demand L2/L3 disclosure
     await cdp.waitFor(`document.querySelector('[data-skill-card="weekly-brief-helper"]') !== null`, 10_000);

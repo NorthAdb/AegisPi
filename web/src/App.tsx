@@ -39,9 +39,10 @@ const SettingsPanel = React.lazy(() => import("./views/SettingsPanel")
 const MemoryView = React.lazy(() => import("./views/MemoryView")
   .then(module => ({ default: module.MemoryView })).catch(() => ({ default: () => <LoadFailed /> })));
 
-function readNavigation(principalId: string): { view?: ViewId; conversationId?: string } {
+function readNavigation(principalId: string, epoch: string): { view?: ViewId; conversationId?: string } {
   try {
-    return JSON.parse(sessionStorage.getItem(`aegispi:v2:navigation:${principalId}`) ?? "{}") ?? {};
+    const saved = JSON.parse(sessionStorage.getItem(`aegispi:v2:navigation:${principalId}`) ?? "{}");
+    return epoch && saved?.epoch === epoch ? saved : {};
   } catch {
     return {};
   }
@@ -295,7 +296,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
           selectedIdRef.current = prev;
           return prev;
         }
-        const wanted = restoreFor && !prev ? readNavigation(restoreFor).conversationId : prev;
+        const wanted = restoreFor && !prev ? readNavigation(restoreFor, cRes.data.activeRuntimeEpoch).conversationId : prev;
         const next = wanted && incoming.some((x) => x.conversationId === wanted)
           ? wanted
           : incoming.filter((item) => !item.archived && !item.scopeId.startsWith("scope:model-test:")).at(-1)?.conversationId ?? null;
@@ -327,15 +328,15 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     void refreshGlobalData().catch(() => showToast("设置已保存，权限刷新失败，请重新打开当前视图。"));
   }
 
-  const restoreNavigation = (owner: string, allowPrivacy = false) => {
+  const restoreNavigation = (owner: string, allowPrivacy = false, epoch = activeRuntimeEpoch) => {
     setRunTarget(target => target?.entryId === undefined ? target : undefined);
     if (allowPrivacy && (location.hash === "#workspace/privacy-worker" || location.hash === "#workspace/privacy-router")) {
       setSettingsSection(location.hash.endsWith("-worker") ? "privacy-worker" : "privacy-router");
     }
-    const { view } = readNavigation(owner);
+    const { view } = readNavigation(owner, epoch);
     setActiveView(views.find(item => item.id === location.hash.slice(1).split("/")[0])?.id ??
       views.find(item => item.id === view)?.id ?? "chat");
-    const saved = history.state?.owner === owner ? history.state : undefined;
+    const saved = epoch && history.state?.epoch === epoch && history.state.owner === owner ? history.state : undefined;
     const section = location.hash.split("/")[1];
     setPinRequest(section === "advanced" ? 1 : 0);
     setProjectId(section === "projects" ? saved?.project : undefined);
@@ -355,10 +356,10 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     };
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [principalId]);
+  }, [principalId, activeRuntimeEpoch]);
 
   useEffect(() => {
-    if (!principalId) return;
+    if (!principalId || !activeRuntimeEpoch) return;
     const research = activeView === "workspace" ? researchTarget : undefined;
     const watch = activeView === "workspace" ? watchTarget : undefined;
     const item = activeView === "approvals" ? cognitiveItemId : undefined;
@@ -369,15 +370,15 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
     const section = research ? "/research" : watch ? "/watch" : project ? "/projects" : activeView === "workspace" && pinRequest ? "/advanced"
       : item ? "/item" : tab && tab !== "items" ? "/" + tab : "";
     const hash = "#" + activeView + section;
-    const state = { owner: principalId, research, watch, item, chat, tab, proposal, project };
-    if (!history.state?.owner || history.state.owner !== principalId) history.replaceState(state, "", hash);
+    const state = { owner: principalId, epoch: activeRuntimeEpoch, research, watch, item, chat, tab, proposal, project };
+    if (history.state?.epoch !== activeRuntimeEpoch || history.state.owner !== principalId) history.replaceState(state, "", hash);
     else if (location.hash !== hash || JSON.stringify(history.state) !== JSON.stringify(state)) history.pushState(state, "", hash);
-  }, [principalId, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId, projectId]);
+  }, [principalId, activeRuntimeEpoch, activeView, researchTarget, watchTarget, cognitiveItemId, selectedConversationId, pinRequest, inboxTab, proposalId, projectId]);
 
   const rememberNavigation = (view: ViewId, conversationId: string | null) => {
     if (retired() || !principalId) return;
     try {
-      sessionStorage.setItem(`aegispi:v2:navigation:${principalId}`, JSON.stringify({ view, conversationId }));
+      sessionStorage.setItem(`aegispi:v2:navigation:${principalId}`, JSON.stringify({ view, conversationId, epoch: activeRuntimeEpoch }));
     } catch {}
   };
 
@@ -442,7 +443,7 @@ function ConsoleSession({ version, endSession }: { version: number; endSession: 
         setCanManageSettings(Boolean(me.data.canManageSettings));
         setCanManageWorkspace(Boolean(me.data.canManageWorkspace));
         setActiveRuntimeEpoch(me.data.activeRuntimeEpoch ?? "");
-        restoreNavigation(me.data.principalId, Boolean(me.data.canManageWorkspace));
+        restoreNavigation(me.data.principalId, Boolean(me.data.canManageWorkspace), me.data.activeRuntimeEpoch);
         await refreshGlobalData(me.data.principalId);
       } catch {
         setLoginError("无法连接本机控制台，请确认服务已启动后重试。");

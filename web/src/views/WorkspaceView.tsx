@@ -1,3 +1,4 @@
+import { probeConnector } from "../client/connector-probe";
 import { SelectField } from "../components/SelectField";
 import { Money } from "../client/money";
 import { Button, Card, PageHeader, Section } from "@earendil-works/elanor-react";
@@ -60,7 +61,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
     }
   }, [pinRequest]);
   const [connectors, setConnectors] = useState<ConnectorsStatus | null>(null);
-  const [testResult, setTestResult] = useState<Record<string, unknown> | null>(null);
+  const [testResult, setTestResult] = useState("");
   const [testing, setTesting] = useState(false);
 
   const [pins, setPins] = useState<McpPinsResponse>({ servers: [], tools: [] });
@@ -108,10 +109,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
   const handleTestConnectivity = async (target: "gmail" | "github_mcp" | "all") => {
     setTesting(true);
     try {
-      const res = await api.testConnectors(target);
-      setTestResult(res.data);
-      onToast("连通性测试已完成");
-      await loadAll();
+      setTestResult("");
+      setTestResult(await probeConnector(target));
+      await loadAll().catch(() => onToast("连接状态刷新失败，请重新打开工作台。"));
     } finally {
       setTesting(false);
     }
@@ -309,12 +309,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
           </div>
 
           {testResult && (
-            <pre
-              data-connectivity-result
-              className="text-xs font-mono bg-solid text-positive rounded-xl p-3 overflow-x-auto"
-            >
-              {JSON.stringify(testResult, null, 2)}
-            </pre>
+            <p data-connectivity-result role="status" className="whitespace-pre-line text-xs bg-filled text-ink rounded-xl p-3">
+              {testResult}
+            </p>
           )}
         </div>
 

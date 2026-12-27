@@ -1,3 +1,4 @@
+import { probeConnector } from "../client/connector-probe";
 import { SelectField } from "../components/SelectField";
 import { ChatMarkdown } from "../components/ChatMarkdown";
 import { currencyInput, Money, useMoney } from "../client/money";
@@ -23,7 +24,6 @@ const detail = "rounded-lg bg-surface px-3 py-2.5";
 
 type Section = "models" | "connectors" | "persona" | "workspace";
 type Connector = "gmail" | "github_mcp";
-type Probe = { ok?: boolean; tlsVerified?: boolean };
 
 function Credential({ configured, synthetic }: { configured?: boolean; synthetic?: boolean }) {
   return (
@@ -349,17 +349,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
     setTesting(true);
     setTestResult("");
     try {
-      const { data } = await api.testConnectors(target);
-      if (target === "gmail") {
-        const result = data["gmail"] as { imap?: Probe; smtp?: Probe } | undefined;
-        const label = (step?: Probe) => step?.ok ? (step.tlsVerified ? "连通，TLS 已验证" : "连通") : "未连通";
-        setTestResult(`IMAP ${label(result?.imap)}；SMTP ${label(result?.smtp)}`);
-      } else {
-        const result = data["githubMcp"] as { ok?: boolean; approvedTools?: string[] } | undefined;
-        setTestResult(result?.ok ? `可读取工具清单，已核准 ${result.approvedTools?.length ?? 0} 项。` : "无法读取 GitHub MCP 工具清单。");
-      }
-    } catch {
-      setTestResult("连通性测试未完成，请稍后重试。");
+      setTestResult(await probeConnector(target));
     } finally {
       setTesting(false);
     }
@@ -750,7 +740,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                   </details>
                 ) : (
                   <>
-                    <Button hierarchy="tertiary" type="button" data-action="back-to-connectors" onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</Button>
+                    <Button hierarchy="tertiary" type="button" data-action="back-to-connectors" disabled={testing} onClick={() => { setConnector(null); setTestResult(""); setNotice(""); }} className={action}>← 所有连接器</Button>
                     {accounts?.available && <AccountConnectionForm key={connector} kind={connector === "gmail" ? "gmail" : "github"}
                       saved={accounts.saved} busy={busy} onSave={saveConnection} />}
                     <section className={`${card} space-y-4`}>

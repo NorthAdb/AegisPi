@@ -57,7 +57,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   }
   return <details className="my-2" data-managed-files>
     <summary className="cursor-pointer">{local ? "可信本机 · 项目任务" : <>受管目录 · {directory.bound ? (directory.active ? directory.write ? "可读和另存" : "只读" : "不可用") : "未授权"}</>}</summary>
-    <fieldset disabled={(!local && disabled)||busy} className="space-y-2 py-2">
+    <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
       {directory.bound && directory.local ? <>
         <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
         {receipt && <p role="status">最近测试 · {receipt.status==="pending"?"等待执行回执":receipt.status==="exited"?"主进程已退出":receipt.status==="unknown"?"执行结果不明，请先核查产物，系统不会重发":receipt.status==="not_started"?"未确认派发，不会自动重试":"状态 "+receipt.status}
@@ -89,17 +89,17 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
           {page.nextOffset!==null && <button type="button" onClick={()=>void choose("directoryFiles",page.nextOffset!)}>下一页</button>}
         </>}
       </> : preview && trust ? <>
-        <p>{preview.root} · {preview.user} · {preview.interpreter}</p>
         <p>允许读取、新建和覆盖普通项目文本（含后续版本），运行项目 Node 测试。程序使用当前账户，可访问项目外文件、其他实例和凭据，改动原典或 Wiki，联网、花费或发布。停止无法撤回已有影响。</p>
         <p>向 {preview.target.provider} / {preview.target.modelId} · {preview.target.baseUrl} 发送文件内容和差异{results?"及核验后的测试摘要":"。测试结果仅留本机"}。</p>
-        <button type="button" className="text-accent" onClick={()=>void choose("directoryAllow")}>确认风险并委托{trust==="once"?"本次任务":"此项目（最多 7 天）"}</button>
-        <button type="button" className="ml-3" onClick={()=>setPreview(undefined)}>返回</button>
+        <p className="break-all">{preview.root} · {preview.user} · {preview.interpreter}</p>
+        <button type="button" className="min-h-11 rounded-lg border border-line px-3 font-semibold text-accent" onClick={()=>void choose("directoryAllow")}>确认风险并委托{trust==="once"?"本次任务":"此项目（最多 7 天）"}</button>
+        <button type="button" className="ml-3 min-h-11 px-2" onClick={()=>setPreview(undefined)}>返回</button>
       </> : preview ? <>
         <p>{preview.root} · {future?"包括新增和修改的普通文件":"仅当前版本"}</p>
         <p>允许本地读取{write?"、新建和修改后另存":""}，并将文件名和内容发给前台模型 {preview.target.provider} / {preview.target.modelId} · {preview.target.baseUrl}。</p>
         <p>仅本对话，最多 7 天。不授权索引、压缩或命令。更换目录将停用此前的目录绑定。</p>
         <button type="button" className="text-accent" onClick={()=>void choose("directoryAllow")}>确认读取和模型使用{write?"，允许另存":""}</button>
-        <button type="button" className="ml-3" onClick={()=>setPreview(undefined)}>返回</button>
+        <button type="button" className="ml-3 min-h-11 px-2" onClick={()=>setPreview(undefined)}>返回</button>
       </> : <>
         <label>本机普通资料目录<input className="block w-full rounded border border-line p-2" value={root}
           placeholder="绝对路径，不能与知识库或宿主数据重叠" onChange={e=>setRoot(e.target.value)}/></label>
