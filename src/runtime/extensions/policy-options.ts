@@ -57,16 +57,6 @@ export interface AegisPolicyExtensionOptions {
   allowedEmailRecipients?: string[];
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   resolveSkillLockKey?: (conversationId: string) => string;
-  skillScriptRunner?: (params: {
-    skillId: string;
-    scriptId: string;
-    scriptSha256: string;
-    sourceCode: string;
-    inputJson: string;
-    conversationId: string;
-    principalId: string;
-    scopeId: string;
-  }) => Promise<{ ok: boolean; code: string; output: string; error?: string }>;
   imapEndpoint?: () => ImapEndpointConfig | null;
   githubMcpBridge?: () => GitHubMcpBridge | null;
   githubWriteMcpBridge?: () => GitHubMcpBridge | null;

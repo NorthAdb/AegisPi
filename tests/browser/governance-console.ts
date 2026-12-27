@@ -481,7 +481,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.equal(smtpStats.totalReceived, 1, "Fake SMTP MUST receive exactly 1 message");
     assert.ok(smtpStats.records[0]!.rawData.includes(editedBody), "Delivered SMTP body MUST match edited draft");
 
-    // 4. View ②: Connectors Status + Connectivity Test + Skills L2/L3 Disclosure + Natural Language Routine
+    // 4. View ②: Connectors Status + Connectivity Test + Skills body Disclosure + Natural Language Routine
     await cdp.evalJs(`document.querySelector('[data-nav-view="workspace"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-view-panel="workspace"]') !== null`, 10_000);
     const gmailLabel = await cdp.evalJs<string>(
@@ -496,14 +496,15 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.match(probe, /GitHub MCP/);
     assert(!probe.includes("approvedTools"));
 
-    // Skills on-demand L2/L3 disclosure
+    // Skills on-demand body disclosure
     await cdp.waitFor(`document.querySelector('[data-skill-card="weekly-brief-helper"]') !== null`, 10_000);
     await cdp.evalJs(`document.querySelector('[data-skill-card="weekly-brief-helper"] [data-action="inspect-skill"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-skill-disclosure-panel]') !== null`, 10_000);
     const skillText = await cdp.evalJs<string>(
       `document.querySelector('[data-skill-disclosure-panel]')?.textContent || ''`,
     );
-    assert.ok(skillText.includes("format-weekly-brief.cjs"), "Skill L3 reviewed script metadata must be disclosed");
+    assert.match(skillText, /milestone mismatch/);
+    assert.doesNotMatch(skillText, /format-weekly-brief/);
 
     // Natural language routine preview -> confirm -> pause -> resume
     await cdp.evalJs(`(() => {
@@ -1005,7 +1006,7 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       dirtyBlockedApprove: dirtyState.approveDisabled,
       fakeSmtpTotalReceived: smtpStats.totalReceived,
       editedDraftMatchedDeliveredSmtp: true,
-      view2ConnectorsTestAndSkillsL3AndRoutineVerified: true,
+      view2ConnectorsTestAndSkillBodyAndRoutineVerified: true,
       view3ApprovalsAndRuleRevokeVerified: true,
       view4MemoryForgetTombstoneReceipt: forgetReceipt,
       narrowScreenThreadsDrawerOk: threadsDrawerVisible,

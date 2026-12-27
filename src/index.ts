@@ -164,10 +164,6 @@ interface TrustedConnectorsConfig {
   /** S2-P0-2: Test-only explicit opt-in allowing loopback fake-local synthetic pricing in Stage 2. */
   allowSyntheticFakeModel?: boolean;
   skillsEnabled?: boolean;
-  /** S2-P0-3d: L3 skill script execution MUST be explicitly enabled (never inferred solely from workspace config). */
-  skills?: {
-    allowScriptExecution?: boolean;
-  };
   routinesEnabled?: boolean;
   routinePollIntervalMs?: number;
   strictPlainTextEmail?: boolean;
@@ -244,6 +240,9 @@ let trustedConfig: TrustedConnectorsConfig | null = null;
 if (connectorsConfigPath) {
   try {
     trustedConfig = JSON.parse(readFileSync(path.resolve(connectorsConfigPath), "utf8")) as TrustedConnectorsConfig;
+    if (Object.hasOwn(trustedConfig, "skills")) {
+      throw new Error("Remove skills from connectors-config. Only static skill bodies are supported.");
+    }
   } catch (err) {
     process.stderr.write(
       `Refusing startup: invalid connectors-config (${err instanceof Error ? err.message : String(err)})\n`,
@@ -913,41 +912,6 @@ const host = await AegisHostRuntime.start({
   skillsEnabled: stageTwo ? (connectorsCfg?.skillsEnabled ?? true) : false,
   routinesEnabled: stageTwo ? (connectorsCfg?.routinesEnabled ?? true) : false,
   routinePollIntervalMs: connectorsCfg?.routinePollIntervalMs ?? 30_000,
-  // S2-P0-3d: L3 skill script execution requires explicit skills.allowScriptExecution=true AND live execute_script grant!
-  ...(stageTwo && !workspaceWarning && connectorsCfg?.workspace && connectorsCfg?.skills?.allowScriptExecution === true
-    ? {
-        skillScriptRunner: async (sp) => {
-          const currentHost = hostRef!;
-          const execPerm = checkSourceReadAuthorized(currentHost.govDb, {
-            principalId: sp.principalId,
-            scopeId: sp.scopeId,
-            sourceType: "skill",
-            resourceId: `skill:${sp.skillId}`,
-            operation: "execute_script",
-            scriptId: sp.scriptId,
-            scriptSha256: sp.scriptSha256,
-          });
-          if (!execPerm.ok) {
-            return { ok: false, code: "skill_script_execution_denied", output: "", error: execPerm.reason };
-          }
-          const wc = connectorsCfg!.workspace!;
-          const sb = await runTaskInDockerSandboxAsync({
-            approvedImageId: wc.approvedImageId,
-            imageName: wc.imageName ?? DEFAULT_SANDBOX_IMAGE,
-            nodeScript: `process.env.AEGIS_SKILL_INPUT_JSON = ${JSON.stringify(sp.inputJson)};\n${sp.sourceCode}`,
-          });
-          try {
-            if (!sb.ok) {
-              return { ok: false, code: sb.code ?? "skill_sandbox_failed", output: sb.stdout, error: sb.error ?? sb.stderr };
-            }
-            return { ok: true, code: "ok", output: sb.stdout.trim() || "skill_script_ok" };
-          } finally {
-            if (sb.containerName) await stopAndRemoveContainerAsync(sb.containerName);
-            if (sb.volumeName) await cleanupTaskVolumeAsync(sb.volumeName);
-          }
-        },
-      }
-    : {}),
   defaultPrincipalId,
   defaultMemoryDomain: connectorsCfg?.defaultMemoryDomain ?? "default",
   ...(stage === 3 && trustedConfig?.dreamingQuietHours ? { dreamingQuietHours: trustedConfig.dreamingQuietHours } : {}),

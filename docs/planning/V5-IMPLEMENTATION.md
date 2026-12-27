@@ -943,6 +943,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 3b | 从 `6ec0f45` 接续 | W2-S6 强杀恢复 | Windows 四视图 | UNKNOWN 刷新通过 | RET-01 进行中 |
 | M7.5 · 批 3c | 从 `13e1408` 接续 | [旧页退出](#m753c) | Windows 浏览器与 Docker、WSL 恢复 | 过期、断线和设置已复验 | 仍需退出阶段装配 |
 | M7.5 · 批 3d | 从 `4728b7a` 接续 | COD-014、GEM-018 管理路径 | Windows 与 WSL | 错版拒绝、状态无建目录 | 装配待收口 |
+| M7.5 · 批 3e | 从 `67f146a` 接续 | RET-02/04 技能脚本退出 | Windows | 静态正文与旧配置拒绝通过 | 旧列随批 4 退出 |
 
 <a id="m753a"></a>
 
@@ -975,6 +976,13 @@ Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。基线 `e4a93a4`，工作�
 
 - Windows manageWin.json 记录 Node 切换到上述独立副本并导入 operations.ts 的完整命令，退出 0。未启动查询无新目录，指定无效路径拒绝，错误管道证明拒绝、错端口与错实例均不导航，冷启、热开、两主题桌面窄屏、停止、强杀、备份和验备通过，模型请求零。
 - WSL manager.sh 先在隔离目录复现旧 status 返回 1 仍建目录，再换脚本，`bash -n scripts/manage-local.sh` 和 `node tests/runtime/posix-management.ts` 均退出 0，错版拒绝，指定路径成功查询缺实例且无目录，套接字、错误证明、信号及双 WAL 通过。未安装自启或运行正式实例。若错实例误开或路径选择漂移，停用管理入口并回退该组脚本与夹具。
+
+
+### 批 3e · 退出技能脚本（RET-02、04）
+
+基线 `67f146a`，环境同 3c，Windows ui01/skill*。删除脚本注册、执行、独立授权参数、示例脚本、技能列表与审阅面板的脚本信息、候选动作映射和旧工具补权升级。旧连接配置含 skills 时明确拒绝。工具名默认拒绝，通配范围也不会开放未知工具。技能正文、版本锁和撤权继续独立核验。scripts_json 的生产写入与读取已退出，历史默认空列随批 4 处理。
+
+`npm.cmd run typecheck` 首次退出 2，拒绝提示仍引用 scriptId。修复后退出 0。`npm.cmd --prefix web run build`、`node tests/browser/governance-console.ts`、`node tests/runtime/web-settings.ts`、`node tests/governance/core.ts`（数据参数见各 JSON）均退出 0。验真实工具表、请求无旧工具、静态正文、同会话版本锁、撤权、未授权 403、浏览器与替身投递。最后去掉 SQL 空值显式写入并修正报告名，`node --input-type=module -e` 专项首两次退出 1，先缺合成 scope 触发外键，后缺控制台身份被拒。补齐夹具后第三次退出 0，空库授权正文与旧配置拒绝通过。未验 Linux、完整回归和真实服务。若退出后工具可达、重授旧权或正文越权，关闭技能入口，保留记录，不恢复脚本执行。
 
 
 <a id="m752d"></a>

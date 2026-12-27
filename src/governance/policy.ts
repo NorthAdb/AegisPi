@@ -210,8 +210,6 @@ export interface SourceReadCheckParams {
   operatorConnectionId?: string;
   ref?: string;
   path?: string;
-  scriptId?: string;
-  scriptSha256?: string;
 }
 
 function matchesSourceReadGrantRow(row: SourceReadGrantRow, params: SourceReadCheckParams): boolean {
@@ -230,8 +228,6 @@ function matchesSourceReadGrantRow(row: SourceReadGrantRow, params: SourceReadCh
     allowedRefs?: string[];
     allowedPaths?: string[];
     allowedRelPaths?: string[];
-    allowedScriptIds?: string[];
-    allowedScriptSha256?: string[];
   };
   if (constraints.operatorConnectionId !== params.operatorConnectionId) return false;
   if (constraints.operatorConnectionId &&
@@ -248,18 +244,6 @@ function matchesSourceReadGrantRow(row: SourceReadGrantRow, params: SourceReadCh
   }
   if (params.path && Array.isArray(constraints.allowedRelPaths)) {
     if (!constraints.allowedRelPaths.some((rule) => rule === "*" || workspacePathMatchesRule(params.path!, rule))) {
-      return false;
-    }
-  }
-  if (params.scriptId && Array.isArray(constraints.allowedScriptIds)) {
-    if (!constraints.allowedScriptIds.includes(params.scriptId) && !constraints.allowedScriptIds.includes("*")) {
-      return false;
-    }
-  }
-  if (params.scriptSha256 && Array.isArray(constraints.allowedScriptSha256)) {
-    const targetSha = params.scriptSha256.toLowerCase();
-    const allowedLower = constraints.allowedScriptSha256.map((s) => s.toLowerCase());
-    if (!allowedLower.includes(targetSha)) {
       return false;
     }
   }
@@ -347,7 +331,7 @@ function selectSourceReadGrant(
   return {
     ok: false,
     code: "source_read_denied",
-    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}${params.scriptId ? ` scriptId=${params.scriptId}` : ""}`,
+    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}`,
   };
 }
 
@@ -365,7 +349,7 @@ export function checkSourceReadAuthorized(
   return {
     ok: false,
     code: "source_read_denied",
-    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}${params.scriptId ? ` scriptId=${params.scriptId}` : ""}`,
+    reason: `No active ${params.sourceType} grant for principal=${params.principalId} scope=${params.scopeId} resource=${params.resourceId} op=${params.operation}${params.ref ? ` ref=${params.ref}` : ""}${params.path ? ` path=${params.path}` : ""}`,
   };
 }
 

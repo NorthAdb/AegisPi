@@ -73,7 +73,6 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
       if (!inScope(name)) return false;
       switch (name) {
         case "skill_read_body": return !!config.skillsEnabled;
-        case "skill_run_script": return false; // No verified sandbox input snapshot in this adapter.
         case "worker_run_sandbox_job": return sandbox(id);
         case "workspace_read_file": case "workspace_list_files":
           return !!config.vaultWorkspace?.configured() || (!!config.workspaceReadRoot &&
@@ -85,7 +84,9 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
         case "mail_list_recent": case "mail_read_latest": return configured(config.imapEndpoint);
         case "github_read_file": return configured(config.githubMcpBridge);
         case "github_write_file": return configured(config.githubWriteMcpBridge ?? config.githubMcpBridge);
-        default: return true;
+        case "send_email": case "run_worker": case "memory_recall": case "memory_save":
+        case "routine_create": case "web_fetch": return true;
+        default: return false;
       }
     };
   }

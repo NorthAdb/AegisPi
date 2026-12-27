@@ -426,63 +426,6 @@ export function validateStage2PlainTextEmail(raw: Record<string, unknown>): {
   return { ok: true, to, subject, body };
 }
 
-/**
- * S2-P1-1: Upgrades an existing Stage 1 scope row's allowed_tools_json (without editing frozen approvals.ts)
- * so upgraded Stage 1 databases gain authorized Stage 2 tools while preserving scope_epoch/policy_version.
- */
-export function upgradeStage2ScopeAllowedTools(
-  db: DatabaseSync,
-  params: { scopeId: string; requiredTools: string[]; now: number; stage?: number },
-): boolean {
-  return withImmediateTx(db, () => {
-    const row = db
-      .prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?")
-      .get(params.scopeId) as { allowed_tools_json: string } | undefined;
-    if (!row) return false;
-    let existing: string[] = [];
-    try {
-      const parsed = JSON.parse(row.allowed_tools_json) as unknown;
-      if (Array.isArray(parsed)) existing = parsed.map(String);
-    } catch {
-      existing = [];
-    }
-    // Apply the legacy installation delta once per stage. A later removal is intentional.
-    if (params.stage) {
-      const eventKey = "legacy-tools:" + params.stage;
-      if (db.prepare("SELECT 1 FROM audit_events WHERE entity_type='scope' AND entity_id=? AND event_key=?")
-          .get(params.scopeId,eventKey)) return false;
-      writeAuditEvent(db,{entityType:"scope",entityId:params.scopeId,eventKey,
-        eventType:"legacy_tools_checked",occurredAt:params.now});
-      // An empty, wildcard or individually pruned ACL is not a Stage 1/2 installation.
-      const previousStage = [2, params.requiredTools.indexOf("workspace_read_file")];
-      if (!previousStage.some(size => size > 0 && existing.length === size &&
-          params.requiredTools.slice(0,size).every(name => existing.includes(name)))) return false;
-    }
-    const merged = new Set(existing);
-    let changed = false;
-    for (const tool of params.requiredTools) {
-      if (!merged.has(tool)) {
-        merged.add(tool);
-        changed = true;
-      }
-    }
-    if (!changed) return false;
-    db.prepare("UPDATE scopes SET allowed_tools_json = ? WHERE scope_id = ?").run(
-      JSON.stringify([...merged]),
-      params.scopeId,
-    );
-    writeAuditEvent(db, {
-      entityType: "scope",
-      entityId: params.scopeId,
-      eventKey: `stage2_tools_upgrade:${params.scopeId}:${merged.size}`,
-      eventType: "scope_tools_upgraded_stage2",
-      occurredAt: params.now,
-      details: { scopeId: params.scopeId, addedTools: params.requiredTools.filter((t) => !existing.includes(t)) },
-    });
-    return true;
-  });
-}
-
 export interface ApprovalRuleRow {
   rule_id: string;
   principal_id: string;

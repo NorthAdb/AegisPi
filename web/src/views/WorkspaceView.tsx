@@ -452,7 +452,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
                 </div>
                 <div className="text-muted">{s.skillId === "weekly-brief-helper" ? "核对邮件和代码仓库的里程碑变动，生成进度回复草稿和周报。" : s.summary}</div>
                 <div className="text-[11px] text-muted">
-                  可审阅脚本数 {s.scriptCount} · 可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
+                  可用版本: {s.versions.map((v) => `v${v}`).join(", ")}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button hierarchy="tertiary"
@@ -462,7 +462,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
                     onClick={() => void handleOpenSkill(s.skillId)}
                     className="px-2.5 py-1 rounded-md border border-line bg-canvas hover:bg-surface text-ink disabled:opacity-40"
                   >
-                    按需披露 L2/L3
+                    查看技能正文
                   </Button>
                   {s.state === "ACTIVE" ? (
                     <Button hierarchy="tertiary"
@@ -513,20 +513,6 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({ projectId, onProje
               <pre className="whitespace-pre-wrap bg-surface border border-line rounded-lg p-3 font-sans leading-relaxed">
                 {openedSkill.body}
               </pre>
-              {openedSkill.scripts.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="font-semibold text-ink">人工审阅脚本（无网沙箱独立授权执行）</div>
-                  {openedSkill.scripts.map((sc) => (
-                    <div key={sc.scriptId} className="p-2.5 rounded-lg bg-surface border border-line font-mono text-[11px]">
-                      <div className="font-semibold text-ink">
-                        {sc.name} ({sc.runtime}) · 审阅人: {sc.reviewedBy}
-                      </div>
-                      <details><summary>技术详情</summary>{sc.scriptSha256}</details>
-                      <div className="font-sans text-muted mt-0.5">{sc.description}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>

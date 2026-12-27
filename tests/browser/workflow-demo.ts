@@ -173,7 +173,7 @@ async function main(): Promise<void> {
       allowedPrincipals: [principalId],
       allowedTools: [
         "send_email", "run_worker", "memory_recall", "mail_read_latest", "github_read_file", "github_write_file",
-        "workspace_write_managed", "skill_read_body", "skill_run_script", "routine_create",
+        "workspace_write_managed", "skill_read_body", "routine_create",
         "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
       ],
       allowedTargets: ["smtp:reviewer@local.test"],

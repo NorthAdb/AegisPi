@@ -556,7 +556,6 @@ export interface SkillIndexItem {
   summary: string;
   version: number;
   state: "ACTIVE" | "REVOKED";
-  scriptCount: number;
   versions: number[];
 }
 
@@ -567,14 +566,7 @@ export interface SkillBodyDetail {
   summary: string;
   body: string;
   bodySha256: string;
-  scripts: Array<{
-    scriptId: string;
-    name: string;
-    description: string;
-    runtime: string;
-    scriptSha256: string;
-    reviewedBy: string;
-  }>;
+
 }
 
 export interface RoutineItem {

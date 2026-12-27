@@ -36,7 +36,6 @@ const toolClasses = new Map([
   ["memory_recall", "memory_read"], ["run_worker", "worker"], ["todo_create", "todo"],
   ["ask_user_decision", "decision"], ["routine_draft_propose", "routine"], ["tool_search", "discovery"],
   ["routine_create", "routine"], ["todo_complete", "todo"], ["skill_read_body", "skill_read"],
-  ["skill_run_script", "skill_script"],
 ]);
 
 type Step = { step: number; toolClass: string; code: "ok" | "failed" | "unknown" };

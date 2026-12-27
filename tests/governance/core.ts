@@ -9,7 +9,6 @@ import {
   getOrLockConversationSkillSet,
   readSkillDisclosure,
   registerSkillVersion,
-  resolveVerifiedSkillScript,
   revokeSkill,
   setSkillActiveVersion,
 } from "../../src/capabilities/skills/store.ts";
@@ -21,7 +20,6 @@ import {
 } from "../../src/capabilities/timers/routines.ts";
 import {
   decideApproval,
-  ensureScope,
   fetchAuthorizedApprovalChallenge,
   proposeOrGetApproval,
   saveDraftRevision,
@@ -52,7 +50,6 @@ import {
   evaluateGithubWritePolicy,
   listRememberedRules,
   revokeRememberedRule,
-  upgradeStage2ScopeAllowedTools,
   validateEmailEnvelopeSingleLine,
   validateEmailRecipientsAllowlist,
   validateStage2PlainTextEmail,
@@ -1288,7 +1285,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     };
 
     // =========================================================================
-    // 6. P0-5 Skills 3-Level + Auth (3d) + Same-Conv Task Lock (P1-2) + Routines + Mobile HTTPS
+    // 6. P0-5 Static skills + Auth (3d) + Same-Conv Task Lock (P1-2) + Routines + Mobile HTTPS
     // =========================================================================
     const task1Key = `${String(convStream.id)}#cmd:task1`;
     const task2Key = `${String(convStream.id)}#cmd:task2`;
@@ -1308,9 +1305,10 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       lockKey: task1Key,
     });
     assert.equal(l2.ok, true);
-    assert.equal(l2.scripts.length, 1);
+    assert.ok(!("scripts" in l2));
+    assert.match(l2.body, /milestone/);
 
-    // S2-P0-3d: Unauthorized principal denied L2 body read; L3 script denied without independent execute_script grant!
+    // S2-P0-3d: Unauthorized principal denied skill body read.
     const l2Unauth = readSkillDisclosure(host.govDb, {
       skillId: "weekly-brief-helper",
       principalId: "untrusted-guest",
@@ -1318,18 +1316,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     });
     assert.equal(l2Unauth.ok, false);
     assert.equal(l2Unauth.code, "skill_read_denied");
-
-    const l3NoExecGrant = resolveVerifiedSkillScript(host.govDb, {
-      skillId: "weekly-brief-helper",
-      scriptId: "format-weekly-brief",
-      principalId: "owner",
-      scopeId: "scope:default",
-      runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convStream.id),
-      lockKey: task1Key,
-    });
-    assert.equal(l3NoExecGrant.ok, false);
-    assert.equal(l3NoExecGrant.code, "skill_script_execution_denied");
 
     registerSkillVersion(host.govDb, {
       skillId: "weekly-brief-helper",
@@ -2636,25 +2622,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       });
       assert.equal(missingShaApprove.status, 400);
 
-      ensureScope(host.govDb, {
-        scopeId: "scope:stage1-legacy-upgrade",
-        allowedPrincipals: ["owner"],
-        allowedTools: ["send_email", "run_worker"],
-        allowedTargets: ["*"],
-      });
-      assert.equal(
-        upgradeStage2ScopeAllowedTools(host.govDb, {
-          scopeId: "scope:stage1-legacy-upgrade",
-          requiredTools: ["send_email", "run_worker", "github_write_file", "skill_read_body"],
-          now: fixedNow,
-        }),
-        true,
-      );
-      const upgradedRow = host.govDb
-        .prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id = ?")
-        .get("scope:stage1-legacy-upgrade") as { allowed_tools_json: string };
-      assert.ok((JSON.parse(upgradedRow.allowed_tools_json) as string[]).includes("github_write_file"));
-
       const budgetBefore = (await (
         await fetch(`${auditWeb.baseUrl}/api/budget/summary`, { headers: { cookie: cookieHdr } })
       ).json()) as { chargeDay: string; totals: { settledMu: number } };
@@ -2792,15 +2759,14 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       s2_p0_3a_listChangedPausedAndQuarantined: true,
       s2_p0_3b_pinApprovalBoundToCanonicalDef409OnStale: true,
       s2_p0_3c_controlledToolBoundAndEmptyPathDeniedAndUnconfirmedRefEscalated: true,
-      s2_p0_3d_skillReadAndL3ExecGrantsEnforced: true,
+      skillReadGrantEnforced: true,
       s2_p0_4_remoteEchoedSecretsReducedAtBoundaryZeroHits: true,
       s2_p0_5_view3AndView1RedactedIdenticallyAfterRevoke: true,
-      s2_p1_1_stage1ScopeUpgradeVerified: true,
       s2_p1_2_sameConvTask1V1Task2V2Verified: true,
       s2_p1_4_billingDayAggregationVerifiedAcross105OtherDayRows: true,
     };
     evidence["p0_5_skills_routines_hono_mobile"] = {
-      skills3LevelAndLockVerified: true,
+      skillBodyAndLockVerified: true,
       routineRuleRevokeReconfirmVerified: true,
       routineMissedPeriodsCollapsedTo1: triggersCount === 1 && triggersAfterRestart === 1,
       routinePauseStoppedFutureTriggers: pollPaused.admittedCount === 0,

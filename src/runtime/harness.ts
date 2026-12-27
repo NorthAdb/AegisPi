@@ -78,7 +78,6 @@ import {
 } from "../governance/credentials.ts";
 import {
   isStrictPlainTextEmailRequired,
-  upgradeStage2ScopeAllowedTools,
   validateEmailRecipientsAllowlist,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
@@ -105,7 +104,7 @@ import {
 import { AttachmentError } from "../capabilities/attachments/images.ts";
 import { estimateConversationTokens, formatHandoff, HANDOFF_SYSTEM_PROMPT } from "./conversation-handoff.ts";
 import { attachmentBelongsTo, attachmentDestination, hydrateAttachmentInputs } from "./conversation-attachments.ts";
-import { ensureDefaultStage2Skills } from "../capabilities/skills/store.ts";
+import { ensureDefaultSkills } from "../capabilities/skills/store.ts";
 import { candidateDraftRequest, editSkillCandidate, SkillCandidateError } from "../capabilities/skills/candidates.ts";
 import { DREAMING_SUMMARY_PROMPT, DreamingPoller, recoverDreamingReservations, validateDreamingSummary, type DreamingSummaryRequest, type QuietHours } from "../capabilities/memory/dreaming.ts";
 import { hasActiveScopeAccess } from "../governance/access.ts";
@@ -216,16 +215,6 @@ export interface AegisHostConfig {
   routinesEnabled?: boolean;
   routinePollIntervalMs?: number;
   todoReminderPollIntervalMs?: number;
-  skillScriptRunner?: (params: {
-    skillId: string;
-    scriptId: string;
-    scriptSha256: string;
-    sourceCode: string;
-    inputJson: string;
-    conversationId: string;
-    principalId: string;
-    scopeId: string;
-  }) => Promise<{ ok: boolean; code: string; output: string; error?: string }>;
   defaultPrincipalId?: string;
   defaultScopeId?: string;
   defaultMemoryDomain?: string;
@@ -780,7 +769,6 @@ export class AegisHostRuntime {
               "github_write_file",
               "workspace_write_managed",
               "skill_read_body",
-              "skill_run_script",
               "routine_create",
               ...(stageThree ? ["workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
                 "web_fetch", "web_search", "managed_find", "managed_read", "managed_create"] : []),
@@ -809,14 +797,6 @@ export class AegisHostRuntime {
         allowedTools: defaultAllowedTools,
         allowedTargets: defaultScopeTargets,
       });
-      if (hasStageTwoCapabilities(egressPolicy.stage)) {
-        // S2-P1-1: Upgrade pre-existing Stage 1 scope:default rows to include Stage 2 tools without modifying frozen approvals.ts
-        upgradeStage2ScopeAllowedTools(govDb, {
-          scopeId: defaultScopeId,
-          requiredTools: defaultAllowedTools, stage: egressPolicy.stage,
-          now: nowFn(),
-        });
-      }
       if (stageThree && hasActiveScopeAccess(govDb, defaultScopeId, defaultPrincipalId)) {
         const resourceId = `memory:${config.defaultMemoryDomain ?? "default"}`;
         // Include revoked rows so startup cannot silently restore a revoked grant.
@@ -829,7 +809,7 @@ export class AegisHostRuntime {
         });
       }
       if (config.skillsEnabled) {
-        ensureDefaultStage2Skills(govDb, nowFn(), {
+        ensureDefaultSkills(govDb, nowFn(), {
           defaultPrincipalId,
           defaultScopeId,
         });
@@ -1421,7 +1401,6 @@ export class AegisHostRuntime {
           allowedEmailRecipients: config.allowedEmailRecipients ?? config.allowedEmailTargets,
           githubWriteAllowlist: config.githubWriteAllowlist,
           resolveSkillLockKey,
-          skillScriptRunner: config.skillScriptRunner,
           imapEndpoint: () =>
             typeof config.imapEndpoint === "function"
               ? config.imapEndpoint()

@@ -69,7 +69,6 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
     ...(options.workspaceWriteHandler ? [delegated.workspaceWriteManagedTool] : []),
     githubWriteFileTool,
     delegated.skillReadBodyTool,
-    delegated.skillRunScriptTool,
     workflow.routineCreateTool,
     ...(options.egressPolicy?.stage === 3 ? stageThree.tools : []),
     ...(hasStageTwoCapabilities(options.egressPolicy?.stage) ? workflow.tools : []),

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { ensureScope } from "../../src/governance/approvals.ts";
-import { upgradeStage2ScopeAllowedTools } from "../../src/governance/rules.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -231,20 +229,8 @@ try {
     const requiredTools = JSON.parse(String(original.allowed_tools_json)) as string[];
     assert.ok(requiredTools.includes("web_search"));
     for (const name of ["delegate","result","write_file","run_command"]) assert.ok(!requiredTools.includes(name));
-    for (const [suffix,allowedTools,upgrade] of [
-      ["old",["send_email","run_worker"],true],
-      ["stage2",["send_email","run_worker","memory_recall","mail_read_latest","github_read_file","github_write_file",
-        "workspace_write_managed","skill_read_body","skill_run_script","routine_create"],true], ["pruned",["send_email"],false], ["wildcard",["*"],false],
-    ] as const) {
-      const scopeId = "scope:test-"+suffix;
-      ensureScope(host.govDb,{scopeId,allowedPrincipals:["owner"],allowedTools:[...allowedTools],allowedTargets:["*"]});
-      const params = {scopeId,stage:3,now:Date.now(),requiredTools};
-      assert.equal(upgradeStage2ScopeAllowedTools(host.govDb,params),upgrade);
-      assert.equal(upgradeStage2ScopeAllowedTools(host.govDb,params),false);
-      const stored: string = String(host.govDb.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=?")
-        .get(scopeId)?.allowed_tools_json);
-      assert.deepEqual(JSON.parse(stored),upgrade ? requiredTools : allowedTools);
-    }
+    assert.ok(!requiredTools.includes("skill_run_script"));
+    assert.ok(!(await conv.agent(BACKGROUND_CONTEXT)).tools.some(t => t.name === "skill_run_script"));
     const can = host.canUseTool.bind(host,String(conv.id));
     for (const allowed of [[], ["*"],["web_search"],["send_email"],["web_fetch"]]) {
       scope.run(JSON.stringify(allowed));
