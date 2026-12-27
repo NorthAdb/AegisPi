@@ -296,7 +296,7 @@ export function createWatchdog(options: {
     name: "aegis-stage3-watchdog", tasks: [inspect, receipt], hooks: [hook(GenerationTask, {
       beforeRequest: async ({ messages }, api, context) => {
         const last = messages.at(-1);
-        if (last?.role !== "toolResult") return;
+        if (last?.role !== "toolResult" || !PROJECT_TOOLS.has(last.toolName)) return;
         const state = await api.snapshot(WatchdogDoc, api.conversationId, context);
         if (!state?.hintPending) return;
         const run = (await api.snapshot(LiveDoc, api.conversationId, context))?.run;

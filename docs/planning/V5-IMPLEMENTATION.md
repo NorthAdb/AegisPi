@@ -418,6 +418,14 @@ c3 `node evals/v5-m7/compact.ts` 退出 1。模拟上下文过长的 HTTP 400 �
 
 **独立复核。** f2 在 Windows 只读打开 f0 两个合成治理库，用本地 review.cjs 对照请求 JSONL、预算行、运行回执及审计。完整性和外键均正常。长模式 62 次请求、62 笔结算共 3720，恰好一条提示审计及一次终止。两条未派发任务最终由替身回复文本，普通运行 DONE 不证明测试通过。压缩组 21 次请求、21 条预算记录，3 次压缩各 60，HTTP 400 和在途取消各保留 100，未按零费处理。供应商替身记录 18 个合成缓存字段，不能据此认定真实缓存命中。摘要与近期证据在下一请求出现，未测真实总结能力。复核还发现直接 SDK 输入的失败轮留下 1 条 RUNNING，后续测试改用产品聊天接纳并检查恢复后无残留。
 
+**后续复核（0aa06bf 起）。** Windows f4 `node evals/v5-m7/compact.ts`、f5 `node review.cjs <压缩夹具目录>`、f6 `npm run typecheck`、f7 `node tests/runtime/first-chat-recovery.ts` 各退出 0。输入改走 submitChatCommand 后重开检查无 RUNNING，原 HTTP 400 留下 FAILED / model_error，轮次触顶为 FAILED / turn_limit，未改变 21 笔预算状态。f7 两个独立实例拒绝跨库 Cookie、错误 Host、错误 Origin，核对 HttpOnly、SameSite、限速、过期、注销再登录，首次创建中断返回 409，模型预留为零。未证明浏览器会按端口隔离 Cookie。
+
+**性能阻断。** Windows f3 `node tests/check.ts watchdog --run` 退出 1。功能场景、前后中断点及每对请求数断言已到达，60 对增量 p50 / p95 为 80.81 / 601.65 ms。仅在最后一条为项目工具结果时才读提示快照，改后 g0 同命令仍退出 1，142.14 / 577.65 ms。按 [ADR-0017](../adr/0017-performance-targets.md) 从原始数组逐对复算，两批分别有 29、32 对超过 100 ms。两次都没有达到 20 / 100 ms 门槛。g0 关闭时整轮 1067–2581 ms，开启时 1169–2278 ms。不能从这些结果区分宿主抖动、历史成本和新增开销。未修改阈值、样本或测试时钟，两个失败均保留。
+
+**未放行项。** 先以相同锁和相同测试做基线分段耗时对照，核对请求与落盘成本，另行裁决可信溢出信号。随后补并发双击、旧记录和错目标、多标签冲突、真实断线及全部关闭时点、窄屏引用被拒后补权、压缩撤权和跨版中断、混合工具空转、后台研究与关注、隔离作业残留和配对回退矩阵。未跑 Linux 浏览器、同树完整 CI、付费模型或正式目录。D5 仍关闭。M7 未整体签收，不进入 M7.5 或 M8。需回退时停止候选，使用 1cd0aa3 与对应操作前配对副本，不自动重发命令或外部效果。
+
+**本批收尾复验（0aa06bf 加本批改动）。** g1 在 Ubuntu 24.04 WSL 依次运行 `node tests/runtime/first-chat-recovery.ts`、`node tests/check.ts v5-m7 --run`、`npm run typecheck`、`node tests/performance/watchdog.ts --loop-evidence`，各退出 0。M7 通过 2/2（138.1、44.0 秒）。循环证据为 8 次物理请求，其中 Worker 6 次，引导和终止各一次，未追加模型请求或费用。该模式不测性能。Windows g2–g5 依次运行 `npm run typecheck`、`node tests/check.ts quick --run`、`node tests/suites/regression.ts --check-foundation`、`node tests/check.ts v5-m7 --run`，各退出 0。quick 3/3，分层、锁完整性和冻结路径通过，M7 2/2（153.5、28.1 秒）。专项仅断言 HTTP 400 停下和手动恢复，自动溢出与性能阻断仍在。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

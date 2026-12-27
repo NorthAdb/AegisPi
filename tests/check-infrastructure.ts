@@ -43,8 +43,8 @@ const v41 = checks.v41.slice(1);
 const migrations = ["tests/migration/schema-upgrades.ts 26 20", "tests/migration/schema-upgrades.ts 26 24", "tests/migration/schema-upgrades.ts 26 25"];
 assert.deepEqual([...v41].sort(), [...added, ...migrations].sort(), "v4.1 test entries + parameterized migrations");
 const delta = checks["v5-ci"].slice(1);
-const expected = ["v5-m1","v5-m2","v5-m3","v5-m5","v5-m6"].flatMap(k => checks[k as keyof typeof checks].slice(1))
-  .filter(cmd => cmd.startsWith("evals/"));
+const expected = ["v5-m1","v5-m2","v5-m3","v5-m5","v5-m6","v5-m7"].flatMap(k => checks[k as keyof typeof checks].slice(1))
+  .filter(cmd => cmd.startsWith("evals/") && cmd !== "evals/v5-m6/host.ts"); // --long includes the full M6 host path.
 function verifyDelta(commands: string[]) {
   assert.deepEqual([...commands].sort(), [...expected].sort());
 }
