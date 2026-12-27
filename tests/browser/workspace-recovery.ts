@@ -32,6 +32,7 @@ import {
   startFakeModelServer,
   startFakeSmtpServer,
 } from "../fakes/client.ts";
+import { verifyUnknown } from "./unknown.ts";
 import { runEffectRecovery } from "../governance/external-effect-recovery.ts";
 import {
   launchReliableHeadlessBrowser,
@@ -217,7 +218,6 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
 
   let formalHost: SpawnedFormalHost | null = null;
   let unconfiguredHost: SpawnedFormalHost | null = null;
-  let w1bViewHost: SpawnedFormalHost | null = null;
   let browser: HeadlessBrowserHandle | null = null;
 
   try {
@@ -1753,49 +1753,13 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     // =========================================================================
     const w1bDataDir = path.join(rootDir, "w1b-real-recovery");
     const w1bEvDir = path.join(w1bDataDir, "evidence");
-    const w1bRes = await runEffectRecovery({ dataDir: w1bDataDir, evidenceDir: w1bEvDir });
+    const w1bRes = await runEffectRecovery({
+      dataDir: w1bDataDir, evidenceDir: w1bEvDir,
+      inspectRecovered: (url, token, proposal, effect) => verifyUnknown(cdp, url, token, proposal, effect),
+    });
     assert.equal(w1bRes.report.status, "PASS");
     const w1bEffectId = w1bRes.report.identifiers.effectId;
     const w1bConvId = w1bRes.report.identifiers.conversationId;
-    assert.equal(w1bRes.report.finalGovernanceRecord.approvalCount, 1);
-    assert.equal(w1bRes.report.finalGovernanceRecord.claimCount, 1);
-    assert.equal(w1bRes.report.finalFakeSmtp.totalReceived, 1);
-
-    const w1bBrowserToken = `SYNTH_W1B_BROWSER_${runId}`;
-    w1bViewHost = await spawnFormalHost({
-      dataDir: path.join(w1bDataDir, "host-data"),
-      port: 0,
-      modelBaseUrl: fakeModel.baseUrl,
-      smtpHost: fakeSmtp.host,
-      smtpPort: fakeSmtp.smtpPort,
-      consoleToken: w1bBrowserToken,
-    });
-
-    await cdp.send("Page.navigate", { url: `${w1bViewHost.baseUrl}/?conversationId=${encodeURIComponent(w1bConvId)}` });
-    await cdp.waitFor(`document.getElementById('token-input') !== null`);
-    await cdp.evalJs(`
-      document.getElementById('token-input').value = ${JSON.stringify(w1bBrowserToken)};
-      document.getElementById('login-btn').click();
-    `);
-    const unkBeforeReload = await cdp.waitFor<string>(
-      `(() => {
-        const el = document.querySelector('[data-effect-id=${JSON.stringify(w1bEffectId)}][data-effect-state="UNKNOWN"]');
-        return el ? (el.textContent || '') : '';
-      })()`,
-      12_000,
-    );
-    assert.ok(unkBeforeReload.includes("结果待核对"));
-
-    // Reload real Edge browser on recovered W1-B DB -> verify exact effectId STILL shows 结果待核对!
-    await cdp.send("Page.reload", { ignoreCache: true });
-    const unkAfterReload = await cdp.waitFor<string>(
-      `(() => {
-        const el = document.querySelector('[data-effect-id=${JSON.stringify(w1bEffectId)}][data-effect-state="UNKNOWN"]');
-        return el ? (el.textContent || '') : '';
-      })()`,
-      12_000,
-    );
-    assert.ok(unkAfterReload.includes("结果待核对"), "W2-S6: Reloading Edge on real W1-B recovered DB MUST display 结果待核对");
 
     const report = {
       suite: "workspace-recovery",
@@ -1896,7 +1860,6 @@ export async function runWorkspaceRecovery(opts?: { dataDir?: string; evidenceDi
     return { report, evidencePath };
   } finally {
     await browser?.close().catch(() => {});
-    await w1bViewHost?.stop().catch(() => {});
     await formalHost?.stop().catch(() => {});
     await unconfiguredHost?.stop().catch(() => {});
     await fakeImap.stop().catch(() => {});

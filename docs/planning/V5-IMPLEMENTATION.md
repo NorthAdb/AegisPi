@@ -940,6 +940,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 2c | 从 `76d08e3` 接续 | [接纳与原键查询](#m752c) | 双端接纳、实收和排队 | 前台租约绑定 Pi 提交 | 失败继续及页面另验 |
 | M7.5 · 批 2d | 从 `12da47f` 接续 | [失败继续与批 2 收尾](#m752d) | 双端接纳、恢复、撤权及 Windows 浏览器 | 未决换键、旧键复用、慢回执、缓存已复验 | 停在批 3 之前 |
 | M7.5 · 批 3a | 从 `e4a93a4` 接续 | [审批回执](#m753a) | Windows 四视图 | 迟到保存覆盖已复验 | RET-01 进行中 |
+| M7.5 · 批 3b | 从 `6ec0f45` 接续 | W2-S6 强杀恢复 | Windows 四视图 | UNKNOWN 刷新通过 | RET-01 进行中 |
 
 <a id="m753a"></a>
 
@@ -948,6 +949,11 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 Windows，Node 22.23.5、SQLite 3.54.1、npm 10.9.9。基线 `e4a93a4`，工作差异摘要、命令和退出记录见仓外 `m75-implementation/batch3/ui01`。原 `node tests/browser/governance-console.ts` 退出 0。移入旧 W2-S4 的晚到保存场景，挂起真实成功响应，离开对话再回来修改，释放后再次挂载，首跑退出 1，读到第一稿。审批卡复用登录代次，卸载或登录失效后不再清稿、刷新或用迟到挑战继续提交。审批、效果和双 CAS 未改。
 
 `npm.cmd --prefix web run build` 和上述浏览器复验均退出 0。1280×800 验新稿保留、版本冲突、明确继续编辑、批准后 SMTP 替身仅收一次且正文一致，390×844 验卡片及抽屉。此项未单验挑战中登出、同主体重登或 Linux，未退旧页。若旧回执再次覆盖新稿或重复提交，暂停入口并回退本项，保留待核效果。
+
+
+### 批 3b · 强杀恢复（RET-01）
+
+同批 3a 环境，基线 `6ec0f45`。仓外 ui01/unknown.json 记录 `node --input-type=module -e` 的完整调用和隔离目录，unknown.mjs 单独驱动 W1-B 和 W2-S6，首跑与 `npm.cmd run typecheck` 均退出 0。实跑替身 SMTP 收取后强杀，第二次重开直接在同一宿主登录四视图，按提案与效果 ID 核对 UNKNOWN 和“结果待核对”，刷新跨文档再核。检查后治理记录仍为 UNKNOWN、一次批准一次认领，SMTP 一次。复用存活替身和第三个进程，取消原额外启动及旧页选择器，保留重放和泄漏检查。尚未跑整个 workspace、Linux 和其他旧页交互。显示错位或重发即停止替换，保留待核状态。
 
 
 <a id="m752d"></a>
