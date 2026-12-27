@@ -991,6 +991,12 @@ Windows 环境同 3c。从 `027b6b6` 到文档前树 `ab9538023803fcab2e43951b39
 
 退役前对照 ui01/workerBaseline，代码基于 `67f146a` 加 3e 工作树（差异摘要见 JSON）。`node tests/runtime/background-worker.ts` 退出 0，派发前、报告前和提交报告后三个切点各一次报告和送达，真实 Docker 取消清理通过。
 
+### 批 3g · 邮件一致性独立于阶段（RET-02、03、05）
+
+从 `e2355dd` 到文档前树 `893d7c7052e0124036dd3ff2845ff685c883299e`。Windows 环境同 3c，stage01/mail*。环回同样要求纯文本，禁用 strictPlainTextEmail 启动即拒。移除宽松载荷和收件人重复归一化，提案、修改、执行、提交前重验使用同一校验。分别检查两种附件字段，避免空数组掩盖另一字段。保留发件人绑定、收件人、目标、摘要和两次 CAS。
+
+`npm.cmd run typecheck`、`node tests/governance/core.ts`、`node tests/browser/governance-console.ts` 均首跑退出 0。直接运行 approval-audit.ts 仅加载模块，不计通过。编辑入口去除二次转换后复跑类型和浏览器，并用 `node --input-type=module -e` 调用 testG3NonceSse（完整命令见 mailG3.json），均退出 0。授权与越权挑战 200/403，SSE、快照和审计明文命中均 0，替身实收与修改后审批一致。未验 Linux、完整矩阵和真实投递。若快照或实收不符，关闭发送、核对未决效果并成组回退，禁止自动补发。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对

@@ -77,7 +77,6 @@ import {
   type StageEgressPolicy,
 } from "../governance/credentials.ts";
 import {
-  isStrictPlainTextEmailRequired,
   validateEmailRecipientsAllowlist,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
@@ -679,21 +678,16 @@ export class AegisHostRuntime {
    */
   static async start(config: AegisHostConfig): Promise<AegisHostRuntime> {
     const egressPolicy: StageEgressPolicy = config.egressPolicy ?? { stage: 1 };
-    if (hasStageTwoCapabilities(egressPolicy.stage) && config.strictPlainTextEmail === false) {
-      throw new Error("strictPlainTextEmail cannot be disabled in Stage 2");
+    if (config.strictPlainTextEmail === false) {
+      throw new Error("strictPlainTextEmail cannot be disabled");
     }
-    const effectiveStrictPlainTextEmail = isStrictPlainTextEmailRequired({
-      stage: egressPolicy.stage,
-      smtpHost: config.smtpConfig.host,
-      strictPlainTextEmail: config.strictPlainTextEmail,
-    });
     const effectiveConfig: AegisHostConfig = {
       ...config,
       get defaultTaskLimitMu() { return config.defaultTaskLimitMu; },
       get defaultDayLimitMu() { return config.defaultDayLimitMu; },
       get workspaceReadRoot() { return config.workspaceReadRoot; },
       get workspaceReadPaths() { return config.workspaceReadPaths; },
-      strictPlainTextEmail: effectiveStrictPlainTextEmail,
+      strictPlainTextEmail: true,
     };
     const smtpTlsEnabled = config.smtpConfig.tlsMode === "direct_tls" || config.smtpConfig.tlsMode === "starttls";
     // Hard egress boundary check BEFORE opening any writable DB or lock
@@ -1397,7 +1391,6 @@ export class AegisHostRuntime {
           resolveConversationAuth: (conversationId) => resolveScopeRow(conversationId),
           smtpConfig: config.smtpConfig,
           egressPolicy,
-          strictPlainTextEmail: effectiveStrictPlainTextEmail,
           allowedEmailRecipients: config.allowedEmailRecipients ?? config.allowedEmailTargets,
           githubWriteAllowlist: config.githubWriteAllowlist,
           resolveSkillLockKey,

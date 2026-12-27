@@ -14,11 +14,10 @@ import {
 import { verifyLiveMcpToolPin } from "../governance/mcp-pin.ts";
 import {
   evaluateGithubWritePolicy,
-  isStrictPlainTextEmailRequired,
   resolveControlledGithubMcpTool,
   validateEmailEnvelopeSingleLine,
   validateEmailRecipientsAllowlist,
-  validateStage2PlainTextEmail,
+  validatePlainTextEmail,
   type GithubWriteAllowlistEntry,
 } from "../governance/rules.ts";
 import type { GitHubMcpBridge } from "./mcp-bridge.ts";
@@ -121,7 +120,6 @@ export interface SubmitEmailEffectParams {
   finalPayload: EmailSubmissionPayload;
   smtpConfig: SmtpEndpointConfig;
   egressPolicy?: StageEgressPolicy;
-  strictPlainTextEmail?: boolean;
   allowedEmailRecipients?: string[];
   vault?: HostCredentialVault;
   now: () => number;
@@ -172,13 +170,7 @@ export async function submitApprovedEmailEffect(
     };
   }
 
-  const enforceStrictPlainText = isStrictPlainTextEmailRequired({
-    stage: params.egressPolicy?.stage,
-    smtpHost: params.smtpConfig.host,
-    strictPlainTextEmail: params.strictPlainTextEmail,
-  });
-
-  // S2-P0-1: Validate final email snapshot (single-line headers, Stage 2 plain-text, recipient allowlist, target match)
+  // S2-P0-1: Validate final email snapshot (single-line headers, plain-text, recipient allowlist, target match)
   // BEFORE T4 claim CAS so malformed/injected/out-of-scope/unsupported-field emails NEVER claim or serialize!
   const emailPrecheck = (): { ok: true; payload: EmailSubmissionPayload } | { ok: false; code: string; message: string } => {
     const { smtpSender, ...mail } = params.finalPayload;
@@ -194,19 +186,16 @@ export async function submitApprovedEmailEffect(
     if (!headerCheck.ok) {
       return { ok: false, code: headerCheck.code, message: headerCheck.reason };
     }
-    let validatedPayload = params.finalPayload;
-    if (enforceStrictPlainText) {
-      const plainCheck = validateStage2PlainTextEmail(mail);
-      if (!plainCheck.ok) {
-        return { ok: false, code: plainCheck.code, message: plainCheck.reason };
-      }
-      validatedPayload = {
-        to: plainCheck.to,
-        subject: plainCheck.subject,
-        body: plainCheck.body,
-        ...(smtpSender ? { smtpSender } : {}),
-      };
+    const plainCheck = validatePlainTextEmail(mail);
+    if (!plainCheck.ok) {
+      return { ok: false, code: plainCheck.code, message: plainCheck.reason };
     }
+    const validatedPayload = {
+      to: plainCheck.to,
+      subject: plainCheck.subject,
+      body: plainCheck.body,
+      ...(smtpSender ? { smtpSender } : {}),
+    };
     const recipCheck = validateEmailRecipientsAllowlist({
       to: validatedPayload.to,
       allowedRecipients: params.allowedEmailRecipients,
@@ -276,23 +265,7 @@ export async function submitApprovedEmailEffect(
   }
 
   const verifiedPayload = checkedEmail.payload;
-  const normalizedPayload: Record<string, unknown> = enforceStrictPlainText
-    ? {
-        to: [...verifiedPayload.to],
-        subject: verifiedPayload.subject,
-        body: verifiedPayload.body,
-        ...(verifiedPayload.smtpSender ? { smtpSender: verifiedPayload.smtpSender } : {}),
-      }
-    : {
-        to: [...verifiedPayload.to],
-        ...(verifiedPayload.cc ? { cc: [...verifiedPayload.cc] } : {}),
-        ...(verifiedPayload.bcc ? { bcc: [...verifiedPayload.bcc] } : {}),
-        subject: verifiedPayload.subject,
-        body: verifiedPayload.body,
-        ...(verifiedPayload.attachmentDigests
-          ? { attachmentDigests: verifiedPayload.attachmentDigests }
-          : {}),
-      };
+  const normalizedPayload = { ...verifiedPayload, to: [...verifiedPayload.to] };
 
   // T4: Claim CAS READY -> SUBMITTING
   const claim = claimEffectForSubmission(params.govDb, {

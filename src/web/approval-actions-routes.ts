@@ -11,11 +11,10 @@ import { reconcileUnknownEffect, revokeOrCancelScope } from "../governance/effec
 import { revokeSourceReadGrant } from "../governance/policy.ts";
 import {
   evaluateGithubWritePolicy,
-  isStrictPlainTextEmailRequired,
   resolveControlledGithubMcpTool,
   validateEmailEnvelopeSingleLine,
   validateEmailRecipientsAllowlist,
-  validateStage2PlainTextEmail,
+  validatePlainTextEmail,
 } from "../governance/rules.ts";
 import type { WebApp, RouteServices } from "./route-services.ts";
 
@@ -89,38 +88,26 @@ export function registerApprovalActions(app: WebApp, services: Pick<RouteService
 
       // S2-P0-1: Apply IDENTICAL plain-text, single-line header, and SMTP recipient allowlist validation on draft edit!
       if (existingProposal.tool_name === "send_email") {
-        const enforceStrictPlainText = isStrictPlainTextEmailRequired({
-          stage: config.host.config.egressPolicy?.stage,
-          smtpHost: config.host.config.smtpConfig.host,
-          strictPlainTextEmail: config.host.config.strictPlainTextEmail,
-        });
-        if (enforceStrictPlainText) {
-          const { smtpSender, ...mail } = body.payload;
-          const previous = config.host.govDb.prepare(
-            "SELECT canonical_snapshot FROM draft_revisions WHERE proposal_id = ? AND revision = ?",
-          ).get(existingProposal.proposal_id, existingProposal.head_rev) as { canonical_snapshot: string } | undefined;
-          const boundSender: unknown = previous ? JSON.parse(previous.canonical_snapshot).payload?.smtpSender : undefined;
-          if ((smtpSender !== undefined && smtpSender !== boundSender) ||
-              (config.host.config.smtpConfig.credentialRequired && boundSender !== config.host.config.smtpConfig.fromAddress)) {
-            return c.json({ ok: false, code: "smtp_sender_binding_required", message: "Recreate the draft with the authorized Gmail sender" }, 409);
-          }
-          const plainCheck = validateStage2PlainTextEmail(mail);
-          if (!plainCheck.ok) {
-            return c.json({ ok: false, code: plainCheck.code, message: plainCheck.reason }, 400);
-          }
-          effectivePayload = {
-            to: plainCheck.to,
-            subject: plainCheck.subject,
-            body: plainCheck.body,
-            ...(typeof boundSender === "string" ? { smtpSender: boundSender } : {}),
-          };
+        const { smtpSender, ...mail } = body.payload;
+        const previous = config.host.govDb.prepare(
+          "SELECT canonical_snapshot FROM draft_revisions WHERE proposal_id = ? AND revision = ?",
+        ).get(existingProposal.proposal_id, existingProposal.head_rev) as { canonical_snapshot: string } | undefined;
+        const boundSender: unknown = previous ? JSON.parse(previous.canonical_snapshot).payload?.smtpSender : undefined;
+        if ((smtpSender !== undefined && smtpSender !== boundSender) ||
+            (config.host.config.smtpConfig.credentialRequired && boundSender !== config.host.config.smtpConfig.fromAddress)) {
+          return c.json({ ok: false, code: "smtp_sender_binding_required", message: "Recreate the draft with the authorized Gmail sender" }, 409);
         }
-        const toRaw = effectivePayload["to"];
-        const toList = Array.isArray(toRaw)
-          ? toRaw.map((x) => String(x).trim()).filter(Boolean)
-          : typeof toRaw === "string"
-            ? [toRaw.trim()].filter(Boolean)
-            : [];
+        const plainCheck = validatePlainTextEmail(mail);
+        if (!plainCheck.ok) {
+          return c.json({ ok: false, code: plainCheck.code, message: plainCheck.reason }, 400);
+        }
+        effectivePayload = {
+          to: plainCheck.to,
+          subject: plainCheck.subject,
+          body: plainCheck.body,
+          ...(typeof boundSender === "string" ? { smtpSender: boundSender } : {}),
+        };
+        const toList = plainCheck.to;
         const singleLineCheck = validateEmailEnvelopeSingleLine({
           from: config.host.config.smtpConfig.fromAddress,
           to: toList,

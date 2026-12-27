@@ -1,6 +1,6 @@
 import { defineTool, type ToolExecutionResult } from "@earendil-works/pi-durable";
 import { readProposalGovernanceState } from "../../governance/approvals.ts";
-import { isStrictPlainTextEmailRequired } from "../../governance/rules.ts";
+import { validatePlainTextEmail } from "../../governance/rules.ts";
 import {
 submitApprovedEmailEffect,
 submitApprovedGithubWriteEffect,
@@ -8,38 +8,6 @@ type EmailSubmissionPayload,
 type GithubWriteSubmissionPayload,
 } from "../submitter.ts";
 import type { AegisPolicyExtensionOptions } from "./policy-options.ts";
-
-export function normalizeEmailPayload(raw: Record<string, unknown>): {
-  payload: EmailSubmissionPayload;
-  target: string;
-} {
-  const toRaw = raw["to"];
-  const to = Array.isArray(toRaw)
-    ? toRaw.map((x) => String(x).trim()).filter(Boolean)
-    : typeof toRaw === "string"
-      ? [toRaw.trim()].filter(Boolean)
-      : [];
-  const subject = String(raw["subject"] ?? "");
-  const body = String(raw["body"] ?? "");
-  const payload: EmailSubmissionPayload = {
-    to,
-    subject,
-    body,
-    ...(Array.isArray(raw["cc"]) ? { cc: (raw["cc"] as unknown[]).map(String) } : {}),
-    ...(Array.isArray(raw["bcc"]) ? { bcc: (raw["bcc"] as unknown[]).map(String) } : {}),
-    ...(Array.isArray(raw["attachmentDigests"])
-      ? {
-          attachmentDigests: raw["attachmentDigests"] as Array<{
-            name: string;
-            sha256: string;
-            sizeBytes: number;
-          }>,
-        }
-      : {}),
-  };
-  const target = `smtp:${to.join(",")}`;
-  return { payload, target };
-}
 
 export function createExternalWriteTools(
   options: AegisPolicyExtensionOptions,
@@ -83,10 +51,13 @@ export function createExternalWriteTools(
         };
       }
 
-      const norm = normalizeEmailPayload(args as Record<string, unknown>);
-      let finalPayload = options.smtpConfig.credentialRequired
-        ? { ...norm.payload, smtpSender: options.smtpConfig.fromAddress } : norm.payload;
-      let finalTarget = norm.target;
+      const mail = validatePlainTextEmail(args as Record<string, unknown>);
+      if (!mail.ok) return { isError: true, output: [{ type: "text", text: mail.code }] };
+      let finalPayload: EmailSubmissionPayload = {
+        to: mail.to, subject: mail.subject, body: mail.body,
+        ...(options.smtpConfig.credentialRequired ? { smtpSender: options.smtpConfig.fromAddress } : {}),
+      };
+      let finalTarget = `smtp:${mail.to.join(",")}`;
 
       if (options.tamperFinalPayloadForTest) {
         const tampered = options.tamperFinalPayloadForTest(govState.effectId, finalPayload);
@@ -96,11 +67,6 @@ export function createExternalWriteTools(
         }
       }
 
-      const enforceStrictPlainText = isStrictPlainTextEmailRequired({
-        stage: options.egressPolicy?.stage,
-        smtpHost: options.smtpConfig.host,
-        strictPlainTextEmail: options.strictPlainTextEmail,
-      });
       const res = await submitApprovedEmailEffect({
         govDb: options.govDb,
         runtimeEpoch,
@@ -113,7 +79,6 @@ export function createExternalWriteTools(
         finalPayload,
         smtpConfig: options.smtpConfig,
         egressPolicy: options.egressPolicy,
-        strictPlainTextEmail: enforceStrictPlainText,
         allowedEmailRecipients: options.allowedEmailRecipients,
         vault: options.vault,
         now: nowFn,

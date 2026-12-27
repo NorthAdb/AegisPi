@@ -53,7 +53,6 @@ export interface AegisPolicyExtensionOptions {
   resolveConversationAuth?: (conversationId: string) => { principalId: string; scopeId: string };
   smtpConfig: SmtpEndpointConfig;
   egressPolicy?: StageEgressPolicy;
-  strictPlainTextEmail?: boolean;
   allowedEmailRecipients?: string[];
   githubWriteAllowlist?: GithubWriteAllowlistEntry[];
   resolveSkillLockKey?: (conversationId: string) => string;

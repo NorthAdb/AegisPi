@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { mintId } from "./canonical.ts";
-import { hasStageTwoCapabilities, isLoopbackHost, type StageProfile } from "./credentials.ts";
+import { isLoopbackHost } from "./credentials.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export interface GithubWriteAllowlistEntry {
@@ -331,26 +331,14 @@ export function validateEmailRecipientsAllowlist(params: {
   return { ok: true };
 }
 
-const STAGE2_SUPPORTED_EMAIL_FIELDS = new Set(["to", "subject", "body"]);
+const SUPPORTED_EMAIL_FIELDS = new Set(["to", "subject", "body"]);
 
 /**
- * S2-P0-1: Strict plain-text email is ALWAYS mandatory in Stage 2 or for any non-loopback SMTP host.
- * Config cannot disable it in Stage 2, guaranteeing approved snapshot === transmitted SMTP fields.
- */
-export function isStrictPlainTextEmailRequired(params: {
-  stage?: StageProfile;
-  smtpHost: string;
-  strictPlainTextEmail?: boolean;
-}): boolean {
-  return hasStageTwoCapabilities(params.stage) || !isLoopbackHost(params.smtpHost) || Boolean(params.strictPlainTextEmail);
-}
-
-/**
- * S2-P0-1: Shared Stage 2 plain-text email validator used at proposal creation, draft revision save,
+ * S2-P0-1: Shared plain-text email validator used at proposal creation, draft revision save,
  * and sole submitter pre-claim verification. Rejects cc/bcc/attachments and ANY extra unsupported fields
  * so the approved snapshot contains ONLY { to, subject, body } matching what SMTP transmits.
  */
-export function validateStage2PlainTextEmail(raw: Record<string, unknown>): {
+export function validatePlainTextEmail(raw: Record<string, unknown>): {
   ok: true;
   to: string[];
   subject: string;
@@ -362,31 +350,28 @@ export function validateStage2PlainTextEmail(raw: Record<string, unknown>): {
 } {
   const cc = raw["cc"];
   if ((Array.isArray(cc) && cc.length > 0) || (cc !== undefined && cc !== null && !Array.isArray(cc) && String(cc).trim() !== "")) {
-    return { ok: false, code: "unsupported_email_field_cc", reason: "Stage 2 plain-text slice rejects cc recipients" };
+    return { ok: false, code: "unsupported_email_field_cc", reason: "plain-text slice rejects cc recipients" };
   }
   const bcc = raw["bcc"];
   if ((Array.isArray(bcc) && bcc.length > 0) || (bcc !== undefined && bcc !== null && !Array.isArray(bcc) && String(bcc).trim() !== "")) {
-    return { ok: false, code: "unsupported_email_field_bcc", reason: "Stage 2 plain-text slice rejects bcc recipients" };
+    return { ok: false, code: "unsupported_email_field_bcc", reason: "plain-text slice rejects bcc recipients" };
   }
-  const attachments = raw["attachments"] ?? raw["attachmentDigests"];
-  if (
-    (Array.isArray(attachments) && attachments.length > 0) ||
-    (attachments !== undefined && attachments !== null && !Array.isArray(attachments))
-  ) {
+  if ([raw["attachments"], raw["attachmentDigests"]].some(value =>
+    value != null && (!Array.isArray(value) || value.length > 0))) {
     return {
       ok: false,
       code: "unsupported_email_attachments",
-      reason: "Stage 2 plain-text slice rejects email attachments",
+      reason: "plain-text slice rejects email attachments",
     };
   }
   for (const [k, v] of Object.entries(raw)) {
-    if (STAGE2_SUPPORTED_EMAIL_FIELDS.has(k)) continue;
+    if (SUPPORTED_EMAIL_FIELDS.has(k)) continue;
     if (k === "cc" || k === "bcc" || k === "attachments" || k === "attachmentDigests") continue;
     if (v !== undefined && v !== null) {
       return {
         ok: false,
         code: "unsupported_email_field",
-        reason: `Stage 2 plain-text email rejects unsupported field '${k}'`,
+        reason: `plain-text email rejects unsupported field '${k}'`,
       };
     }
   }

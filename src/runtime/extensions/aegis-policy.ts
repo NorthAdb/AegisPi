@@ -10,11 +10,10 @@ import { hasStageTwoCapabilities } from "../../governance/credentials.ts";
 import { verifyLiveMcpToolPin } from "../../governance/mcp-pin.ts";
 import {
 evaluateGithubWritePolicy,
-isStrictPlainTextEmailRequired,
 resolveControlledGithubMcpTool,
 validateEmailEnvelopeSingleLine,
 validateEmailRecipientsAllowlist,
-validateStage2PlainTextEmail,
+validatePlainTextEmail,
 } from "../../governance/rules.ts";
 import { markOutboxObservedByReentry } from "../../governance/signal-outbox.ts";
 import { isCustomMcpToolName } from "../custom-mcp-registry.ts";
@@ -24,7 +23,7 @@ customMcpEffectPayload,
 type EmailSubmissionPayload,
 type GithubWriteSubmissionPayload,
 } from "../submitter.ts";
-import { createExternalWriteTools, normalizeEmailPayload } from "./external-write-tools.ts";
+import { createExternalWriteTools } from "./external-write-tools.ts";
 import { createDelegatedTools } from "./delegated-tools.ts";
 import { createWorkflowTools } from "./workflow-tools.ts";
 import { createStageThreeTools } from "./stage-three-tools.ts";
@@ -282,29 +281,10 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             return { block: `Default-deny policy: unapproved tool ${call.name}` };
           }
 
-          const enforceStrictPlainText = isStrictPlainTextEmailRequired({
-            stage: options.egressPolicy?.stage,
-            smtpHost: options.smtpConfig.host,
-            strictPlainTextEmail: options.strictPlainTextEmail,
-          });
-          let payload: EmailSubmissionPayload;
-          let target: string;
-          if (enforceStrictPlainText) {
-            const plainCheck = validateStage2PlainTextEmail(call.arguments as Record<string, unknown>);
-            if (!plainCheck.ok) {
-              return { block: `${plainCheck.code}: ${plainCheck.reason}` };
-            }
-            payload = {
-              to: plainCheck.to,
-              subject: plainCheck.subject,
-              body: plainCheck.body,
-            };
-            target = `smtp:${plainCheck.to.join(",")}`;
-          } else {
-            const normalized = normalizeEmailPayload(call.arguments as Record<string, unknown>);
-            payload = normalized.payload;
-            target = normalized.target;
-          }
+          const mail = validatePlainTextEmail(call.arguments as Record<string, unknown>);
+          if (!mail.ok) return { block: `${mail.code}: ${mail.reason}` };
+          const payload: EmailSubmissionPayload = { to: mail.to, subject: mail.subject, body: mail.body };
+          const target = `smtp:${mail.to.join(",")}`;
           const singleLineCheck = validateEmailEnvelopeSingleLine({
             from: options.smtpConfig.fromAddress,
             to: payload.to,

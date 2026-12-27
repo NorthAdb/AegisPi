@@ -394,10 +394,9 @@ if (stageTwo && fakeModelProvider && !allowSyntheticFakeModel && !setupOnly) {
   process.exit(1);
 }
 
-// S2-P0-1: Stage 2 cannot disable strictPlainTextEmail (approved snapshot must match transmitted SMTP fields).
-if (stageTwo && connectorsCfg?.strictPlainTextEmail === false) {
+if (connectorsCfg?.strictPlainTextEmail === false) {
   process.stderr.write(
-    "Refusing startup: strictPlainTextEmail cannot be disabled in Stage 2 (approved snapshot must match transmitted SMTP fields)\n",
+    "Refusing startup: strictPlainTextEmail cannot be disabled (approved snapshot must match transmitted SMTP fields)\n",
   );
   process.exit(1);
 }
@@ -908,7 +907,6 @@ const host = await AegisHostRuntime.start({
       templates: trustedConfig.stageThreeSandbox.templates,
     },
   } : {}),
-  strictPlainTextEmail: stageTwo,
   ...(configuredAllowedEmailRecipients ? { allowedEmailRecipients: configuredAllowedEmailRecipients } : {}),
   githubWriteAllowlist: activePreferences?.githubWritesEnabled ? configuredGithubWrites : [],
   skillsEnabled: stageTwo ? (connectorsCfg?.skillsEnabled ?? true) : false,

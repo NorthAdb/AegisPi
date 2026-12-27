@@ -52,7 +52,7 @@ import {
   revokeRememberedRule,
   validateEmailEnvelopeSingleLine,
   validateEmailRecipientsAllowlist,
-  validateStage2PlainTextEmail,
+  validatePlainTextEmail,
   type GithubWriteAllowlistEntry,
 } from "../../src/governance/rules.ts";
 import { AegisHostRuntime } from "../../src/runtime/harness.ts";
@@ -231,14 +231,14 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     // =========================================================================
     // 1. Direct & CONNECT Tunneled Verified TLS SMTP + Plain-Text Validation
     // =========================================================================
-    const plainRejectCc = validateStage2PlainTextEmail({
+    const plainRejectCc = validatePlainTextEmail({
       to: ["a@test.local"],
       cc: ["b@test.local"],
       subject: "test",
       body: "hi",
     });
     assert.equal(plainRejectCc.ok, false);
-    const plainRejectAttach = validateStage2PlainTextEmail({
+    const plainRejectAttach = validatePlainTextEmail({
       to: ["a@test.local"],
       subject: "test",
       body: "hi",
@@ -420,7 +420,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       },
       egressPolicy,
       fetchImpl: fetchDeepSeekFixture,
-      strictPlainTextEmail: true,
       githubWriteAllowlist,
       skillsEnabled: true,
       routinesEnabled: true,
@@ -1544,7 +1543,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     // =========================================================================
     // 6.5 Round 1 Security Audit Targeted Regressions (S2-P0-1, 2, 3b, 4, 5 & P1-1, 3, 4)
     // =========================================================================
-    const crlfValidate = validateStage2PlainTextEmail({
+    const crlfValidate = validatePlainTextEmail({
       to: ["safe@local.test"],
       subject: "Normal\r\nBcc: evil@attacker.test",
       body: "hi",
@@ -1581,7 +1580,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
 
     // S2-P0-1 (Round 3): Stage 2 cannot disable strictPlainTextEmail at host startup OR submitter, and rejects extra fields!
     assert.equal(
-      validateStage2PlainTextEmail({
+      validatePlainTextEmail({
         to: ["approved@local.test"],
         subject: "Extra field test",
         body: "Plain text",
@@ -1589,20 +1588,16 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       }).ok,
       false,
     );
-    let stage2DisableStrictRejected = false;
-    try {
-      await AegisHostRuntime.start({
-        dataDir: path.join(rootDir, "reject-non-strict"),
-        vault,
-        modelSlots,
-        smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
-        egressPolicy: { stage: 2 },
-        strictPlainTextEmail: false,
-      });
-    } catch {
-      stage2DisableStrictRejected = true;
-    }
-    assert.equal(stage2DisableStrictRejected, true, "Stage 2 MUST refuse strictPlainTextEmail=false");
+    await assert.rejects(AegisHostRuntime.start({
+      dataDir: path.join(rootDir, "reject-non-strict"),
+      vault, modelSlots,
+      smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
+      strictPlainTextEmail: false,
+    }), /strictPlainTextEmail cannot be disabled/);
+    assert.equal(validatePlainTextEmail({
+      to: ["approved@local.test"], subject: "test", body: "test",
+      attachments: [], attachmentDigests: [{ name: "hidden" }],
+    }).ok, false);
 
     // S2-P0-2 (Round 4):
     // 1. Stage 2 formal entry with loopback URL & NO modelProfile & NO --allow-synthetic-fake-model MUST refuse startup!
@@ -1848,7 +1843,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
       egressPolicy,
       fetchImpl: fetchDeepSeekFixture,
-      strictPlainTextEmail: true,
       defaultTaskLimitMu: 800_000,
       defaultDayLimitMu: 5_000_000,
       now: () => fixedNow,
@@ -2076,8 +2070,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         body: "Plain text",
       },
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
-      egressPolicy: { stage: 2 },
-      strictPlainTextEmail: false,
+      ...{ strictPlainTextEmail: false },
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2175,7 +2168,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       finalPayload: { to: ["approved@local.test"], subject: "Boundary check", body: "Plain text" },
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
       egressPolicy,
-      strictPlainTextEmail: true,
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
@@ -2223,7 +2215,6 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       finalPayload: { to: ["approved@local.test"], subject: "Boundary err check", body: "Plain text" },
       smtpConfig: { host: fakeSmtp.host, port: fakeSmtp.smtpPort, fromAddress: "owner@local.test" },
       egressPolicy,
-      strictPlainTextEmail: true,
       allowedEmailRecipients: ["approved@local.test"],
       now: () => fixedNow,
     });
