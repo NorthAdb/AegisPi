@@ -727,9 +727,9 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         },
 
         afterResponse: async (message, runtime, context) => {
-          if (message.stopReason !== "toolUse") return undefined;
-          const calls = message.content.filter((block) => block.type === "toolCall");
-          if (calls.length === 0) return undefined;
+          const tooLarge = message.stopReason === "error" && message.errorMessage === "model_provider_http_413";
+          if (!tooLarge && (message.stopReason !== "toolUse" ||
+              !message.content.some((block) => block.type === "toolCall"))) return undefined;
 
           const epoch = options.getRuntimeEpoch();
           const convId = String(runtime.conversationId);
@@ -750,6 +750,12 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           });
           if (!verified.ok) return undefined;
 
+          if (tooLarge) {
+            // Durable classifies a leading HTTP 413 before scheduling its single overflow compaction.
+            // Only translate the host's reduced status. Never inspect provider text or infer from 400.
+            if (verified.binding.purpose === "router") message.errorMessage = "413 model_provider_http_413";
+            return;
+          }
           const winner = await runtime.memo(AEGIS_REQUEST_MEMO_KEY, linked.requestId, context);
           if (winner !== linked.requestId) {
             throw new Error("generation_request_memo_conflict");

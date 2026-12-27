@@ -426,6 +426,18 @@ c3 `node evals/v5-m7/compact.ts` 退出 1。模拟上下文过长的 HTTP 400 �
 
 **本批收尾复验（0aa06bf 加本批改动）。** g1 在 Ubuntu 24.04 WSL 依次运行 `node tests/runtime/first-chat-recovery.ts`、`node tests/check.ts v5-m7 --run`、`npm run typecheck`、`node tests/performance/watchdog.ts --loop-evidence`，各退出 0。M7 通过 2/2（138.1、44.0 秒）。循环证据为 8 次物理请求，其中 Worker 6 次，引导和终止各一次，未追加模型请求或费用。该模式不测性能。Windows g2–g5 依次运行 `npm run typecheck`、`node tests/check.ts quick --run`、`node tests/suites/regression.ts --check-foundation`、`node tests/check.ts v5-m7 --run`，各退出 0。quick 3/3，分层、锁完整性和冻结路径通过，M7 2/2（153.5、28.1 秒）。专项仅断言 HTTP 400 停下和手动恢复，自动溢出与性能阻断仍在。
 
+### M7b · 8dedcdd 后的阻断复核
+
+本批使用 Windows Node 22.23.5、npm 10.9.9、SQLite 3.54.1、Pi 1.12.0、治理库 v26。串行、独立临时目录、合成数据、回环替身。原始命令及退出码在本机隔离目录 M7-8dedcdd/results.txt。
+
+| V29 | 接替与删除 | 保留和限制 |
+|---|---|---|
+| AC-03、04、13 | GenerationTask.afterResponse 复用已有响应与原请求关联、复核当前依据。仅 router 的精确宿主错误 model_provider_http_413 转成 Pi 公开分类器可识别的 413 前缀。由 Durable 自行选切点、生成摘要和限制重试，删除仅凭 400 夹具评估溢出的做法 | 413 表示请求体过大，不能推定 token 数。保留 400 手动恢复反例。未读取远端正文，未改模型出口、计费或依赖。其他供应商只在正文中报告溢出时仍不能自动识别 |
+
+Windows red `node evals/v5-m7/compact.ts` 首败 1，413 后 unanswered。green 同命令 0，首次 413 后自动摘要并继续，连续 413 在第二次停下，400 带溢出字样仍停下。原文标记未传入后续请求。type `npm run typecheck`、revoke `node tests/runtime/in-flight-revocation-batch1.ts`、foundation `node tests/suites/regression.ts --check-foundation` 各 0。另用 `node review.cjs <合成目录>` 只读对照请求、治理库、外键和完整性，退出 0。33 次请求对应 33 条预算，23 笔 router 与 5 笔摘要已结算共 1680 合成微美元，4 笔错误与 1 笔中断保留上界。两条 model_error 和一条 turn_limit 均 FAILED。
+
+Ubuntu 24.04 WSL l1 执行相同压缩、batch1 和 typecheck 各 0，最后基础门禁退出 1。归档缺历史，l2 补本地完整 HEAD bundle 后仍为 1，Git 显示 Windows 生成的归档在 Linux 有 675 项模式或行尾等差异。l3 从 Linux Git 索引新检出，只叠加上述两个 TS 文件，`git diff --stat` 核对后原命令 `node tests/suites/regression.ts --check-foundation` 退出 0。未调整 Git 比较选项或冻结清单。WSL 有代理和用户会话提示，测试不依赖桌面或公网。Windows 性能复核另列。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

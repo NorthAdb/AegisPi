@@ -60,7 +60,7 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 **M4 起的自足增量。** `node tests/check.ts v5-ci --run` 只执行 M1 的打开、缺价、线协议，M2 准入和回收，M3 选择、M5 文件与两版对账、M6 原生文件与前台修复、M7 长循环和压缩。长模式包含 M6 宿主修复，增量组省去同条件的短模式。与双端 v41 作业串行衔接，独立旧锁和配对输入仍须单验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
 
-**M7 专项。** 继承 M6 隔离要求，运行 `node tests/check.ts v5-m7 --run`。第一项复用 M6 宿主并追加 --long，先核对 12 页与真实修复，再停心跳、注销、重复读取和连续分页触顶。第二项用回环替身和 Durable 压缩，检查手动、阈值、HTTP 400 拒绝自动重试、显式恢复、中断、排队与重开。400 不是可信溢出信号，该项通过只证明保守处置。真实缓存、跨版中断另计。Web 构建后按平台单跑 Windows `node tests/runtime/operations.ts` 或 Linux `node tests/runtime/posix-management.ts`。真实浏览器另跑下述 --browser，以及 sidebar、manual-stop、governance-console。详见 [M7 阶段记录](../docs/planning/V5-IMPLEMENTATION.md#m7-evidence)。
+**M7 专项。** 继承 M6 隔离要求，运行 `node tests/check.ts v5-m7 --run`。第一项复用 M6 宿主并追加 --long，先核对 12 页与真实修复，再停心跳、注销、重复读取和连续分页触顶。第二项用回环替身和 Durable 压缩，检查手动、阈值、HTTP 413 自动压缩及再次 413 停止、HTTP 400 拒绝自动重试、显式恢复、中断、排队与重开。仅用宿主保留的 413 状态识别请求体过大，400 仍需显式恢复。真实缓存、跨版中断另计。Web 构建后按平台单跑 Windows `node tests/runtime/operations.ts` 或 Linux `node tests/runtime/posix-management.ts`。真实浏览器另跑下述 --browser，以及 sidebar、manual-stop、governance-console。详见 [M7 阶段记录](../docs/planning/V5-IMPLEMENTATION.md#m7-evidence)。
 
 **M6 专项。** `node tests/check.ts v5-m6 --run` 串行运行文件队列和字节核验、Git 项目修复和两轮四点中断、登录后单次提交读改测。须使用隔离临时目录、本机 Git、锁定的 Node 及系统 PowerShell 或 Bash。仅夹具在独立治理库中设置四项工具范围。宿主用例在工作树根下创建合成项目，停止后只清理本轮项目。构建 web 后单跑 `node evals/v5-m6/host.ts --browser` 核对风险确认、发送、回执和仅分析草稿。M2 进程与输出回归另跑 `node tests/check.ts v5-m2 --run`。不要对真实项目运行中断夹具。详细边界见 [M6 证据](../docs/planning/V5-IMPLEMENTATION.md#m6-evidence)。
 

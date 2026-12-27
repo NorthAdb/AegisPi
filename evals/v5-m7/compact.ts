@@ -18,17 +18,20 @@ try {
   let app = await open();
   try {
     const {host} = app;
-    for (const mode of ["manual","threshold","overflow","interrupt"]) {
+    for (const mode of ["manual","threshold","overflow","repeat","ambiguous","interrupt"]) {
       const conv = await host.createManagedConversation();
       const id = {runtimeEpoch:host.runtimeEpoch,principalId:owner.principalId,conversationId:String(conv.id)};
       const start = (await fake.stats()).totalPhysicalRequests;
       const summary = "retain-goal-17 preserve-comments sum.cjs failed-99 untested-edge rerun-test";
       const last = "recent-evidence-76";
-      await fake.queue({clear:true,watchMarkers:[summary,last],scripts:[
+      const tooLarge = {kind:"http_error" as const,httpStatus:413,errorMessage:"discard-remote-detail-413"};
+      const automatic = mode==="overflow" || mode==="repeat";
+      await fake.queue({clear:true,watchMarkers:[summary,last,tooLarge.errorMessage],scripts:[
         reply("plan ".repeat(40)),reply("changed ".repeat(40)),reply(last+" details ".repeat(20),mode==="threshold" ? 32600 : 100),
-        ...(mode==="overflow" ? [{kind:"http_error" as const,httpStatus:400,errorMessage:"maximum context length is 32768 tokens"}] : []),
+        ...(automatic ? [tooLarge] : mode==="ambiguous" ?
+          [{kind:"http_error" as const,httpStatus:400,errorMessage:"maximum context length is 32768 tokens"}] : []),
         mode==="interrupt" ? {kind:"hold_then_text" as const,modelId:router,holdBarrierKey:"summary",text:"discard-this-summary"} :
-          reply(summary),reply("next step")
+          reply(summary),mode==="repeat" ? tooLarge : reply("next step")
       ]});
       let sequence = 0;
       async function send(content:string) {
@@ -65,7 +68,7 @@ try {
         assert.equal(result.code,"compacted");
       }
       let status = await send("continue from evidence");
-      if (mode==="overflow") {
+      if (mode==="ambiguous") {
         // The HTTP boundary discards remote error text. Pi cannot infer overflow from 400.
         assert.equal(status,"unanswered");
         assert.equal((await fake.stats()).totalPhysicalRequests-start,4);
@@ -77,13 +80,18 @@ try {
       const records = (await fake.stats()).records.slice(start);
       const rows = host.govDb.prepare("SELECT purpose,state,upper_mu,actual_mu FROM budget_reservations WHERE conversation_id=? ORDER BY rowid").all(id.conversationId);
       console.log(mode,status,records.map(r=>[r.statusCode,r.markerHits]),rows);
-      assert.equal(status,"done");
-      assert.equal(records.length,mode==="overflow" ? 6 : 5);
+      assert.equal(status,mode==="repeat" ? "unanswered" : "done");
+      assert.equal(records.length,automatic || mode==="ambiguous" ? 6 : 5);
       assert.equal(rows.length,records.length);
-      if (mode==="overflow") {
-        assert.equal(records[3]?.statusCode,400);
+      assert(!records.some(r=>r.markerHits?.[tooLarge.errorMessage]));
+      if (automatic || mode==="ambiguous") {
+        assert.equal(records[3]?.statusCode,automatic ? 413 : 400);
         assert.equal(rows[3]?.state,"HELD");
         assert.equal(rows[3]?.actual_mu,null);
+      }
+      if (mode==="repeat") {
+        assert.equal(records.at(-1)?.statusCode,413);
+        assert.equal(rows.at(-1)?.state,"HELD");
       }
       assert.equal(rows.filter(row=>row.purpose==="compaction").length,1);
       const compact = rows.at(-2)!;
