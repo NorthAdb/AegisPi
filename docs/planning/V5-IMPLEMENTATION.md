@@ -937,6 +937,20 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 1 | 判定器修订 `32f2aa3`，已留清理前对照 | [命令与实测](#m751-evidence) | Windows 原入口确认三份 v26 报告误判 | 已验证正确及错误回执，原入口非零退出 | Windows 复验 20/20，双端 T1–T3 与中断反例见下，批 2 仍待修 |
 | M7.5 · 批 2a | 从 `41a48da` 接续 | [投影初始化及失效](#m752a) | 双端宿主和队列验证 | 失败和中断拆除、旧游标重同步 | 余下批 2 行为待验 |
 | M7.5 · 批 2b | 从 `bc3b232` 接续 | [本机命令回执](#m752b) | 双端命令、TAP、进程恢复 | 首败 pending 与类型错误已修 | 接纳及页面另验 |
+| M7.5 · 批 2c | 从 `76d08e3` 接续 | [接纳与原键查询](#m752c) | 双端接纳、实收和排队 | 前台租约绑定 Pi 提交 | 失败继续及页面另验 |
+
+<a id="m752c"></a>
+
+### M7.5 批 2c · 接纳与原键查询
+
+**COD-024、032 · V09、10、18、20、29。** 在 `m75-implementation\batch2\admission-r01` 留命令、树、日志和覆盖文件摘要。首败见[批 1](#m751-evidence)。删去 Web 路由预占租约和提前记录引用，宿主同键按主体、运行代、会话、原文、模式、有序附件 ID、文件路径与版本查原提交。接纳新请求时才按当前目标绑定附件、核文件。读权、委托撤销仍拦截查询。文件变化会阻断项目读取，撤销原许可单独校验当前主体、项目关联、代次和修订号。新增反例先因 projectId 未缩窄使 typecheck 退出 2，修后 `npm run typecheck` 退出 0。
+
+新本机输入经 Pi 1.12.0 公开 admit 的 reject 分支，接受后在同一调度边界复核实时许可、绑定提交、消费一次委托。治理库与 Pi 库没有跨库原子性。接纳不明保留现场，按 Pi 的 submissionByRequest 查证，无法确认时返回 202，不补发。普通受管保留原排队语义。Windows 和 WSL Ubuntu 24.04，Node 22.23.5、SQLite 3.54.1、npm 10.9.9，均用隔离合成实例。
+
+- Windows 和 WSL `node evals/v5-m6/host.ts`、`node evals/v5-m5/report.ts`、`node tests/governance/queue-and-budget.ts --data-dir <临时目录> --evidence-dir <本轮目录>` 均 0。无效附件 400 后可用同一委托，A 运行时同键 200，异键 409 且 A 仍可读。双份 CSV 精确相符，手改后读取 403，错修订撤销 409，正确撤销后原键 403。
+- 双端复用批 1 的 loss、more 探针，三处 500 后同键分别 202、200、200，实收 0、1、1 不变。过期附件目标仍能查原回执。Windows 另验来源冲突后仅留 original.txt、非法 B 未改 A 租约。`node tests/runtime/attachments.ts --evidence-dir <att>` 退出 0，反序、空文与显式默认文本冲突，撤权后拒绝，浏览器覆盖消息、查看器、编辑器和撤权四态。独立核查首轮漏计撤权态，按 12 张检查退出 1。复核四态各两种宽度与两种主题，python verify2.py 逐项核对 16 份截图记录、实物数量、溢出、浏览器错误、覆盖摘要与实收后退出 0。WSL 另跑 node evals/v5-m7/compact.ts 退出 0，含排队重开。
+
+若未接纳却耗权、同键重派、未授权可查或普通排队偏离，停用相关入口并回退此提交。未运行远程 CI、原生 Linux 或真实模型。
 
 <a id="m752b"></a>
 

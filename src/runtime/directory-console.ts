@@ -66,7 +66,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
         request.mode==="directoryStopDisclosure" ? pin.disclose :
         request.mode==="directoryStopDelegate" ? pin.local?.delegate :
         request.mode==="directoryStopResult" ? pin.local?.result : undefined;
-      if (!grantId) return denied();
+      if (!grantId || pin.linkId!==linkId) return denied();
       store.save(auth,{...base,choice:{kind:"revoke",grantId}});
       return;
     }

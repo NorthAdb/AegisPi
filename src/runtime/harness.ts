@@ -1,3 +1,7 @@
+import { localGrant, localDirectory, LocalAdmissionDenied, prepareLocalSubmission } from "./foreground/lease.ts";
+import { referenceFile } from "./directory-console.ts";
+import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
+import { chatReceipt } from "./chat-receipt.ts";
 import { toolAccess } from "./tool-access.ts";
 import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
@@ -38,6 +42,7 @@ import {
 import {
   chatCommandUiStatusLabel,
   listUnreconciledChatCommands,
+  lookupChatCommand,
   markChatCommandPendingReconcile,
   recordChatCommandAdmitted,
   registerOrLookupChatCommand,
@@ -355,6 +360,8 @@ export interface ConversationLiveChange {
   kind: "pi_view" | "pi_task_graph" | "worker_completed" | "governance";
   detail?: Record<string, unknown>;
 }
+
+class AttachmentUnavailable extends Error {}
 
 export interface SubmitChatCommandResult {
   ok: boolean;
@@ -3083,6 +3090,8 @@ export class AegisHostRuntime {
     chatKey: string;
     content: string;
     whenBusy?: "followUp" | "steer";
+    managedFile?: unknown;
+    directSession?: string;
     attachmentIds?: unknown;
     authorizeAttachments?: unknown;
     attachmentDestination?: unknown;
@@ -3146,8 +3155,21 @@ export class AegisHostRuntime {
       return { ok: false, httpStatus: 404, code: "unknown_budget_owner" };
     }
 
-    let durableContent = params.content;
-    let attachmentBinding: { target: AttachmentTarget; ids: string[]; destination: string } | undefined;
+    const { principalId, conversationId, chatKey, content, whenBusy } = params;
+    const identity = { principalId, runtimeEpoch:activeEpoch, conversationId, scopeId:convScope.scope_id };
+    const local = localDirectory(this.govDb, activeEpoch, conversationId);
+    if (local && (!params.directSession || analysisOnly(this.govDb,identity) || workspacePaused(this.govDb,identity))) {
+      return {ok:false,httpStatus:403,code:"local_unavailable"};
+    }
+    let managedFile: {path:string;version:string} | undefined;
+    if (params.managedFile !== undefined) {
+      const file = params.managedFile as {path?:unknown;version?:unknown};
+      if (!file || typeof file.path !== "string" || typeof file.version !== "string") {
+        return {ok:false,httpStatus:409,code:"managed_version_changed"};
+      }
+      managedFile = {path:file.path,version:file.version};
+    }
+    let ids: string[] | undefined;
     if (params.attachmentIds !== undefined) {
       if (!this.#attachments || !Array.isArray(params.attachmentIds) || !params.attachmentIds.length ||
           params.attachmentIds.length > 4 || params.authorizeAttachments !== true ||
@@ -3155,6 +3177,31 @@ export class AegisHostRuntime {
           new Set(params.attachmentIds).size !== params.attachmentIds.length) {
         return { ok: false, httpStatus: 400, code: "invalid_attachment_selection" };
       }
+      ids = params.attachmentIds;
+    }
+    const intent = { principalId, runtimeEpoch:activeEpoch, conversationId, chatKey, content,
+      whenBusy, attachmentIds:ids, managedFile, now:this.#now() };
+    const inflightKey = `${principalId}|${activeEpoch}|${conversationId}|${chatKey}`;
+    const prior = lookupChatCommand(this.govDb, intent);
+    if (prior) {
+      if ((local && !localGrant(this.govDb,identity,local,Date.now())) ||
+          (managedFile && !this.canUseTool(conversationId,"managed_read")) ||
+          (ids && !managedFile && !this.#hasReadableConversationSources(identity))) {
+        return {ok:false,httpStatus:403,code:"forbidden"};
+      }
+      if (prior.action !== "conflict") {
+        const inflight = this.#inFlightChatAdmissions.get(inflightKey);
+        if (inflight) return inflight;
+      }
+      return chatReceipt(this, prior, this.#now());
+    }
+
+    if (local && whenBusy) return {ok:false,httpStatus:403,code:"local_unavailable"};
+    const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id);
+    if (local && !lease) return {ok:false,httpStatus:409,code:"local_unavailable"};
+    let durableContent = content;
+    let attachmentBinding: { target: AttachmentTarget; ids: string[]; destination: string } | undefined;
+    if (ids && this.#attachments) {
       const target = this.#conversationIdentity(params.conversationId, params.principalId);
       const slot = this.#attachmentSlot(params.conversationId, activeEpoch);
       if (!target || !slot?.outboundAuthorized || !this.#hasReadableConversationSources(target)) {
@@ -3163,96 +3210,31 @@ export class AegisHostRuntime {
       if (params.attachmentDestination !== undefined && params.attachmentDestination !== sha256Hex(attachmentDestination(slot))) {
         return { ok: false, httpStatus: 409, code: "attachment_destination_changed" };
       }
-      const ids: string[] = params.attachmentIds;
       const rows = ids.map((id) => this.#attachments!.get(id));
       if (rows.some((row) => !attachmentBelongsTo(row, target))) return { ok: false, httpStatus: 403, code: "attachment_unavailable" };
       if (rows.some((row) => row?.kind === "image") && !allowedModelImages(slot, this.config.egressPolicy?.stage)) {
         return { ok: false, httpStatus: 409, code: "model_image_input_unverified" };
       }
       attachmentBinding = { target, ids, destination: attachmentDestination(slot) };
-      durableContent = encodeAttachmentReferences(params.content || "请阅读我发送的附件。", ids);
     }
-    const inflightKey = `${params.principalId}|${activeEpoch}|${params.conversationId}|${params.chatKey}`;
-    const reg = registerOrLookupChatCommand(this.govDb, {
-      principalId: params.principalId,
-      runtimeEpoch: activeEpoch,
-      conversationId: params.conversationId,
-      chatKey: params.chatKey,
-      content: durableContent,
-      whenBusy: params.whenBusy,
-      now: this.#now(),
-    });
-
-    if (reg.action === "conflict") {
-      return {
-        ok: false,
-        httpStatus: 409,
-        code: "chat_key_conflict",
-        message: "chatKey was already registered with different content",
-        commandId: reg.command.command_id,
-        chatKey: reg.command.chat_key,
-        piRequestId: reg.command.pi_request_id,
-        submissionId: reg.command.submission_id,
-        status: reg.command.status,
-        uiStatusLabel: chatCommandUiStatusLabel(reg.command.status),
-        conversationId: params.conversationId,
-        runtimeEpoch: activeEpoch,
-      };
+    if (managedFile) {
+      try {
+        const ref = referenceFile(this,identity,managedFile);
+        durableContent = "请用 managed_read 核对引用版本 "+ref+"\n"+content;
+      } catch { return {ok:false,httpStatus:409,code:"managed_version_changed"}; }
     }
-
-    if (reg.action === "already_admitted") {
-      return {
-        ok: true,
-        httpStatus: 200,
-        code: "idempotent_replay",
-        idempotentReplay: true,
-        commandId: reg.command.command_id,
-        chatKey: reg.command.chat_key,
-        piRequestId: reg.command.pi_request_id,
-        submissionId: reg.command.submission_id,
-        status: reg.command.status,
-        uiStatusLabel: chatCommandUiStatusLabel(reg.command.status),
-        conversationId: params.conversationId,
-        runtimeEpoch: activeEpoch,
-      };
-    }
-
-    if (reg.action === "pending_reconcile") {
-      return {
-        ok: true,
-        httpStatus: 202,
-        code: "pending_reconcile",
-        message: "受理待核对：无法确认 Pi 受理结果，已停止自动重复提交",
-        idempotentReplay: true,
-        commandId: reg.command.command_id,
-        chatKey: reg.command.chat_key,
-        piRequestId: reg.command.pi_request_id,
-        submissionId: null,
-        status: "PENDING_RECONCILE",
-        uiStatusLabel: chatCommandUiStatusLabel("PENDING_RECONCILE"),
-        conversationId: params.conversationId,
-        runtimeEpoch: activeEpoch,
-      };
-    }
-
-    // Serialize concurrent identical chatKey submissions in-process
-    const existingInflight = this.#inFlightChatAdmissions.get(inflightKey);
-    if (existingInflight) {
-      return await existingInflight;
-    }
+    if (ids) durableContent = encodeAttachmentReferences(durableContent || "请阅读我发送的附件。",ids);
+    const reg = registerOrLookupChatCommand(this.govDb, intent);
+    if (reg.action !== "proceed_admit" || !reg.created) return chatReceipt(this, reg, this.#now());
 
     const admitPromise = (async (): Promise<SubmitChatCommandResult> => {
       const cmd = reg.command;
-      if (attachmentBinding) {
-        try {
-          this.#attachments!.bind(attachmentBinding.target, attachmentBinding.ids, attachmentBinding.destination, params.chatKey, this.#now());
-        } catch {
-          return { ok: false, httpStatus: 409, code: "attachment_unavailable" };
-        }
-      }
-      // S2-P1-2: Advance active skill lock key per admitted task/command so in-flight tasks stay locked
-      // while subsequent new tasks in the SAME conversation acquire newly activated skill versions!
-      this.#activeSkillLockKeyByConv.set(params.conversationId, `${params.conversationId}#cmd:${cmd.command_id}`);
+      const bind = () => {
+        if (!attachmentBinding) return;
+        const {target,ids,destination} = attachmentBinding;
+        try { this.#attachments!.bind(target,ids,destination,chatKey,this.#now()); }
+        catch { throw new AttachmentUnavailable(); }
+      };
       this.emitConversationChange({
         conversationId: params.conversationId,
         kind: "governance",
@@ -3268,10 +3250,26 @@ export class AegisHostRuntime {
         return { ok: false, httpStatus: 404, code: "conversation_not_found" };
       }
 
-      const admitted = await this.#requestGuard.admitInput(conv, {
-        type: "input", content: durableContent, requestId: cmd.pi_request_id,
-        ...(params.whenBusy ? { whenBusy: params.whenBusy } : {}),
-      }, BACKGROUND_CONTEXT);
+      let admitted;
+      try {
+        admitted = await this.#requestGuard.admitInput(conv, {
+          type:"input",content:durableContent,requestId:cmd.pi_request_id,
+          whenBusy:lease ? "reject" : whenBusy,
+        }, BACKGROUND_CONTEXT, (id) => {
+          if (lease) lease.place(Number(id),()=>this.canUseTool(conversationId,"read"),bind);
+          else bind();
+        });
+      } catch (error) {
+        lease?.freeze();
+        const code = error instanceof ConversationBusy ? "conversation_busy" :
+          error instanceof LocalAdmissionDenied ? "local_unavailable" :
+          error instanceof AttachmentUnavailable ? "attachment_unavailable" : null;
+        if (!code) throw error;
+        this.govDb.prepare("UPDATE chat_commands SET status='FAILED',reason=?,updated_at=? WHERE command_id=? AND status='REGISTERED'")
+          .run(code,this.#now(),cmd.command_id);
+        return {ok:false,httpStatus:409,code};
+      }
+      this.#activeSkillLockKeyByConv.set(conversationId, `${conversationId}#cmd:${cmd.command_id}`);
       const submissionId = Number(admitted);
       const sub = await this.harness.submission(admitted, BACKGROUND_CONTEXT);
       if (!sub) throw new Error("Missing admitted chat submission");
@@ -3438,6 +3436,7 @@ export class AegisHostRuntime {
     const cid = Number(params.conversationId) as ConversationId;
     if (!Number.isFinite(cid)) return { ok: false, code: "invalid_conversation_id" };
     if (!this.#allowsInteraction(params.conversationId)) return { ok: false, code: "forbidden" };
+    if (localDirectory(this.govDb,this.runtimeEpoch,params.conversationId)) return {ok:false,code:"local_unavailable"};
     const bound = this.getConversationBudgetTaskId(params.conversationId, this.#epochBox.current);
     if (!bound) return { ok: false, code: "unknown_budget_owner" };
     const conv = await this.harness.conversation(cid, BACKGROUND_CONTEXT);

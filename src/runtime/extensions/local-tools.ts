@@ -31,7 +31,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
         const execution = await options.resolveExecutionRootTaskId?.(conversationId,taskId);
         const chat = db.prepare(`SELECT submission_id FROM chat_commands WHERE principal_id=? AND runtime_epoch=?
           AND conversation_id=? AND chat_key=? AND status='ADMITTED'`).get(id.principalId,id.runtimeEpoch,conversationId,lease.chatKey);
-        if (!chat?.submission_id || !execution?.startsWith("run:"+conversationId+":subs:"+chat.submission_id+":first:")) return denied;
+        if (!chat?.submission_id || chat.submission_id!==lease.submissionId || !execution?.startsWith("run:"+conversationId+":subs:"+chat.submission_id+":first:")) return denied;
         const current = ()=>!context.abortSignal?.aborted && guard.isToolTaskStillAuthorizedSync(taskId) &&
           guard.toolAllowed?.(conversationId,name)===true && currentLocalSubmission(db,id)===lease;
         const check = ()=>{ if (!current()) throw Error("local_authority_lost"); };

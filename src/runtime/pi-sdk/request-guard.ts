@@ -109,7 +109,7 @@ export interface RequestAuthorityGuard {
   isToolTaskStillAuthorizedSync(toolTaskId: string): boolean;
   guardTool<T extends ToolLike>(tool: T): T;
   guardTools<T extends ToolLike>(tools: readonly T[]): T[];
-  admitInput(conv: Conversation, draft: SubmissionDraft, context: Context): Promise<SubmissionId>;
+  admitInput(conv: Conversation, draft: SubmissionDraft, context: Context, onPlaced?: (id: SubmissionId) => void): Promise<SubmissionId>;
 }
 
 export function createRequestAuthorityGuard(options: RequestAuthorityGuardOptions): RequestAuthorityGuard {
@@ -148,7 +148,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
 
   // Pi defaults busy inputs to followUp. Capture the actual active run
   // inside admission and bind by submission id before the scheduler can run.
-  async function admitInput(conv: Conversation, draft: SubmissionDraft, context: Context) {
+  async function admitInput(conv: Conversation, draft: SubmissionDraft, context: Context, onPlaced?: (id: SubmissionId) => void) {
     const runtimeEpoch = options.getRuntimeEpoch();
     const conversationId = String(conv.id);
     return conv.commit(async tx => {
@@ -165,6 +165,8 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         }
       }
       const id = await conv.admit(tx, draft);
+      // Pi has rejected busy input by this point. Bind before the scheduler can run.
+      onPlaced?.(id);
       if (first !== undefined) {
         const stored = persistQueuedInputAnchor(options.govDb, {
           runtimeEpoch, conversationId, piRequestId: String(id), activeRunFirstEntryId: Number(first), now: nowFn(),
@@ -577,6 +579,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
           const live = await runtime.snapshot(LiveDoc, runtime.conversationId, context);
           const runFirst = live?.run?.first !== undefined ? Number(live.run.first) : undefined;
           const runTurns = live?.run?.turns ?? 0;
+          if (!canContinueLocalTurn(options.govDb,epoch,convId,live?.run?.inputs ?? [])) {
+            preparedLineageByTask.set(taskId,{ok:false,code:"disclosure_denied",reason:"Missing local submission."});
+            return {messages:[]};
+          }
 
           // 1. Check same-task retry anchor (if this GenerationTask already attempted an earlier request)
           const priorTaskReq = readTaskFirstRequestId(options.govDb, epoch, convId, String(runtime.taskId));

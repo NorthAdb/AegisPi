@@ -207,6 +207,13 @@ try {
   const sent = await submit("attachment-fixture", selected.map((file) => file.attachmentId), true);
   assert.equal(sent.status, 200, await sent.clone().text());
   await conversation.waitForIdle(context);
+  const ids = selected.map(file => file.attachmentId);
+  const replay = await call(uri + "/chat","POST",{runtimeEpoch:epoch,chatKey:"attachment-fixture",content:"",
+    attachmentIds:ids,authorizeAttachments:true,attachmentDestination:"stale"});
+  assert.equal(replay.status,200);
+  assert.equal((await replay.json()).submissionId,(await sent.json()).submissionId);
+  assert.equal((await submit("attachment-fixture",ids.slice().reverse(),true)).status,409);
+  assert.equal((await submit("attachment-fixture",ids,true,"请阅读我发送的附件。")).status,409);
   assert.equal((await fake.stats()).totalPhysicalRequests, 1);
   assert.equal(requests.length, 1);
   const parts = requests[0]!.messages.flatMap((message) => Array.isArray(message.content) ? message.content : []);
@@ -256,6 +263,8 @@ try {
     metadata: { mailbox: "INBOX" }, now: Date.now() });
   assert.equal((await call("/api/source-grants/" + grant.grant_id + "/revoke", "POST", { reason: "fixture" })).status, 200);
   assert.equal((await call(link(pngRef))).status, 403);
+  assert.equal((await submit("attachment-fixture",ids,true)).status,403);
+  assert.equal((await fake.stats()).totalPhysicalRequests,1);
   for (const file of [pngRef, jpegRef, webpRef, ...docs]) assert.equal(existsSync(stored(file)), false);
   assert.doesNotMatch(await (await call(uri + "/snapshot")).text(), new RegExp(pngRef.attachmentId));
   await cdp.waitFor("document.querySelector('[data-chat-stream]')?.textContent.includes('附件已脱敏') && !document.querySelector('[data-attachment-kind=image] img')");

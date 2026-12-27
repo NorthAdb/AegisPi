@@ -1,8 +1,6 @@
 import { directConsole } from "./local-request.ts";
-import { beginLocalSubmission } from "../runtime/foreground/lease.ts";
 import { directoryPin, managedRecord } from "../governance/managed-directory.ts";
 import { writeAuditEvent } from "../governance/db.ts";
-import { referenceFile } from "../runtime/directory-console.ts";
 import { analysisOnly, restrictToAnalysis, setWorkspacePaused, workspacePaused } from "../governance/conversation-workspace.ts";
 import { bodyLimit } from "hono/body-limit";
 import { isPrincipalAuthorizedForScope, type ScopeRow } from "../governance/approvals.ts";
@@ -170,40 +168,23 @@ export function registerConversationWrites(app: WebApp, services: Pick<RouteServ
       return c.json({ error: "missing_runtime_epoch" }, 400);
     }
 
-    if (body.managedFile!==undefined) {
-      if (body.runtimeEpoch!==config.host.runtimeEpoch || !verifyActiveEpochConversationAccess(convIdStr,session.principalId))
-        return c.json({error:"forbidden"},403);
-      try {
-        const ref = referenceFile(config.host,{principalId:session.principalId,scopeId:config.host.config.defaultScopeId ?? "scope:default",
-          runtimeEpoch:body.runtimeEpoch,conversationId:convIdStr},body.managedFile);
-        body.content = "请用 managed_read 核对引用版本 "+ref+"\n"+body.content;
-      } catch { return c.json({ok:false,code:"managed_version_changed"},409); }
-    }
-    const source = managedRecord(config.host.govDb,body.runtimeEpoch,convIdStr);
-    if (source && directoryPin(source).local) {
-      const id = {runtimeEpoch:body.runtimeEpoch,conversationId:convIdStr,principalId:session.principalId,
-        scopeId:config.host.config.defaultScopeId ?? "scope:default"};
-      if (!directConsole(config,c.env,c.req.raw) || !verifyActiveEpochConversationAccess(convIdStr,session.principalId) ||
-          id.runtimeEpoch!==config.host.runtimeEpoch || body.whenBusy || analysisOnly(config.host.govDb,id) ||
-          workspacePaused(config.host.govDb,id)) return c.json({ok:false,code:"local_unavailable"},403);
-      try {
-        const lease = beginLocalSubmission(config.host.govDb,id,session.tokenDigest,body.chatKey.trim());
-        if (!config.host.canUseTool(convIdStr,"read")) { lease.close(); throw Error("local_unavailable"); }
-      } catch { return c.json({ok:false,code:"local_unavailable"},409); }
-    }
+    if (body.runtimeEpoch.trim() === config.host.runtimeEpoch &&
+        !verifyActiveEpochConversationAccess(convIdStr,session.principalId)) return c.json({error:"forbidden"},403);
     const res = await config.host.submitChatCommand({
       principalId: session.principalId,
       runtimeEpoch: body.runtimeEpoch.trim(),
       conversationId: convIdStr,
       chatKey: body.chatKey.trim(),
       content: body.content,
+      managedFile: body.managedFile,
+      directSession: directConsole(config,c.env,c.req.raw) ? session.tokenDigest : undefined,
       attachmentIds: body.attachmentIds,
       authorizeAttachments: body.authorizeAttachments,
       attachmentDestination: body.attachmentDestination,
       whenBusy: config.host.config.egressPolicy?.stage === 3 ? body.whenBusy : undefined,
     });
 
-    if (res.ok) {
+    if (res.ok && !res.idempotentReplay) {
       await projectionHub.notifyConversationChanged({
         runtimeEpoch: config.host.runtimeEpoch,
         conversationId: convIdStr,

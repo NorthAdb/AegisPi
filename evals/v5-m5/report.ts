@@ -138,10 +138,30 @@ try {
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch:host.runtimeEpoch,chatKey:"stale",content:"核对",
         managedFile:{path:"result.csv",version:found.hits[0].version}},409);
       assert.equal((await fake.stats()).totalPhysicalRequests,requests);
+      const proposal = {runtimeEpoch:host.runtimeEpoch,chatKey:"same",content:"verify",
+        managedFile:{path:saved.path,version:saved.version}};
+      const endpoint = "conversations/"+conversationId+"/chat";
+      if (!refund) {
+        await fake.queue({scripts:[{kind:"text",modelId:router,text:"ok"}]});
+        const original = await post(endpoint,proposal);
+        await conv.waitForIdle(ctx);
+        const sources = () => host.govDb.prepare("SELECT record_id FROM conversation_sources ORDER BY rowid").all();
+        const before = sources();
+        const conflict = await post(endpoint,{...proposal,managedFile:found.hits[0]},409);
+        assert.equal(conflict.code,"chat_key_conflict");
+        assert.deepEqual(sources(),before);
+        writeFileSync(path.join(dir,saved.path),"manual change");
+        await post("projects/context",identity,403);
+        const retry = await post(endpoint,proposal);
+        assert(retry.idempotentReplay && retry.submissionId===original.submissionId);
+        assert.equal((await fake.stats()).totalPhysicalRequests,requests+1);
+        await select({mode:"directoryStopWrite",revision:2},409);
+      }
       await select({mode:"directoryStopWrite",revision:3});
       assert.ok(!can("managed_create") && can("managed_read"));
       await select({mode:refund?"directoryStopDisclosure":"directoryStopRead",revision:4});
       assert.ok(!can("managed_read"));
+      if (!refund) await post(endpoint,proposal,403);
       const after = (await fake.stats()).totalPhysicalRequests;
       await post("conversations/"+conversationId+"/chat",{runtimeEpoch:host.runtimeEpoch,chatKey:"blocked",content:"核对",
         managedFile:{path:saved.path,version:saved.version}},409);

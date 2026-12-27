@@ -47,6 +47,10 @@ try {
       await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     try {
     if (!browser) await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
+    if (!browser) {
+      await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"invalid",content:"test",attachmentIds:[]},400);
+      assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='invalid'").get()?.n,0);
+    }
     assert(!can("read"));
     const calls = [...(long ? pages.slice(0,12) : []),["project_test",{file:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
       ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["project_test",{file:"amount.test.cjs"}]] as const;
@@ -249,9 +253,23 @@ try {
       const nextChat = (chatKey:string)=>post("conversations/"+second+"/chat",{runtimeEpoch,chatKey,content:"read source"});
       const reopened = await app.host.harness.conversation(next.id,ctx);
       for (const key of ["remember-a","remember-b"]) {
-        await fake.queue({scripts:[{kind:"tool_call",modelId:router,toolCall:{name:"read",id:key,arguments:{path:"sum.cjs"}}},
+        await fake.queue({scripts:[{kind:"tool_call",modelId:router,
+          ...(key==="remember-a" ? {holdBarrierKey:"busy",holdUntilRelease:true} : {}),
+          toolCall:{name:"read",id:key,arguments:{path:"sum.cjs"}}},
           {kind:"text",modelId:router,text:"end"}]});
-        await nextChat(key);
+        const original = await nextChat(key);
+        if (key==="remember-a") {
+          try {
+            assert((await fake.waitBarrier("busy",10000)).arrived);
+            const retry = await nextChat(key);
+            assert(retry.idempotentReplay && retry.submissionId===original.submissionId);
+            const endpoint = "conversations/"+second+"/chat";
+            const busy = await post(endpoint,{runtimeEpoch,chatKey:"busy",content:"other"},409);
+            assert.equal(busy.code,"conversation_busy");
+            await post(endpoint,{runtimeEpoch,chatKey:"bad",content:"other",attachmentIds:[]},400);
+            assert(app.host.canUseTool(second,"read"));
+          } finally { await fake.releaseBarrier("busy"); }
+        }
         await reopened!.waitForIdle(ctx);
         const last = (await reopened!.context(ctx)).messages.filter(m=>m.role==="toolResult").at(-1);
         assert(last && !last.isError && last.toolName==="read" && last.toolCallId===key,JSON.stringify(last));

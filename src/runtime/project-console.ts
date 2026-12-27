@@ -1,3 +1,4 @@
+import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
 import { directoryConsole } from "./directory-console.ts";
 import { rejectWebSecret } from "../capabilities/web/reader.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
@@ -60,14 +61,26 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
         (confirm!==undefined && typeof confirm!=="string") || (revoke!==undefined && revoke!==true) ||
         typeof conversationId !== "string" ||
         !/^\d{1,20}$/.test(conversationId) || runtimeEpoch !== host.runtimeEpoch) throw invalid();
-    if (!current() || !hasActiveScopeAccess(host.govDb,owner.scopeId,principalId) ||
-        !access.resolve("conversation",conversationId)) throw new ProjectError(403,"project_forbidden");
+    const auth = {...owner,conversationId,runtimeEpoch};
+    const request = selection as Record<string,unknown>|undefined;
+    const directoryAction = typeof request?.mode==="string" && request.mode.startsWith("directory");
+    const stopping = directoryAction && String(request?.mode).startsWith("directoryStop");
+    if (!current() || !hasInteractiveConversation(host.govDb,auth) ||
+        (!stopping && !access.resolve("conversation",conversationId))) throw new ProjectError(403,"project_forbidden");
     const link = host.govDb.prepare(`SELECT project_id,link_id FROM project_sources JOIN projects USING(project_id)
       WHERE principal_id=? AND scope_id=? AND status='active' AND kind='conversation'
         AND source_id=? AND runtime_epoch=? AND detached_at IS NULL AND entry_id IS NULL`)
       .get(principalId,owner.scopeId,conversationId,host.runtimeEpoch);
     if (!link) {
       if (confirm!==undefined || revoke || selection!==undefined) throw new ProjectError(409,"project_changed");
+      return {context:null};
+    }
+    // File changes may prevent reading a conversation. Only withdrawal of an
+    // existing grant is independent of the contents of that file.
+    if (stopping && request) {
+      if (typeof request.projectId!=="string" || request.projectId!==link.project_id ||
+          typeof request.revision!=="number") throw invalid();
+      directoryConsole(host,store,auth,request.projectId,request.revision,String(link.link_id),session,request,direct);
       return {context:null};
     }
     if (revoke) {
@@ -82,8 +95,6 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
       if (selection!==undefined || confirm!==undefined) throw new ProjectError(409,"project_changed");
       return {context:null};
     }
-    const request = selection as Record<string,unknown>|undefined;
-    const directoryAction = typeof request?.mode==="string" && request.mode.startsWith("directory");
     if (directoryAction && request?.root) guard(request.root);
     const directory = directoryConsole(host,store,{...owner,conversationId,runtimeEpoch},project.projectId,
       project.revision,source.linkId,session,directoryAction ? request : undefined,direct);
