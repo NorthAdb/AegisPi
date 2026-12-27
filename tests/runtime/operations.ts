@@ -65,6 +65,14 @@ try {
   const managedStatus = manage("managedStatus", "status").stdout;
   assert.match(managedStatus, new RegExp(String(pid)));
   assert.match(managedStatus, /Running.*READY/u);
+  // Substitute only the shell URL handler. The actual managed host and HTTP listener stay live.
+  const open = (key: string, target: number, expected = 0) => run(key, powershell, [
+    "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+    `$ErrorActionPreference="Stop"; function Start-Process($url) { Write-Output "NAV $url" }; & ./scripts/manage-local.ps1 -Action open -DataDir '${dataDir.replaceAll("'", "''")}' -Port ${target}`,
+  ], expected);
+  assert.deepEqual(open("hotOpen", port).stdout.match(/NAV http:\/\/127\.0\.0\.1:\d+\//g), ["NAV " + origin + "/"]);
+  assert(!open("wrongPort", port === 65535 ? 65534 : port + 1, 1).stdout.includes("NAV "));
+  assert.equal(pidRecord().Pid, pid);
   const rejected = connect(`\\\\.\\pipe\\aegispi-manage-${startup.Id}`);
   await once(rejected, "connect");
   rejected.on("error", () => {});

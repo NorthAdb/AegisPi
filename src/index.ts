@@ -1730,7 +1730,7 @@ process.stdout.write(
     },
   }) + "\n",
 );
-return { close, port: web.port, baseUrl: web.baseUrl };
+return { close, port: web.port, baseUrl: web.baseUrl, ready: () => host.health === "READY" };
 }
 
 let closing = false;
@@ -1748,7 +1748,7 @@ try {
   }
   throw error;
 }
-if (args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
+if (running.ready() && !args["windows-management-id"] && args["open-browser"] === "true" && process.platform === "win32" && isLoopbackHost(new URL(running.baseUrl).hostname)) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const browser = spawn(path.join(systemRoot, "explorer.exe"), [running.baseUrl], {
     detached: true, stdio: "ignore", env: { SystemRoot: systemRoot },
@@ -1828,7 +1828,8 @@ if (managementId && consoleToken) {
 
 if (unixSocketPath && consoleToken) {
   try {
-    unixManagement = await openUnixManagement(unixSocketPath, consoleToken, shutdown);
+    unixManagement = await openUnixManagement(unixSocketPath, consoleToken, shutdown, () =>
+      !closing && !restartTask && running.ready() ? [dataDir, running.baseUrl] : undefined);
   } catch {
     process.stderr.write("Could not open the Unix management socket.\n");
     await shutdown();
