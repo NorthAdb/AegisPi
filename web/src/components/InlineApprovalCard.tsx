@@ -214,7 +214,7 @@ export const InlineApprovalCard: React.FC<InlineApprovalCardProps> = ({
             {proposal.toolName === "send_email"
               ? "外发邮件审批卡"
               : proposal.toolName === "github_write_file"
-                ? `GitHub 写入 (${proposal.autoIssuedTier0 ? "已授权自动执行" : "逐次确认"})`
+                ? "GitHub 写入（逐次确认）"
                 : isCustomMcp ? "MCP 写入审批" : `操作审批 (${proposal.toolName})`}
           </span>
           <span

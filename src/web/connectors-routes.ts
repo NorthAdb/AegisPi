@@ -59,7 +59,6 @@ export function registerConnectors(app: WebApp, services: Pick<RouteServices,
             operations: a.operations,
             allowedRefs: a.allowedRefs,
             allowedPaths: a.allowedPaths,
-            tier: a.tier,
           })),
         },
         models: config.host.config.modelSlots.map((s) => ({

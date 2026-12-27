@@ -997,6 +997,12 @@ Windows 环境同 3c。从 `027b6b6` 到文档前树 `ab9538023803fcab2e43951b39
 
 `npm.cmd run typecheck`、`node tests/governance/core.ts`、`node tests/browser/governance-console.ts` 均首跑退出 0。直接运行 approval-audit.ts 仅加载模块，不计通过。编辑入口去除二次转换后复跑类型和浏览器，并用 `node --input-type=module -e` 调用 testG3NonceSse（完整命令见 mailG3.json），均退出 0。授权与越权挑战 200/403，SSE、快照和审计明文命中均 0，替身实收与修改后审批一致。未验 Linux、完整矩阵和真实投递。若快照或实收不符，关闭发送、核对未决效果并成组回退，禁止自动补发。
 
+### 批 3h · 先关闭 GitHub 写入免审（RET-05、02）
+
+`a84616d` 到文档前树 `3bd077bc9bcdb0698b85909af6227ba4a97442bc`，Windows 同 3c。为避免单一装配继承个人前缀特权，随连接器提前关闭该分支。移除仓库前缀、免审规则、自动决定、Watchdog 自动键特判和两处界面旧提示。配置保留 repoId、operations、allowedRefs、allowedPaths，旧 tier 和保护分支参数明确拒绝。允许的操作只有 create_or_update_file，仍核目标、Pin、提交和回执。未改审批与效果状态机。
+
+stage01 下 `npm.cmd run typecheck`、`node tests/governance/core.ts`、`npm.cmd --prefix web run build`、`node tests/browser/governance-console.ts`、`node --input-type=module -e`（ghOld.json 逐字段启动）和 `node tests/performance/watchdog.ts` 均首次退出 0。pinCore 的个人仓库自动写入 1 次，ghCore 同目标批准前 PENDING 无效果、零写入，重复决定后一次认领一次写入，未列分支零写入。两种断连各派发一次，UNKNOWN 不重发。旧配置三项分别启动退出 1。浏览器及连接设置通过，未在浏览器操作 GitHub 写入。Watchdog 三切点各转向一次，60 对完整会话增量 p50 1.47 ms、p95 14.03 ms，额外模型请求 0。未验 Linux 和真实服务。若误发、越权或重复派发，停用写桥并人工核实，不恢复免审。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对

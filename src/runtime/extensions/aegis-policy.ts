@@ -3,7 +3,7 @@ import { workspacePaused } from "../../governance/conversation-workspace.ts";
 import { projectToolAllowed } from "../../governance/policy.ts";
 import { defineExtension, defineSignal, hook, ToolTask, type Extension, type JsonObject } from "@earendil-works/pi-durable";
 import { createStreamingSecretScanner } from "../../governance/leak-scanner.ts";
-import { decideApproval, proposeOrGetApproval, readProposalGovernanceState } from "../../governance/approvals.ts";
+import { proposeOrGetApproval, readProposalGovernanceState } from "../../governance/approvals.ts";
 import { hasConversationAccess } from "../../governance/access.ts";
 import { hasProductionConversation, isShadowConversation } from "../../governance/conversation-authority.ts";
 import { hasStageTwoCapabilities } from "../../governance/credentials.ts";
@@ -189,7 +189,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
               allowlist: options.githubWriteAllowlist ?? [],
             });
             const controlledMcpTool = resolveControlledGithubMcpTool(operation);
-            if (!policyDecision.allowed || policyDecision.tier === null || !controlledMcpTool) {
+            if (!policyDecision.allowed || policyDecision.tier !== 2 || !controlledMcpTool) {
               return { block: `${policyDecision.code}: ${policyDecision.reason}` };
             }
             const pinCheck = verifyLiveMcpToolPin(options.govDb, {
@@ -213,7 +213,7 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
             };
             const target = `github:${repoId}@${ref}:${relPath}`;
 
-            const snap = proposeOrGetApproval(options.govDb, {
+            proposeOrGetApproval(options.govDb, {
               runtimeEpoch,
               conversationId,
               toolTaskId,
@@ -225,25 +225,6 @@ export function createAegisPolicyExtension(options: AegisPolicyExtensionOptions)
               expiresAt: now + ttlMs,
               now,
             });
-
-            // Tier 0 positive allowlist: host auto-issues T2 decision (First CAS -> APPROVED + READY)
-            // without showing an approval popup; sole submitter still executes Second CAS (T4) + C4 check!
-            if (policyDecision.tier === 0 && snap.approval.state === "PENDING" && snap.nonce) {
-              const autoRes = decideApproval(options.govDb, {
-                approvalId: snap.approval.approval_id,
-                conversationId,
-                principalId: auth.principalId,
-                decision: "APPROVE",
-                expectedRevision: snap.revision.revision,
-                expectedActionHash: snap.revision.action_hash,
-                nonce: snap.nonce,
-                decisionKey: `auto:tier0:${snap.proposal.proposal_id}:r${snap.revision.revision}`,
-                now,
-              });
-              if (!autoRes.ok) {
-                return { block: `Tier 0 host auto-issue refused (${autoRes.code}): ${autoRes.message}` };
-              }
-            }
 
             options.onGovernanceMutated?.(conversationId, "github_write_proposal");
             const govState = readProposalGovernanceState(options.govDb, {

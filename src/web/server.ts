@@ -92,7 +92,6 @@ export interface ConnectorReadOnlyStatus {
       operations: string[];
       allowedRefs: string[];
       allowedPaths: string[];
-      tier: 0 | 2;
     }>;
   };
   models: Array<{
@@ -294,7 +293,7 @@ export async function startWebServer(config: WebServerConfig): Promise<RunningWe
       .all(targetEpoch, convIdStr) as unknown as ProposalRow[];
 
     const proposals = proposalRows.map((p) => {
-      const { view } = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
+      const view = readApprovalView(config.host.govDb, p, now, revokedSourceCount);
       return { ...view, toolTaskId: p.tool_task_id, callId: p.call_id };
     });
 

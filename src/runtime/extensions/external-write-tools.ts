@@ -124,7 +124,7 @@ export function createExternalWriteTools(
 
   const githubWriteFileTool = defineTool({
     name: "github_write_file",
-    description: "Write a file to an allowlisted GitHub repository branch through the sole host submitter (Tier 0 positive list or Tier 2 approval).",
+    description: "Write a file to an allowlisted GitHub repository branch through the sole host submitter (explicit approval required).",
     replay: "unsafe",
     parameters: {
       type: "object",

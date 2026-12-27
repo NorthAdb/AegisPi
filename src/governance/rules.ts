@@ -4,36 +4,27 @@ import { isLoopbackHost } from "./credentials.ts";
 import { withImmediateTx, writeAuditEvent } from "./db.ts";
 
 export interface GithubWriteAllowlistEntry {
-  /** Exact repository ID, e.g. "NorthAdb/aegis-sandbox-test" */
+  /** Exact repository ID, e.g. "owner/repository" */
   repoId: string;
   /** Explicitly allowed operations, e.g. ["create_or_update_file"] */
   operations: string[];
-  /** Explicitly allowed refs (branches), e.g. ["refs/heads/aegis-stage2-test"] */
+  /** Explicitly allowed refs (branches), e.g. ["refs/heads/feature"] */
   allowedRefs: string[];
   /** Explicitly allowed relative file paths (exact or prefix ending with "/"). MUST be non-empty for file-write ops! */
   allowedPaths: string[];
-  /** Tier 0 = host positive-list auto-issue (2 CAS, no popup); Tier 2 = explicit approval card. */
-  tier: 0 | 2;
-  /** S2-P0-3c: Refs explicitly confirmed as non-protected (required for Tier 0 auto-issue; unconfirmed refs escalate to Tier 2). */
-  confirmedNonProtectedRefs?: string[];
-  /** Optional explicit repository-specific protected refs (always excluded from Tier 0). */
-  protectedRefs?: string[];
 }
 
 export interface GithubWritePolicyDecision {
   allowed: boolean;
-  tier: 0 | 2 | null;
+  tier: 2 | null;
   code: string;
   reason: string;
   controlledMcpToolName?: string;
-  matchedEntry?: GithubWriteAllowlistEntry;
 }
 
 const CONTROLLED_GITHUB_WRITE_TOOL_MAP: Readonly<Record<string, string>> = {
   create_or_update_file: "create_or_update_file",
 };
-
-const FILE_WRITE_GITHUB_OPS = new Set(["create_or_update_file", "push_files", "delete_file"]);
 
 export function resolveControlledGithubMcpTool(operation: string): string | null {
   const op = operation.trim();
@@ -42,40 +33,8 @@ export function resolveControlledGithubMcpTool(operation: string): string | null
     : null;
 }
 
-const PROTECTED_REFS = new Set(["main", "master", "refs/heads/main", "refs/heads/master"]);
-const HIGH_RISK_GITHUB_OPS = new Set([
-  "delete_file",
-  "delete_branch",
-  "delete_repository",
-  "force_push",
-  "create_release",
-  "update_release",
-  "delete_release",
-  "merge_pull_request",
-]);
-
 function normalizeRepoPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/^\/+/, "").trim();
-}
-
-function isWorkflowOrReleasePath(relPath: string): boolean {
-  const norm = normalizeRepoPath(relPath).toLowerCase();
-  return (
-    norm.startsWith(".github/workflows/") ||
-    norm === ".github/workflows" ||
-    norm.startsWith(".github/actions/")
-  );
-}
-
-function isProtectedRef(ref: string, extraProtectedRefs?: string[]): boolean {
-  const norm = ref.trim();
-  const lower = norm.toLowerCase();
-  if (PROTECTED_REFS.has(lower)) return true;
-  if (lower.startsWith("refs/tags/")) return true;
-  if (extraProtectedRefs && extraProtectedRefs.some((p) => p.trim().toLowerCase() === lower)) {
-    return true;
-  }
-  return false;
 }
 
 function pathMatchesAllowlist(relPath: string, allowedPaths: string[]): boolean {
@@ -93,14 +52,6 @@ function pathMatchesAllowlist(relPath: string, allowedPaths: string[]): boolean 
   return false;
 }
 
-/**
- * Evaluates a Stage 2 GitHub write operation strictly against the host-configured positive allowlist.
- * S2-P0-3c:
- * - Binds policy, pin, and transport dispatch to one controlled operation -> MCP tool mapping.
- * - File writes MUST match an explicit non-empty allowedPaths list (empty allowedPaths is denied).
- * - Tier 0 is strictly limited to NorthAdb/* owned repos AND explicitly confirmed non-protected refs (`refs/heads/...`).
- * - Protected branches, unconfirmed refs, workflows, tags/releases, force-push, and deletes are ALWAYS excluded from Tier 0.
- */
 export function evaluateGithubWritePolicy(params: {
   repoId: string;
   operation: string;
@@ -135,7 +86,7 @@ export function evaluateGithubWritePolicy(params: {
       allowed: false,
       tier: null,
       code: "github_write_uncontrolled_operation",
-      reason: `Operation '${operation}' is not a controlled Stage 2 GitHub write tool`,
+      reason: `Operation '${operation}' is not a controlled GitHub write tool`,
     };
   }
   if (relPath.includes("..") || relPath.includes("\0")) {
@@ -147,79 +98,16 @@ export function evaluateGithubWritePolicy(params: {
     };
   }
 
-  const requiresExplicitPath = FILE_WRITE_GITHUB_OPS.has(operation.toLowerCase());
-
   for (const entry of params.allowlist) {
-    if (entry.repoId !== repoId) continue;
-    if (!entry.operations.includes(operation)) continue;
-    if (!entry.allowedRefs.includes(ref)) continue;
-
-    // S2-P0-3c: File writes MUST match a non-empty explicit allowedPaths list!
-    if (requiresExplicitPath) {
-      if (!Array.isArray(entry.allowedPaths) || entry.allowedPaths.length === 0) continue;
-      if (!relPath || !pathMatchesAllowlist(relPath, entry.allowedPaths)) continue;
-    } else if (entry.allowedPaths.length > 0) {
-      if (!relPath || !pathMatchesAllowlist(relPath, entry.allowedPaths)) continue;
-    }
-
-    const highRisk =
-      HIGH_RISK_GITHUB_OPS.has(operation.toLowerCase()) ||
-      isProtectedRef(ref, entry.protectedRefs) ||
-      (relPath.length > 0 && isWorkflowOrReleasePath(relPath));
-
-    if (entry.tier === 0) {
-      if (!repoId.startsWith("NorthAdb/")) {
-        return {
-          allowed: true,
-          tier: 2,
-          code: "github_write_escalated_external_repo",
-          reason: `External repository ${repoId} cannot use Tier 0; escalated to Tier 2 approval`,
-          controlledMcpToolName,
-          matchedEntry: entry,
-        };
-      }
-      if (highRisk) {
-        return {
-          allowed: true,
-          tier: 2,
-          code: "github_write_escalated_high_risk",
-          reason: `High-risk ref/path/op (${operation} on ${ref}:${relPath}) excluded from Tier 0; escalated to Tier 2`,
-          controlledMcpToolName,
-          matchedEntry: entry,
-        };
-      }
-      const isExplicitHeadBranch = ref.startsWith("refs/heads/");
-      const confirmedNonProtected =
-        isExplicitHeadBranch &&
-        Array.isArray(entry.confirmedNonProtectedRefs) &&
-        entry.confirmedNonProtectedRefs.includes(ref);
-      if (!confirmedNonProtected) {
-        return {
-          allowed: true,
-          tier: 2,
-          code: "github_write_escalated_unconfirmed_ref",
-          reason: `Ref ${ref} is not explicitly confirmed non-protected for Tier 0; escalated to Tier 2 approval`,
-          controlledMcpToolName,
-          matchedEntry: entry,
-        };
-      }
-      return {
-        allowed: true,
-        tier: 0,
-        code: "github_write_tier0_allowlisted",
-        reason: `Matched host Tier 0 positive allowlist for ${repoId}@${ref}:${relPath || "(n/a)"}`,
-        controlledMcpToolName,
-        matchedEntry: entry,
-      };
-    }
-
+    if (entry.repoId !== repoId || !Array.isArray(entry.operations) || !entry.operations.includes(operation) ||
+        !Array.isArray(entry.allowedRefs) || !entry.allowedRefs.includes(ref) ||
+        !Array.isArray(entry.allowedPaths) || !pathMatchesAllowlist(relPath, entry.allowedPaths)) continue;
     return {
       allowed: true,
       tier: 2,
       code: "github_write_tier2_allowlisted",
       reason: `Matched Tier 2 approval allowlist for ${repoId}@${ref}:${relPath || "(n/a)"}`,
       controlledMcpToolName,
-      matchedEntry: entry,
     };
   }
 

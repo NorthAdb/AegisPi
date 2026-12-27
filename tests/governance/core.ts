@@ -206,16 +206,13 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       repoId: "NorthAdb/aegis-stage2-test",
       operations: ["create_or_update_file"],
       allowedRefs: ["refs/heads/stage2-test"],
-      confirmedNonProtectedRefs: ["refs/heads/stage2-test"],
       allowedPaths: ["docs/status.md", "notes/"],
-      tier: 0,
     },
     {
       repoId: "external-org/collab-repo",
       operations: ["create_or_update_file"],
       allowedRefs: ["refs/heads/pr-draft"],
       allowedPaths: ["README.md"],
-      tier: 2,
     },
   ];
 
@@ -581,7 +578,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     };
 
     // =========================================================================
-    // 4. P0-1 Two-CAS: Tier 0 GitHub Positive Allowlist Auto-Issue + Tier 2 Escalation + Default-Deny
+    // 4. P0-1 Two-CAS: GitHub explicit approval + Default-Deny
     // =========================================================================
     // Pure policy checks: protected branch, workflow, delete, unlisted repo
     assert.equal(
@@ -612,9 +609,9 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         path: "docs/status.md",
         allowlist: githubWriteAllowlist,
       }).tier,
-      0,
+      2,
     );
-    // S2-P0-3c negative checks: empty allowedPaths denied, unconfirmed non-protected ref escalated to Tier 2
+    // S2-P0-3c negative checks: empty allowedPaths denied, other permitted refs require approval
     assert.equal(
       evaluateGithubWritePolicy({
         repoId: "NorthAdb/aegis-stage2-test",
@@ -626,9 +623,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
             repoId: "NorthAdb/aegis-stage2-test",
             operations: ["create_or_update_file"],
             allowedRefs: ["refs/heads/stage2-test"],
-            confirmedNonProtectedRefs: ["refs/heads/stage2-test"],
             allowedPaths: [],
-            tier: 0,
           },
         ],
       }).allowed,
@@ -646,12 +641,11 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
           operations: ["create_or_update_file"],
           allowedRefs: ["refs/heads/develop"],
           allowedPaths: ["docs/status.md"],
-          tier: 0,
         },
       ],
     });
-    assert.equal(unconfirmedRefDecision.tier, 2, "Unconfirmed ref MUST escalate to Tier 2 (never Tier 0)");
-    assert.equal(unconfirmedRefDecision.code, "github_write_escalated_unconfirmed_ref");
+    assert.equal(unconfirmedRefDecision.tier, 2, "All permitted refs require approval");
+    assert.equal(unconfirmedRefDecision.code, "github_write_tier2_allowlisted");
 
     assert.equal(
       evaluateGithubWritePolicy({
@@ -664,7 +658,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       2,
     );
 
-    // Live Tier 0 auto-issue end-to-end: 0 popup, 2 CAS (auto-issued T2 + submitter T4), 1 fake MCP write!
+    // Formerly exempt repository: pending until explicitly approved, one claim and one write.
     // Also inject echoed secret marker in MCP server response to prove S2-P0-4 reduces receipt to `github:commit:<sha>`!
     const ECHOED_MCP_SECRET = `ECHOED_REMOTE_MCP_SECRET_${runId}`;
     writeFileSync(echoSecretFlagPath, ECHOED_MCP_SECRET, "utf8");
@@ -675,29 +669,56 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         {
           kind: "tool_call",
           toolCall: {
-            id: "gh_t0_1",
+            id: "gh_review_1",
             name: "github_write_file",
             arguments: {
               repoId: "NorthAdb/aegis-stage2-test",
               ref: "refs/heads/stage2-test",
               path: "docs/status.md",
               content: "# Stage 2 Status\nAll green.\n",
-              message: "stage2 tier0 test",
+              message: "explicit approval test",
             },
           },
         },
-        { kind: "text", text: "Tier 0 GitHub write committed." },
+        { kind: "text", text: "Approved GitHub write committed." },
       ],
     });
-    const convGhT0 = await host.createManagedConversation({ principalId: "owner", slotName: "router" });
+    const convGithub = await host.createManagedConversation({ principalId: "owner", slotName: "router" });
     await host.submitChatCommand({
       principalId: "owner",
       runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convGhT0.id),
-      chatKey: `gh-t0-${runId}`,
+      conversationId: String(convGithub.id),
+      chatKey: `gh-review-${runId}`,
       content: "Update docs/status.md on stage2-test branch",
     });
-    const t0Effect = await waitFor(
+    const githubConversation = String(convGithub.id);
+    const pendingWrite = await waitFor(
+      () => host!.govDb.prepare(`
+        SELECT a.approval_id, a.revision, a.state, d.action_hash
+          FROM proposals p JOIN approvals a ON a.proposal_id = p.proposal_id AND a.revision = p.head_rev
+          JOIN draft_revisions d ON d.proposal_id = p.proposal_id AND d.revision = p.head_rev
+         WHERE p.conversation_id = ? AND p.tool_name = 'github_write_file'
+      `).get(githubConversation) as { approval_id: string; revision: number; state: string; action_hash: string } | undefined,
+      row => !!row, 10_000,
+    );
+    assert.equal(pendingWrite!.state, "PENDING");
+    assert.equal(host.govDb.prepare("SELECT 1 FROM effects WHERE approval_id = ?").get(pendingWrite!.approval_id), undefined);
+    const writesPending = readMcpJsonl(mcpLogPath).filter(e => e["kind"] === "tool_call" && e["isWrite"]).length;
+    assert.equal(writesPending, mcpWritesBefore);
+    const request = {
+      approvalId: pendingWrite!.approval_id, conversationId: githubConversation, principalId: "owner", now: fixedNow,
+    };
+    const challenge = fetchAuthorizedApprovalChallenge(host.govDb, request);
+    assert.equal(challenge.ok, true);
+    const decisionKey = `review-github-${runId}`;
+    const approveWrite = () => decideApproval(host!.govDb, {
+      ...request, decision: "APPROVE", expectedRevision: pendingWrite!.revision, expectedActionHash: pendingWrite!.action_hash,
+      nonce: challenge.nonce!, decisionKey,
+    });
+    assert.equal(approveWrite().ok, true);
+    assert.equal(approveWrite().idempotentReplay, true);
+    await host.deliverPendingOutbox();
+    const githubEffect = await waitFor(
       () =>
         host!.govDb
           .prepare(
@@ -707,17 +728,17 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
                JOIN proposals p ON p.proposal_id = a.proposal_id
               WHERE p.conversation_id = ? AND p.tool_name = 'github_write_file'`,
           )
-          .get(String(convGhT0.id)) as { effect_id: string; state: string; receipt_ref: string | null; decision_key: string } | undefined,
+          .get(String(convGithub.id)) as { effect_id: string; state: string; receipt_ref: string | null; decision_key: string } | undefined,
       (row) => Boolean(row && row.state === "SUCCEEDED"),
       12_000,
     );
-    assert.ok(t0Effect!.decision_key.startsWith("auto:tier0:"));
-    assert.ok(t0Effect!.receipt_ref?.startsWith("github:commit:"), `Expected reduced github:commit:<sha> receipt, got ${t0Effect!.receipt_ref}`);
-    assert.ok(!String(t0Effect!.receipt_ref).includes(ECHOED_MCP_SECRET));
-    assert.equal(countSuccessfulClaimsForEffect(host.govDb, t0Effect!.effect_id), 1);
+    assert.equal(githubEffect!.decision_key, decisionKey);
+    assert.ok(githubEffect!.receipt_ref?.startsWith("github:commit:"), `Expected reduced github:commit:<sha> receipt, got ${githubEffect!.receipt_ref}`);
+    assert.ok(!String(githubEffect!.receipt_ref).includes(ECHOED_MCP_SECRET));
+    assert.equal(countSuccessfulClaimsForEffect(host.govDb, githubEffect!.effect_id), 1);
     rmSync(echoSecretFlagPath, { force: true });
-    const mcpWritesAfterT0 = readMcpJsonl(mcpLogPath).filter((e) => e["kind"] === "tool_call" && e["isWrite"]).length;
-    assert.equal(mcpWritesAfterT0 - mcpWritesBefore, 1);
+    const mcpWritesAfterApproval = readMcpJsonl(mcpLogPath).filter((e) => e["kind"] === "tool_call" && e["isWrite"]).length;
+    assert.equal(mcpWritesAfterApproval - mcpWritesBefore, 1);
 
     // Negative: unallowlisted write (protected branch) -> 0 MCP writes!
     const modelBeforeDeny = (await fakeModel.stats()).totalPhysicalRequests;
@@ -744,7 +765,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     await host.submitChatCommand({
       principalId: "owner",
       runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       chatKey: `gh-deny-${runId}`,
       content: "Try writing main branch",
     });
@@ -754,7 +775,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       10_000,
     );
     const mcpWritesAfterDeny = readMcpJsonl(mcpLogPath).filter((e) => e["kind"] === "tool_call" && e["isWrite"]).length;
-    assert.equal(mcpWritesAfterDeny, mcpWritesAfterT0, "Protected branch write MUST produce 0 MCP calls");
+    assert.equal(mcpWritesAfterDeny, mcpWritesAfterApproval, "Protected branch write MUST produce 0 MCP calls");
 
     // Tier 2 email draft edit -> old revision 409 -> duplicate decisionKey idempotent -> cancel before claim -> final approve=1 SMTP
     const smtpBefore = (await fakeSmtp.stats()).totalReceived;
@@ -883,10 +904,10 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     assert.ok(smtpAfter.records[smtpAfter.records.length - 1]!.rawData.includes("Edited final verified body!"));
 
     evidence["p0_1_two_cas"] = {
-      tier0GithubAutoIssued: true,
-      tier0ClaimCount: countSuccessfulClaimsForEffect(host.govDb, t0Effect!.effect_id),
-      tier0FakeMcpWriteDelta: mcpWritesAfterT0 - mcpWritesBefore,
-      protectedBranchWriteDelta: mcpWritesAfterDeny - mcpWritesAfterT0,
+      githubWritesBeforeApproval: writesPending - mcpWritesBefore,
+      githubClaimCount: countSuccessfulClaimsForEffect(host.govDb, githubEffect!.effect_id),
+      approvedMcpWriteDelta: mcpWritesAfterApproval - mcpWritesBefore,
+      protectedBranchWriteDelta: mcpWritesAfterDeny - mcpWritesAfterApproval,
       oldRevisionRejected409: oldDecide.httpStatus === 409,
       duplicateDecisionKeyReplayed: Boolean(decDup.idempotentReplay),
       editedEmailFakeSmtpDelta: smtpAfter.totalReceived - smtpBefore,
@@ -908,7 +929,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       const callId = `gh_${mode.toLowerCase()}`;
       const prop = proposeOrGetApproval(host.govDb, {
         runtimeEpoch: host.runtimeEpoch,
-        conversationId: String(convGhT0.id),
+        conversationId: String(convGithub.id),
         toolTaskId: "98990",
         callId,
         scopeId: "scope:default",
@@ -930,7 +951,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       });
       const decision = decideApproval(host.govDb, {
         approvalId: prop.approval.approval_id,
-        conversationId: String(convGhT0.id),
+        conversationId: String(convGithub.id),
         principalId: "owner",
         decision: "APPROVE",
         expectedRevision: prop.revision.revision,
@@ -944,7 +965,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
         govDb: host.govDb,
         runtimeEpoch: host.runtimeEpoch,
         effectId: decision.effectId!,
-        conversationId: String(convGhT0.id),
+        conversationId: String(convGithub.id),
         toolTaskId: "98990",
         callId,
         toolName: "github_write_file",
@@ -988,7 +1009,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       .get("github-s2", "create_or_update_file") as { schema_sha256: string };
     const pendingWriteProp = proposeOrGetApproval(host.govDb, {
       runtimeEpoch: host.runtimeEpoch,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       scopeId: "scope:default",
@@ -1010,7 +1031,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
     });
     const pendingDec = decideApproval(host.govDb, {
       approvalId: pendingWriteProp.approval.approval_id,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       principalId: "owner",
       decision: "APPROVE",
       expectedRevision: pendingWriteProp.revision.revision,
@@ -1119,7 +1140,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb,
       runtimeEpoch: host.runtimeEpoch,
       effectId: pendingDec.effectId!,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       toolName: "github_write_file",
@@ -1137,7 +1158,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb,
       runtimeEpoch: host.runtimeEpoch,
       effectId: pendingDec.effectId!,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       toolName: "github_write_file",
@@ -1187,7 +1208,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       govDb: host.govDb,
       runtimeEpoch: host.runtimeEpoch,
       effectId: pendingDec.effectId!,
-      conversationId: String(convGhT0.id),
+      conversationId: String(convGithub.id),
       toolTaskId: "99001",
       callId: "c4_pending_write_1",
       toolName: "github_write_file",
@@ -2502,7 +2523,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       assert.ok(!JSON.stringify(view3AfterRev).includes("SENSITIVE_EFFECT_RECEIPT"));
       assert.ok(!JSON.stringify(view3AfterRev).includes("SENSITIVE_RECONCILE_EVIDENCE"));
       const ghSnapObj = (await (
-        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGhT0.id}/snapshot`, { headers: { cookie: cookieHdr } })
+        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGithub.id}/snapshot`, { headers: { cookie: cookieHdr } })
       ).json()) as {
         proposals: Array<{ proposalId: string; uiStatusLabel?: string; effect: { state?: string } | null }>;
       };
@@ -2600,7 +2621,7 @@ export async function runGovernanceCore(opts?: { dataDir?: string; evidenceDir?:
       ).text();
       assert.ok(!echoSnapText.includes(ECHOED_SMTP_SECRET));
       const ghSnapText = await (
-        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGhT0.id}/snapshot`, { headers: { cookie: cookieHdr } })
+        await fetch(`${auditWeb.baseUrl}/api/conversations/${convGithub.id}/snapshot`, { headers: { cookie: cookieHdr } })
       ).text();
       assert.ok(!ghSnapText.includes(ECHOED_MCP_SECRET));
 

@@ -287,7 +287,6 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
             operations: ["create_or_update_file"],
             allowedRefs: ["refs/heads/main"],
             allowedPaths: ["BROWSER-TEST.md"],
-            tier: 2,
           }],
           credentialSlotId: "slot:github-mcp-pat",
           secretEnvVar: "AEGISPI_GITHUB_MCP_PAT",

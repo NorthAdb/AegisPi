@@ -817,7 +817,7 @@ export function SettingsPanel({ onWorkspaceSaved, onBudgetRefresh, onClose, dayL
                         <div key={`${entry.repoId}-${index}`} className="break-words"><strong>{entry.repoId}</strong><p className="text-muted">{entry.operations.join("、")} · {entry.allowedRefs.join("、")} · {entry.allowedPaths.join("、")}</p></div>
                       ))}
                       {settings.githubWritesAvailable && <>
-                        <label className="flex items-center gap-2 font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许宿主已配置的仓库写入</label>
+                        <label className="flex items-center gap-2 font-medium"><input type="checkbox" data-setting="github-writes" checked={githubWrites} onChange={(event) => setGithubWrites(event.target.checked)} />允许申请写入已配置的仓库，每次写入均需审批</label>
                         <Button hierarchy="tertiary" type="button" disabled={busy || githubWrites === settings.saved.githubWritesEnabled} onClick={() => void save({ githubWritesEnabled: githubWrites })} className={primary}>保存 GitHub 设置</Button>
                       </>}
                     </div>

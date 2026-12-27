@@ -408,8 +408,8 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
         <summary className="cursor-pointer font-medium text-ink">哪些操作需要审批？</summary>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
           <div className="bg-canvas border border-line rounded-lg p-3 space-y-1">
-            <div className="font-semibold text-positive">已授权自动执行</div>
-            <div className="text-muted leading-relaxed">已授权只读；命中宿主正向清单的低风险写走两次 CAS，免弹审批卡。</div>
+            <div className="font-semibold text-positive">已授权读取</div>
+            <div className="text-muted leading-relaxed">在授权范围内读取。向模型发送资料还需满足披露许可。</div>
           </div>
           <div className="bg-canvas border border-line rounded-lg p-3 space-y-1">
             <div className="font-semibold text-accent">首次确认 / 记住规则</div>
@@ -417,7 +417,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({
           </div>
           <div className="bg-canvas border border-line rounded-lg p-3 space-y-1">
             <div className="font-semibold text-caution">逐次确认</div>
-            <div className="text-muted leading-relaxed">外发邮件与外仓/高危写入逐次批准，审批前展示目标与后果。</div>
+            <div className="text-muted leading-relaxed">发送邮件和写入 GitHub 都需要逐次批准。请核对目标和内容。</div>
           </div>
         </div>
       </details>

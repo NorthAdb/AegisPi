@@ -240,6 +240,10 @@ let trustedConfig: TrustedConnectorsConfig | null = null;
 if (connectorsConfigPath) {
   try {
     trustedConfig = JSON.parse(readFileSync(path.resolve(connectorsConfigPath), "utf8")) as TrustedConnectorsConfig;
+    if (trustedConfig.githubMcp?.writeAllowlist?.some(entry =>
+      ["tier", "confirmedNonProtectedRefs", "protectedRefs"].some(key => Object.hasOwn(entry, key)))) {
+      throw new Error("Remove obsolete GitHub approval fields. Every allowed write requires approval.");
+    }
     if (Object.hasOwn(trustedConfig, "skills")) {
       throw new Error("Remove skills from connectors-config. Only static skill bodies are supported.");
     }

@@ -27,8 +27,7 @@ export interface ProposalView {
   callId?: string;
   toolName: string;
   target: string;
-  tier?: 0 | 1 | 2;
-  autoIssuedTier0?: boolean;
+  tier?: 1 | 2;
   revision: number;
   actionHash: string;
   snapshot: Record<string, unknown>;
@@ -372,7 +371,6 @@ export interface ConnectorsStatus {
       operations: string[];
       allowedRefs: string[];
       allowedPaths: string[];
-      tier: 0 | 2;
     }>;
   };
   models: Array<{

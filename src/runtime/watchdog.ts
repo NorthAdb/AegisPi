@@ -135,7 +135,6 @@ export function createWatchdog(options: {
   const parked = db.prepare(`
     SELECT 1 FROM proposals p JOIN approvals a ON a.proposal_id = p.proposal_id AND a.revision = p.head_rev
       WHERE p.runtime_epoch = ? AND p.conversation_id = ? AND p.tool_task_id = ?
-        AND (a.decision_key IS NULL OR a.decision_key NOT LIKE 'auto:tier0:%')
     UNION ALL
     SELECT 1 FROM business_decisions WHERE runtime_epoch = ? AND conversation_id = ? AND tool_task_id = ? LIMIT 1
   `);
