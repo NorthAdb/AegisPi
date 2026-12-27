@@ -470,6 +470,25 @@ Windows 收尾 `node tests/check.ts quick --run` 3/3、`node tests/suites/regres
 
 WSL l6 同树执行 `node tests/check.ts v5-m7 --run` 2/2 退出 0（152.2、72.8 秒），随后 `npm run typecheck` 退出 2，原因是本机临时统计探针的 globalThis.take 没有类型声明。l7 先逐字核对该临时文件后移出隔离检出的测试目录，git status 确认只有上述六项已跟踪差异，原 typecheck 和 `node tests/suites/regression.ts --check-foundation` 均 0。未调整编译选项。
 
+### M7 · 4535774 后的 V12、V21、V23 补验
+
+Windows 环境同上。使用独立临时目录、回环替身、合成项目和实际 Edge 159.0.4402.78，浏览器测试另加本机 local-only.cjs 限制 Node 连接。应用运行时代码与 3da755c 一致。
+
+| 场景与命令 | 退出码与复核 |
+|---|---|
+| `node tests/follow/project-watch.ts`、`node tests/runtime/routines-worker.ts` | 各 0。Watch 基线、重排、跨源复发，零模型预留。例行任务 11 次替身模型到达，无变化 0 次，IMAP EXAMINE 1 次、正文读取 0 次，跨用户 403，Worker 完成 |
+| `node tests/research/recovery.ts` | research 首败 1。移走执行库后旧夹具期待运行中的 NEEDS_ATTENTION，M1 已在启动前拒绝。改为断言明确的配对错误、执行库及两种边文件均未重建、完整治理快照及到达数不变。research2 退出 0，五个强杀点各重启两次，12 项控制路径通过 |
+| `node tests/follow/recovery.ts` | 0。强杀 3 次，重开 6 次，物理请求 1 次，重放 6 次，待办及交付各 1 条 |
+| `npm run build --prefix web`、`node tests/browser/projects.ts`、`node tests/browser/project-fallback.ts` | 各 0。主包 514.73 kB 仍有体积提示。无 Vault、旧编辑保留草稿、重开无预留、双标签撤权和修订冲突、流中解除关联、严格档隔离和观察者拒绝后授权通过。畸形摘要保留原文，router 1、摘要 1、导出 0。未替代窄屏补授权和真实网络断线用例 |
+
+**Worker 与隔离作业。** Windows Docker Desktop desktop-linux，已备本地 node:22.23.5-bookworm-slim、aegispi-test-fetch:local、aegispi-test-offline:local，未拉取或构建镜像。可用内存约 7 GB，单跑 `node tests/runtime/background-worker.ts` 退出 0，替身总到达 55。前台中止与关闭 Web 后 Worker 完成，跨用户取消 403，受管安装 1 次，IMAP 正文读取 0 次。派发前、报告前、报告提交后强杀各自已到达 Worker 请求为 0、1、1。每个夹具重开至空闲累计 Worker 请求、对应子会话预算、提交的用户报告和含标记的实际报告到达均为 1。隔离夹具 GET 2 次，两阶段成功耗时 52.28 秒，另验执行中取消。按安装身份查容器、网络、卷各 0；另以 `docker container ls --all`、`docker network ls`、`docker volume ls` 对照前后 ID 或名称集合，26 项、差异 0。不是五次暖机计时签收。t6 `npm run typecheck`、gates `node tests/suites/regression.ts --check-foundation` 和 finalquick `node tests/check.ts quick --run`（3/3）各 0。
+
+| V29 | 接替与删除 | 未变范围 |
+|---|---|---|
+| AC-14、17 | 研究恢复用更早的缺对拒绝接替旧运行时告警断言。原 Worker 崩溃三组复用同次物理请求，按阶段区分派发和回报，删除只统计报告预览的单一判据 | 保留原报告唯一性、预算、安装身份和清理断言。未修改后台调度或生产授权 |
+
+**截至本批。** 自动压缩技术通过范围为 413、阈值及手动路径；Windows 系统临时盘 Watchdog 通过，WSL p95 仍阻断。未签收原 D 盘性能、跨版在途压缩、关闭和停止全部时点、窄屏引用补权、真实断线与 Linux 浏览器、前台委托前后完整后台对照、全部 V23 与 V29 矩阵、同树完整 CI。继续 M7，D5 不开放，不进入 M7.5、M8。当前未使用正式数据或真实模型。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

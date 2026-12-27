@@ -364,13 +364,15 @@ async function exerciseControl(dir: string, fake: FakeModelHandle, mode: Control
     for (const suffix of ["", "-shm", "-wal"]) {
       if (existsSync(trace + suffix)) renameSync(trace + suffix, join(dir, "retained.sqlite" + suffix));
     }
-    const { host } = await boot(dir, fake.baseUrl, { now: base + 1_000 });
-    try {
-      assert.equal(host.startupReport.pairedCheck.ok, false);
-      assert.equal(host.health, "NEEDS_ATTENTION");
-      assert.equal(host.isAcceptingCommands, false);
-      assert.deepEqual(ledger(host.govDb).record, prior.record);
-    } finally { await host.close(); }
+    // The generation check now rejects an incomplete pair before opening Pi.
+    await assert.rejects(async () => {
+      const { host } = await boot(dir, fake.baseUrl, { now: base + 1_000 });
+      await host.close();
+      assert.fail("Incomplete pair accepted");
+    }, /Database generation mismatch or incomplete pair/);
+    for (const suffix of ["", "-shm", "-wal"]) assert(!existsSync(trace + suffix));
+    assert.deepEqual(persisted(dir), prior);
+    assert.equal((await totals(fake)) - arrived, 1);
   } else {
     if (mode === "binding") {
       renameSync(vaultRoot(dir), join(dir, "prior-vault"));

@@ -684,6 +684,7 @@ async function probeNativeWorkerCrashRecovery() {
     };
     const configFile = path.join(root, "fixture-" + phase + ".json");
     const marker = "SYNTHETIC_WORKER_RECOVERY_" + phase;
+    const start = (await model.stats()).totalPhysicalRequests;
     writeFileSync(configFile, JSON.stringify(fixture));
     await model.queue({ clear: true, scripts: [
       scripts.tool("run_worker", { prompt: "Complete the isolated fixture." }, "crash-work-" + phase),
@@ -707,6 +708,8 @@ async function probeNativeWorkerCrashRecovery() {
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill();
     }
+    const dispatched = (await model.stats()).records.slice(start).filter(r=>r.model===workerId).length;
+    assert.equal(dispatched, phase === "before_dispatch" ? 0 : 1);
     if (phase === "after_report_commit") {
       const gov = new DatabaseSync(path.join(fixture.dataDir, "aegis-gov.sqlite"), { readOnly: true });
       try {
@@ -731,13 +734,24 @@ async function probeNativeWorkerCrashRecovery() {
       assert.ok(admitted);
       await until(async () => (await model.stats()).records.find((record) => record.lastUserPreview.includes(marker)),
         "physical report arrival", 20_000);
+      await conv.waitForIdle(context);
       const entries = await conv.entries({ order: "ascending" }, 100, undefined, context);
       const reportCount = entries.items.filter((entry) => entry.model?.some((message) =>
         message.role === "user" && JSON.stringify(message.content).includes(marker))).length;
       assert.equal(reportCount, 1);
-      const arrivals = (await model.stats()).records.filter((record) => record.lastUserPreview.includes(marker)).length;
+      const physical = (await model.stats()).records.slice(start);
+      const arrivals = physical.filter((record) => record.lastUserPreview.includes(marker)).length;
+      const workers = physical.filter(r=>r.model===workerId);
+      console.log(JSON.stringify({phase, dispatched, reportCount, arrivals, workerRequests:workers.length}));
+      assert.equal(workers.length,1);
+      const charges = reopened.govDb.prepare(`
+        SELECT b.task_id FROM background_worker_bindings b JOIN budget_reservations r
+          ON r.runtime_epoch=b.runtime_epoch AND r.conversation_id=b.child_conversation_id
+        WHERE b.runtime_epoch=? AND b.task_id=? AND r.purpose='worker'
+      `).all(ready.epoch,taskId);
+      assert.equal(charges.length,1);
       assert.equal(arrivals, 1);
-      results.push({ phase, reportCount, arrivals });
+      results.push({ phase, dispatched, reportCount, arrivals, workerRequests: workers.length });
     } finally { await reopened.close(); }
   }
   return results;
