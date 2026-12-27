@@ -144,7 +144,7 @@ try {
   const readUi = async (id: string) => {
     const response = await fetch(web!.baseUrl + `/api/conversations/${id}/snapshot`, { headers: { cookie } });
     assert.equal(response.status, 200);
-    return await response.json() as { foreground?: { running: boolean; canContinue: boolean };
+    return await response.json() as { foreground?: { running: boolean; canContinue: boolean; continueKey?: string };
       livePartial: { text: string } | null; backgroundWorkers?: Array<{ taskId: string; status: string }> };
   };
   const conversation = await host.createManagedConversation({ principalId });
@@ -225,9 +225,9 @@ try {
     { kind: "http_error", modelId: routerId, httpStatus: 503 }, scripts.text("SYNTHETIC_CONTINUED"),
   ] });
   await chat(failedId, "fail", "Recover a synthetic failure.");
-  await until(async () => (await readUi(failedId)).foreground?.canContinue ? true : undefined, "continue action");
-  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey: "continue-fixture" })).status, 200);
-  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey: "continue-fixture" })).status, 200);
+  const requestKey = await until(async () => (await readUi(failedId)).foreground?.continueKey, "continue action");
+  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey })).status, 200);
+  assert.equal((await post(`/api/conversations/${failedId}/continue`, { runtimeEpoch, requestKey })).status, 200);
   await until(async () => (await active.readConversationMessages(failedId)).some((entry) =>
     JSON.stringify(entry.content).includes("SYNTHETIC_CONTINUED")) ? true : undefined, "continued model answer");
 

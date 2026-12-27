@@ -331,7 +331,7 @@ export interface ConversationSnapshot {
   livePartial: { text: string; thinking?: string; attempt: number; pendingText?: boolean } | null;
   thinking?: ConversationThinking | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
-  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
+  foreground?: { running: boolean; canContinue: boolean; continueKey?: string; local?: boolean; reviewLocal?: boolean; compacting?: boolean };
   backgroundWorkers?: Array<{ taskId: string; childConversationId: string; status: string; phase: string | null;
     canCancel: boolean; activity?: { tool: { taskId: string; name: string; elapsedSeconds: number } | null;
       queuedSteers: number; recentOutput: string | null } | null }>;

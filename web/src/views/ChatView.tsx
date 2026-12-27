@@ -146,7 +146,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handoffRequestKey = useRef<string | undefined>(undefined);
   const branchRequest = useRef<{ entryId: number; editedContent?: string; requestKey: string } | undefined>(undefined);
   const [edit, setEdit] = useState<{ entryId: number; content: string }>();
-  const continueKey = useRef<string | undefined>(undefined);
+  const controlInFlight = useRef<symbol | null>(null);
   const [savingThinking, setSavingThinking] = useState(false);
   const thinking = snapshot?.thinking;
   const snapshotConversationId = snapshot?.conversationId;
@@ -275,24 +275,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [reservationStates, onBudgetRefresh]);
 
   useEffect(() => { setSteer(false); }, [selectedConversationId, foreground?.running]);
-  useEffect(() => { continueKey.current = undefined; }, [selectedConversationId]);
+  useEffect(() => {
+    controlInFlight.current = null;
+    setPendingControl(false);
+  }, [selectedConversationId, foreground?.continueKey]);
 
   const control = async (action: "abort" | "continue" | "cancel" | "interrupt", taskId?: string, toolTaskId?: string) => {
-    if (!selectedConversationId || !snapshot?.isActiveEpoch || pendingControl) return;
+    if (!selectedConversationId || !snapshot?.isActiveEpoch || controlInFlight.current) return;
+    const key = action === "continue" ? foreground?.continueKey : undefined;
+    if (action === "continue" && !key) return;
     if ((action === "interrupt" && (!taskId || !toolTaskId)) || (action === "cancel" && !taskId)) return;
+    const attempt = controlInFlight.current = Symbol();
+    const generation = selectionGenRef.current;
+    const current = () => controlInFlight.current === attempt && generation === selectionGenRef.current;
     setPendingControl(true);
     setChatError(null);
     try {
-      if (action === "continue") continueKey.current ??= crypto.randomUUID();
       const result = action === "interrupt" && taskId && toolTaskId
         ? await api.interruptWorker(taskId, snapshot.runtimeEpoch, toolTaskId)
         : action === "cancel" && taskId ? await api.cancelWorker(taskId, snapshot.runtimeEpoch)
-        : await api.controlForeground(selectedConversationId, action === "continue" ? "continue" : "abort", snapshot.runtimeEpoch, continueKey.current);
-      if (!result.data.ok) setChatError(result.status === 403 ? "当前会话的操作权限已失效。" : "操作未受理，请刷新后重试。");
-      else if (action === "continue") continueKey.current = undefined;
+        : await api.controlForeground(selectedConversationId, action === "continue" ? "continue" : "abort", snapshot.runtimeEpoch, key);
+      if (current() && !result.data.ok) {
+        if (key && result.status === 409) await reloadSnapshot();
+        else setChatError(result.status === 403 ? "当前会话的操作权限已失效。" : "操作未受理，请刷新后重试。");
+      }
     } catch {
-      setChatError("本机连接中断，请刷新后确认运行状态。");
-    } finally { setPendingControl(false); }
+      if (current()) await reloadSnapshot();
+    } finally {
+      if (controlInFlight.current === attempt) {
+        controlInFlight.current = null;
+        setPendingControl(false);
+      }
+    }
   };
 
   const branch = async (entryId: number, editedContent?: string) => {
@@ -410,7 +424,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
           attachmentIds, authorizeAttachments: true, attachmentDestination: destinationFingerprint,
         } : {}),
       });
-      if (res.data.ok) {
+      if (res.status >= 500 || res.status === 202 || res.data.code === "local_admission_unconfirmed") {
+        if (saved && res.data.code === "local_admission_unconfirmed" &&
+            readDraft<{ key:string }>(storageKey)?.key === chatKey) writeDraft(storageKey,saved);
+        setChatError("接纳结果待核对。请保留原消息和附件，核查回执，系统不会自动重发。");
+      } else if (res.data.ok) {
         clearDraft(storageKey);
         if (!continuation) {
           setChatInput("", chatInput);
@@ -421,7 +439,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setChatFeedback(res.data.uiStatusLabel ?? "已提交");
         void onSubmitted(selectedConversationId, epoch).catch(() => {});
       } else {
+        if (res.data.code === "conversation_busy" && res.status === 409 && res.data.status === "FAILED") clearDraft(storageKey);
         setChatError(res.status === 401 ? "登录已失效，请重新登录后重试。" :
+          res.data.code === "conversation_busy" ? (res.data.status === "FAILED" ? "对话忙，本条未接纳。请等当前任务结束后再发送。" : "对话忙，请稍后核对原消息回执。") :
           res.data.code === "local_unavailable" ? "可信本机授权不可用或本次任务已结束。请核对回执，另开受管对话继续。" :
           res.data.code === "managed_version_changed" ? "文件版本或权限已变化，请移除引用并重新选择。" :
           res.data.code === "model_image_input_unverified" ? "当前模型尚未核验图片输入。可移除图片后发送。" :
@@ -1083,6 +1103,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </details>
             )}
             {chatError && <p role="alert" className="mb-2 text-xs text-critical">{chatError}</p>}
+            {foreground?.reviewLocal && <p role="status" data-local-review className="mb-2 text-xs text-muted">
+              本机任务已中断。先核查项目回执和实际文件，结果不明时请勿重跑。已记住且仍有效的委托可发送新消息，一次性委托请另开对话重新授权。
+            </p>}
             {(foreground?.running || foreground?.canContinue) && (
               <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
                 {foreground.running && (
@@ -1092,10 +1115,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       className="min-h-9 rounded-lg border border-line px-3 font-semibold text-ink hover:bg-filled disabled:opacity-50">
                       停止
                     </button>
-                    <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-line px-3">
+                    {!foreground.local && <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-line px-3">
                       <input type="checkbox" checked={steer} onChange={(event) => setSteer(event.target.checked)} />
                       插话纠偏
-                    </label>
+                    </label>}
                   </>
                 )}
                 {foreground.canContinue && (

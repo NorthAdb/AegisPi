@@ -701,12 +701,14 @@ try {
       });
       const beforeCont = srv.received.length;
       srv.enqueue({ firstText: "SHOULD_NOT_RESURRECT_VIA_CONTINUE" });
+      const failed = (await host.readConversationLiveState(String(convA.id))).foreground;
+      assert(failed?.canContinue && failed.continueKey, "exercise a real failed run after re-grant");
       const contRes = await host.controlForeground({
+        requestKey: failed.continueKey,
         action: "continue", runtimeEpoch: host.runtimeEpoch, conversationId: String(convA.id), principalId: "owner",
       });
-      if (contRes.status === 200) {
-        await waitIdle(host, convA.id);
-      }
+      assert.deepEqual(contRes,{status:200,code:"continued"});
+      await waitIdle(host, convA.id);
       assert.equal(srv.received.length - beforeCont, 0, "continue after revoke+regrant must NOT send model request");
 
       for (const mode of [undefined, "followUp"] as const) {

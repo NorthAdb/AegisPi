@@ -197,6 +197,23 @@ try {
         await tab.send("Input.insertText",{text:"check after close"});
         await clickConsole(tab,"[data-action=send-chat]");
         assert((await fake.waitBarrier("close-tab",10000)).arrived);
+        const admitted = db.prepare("SELECT chat_key,submission_id FROM chat_commands WHERE conversation_id=? AND status='ADMITTED'").all(second);
+        assert.equal(admitted.length,1);
+        const count = (await fake.stats()).totalPhysicalRequests;
+        const otherTab = await browser.cdp.evalJs(`(async()=>{
+          const submit=async fields=>{
+            const r=await fetch("/api/conversations/${second}/chat",{method:"POST",headers:{"content-type":"application/json"},
+              body:JSON.stringify({runtimeEpoch:${JSON.stringify(runtimeEpoch)},content:"check after close",...fields})});
+            const result=await r.json();
+            return [r.status,result.code,result.submissionId??null];
+          };
+          return JSON.stringify([await submit({chatKey:${JSON.stringify(admitted[0]!.chat_key)}}),
+            await submit({chatKey:"busy"}),await submit({chatKey:"invalid",attachmentIds:[]})]);
+        })()`);
+        assert.equal(otherTab,JSON.stringify([[200,"idempotent_replay",admitted[0]!.submission_id],
+          [409,"conversation_busy",null],[400,"invalid_attachment_selection",null]]));
+        assert.equal((await fake.stats()).totalPhysicalRequests,count);
+        console.log("PASS second tab, original submission, busy and invalid rejected");
         assert(host.canUseTool(second,"project_test"));
         const closed = await browser.cdp.send<{success:boolean}>("Target.closeTarget",{targetId:target.id});
         assert(closed.success);
@@ -222,10 +239,33 @@ try {
       await page.waitFor("document.querySelector('[data-chat-input]')?.value==='analysis draft'");
       await clickConsole(page,'[data-conversation-item="'+second+'"]');
       await page.waitFor("document.querySelector('[data-managed-files] summary')?.textContent.includes('可信本机')");
+      // Hold one real pre-test response. Other pulses must still renew the lease
+      // and an older receipt must not replace the pending test on arrival.
+      await page.evalJs(`(()=>{
+        const send=window.fetch;
+        window.pulses=[];
+        window.fetch=async (url,init)=>{
+          if (!init?.body?.includes?.('directoryPulse')) return send(url,init);
+          const index=pulses.push(performance.now());
+          const response=await send(url,init);
+          if(index===1) await new Promise(resolve=>window.releasePulse=resolve);
+          return response;
+        };
+        document.dispatchEvent(new Event("visibilitychange"));
+      })()`);
+      await page.waitFor("!!window.releasePulse");
       await clickConsole(page,"[data-chat-input]");
       await page.send("Input.insertText",{text:"run a fresh test"});
       await clickConsole(page,"[data-action=send-chat]");
       await eventually(async()=>existsSync(marker),15000);
+      const pending = "document.querySelector('[data-managed-files]')?.textContent.includes('等待执行回执')";
+      await page.waitFor(pending);
+      await page.evalJs("releasePulse()");
+      await new Promise(resolve=>setTimeout(resolve,500));
+      assert.equal(await page.evalJs(pending),true);
+      await page.waitFor("pulses.length>=5 && pulses.at(-1)-pulses[0]>=15500",22000);
+      assert(app.host.canUseTool(second,"project_test"));
+      console.log("PASS stale receipt discarded, active pulse offsets",await page.evalJs("JSON.stringify(pulses.map(t=>Math.round(t-pulses[0])))"));
       await clickConsole(page,"[data-action=abort-generation]");
       await next.waitForIdle(ctx);
       const receipt = db.prepare("SELECT action FROM project_receipts WHERE receipt GLOB 'local/*' ORDER BY rowid DESC LIMIT 1").get();
@@ -234,7 +274,30 @@ try {
       await page.waitFor("['已请求停止','后代已核实'].every(label=>document.querySelector('[data-managed-files]')?.textContent.includes(label))");
       assert.equal((await fake.stats()).totalPhysicalRequests,beforeStop+1);
       assert.equal(readFileSync(marker,"utf8"),"x");
+      if (process.platform==="win32") {
+        const cache = "Microsoft/Windows/PowerShell/ModuleAnalysisCache";
+        assert(!existsSync(join(root,cache)));
+        assert(!existsSync(resolve("src/runtime/foreground",cache)));
+      }
       console.log("PASS stopped after child start, one dispatch, no automatic retry",receipt);
+      const draft = "verify pending receipt";
+      await clickConsole(page,"[data-chat-input]");
+      await page.send("Input.insertText",{text:draft});
+      host.config.onAfterChatGovRegister = ()=>{throw Error("synthetic lost admission");};
+      try {
+        await clickConsole(page,"[data-action=send-chat]");
+        await page.waitFor("document.body.innerText.includes('接纳结果待核对')");
+      } finally { delete host.config.onAfterChatGovRegister; }
+      const pendingRows = ()=>db.prepare("SELECT chat_key,status FROM chat_commands WHERE conversation_id=? AND content_preview=?").all(second,draft);
+      const [registered] = pendingRows();
+      assert.equal(registered?.status,"REGISTERED");
+      await clickConsole(page,"[data-action=send-chat]");
+      await eventually(async()=>pendingRows()[0]?.status==="PENDING_RECONCILE",10000);
+      await page.waitFor("document.body.innerText.includes('接纳结果待核对')");
+      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]').value"),draft);
+      assert.deepEqual(pendingRows().map(row=>row.chat_key),[registered.chat_key]);
+      assert.equal((await fake.stats()).totalPhysicalRequests,beforeStop+1);
+      console.log("PASS lost admission, draft retained, one pending key, zero extra requests");
       store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
         choice:{kind:"revoke",grantId:one.local!.delegate}});
       assert(!can("project_test"));
@@ -342,6 +405,22 @@ try {
         const rows = app.host.govDb.prepare("SELECT action FROM project_receipts WHERE receipt GLOB 'local/*' AND rowid>?").all(Number(before));
         assert.deepEqual(rows.map(row=>row.action),["local_denied_not_started"]);
       }
+      const endpoint = "conversations/"+second+"/chat";
+      const original = {runtimeEpoch,chatKey:"unconfirmed",content:"check receipt"};
+      const count = (await fake.stats()).totalPhysicalRequests;
+      app.host.config.onAfterChatGovRegister = ()=>{throw Error("synthetic lost admission");};
+      try {
+        const response = await fetch(app.origin+"/api/"+endpoint,{method:"POST",
+          headers:{origin:app.origin,cookie,"content-type":"application/json"},body:JSON.stringify(original)});
+        await response.arrayBuffer();
+        assert.equal(response.status,500);
+      } finally { delete app.host.config.onAfterChatGovRegister; }
+      for (const key of ["registered","pending"]) {
+        assert.equal((await post(endpoint,{...original,chatKey:key},409)).code,"local_admission_unconfirmed");
+        assert.equal((await post(endpoint,original,202)).status,"PENDING_RECONCILE");
+      }
+      assert.equal((await fake.stats()).totalPhysicalRequests,count);
+      console.log("PASS unconfirmed admission, no replacement key");
       await context({mode:"directoryStopDelegate",projectId,revision:5});
       assert(!app.host.canUseTool(second,"read"));
       console.log("PASS same binding, distinct grants, logout, restart, once denied, remember twice, revoke");

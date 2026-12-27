@@ -23,19 +23,33 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   const local = directory.bound && directory.local;
   const {conversationId,runtimeEpoch,revision,projectId} = identity;
   useEffect(()=>{
+    setReceipt(undefined);
     if (!local) return;
     let stopped = false;
+    let sent = 0, applied = 0;
     async function heartbeat() {
       if (document.visibilityState!=="visible") return;
+      // Renewal must not wait behind a slow receipt. Ignore out-of-order replies.
+      const index = ++sent;
+      let next: typeof receipt;
       try {
         const res = await projectPost<{directory:{lastTest?:typeof receipt}}>("context",{conversationId,runtimeEpoch,
           selection:{projectId,revision,mode:"directoryPulse"}});
-        if (!stopped) setReceipt(res.directory.lastTest);
-      } catch { if (!stopped) setReceipt(undefined); }
+        next = res.directory.lastTest;
+      } catch { next = undefined; }
+      if (!stopped && index > applied) {
+        applied = index;
+        setReceipt(next);
+      }
     }
     void heartbeat();
     const timer = window.setInterval(heartbeat,4000);
-    return ()=>{stopped=true;window.clearInterval(timer);};
+    document.addEventListener("visibilitychange",heartbeat);
+    return ()=>{
+      stopped=true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange",heartbeat);
+    };
   },[conversationId,runtimeEpoch,revision,projectId,local]);
   const [root,setRoot] = useState("");
   const [write,setWrite] = useState(false);

@@ -9,6 +9,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
 import { prepareProject } from "../v5-m6/prepare.ts";
+import { loginOwner, openChat } from "./console.ts";
 
 const phases = { before: undefined, pending: "local_pending", started: "local_unknown", delivery: "local_exited_verified/0" };
 type Phase = keyof typeof phases;
@@ -86,7 +87,41 @@ for (const phase of Object.keys(phases) as Phase[]) {
         await conv.waitForIdle(ctx);
         const live = await host.readConversationLiveState(id);
         assert.equal(live.foreground?.running,false);
-        assert.equal(live.foreground.canContinue,true);
+        assert.equal(live.foreground.canContinue,false);
+        assert.equal(live.foreground.continueKey,undefined);
+        assert.equal(live.foreground.reviewLocal,true);
+        if (n===1) {
+          const {origin} = app;
+          const cookie = await loginOwner(origin);
+          const send = (action:string,fields:object)=>fetch(origin+"/api/conversations/"+id+"/"+action,
+            {method:"POST",headers:{origin,cookie,"content-type":"application/json"},
+              body:JSON.stringify({runtimeEpoch:host.runtimeEpoch,...fields})});
+          const stale = await send("continue",{requestKey:"retry-after-reopen"});
+          assert.equal(stale.status,409);
+          assert.equal((await stale.json()).code,"local_review_required");
+          const fresh = await send("chat",{chatKey:"fresh",content:"do not restore one-shot approval"});
+          assert.equal(fresh.status,409);
+          assert.equal((await fresh.json()).code,"local_unavailable");
+          if (phase==="started" && process.argv.includes("--browser")) {
+            const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
+            const browser = await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser();
+            try {
+              const page = browser.cdp;
+              await openChat(page,origin,cookie,id);
+              await page.waitFor("!!document.querySelector('[data-local-review]')");
+              assert.equal(await page.evalJs("!!document.querySelector('[data-action=continue-generation]')"),false);
+              await clickConsole(page,"[data-chat-input]");
+              await page.send("Input.insertText",{text:"new message after interruption"});
+              await clickConsole(page,"[data-action=send-chat]");
+              await page.waitFor("document.body.innerText.includes('可信本机授权不可用')");
+              assert.equal(await page.evalJs("document.querySelector('[data-chat-input]').value"),"new message after interruption");
+              console.log("PASS unknown effect, no resume, draft retained");
+            } finally { await browser.close(); }
+          }
+          await conv.waitForIdle(ctx);
+          assert.equal((await host.readConversationLiveState(id)).foreground?.canContinue,false);
+          console.log("PASS",phase,"continue and new input refused after once");
+        }
         assert(!host.canUseTool(id,"project_test"));
         const rows = host.govDb.prepare(receipts).all();
         assert.deepEqual(rows.map(row=>row.action),phase === "before" ? [] : [phases[phase]]);

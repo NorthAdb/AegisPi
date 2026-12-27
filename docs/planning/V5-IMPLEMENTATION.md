@@ -1,10 +1,10 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，批 2 当前任务可靠性实施中，V30 和 M8 未验。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，批 3 尚未开始，V30 和 M8 未验。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
-**当前从 [M7.5 批 2](#m75-actions) 接手。** 先读 [0032 单一入口与退役](../adr/0032-v5-product-retirement.md)、[0033 全新安装](../adr/0033-v5-fresh-install.md)、[发现索引](#audit-map)和[M7 限制](#m7-evidence)。两份新决议只替代明列的产品、旧版支持、测试和恢复要求。主方案、前三轮评审、下文 M0–M7 章节和阶段记录保留当时口径。M7 的 v26 是对照，最终候选采用全新安装，Pi 六包仍锁 1.12.0。受管文件只新建和另存。
+**当前停在 [M7.5 批 2](#m752d)完成后。下一批为[批 3 产品退出](#retirement)。** 先读 [0032 单一入口与退役](../adr/0032-v5-product-retirement.md)、[0033 全新安装](../adr/0033-v5-fresh-install.md)、[发现索引](#audit-map)和[M7 限制](#m7-evidence)。两份新决议只替代明列的产品、旧版支持、测试和恢复要求。主方案、前三轮评审、下文 M0–M7 章节和阶段记录保留当时口径。M7 的 v26 是对照，最终候选采用全新安装，Pi 六包仍锁 1.12.0。受管文件只新建和另存。
 
 [Pi 与宿主分工](#pi-ownership) · [全仓 18 项](#cost-map) · [替换的验收办法](#replacement) · [历史退出顺序](#retirement) · [增量测试覆盖](#coverage)
 
@@ -614,7 +614,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ## 十一、M7.5 · 架构收敛与历史冗余清理
 
-**批 0 已形成范围决议，[批 1](#m751-evidence)已留清理前对照，批 2 实施中，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
+**批 0 已形成范围决议，[批 1](#m751-evidence)已留清理前对照，[批 2](#m752d)已完成可靠性专项，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
 
 **范围变化。** 取消 v4.x 及开发中间版本的升级承诺。历史材料留存，旧目录原样不动。全新配置、无默认授权，新库直接建成。仍须证明当前构建从创建到重启、撤权、备份、还原和中断恢复全部可用。旧版专属断言归档，仍保护当前行为的断言必须有新入口。既不复造升级器，也不借退役删除故障证明。
 
@@ -938,6 +938,29 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 2a | 从 `41a48da` 接续 | [投影初始化及失效](#m752a) | 双端宿主和队列验证 | 失败和中断拆除、旧游标重同步 | 余下批 2 行为待验 |
 | M7.5 · 批 2b | 从 `bc3b232` 接续 | [本机命令回执](#m752b) | 双端命令、TAP、进程恢复 | 首败 pending 与类型错误已修 | 接纳及页面另验 |
 | M7.5 · 批 2c | 从 `76d08e3` 接续 | [接纳与原键查询](#m752c) | 双端接纳、实收和排队 | 前台租约绑定 Pi 提交 | 失败继续及页面另验 |
+| M7.5 · 批 2d | 从 `12da47f` 接续 | [失败继续与批 2 收尾](#m752d) | 双端接纳、恢复、撤权及 Windows 浏览器 | 未决换键、旧键复用、慢回执、缓存已复验 | 停在批 3 之前 |
+
+<a id="m752d"></a>
+
+### M7.5 批 2d · 失败继续、重开与前台核对
+
+**COD-024、026、032–036，GEM-013 · AC-04、06、14、15 · V04、06、07、09、10、12、18–22、28、29 的本批路径。** 在 `12da47f`（树 `808ec7b`）上续作。批 2a `bc3b232`、2b `76d08e3`、2c `12da47f` 分别保留独立退路。以下工作树、实参、资源、退出码和日志见本机 `m75-implementation\batch2\continuation-r01`，按运行编号分列。Windows 与 WSL Ubuntu 24.04 均用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。review.json 记录最终代码、测试和测试指南逐文件 SHA-256。全部使用合成数据与本机替身。
+
+**改动和反查。** 移除页面随机继续键和宿主先取快照再独立提交的窗口。按运行代、会话与失败任务给出继续键，按主体绑定请求。在 Pi 公开 commit 内核当前失败和历史提交，再 admit。A 已受理后重复查询不重派，失败已换成 B 则旧键 409。原授权链仍由请求保护检查。复用现有按钮与 SSE，无新增任务表。页面同步拦连点，迟到响应不干预后续失败或其他会话。本机失败只给核实提示，原一次委托不能继续或发新输入。记住委托仍须主动发新消息并通过当前授权。移除本机插话选项，保留普通受管引导与队列。
+
+- **接纳不明。** 新反例 changed-key 退出 1。登记后失联，原键 202，换键却 200 且实收从 0 到 1。对本机会话的 REGISTERED 和 PENDING_RECONCILE 均拒绝换键，允许原键重新查 Pi，不重新放行。Windows `node --import <loss.mjs URL> evals/v5-m6/host.ts lostBefore lostPi lostReceipt` 复验 0，换键 409，仅原行保留。三处失联原键分别 202、200、200，实收仍 0、1、1。浏览器收到 500 后保留草稿，手动重查仍只有原键和一条待核对记录。仅明确 FAILED 的忙时拒绝允许下次手动发送换键。
+- **失败与撤权。** `node evals/v5-m7/continuation.ts` 实收依次 1、2、3，A 迟到返回 409，B 同时两次继续只接纳一次。引入 v5-m7 和 v5-ci 共用选择，迁移后台测试调用方。Windows 追加 --browser，首轮未命中会话按钮，固定桌面宽度后复验。第二轮单用浏览器离线模拟没有稳定观察到现有 SSE 断开，改由合成服务器同时断开连接。browser5 退出 0，连点、A 响应迟到并丢失、B 正常完成、离线及重连均核对。撤权测试额外要求拿到失败键且继续确已受理，重授后旧请求仍零实收。
+- **本机中断。** `node evals/v5-m7/host-recovery.ts` 各子进程按预期退出 71，四组各重开两次，再登录并 POST 继续及新输入，均 409，未恢复工具。实收各 1，执行标志分别为空、空、x、x，回执依次为无、local_pending、local_unknown、local_exited_verified/0。Windows --browser 的启动后失联页无继续按钮，发送未获许可，草稿保留。
+- **租约与停止。** Windows `node evals/v5-m6/host.ts --browser` 首次退出 1，非失败快照把 undefined 交给 canonicalJson 导致 500。修为按需返回键。保留可见页面每 4 秒续期与 15 秒时限，回到前台立即核查，丢弃旧响应。pulse4 退出 0，另一标签同键、异键、坏附件为 200、409、400，关页失权未启动。慢响应下脉冲偏移 0、3949、7957、11950、15957 ms，旧回执未覆盖 pending。子程序真实启动后停止，标志仅 x，local_cancelled_verified，重开无补发。另发现隔离 PowerShell 会向工作目录写模块缓存，7 秒未现，18 秒复现。仅为前台 Windows 子进程设置 PSModuleAnalysisCachePath=NUL，18 秒对照与实际长任务均未在项目或源码目录留下缓存。`node evals/v5-m2/check.ts` 23 项通过。
+- **错误实例。** Windows 无 .env 的隔离检出首轮依赖联接触发 generation.ts 实路径拒绝。未改校验，复制相同锁的实体依赖后 `node tests/runtime/operations.ts --evidence-dir <ops2>` 退出 0。热打开一次，占用、并发、错端口和错误实例均拒绝。模型零请求，正常停机及备份双 WAL 均为 0，验备通过，拒绝覆盖。WSL `bash open.sh` 和 `node tests/runtime/posix-management.ts` 均 0，替代 URL 处理器仅收到一次导航，错端口、错凭据均未打开，SIGTERM、SIGINT 和双库检查点通过。
+
+**双端复验。** Windows 在上述代码上执行 `node tests/runtime/in-flight-revocation-batch2.ts`、`node evals/v5-m6/host.ts`、`node tests/governance/queue-and-budget.ts --data-dir <独立目录> --evidence-dir <证据目录>`，以及继续、中断两项，均 0。WSL 首轮 linux.sh 已写入继续、中断、管理脚本、Unix 信号四项退出 0，撤权运行中断，无总退出码。保留首轮日志，重新覆盖 review.tar，`wsl.exe -d Ubuntu-24.04 -- bash --noprofile --norc <本轮目录>/linux2.sh` 上述五项均 0。队列两次点击只接纳一次，跨主体 403，撤权后原流与旧游标重连的业务帧均 0。未改系统服务及代理设置。
+
+Windows 另以 `node --import <narrow.mjs URL> evals/v5-m7/host-recovery.ts --browser` 载入同源 click.ts，仅扩大点击阶段和窄屏断言。四切点分别在 390 × 844 真实点击，草稿保留、无继续按钮、无横向溢出，退出 0。独立 `python verify.py` 首次在窄屏进程写出退出码前运行，缺 exitCode 退出 1。等进程结束后原脚本复验 0，交叉核查两端代码摘要、命令、真实派发数、回执、两份队列报告、心跳、停止、实例、8 张管理页图像数量及浏览器错误清单。
+
+**门禁及覆盖。** Windows `npm run typecheck`、`npm run build --prefix web`、`node tests/check.ts quick --run`（3/3，含真实子进程失败传播）、`node tests/suites/regression.ts --check-foundation` 均 0，分层违规 0，锁与冻结检查通过。Web 仍有包体积提示。Windows `node tests/runtime/project-disclosure.ts` 退出 0，两进程模拟 8 天，项目纠正与重开、临时 Vault 授权、端点切换、独立 Persona、摘要授权分开验证。压缩沿用[批 1](#m751-evidence)的生产参数和 400、413、429 实收对照，批 2c 复验小窗，未改 0020 分类或 0031 阈值。
+
+**维护成本和限制。** 批 2 相对 `41a48da`，`git diff --numstat` 的 src 与 web/src 共 18 个文件、增加 519 行、删除 376 行，净增 143 行。新增接纳查证、故障收尾和前台核查职责，减少路径见 2a–2d 各段。只计可靠性修复，不计作产品退役。未跑原生 Linux、远程 CI、全量回归、Docker 后台套件或真实模型。保留命令保护对 token.test.cjs 的拒绝，UNKNOWN 需核实，手动查证仍无依据时不能换键绕过。若发生重复派发、错实例导航、过期委托复活、旧响应覆盖新状态或停止后无法核实清理，立即关闭对应入口，保留证据与未决效果，按[回退规则](#rollback)逆序退回相应提交及其独立数据副本。批 3–6、V30 和 M8 未开始。
 
 <a id="m752c"></a>
 

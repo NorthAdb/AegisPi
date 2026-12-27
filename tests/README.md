@@ -48,6 +48,8 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 ## v5 M3–M7.5 回归选择
 
+**M7.5 批 2。** `v5-m7` 和 `v5-ci` 共用的第五项 `node evals/v5-m7/continuation.ts` 连续制造两个失败，核对旧键拒绝、并发去重、终态和替身实收。第四项 host-recovery 还在第二次重开后实际提交继续和新输入，验证一次委托不复活。Web 构建后，分别给这两条独立命令追加 `--browser`，核对连点、迟到响应、断线重连，以及本机结果未知时的提示与草稿。另跑 `node evals/v5-m6/host.ts --browser` 验证慢回执、前台续期、关页和启动后停止。只使用独立合成环境，详见[批 2 记录](../docs/planning/V5-IMPLEMENTATION.md#m752d)。
+
 从[任务书对应批次](../docs/planning/V5-IMPLEMENTATION.md#batches)选已有入口，逐批核对 [V25–V30](../docs/planning/V5-IMPLEMENTATION.md#checks)。V 编号是验收条件，不是新增脚本或分组名。提交前查实际脚本、命令行参数、当前版本和清单，按授权串行运行。暂未接入的入口记录缺测。
 
 - **M3** 先看[v25 起点与 v26 目标](../docs/planning/V5-IMPLEMENTATION.md#m3-check)。治理版本用生成该副本的程序判定。见[双库切换](../docs/planning/V5-PROPOSAL.md#fig8a)与[撤销后重授](../docs/planning/V5-PROPOSAL.md#fig5a)。桥接旧备份应保持 v25，导入后的当前目标才是 v26。脚本默认目标、起点表和控制器参数须一致，单独验证 `26 25` 与历史 16→17。保留 `projects.ts` 原 24→25 中断点并另验 25→26 事务回滚。仅通过治理迁移不能签收 SDK 交叉恢复。

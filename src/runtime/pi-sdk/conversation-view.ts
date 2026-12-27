@@ -21,7 +21,7 @@ export interface ConversationLiveSummary {
   }>;
   livePartial: { text: string; thinking?: string; attempt: number; pendingText?: boolean } | null;
   activeTools: Array<{ callId: string; name: string; status: string }>;
-  foreground?: { running: boolean; canContinue: boolean; compacting?: boolean };
+  foreground?: { running: boolean; canContinue: boolean; continueKey?: string; local?: boolean; reviewLocal?: boolean; compacting?: boolean };
   workerTasks: Array<{
     workerConversationId: string;
     parentConversationId: string;

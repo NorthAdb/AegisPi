@@ -9,6 +9,7 @@ export function environment(scratch: string): Record<string, string> {
   if (!win) return { ...base, PATH: dirname(process.execPath) + ":/usr/bin:/bin", LANG: "C.UTF-8" };
   return { ...base, SystemRoot: "C:\\Windows", WINDIR: "C:\\Windows", USERPROFILE: scratch,
     APPDATA: scratch, LOCALAPPDATA: scratch, ComSpec: join(system, "cmd.exe"),
-    PATHEXT: ".COM;.EXE;.BAT;.CMD", POWERSHELL_TELEMETRY_OPTOUT: "1",
+    // With an isolated profile Windows PowerShell can otherwise cache modules in cwd.
+    PSModuleAnalysisCachePath: "NUL", PATHEXT: ".COM;.EXE;.BAT;.CMD", POWERSHELL_TELEMETRY_OPTOUT: "1",
     PATH: [dirname(process.execPath), "C:\\Program Files\\Git\\cmd", system, dirname(interpreter)].join(";") };
 }

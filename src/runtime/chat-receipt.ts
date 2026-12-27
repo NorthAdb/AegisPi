@@ -14,8 +14,8 @@ export async function chatReceipt(host: AegisHostRuntime, prior: RegisterChatCom
   if (prior.action === "conflict") {
     return {ok:false,httpStatus:409,code:"chat_key_conflict",commandId,status:cmd.status,runtimeEpoch};
   }
-  if (cmd.status === "FAILED") return {ok:false,httpStatus:409,code:cmd.reason ?? "admission_failed"};
-  if (cmd.status === "REGISTERED") {
+  if (cmd.status === "FAILED") return {ok:false,httpStatus:409,code:cmd.reason ?? "admission_failed",status:cmd.status};
+  if (cmd.status === "REGISTERED" || cmd.status === "PENDING_RECONCILE") {
     const cid = Number(conversationId) as ConversationId;
     const submission = await host.harness.conversation(cid, BACKGROUND_CONTEXT)
       .then(conv => conv?.commit(tx => tx.submissionByRequest(cid,piRequestId), BACKGROUND_CONTEXT))
@@ -26,6 +26,7 @@ export async function chatReceipt(host: AegisHostRuntime, prior: RegisterChatCom
     }
     cmd = submission?.type === "input" && submission.conversationId === cid
       ? recordChatCommandAdmitted(host.govDb,{commandId,submissionId:Number(submission.id),now,reconciled:true})
+      : cmd.status === "PENDING_RECONCILE" ? cmd
       : markChatCommandPendingReconcile(host.govDb,{commandId,reason:"admission_unconfirmed",now});
   }
   const admitted = cmd.status === "ADMITTED";

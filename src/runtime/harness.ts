@@ -363,6 +363,10 @@ export interface ConversationLiveChange {
 
 class AttachmentUnavailable extends Error {}
 
+function failureKey(epoch: string, conversationId: string, taskId: number) {
+  return sha256Hex(canonicalJson([epoch, conversationId, taskId]));
+}
+
 export interface SubmitChatCommandResult {
   ok: boolean;
   httpStatus: 200 | 202 | 400 | 403 | 404 | 409 | 503;
@@ -3199,6 +3203,12 @@ export class AegisHostRuntime {
     if (local && whenBusy) return {ok:false,httpStatus:403,code:"local_unavailable"};
     const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id);
     if (local && !lease) return {ok:false,httpStatus:409,code:"local_unavailable"};
+    // A new key cannot resolve an earlier local admission across the two stores.
+    if (lease && this.govDb.prepare(`SELECT 1 FROM chat_commands WHERE principal_id=? AND runtime_epoch=?
+      AND conversation_id=? AND status IN ('REGISTERED','PENDING_RECONCILE') LIMIT 1`)
+      .get(principalId,activeEpoch,conversationId)) {
+      return {ok:false,httpStatus:409,code:"local_admission_unconfirmed"};
+    }
     let durableContent = content;
     let attachmentBinding: { target: AttachmentTarget; ids: string[]; destination: string } | undefined;
     if (ids && this.#attachments) {
@@ -3267,7 +3277,7 @@ export class AegisHostRuntime {
         if (!code) throw error;
         this.govDb.prepare("UPDATE chat_commands SET status='FAILED',reason=?,updated_at=? WHERE command_id=? AND status='REGISTERED'")
           .run(code,this.#now(),cmd.command_id);
-        return {ok:false,httpStatus:409,code};
+        return {ok:false,httpStatus:409,code,status:"FAILED"};
       }
       this.#activeSkillLockKeyByConv.set(conversationId, `${conversationId}#cmd:${cmd.command_id}`);
       const submissionId = Number(admitted);
@@ -3359,25 +3369,33 @@ export class AegisHostRuntime {
       await conv.abort(BACKGROUND_CONTEXT);
       return { status: 200, code: "aborted" };
     }
-    if (params.requestKey !== undefined && (!params.requestKey || params.requestKey.length > 128)) {
+    const key = params.requestKey;
+    if (!key || key.length > 128) {
       return { status: 400, code: "invalid_request_key" };
     }
-    const live = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
-    const key = params.requestKey ?? (live?.runFailure ? "failed-task:" + String(live.runFailure.taskId) : null);
-    if (!key) return { status: 409, code: "no_failed_run" };
     const requestId = "s3-continue:" + sha256Hex(canonicalJson([
       params.runtimeEpoch, params.conversationId, params.principalId, key,
     ]));
-    const prior = await conv.commit((tx) => tx.submissionByRequest(cid, requestId), BACKGROUND_CONTEXT);
-    if (prior) return { status: 200, code: "continued" };
-    if (!live?.runFailure) return { status: 409, code: "no_failed_run" };
-    if (params.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, params)) {
-      return { status: 403, code: "forbidden" };
-    }
-    if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" };
     try {
-      await conv.submit({ type: "continue", requestId }, BACKGROUND_CONTEXT);
-      return { status: 200, code: "continued" };
+      // Compare the failed run and place its continuation in one Pi transaction.
+      return await conv.commit(async tx => {
+        const { runFailure } = await tx.doc(LiveDoc, cid);
+        const prior = await tx.submissionByRequest(cid, requestId);
+        if (params.runtimeEpoch !== this.runtimeEpoch || !hasInteractiveConversation(this.govDb, params)) {
+          return { status: 403, code: "forbidden" } as const;
+        }
+        if (localDirectory(this.govDb, params.runtimeEpoch, params.conversationId)) {
+          return { status: 409, code: "local_review_required" } as const;
+        }
+        if (runFailure && failureKey(params.runtimeEpoch, params.conversationId, runFailure.taskId) !== key) {
+          return { status: 409, code: "failure_changed" } as const;
+        }
+        if (prior) return { status: 200, code: "already_continued" } as const;
+        if (!runFailure) return { status: 409, code: "no_failed_run" } as const;
+        if (this.#conversationActions.has(params.conversationId)) return { status: 409, code: "conversation_busy" } as const;
+        await conv.admit(tx, { type: "continue", requestId });
+        return { status: 200, code: "continued" } as const;
+      }, BACKGROUND_CONTEXT);
     } catch (error) {
       if (error instanceof ConversationBusy) return { status: 409, code: "conversation_busy" };
       throw error;
@@ -3522,7 +3540,11 @@ export class AegisHostRuntime {
         const liveDoc = await this.harness.snapshot(LiveDoc, cid, BACKGROUND_CONTEXT);
         const failure = liveDoc?.runFailure;
         if (this.config.egressPolicy?.stage === 3) {
-          foreground = { running: Boolean(liveDoc?.run), canContinue: !liveDoc?.run && Boolean(failure),
+          const local = localDirectory(this.govDb, this.runtimeEpoch, conversationId);
+          const failed = !liveDoc?.run && failure;
+          foreground = { running: Boolean(liveDoc?.run), canContinue: !!failed && !local,
+            local: !!local, reviewLocal: !!failed && !!local,
+            ...(failed && !local ? { continueKey: failureKey(this.runtimeEpoch, conversationId, failed.taskId) } : {}),
             compacting: Boolean(liveDoc?.compactions?.length) };
         }
         if (failure && hasStageTwoCapabilities(this.config.egressPolicy?.stage)) {
