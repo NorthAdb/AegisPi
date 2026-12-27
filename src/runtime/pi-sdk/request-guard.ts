@@ -25,6 +25,7 @@ import {
 import type { DatabaseSync } from "node:sqlite";
 import type { BudgetPurpose } from "../../governance/budget.ts";
 import { projectRecord } from "../../governance/project-disclosure.ts";
+import { canContinueLocalTurn } from "../foreground/lease.ts";
 import { isShadowConversation } from "../../governance/conversation-authority.ts";
 import { getWorkerExecutionRoot, listConversationSources } from "../../governance/policy.ts";
 import {
@@ -257,6 +258,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     const denied = { ok: false, code: "disclosure_denied", reason: "Missing or invalid derived request authority." } as const;
     const { runtimeEpoch: epoch, conversationId: conv } = info;
     const db = options.govDb;
+    if (info.piTaskName === GenerationTask.definition.name && !canContinueLocalTurn(db,epoch,conv)) return denied;
     const worker = getWorkerExecutionRoot(db, epoch, conv);
     if (projectRecord(db,epoch,conv)?.version_ref.startsWith("v26:") &&
         (worker || isShadowConversation(db,conv) || !projectPurpose(info.purpose,info.piTaskName))) return denied;

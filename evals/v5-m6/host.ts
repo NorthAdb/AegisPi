@@ -1,3 +1,4 @@
+import { prepareProject } from "./prepare.ts";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,29 +41,8 @@ try {
     }
     await post("auth/login",{token:tokens.owner});
 
-    const {projectId} = await post("projects/save",{action:"create",receipt:"new",name:"Repair",goal:"check"});
-    const conv = await host.createManagedConversation();
-    const conversationId = String(conv.id), runtimeEpoch = host.runtimeEpoch;
-    const id = {...owner,conversationId,runtimeEpoch};
-    const {sources} = await post("projects/search",{kind:"conversation",exactId:conversationId});
-    await post("projects/save",{action:"link",receipt:"link",projectId,expectedRevision:1,
-      source:{kind:"conversation",id:conversationId,version:sources[0].version}});
-    const can = (name:string)=>host.canUseTool(conversationId,name);
-    assert(!can("read"));
+    const { projectId, conv, conversationId, runtimeEpoch, id, can, names, chatKey, selection, allow } = await prepareProject(host, root, post);
     const store = createProjectStore(db,()=>true,projectSources(host,owner));
-    // This isolated scope explicitly allows the candidate. Production ACLs stay untouched.
-    const names = ["read","edit","write","project_test"];
-    const installed = JSON.parse(String(db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=?").get(owner.scopeId)!.allowed_tools_json));
-    db.prepare("UPDATE scopes SET allowed_tools_json=? WHERE scope_id=?").run(JSON.stringify([...installed,...names]),owner.scopeId);
-    assert(!can("read"));
-    const chatKey = "local-request";
-    const selection = {projectId,revision:2,root,write:true,includeFuture:true,trust:"once",results:true};
-    const preview = {conversationId,runtimeEpoch,selection:{...selection,mode:"directoryPreview"}};
-    await post("projects/context",preview,409,{"x-forwarded-for":"127.0.0.1"});
-    const {directory} = await post("projects/context",preview);
-    assert(directory.user && directory.interpreter);
-    const allow = {...selection,mode:"directoryAllow",read:true,disclose:true,fingerprint:directory.fingerprint};
-    await post("projects/context",{conversationId,runtimeEpoch,selection:allow},409);
     const browser = process.argv.includes("--browser") ?
       await (await import("../../tests/support/cli-helpers.ts")).launchReliableHeadlessBrowser() : undefined;
     try {
@@ -279,6 +259,7 @@ try {
       assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
       if (long) {
         for (const cut of ["silence","logout"]) {
+          const before = (await fake.stats()).totalPhysicalRequests;
           await holdTest(cut);
           await nextChat(cut);
           try {
@@ -289,6 +270,7 @@ try {
             assert(!app.host.canUseTool(second,"project_test"));
           } finally { await fake.releaseBarrier(cut); }
           await reopened!.waitForIdle(ctx);
+          assert.equal((await fake.stats()).totalPhysicalRequests,before+1);
           noLaunch();
           console.log("PASS no launch after",cut);
           if (cut==="logout") {

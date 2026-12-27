@@ -15,6 +15,15 @@ const active = new WeakMap<DatabaseSync,Map<string,Lease>>();
 
 const pending = new WeakMap<DatabaseSync,Map<string,string>>();
 
+// A recovered tool denial must not start another model turn on its own.
+export function canContinueLocalTurn(db:DatabaseSync, epoch:string, conversation:string) {
+  const source = managedRecord(db,epoch,conversation);
+  if (!source || !directoryPin(source).local) return true;
+  const lease = active.get(db)?.get(conversation);
+  return !!lease && lease.runtimeEpoch===epoch && lease.parent===source.record_id &&
+    currentLocalSubmission(db,lease)===lease;
+}
+
 export function authorizeOnce(db:DatabaseSync,id:Identity,session:string) {
   const source = managedRecord(db,id.runtimeEpoch,id.conversationId);
   if (!source || directoryPin(source).local?.remember!==false) throw Error("local_choice_missing");

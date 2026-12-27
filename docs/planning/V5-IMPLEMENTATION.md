@@ -560,6 +560,32 @@ c89d02d 起，Windows 环境同上。复用 M6 读改测和第二会话夹具，
 
 8fb267f 起，Windows close-bg、Ubuntu 24.04 WSL close-bg-l 串行运行 `node evals/v5-m7/background.ts`，首次均退出 0，环境同上。AC-13、17 在同一夹具保留原三组，另于研究物理请求抵达后授予委托，关注物理请求抵达后撤销，均在释放回包之前直接核验授权行。五组各 2 次模型请求、1 次回环 GET，按独立连接查账各结算两笔 60，前台私有标记和本机派发均为零。未修改宿主策略。
 
+### M7 收尾 · V04、V10、V20、V22、V29 宿主中断与模型续发
+
+从 9ac27d6 开始，环境同上，隔离日志仍在本机 M7-d062a33。复用 M6 的一次性委托、Web 登录、真实聊天与本机 Node 测试。子进程内观察 SQLite 自动提交与合成程序写入的文件标记，到切点直接退出 71，不跑正常关闭流程。恢复两次均走原 Durable 路径，读取实时状态和治理回执，另查模型替身。不依赖 beforeTool 是否重入。仅测试进程观察语句，不在生产代码中添加中断开关。
+
+| Windows 首败与复验 | 结论 |
+|---|---|
+| close-cut `node evals/v5-m7/host-recovery.ts` 退出 1 | 首个切点重启后未派发命令，但替身累计 2 次。旧实现只拒绝工具，Pi 消费拒绝回执后仍可发起下一次推理 |
+| close-cut2 同命令退出 1 | 在请求依据复核处阻断无前台的本机续轮后，替身仅 1 次。仅等 Durable 空闲就查库仍见 RUNNING，独立只读复核一致 |
+| close-cut3 同命令退出 0 | 按产品恢复路径调用 readConversationLiveState，由现有逻辑核对 runFailure 并同步失败。四点各两次重开，均无自动派发。**未读取状态前治理投影可能滞后**，不能将 waitForIdle 当作已刷新会话回执 |
+| close-type、close-type2 `npm run typecheck` 依次退出 2、0 | 夹具包装 run 时只保留了最后一个重载。改用 Proxy 转发原始调用，后续组合复验覆盖改后夹具 |
+
+AC-03、06、13、17 由 Pi 恢复原轨迹，宿主只在原请求依据检查中复用前台提交、登录、授权和期限检查。仅约束可信本机对话的新生成请求，未新增权限、持久化租约、重试器或恢复表。抽出 prepareProject 供长循环和中断用例共用。停心跳、注销两例新增物理请求上界，原有标记和回执断言保留。方案图 9、9A 的命令完成、工作完成和继续条件仍分别判断。
+
+Windows close-win `node tests/check.ts v5-m7 --run` 退出 0，4/4，77.2、6.1、19.1、23.3 秒。close-quick `node tests/check.ts quick --run` 3/3，close-found `node tests/suites/regression.ts --check-foundation`，均退出 0。close-audit `node check-cut.cjs <依次四个中断目录>` 退出 0，独立只读核对完整性、外键、治理行和请求 JSONL。每个目录各 1 次请求，1 笔结算 60 合成微美元。工作回执均 FAILED，Pi 以 model_error 记录续轮拒绝。桌面浏览器不在本批重跑范围。
+
+| 中断点 | 启动次数 | 两次读取后本机回执 |
+|---|---:|---|
+| 占位前 | 0 | 无 |
+| 占位后未放行 | 0 | local_pending，未确认派发 |
+| 子程序已写标记 | 1 | local_unknown，保留未知，不推断成功或清理完毕 |
+| 退出回执提交后、交付前 | 1 | local_exited_verified/0，命令已退不代表整轮成功 |
+
+WSL Ubuntu 24.04 close-linux 在独立 ext4 检出叠加本轮实现和测试，`npm run typecheck`、`node tests/check.ts v5-m7 --run`（4/4，158.9、73.0、40.8、62.0 秒）、`node check-cut.cjs <四个目录>`、`node tests/check.ts quick --run`（3/3）、`node tests/suites/regression.ts --check-foundation` 依序退出 0。四点独立查账结果与 Windows 表格完全相同。仍有 WSL 代理与 systemd 用户会话告警。Windows close-managed `node evals/v5-m5/files.ts` 退出 0，保留普通受管文件的身份与版本、另存、竞态和分页覆盖。
+
+Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中断回归退出 0，覆盖 C1–C6、项目、重试、轮次冲突和可见性。PROJECT 在旧任务恢复后草稿、追加请求与 beforeTool 次数均为 0。此轮未重跑独立旧锁九组，跨版证据另列。
+
 <a id="trim7"></a>
 
 ### V29 · 启动、任务回执与界面收敛

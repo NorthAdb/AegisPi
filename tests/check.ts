@@ -22,7 +22,7 @@ const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "t
 const v41Migration = ["tests/migration/v41-restore.ts", "tests/migration/projects.ts"];
 
 const m6 = ["evals/v5-m6/files.ts","evals/v5-m6/repair.ts","evals/v5-m6/host.ts"];
-const m7 = ["evals/v5-m6/host.ts --long","evals/v5-m7/compact.ts","evals/v5-m7/background.ts"];
+const m7 = ["evals/v5-m6/host.ts --long","evals/v5-m7/compact.ts","evals/v5-m7/background.ts","evals/v5-m7/host-recovery.ts"];
 const groups = {
   "v5-m7": ["项目长循环、停滞、轮次、压缩与后台隔离",...m7],
   "v5-m6": ["可信项目原生读改、命令回执与隔离前台",...m6],
