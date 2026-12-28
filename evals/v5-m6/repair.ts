@@ -84,6 +84,7 @@ const invoke = (id:string,command:string,cwd=subdir)=>runCommand(db,{...owner,pr
 const issue = await invoke("diagnose","node diagnose.cjs");
 assert("projection" in issue && issue.code===7,JSON.stringify(issue));
 assert.match(JSON.stringify(issue.projection),/目录.*fault at app:17/);
+assert(acknowledgeLocal(db,owner,projectId,pendingReview(db,owner,projectId)!.confirmation,binding));
 for (const [id,command,cwd] of [["parent","node diagnose.cjs",".."],["install","npm install x",subdir],
   ["push","git push",subdir],["discard","git reset --hard",subdir]] as const) {
   assert.equal((await invoke(id,command,cwd)).status,"denied");
@@ -124,9 +125,14 @@ assert.equal(git("show",":sum.cjs"),original);
 assert.equal(read("notes.txt"),"untracked");
 assert.equal((await run("blind")).status,"blocked");
 const runsBeforeFix=read("runs");
-const fixed = await runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",taskId:"again",callId:"test"},
+// This fixture deliberately appends a counter. It requires actual review.
+const rejected = await runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",taskId:"again",callId:"test"},
   {...auth,recheck:first.operation},{command:"node --test --test-reporter=tap "+file});
+assert.equal(rejected.status,"denied");
+assert.equal(read("runs"),"x");
 assert.equal(db.prepare("SELECT reviewed_at FROM project_receipts WHERE receipt=?").get(first.operation)?.reviewed_at,null);
+assert(acknowledgeLocal(db,owner,projectId,pendingReview(db,owner,projectId)!.confirmation,binding));
+const fixed=await run("again");
 assert("projection" in fixed && fixed.projection?.code===0 && fixed.projection.tap?.passed===1);
 assert.equal(read("runs"),"xx");
 put("bounds.test.cjs","const fn=require('./sum.cjs'); require('node:test')('boundaries',()=>"+

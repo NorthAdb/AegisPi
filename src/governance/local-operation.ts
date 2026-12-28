@@ -33,9 +33,12 @@ const uncertain = "(action='local_unknown' OR action GLOB 'local_unknown_*' OR a
 const outstanding = `reviewed_at IS NULL AND ((action='local_exited_verified/0' AND coalesce(projection,'withheld')='withheld') OR ${uncertain} OR
   (action NOT IN ('local_pending','local_file_verified','local_exited_verified/0') AND action NOT GLOB 'local_denied_*'))`;
 
-const needsReview = outstanding+` AND NOT EXISTS (
+// A verified successor takes over the outstanding check, including when
+// another repair is needed. Neither receipt becomes a human acknowledgement.
+const superseded = `EXISTS (
   SELECT 1 FROM project_receipts successor WHERE successor.recheck_of=project_receipts.receipt
-    AND successor.action='local_exited_verified/0' AND successor.projection='prepared')`;
+    AND successor.action GLOB 'local_exited_verified/*' AND successor.projection='prepared')`;
+const needsReview = outstanding+" AND NOT "+superseded;
 
 function describe(row:Record<string,unknown>) {
   return {kind:row.local_kind,generation:row.local_generation,object:row.local_object,
@@ -106,16 +109,14 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
         AND coalesce((SELECT total FROM local_receipt_counts WHERE project_id=projects.project_id),0)=
           (SELECT count(*) FROM project_receipts WHERE project_id=projects.project_id AND receipt GLOB 'local/*')
         AND (? IS NULL OR EXISTS (SELECT 1 FROM project_receipts prior
-          WHERE prior.project_id=projects.project_id AND prior.receipt=? AND prior.local_hash=?
+          WHERE prior.project_id=projects.project_id AND prior.receipt=? AND prior.local_hash=? AND prior.intent_hash=?
             AND prior.local_binding=? AND prior.local_generation=? AND prior.reviewed_at IS NULL
             AND prior.action GLOB 'local_exited_verified/*' AND prior.action<>'local_exited_verified/0'
             AND prior.projection='prepared'))
-        AND NOT EXISTS (SELECT 1 FROM project_receipts r WHERE r.project_id=projects.project_id
-          AND r.scope_id=projects.scope_id AND r.principal_id=projects.principal_id AND r.receipt GLOB 'local/*'
-          AND r.reviewed_at IS NULL AND (${uncertain} OR
-            (r.local_hash=? AND ${outstanding} AND r.receipt IS NOT ?
-              AND NOT EXISTS (SELECT 1 FROM project_receipts successor WHERE successor.recheck_of=r.receipt
-                AND successor.action='local_exited_verified/0' AND successor.projection='prepared'))))
+        AND NOT EXISTS (SELECT 1 FROM project_receipts WHERE project_id=projects.project_id
+          AND scope_id=projects.scope_id AND principal_id=projects.principal_id AND receipt GLOB 'local/*'
+          AND reviewed_at IS NULL AND (${uncertain} OR
+            (local_hash=? AND ${needsReview} AND receipt IS NOT ?)))
         AND NOT EXISTS (SELECT 1 FROM conversation_sources s JOIN conversation_sources parent
           ON s.runtime_epoch=parent.runtime_epoch AND s.conversation_id=parent.conversation_id
           WHERE parent.source_type='managed_directory' AND parent.source_id=projects.project_id
@@ -125,7 +126,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
         ON CONFLICT DO NOTHING`)
         .run(...id,digest,Date.now(),fingerprint,name ?? "shell",binding?.generation ?? null,binding?.id ?? null,recheck ?? null,
           evidence?.path ?? fingerprint?.slice(0,12) ?? null,evidence?.before?.slice(0,12) ?? null,evidence?.after.slice(0,12) ?? null,
-          principalId,scopeId,projectId,recheck ?? null,recheck ?? null,fingerprint,binding?.id ?? null,binding?.generation ?? null,
+          principalId,scopeId,projectId,recheck ?? null,recheck ?? null,fingerprint,digest,binding?.id ?? null,binding?.generation ?? null,
           fingerprint,recheck ?? null).changes===1;
     },
     projected(value:string) {

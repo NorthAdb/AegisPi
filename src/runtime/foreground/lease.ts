@@ -1,3 +1,4 @@
+import type { Repair } from "./verification.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Identity } from "../../governance/project-disclosure.ts";
 import { selectChoice } from "../../governance/continuity.ts";
@@ -6,9 +7,10 @@ import { localAccount } from "./shell.ts";
 
 type Lease = Identity & {
   session:string; chatKey:string; submissionId?:number; parent:string; until:number;
-  round?:{request:string;success:string[]}; recheck?:string; retry?:string; halted?:boolean;
+  round?:{request:string;success:string[]}; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
-  repair?:{operation:string;blocked?:boolean;path?:string;request?:string};
+  repairs:Map<string,Repair>;
+  checkEffects?:boolean;
   created:Map<string,string>; pages:Map<string,string>; installed:Map<string,string>;
 };
 // A live login and foreground presence are additional requirements. Neither a
@@ -54,8 +56,8 @@ export function localDirectory(db:DatabaseSync, epoch:string, conversation:strin
 }
 
 // Preparation must not grant tools, replace an active lease, or consume one-shot approval.
-export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string,content:string) {
-  const lease:Lease = {...id,recheck:/^\/recheck ([^\r\n]+)\r?\n/.exec(content)?.[1],session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
+export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string) {
+  const lease:Lease = {...id,repairs:new Map(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
   const valid = () => {
     const choice = validChoice(db,id,lease);
     return choice && (choice.remember || pending.get(db)?.get(parent)===session);

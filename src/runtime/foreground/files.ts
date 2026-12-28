@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { type BigIntStats, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createEditTool, createReadTool, createWriteTool, type EditToolInput } from "@earendil-works/pi-durable/tools";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
@@ -6,7 +6,7 @@ import { checkOrdinaryText, ordinaryPath } from "../../capabilities/workspace/ma
 import { sourceIdentifiers } from "./output.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
-type Evidence = { path:string; version:string; before?:string; after?:string };
+export type Evidence = { path:string; version:string; before?:string; after?:string };
 type Access = {
   root:string;
   secrets():readonly string[];
@@ -44,6 +44,11 @@ function expected(original:string, edits:EditToolInput["edits"]) {
   return crlf ? result.replaceAll("\n","\r\n") : result;
 }
 
+export function fileVersion(stat:BigIntStats) {
+  const entity=[stat.dev,stat.ino,stat.birthtimeNs].join("/");
+  return {entity,version:sha256Hex([entity,stat.size,stat.ctimeNs,stat.mtimeNs].join("/"))};
+}
+
 // The caller grants ordinary project text only. No image, URL, alternate stream or guessed spelling.
 function inspect(root:string, name:string, create:boolean) {
   requireExact(realpathSync.native(root)===root && ordinaryPath(sourceIdentifiers(name)) &&
@@ -57,8 +62,7 @@ function inspect(root:string, name:string, create:boolean) {
     requireExact(!stat.isSymbolicLink() && realpathSync.native(path)===path);
     if (path!==resolve(root,name)) { requireExact(stat.isDirectory()); continue; }
     requireExact(stat.isFile() && stat.nlink===1n && stat.ino && stat.size<=262144n);
-    const entity = [stat.dev,stat.ino,stat.birthtimeNs].join("/");
-    return {entity,version:sha256Hex([entity,stat.size,stat.ctimeNs,stat.mtimeNs].join("/"))};
+    return fileVersion(stat);
   }
   return {entity:"",version:""};
 }

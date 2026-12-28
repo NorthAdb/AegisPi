@@ -48,7 +48,7 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
       put(source,"// user\nconst x=1;");
       put("once.cjs","require('fs').appendFileSync('observed.txt','x');console.error('source.js');process.exitCode=7");
       const edit=(oldText:string,newText:string)=>({name:"edit",arguments:{path:source,edits:[{oldText,newText}]}});
-      const once={name:"shell",arguments:{command:"node once.cjs"}};
+      const once={name:"shell",arguments:{command:"node once.cjs",verification:true}};
       async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][],prefix="") {
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
@@ -76,9 +76,9 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         return data;
       }
       async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string) {
-        const call=shell(command,cwd);
+        const call={name:"shell",arguments:{command,cwd,verification:true}};
         const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
-          [read(path)],[change(path,oldText,newText)],[call]],"/recheck "+JSON.stringify([cwd,command])+"\n");
+          [read(path)],[change(path,oldText,newText)],[call]]);
         assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false],JSON.stringify(results));
         assert(!existsSync(join(root,"unexpected")));
         assert.match(get("unwanted.cjs"),/unwanted/);
@@ -258,10 +258,10 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         const command=tsc+" --noEmit", file="app/main.ts";
         const rounds=await series("buildapp",[
           [shell(win?"Get-ChildItem -Name":"ls -1","app")],[read("app/package.json")],
-          [shell(command,"app"),shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
-          [read(file)],[change(file,"number=value","number=Number(value)")],[shell(command,"app")],
+          [{name:"shell",arguments:{command,cwd:"app",verification:true}},shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
+          [read(file)],[change(file,"number=value","number=Number(value)")],[{name:"shell",arguments:{command,cwd:"app",verification:true}}],
           [shell(tsc,"app")],[shell("node verify.cjs","app")],[shell("node dist/main.js","app")]
-        ],"/recheck "+JSON.stringify(["app",command])+"\n");
+        ]);
         assert.deepEqual(rounds.map(x=>x.failed),[false,false,true,true,true,false,false,false,false,false,false],JSON.stringify(rounds));
         assert(!existsSync(join(root,"unexpected")) && get("unwanted.cjs").includes("unwanted"));
         assert.match(rounds[0]!.text,/package.json/);
@@ -288,7 +288,7 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
           put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
           put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
           put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
-          const broken=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
+          const broken=await repair("pyrepair",python+" -B total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
           assert(broken.diagnostics.stderr.includes("ValueError"));
           const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
           assert.equal(rows.length,3);
@@ -371,7 +371,7 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         assert(dependency.code!==0 && JSON.stringify(dependency.diagnostics).includes("MODULE_NOT_FOUND"),JSON.stringify(dependency));
         assert(!existsSync(join(root,"node_modules")));
         const invalid=await series("missingcwd",[[shell("node unwanted.cjs","absent")]]);
-        assert(invalid[0]!.text.includes("unavailable") && !existsSync(join(root,"unexpected")));
+        assert(invalid[0]!.failed && invalid[0]!.text.includes("Not started") && !existsSync(join(root,"unexpected")));
         put("where.cjs","console.log(process.execPath)");
         const actual=(await run("node where.cjs")).diagnostics.stdout.trim();
         assert.equal(realpathSync.native(actual),realpathSync.native(process.execPath));

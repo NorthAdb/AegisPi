@@ -25,12 +25,13 @@ export type CommandAuthority = {
   current():boolean;
 };
 
-export type CommandInput = {command:string;cwd?:string;timeoutMs?:number};
+export type CommandInput = {command:string;cwd?:string;timeoutMs?:number;verification?:boolean};
 
 // A guard against recognizable mistakes, never a sandbox for same-account code.
 function location(root:string,input:CommandInput,secrets:readonly string[]) {
   const {command,cwd=".",timeoutMs=30000} = input;
-  if (Object.keys(input).some(key=>!["command","cwd","timeoutMs"].includes(key)) ||
+  if (Object.keys(input).some(key=>!["command","cwd","timeoutMs","verification"].includes(key)) ||
+      (input.verification!==undefined && typeof input.verification!=="boolean") ||
       typeof command!=="string" || !command.trim() || Buffer.byteLength(command)>2048 ||
       !Number.isInteger(timeoutMs) || timeoutMs<1 || timeoutMs>120000 ||
       typeof cwd!=="string" || (cwd!=="." && !ordinaryPath(cwd))) throw Error();
@@ -56,7 +57,7 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
   const inspect = ()=>{try {return location(root,input,secrets());} catch {return null;}};
   const cwd = inspect();
   const env = environment("<temporary>");
-  const operation = localOperation(db,call,{binding,version,delegate,command:command ?? null,cwd,timeoutMs,env,interpreter,account,
+  const operation = localOperation(db,call,{binding,version,delegate,command:command ?? null,cwd,timeoutMs,env,interpreter,account,verification:input.verification===true,
     relative:input.cwd ?? ".",result:auth.result?.grantId ?? null},cwd ? {command:command.trim(),cwd:cwd.path} : undefined,auth.recheck);
   function permitted(deliver=false) {
     try {
@@ -69,7 +70,7 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
         {grantId:auth.result.grantId,version})?.disclosureId);
     } catch { return false; }
   }
-  if (!permitted()) return {status:"denied"} as const;
+  if (!permitted() || (auth.recheck && (input.verification!==true || !permitted(true)))) return {status:"denied"} as const;
   if (!operation.admit()) return {status:"blocked",prior:operation.status()} as const;
   const notStarted = () => {
     operation.finish(false,"local_denied_not_started");

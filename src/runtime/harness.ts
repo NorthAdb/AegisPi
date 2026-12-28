@@ -2656,7 +2656,7 @@ export class AegisHostRuntime {
     }
 
     if (local && whenBusy) return {ok:false,httpStatus:403,code:"local_unavailable"};
-    const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id,content);
+    const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id);
     if (local && !lease) return {ok:false,httpStatus:409,code:"local_unavailable"};
     // Check historical diagnostic sources before a new admission. A replay of
     // the same key above only queries the original receipt.

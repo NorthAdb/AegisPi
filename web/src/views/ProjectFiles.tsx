@@ -97,7 +97,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
         <p>账户委托{directory.delegateUntil ? (directory.remember?"凭证有效至 ":"只供下一次接纳，消费或重启即不可复用，凭证最迟到 ")+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
           命令诊断{directory.results && directory.resultUntil ? "限本次选择的任务范围，凭证最迟到 "+new Date(directory.resultUntil).toLocaleString() : "未授权或已失效"}。
           {directory.active ? "当前任务可访问项目文件" : "当前没有可用的前台文件访问"}。</p>
-        {directory.files && <p>需要自动复验时，可在任务首行写 <code>/recheck [".","node verify.cjs"]</code>，换行写任务。限可安全重复的命令，非零后允许读改并原样复验一次。</p>}
+        {directory.files && <p>直接描述目标和限制。Agent 会自行查找验证入口。若发现部分写入或无法确认效果，请先核对相关文件和操作回执。</p>}
         {directory.review && <div role="alert" className="rounded border p-2">
           <p>待核实 · <OperationLabel row={directory.review}/> · {directory.review.operation} · {new Date(directory.review.at).toLocaleString()} · {commandStatus[directory.review.status]}
             {directory.review.code!==undefined && " · 退出码 "+directory.review.code}。请核对文件差异和外部效果。命令还需核实后代进程。确认只处理此回执，不能解除监督失证或恢复旧授权。</p>
@@ -137,7 +137,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
           {page.nextOffset!==null && <button type="button" onClick={()=>void choose("directoryFiles",page.nextOffset!)}>下一页</button>}
         </>}
       </> : preview && trust ? <>
-        <p>允许执行前台命令和项目脚本。程序使用当前账户，可访问项目外文件、其他实例和凭据，改动原典或 Wiki，联网、花费或发布。停止无法撤回已有影响。批量删除、安装、推送和发布等高风险请求会被拒绝，请勿改写命令绕过。</p>
+        <p>允许执行前台命令和项目脚本。普通编译和测试可在本任务内修复后多次复验，可能产生临时文件、构建产物和其他影响。有限检查无法发现所有重复效果。程序使用当前账户，可访问项目外文件、其他实例和凭据，改动原典或 Wiki，联网、花费或发布。停止无法撤回已有影响。批量删除、安装、推送和发布等高风险请求会被拒绝，请勿改写命令绕过。</p>
         <p>向 {preview.target.provider} / {preview.target.modelId} · {preview.target.baseUrl} 使用本次会话的授权绑定。{files?"允许原生工具读写及披露普通文件和差异（含后续版本）":"关闭原生文件工具，程序仍可能访问资料"}{results?"。发送用于定位问题的有限命令诊断（可能含项目外信息）":"。命令结果仅留本机，模型不能自主诊断"}。</p>
         <p className="break-all">{preview.root} · {preview.user} @ {preview.machine} · {preview.interpreter}</p>
         <button type="button" className="min-h-11 rounded-lg border border-line px-3 font-semibold text-accent" onClick={()=>void choose("directoryAllow")}>确认风险并委托{trust==="once"?"本次任务":"此项目（最多 7 天）"}</button>

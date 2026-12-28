@@ -16,7 +16,7 @@ const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
 writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
-const task ='/recheck [".","node --test --test-reporter=tap amount.test.cjs"]\ncheck amount';
+const task ='找出金额计算错误，修复后重新验证，保留原测试。';
 const long = process.argv.includes("--long");
 const pages = Array.from({length:30},(_,i)=>["read",{path:"notes.txt",offset:i+1,limit:1}] as const);
 if (long) writeFileSync(join(root,"notes.txt"),pages.map((_,i)=>"evidence-"+(i+1)).join("\n"));
@@ -53,8 +53,8 @@ try {
       assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='invalid'").get()?.n,0);
     }
     assert(!can("read"));
-    const calls = [...(long ? pages.slice(0,12) : []),["shell",{command:"node --test --test-reporter=tap amount.test.cjs"}],["read",{path:"sum.cjs"}],
-      ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["shell",{command:"node --test --test-reporter=tap amount.test.cjs"}]] as const;
+    const calls = [...(long ? pages.slice(0,12) : []),["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}],["read",{path:"sum.cjs"}],
+      ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}]] as const;
     const stream = await fetch(app.origin+"/api/conversations/"+conversationId+"/events",{headers:{cookie}});
     assert.equal(stream.status,200);
     const reader = stream.body!.getReader();
