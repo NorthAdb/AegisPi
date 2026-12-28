@@ -1,6 +1,6 @@
 import { parseTestArgs } from "../support/cli-helpers.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -1040,6 +1040,10 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       assert.equal(lastRec.markerHits?.["PERSONA_MARKER_V2"] ?? 0, 0, "Revoked persona must not be sent on fresh conv");
 
       // MEMORY.md export: authorized note included, forgotten note & revoked domain excluded!
+      const initial = host.govDb.prepare(`SELECT grant_id FROM source_read_grants
+        WHERE principal_id='owner' AND scope_id='scope:default' AND source_type='memory'
+        AND resource_id='memory:default' AND revoked_at IS NULL`).all();
+      assert.equal(initial.length, 1);
       const grantMem = grantSourceRead(host.govDb, {
         principalId: "owner",
         scopeId: "scope:default",
@@ -1094,8 +1098,14 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       assert.equal(otherMemExport.data.noteCount, 0);
       assert.ok(!otherMemExport.data.markdown.includes("VISIBLE_MEMORY_FACT_1"));
 
-      // Revoke memory domain read grant -> export immediately excludes it!
-      revokeSourceReadGrant(host.govDb, { grantId: grantMem.grant_id, now: fakeNow + 2, reason: "test_revoke" });
+      // The independent installation grant survives withdrawal of the extra grant.
+      assert.ok(revokeSourceReadGrant(host.govDb, { grantId: grantMem.grant_id, now: fakeNow + 2, reason: "test_revoke" }));
+      const remaining = await apiJson<{ markdown: string; noteCount: number }>(
+        web.baseUrl, ownerCookie, "GET", "/api/memory/export",
+      );
+      assert.equal(remaining.data.noteCount, 1);
+      assert.ok(remaining.data.markdown.includes("VISIBLE_MEMORY_FACT_1"));
+      assert.ok(revokeSourceReadGrant(host.govDb, { grantId: String(initial[0]!.grant_id), now: fakeNow + 3, reason: "withdraw_last" }));
       const memExportAfterRevoke = await apiJson<{ markdown: string; noteCount: number }>(
         web.baseUrl,
         ownerCookie,
@@ -1103,6 +1113,7 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
         "/api/memory/export",
       );
       assert.equal(memExportAfterRevoke.data.noteCount, 0);
+      assert.ok(!memExportAfterRevoke.data.markdown.includes("VISIBLE_MEMORY_FACT_1"));
 
       // Verify fake SMTP is still 0 before explicit email approval
       const smtpFinal = await fakeSmtp.stats();
@@ -1134,12 +1145,10 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
     }
 
     // =========================================================================
-    // 3. §4 Upgrade Fixture: Legacy DB reopen + idempotent Migration 10
-    // =========================================================================
+    // ADR-0033: preserve valid same-build state, reject incomplete schema without repair.
     {
-      const dir = path.join(workDir, "s4-upgrade-fixture");
+      const dir = path.join(workDir, "s4-reopen-fixture");
       mkdirSync(dir, { recursive: true });
-      // Create a fresh DB, then drop Migration 10 tables to simulate a pre-UX-Next (24a4bbb) DB!
       const hostInit = await AegisHostRuntime.start(
         createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
       );
@@ -1152,42 +1161,41 @@ async function runSuite(workDir: string): Promise<SuiteResult[]> {
       const epochBefore = hostInit.runtimeEpoch;
       await hostInit.close();
 
-      // Simulate legacy 24a4bbb schema by dropping the Migration 10 tables
-      const rawDb = new DatabaseSync(path.join(dir, "aegis-gov.sqlite"));
-      rawDb.exec(`
-        DROP TABLE IF EXISTS decision_signal_outbox;
-        DROP TABLE IF EXISTS business_decisions;
-        DROP TABLE IF EXISTS routine_drafts;
-        DROP TABLE IF EXISTS personal_todos;
-        DROP TABLE IF EXISTS conversation_runs;
-        DROP TABLE IF EXISTS agent_personas;
-      `);
-      rawDb.close();
+      for (let round = 0; round < 2; round++) {
+        const reopened = await AegisHostRuntime.start(
+          createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
+        );
+        try {
+          assert.equal(reopened.health, "READY");
+          assert.equal(reopened.runtimeEpoch, epochBefore);
+          const scope = reopened.govDb
+            .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
+            .get(epochBefore, convId);
+          assert.equal(scope?.scope_id, "scope:default");
+        } finally { await reopened.close(); }
+      }
 
-      // Reopen #1: Migration 10 runs cleanly, preserves existing conversation & epoch
-      const hostReopen1 = await AegisHostRuntime.start(
+      const file = path.join(dir, "aegis-gov.sqlite");
+      const rawDb = new DatabaseSync(file);
+      try {
+        rawDb.exec(`
+          DROP TABLE decision_signal_outbox;
+          DROP TABLE business_decisions;
+          DROP TABLE routine_drafts;
+          DROP TABLE personal_todos;
+          DROP TABLE conversation_runs;
+          DROP TABLE agent_personas;
+        `);
+      } finally { rawDb.close(); }
+      const damaged = readFileSync(file);
+      await assert.rejects(AegisHostRuntime.start(
         createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
-      );
-      assert.equal(hostReopen1.health, "READY");
-      assert.equal(hostReopen1.runtimeEpoch, epochBefore);
-      const preservedScope = hostReopen1.govDb
-        .prepare("SELECT scope_id FROM conversation_scopes WHERE runtime_epoch = ? AND conversation_id = ?")
-        .get(epochBefore, convId) as { scope_id: string } | undefined;
-      assert.equal(preservedScope?.scope_id, "scope:default");
-      await hostReopen1.close();
-
-      // Reopen #2: Migration 10 is idempotent
-      const hostReopen2 = await AegisHostRuntime.start(
-        createHostConfig({ dataDir: dir, modelBaseUrl: fakeModel.baseUrl, smtpPort: fakeSmtp.smtpPort }),
-      );
-      assert.equal(hostReopen2.health, "READY");
-      assert.equal(hostReopen2.runtimeEpoch, epochBefore);
-      await hostReopen2.close();
-
+      ), /Unsupported governance schema/);
+      assert.deepEqual(readFileSync(file), damaged);
       results.push({
-        id: "UX-4-LEGACY-UPGRADE-FIXTURE",
+        id: "UX-4-SAME-BUILD-REOPEN",
         status: "PASS",
-        summary: "Verified pre-UX-Next paired DB opens cleanly under Migration 10, preserves legacy scopes/epoch, and is idempotent on second reopen.",
+        summary: "Scope and epoch preserved across two reopens. Incomplete schema rejected without repair.",
         evidence: { epochBefore, preservedConversationId: convId },
       });
     }

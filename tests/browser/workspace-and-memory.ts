@@ -260,6 +260,12 @@ try {
   await captureConsole(cdp, out, "reference-result");
 
   if (process.platform === "win32") {
+    const clipboardDir = path.join(root, "clipboard-instance");
+    const init = spawnSync(process.execPath, ["src/index.ts", "--data-dir", clipboardDir, "--initialize-only"], {
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key))),
+      encoding: "utf8", windowsHide: true,
+    });
+    assert.equal(init.status, 0, init.stderr);
     const command = `
       $ErrorActionPreference = 'Stop'
       Add-Type -AssemblyName System.Security
@@ -274,13 +280,13 @@ try {
       if ($env:AEGIS_R14A_CLIPBOARD_MOCKED -ne "yes") { throw 'Clipboard function was not invoked.' }
     `;
     const copy = spawnSync(windowsPowerShellExe(), ["-NoProfile", "-Command", command], {
-      env: { ...process.env, AEGIS_R14A_FIXTURE: root }, encoding: "utf8", windowsHide: true,
+      env: { ...process.env, AEGIS_R14A_FIXTURE: clipboardDir }, encoding: "utf8", windowsHide: true,
     });
     assert.equal(copy.status, 0, copy.stderr);
     assert.equal(copy.stdout.trim(), "Console token copied to the clipboard.");
   }
 
-  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 26, auditCount,
+  console.log(JSON.stringify({ status: "PASS", sqliteVersion: process.versions.sqlite, userVersion: 5000, auditCount,
     physicalRequests: after.totalPhysicalRequests, beforeGrant: stats.totalPhysicalRequests, runs: runs.map((run) => ({ status: run.status, tools: run.tool_calls_count })),
     screenshots: out, browserConfigurations: shots.length }));
 } finally {
