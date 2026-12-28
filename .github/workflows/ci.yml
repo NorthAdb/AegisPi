@@ -568,6 +568,7 @@ jobs:
       - name: 串行执行 v4.1 清单并汇总失败
         shell: pwsh
         run: node tests/check.ts v41 --run
+      - *framework-probe
       - name: Windows 本机管理与配对备份
         shell: pwsh
         if: runner.os == 'Windows'
