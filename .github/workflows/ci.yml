@@ -587,6 +587,13 @@ jobs:
           $node = (Get-Command node.exe).Source
           Copy-Item -LiteralPath $node -Destination $bin
           if ((Get-FileHash $node).Hash -ne (Get-FileHash "$bin\node.exe").Hash) { throw "Node mismatch" }
+          # The M2 tools fixture resolves the pinned npm relative to process.execPath.
+          $nodeDir = Split-Path $node
+          New-Item -ItemType Directory "$bin\node_modules" | Out-Null
+          Copy-Item -LiteralPath "$nodeDir\node_modules\npm" -Destination "$bin\node_modules\npm" -Recurse
+          $npmVersion = & "$bin\node.exe" "$bin\node_modules\npm\bin\npm-cli.js" -v
+          if ($npmVersion -ne '10.9.9') { throw "npm mismatch" }
+          Write-Host "Foreground npm $npmVersion"
           $bin >> $env:GITHUB_PATH
           $py = python -c "import sys; print(sys.base_prefix)"
           $version = python -c "import sys; print('Python%d%d' % sys.version_info[:2])"
