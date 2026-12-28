@@ -12,7 +12,8 @@ import { createProjectAwareEgress } from "../../src/runtime/project-models.ts";
 import { startFakeModelServer } from "../fakes/client.ts";
 import { removeTestScratch } from "../support/scratch.ts";
 
-await continuity();
+await continuity(7);
+await continuity(30);
 for (const unbound of [false,true]) {
 const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
 mkdirSync(path.join(root,"vault"));
@@ -423,7 +424,7 @@ try {
 }
 }
 
-async function continuity() {
+async function continuity(days: 7 | 30) {
   const root = mkdtempSync(path.join(tmpdir(),"aegis-project-disclosure-"));
   const vault = path.join(root,"vault"), data = path.join(root,"data");
   mkdirSync(vault);
@@ -467,14 +468,18 @@ async function continuity() {
       for (const text of excluded) assert.ok(!preview.continuation.preview.includes(text));
       for (const text of fields.slice(3)) assert.ok(!preview.disclosure.preview.includes(text));
       const selection = {mode:"remember",projectId,revision:3,fingerprint:preview.continuation.fingerprint,
-        days:30,includeFuture:true,compaction:true};
+        days,includeFuture:true,compaction:true};
       await api("projects/context",{...id,selection:{...selection,days:1}},409);
       await api("projects/context",{...id,selection});
       await api("projects/context",{...id,selection},409);
+      if (days === 7) {
+        const expiry = (await api("projects/context",id)).context.continuation.permission.expiresAt;
+        assert.equal(expiry, start + 7 * day);
+      }
       assert.equal((await fake.stats()).totalPhysicalRequests,0);
     } finally { await first.close(); }
 
-    const next = await openCognitiveFixture(data,vault,fake.baseUrl,undefined,{now:start+8*day,handoff:true});
+    const next = await openCognitiveFixture(data,vault,fake.baseUrl,undefined,{now:days===7 ? start+7*day-1 : start+8*day,handoff:true});
     try {
       origin = next.origin;
       const login = await fetch(origin+"/api/auth/login",{method:"POST",headers:{origin,"content-type":"application/json"},
@@ -509,6 +514,19 @@ async function continuity() {
       const id = await link(projectId,4);
       await turn(id,[]);
       const use = (revision:number) => ({mode:"reuse",projectId,revision});
+      if (days === 7) {
+        await api("projects/context",{...id,selection:use(5)});
+        const expiry = start + 7 * day;
+        for (const offset of [-1,0,1]) {
+          assert.equal(projectToolAllowed(db,id.runtimeEpoch,id.conversationId,owner,expiry+offset),offset<0);
+        }
+        await next.tick(expiry + 1);
+        const after = await link(projectId,5);
+        await api("projects/context",{...after,selection:use(6)},409);
+        await turn(after,[]);
+        console.log("PASS simulated seven-day expiry, cold reuse denied, no project markers");
+        return;
+      }
       await api("projects/context",{...id,selection:use(5)});
       const current = (await api("projects/context",id)).context.continuation;
       assert.ok(current.active && current.compression && current.permission.includeFuture);
