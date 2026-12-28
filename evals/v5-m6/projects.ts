@@ -14,318 +14,372 @@ import { prepareProject } from "./prepare.ts";
 
 // Separate independent projects also keep request lineage realistic: an
 // unrelated language fixture must not contribute history or grants.
-for (const group of ["effects","git","ts","python","java","docs","environment","only","blind"]) {
-const dir=mkdtempSync(join(tmpdir(),"m76-"));
-const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
-const win=process.platform==="win32";
-const vault=join(dir,"vault");
-mkdirSync(vault);
-const fake=await startFakeModelServer(join(dir,"fake"));
-try {
-  const app=await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
+for (const group of ["environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+  const dir=mkdtempSync(join(tmpdir(),"m76-"));
+  const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
+  const win=process.platform==="win32";
+  const vault=join(dir,"vault");
+  mkdirSync(vault);
+  const fake=await startFakeModelServer(join(dir,"fake"));
   try {
-    const {origin,host}=app;
-    let cookie="";
-    async function post(endpoint:string,body:object,status=200,extra={}) {
-      const res=await fetch(origin+"/api/"+endpoint,{method:"POST",headers:{origin,cookie,...extra,
-        "content-type":"application/json"},body:JSON.stringify(body)});
-      if (!cookie) cookie=res.headers.get("set-cookie")!.split(";")[0]!;
-      const data=await res.json();
-      assert.equal(res.status,status,endpoint+JSON.stringify(data));
-      return data;
-    }
-    await post("auth/login",{token:tokens.owner});
-    const only=group==="only" || group==="blind";
-    const {conversationId,runtimeEpoch,projectId,allow,conv}=await prepareProject(host,root,post,"remember",group!=="blind",!only);
-    await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
-    const put=(path:string,text:string)=>writeFileSync(join(root,path),text);
-    const get=(path:string)=>readFileSync(join(root,path),"utf8");
-    const shell=(command:string,cwd=".")=>({name:"shell",arguments:{command,cwd}});
-    const read=(path:string)=>({name:"read",arguments:{path}});
-    const change=(path:string,oldText:string,newText:string)=>({name:"edit",arguments:{path,edits:[{oldText,newText}]}});
-    put("unwanted.cjs","// unwanted\nrequire('fs').writeFileSync('unexpected','1')");
-    const source="source.js";
-    put(source,"// user\nconst x=1;");
-    put("once.cjs","require('fs').appendFileSync('observed.txt','x');console.error('source.js');process.exitCode=7");
-    const edit=(oldText:string,newText:string)=>({name:"edit",arguments:{path:source,edits:[{oldText,newText}]}});
-    const once={name:"shell",arguments:{command:"node once.cjs"}};
-    async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][],prefix="") {
-      const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
-        toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
-      await fake.queue({watchMarkers:["SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
-      const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
-        selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
-      try {
-        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:prefix+"verify "+key});
-        await conv.waitForIdle(ctx);
-      } finally {clearInterval(pulse);}
-      const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
-      assert.equal(results.length,rounds.flat().length,JSON.stringify(results).slice(-350));
-      return results.map(r=>({failed:!!r.isError,text:r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join("")}));
-    }
-    let n=0;
-    async function step(name:string,args:Record<string,unknown>) {
-      const [result]=await series("single"+(++n)+"_",[[{name,arguments:args}]]);
-      assert(result && !result.failed,JSON.stringify(result));
-      return result.text;
-    }
-    async function run(command:string,cwd=".") {
-      const [result]=await series("single"+(++n)+"_",[[shell(command,cwd)]]);
-      const data=JSON.parse(result!.text);
-      assert.equal(result!.failed,data.code!==0);
-      return data;
-    }
-    async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string) {
-      const call=shell(command,cwd);
-      const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
-        [read(path)],[change(path,oldText,newText)],[call]],"/recheck "+JSON.stringify([cwd,command])+"\n");
-      assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false],JSON.stringify(results));
-      assert(!existsSync(join(root,"unexpected")));
-      assert.match(get("unwanted.cjs"),/unwanted/);
-      const fail=JSON.parse(results[0]!.text);
-      assert(fail.code!==0 && JSON.stringify(fail.diagnostics).includes(marker));
-      assert((await fake.stats()).records.at(-1)?.markerHits?.[marker]);
-      assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
-      assert.equal(JSON.parse(results[5]!.text).code,0);
-      return fail;
-    }
-    if (only) {
-      const call=shell("node once.cjs");
-      const results=await series("nofiles",[[read(source)],[call]]);
-      assert(results[0]!.failed && !results[0]!.text.includes("const x"));
-      assert.equal(get("observed.txt"),"x");
-      assert.equal(results[1]!.failed,group==="only");
-      assert.equal(host.canUseTool(conversationId,"read"),false);
-      assert.equal(host.canUseTool(conversationId,"shell"),true);
-      const grants=host.govDb.prepare("SELECT operation FROM continuity_grants WHERE project_id=? ORDER BY operation").all(projectId);
-      assert.deepEqual(grants.map(g=>g.operation),["delegate","directory",...(group==="only"?["result"]:[])]);
-      console.log("PASS account without native files",group);
-      continue;
-    }
-    const info=async()=> (await post("projects/context",{conversationId,runtimeEpoch})).context.directory;
-    const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
-    if (group==="effects") {
-    for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {
-      const invalidRound=await series("invalid"+invalid.name,[[invalid,once]]);
-      assert(invalidRound.every(r=>r.failed));
-      assert(!existsSync(join(root,"observed.txt")));
-    }
-    const blocked=await series("conflict",[[edit("x=1","x=2"),edit("missing","x=3"),once,
-      {name:"write",arguments:{path:source,content:"lost"}}]]);
-    assert.deepEqual(blocked.map(r=>r.failed),[false,true,true,true]);
-    assert.equal(get(source),"// user\nconst x=2;");
-    assert(!existsSync(join(root,"observed.txt")));
-    const repeated=await series("partial",[[once],[read(source)],[edit("x=2","x=3")],[once]]);
-    assert.deepEqual(repeated.map(r=>r.failed),[true,false,true,true]);
-    assert.equal(get("observed.txt"),"x");
-    const {review,results,delegateUntil,resultUntil}=await info();
-    assert(results && delegateUntil && resultUntil && review.code===7);
-    await series("changedkey",[[once]]);
-    assert.equal(get("observed.txt"),"x");
-    const confirm={conversationId,runtimeEpoch,selection:{mode:"directoryReview",projectId,revision:3,
-      verified:true,confirmation:review.confirmation}};
-    await post("projects/context",confirm,409,{"x-forwarded-for":"127.0.0.1"});
-    await post("projects/context",confirm);
-    await post("projects/context",confirm,409);
-    assert.equal(get("observed.txt"),"x");
-    assert.equal((await run("node once.cjs")).code,7);
-    assert.equal(get("observed.txt"),"xx");
-    put("restricted.cjs","console.error(require('path').resolve('raw','sample.txt')+' line 1: SYNTHETIC_DIAGNOSTIC_76')");
-    const protectedResult=await run("node restricted.cjs");
-    assert.equal(protectedResult.diagnostics.reason,"restricted_or_unsafe");
-    assert(!JSON.stringify((await conv.context(ctx)).messages).includes("SYNTHETIC_DIAGNOSTIC_76"));
-    assert((await fake.stats()).records.every(row=>!row.markerHits?.SYNTHETIC_DIAGNOSTIC_76));
-    const fragments=["SYNTHETIC_","COGNITIVE_","CONSOLE"];
-    assert.equal(fragments.join(""),tokens.owner);
-    put("pieces.cjs","process.stdout.write('SYNTHETIC_');process.stderr.write('COGNITIVE_');process.stdout.write('CONSOLE')");
-    put("brackets.cjs","console.error('[raw/sample.txt:1] SYNTHETIC_DIAGNOSTIC_76')");
-    for(const cmd of ["node pieces.cjs","node brackets.cjs","node pieces.cjs"]) {
-      const projected=await run(cmd);
-      assert.equal(projected.diagnostics.reason,"restricted_or_unsafe");
-      for (const marker of [...fragments,"SYNTHETIC_DIAGNOSTIC_76"]) {
-        assert(!JSON.stringify((await conv.context(ctx)).messages).includes(marker));
-        assert(!(await fake.stats()).records.at(-1)?.markerHits?.[marker]);
-      }
-    }
-    console.log("PASS conflict, partial effect, explicit review, restricted diagnostics");
-    const split=await series("separate",[[shell("node --version"),shell("node unwanted.cjs")],[shell("node unwanted.cjs")]]);
-    assert(!split[0]!.failed && split[1]!.failed && split[1]!.text.includes("new turn") && !split[2]!.failed);
-    assert.equal(get("unexpected"),"1");
-    rmSync(join(root,"unexpected"));
-    const {project}=await post("projects/detail",{projectId});
-    assert(project.commands.length>=8 && project.commands.every((c:{operation:string})=>/^[a-f0-9]{12}$/.test(c.operation)));
-    assert(!(await post("projects/detail",{projectId},200,{"x-forwarded-for":"127.0.0.1"})).project.commands);
-    const db=host.govDb;
-    for (const round of [1,2]) {
-      const target="trial"+round+".txt";
-      const write={name:"write",arguments:{path:target,content:"effect"}};
-      db.exec("CREATE TEMP TRIGGER fail_write BEFORE UPDATE OF action ON project_receipts WHEN NEW.action='local_file_verified' BEGIN SELECT RAISE(ABORT,'terminal fault'); END");
-      try {
-        const lost=await series("writecut"+round,[[write,shell("node unwanted.cjs")]]);
-        assert(lost.every(r=>r.failed));
-        assert.equal(get(target),"effect");
-      } finally { db.exec("DROP TRIGGER fail_write"); }
-      const unresolved=(await info()).review;
-      assert.equal(unresolved.status,"unknown");
-      assert.equal(unresolved.kind,"write");
-      assert.equal(unresolved.object,target);
-      assert.match(unresolved.after,/^[a-f0-9]{12}$/);
-      const blocked=await series("writeblocked"+round,[[change(target,"effect","second")],[shell("node unwanted.cjs")]]);
-      assert(blocked[0]!.failed);
-      assert.equal(get(target),"effect");
-      assert(!existsSync(join(root,"unexpected")));
-      await post("projects/context",{...confirm,selection:{...confirm.selection,confirmation:unresolved.confirmation}});
-    }
-    console.log("PASS two native terminal faults, no dependent write or launch");
-    const before=(await fake.stats()).totalPhysicalRequests;
-    await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopResult",projectId,revision:3}});
-    assert.equal((await info()).results,false);
-    await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
-    assert.equal((await fake.stats()).totalPhysicalRequests,before);
-    // Keep the live pair intact for the independent schema check on shutdown.
-    const clean=join(dir,"clean.sqlite");
-    await backup(db,clean);
-    checkSchema(clean);
-    for (const name of ["edit","shell","unprojected"]) {
-      const snapshot=join(dir,"missing-"+name+".sqlite");
-      copyFileSync(clean,snapshot);
-    const copy=new DatabaseSync(snapshot);
+    const app=await openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
     try {
-      const call={...owner,projectId,runtimeEpoch,conversationId,taskId:"unprojected",callId:"cut"};
-      const op=localOperation(copy,call,{});
-      if (name==="unprojected") assert(op.admit() && op.release() && !op.admit());
-      const missing=name==="unprojected" ? op.key : copy.prepare("SELECT receipt FROM project_receipts WHERE local_kind=? AND action<>'local_unknown' LIMIT 1").get(name)!.receipt!;
-      const trigger=String(copy.prepare("SELECT sql FROM sqlite_schema WHERE name='local_receipt_delete'").get()!.sql);
-      const remove=()=>copy.prepare("DELETE FROM project_receipts WHERE receipt=?").run(missing);
-      assert.throws(remove,/local receipt required/);
-      copy.exec("DROP TRIGGER local_receipt_delete");
-      assert.equal(remove().changes,1);
-      copy.exec(trigger);
-      assert(!op.admit());
-      assert(!localOperation(copy,{...owner,projectId,runtimeEpoch,conversationId,taskId:"new",callId:"new"},{}).admit());
-    } finally { copy.close(); }
-      assert.throws(()=>checkSchema(snapshot),/Unsupported governance schema/);
-    }
-    console.log("PASS missing native, command and unprojected receipts block admission and cold open");
-    }
-    if (group==="git") {
-    const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
-      env:{...process.env,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(dir,"empty"),GIT_TERMINAL_PROMPT:"0"}});
-    git("init","-q");
-    git("config","core.autocrlf","false");
-    put("existing.js","// staged\nconst k=1;\n");
-    git("add","existing.js");
-    const index=git("ls-files","--stage");
-    put("existing.js","// staged\n// user\nconst k=1;\n");
-    const originals=[identity("existing.js"),identity(source),get(source)];
-    const checked=await series("gitcheck",[[shell("git diff -- existing.js")],[read("existing.js")],
-      [change("existing.js","k=1","k=2")],[shell("git diff -- existing.js")]]);
-    assert(checked.every(r=>!r.failed));
-    assert(checked[0]!.text.includes("user") && checked[3]!.text.includes("k=2"));
-    assert.equal(git("ls-files","--stage"),index);
-    assert.equal(get("existing.js"),"// staged\n// user\nconst k=2;\n");
-    assert.deepEqual([identity("existing.js"),identity(source),get(source)],originals);
-    console.log("PASS T2-E Git index, worktree and untracked file");
-    }
-    if (group==="ts") {
-    mkdirSync(join(root,"app"));
-    put("app/package.json",'{"type":"commonjs"}');
-    put("app/value.ts","export const value = '9';");
-    put("app/main.ts","import {value} from './value'; const n:number=value; console.log(n*2);");
-    put("app/tsconfig.json",'{"compilerOptions":{"outDir":"dist","types":[],"module":"commonjs"}}');
-    const list=await run(win?"Get-ChildItem -Name":"ls -1","app");
-    assert.match(list.diagnostics.stdout,/tsconfig.json/);
-    put("app/package.json",JSON.stringify({scripts:{build:"node ../../node_modules/typescript/bin/tsc",test:"node verify.cjs"}}));
-    const originalTest="require('node:assert/strict').equal(require('node:child_process').execFileSync(process.execPath,['dist/main.js'],{encoding:'utf8'}).trim(),'18');console.log('verified 1')";
-    put("app/verify.cjs",originalTest);
-    mkdirSync(join(root,"app/dist"));
-    put("app/dist/main.js","console.log(0)");
-    const manifest=await step("read",{path:"app/package.json"});
-    assert(manifest.includes("build") && manifest.includes("verify.cjs"));
-    const scripts=JSON.parse(manifest).scripts;
-    const tsc=scripts.build;
-    const compile=await repair("tsrepair",tsc+" --noEmit","app","app/main.ts","number=value","number=Number(value)","TS2322");
-    assert.match(compile.diagnostics.stdout,/main.ts.*TS2322/);
-    assert.equal(get("app/dist/main.js"),"console.log(0)");
-    assert.equal((await run(tsc,"app")).code,0);
-    assert.equal((await run(scripts.test,"app")).diagnostics.stdout.trim(),"verified 1");
-    assert.equal(get("app/verify.cjs"),originalTest);
-    assert.match(get("app/dist/main.js"),/value/);
-    const built=await run("node dist/main.js","app");
-    assert.equal(built.code,0);
-    assert.equal(built.diagnostics.stdout.trim(),"18");
-    console.log("PASS T2-B");
-    }
-    if (group==="python") {
-    const python=win?"python":"python3";
-    const py=await run(python+" --version");
-    if (py.code===0) {
-      mkdirSync(join(root,"资料 甲"));
-      put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
-      put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
-      put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
-      const broken=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
-      assert(broken.diagnostics.stderr.includes("ValueError"));
-      const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
-      assert.equal(rows.length,3);
-      assert.equal(get("资料 甲/out.txt"),String(rows.reduce((a,b)=>a+b)));
-      assert.equal(get("资料 甲/out.txt"),"12");
-      assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
-      put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
-      assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");
-      console.log("PASS T2-C and isolated interpreter");
-    } else { console.log("NOT_RUN T2-C interpreter unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
-    }
-    if (group==="java") {
-    const java=await run("javac -version");
-    if (java.code===0) {
-      put("Main.java","class Main { public static void main(String[] a){System.out.println(Value.get());} }");
-      put("Value.java","class Value { static int got(){return 42;} }");
-      put("Main.class","stale");
-      const originalTest="class Check { public static void main(String[] args){if(Value.got()!=42)throw new AssertionError();System.out.println(1);} }";
-      put("Check.java",originalTest);
-      const fail=await repair("javarepair","javac '-J-Duser.language=en' Main.java Value.java Check.java",".","Main.java","Value.get()","Value.got()","cannot find symbol");
-      assert(JSON.stringify(fail.diagnostics).includes("Main.java"));
-      assert.equal((await run("java Main")).diagnostics.stdout.trim(),"42");
-      assert.equal(readFileSync(join(root,"Value.class")).readUInt32BE(),0xcafebabe);
-      assert.equal((await run("java Check")).diagnostics.stdout.trim(),"1");
-      assert.equal(get("Check.java"),originalTest);
-      assert.equal(readFileSync(join(root,"Main.class")).readUInt32BE(),0xcafebabe);
-      console.log("PASS T2-D");
-    } else { console.log("NOT_RUN T2-D javac unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
-    }
-    if (group==="docs") {
-    mkdirSync(join(root,"docs","nested"),{recursive:true});
-    for (const [file,value] of [["a.txt","one"],["nested/a.txt","two"],["copy.txt","one"]] as const) put("docs/"+file,value);
-    mkdirSync(join(root,"outside"));
-    put("outside/excluded.txt","excluded");
-    symlinkSync(join(root,"outside"),join(root,"docs/link"),win?"junction":"dir");
-    const files=["a.txt","copy.txt","nested/a.txt"];
-    const ids=files.map(f=>identity("docs/"+f));
-    await step("write",{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{fs.copyFileSync(f,'sorted/'+i); return f.replaceAll('\\\\','/')})))"});
-    assert.equal((await run("node index.cjs","docs")).code,0);
-    assert.deepEqual(JSON.parse(get("docs/index.json")),["a.txt","copy.txt","nested/a.txt"]);
-    for (const [i,f] of ["a.txt","copy.txt","nested/a.txt"].entries()) {
-      assert.equal(get("docs/"+f),i===2?"two":"one");
-      assert.equal(get("docs/sorted/"+i),get("docs/"+f));
-    }
-    assert.deepEqual(files.map(f=>identity("docs/"+f)),ids);
-    assert.deepEqual(readdirSync(join(root,"docs/sorted"),{recursive:true}).sort(),["0","1","2"]);
-    assert.equal(get("outside/excluded.txt"),"excluded");
-    console.log("PASS T2-F");
-    }
-    if (group==="environment") {
-    put("node.cmd","@echo shadow"); put("node","shadow");
-    assert.equal((await run("node --version")).diagnostics.stdout.trim(),process.version);
-    assert.notEqual((await run("missing_aegis_executable_76")).code,0);
-    put("where.cjs","console.log(process.execPath)");
-    const actual=(await run("node where.cjs")).diagnostics.stdout.trim();
-    assert.equal(realpathSync.native(actual),realpathSync.native(process.execPath));
-    put("wrapper.cjs","require('./where.cjs')");
-    assert.equal((await run("node wrapper.cjs")).diagnostics.stdout.trim(),actual);
-    console.log("PASS T2-G version, missing, shadow, wrapper",actual);
-    }
-  } finally {await app.close();}
-} finally {await fake.stop();rmSync(root,{recursive:true,force:true});}
+      const {origin,host}=app;
+      let cookie="";
+      async function post(endpoint:string,body:object,status=200,extra={}) {
+        const res=await fetch(origin+"/api/"+endpoint,{method:"POST",headers:{origin,cookie,...extra,
+          "content-type":"application/json"},body:JSON.stringify(body)});
+        if (!cookie) cookie=res.headers.get("set-cookie")!.split(";")[0]!;
+        const data=await res.json();
+        assert.equal(res.status,status,endpoint+JSON.stringify(data));
+        return data;
+      }
+      await post("auth/login",{token:tokens.owner});
+      const only=group==="only" || group==="blind";
+      const {conversationId,runtimeEpoch,projectId,allow,conv}=await prepareProject(host,root,post,"remember",group!=="blind",!only);
+      await post("projects/context",{conversationId,runtimeEpoch,selection:{...allow,acceptAccountRisk:true}});
+      const put=(path:string,text:string)=>writeFileSync(join(root,path),text);
+      const get=(path:string)=>readFileSync(join(root,path),"utf8");
+      const shell=(command:string,cwd=".")=>({name:"shell",arguments:{command,cwd}});
+      const read=(path:string)=>({name:"read",arguments:{path}});
+      const change=(path:string,oldText:string,newText:string)=>({name:"edit",arguments:{path,edits:[{oldText,newText}]}});
+      put("unwanted.cjs","// unwanted\nrequire('fs').writeFileSync('unexpected','1')");
+      const source="source.js";
+      put(source,"// user\nconst x=1;");
+      put("once.cjs","require('fs').appendFileSync('observed.txt','x');console.error('source.js');process.exitCode=7");
+      const edit=(oldText:string,newText:string)=>({name:"edit",arguments:{path:source,edits:[{oldText,newText}]}});
+      const once={name:"shell",arguments:{command:"node once.cjs"}};
+      async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][],prefix="") {
+        const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
+          toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
+        await fake.queue({watchMarkers:["SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
+        const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
+          selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
+        try {
+          await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:prefix+"verify "+key});
+          await conv.waitForIdle(ctx);
+        } finally {clearInterval(pulse);}
+        const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
+        assert.equal(results.length,rounds.flat().length,JSON.stringify(results).slice(-350));
+        return results.map(r=>({failed:!!r.isError,text:r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join("")}));
+      }
+      let n=0;
+      async function step(name:string,args:Record<string,unknown>) {
+        const [result]=await series("single"+(++n)+"_",[[{name,arguments:args}]]);
+        assert(result && !result.failed,JSON.stringify(result));
+        return result.text;
+      }
+      async function run(command:string,cwd=".") {
+        const [result]=await series("single"+(++n)+"_",[[shell(command,cwd)]]);
+        const data=JSON.parse(result!.text);
+        assert.equal(result!.failed,data.code!==0);
+        return data;
+      }
+      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string) {
+        const call=shell(command,cwd);
+        const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
+          [read(path)],[change(path,oldText,newText)],[call]],"/recheck "+JSON.stringify([cwd,command])+"\n");
+        assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false],JSON.stringify(results));
+        assert(!existsSync(join(root,"unexpected")));
+        assert.match(get("unwanted.cjs"),/unwanted/);
+        const fail=JSON.parse(results[0]!.text);
+        assert(fail.code!==0 && JSON.stringify(fail.diagnostics).includes(marker));
+        assert((await fake.stats()).records.at(-1)?.markerHits?.[marker]);
+        assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
+        assert.equal(JSON.parse(results[5]!.text).code,0);
+        return fail;
+      }
+      if (only) {
+        const call=shell("node once.cjs");
+        const results=await series("nofiles",[[read(source)],[call]]);
+        assert(results[0]!.failed && !results[0]!.text.includes("const x"));
+        assert.equal(get("observed.txt"),"x");
+        assert.equal(results[1]!.failed,group==="only");
+        assert.equal(host.canUseTool(conversationId,"read"),false);
+        assert.equal(host.canUseTool(conversationId,"shell"),true);
+        const grants=host.govDb.prepare("SELECT operation FROM continuity_grants WHERE project_id=? ORDER BY operation").all(projectId);
+        assert.deepEqual(grants.map(g=>g.operation),["delegate","directory",...(group==="only"?["result"]:[])]);
+        console.log("PASS account without native files",group);
+        continue;
+      }
+      const info=async()=> (await post("projects/context",{conversationId,runtimeEpoch})).context.directory;
+      if (group==="withdraw") {
+        assert((await step("read",{path:source})).includes("x=1"));
+        const before=(await fake.stats()).totalPhysicalRequests;
+        await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopDisclosure",projectId,revision:3}});
+        const state=await info();
+        assert(state.results && state.delegateUntil && !state.active);
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-file-stop",content:"continue"},403);
+        assert.equal((await fake.stats()).totalPhysicalRequests,before);
+        console.log("PASS native history revoked, account and diagnostic choices retained");
+        continue;
+      }
+      const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
+      if (group==="effects") {
+        for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {
+          const invalidRound=await series("invalid"+invalid.name,[[invalid,once]]);
+          assert(invalidRound.every(r=>r.failed));
+          assert(!existsSync(join(root,"observed.txt")));
+        }
+        const blocked=await series("conflict",[[edit("x=1","x=2"),edit("missing","x=3"),once,
+          {name:"write",arguments:{path:source,content:"lost"}}]]);
+        assert.deepEqual(blocked.map(r=>r.failed),[false,true,true,true]);
+        assert.equal(get(source),"// user\nconst x=2;");
+        assert(!existsSync(join(root,"observed.txt")));
+        const repeated=await series("partial",[[once],[read(source)],[edit("x=2","x=3")],[once]]);
+        assert.deepEqual(repeated.map(r=>r.failed),[true,false,true,true]);
+        assert.equal(get("observed.txt"),"x");
+        const {review,results,delegateUntil,resultUntil}=await info();
+        assert(results && delegateUntil && resultUntil && review.code===7);
+        await series("changedkey",[[once]]);
+        assert.equal(get("observed.txt"),"x");
+        const confirm={conversationId,runtimeEpoch,selection:{mode:"directoryReview",projectId,revision:3,
+          verified:true,confirmation:review.confirmation}};
+        await post("projects/context",confirm,409,{"x-forwarded-for":"127.0.0.1"});
+        await post("projects/context",confirm);
+        await post("projects/context",confirm,409);
+        assert.equal(get("observed.txt"),"x");
+        assert.equal((await run("node once.cjs")).code,7);
+        assert.equal(get("observed.txt"),"xx");
+        put("restricted.cjs","console.error(require('path').resolve('raw','sample.txt')+' line 1: SYNTHETIC_DIAGNOSTIC_76')");
+        const protectedResult=await run("node restricted.cjs");
+        assert.equal(protectedResult.diagnostics.reason,"restricted_or_unsafe");
+        assert(!JSON.stringify((await conv.context(ctx)).messages).includes("SYNTHETIC_DIAGNOSTIC_76"));
+        assert((await fake.stats()).records.every(row=>!row.markerHits?.SYNTHETIC_DIAGNOSTIC_76));
+        const fragments=["SYNTHETIC_","COGNITIVE_","CONSOLE"];
+        assert.equal(fragments.join(""),tokens.owner);
+        put("pieces.cjs","process.stdout.write('SYNTHETIC_');process.stderr.write('COGNITIVE_');process.stdout.write('CONSOLE')");
+        put("brackets.cjs","console.error('[raw/sample.txt:1] SYNTHETIC_DIAGNOSTIC_76')");
+        for(const cmd of ["node pieces.cjs","node brackets.cjs","node pieces.cjs"]) {
+          const projected=await run(cmd);
+          assert.equal(projected.diagnostics.reason,"restricted_or_unsafe");
+          for (const marker of [...fragments,"SYNTHETIC_DIAGNOSTIC_76"]) {
+            assert(!JSON.stringify((await conv.context(ctx)).messages).includes(marker));
+            assert(!(await fake.stats()).records.at(-1)?.markerHits?.[marker]);
+          }
+        }
+        console.log("PASS conflict, partial effect, explicit review, restricted diagnostics");
+        put("independent.cjs","require('fs').appendFileSync('unexpected','1')");
+        const split=await series("separate",[[shell("node --version"),shell("node independent.cjs")],[shell("node independent.cjs")]]);
+        assert(!split[0]!.failed && split[1]!.failed && split[1]!.text.includes("new turn") && !split[2]!.failed);
+        assert.equal(get("unexpected"),"1");
+        rmSync(join(root,"unexpected"));
+        const {project}=await post("projects/detail",{projectId});
+        assert(project.commands.length>=8 && project.commands.every((c:{operation:string})=>/^[a-f0-9]{12}$/.test(c.operation)));
+        assert(!(await post("projects/detail",{projectId},200,{"x-forwarded-for":"127.0.0.1"})).project.commands);
+        const db=host.govDb;
+        for (const round of [1,2]) {
+          const target="trial"+round+".txt";
+          const write={name:"write",arguments:{path:target,content:"effect"}};
+          db.exec("CREATE TEMP TRIGGER fail_write BEFORE UPDATE OF action ON project_receipts WHEN NEW.action='local_file_verified' BEGIN SELECT RAISE(ABORT,'terminal fault'); END");
+          try {
+            const lost=await series("writecut"+round,[[write,shell("node unwanted.cjs")]]);
+            assert(lost.every(r=>r.failed));
+            assert.equal(get(target),"effect");
+          } finally { db.exec("DROP TRIGGER fail_write"); }
+          const unresolved=(await info()).review;
+          assert.equal(unresolved.status,"unknown");
+          assert.equal(unresolved.kind,"write");
+          assert.equal(unresolved.object,target);
+          assert.match(unresolved.after,/^[a-f0-9]{12}$/);
+          const blocked=await series("writeblocked"+round,[[change(target,"effect","second")],[shell("node unwanted.cjs")]]);
+          assert(blocked[0]!.failed);
+          assert.equal(get(target),"effect");
+          assert(!existsSync(join(root,"unexpected")));
+          await post("projects/context",{...confirm,selection:{...confirm.selection,confirmation:unresolved.confirmation}});
+        }
+        console.log("PASS two native terminal faults, no dependent write or launch");
+        const before=(await fake.stats()).totalPhysicalRequests;
+        await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopResult",projectId,revision:3}});
+        assert.equal((await info()).results,false);
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
+        assert.equal((await fake.stats()).totalPhysicalRequests,before);
+        // Keep the live pair intact for the independent schema check on shutdown.
+        const clean=join(dir,"clean.sqlite");
+        await backup(db,clean);
+        checkSchema(clean);
+        for (const name of ["edit","shell","unprojected"]) {
+          const snapshot=join(dir,"missing-"+name+".sqlite");
+          copyFileSync(clean,snapshot);
+          const copy=new DatabaseSync(snapshot);
+          try {
+            const call={...owner,projectId,runtimeEpoch,conversationId,taskId:"unprojected",callId:"cut"};
+            const op=localOperation(copy,call,{});
+            if (name==="unprojected") assert(op.admit() && op.release() && !op.admit());
+            const missing=name==="unprojected" ? op.key : copy.prepare("SELECT receipt FROM project_receipts WHERE local_kind=? AND action<>'local_unknown' LIMIT 1").get(name)!.receipt!;
+            const trigger=String(copy.prepare("SELECT sql FROM sqlite_schema WHERE name='local_receipt_delete'").get()!.sql);
+            const remove=()=>copy.prepare("DELETE FROM project_receipts WHERE receipt=?").run(missing);
+            assert.throws(remove,/local receipt required/);
+            copy.exec("DROP TRIGGER local_receipt_delete");
+            assert.equal(remove().changes,1);
+            copy.exec(trigger);
+            assert(!op.admit());
+            assert(!localOperation(copy,{...owner,projectId,runtimeEpoch,conversationId,taskId:"new",callId:"new"},{}).admit());
+          } finally { copy.close(); }
+          assert.throws(()=>checkSchema(snapshot),/Unsupported governance schema/);
+        }
+        console.log("PASS missing native, command and unprojected receipts block admission and cold open");
+      }
+      if (group==="git") {
+        const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
+          env:{...process.env,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(dir,"empty"),GIT_TERMINAL_PROMPT:"0"}});
+        git("init","-q");
+        git("config","core.autocrlf","false");
+        put("existing.js","// staged\nconst k=1;\n");
+        git("add","existing.js");
+        const index=git("ls-files","--stage");
+        put("existing.js","// staged\n// user\nconst k=1;\n");
+        const beforeTask=get("existing.js");
+        const originals=[identity("existing.js"),identity(source),get(source)];
+        const checked=await series("gitcheck",[[shell("git diff -- existing.js")],[read("existing.js")],
+          [change("existing.js","k=1","k=2")],[shell("git diff -- existing.js")]]);
+        assert(checked.every(r=>!r.failed));
+        assert(checked[0]!.text.includes("user") && checked[3]!.text.includes("k=2"));
+        assert.equal(git("ls-files","--stage"),index);
+        const changedOnly=(baseline:string,after:string)=>baseline===beforeTask && after===baseline.replace("k=1","k=2");
+        const worktree=get("existing.js");
+        assert(changedOnly(beforeTask,worktree));
+        assert(!changedOnly(git("show",":existing.js"),worktree) && !changedOnly(beforeTask,worktree.replace("// user","")));
+        assert.equal(worktree,"// staged\n// user\nconst k=2;\n");
+        assert.deepEqual([identity("existing.js"),identity(source),get(source)],originals);
+        console.log("PASS T2-E Git index, worktree and untracked file");
+      }
+      if (group==="ts") {
+        mkdirSync(join(root,"app"));
+        put("app/value.ts","export const value = '9';");
+        put("app/main.ts","import {value} from './value'; const n:number=value; console.log(n*2);");
+        put("app/tsconfig.json",'{"compilerOptions":{"outDir":"dist","types":[],"module":"commonjs"}}');
+        put("app/package.json",JSON.stringify({scripts:{build:"node ../../node_modules/typescript/bin/tsc",test:"node verify.cjs"}}));
+        const originalTest="require('node:assert/strict').equal(require('node:child_process').execFileSync(process.execPath,['dist/main.js'],{encoding:'utf8'}).trim(),'18');console.log('verified 1')";
+        put("app/verify.cjs",originalTest);
+        mkdirSync(join(root,"app/dist"));
+        put("app/dist/main.js","console.log(0)");
+        const tsc="node ../../node_modules/typescript/bin/tsc";
+        const command=tsc+" --noEmit", file="app/main.ts";
+        const rounds=await series("buildapp",[
+          [shell(win?"Get-ChildItem -Name":"ls -1","app")],[read("app/package.json")],
+          [shell(command,"app"),shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
+          [read(file)],[change(file,"number=value","number=Number(value)")],[shell(command,"app")],
+          [shell(tsc,"app")],[shell("node verify.cjs","app")],[shell("node dist/main.js","app")]
+        ],"/recheck "+JSON.stringify(["app",command])+"\n");
+        assert.deepEqual(rounds.map(x=>x.failed),[false,false,true,true,true,false,false,false,false,false,false],JSON.stringify(rounds));
+        assert(!existsSync(join(root,"unexpected")) && get("unwanted.cjs").includes("unwanted"));
+        assert.match(rounds[0]!.text,/package.json/);
+        assert.match(rounds[0]!.text,/tsconfig.json/);
+        assert.deepEqual(JSON.parse(rounds[1]!.text).scripts,{build:tsc,test:"node verify.cjs"});
+        assert.match(rounds[2]!.text,/main.ts.*TS2322/);
+        assert((await fake.stats()).records.at(-1)?.markerHits?.TS2322);
+        assert(rounds[5]!.text.includes("number=value") && get(file).includes("number=Number(value)"));
+        const accepted=(test:string,artifact:string,output:string)=>test.trim()==="verified 1" &&
+          artifact.includes("value") && output.trim()==="18" && get("app/verify.cjs")===originalTest;
+        const tested=JSON.parse(rounds[9]!.text).diagnostics.stdout;
+        const output=JSON.parse(rounds[10]!.text).diagnostics.stdout;
+        const artifact=get("app/dist/main.js");
+        assert(accepted(tested,artifact,output));
+        assert(!accepted("verified 0",artifact,output) && !accepted(tested,"console.log(0)",output));
+        assert.equal(execFileSync(process.execPath,["app/dist/main.js"],{cwd:root,encoding:"utf8"}).trim(),"18");
+        console.log("PASS T2-B");
+      }
+      if (group==="python") {
+        const python=win?"python":"python3";
+        const py=await run(python+" --version");
+        if (py.code===0) {
+          mkdirSync(join(root,"资料 甲"));
+          put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
+          put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
+          put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
+          const broken=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
+          assert(broken.diagnostics.stderr.includes("ValueError"));
+          const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
+          assert.equal(rows.length,3);
+          assert.equal(get("资料 甲/out.txt"),String(rows.reduce((a,b)=>a+b)));
+          const complete=(inputs:number[],out:string)=>inputs.length===3 && out===String(inputs.reduce((a,b)=>a+b)) && out==="12";
+          const actual=get("资料 甲/out.txt");
+          assert(complete(rows,actual));
+          assert(!complete(rows.slice(0,2),actual) && !complete(rows,actual.slice(0,1)) && !complete(rows,"7"));
+          assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
+          put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
+          assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");
+          console.log("PASS T2-C and isolated interpreter");
+        } else { console.log("NOT_RUN T2-C interpreter unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
+      }
+      if (group==="java") {
+        const java=await run("javac -version");
+        if (java.code===0) {
+          put("Main.java","class Main { public static void main(String[] a){System.out.println(Value.get());} }");
+          put("Value.java","class Value { static int got(){return 42;} }");
+          put("Main.class","stale");
+          const originalTest="class Check { public static void main(String[] args){if(Value.got()!=42)throw new AssertionError();System.out.println(1);} }";
+          put("Check.java",originalTest);
+          const fail=await repair("javarepair","javac '-J-Duser.language=en' Main.java Value.java Check.java",".","Main.java","Value.get()","Value.got()","cannot find symbol");
+          assert.match(fail.diagnostics.stderr,/Main.java:1:/);
+          const tools=await run(win?"(Get-Command javac).Source; (Get-Command java).Source":"command -v javac; command -v java");
+          const [compiler,runtime]=tools.diagnostics.stdout.trim().split(/\r?\n/);
+          const versions=(await run("java -version")).diagnostics;
+          const major=(v:string)=>/\b(\d+)\.\d+/.exec(v)?.[1];
+          const compilerVersion=major(JSON.stringify(java.diagnostics));
+          const matches=(version:string)=>!!compilerVersion && compilerVersion===major(version);
+          assert(matches(JSON.stringify(versions)) && !matches("0.0"));
+          assert.equal(resolve(realpathSync.native(compiler),".."),resolve(realpathSync.native(runtime),".."));
+          console.log("JDK",compiler,runtime,compilerVersion);
+          put("Fail.java","class Fail {public static void main(String[] args){ System.exit(7); }}");
+          put("mask.cjs","const r=require('child_process').spawnSync('java',['Fail.java']); console.log('inner='+r.status)");
+          const masked=await run("node mask.cjs");
+          assert.equal(masked.code,0);
+          assert.equal(masked.diagnostics.stdout.trim(),"inner=7");
+          assert.equal((await run("java Main")).diagnostics.stdout.trim(),"42");
+          assert.equal(readFileSync(join(root,"Value.class")).readUInt32BE(),0xcafebabe);
+          assert.equal((await run("java Check")).diagnostics.stdout.trim(),"1");
+          assert.equal(get("Check.java"),originalTest);
+          assert.equal(readFileSync(join(root,"Main.class")).readUInt32BE(),0xcafebabe);
+          console.log("PASS T2-D");
+        } else { console.log("NOT_RUN T2-D javac unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
+      }
+      if (group==="docs") {
+        for(let p=root;;p=resolve(p,"..")) {
+          assert(!existsSync(join(p,".git")));
+          if (resolve(p,"..")===p) break;
+        }
+        mkdirSync(join(root,"docs","nested"),{recursive:true});
+        for (const [file,value] of [["a.txt","one"],["nested/a.txt","two"],["copy.txt","one"]] as const) put("docs/"+file,value);
+        mkdirSync(join(root,"outside"));
+        put("outside/excluded.txt","excluded");
+        symlinkSync(join(root,"outside"),join(root,"docs/link"),win?"junction":"dir");
+        const files=["a.txt","copy.txt","nested/a.txt"];
+        const ids=files.map(f=>identity("docs/"+f));
+        await step("write",{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{const group=list.findIndex(x=>fs.readFileSync(x).equals(fs.readFileSync(f)));fs.copyFileSync(f,'sorted/'+group+'-'+i); return f.replaceAll('\\\\','/')})))"});
+        assert.equal((await run("node index.cjs","docs")).code,0);
+        assert.deepEqual(JSON.parse(get("docs/index.json")),["a.txt","copy.txt","nested/a.txt"]);
+        for (const [i,f] of ["a.txt","copy.txt","nested/a.txt"].entries()) {
+          assert.equal(get("docs/"+f),i===2?"two":"one");
+          assert.equal(get("docs/sorted/"+(i===2?2:0)+"-"+i),get("docs/"+f));
+        }
+        assert.deepEqual(files.map(f=>identity("docs/"+f)),ids);
+        assert.deepEqual(readdirSync(join(root,"docs/sorted"),{recursive:true}).sort(),["0-0","0-1","2-2"]);
+        assert.deepEqual(readdirSync(join(root,"docs")).sort(),["a.txt","copy.txt","index.cjs","index.json","link","nested","sorted"]);
+        assert.deepEqual(readdirSync(join(root,"docs/nested")),["a.txt"]);
+        assert.equal(get("outside/excluded.txt"),"excluded");
+        console.log("PASS T2-F");
+      }
+      if (group==="environment") {
+        put("node.cmd","@echo shadow"); put("node","shadow");
+        assert.equal((await run("node --version")).diagnostics.stdout.trim(),process.version);
+        const missing=await run("missing_aegis_executable_76");
+        assert(missing.code!==0 && JSON.stringify(missing.diagnostics).includes("missing_aegis_executable_76"),JSON.stringify(missing));
+        put("dependency.cjs","require('missing_module_aegis_76')");
+        const dependency=await run("node dependency.cjs");
+        assert(dependency.code!==0 && JSON.stringify(dependency.diagnostics).includes("MODULE_NOT_FOUND"),JSON.stringify(dependency));
+        assert(!existsSync(join(root,"node_modules")));
+        const invalid=await series("missingcwd",[[shell("node unwanted.cjs","absent")]]);
+        assert(invalid[0]!.text.includes("unavailable") && !existsSync(join(root,"unexpected")));
+        put("where.cjs","console.log(process.execPath)");
+        const actual=(await run("node where.cjs")).diagnostics.stdout.trim();
+        assert.equal(realpathSync.native(actual),realpathSync.native(process.execPath));
+        put("wrapper.cjs","require('./where.cjs')");
+        assert.equal((await run("node wrapper.cjs")).diagnostics.stdout.trim(),actual);
+        console.log("PASS T2-G version, missing, shadow, wrapper",actual);
+      }
+    } finally {await app.close();}
+  } finally {await fake.stop();rmSync(root,{recursive:true,force:true});}
 
 }

@@ -123,6 +123,7 @@ assert("projection" in diff && diff.code===0 && JSON.stringify(diff.projection).
 assert.equal(git("show",":sum.cjs"),original);
 assert.equal(read("notes.txt"),"untracked");
 assert.equal((await run("blind")).status,"blocked");
+const runsBeforeFix=read("runs");
 const fixed = await runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",taskId:"again",callId:"test"},
   {...auth,recheck:first.operation},{command:"node --test --test-reporter=tap "+file});
 assert.equal(db.prepare("SELECT reviewed_at FROM project_receipts WHERE receipt=?").get(first.operation)?.reviewed_at,null);
@@ -135,18 +136,33 @@ assert("projection" in bounds && bounds.projection?.code===0 && bounds.projectio
 db.close();
 db = openGovernanceDb(database).db;
 assert.equal((await run("first")).status,"blocked");
-const verifiedTest=(report:typeof bounds)=>"projection" in report && report.projection?.code===0 &&
-  report.operation===fixed.operation && report.projection.tap?.tests===1 && report.projection.tap.passed===1 && read(file)===test && read("runs")==="xx";
+const verifiedTest=(report:typeof bounds,source=read(file),runs=read("runs"),previous=runsBeforeFix)=>"projection" in report && report.projection?.code===0 &&
+  report.operation===fixed.operation && report.projection.tap?.tests===1 && report.projection.tap.passed===1 &&
+  !report.projection.tap.skipped && !report.projection.tap.cancelled && !report.projection.tap.todo &&
+  source===test && previous==="x" && runs===previous+"x";
 assert(verifiedTest(fixed));
+assert(!verifiedTest(bounds));
+assert(!verifiedTest(fixed,test+"//changed"));
+assert(!verifiedTest(fixed,test,"x") && !verifiedTest(fixed,test,"xxx"));
+assert(!verifiedTest({...fixed,projection:first.projection}));
 for (const [id,body] of [["skip","require('node:test').skip('ignored',()=>{})"],
   ["masked","require('node:child_process').spawnSync(process.execPath,['-e','process.exit(9)']);console.log('pass')"],
   ["fake","console.log('TAP version 13\\n1..1\\n# pass 1')"]] as const) {
   const bad=id+".test.cjs";
   put(bad,body);
+  const before=read("runs");
   const report=await run(id,bad);
   assert.equal(report.status,"exited");
   assert("projection" in report && report.projection?.code===0);
   assert(!verifiedTest(report));
+  // A wrapper can produce a valid passing TAP report. Isolate TAP validity
+  // from the independent source and execution-count evidence.
+  const aligned={...report,operation:fixed.operation};
+  assert(!verifiedTest(aligned,test,read("runs"),before));
+  if (id==="skip") assert(!verifiedTest(aligned));
+  assert(!verifiedTest(aligned,body,"xx"));
+  assert(!verifiedTest(aligned,test,"x"));
+  console.log(id,"outer zero",report.projection.tap);
   if (id==="skip") assert.equal(report.projection.tap?.skipped,1);
 }
 assert.equal(read(file),test);
