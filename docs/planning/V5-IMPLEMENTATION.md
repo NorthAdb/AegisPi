@@ -1563,3 +1563,7 @@ V05–07、V19–20 增量。沿用 Pi exec、Job 和进程组，同一回执先
 
 - r01–03。node evals/v5-m6/files.ts 首次发现编辑后旧页可续，改为作废游标。host.ts 增加回执字段后断言首败，补实测字段。WSL 批 1 归档首个脚本 CRLF 失败，LF 后 v5-m2 与 repair 退出 0。Windows node tests/check-infrastructure.ts、node tests/suites/regression.ts --check-foundation、node tests/check.ts quick --run、npm run build --prefix web、node evals/v5-m6/host.ts --browser 和 node evals/v5-m7/host-recovery.ts --browser 各 0，含窄屏、双标签、草稿、停止和中断重开。最初 TS 产物误继承外层 ESM，单独声明包类型后实跑。Windows javac 中文非 UTF-8 错误被省略，补编码提示并显式请求英文错误。
 - r04–06。node evals/v5-m6/projects.ts 首次撤诊断后仍接纳新消息，未证明实发。改为接纳前核历史披露并固定原结果许可。复验 403、零新增请求，B/C/D/F/G 各自检查了输出、文件和诊断。node tests/check.ts v5-m3 --run 首轮 4/5，第三组撤权脚本跨重开时源码在变，构建身份拒绝。固定源码后 node tests/runtime/in-flight-revocation-batch3.ts 退出 0。node evals/v5-m7/continuation.ts --browser、Web 再构建、host 浏览器重验、npm run typecheck、node evals/v5-m6/repair.ts、node evals/v5-m6/host.ts 均 0。含两轮在途撤诊断、终态落库失败换号阻断、注册标记未落库、无诊断权成功及失败提示一致。M7.6 原生 Linux、完整增量及 V30 另列。脚本替身不代表真实自主工作。保护失效按本章退出条件停用并逆序回退。
+
+### M7.6 修正批 1–3 · 本机增量复核
+
+在 7bc794f 后依次提交 6007b31、1b43cc0、c1a357a 和 995b095。见[分项反查、首败、复验和回退](V5-M76-REVIEW.md)。Windows 增量组 27/27，WSL 首轮 12 项通过，项目夹具破坏关闭校验后改用独立备份，逐项复验 15 项完成。WSL 无 JDK。两端浏览器、在途撤权和 60 对性能实测通过。原生 Linux 后续另验，保持 M8 未放行。

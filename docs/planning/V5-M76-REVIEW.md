@@ -64,3 +64,27 @@ ADR-0026、0028、0029、0030、0035，V04、V07–11、V15、V17–22、V25–2
 同任务修复须先获准查看结果，另轮复读再精确编辑。一般诊断以提及文件名为线索，TAP 以断言为线索。它们不能证明任意脚本幂等或因果关系，不能自动识别等价改写的命令。受限路径或混入无法分离的标记时不发正文。已生成不代表模型收到。用户界面分别查账户和诊断许可，列出回执、耗时、清理状态、诊断省略原因与核实入口。治理库格式仍为 5000，结构摘要已变，沿用全新独立目录，禁止打开旧构建数据。
 
 Windows 环境同修正批 1。证据在 m76-implementation/fix2。r01 治理结构摘要不同，重新用锁定 SQLite 计算。输出上界夹具连续字符被敏感检查拒绝，改普通有空格文本并保持容量断言。r02 结构和 M2（2/2）退出 0。r02、r03 repair 首败为 AppData 临时路径和双分隔符误拒，限定识别 Local/Temp 后 r04 退出 0，两轮中断首次启动均 0/0/1/1。r03 Web、类型和浏览器各 0。r05 项目及类型各 0，补原生写入和诊断关联后 r06 再跑 npm.cmd run typecheck、npm.cmd run build --prefix web、node evals/v5-m6/projects.ts 和 node evals/v5-m6/host.ts --browser。各退出 0。实际追加一次，换键与无关读改均不能复跑。确认只解锁新请求，再次执行累计两次。受限行替身命中 0，撤诊断后状态为 false，历史任务拒绝续发。隔离实例验证删除被拒，再模拟缺行拒绝新占位。浏览器停止后刷新核实无额外派发。若出现无依据复跑、未授权披露或无法核对终态，停止对应入口并逆序回退。
+
+## 修正批 3 · 真实入口与增量反查
+
+修正批 1 为 `6007b31`，批 2 为 `1b43cc0`。批 3 在此基础上提交测试与指南 `c1a357a`，再以 `995b095` 隔离故障副本。后两次只改测试和文档。最终程序树 src 为 `a551c65`，web/src 为 `5a8b969`。沿用 ADR-0026 至 0031、0033 和 0035。证据位于仓库外 `m76-implementation/fix3`。各组使用独立合成数据、真实子进程和回环替身。以下是确定性接线与产物证据，不能推断模型会自主选对工具。
+
+| 场景 | 独立观察 | Windows | Ubuntu 24.04 WSL |
+|---|---|---|---|
+| A | 原 TAP 期望 99 实际 100，精确编辑后原测与 0/99/100/101 独立边界均通过。核原测试、运行计数和回执身份，跳过、假报告和掩盖子进程失败不能替代原测 | 通过 | 通过 |
+| B | 列目录、读 package.json 取得入口。TS2322 后在同一提交任务中复读并修改 main.ts，重做类型检查。另轮任务核旧产物、构建、原测试和实际输出 18。编译器来自测试仓已装依赖 | 通过 | 通过 |
+| C | 中文目录、两份 CSV、本地模块、ValueError、精确修复、三行复算合计 12。无 pip 虚拟环境中核实际解释器前缀 | 通过 | 通过 |
+| D | 多文件 javac 失败后精确改 Main.java，重编译覆盖过时 class，核魔数、输出 42、原 Check 测试及源文件 | 通过 | 缺 javac，未运行 |
+| E | 正常 HTTP 同一任务内读差异、改既有文件、再看差异。独立查索引对象、用户注释、未跟踪内容及文件身份 | 通过 | 通过 |
+| F | 同名、重复和嵌套文件，独立枚举三项输出，逐一核内容、来源、原件身份，跳过指向合成兄弟目录的链接 | 通过 | 通过 |
+| G | 同名遮蔽下的 Node 版本、真实路径和 Wrapper，另测缺命令、坏 PATH、失效 cwd 与监督拒绝 | 通过 | 通过 |
+
+**Windows。** Node 22.23.5、内置 SQLite 3.54.1、npm 10.9.9，根与 Web 直接依赖和锁一致，六个 Pi 1.12.0。r01、r02 运行 npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts、node evals/v5-m6 下的 projects.ts、repair.ts、host.ts、node tests/performance/stream-projection.ts、node tests/governance/project-schema.ts 和 node tests/check.ts v5-m3 --run（5/5），均退出 0。r03 的 node tests/check.ts v5-ci --run 在 1b43cc0 加六个文件差异启动，运行中提交相同内容 c1a357a，27/27。其后 quick 3/3，node evals/v5-m7 下 host-recovery.ts 和 continuation.ts 带 --browser，node tests 下 security/credential-leaks.ts、security/permission-matrix.ts、governance/approval-cas.ts、governance/external-effect-recovery.ts 和 runtime/project-disclosure.ts 各退出 0。禁传命中 0，Docker 29.9.2。r04 在 c1a357a 重跑类型、npm.cmd run build --prefix web、基础门禁和 node evals/v5-m6/host.ts --browser，均 0。r05 在缺行夹具修正后重跑类型和 projects.ts 各 0。
+
+**WSL。** w01、w02 用提交对象及 Git 树重建，核对已装依赖锁，使用 Windows 构建的 Web 和独立浏览器配置。启动提示用户 systemd 会话失败，前台运行可用。w01 类型、基础、quick 3/3、v5-m3 5/5、三组 --browser、流投影各 0。v5-ci 首轮 12/27 后 projects.ts 退出 1。模拟缺行时破坏了宿主关闭还会校验的治理结构。改在 SQLite 在线备份上先验触发器拒删，再模拟缺行并验证换号占位失败。原库照常验证，未修改生产关闭路径。w02 重跑类型、projects.ts 和被中断的后续 14 项，各退出 0。逐项核对选择器，12 加 15 覆盖原 27 个命令，保留首次聚合失败，WSL 的 D 仍未运行。
+
+**安全与可靠性。** 在两端测两轮中断，接纳前、占位后、启动后及终态提交后首次启动数 0/0/1/1，重开不新增。两轮原生写后终态故障均留第一次效果，跨任务写入和命令未继续。实际 HTTP 分片发送转义合成凭据，含两次中途取消。检查下一请求、公开轨迹、SSE 和双库及 WAL 样本，未见禁传标记。成功和非零的缺诊断权回包相同。受限路径标记未进入替身，撤诊断后新消息 403、物理请求无增量。用户停止后刷新核实不自动派发。ADR-0031 用外部 sample.mjs 观察 tests/performance/watchdog.ts 的计时后数组，每端 60 对，脚本逐会话断言两次物理请求。独立排序取第 30、57 项。Windows 增量 p50 0.42 ms、p95 20.65 ms，WSL −79.18 ms、530.74 ms，均在 250/1000 ms 内。负中位数只描述该批波动。
+
+**V25–V30 增量。** 对照 4738304，23 个 src 和 web/src 文件变化。复核上表 AC-06、COD-005、015、024–026、032–036 和 GEM-006 的调用点。四个直接本机工具仍为四个，通用 shell 接替固定入口。531 个程序文件反查无旧工具及列出的同义符号，唯一生产调用方 local-tools.ts，shell.ts 复用 command.ts、Pi exec、现有环境、独立截止和清理。文件继续复用 Pi 队列和 Diff。两种写效果复用一张回执表，没有新增运行依赖、第二套任务轨迹或原始输出落盘回读。基础门禁验证分层、冻结路径和锁。接纳、放行、在途、交付和后续请求仍分时核验。v5-ci 选取原 M6 文件，仍为 27 项，GitHub Actions 缺 Python/JDK 时 projects 子项现在返回失败。远程未执行，Windows 托管运行器的受控搜索路径仍须实测。
+
+**放行限制。** 原生 Linux 按本轮安排留给后续 GitHub Actions，未触发。没有穷尽任意程序等价改写、跨流任意交错、所有时点的文件创建事件或首次记录、压缩、撤权和同端点重授的全部组合。未证明跨宿主互斥、同账户隔离、透明代理识别或对所有未知秘密的检测。人工核实只解除对应记录，缺行矛盾仍阻断。未执行真实模型、留出题、跨周和最终候选。保持 M8 未放行。遇到异常先停相应派发或交付，核查进程、文件、回执与费用，按修正批 3、2、1 逆序回退到匹配构建与独立数据目录。禁止改库、覆盖用户文件或重发未知效果。
