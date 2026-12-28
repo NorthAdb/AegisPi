@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync } from "node:fs";
+import { mkdirSync, existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, linkSync, unlinkSync, rmSync, renameSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { observeRepair, references, type Repair } from "../../src/runtime/foreground/verification.ts";
+import { verificationStamp, observeRepair, references, type Repair } from "../../src/runtime/foreground/verification.ts";
 import { nativeFiles } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
@@ -32,6 +32,15 @@ async function call(name:string, args:object, fail=false, context=BACKGROUND_CON
   return JSON.stringify(result.output);
 }
 try {
+  const cache=join(root,".cache");
+  mkdirSync(cache);
+  writeFileSync(join(cache,"output"),"1");
+  const initial=await verificationStamp(root,()=>true);
+  assert(initial);
+  writeFileSync(join(cache,"output"),"updated");
+  const updated=await verificationStamp(root,()=>true);
+  assert(updated && updated!==initial);
+  assert.equal(await verificationStamp(root,()=>false),undefined);
   const repair:Repair={operation:"test",stamp:"initial",reads:new Map(),edits:new Map(),references:references(".","node entry.js")};
   const subject="entry.js";
   let turn=0;

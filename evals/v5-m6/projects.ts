@@ -154,7 +154,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(repeated.map(r=>r.failed),[true,false,true,true]);
         assert.equal(get("observed.txt"),"x");
         const {review,results,delegateUntil,resultUntil}=await info();
-        assert(results && delegateUntil && resultUntil && review.code===7);
+        assert(results && delegateUntil && resultUntil && review.code===7 && review.changes);
         await series("changedkey",[[once]]);
         await series("spelling",[[shell("node ./once.cjs")]]);
         assert.equal(host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE project_id=? AND local_changes=1").get(projectId)!.n,1);
@@ -431,6 +431,11 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(exploration.map(r=>r.failed),[true,true,false]);
         assert.equal(JSON.parse(exploration[1]!.text).code,1);
         assert.equal(JSON.parse(exploration[2]!.text).diagnostics.stdout.trim(),process.version);
+        const repeatQuery=shell("git grep --no-index absent_word_76 -- source.js");
+        const retry=await series("searchagain",[[repeatQuery],[repeatQuery],[read(source)],[shell("node --version")]]);
+        assert.deepEqual(retry.map(r=>r.failed),[true,true,false,false]);
+        assert.match(retry[1]!.text,/Not started/);
+        assert.match(retry[2]!.text,/const x/);
         const missing=JSON.parse(exploration[0]!.text);
         assert(missing.code!==0 && JSON.stringify(missing.diagnostics).includes("missing_aegis_executable_76"),JSON.stringify(missing));
         put("dependency.cjs","require('missing_module_aegis_76')");

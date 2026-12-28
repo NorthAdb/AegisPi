@@ -42,7 +42,7 @@ const superseded = `EXISTS (
 const needsReview = outstanding+" AND NOT "+superseded;
 
 function describe(row:Record<string,unknown>) {
-  return {kind:row.local_kind,generation:row.local_generation,object:row.local_object,
+  return {...(row.local_changes===1 ? {changes:true} : {}),kind:row.local_kind,generation:row.local_generation,object:row.local_object,
     before:row.local_before,after:row.local_after,recheckOf:row.recheck_of ? String(row.recheck_of).slice(-12) : undefined,
     operation:String(row.receipt).slice(-12),at:Number(row.created_at),
     elapsedMs:row.elapsed_ms ?? undefined,projection:row.local_kind==="shell" ? row.projection ?? "unconfirmed" : undefined,

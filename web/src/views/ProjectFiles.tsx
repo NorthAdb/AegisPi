@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { projectPost } from "../client/projects";
 
 export type FileRef = {path:string;version:string};
-export type Operation = {kind:string;generation:number;object?:string;before?:string;after?:string;recheckOf?:string};
+export type Operation = {kind:string;generation:number;object?:string;before?:string;after?:string;changes?:boolean;recheckOf?:string};
 export function OperationLabel({row}:{row:Operation}) {
   return <>{row.kind==="shell"?"命令":row.kind==="edit"?"精确编辑":"写入"} · 目录第 {row.generation} 代
     {row.object && " · "+row.object}
     {row.after && " · "+(row.before ?? "新建")+" → 目标 "+row.after}
+    {row.changes && " · 项目有变动或检查不完整"}
     {row.recheckOf && " · 复验 "+row.recheckOf}</>;
 }
 export type Directory = {bound:true;local?:boolean;files?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:Operation & {operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |

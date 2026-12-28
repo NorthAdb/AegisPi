@@ -71,7 +71,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             const {delegate,result} = access.pin.local;
 
             const input=args as CommandInput;
-            const key=sha256Hex(JSON.stringify([input.cwd ?? ".",input.command]));
+            const key=sha256Hex(JSON.stringify([input.cwd ?? ".",input.command.trim()]));
             const repair=lease.repairs.get(key);
             const observe=()=>current() && !!managedAccess(db,id,target,Date.now(),false,false);
             const planned=input.verification===true && !!result && observe();
@@ -108,16 +108,25 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
                 projection:"projection" in receipt && receipt.projection ? receipt.disposition : receipt.status==="exited" ? "withheld" : "unconfirmed"} : {})};
             if (receipt.status==="denied" && "cleanup" in receipt && receipt.cleanup==="not_started")
               return {isError:true,output:[{type:"text",text:"Not started. Check the working directory and permissions. Never bypass a refusal."}]};
+            // Only describe a prior refusal for failures already disclosed in this
+            // submission. Unknown history and withheld results stay indistinguishable.
+            if (receipt.status==="blocked" && lease.observedFailures.has(key))
+              return {isError:true,output:[{type:"text",text:"Not started. This check still needs review. Continue independent investigation only."}]};
             lease.repairs.delete(key);
             if (!("projection" in receipt) || !receipt.projection) {
               lease.halted=true;
               return {output:[{type:"text",text:"Local result unavailable. Stop and ask the user to review. Do not retry."}]};
             }
-            const text = JSON.stringify(receipt.projection);
+            const failed=receipt.projection.code!==0;
+            const hint=!failed ? undefined : lease.checkEffects ? "Review project changes before further actions." :
+              !before || !planned || receipt.disposition!=="prepared" ? "No automatic repeat. Independent investigation is allowed." :
+              "Read the failing entry and linked sources before repairing. Recheck in a later turn.";
+            const text = JSON.stringify({...receipt.projection,hint});
             lease.halted=true;
             record("local_command",receipt.operation,pin.version,sha256Hex(text));
             lease.halted=false;
-            const failed=receipt.projection.code!==0;
+            if (failed) lease.observedFailures.add(key);
+            else lease.observedFailures.delete(key);
             if (failed && planned && before && !lease.checkEffects && receipt.disposition==="prepared") {
               const cwd=input.cwd ?? ".";
               const paths=references(cwd,input.command);

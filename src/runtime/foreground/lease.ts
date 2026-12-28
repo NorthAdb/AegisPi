@@ -10,6 +10,7 @@ type Lease = Identity & {
   round?:{request:string;success:string[]}; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
   repairs:Map<string,Repair>;
+  observedFailures:Set<string>;
   checkEffects?:boolean;
   created:Map<string,string>; pages:Map<string,string>; installed:Map<string,string>;
 };
@@ -57,7 +58,7 @@ export function localDirectory(db:DatabaseSync, epoch:string, conversation:strin
 
 // Preparation must not grant tools, replace an active lease, or consume one-shot approval.
 export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string) {
-  const lease:Lease = {...id,repairs:new Map(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
+  const lease:Lease = {...id,repairs:new Map(),observedFailures:new Set(),session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
   const valid = () => {
     const choice = validChoice(db,id,lease);
     return choice && (choice.remember || pending.get(db)?.get(parent)===session);

@@ -2,6 +2,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { opendir } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { withoutComments, fileVersion, type Evidence } from "./files.ts";
+import { ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
 export type Repair = {
@@ -41,7 +42,7 @@ export function observeRepair(pending:Iterable<Repair>, name:string, seen:Eviden
   }
 }
 
-// Compare local metadata only for planned verification. Never send names or
+// Compare local metadata within the ordinary disclosure grant. Never send names or
 // contents to the model. No evidence about effects outside the observed tree.
 export async function verificationStamp(root:string, allowed:()=>boolean, repair?:Repair) {
   // Reconstruct the previous stamp in memory, substituting only verified
@@ -78,7 +79,13 @@ export async function verificationStamp(root:string, allowed:()=>boolean, repair
         }
         // Installed dependencies and Git objects can dwarf the source tree.
         // Include directory metadata, never follow links or traverse stores.
-        if (s.isDirectory() && entry.name!=="node_modules" && path!==join(root,".git","objects")) queue.push(path);
+        if (s.isDirectory() && path!==join(root,".git","objects")) {
+          if (path.length-root.length-1>512) return;
+          // Only metadata for Git and common build caches. Native disclosure
+          // still refuses hidden paths; respect restricted names at every depth.
+          if (ordinaryPath(entry.name) || path===join(root,".git") ||
+              /^\.(?:cache|gradle|pytest_cache|mypy_cache|next|turbo)$/i.test(entry.name)) queue.push(path);
+        }
       }
     }
     if (repair && (edits.size || sha256Hex(previous.sort().join(""))!==repair.stamp)) return;
