@@ -136,7 +136,7 @@ const current = readFileSync("tests/performance/watchdog.ts", "utf8").replaceAll
 const start = current.indexOf("  const times: number[][] = [[], []];");
 assert(start >= 0);
 assert.equal(createHash("sha256").update(current.slice(start)).digest("hex"),
-  "f006b746263a43d464709fcdc1ce48d80c644481c2624d386d63dbcfcf3a68fc");
+  "73bfc3ea1d12582a4341ff89f06f8cc96e7768ca9ee0cb0c56a1c4db16c108c9");
 assert.equal(watchdogPairs, 60);
 assert(current.includes(`sample <= ${watchdogPairs}`));
 assert(current.includes(`assert.ok(p50AddedMs <= ${watchdogMedianLimitMs} && p95AddedMs <= ${watchdogLimitMs},`));

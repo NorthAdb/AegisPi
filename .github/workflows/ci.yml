@@ -437,7 +437,7 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.sha }}
           WATCHDOG_PATH: tests/performance/watchdog.ts
-          EXPECTED_BLOB: d12d03f2cef600957562e59dcddd00066ee5c393
+          EXPECTED_BLOB: 008d4652441b7ade796e21b7e8d0c0fa759ed4ca
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
@@ -456,7 +456,7 @@ jobs:
           git diff --quiet HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Dirty candidate' }
           $actual = git hash-object tests/performance/watchdog.ts
-          if ($LASTEXITCODE -ne 0 -or $actual -ne 'd12d03f2cef600957562e59dcddd00066ee5c393') { throw 'Unexpected candidate watchdog script' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '008d4652441b7ade796e21b7e8d0c0fa759ed4ca') { throw 'Unexpected candidate watchdog script' }
           node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
           exit $LASTEXITCODE
       - name: 记录候选测量后 Linux 负载
@@ -536,7 +536,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     env: *synthetic-environment
     defaults:
       run:
@@ -555,6 +555,14 @@ jobs:
       - *native-fixtures
       - *cjk
       - *check-fixtures
+      - name: 核对原生工具和检出树
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [ "$RUNNER_OS" = Windows ]; then python --version; else python3 --version; fi
+          javac -version
+          java -version
+          node tests/check.ts v5-m0 --run
       - name: 串行执行 v4.1 清单并汇总失败
         shell: pwsh
         run: node tests/check.ts v41 --run
@@ -563,3 +571,23 @@ jobs:
         run: node tests/runtime/operations.ts
       - name: 串行执行 v5 自足增量
         run: node tests/check.ts v5-ci --run
+      - name: 复验撤权、取消与中断恢复
+        run: |
+          node tests/runtime/in-flight-revocation-batch1.ts
+          node tests/runtime/in-flight-revocation-batch2.ts
+          node tests/runtime/in-flight-revocation-batch3.ts
+          node tests/runtime/pinned-cancellation.ts
+          node tests/runtime/stream-recovery.ts
+          node tests/governance/installation.ts
+          node evals/v5-m7/compact-recovery.ts
+          node evals/v5-m7/host-recovery.ts
+      - name: Linux 实际浏览器与受管计算上限
+        if: runner.os == 'Linux'
+        run: |
+          export AEGISPI_BROWSER_EXE="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$AEGISPI_BROWSER_EXE" --version
+          node evals/v5-m5/report.ts --browser
+          node evals/v5-m6/host.ts --browser
+          node evals/v5-m7/host-recovery.ts --browser
+          node evals/v5-m7/continuation.ts --browser
+          node tests/runtime/code-mode.ts --limits
