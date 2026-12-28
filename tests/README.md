@@ -36,6 +36,8 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 ## v5 M3–M7.5 回归选择
 
+**M7.6 自主复验。** 沿用 v5-m6 和 v5-ci。host 仅发送金额修复目标，实核原测试、TAP 及 0/99/100/101。projects 使用自然语言目标，核对两次失败、两文件读改、穿插独立命令、同轮阻断和 7/7/0 回执链。另验声明验证后追加写入并伪造诊断、缺工具和搜索无匹配。repair 中刻意追加计数的样本须核实后另发。预排回环工具调用只验接线，真实自主性留 M8。
+
 **M7.6 修正 A–C。** repair 独立核操作号、原测试、执行前后计数和真实 TAP。包装层能掩盖失败，不能只核 pass 数。projects 在不同合成项目检查同轮校验拒绝、复验、未交付、真实文件差异、目录整理、工具身份与三项许可；资料样本在仓库父目录创建独占临时项目并逐级排除 Git。保留构建入口预排与真正自治的区别。仅在关库副本中注入缺行，恢复触发器后验新占位和冷开。另跑 `node evals/v5-m6/host.ts --browser`、`node evals/v5-m7/host-recovery.ts --browser` 和 `node evals/v5-m7/continuation.ts --browser`。
 
 **M7.6 增量。** [批次与命令](../docs/planning/V5-IMPLEMENTATION.md#m76-tests)沿用下列入口，运行 `node tests/check.ts v5-m6 --run`，含 files、repair、host 和 [projects](../evals/v5-m6/projects.ts)。后者经认证 HTTP、真实 Pi、回环替身和子程序验构建、诊断、编辑和复读。Python/JDK 缺失时列 NOT_RUN，本机不能用脚本退出码抵扣工具链缺测。在 GitHub Actions 中任一缺测会让该子项失败。请核实受控子进程能找到解释器和 javac，不能只看运行器 PATH。该组同时进入 v5-ci。项目专项会在独立合成目录创建无 pip 虚拟环境、Git 索引及指向合成兄弟目录的链接。末尾仅在一次性治理库模拟终态失败与回执缺行。另跑 `node evals/v5-m6/host.ts --browser` 验停止后刷新、回执核实和零自动重跑。无浏览器模式另验分片工具参数、SSE、WAL 和未授诊断的固定回包。[批 3 结果与缺测](../docs/planning/V5-M76-REVIEW.md)按实际解释器和平台分列。[T2-A–G](../docs/planning/V5-IMPLEMENTATION.md#m76-t2)用独立结果判定，真实模型与留出题另在 M8 验。先测无需改库的新装路径，再测平台监督、原始输出、首次持久化、撤权与未知效果。新增用例要同时核 [check.ts](check.ts)、[选择自检](check-infrastructure.ts)和 CI，尤其注意当前自动清单只枚举 v5-m1 至 v5-m7。不要把缺工具链、仅 WSL、替身预排、单项复验或未实际选择记成双端通过。

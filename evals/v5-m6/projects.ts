@@ -14,7 +14,16 @@ import { prepareProject } from "./prepare.ts";
 
 // Separate independent projects also keep request lineage realistic: an
 // unrelated language fixture must not contribute history or grants.
-for (const group of ["environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+const goals:Record<string,string>={
+  environment:"检查开发环境，找出不可用的工具与依赖，不要安装软件。",
+  java:"定位编译失败，修复后验证原有测试和程序结果。",
+  ts:"发现构建和测试入口，解决类型问题，重新构建并检查产物。",
+  git:"修复项目问题，检查差异，保留我的暂存、未暂存和未跟踪工作。",
+  docs:"分类整理资料并生成来源索引，保留原件和同名文件。",
+  python:"汇总所有数据，修复处理异常，核对输出。",
+  iterative:"找出项目验证失败的原因，逐步修复，保留原测试并核对最终结果。"
+};
+for (const group of ["iterative","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
@@ -46,17 +55,17 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
       put("unwanted.cjs","// unwanted\nrequire('fs').writeFileSync('unexpected','1')");
       const source="source.js";
       put(source,"// user\nconst x=1;");
-      put("once.cjs","require('fs').appendFileSync('observed.txt','x');console.error('source.js');process.exitCode=7");
+      put("once.cjs","require('fs').appendFileSync('observed.txt','x');console.error('source.js');console.log('TAP version 13\\n1..1\\nnot ok 1 - source.js');process.exitCode=7");
       const edit=(oldText:string,newText:string)=>({name:"edit",arguments:{path:source,edits:[{oldText,newText}]}});
       const once={name:"shell",arguments:{command:"node once.cjs",verification:true}};
-      async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][],prefix="") {
+      async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][]) {
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
         await fake.queue({watchMarkers:["SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
         const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
           selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
         try {
-          await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:prefix+"verify "+key});
+          await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:goals[group] ?? "检查项目状态并核实结果。"});
           await conv.waitForIdle(ctx);
         } finally {clearInterval(pulse);}
         const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
@@ -126,7 +135,8 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         assert.deepEqual(blocked.map(r=>r.failed),[false,true,true,true]);
         assert.equal(get(source),"// user\nconst x=2;");
         assert(!existsSync(join(root,"observed.txt")));
-        const repeated=await series("partial",[[once],[read(source)],[edit("x=2","x=3")],[once]]);
+        const repeated=await series("partial",[[once],[read(source)],[edit("user","irrelevant")],[once]]);
+        assert.equal(get(source),"// user\nconst x=2;");
         assert.deepEqual(repeated.map(r=>r.failed),[true,false,true,true]);
         assert.equal(get("observed.txt"),"x");
         const {review,results,delegateUntil,resultUntil}=await info();
@@ -220,6 +230,35 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         }
         console.log("PASS missing native, command and unprojected receipts block admission and cold open");
       }
+      if (group==="iterative") {
+        put("left.cjs","module.exports=1");
+        put("right.cjs","module.exports=2");
+        const test="const a=require('./left.cjs'),b=require('./right.cjs');console.log(a,b);process.exitCode=a===4&&b===5?0:7";
+        put("check.cjs",test);
+        const verify={name:"shell",arguments:{command:"node check.cjs",verification:true}};
+        const rounds=await series("iterate",[
+          [read("check.cjs")],[verify],[verify],
+          [read("left.cjs"),read("right.cjs")],
+          [change("left.cjs","=1","=4"),change("right.cjs","=2","=3"),verify],
+          [shell("node --version")],[verify],[verify],
+          [read("right.cjs")],[change("right.cjs","=3","=5")],[verify]
+        ]);
+        assert.deepEqual(rounds.map(r=>r.failed),
+          [false,true,true,false,false,false,false,true,false,true,true,false,false,false],JSON.stringify(rounds));
+        for (const i of [2,7,10]) assert.match(rounds[i]!.text,/Not started/);
+        assert.deepEqual([1,9,13].map(i=>JSON.parse(rounds[i]!.text).diagnostics.stdout.trim()),["1 2","4 3","4 5"]);
+        assert.equal(get("check.cjs"),test);
+        assert.equal(get("left.cjs"),"module.exports=4");
+        assert.equal(get("right.cjs"),"module.exports=5");
+        const rows=host.govDb.prepare("SELECT receipt,recheck_of,reviewed_at,action,projection,local_hash FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+        assert.equal(rows.length,4);
+        const chain=rows.filter(r=>r.local_hash===rows[0]!.local_hash);
+        assert.deepEqual(chain.map(r=>r.action),[7,7,0].map(code=>"local_exited_verified/"+code));
+        assert.deepEqual(chain.map(r=>r.recheck_of),[null,chain[0]!.receipt,chain[1]!.receipt]);
+        assert(chain.every(r=>r.reviewed_at===null && r.projection==="prepared"));
+        assert(!(await info()).review);
+        console.log("PASS separate observations, two-file repair, independent command, 7/7/0 linked, no human review");
+      }
       if (group==="git") {
         const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
           env:{...process.env,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(dir,"empty"),GIT_TERMINAL_PROMPT:"0"}});
@@ -231,9 +270,9 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         put("existing.js","// staged\n// user\nconst k=1;\n");
         const beforeTask=get("existing.js");
         const originals=[identity("existing.js"),identity(source),get(source)];
-        const checked=await series("gitcheck",[[shell("git diff -- existing.js")],[read("existing.js")],
+        const checked=await series("gitcheck",[[shell("git diff --exit-code -- existing.js")],[read("existing.js")],
           [change("existing.js","k=1","k=2")],[shell("git diff -- existing.js")]]);
-        assert(checked.every(r=>!r.failed));
+        assert(checked[0]!.failed && JSON.parse(checked[0]!.text).code===1 && checked.slice(1).every(r=>!r.failed));
         assert(checked[0]!.text.includes("user") && checked[3]!.text.includes("k=2"));
         assert.equal(git("ls-files","--stage"),index);
         const changedOnly=(baseline:string,after:string)=>baseline===beforeTask && after===baseline.replace("k=1","k=2");
@@ -347,8 +386,10 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
         symlinkSync(join(root,"outside"),join(root,"docs/link"),win?"junction":"dir");
         const files=["a.txt","copy.txt","nested/a.txt"];
         const ids=files.map(f=>identity("docs/"+f));
-        await step("write",{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{const group=list.findIndex(x=>fs.readFileSync(x).equals(fs.readFileSync(f)));fs.copyFileSync(f,'sorted/'+group+'-'+i); return f.replaceAll('\\\\','/')})))"});
-        assert.equal((await run("node index.cjs","docs")).code,0);
+        const organized=await series("organize",[[{name:"write",arguments:{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{const group=list.findIndex(x=>fs.readFileSync(x).equals(fs.readFileSync(f)));fs.copyFileSync(f,'sorted/'+group+'-'+i); return f.replaceAll('\\\\','/')})))"}}],[shell("node index.cjs","docs")],[read("docs/index.json")]]);
+        assert(organized.every(r=>!r.failed),JSON.stringify(organized));
+        assert.equal(JSON.parse(organized[1]!.text).code,0);
+        assert.deepEqual(JSON.parse(organized[2]!.text),["a.txt","copy.txt","nested/a.txt"]);
         assert.deepEqual(JSON.parse(get("docs/index.json")),["a.txt","copy.txt","nested/a.txt"]);
         for (const [i,f] of ["a.txt","copy.txt","nested/a.txt"].entries()) {
           assert.equal(get("docs/"+f),i===2?"two":"one");
@@ -364,13 +405,19 @@ for (const group of ["environment","java","ts","docs","git","python","effects","
       if (group==="environment") {
         put("node.cmd","@echo shadow"); put("node","shadow");
         assert.equal((await run("node --version")).diagnostics.stdout.trim(),process.version);
-        const missing=await run("missing_aegis_executable_76");
+        const exploration=await series("discover",[[shell("missing_aegis_executable_76")],
+          [shell("git grep --no-index no_such_match_76 -- source.js")],[shell("node --version")]]);
+        assert.deepEqual(exploration.map(r=>r.failed),[true,true,false]);
+        assert.equal(JSON.parse(exploration[1]!.text).code,1);
+        assert.equal(JSON.parse(exploration[2]!.text).diagnostics.stdout.trim(),process.version);
+        const missing=JSON.parse(exploration[0]!.text);
         assert(missing.code!==0 && JSON.stringify(missing.diagnostics).includes("missing_aegis_executable_76"),JSON.stringify(missing));
         put("dependency.cjs","require('missing_module_aegis_76')");
         const dependency=await run("node dependency.cjs");
         assert(dependency.code!==0 && JSON.stringify(dependency.diagnostics).includes("MODULE_NOT_FOUND"),JSON.stringify(dependency));
         assert(!existsSync(join(root,"node_modules")));
-        const invalid=await series("missingcwd",[[shell("node unwanted.cjs","absent")]]);
+        const invalid=await series("missingcwd",[[shell("node unwanted.cjs","absent")],[shell("node --version")]]);
+        assert(!invalid[1]!.failed && JSON.parse(invalid[1]!.text).diagnostics.stdout.trim()===process.version);
         assert(invalid[0]!.failed && invalid[0]!.text.includes("Not started") && !existsSync(join(root,"unexpected")));
         put("where.cjs","console.log(process.execPath)");
         const actual=(await run("node where.cjs")).diagnostics.stdout.trim();

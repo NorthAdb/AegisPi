@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { prepareProject } from "./prepare.ts";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
@@ -15,14 +16,15 @@ const dir = mkdtempSync(join(tmpdir(),"m6-host-"));
 const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
-writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
+writeFileSync(join(root,"sum.cjs"),"module.exports = n => n > 100 ? n - 1 : n;");
 const task ='找出金额计算错误，修复后重新验证，保留原测试。';
 const long = process.argv.includes("--long");
 const pages = Array.from({length:30},(_,i)=>["read",{path:"notes.txt",offset:i+1,limit:1}] as const);
 if (long) writeFileSync(join(root,"notes.txt"),pages.map((_,i)=>"evidence-"+(i+1)).join("\n"));
 const markers = ["M6_PRIVATE_7a32","TAIL_58f0c9"];
 const noise = markers.map(marker=>"process.stderr.write("+JSON.stringify(marker)+");").join("");
-writeFileSync(join(root,"amount.test.cjs"),noise+"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs'),99));");
+const originalTest=noise+"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs')(100),99));";
+writeFileSync(join(root,"amount.test.cjs"),originalTest);
 const fake = await startFakeModelServer(join(dir,"fake"));
 try {
   const open = ()=>openCognitiveFixture(join(dir,"data"),vault,fake.baseUrl);
@@ -54,7 +56,7 @@ try {
     }
     assert(!can("read"));
     const calls = [...(long ? pages.slice(0,12) : []),["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}],["read",{path:"sum.cjs"}],
-      ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}]] as const;
+      ["edit",{path:"sum.cjs",edits:[{oldText:"n > 100",newText:"n >= 100"}]}],["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}]] as const;
     const stream = await fetch(app.origin+"/api/conversations/"+conversationId+"/events",{headers:{cookie}});
     assert.equal(stream.status,200);
     const reader = stream.body!.getReader();
@@ -136,8 +138,15 @@ try {
     assert.deepEqual(results.filter(r=>r.isError),[results.at(-4)]);
     if (long) for (let i=0;i<12;i++) assert(outputs[i]!.includes("evidence-"+(i+1)));
     assert.equal(JSON.parse(outputs.at(-4)!).tap.failed,1);
-    assert.equal(JSON.parse(outputs.at(-1)!).tap.passed,1);
-    assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = 99;");
+    const report=JSON.parse(outputs.at(-1)!);
+    assert.equal(report.code,0);
+    assert.equal(report.tap.passed,1);
+    assert.equal(report.tap.tests,1);
+    assert.equal(readFileSync(join(root,"amount.test.cjs"),"utf8"),originalTest);
+    const values=execFileSync(process.execPath,["-e","console.log(JSON.stringify([0,99,100,101].map(require('./sum.cjs'))))"],
+      {cwd:root,encoding:"utf8",env:{}});
+    assert.deepEqual(JSON.parse(values),[0,99,99,100]);
+    assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = n => n >= 100 ? n - 1 : n;");
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"other",content:"again"},409);
     if (browser) {
       const {clickConsole} = await import("../../tests/support/browser-evidence.ts");
@@ -394,7 +403,7 @@ try {
           assert.equal(arrivals.filter(row=>row.markerHits?.[WATCHDOG_STEER]).length,stalled ? 1 : 0);
           assert.deepEqual(rows.map(row=>[row.status,row.failure_reason]),[["FAILED",reason]]);
           if (key==="errors") {
-            assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = 99;");
+            assert.equal(readFileSync(join(root,"sum.cjs"),"utf8"),"module.exports = n => n >= 100 ? n - 1 : n;");
             const errors = (await reopened!.context(ctx)).messages.filter(m=>m.role==="toolResult" && m.toolCallId.startsWith(key));
             assert.equal(errors.length,arrivals.length);
             assert(errors.every(m=>m.role==="toolResult" && m.isError));
