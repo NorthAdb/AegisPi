@@ -1587,3 +1587,5 @@ abc01 Windows 同 A。类型和 Web 构建 0，既有大包提醒。v5-m2 2/2，
 ### M7.6 修正 C · 增量复核
 
 从 78b3542 开始，26a85c2 为验证提交。独立合成项目补 T2-A–G 正反例、旧文件历史撤权和实际追加次数。Windows 与 WSL 的门禁、首次失败、物理请求、回执、性能样本和回退见[修正复核记录](V5-M76-REVIEW.md)。原生 Linux 延后，WSL 无 javac，不能据 27 项脚本退出码填补缺测。停在 M8 之前。
+
+**M7.6 自主工作修正收尾。** af8ef94 合同与首败、64b3486 原委托复验、cc836e5 无预填 T2 和多轮判题。见[实测与回退](V5-M76-REVIEW.md#autonomous-verification)。Windows A–G 通过，WSL 缺 D，其余通过。替身验证接线，原生 Linux 待后续 Actions。停在 M8 之前。

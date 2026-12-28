@@ -129,3 +129,27 @@ ADR-0031 首次 Windows 60 对增量 p50/p95 为 17.875/353.896 ms。另用只�
 AC-06、COD-005/015、024–026、032–036、GEM-006 涉及的授权、监督、输出及用户入口按上表复验。V25–26 原授权和在途撤权、V27 受管 T1 与嵌套隔离、V28 前台与 F2、V29 四视图相关入口和 T3 恢复分列。V30 本机增量反查保留限制。tests/check.ts、check-infrastructure 以及 ci.yml 的 v5-ci 选择未新增重复作业。没有重新运行 Docker 生命周期。尚未穷尽跨阶段压缩、流异常与取消组合、所有临时文件的系统级创建事件、各种工具安装位置、所有平台和时点的故障组合。替身预排不证明陌生项目自主发现或业务成功。
 
 **不签收进入 M8。** 原生 Linux 留待单独授权的 GitHub Actions，未触发。T2-H、真实模型、自然跨周、最终候选均未开始。出现错误派发、泄漏、失去清理依据或必测缺证时按[退出条件](V5-IMPLEMENTATION.md#m76-exit)阻断对应放行，保留证据，按 C、B、A 逆序撤回并使用匹配构建的独立目录，不降级、重发或覆盖既有数据。
+
+<a id="autonomous-verification"></a>
+
+## M7.6 自主工作修正 · 路线 B
+
+2026-12-28。以 7f5b715 为基线，af8ef94 补任务书和 0035，64b3486 接入实现，cc836e5 扩大判题。以下最终聚合对应 cc836e5，树 ad9cb208f26f3b8192f4f47a4b22e34887cb4f7b，src 7b4d4d91eef7246ad25a7d3f389431defcfe6872，web/src 3f74579fa604b53f2721763949a7ff668890b700。上节 R2 的预填命令限制和一次复验流程保留为历史事实。合成证据见仓库外 m76-implementation/auto01 的 commands.txt、exits.txt、各项日志、wsl1/verify.sh 和 percentiles.txt。两端 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。六个 Pi 直接包仍为 1.12.0，两个锁文件无差异。
+
+**首败与复核。** Windows 仅改任务输入运行 node evals/v5-m6/host.ts，退出 1，非零后读到原文件但编辑和命令均被拒。实现后 host1、projects1、repair1 退出 0。中断时 web1 无终态，npm.cmd run build --prefix web 另跑 web2 退出 0，保留大块提示。复核再加派发前版本比对，复用原生文件版本算法。audit.mjs 两轮逐项验证失权、目录链接、已核编辑、外部再改和新增文件。host2、repair2、type3、projects3、host3 均 0。刻意追加计数的底层夹具先拒绝直接注入复验编号，再独立核实后新执行。正常自主修复另由无预填任务验证。
+
+| 用户目标与独立核查 | Windows | Ubuntu 24.04 WSL |
+|---|---|---|
+| A 金额边界，真实 TAP 99/100、原测试不变、复跑及 0/99/100/101 | 通过 | 通过 |
+| B 子目录脚本、跨文件类型错误、重建、原测试、独立运行得到 18 | 通过 | 通过 |
+| C 中文路径多输入、stderr、复算 12、独立解释器。使用 -B 避免生成字节码 | 通过 | 通过 |
+| D JDK 21 多文件编译、行号、原测试、输出 42、内层 7 外层 0 | 通过 | NOT_RUN，缺 javac |
+| E Git 差异返回 1 后仍可读改，原索引、工作区修改、未跟踪文件均保留 | 通过 | 通过 |
+| F 非 Git 目录，单任务另存、建索引并复读，独立核来源、重名、重复及链接 | 通过 | 通过 |
+| G 缺程序、搜索无匹配、错误工作目录后继续检查，拒绝同名遮蔽 | 通过 | 通过 |
+
+**回执与安全。** R1、R2、R8 仍由 Pi sequential 和 unsafe 及同轮前序检查负责。两端同一任务两文件修复，穿插版本检查。三次验证输出依次为 1 2、4 3、4 5，原测试不变，退出 7/7/0，四条命令回执含一条独立检查。未改即重试、编辑同轮重试及第二次失败后直接重试均未启动。复验链不写 reviewed_at。声明验证后追加并输出伪 TAP 与无关文件名，编辑无关注释和换键未再次追加。R3–5 保留固定缺权回复、跨流秘密、敏感路径、SSE、WAL、转义参数检查。Windows 另跑 abc01/regrant.mts 两轮，新对话同端点补权仍只写一次，根替换拒绝核实。R6–7 保留缺行、原生写后终态故障、两轮四断点 0/0/1/1 和重开不增发、过期确认与转发拒绝。R9 账户、资料、诊断分别核权，撤文件披露后历史受阻。V25–30 增量复核覆盖原授权、在途停止、T1、嵌套隔离、F2、T3 和项目入口。生产 shell 单入口，退出任务首行解析，未增加通用审批、调度、数据库或 CI 作业。
+
+**门禁。** Windows npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts、node tests/check.ts quick --run（3/3）、node tests/security/credential-leaks.ts 均退出 0。WSL 由 Git 导出核树，复用已锁依赖及 Windows Web 构建，npm run typecheck 退出 0。WSL 启动提示用户 systemd 会话失败，前台命令可用。两端 node tests/check.ts v5-ci --run 均 27/27 脚本退出 0，不能抵扣 D 缺测。node evals/v5-m6/host.ts、node evals/v5-m7/host-recovery.ts、node evals/v5-m7/continuation.ts 各加 --browser 均 0，覆盖窄屏、关页、停止、重连、草稿和恢复。Watchdog 使用 node --import 对应 sample.mjs 运行 tests/performance/watchdog.ts，逐会话两次物理请求，独立 sample.py 复算各 60 对第 30、57 项，Windows 增量 42.57/341.74 ms，WSL 13.52/711.57 ms，低于 250/1000 ms。
+
+**限制与回退。** 模型从首次调用声明验证，不能事后改用途解锁。普通命令非零可继续独立调查，原样复跑仍受回执限制。计划验证前后和复验前按[安装指南](V5-INSTALLATION.md#local)有限比较元数据。仅抵扣另轮读过、宿主核验写入且当前版本匹配的编辑。检查超限不会提供自动复验依据，缓存、部分构建产物和并发写入可能使任务需要核账。时间窗口、跳过的依赖及 Git 对象、程序间接效果、项目外写入和等效改写无法全面判定。不能证明编辑因果或模型会主动选对工具参数。出现重复效果、授权串用、回执冲突或恢复补发即关闭入口，保留双库和产物，按判题、实现、合同逆序回退到独立基线实例。未重跑 Docker 生命周期，原生 Linux 留后续 Actions。未触发远程 CI，未进入 M8，未使用留出题、真实模型或自然跨周成绩。
