@@ -5,6 +5,10 @@ export const win = process.platform === "win32";
 const system = "C:\\Windows\\System32";
 export const interpreter = win ? join(system, "WindowsPowerShell\\v1.0\\powershell.exe") : "/bin/bash";
 
+// Avoid discovery across the isolated profile. Only load the Windows PowerShell built-ins.
+export const loadUtility = 'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop; ';
+export const loadManagement = 'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Management/Microsoft.PowerShell.Management.psd1" -ErrorAction Stop; ';
+
 export function environment(scratch: string): Record<string, string> {
   const base = { HOME: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
     GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:join(scratch,"gitconfig"), GIT_TERMINAL_PROMPT:"0", PYTHONUTF8:"1", PYTHONNOUSERSITE:"1",
