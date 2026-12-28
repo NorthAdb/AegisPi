@@ -1,6 +1,6 @@
 # v5 开发分支的安装和配对恢复
 
-适用于 M7.5 批 4 之后的隔离验证。发行基线仍是 v4.1.0，本分支未签署 V30 或 M8。当前检出的 package 版本号不能证明构建相同。参见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。
+适用于 M7.5 批 4 之后的隔离验证。发行基线仍是 v4.1.0，[M7.5 V30](V5-M75-CLOSURE.md#v30) 已按本地范围签收，M8 未开始。当前检出的 package 版本号不能证明构建相同。参见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。
 
 ## 新建实例
 
@@ -16,7 +16,7 @@ node src/index.ts --data-dir "<新目录>" --initialize-only
 node src/index.ts --data-dir "<新目录>" --check-installation
 ```
 
-检查首次应返回 `empty`，初始化成功后应返回 `current`。该值只确认安装身份，不能证明任务已获准调度。初始化不启动控制台。Windows 可用 `scripts/manage-local.ps1 -Action start -DataDir "<新目录>"`。Linux 在隔离检出设置 `AEGISPI_DATA_DIR` 后运行 `bash scripts/manage-local.sh start`。只使用当前实例的控制台令牌。无配置时保持受限，可信本机委托默认关闭。数字阶段、双档、旧页面、技能脚本、影子回放及免审 GitHub 写入已退出。旧配置与数据库均无升级入口。重新选择外部目录须重新授权。
+检查首次应返回 `empty`，初始化成功后应返回 `current`。该值只确认安装身份，不能证明任务已获准调度。初始化不启动控制台。Windows 可用 `scripts/manage-local.ps1 -Action start -DataDir "<新目录>"`。Linux 在隔离检出设置 `AEGISPI_DATA_DIR` 后运行 `bash scripts/manage-local.sh start`。只使用当前实例的控制台令牌。无配置时保持受限，可信本机委托默认关闭。[M7.6 通用前台命令](V5-IMPLEMENTATION.md#m76)仍是方案，不提供手工改库启用方式。新装、登录和目录授权本身均不开放命令。数字阶段、双档、旧页面、技能脚本、影子回放及免审 GitHub 写入已退出。旧配置与数据库均无升级入口。重新选择外部目录须重新授权。
 
 ## 普通重启和恢复
 

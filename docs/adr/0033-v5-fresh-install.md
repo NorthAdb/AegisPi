@@ -1,6 +1,6 @@
 # ADR-0033 · v5 全新安装、同构建恢复与旧升级链退出
 
-**已采纳，M7.5 实施前。** 与 [0032](0032-v5-product-retirement.md) 配套。仅规定 v5.0 发布前这次支持范围变化。当前 `79aeefe` 仍使用治理库 v26 与旧导入桥。见[实施及退役](../planning/V5-IMPLEMENTATION.md#m75)和[恢复验收](../planning/V5-IMPLEMENTATION.md#rollback)。
+**已采纳，[批 4 已实施](../planning/V5-IMPLEMENTATION.md#m754)，最终候选待验。** 与 [0032](0032-v5-product-retirement.md) 配套。仅规定 v5.0 发布前这次支持范围变化。决策时的 `79aeefe` 使用治理库 v26 与旧导入桥。当前 [5000 新装及离线还原](../planning/V5-INSTALLATION.md) 同样适用于 M7.6。见[实施及退役](../planning/V5-IMPLEMENTATION.md#m75)和[恢复验收](../planning/V5-IMPLEMENTATION.md#rollback)。
 
 ## 选择及代价
 

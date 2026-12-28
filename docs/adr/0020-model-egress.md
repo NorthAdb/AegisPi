@@ -2,7 +2,7 @@
 
 > 2026-12-27 补充裁决见 [0034](0034-v5-model-retirement.md)。仅扩展 models.ts 内阶段与生产影子分流的移除范围，其余冻结不变。
 
-> **v5.0 后续裁决（待实施）。** M7.5 仅按 [0032](0032-v5-product-retirement.md) 的冻结条款处理目录选择，既有方法白名单、流处理和错误正文边界不变。
+> **v5.0 适用说明。** M7.5 仅按 [0032](0032-v5-product-retirement.md) 的冻结条款处理目录选择，既有方法白名单、流处理和错误正文边界不变。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 待实施](../planning/V5-IMPLEMENTATION.md#m76)。[0034](0034-v5-model-retirement.md) 的窄改已完成。[0035](0035-trusted-local-execution.md#delivery) 要求复验首次记录边界，无新增解冻。
 
 2026-12-17 采纳。延续 ADR-0008 和 ADR-0019。保持锁、数据库、授权、预算与凭据规则不变。
 

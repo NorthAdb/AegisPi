@@ -27,26 +27,27 @@
 
 ### v5.0 架构裁决与放行条件
 
-**当前进度**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
+**当前进度**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [M7.6 通用前台执行](planning/V5-IMPLEMENTATION.md#m76) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
 
-M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，[批 3、4](planning/V5-IMPLEMENTATION.md#m754)已完成产品退役和全新安装专项。见[安装与恢复](planning/V5-INSTALLATION.md)。[批 5 和 V30 反查](planning/V5-M75-CLOSURE.md)已完成本地签收，M8 尚未开始。
+M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，[批 3、4](planning/V5-IMPLEMENTATION.md#m754)已完成产品退役和全新安装专项。见[安装与恢复](planning/V5-INSTALLATION.md)。[批 5 和 V30 反查](planning/V5-M75-CLOSURE.md)已完成本地签收。M7.6 批 0 已完成方案裁决，批 1–3 尚未实施，M8 尚未开始。
 
 **原方案与前置证据。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
-**2026-12-26　首批四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。后续 0031–0033 在各自范围接替旧条款。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
+**2026-12-26　首批四份 ADR 已采纳，M1 已实施 0027 的版本与打开保护。** 发行基线仍为 v4.1.0。架构以本地 `35dc5e6`（已同步 v4 的 `5318c41`）为起点。M2 提交 `673130c` 按 [AGENTS.md](../AGENTS.md) 使用 Pi 1.12.0 与治理库 v25。M3a 组合升级至 v26，M3b 接入持久选择和原依据，仅在隔离副本验收。后续 0031–0035 在各自范围接替旧条款。下表仅规定 v5 的目标和例外，未授权改锁、迁移、放宽当前策略或发布。
 
 | 决议与责任 | 取舍 | 实施后必须证明 |
 |---|---|---|
 | [0027 · 宿主、SDK 与执行环境](adr/0027-pi-sdk-and-execution-environment.md) · D1、D5 | AegisPi 唯一主应用，六包直接升 1.12.0，单 Durable，Node 加命令保护，首版不引入 pi-env | H8 目录、费用、凭据及误开保护，H4 双端回收，0026、真实压缩与同构建配对恢复 |
 | [0028 · 工作方式与本机信任](adr/0028-work-modes-and-local-trust.md) · D3、D5、D6 | 默认受管、显式本机、隔离模板。单对话一套文件工具，复用认证与四视图 | H2 精确编辑、H4 真实修复与复跑、H9 撤权，冷启动与跨对话切换 |
-| [0029 · 计算与工具结果](adr/0029-computation-and-tool-results.md) · D2、D7 | 标准前台默认纯计算，统一能力判断，运行中仅状态，结束后返回有界结果 | H3 计算、H5 正常资料与机密、H7 长循环及压缩，H1 独立交付 |
+| [0029 · 计算与工具结果](adr/0029-computation-and-tool-results.md) · D2、D7 | 获准普通前台默认纯计算，统一能力判断，运行中仅状态，结束后返回有界结果 | H3 计算、H5 正常资料与机密、H7 长循环及压缩，H1 独立交付 |
 | [0030 · 持续许可与项目接续](adr/0030-project-continuity-and-grants.md) · D3、D4 | M3 治理库 v26，普通背景和目录显式复用，旧许可不升格，沿用 0026 | H6 跨周重启与变更失效，H9 同槽异用、混合来源及崩溃恢复 |
 | [0031 · Watchdog](adr/0031-watchdog-latency.md) | 60 对增量延迟，M7 起执行 | 独立判定、物理请求与功能反例 |
 | [0032 · 产品退役](adr/0032-v5-product-retirement.md) | 单一装配、四视图、取消档位与旧实验入口 | 未配置受限、旧参数拒绝、实际权限与效果 |
 | [0033 · 全新安装](adr/0033-v5-fresh-install.md) | 退出旧版导入及升级门禁 | 当前构建双端备份恢复、错版无损拒绝 |
 | [0034 · 模型出口阶段与影子分流](adr/0034-v5-model-retirement.md) | 补充 0032 的冻结文件范围 | 保留原授权、Worker、图片、披露与预算隔离 |
+| [0035 · 可信本机通用前台执行与结果披露](adr/0035-trusted-local-execution.md) · D3、D5–D7 | M7.6 已采纳，待实施。单次监督、连续调用，三项许可分开 | [T2 扩展](planning/V5-IMPLEMENTATION.md#m76-t2)、真实新装入口、诊断检查、停止恢复与 V30 增量复核 |
 
-**三个结果逐项放行。** 无 Docker、无 Shell 交付复读正确的四文件报表。显式本机委托后独立重现、修复并复跑原测试。隔周重启后新对话按最新项目事实接续，撤权不复活。缺一项即不按 v5.0 放行。已授权普通流程以零重复确认、零人工代跑为目标。泄露、越权、误覆盖、预算突破、重复副作用、无法控制的进程残留或伪报验证均单独阻断。
+**三个结果逐项放行。** 无 Docker、无 Shell 交付复读正确的四文件报表。显式本机委托后自主发现入口、执行通用命令、诊断并修复，复跑原测试和独立样例。隔周重启后新对话按最新项目事实接续，撤权不复活。缺一项即不按 v5.0 放行。已授权普通流程以零重复确认、零人工代跑为目标。泄露、越权、误覆盖、预算突破、重复副作用、无法控制的进程残留或伪报验证均单独阻断。
 
 **如何取证。** 按[验收设计](planning/V5-PROPOSAL.md#acceptance)固定正反例、留出题、次数、时间与费用上限。独立完成、提示后改正、代跑、正确拒绝、失败和缺测分列。H1 同模型对照与真实任务须另获授权，替身不能代替。最终候选按同一代码树核对[通用门禁](v4/DEVELOPMENT.md#gates)、完整回归、Windows 与 Linux CI、真实浏览器和配对恢复。记录平台、命令、退出码、首败与复验。维护版和隔离探针成绩不计作 v5 验收。
 
@@ -81,7 +82,7 @@ M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍�
 
 ## 架构决策
 
-[v5 目标决议 0027–0033](#v5-adrs) 与当前实现分列。下表保留 v4.1.0 及已合并的 0026 基线。v5.0 的替代范围见上表，0032、0033 已按批 3、4 实施。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+[v5 目标决议 0027–0035](#v5-adrs) 与当前实现分列。下表保留 v4.1.0 及已合并的 0026 基线。v5.0 的替代范围见上表，0032、0033 已按批 3、4 实施。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 

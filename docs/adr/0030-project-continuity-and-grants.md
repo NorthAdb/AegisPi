@@ -1,6 +1,6 @@
 # ADR-0030 · 持续许可、项目背景与跨重启接续
 
-> **v5.0 后续裁决（待实施）。** M7.5 起产品档位按 [0032](0032-v5-product-retirement.md) 退出，v25 → v26 仅为 M3 记录。[0033](0033-v5-fresh-install.md) 接替跨版迁移与回退。当前许可、原依据、单次确认、持续选择和撤权继续分别验证。
+> **v5.0 适用说明。** M7.5 起产品档位按 [0032](0032-v5-product-retirement.md) 退出，v25 → v26 仅为 M3 记录。[0033](0033-v5-fresh-install.md) 接替跨版迁移与回退。当前许可、原依据、单次确认、持续选择和撤权继续分别验证。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 待实施](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#authority) 仅补充下表本机结果用途。一般诊断须单独明示同意，绑定原接收方和用途，原摘要许可不能升格。
 
 **2026-12-26 采纳，目标 v5.0，M3a 已验存储和配对恢复，M3b 已验内部许可和原依据，[M4](../planning/V5-IMPLEMENTATION.md#m4-evidence) 在标准档接入普通项目背景，[M5](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入普通目录，本机委托仍未开放。** 对应 D3、D4。标准档新增显式持续选项，局部替代 [0024](0024-project-context-and-usage.md) 对普通项目背景的字段和单会话期限限制。原临时确认、严格档、[0011](0011-v4-vault-disclosure.md)、[0025](0025-project-quote-check.md) 与 [0026](0026-in-flight-revocation.md) 的其余约束继续有效。[共同门槛](../README.md#v5-adrs)
 
@@ -8,7 +8,7 @@
 
 ## 为什么只扩一小段
 
-目前[项目条目](../../src/governance/project-schema.ts#L63)已有进展、决定、限制、待办和下一步。M3b 已让[项目预览](../../src/runtime/project-context.ts)与原依据复核共用[字段和版本](../../src/governance/project-fields.ts)，旧临时背景仍限名称、目标、符合条件的已确认限制和非计划决定。[旧临时确认](../../src/governance/project-disclosure.ts)仍使用进程内 WeakMap，持久选择另按用途核发。重启后缺确认、改决定后旧会话停发、独立摘要可能被拒都是已有的保护取舍。只把 WeakMap 序列化既会复用旧会话依据，也不能补齐接续内容。
+当前[项目条目](../../src/governance/schema.sql#L1229)已有进展、决定、限制、待办和下一步。M3b 已让[项目预览](../../src/runtime/project-context.ts)与原依据复核共用[字段和版本](../../src/governance/project-fields.ts)，旧临时背景仍限名称、目标、符合条件的已确认限制和非计划决定。[旧临时确认](../../src/governance/project-disclosure.ts)仍使用进程内 WeakMap，持久选择另按用途核发。重启后缺确认、改决定后旧会话停发、独立摘要可能被拒都是已有的保护取舍。只把 WeakMap 序列化既会复用旧会话依据，也不能补齐接续内容。
 
 [H9](../planning/V5-VALIDATION.md#h9-results) 与[组合补证](../planning/V5-VALIDATION.md#h9-combined)证明只隐藏预览、只中止或只查当前许可都不够。[5A–5C](../planning/V5-VALIDATION.md#h9-maintenance) 促成 v4.1.1 独立修复。[合并后组合验证](../planning/V5-VALIDATION.md#h8-adr26)支持沿用请求级复核。首版只增加**允许哪些新执行复用什么资料**的持久事实，原请求依赖继续按 0026 追溯。
 
@@ -29,7 +29,7 @@
 | 使用普通项目背景 | 当前项目中用户确认、可披露的字段。列明是否允许后续确认的新版本 | 原典、原句、外部声明、自动提炼进度、全部历史、其他项目 |
 | 指定模型接收方 | 明确供应商、模型、实际端点及授权用途。前台主对话可另列同目标必要压缩并一并确认 | 其他模型、换址、独立摘要、影子回放、记忆整理、分类、Worker、研究、关注或例程 |
 | [可信本机](0028-work-modes-and-local-trust.md) | 当前任务或记住本机、OS 账户、当前项目和目录绑定。只有经认证的本机前台可用 | 无人值守、其他机器、子任务、宿主连接器授权或对命令输出的自动披露 |
-| 本机执行结果送模 | 可与本机委托同页列明，绑定项目、明确接收方与前台用途。仅允许经 [0029](0029-computation-and-tool-results.md) 核验的状态、差异与有界诊断 | 原始日志、未知或受限来源。不能仅凭工作目录或一次扫描通过推定输出均可外发 |
+| 本机执行结果送模 | 可与本机委托同页列明，绑定项目、明确接收方与前台用途。仅允许经 [0029](0029-computation-and-tool-results.md) 核验的状态、差异与有界诊断。一般诊断另按 [0035](0035-trusted-local-execution.md#delivery) 明示同意 | 原始日志、无法关联获准调用或明确受限的内容。不能仅凭工作目录或一次扫描通过推定输出均可外发 |
 
 例如，用户允许本机测试却只允许模型看指定源码。测试失败时，宿主可在本地展示获准的回执，不能把整段诊断拼进下一次请求。若无法给模型提供足够证据，就地说明所缺的结果范围。补充许可后先核对现有回执，不自动重跑或复活已失效的执行。
 

@@ -1,8 +1,8 @@
 # AegisPi v5 · 最小前置验证方案与实证记录
 
-**实施阶段读法。** 现有记录保留探针当时的版本、命名和首败。后续按[实施任务书](V5-IMPLEMENTATION.md#batches)复用[反例与验收标准](V5-IMPLEMENTATION.md#checks)，在[对应批次](V5-IMPLEMENTATION.md#record)另记产品实测。尤其注意 §4 的 B1、B2 是早期接线备选。定稿以 [0029](../adr/0029-computation-and-tool-results.md) 的行为为准，直接在公开 exec 边界限制原始输出、运行中只送状态、结束后交付检查过的结果。无需保留两套实现。§7 及各阶段「下一步」只代表当时进度。
+**实施阶段读法。** 现有记录保留探针当时的版本、命名和首败。已退出或行号已失效的对照用 `57c41cf:路径#L行号` 标记，可用 `git show 57c41cf:路径` 查原版。后续按[实施任务书](V5-IMPLEMENTATION.md#batches)复用[反例与验收标准](V5-IMPLEMENTATION.md#checks)，在[对应批次](V5-IMPLEMENTATION.md#record)另记产品实测。尤其注意 §4 的 B1、B2 是早期接线备选。定稿按 [0029](../adr/0029-computation-and-tool-results.md) 与 [0035](../adr/0035-trusted-local-execution.md#delivery) 的一般诊断条件执行，直接在公开 exec 边界限制原始输出、运行中只送状态、结束后交付检查过的结果。无需保留两套实现。§7 及各阶段「下一步」只代表当时进度。
 
-**复用证据的边界。** M0–M3 的代码和专项结果见[任务书](V5-IMPLEMENTATION.md#record)。[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已在隔离副本核对 v26 配对恢复、持久选择与原依据。当前实施按 [M4a](V5-IMPLEMENTATION.md#m4a) 和[增量覆盖](V5-IMPLEMENTATION.md#coverage)验证新增调用者。R01–R08、P1–P8、O1–O8、文件队列、压缩及跨版恢复反例，在[架构收敛](V5-IMPLEMENTATION.md#m75)后按影响复验。历史脚本运行过不代表删改后的入口仍满足同一合同。[流程索引](V5-PROPOSAL.md#flows)区分上游研究、产品目标和后续设想。H8-3 误开、H9 在途撤权和 H4 裸执行的首败均按当时样本保留，后续修复分别见 [M1](V5-IMPLEMENTATION.md#m1-evidence)、[0026](../adr/0026-in-flight-revocation.md)和 [M2](V5-IMPLEMENTATION.md#m2-evidence)。
+**复用证据的边界。** M0–M3 的代码和专项结果见[任务书](V5-IMPLEMENTATION.md#record)。[M3a](V5-IMPLEMENTATION.md#m3a-evidence)和 [M3b](V5-IMPLEMENTATION.md#m3b-evidence) 已在隔离副本核对 v26 配对恢复、持久选择与原依据。[M4a](V5-IMPLEMENTATION.md#m4a) 至 [M7.5](V5-M75-CLOSURE.md) 的专项保留原口径。[M7.6](V5-IMPLEMENTATION.md#m76-checks) 将重新验证扩展后的真实入口。R01–R08、P1–P8、O1–O8、文件队列、压缩及跨版恢复反例，在[架构收敛](V5-IMPLEMENTATION.md#m75)后按影响复验。历史脚本运行过不代表删改后的入口仍满足同一合同。[流程索引](V5-PROPOSAL.md#flows)区分上游研究、产品目标和后续设想。H8-3 误开、H9 在途撤权和 H4 裸执行的首败均按当时样本保留，后续修复分别见 [M1](V5-IMPLEMENTATION.md#m1-evidence)、[0026](../adr/0026-in-flight-revocation.md)和 [M2](V5-IMPLEMENTATION.md#m2-evidence)。
 
 **2026-12-26 · 架构定稿。** [E1–E3 选型实证](#evidence-e)补充了 Roam 1.12.0、个人业务迁移、SDK 1.12.0 与 pi-env 对照。结论见[五项裁决](V5-PROPOSAL.md#verdict)和[0027–0030](../README.md#v5-adrs)。第 1–7 节保留原验证设计，第 8–16 节按原版本记录历史结果，第 17 节区分本轮新增证据与缺口。未实施的能力不能由探针代验。
 
@@ -55,7 +55,7 @@
 | [根脚本](../../package.json)中的 `npm run typecheck`、`npm run test:sdk-compat` | 两组各一次。[sdk-compat](../../tests/runtime/sdk-compat.ts) 已调用 [S1–S5](../../tests/runtime/sdk-contracts.ts)，涵盖暂停调度、工具身份与嵌套、信号、并发压缩与计费、锁与回滚，另查流式用量和会话隔离 | 不再单跑 S1–S5。相同 SDK 的锁和回滚检查不能证明跨版本恢复 |
 | [code-mode.ts](../../tests/runtime/code-mode.ts) | 候选侧核对现有计算、嵌套调用和限制。优先复用现有断言，异常再回跑旧版 | 不证明四文件对账，也不提前开放只读桥接 |
 | [stream-recovery.ts](../../tests/runtime/stream-recovery.ts) | 复用工具提交前、信号与确认边界的替身和观察方式。相关行为失配时再跑对应恢复回归 | 同版本崩溃恢复不替代 H8-3 |
-| [v41-restore.ts](../../tests/migration/v41-restore.ts#L17) | 借用合成资料、配对备份及业务比对。原脚本固定历史快照且两版共用 SDK，须换成独立版本进程 | 原脚本原样通过不计入跨 SDK 证据 |
+| v41-restore.ts（`57c41cf:tests/migration/v41-restore.ts#L17`） | 借用合成资料、配对备份及业务比对。原脚本固定历史快照且两版共用 SDK，须换成独立版本进程 | 原脚本原样通过不计入跨 SDK 证据 |
 | [project-disclosure.ts](../../tests/runtime/project-disclosure.ts)、[本地模型替身](../../tests/fakes/client.ts) | 复用普通、混合、派发、非流式、撤销和用量对照。补工作区单独来源、排队消费与用途反例 | 项目撤权通过不代表普通工作区也通过 |
 | [工作区测试](../../tests/runtime/workspace.ts)、[权限矩阵](../../tests/security/permission-matrix.ts) | 选取现有受管拒绝和身份断言，确认验证没有改变原有对照条件 | 不启动整个工作区套件、Docker、浏览器或全量回归 |
 
@@ -71,7 +71,7 @@
 
 ### H8-2　用一条可暂停对话补取消语义
 
-[1.11.0 变更记录](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/CHANGELOG.md)中 `abort()` 返回 `{ withdrawn }`。[前台入口](../../src/runtime/harness.ts#L3294)现只等待完成，[后台报告](../../src/runtime/background-workers.ts#L166)已有 `onAbort: "keep"`。分别观察 SDK 返回和宿主实际行为，不能从 HTTP 成功推断所有工作都已停止。
+[1.11.0 变更记录](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/CHANGELOG.md)中 `abort()` 返回 `{ withdrawn }`。前台入口（`57c41cf:src/runtime/harness.ts#L3294`）现只等待完成，后台报告（`57c41cf:src/runtime/background-workers.ts#L166`）已有 `onAbort: "keep"`。分别观察 SDK 返回和宿主实际行为，不能从 HTTP 成功推断所有工作都已停止。
 
 1. 正常对照用替身完成流式文本、工具成功与失败后续答、非流式压缩。核对调用身份、结果、结束次序、物理请求数和用量。已由现有断言覆盖的行为不重复造例。
 2. 暂停正在执行的 A，排入按合同应撤回的 B 和明确保留的 C。确认入队后取消，核对候选返回的撤回列表、持久队列和宿主可见状态。B 不再执行，C 不在撤回列表且恢复后按合同只处理一次。旧版只比较可观察行为。
@@ -192,7 +192,7 @@
 |---|---|---|
 | [发送前检查](../../src/runtime/models.ts#L1239) | 内部核对实际槽位、会话身份、来源和发送条件 | 替身物理请求次数及实际收到的标记，区分准备、已发和后续请求 |
 | [流式处理](../../src/runtime/models.ts#L1343)与[消费侧复核](../../src/runtime/pi-sdk/project-publication.ts) | 生产侧部分检查取决于直接 Vault 来源。[项目包装](../../src/runtime/project-models.ts#L44)依赖确认和记录，[Pi 事件队列与最终 Promise](https://github.com/earendil-works/pi/blob/v1.11.0/packages/ai/src/utils/event-stream.ts)可分开消费 | 逐一记录文本、思考、工具参数、终态、错误和 `result()`。不能只观察取消请求或预览是否停止 |
-| [流式回调](../../src/runtime/harness.ts#L1122)与[会话视图](../../src/runtime/harness.ts#L3485) | 状态通知与快照组装分开，思考内容可能来自内存覆盖层 | 同时收集 SSE 和通知后重新读取的会话快照，检查残留缓存与后续上下文 |
+| 流式回调（`57c41cf:src/runtime/harness.ts#L1122`）与会话视图（`57c41cf:src/runtime/harness.ts#L3485`） | 状态通知与快照组装分开，思考内容可能来自内存覆盖层 | 同时收集 SSE 和通知后重新读取的会话快照，检查残留缓存与后续上下文 |
 | [工具派发](../../src/runtime/extensions/aegis-policy.ts#L118)和[项目检查](../../src/governance/policy.ts#L1013) | 无项目记录时项目检查允许继续走后续逻辑 | 用合成工具独立计数器、文件回执和后续替身请求核实实际执行 |
 | [费用结算](../../src/runtime/models.ts#L1390) | 原始终态另有结算观察者 | 比对替身用量、预算预留、结算次数和未决状态，拒绝内容不能抹去费用 |
 
@@ -230,7 +230,7 @@
 
 ### H9-D　同一模型和槽位，不同实际用途
 
-从[任务归属](../../src/runtime/harness.ts#L976)、受信调用入口、实际接收方、来源及授权身份推导用途。槽位、预算池或模型提供的参数都不能单独授予资料许可。固定模型服务商、端点和模型 ID，至少比较同名 `router` 的生产前台与[影子回放](../../src/runtime/shadow-replay.ts)，以及共用 `summary` 的独立摘要与记忆整理。记录实际解析结果，不能只传入人工指定的用途标签。
+从任务归属（`57c41cf:src/runtime/harness.ts#L976`）、受信调用入口、实际接收方、来源及授权身份推导用途。槽位、预算池或模型提供的参数都不能单独授予资料许可。固定模型服务商、端点和模型 ID，至少比较同名 `router` 的生产前台与影子回放（`57c41cf:src/runtime/shadow-replay.ts`），以及共用 `summary` 的独立摘要与记忆整理。记录实际解析结果，不能只传入人工指定的用途标签。
 
 假设夹具只授予当前项目的前台使用和明列的同目标压缩。分开记录当前 v4.1 行为与候选规则的判断，不能将临时许可伪装成已实现的持续授权。
 
@@ -328,13 +328,13 @@ Windows 从锁定工具链显式调用 Node 与 npm CLI。候选副本执行 `np
 - **现有合同。** 四组最终 S1–S5、流式用量、阶段归属、信号和 fork 隔离断言通过。S4 覆盖同会话压缩与生成分账、503 不重试。现有 `await conv.abort(...)` 无需为了返回类型调整。两版都有环境注入、轮次限制和压缩接口。1.11.0 的 `subject`、`onRunEnd`、`recordUsage`、挂起脚本期限仅查声明、导出或制品实现，不计入新功能行为验收。
 - **取消与保留。** 在 A 的合成工具进入等待后排入 B、C，仅 C 设置 keep。两版取消后 A、B 均为 `unanswered/aborted`，队列仅余 C。第二例先发起 D 的提交、不等待返回即调用取消。两端都观察到 D 一并撤回。旧版返回 void，新版分别返回 B 和 B、D，核对了 ID、会话、模式和正文。该例只覆盖观察到的提交次序，不推断取消提交后才到达的输入。
 - **同版本重开。** 关闭并重开同一 SDK 的 Harness，核对 C 仍在队列，再提交 E。四组两例的实际请求均依次携带 A、A+C、A+C+E。持久条目 A、C、E 各一次，B、D 未进入请求，待执行工具实际执行 0 次。每例 3 次模型替身调用，SDK 用量 66 个合成 Token。另测工具故意失败一次，错误进入下一轮且能续答，2 次调用、44 个合成 Token。这些是 SDK 计数，不能换算成真实账单。
-- **宿主交叉验证。** 通过 `submitChatCommand` 提交 A，在替身接收后暂停，再排 B，调用 [controlForeground](../../src/runtime/harness.ts#L3277)。四组均返回 200 / aborted，A、B 均已中止，队列清空。续发 E 成功，总计两次物理回环请求，B 标记出现 0 次。宿主目前没有把 withdrawn 明细回传给用户。恢复到输入框属于后续交互选择。
+- **宿主交叉验证。** 通过 `submitChatCommand` 提交 A，在替身接收后暂停，再排 B，调用 controlForeground（`57c41cf:src/runtime/harness.ts#L3277`）。四组均返回 200 / aborted，A、B 均已中止，队列清空。续发 E 成功，总计两次物理回环请求，B 标记出现 0 次。宿主目前没有把 withdrawn 明细回传给用户。恢复到输入框属于后续交互选择。
 - **Code Mode。** 候选两端结果相同，安全 MCP 调用 3 次，写入、未固定调用、漂移调用和存储写入均为 0，前缀稳定，内存与时限生效，无溢写引用。批次替身物理请求 12 次。未覆盖所有新挂起与重放路径。
 - **独立复核。** `python verify.py` 在证据上级目录重新读取归档、双锁、四组日志、退出码、队列明细与请求序列，退出 0，见 `verification.txt`。WSL 源文件另用归档逐字节比较，见 `wsl-source.txt`。独立性来自不同观察点与离线复算，未安排其他模型或第三方评审。
 
 ### 8.4 静态目录复核改变了升级成本判断
 
-借用 [pi-upgrade.ts](../../tests/migration/pi-upgrade.ts#L16) 的目录对照思路。旧脚本明确锁定 1.6.0 → 1.10.0，没有直接运行。Windows 分进程读取两版内置目录，以供应商和模型 ID 为键，调用宿主解析器核对默认端点。`python compare.py` 和候选 `node old-targets2.mjs` 均退出 0。仅比较本地 SDK 数据，不代表供应商实际价格或远程可用性。
+借用 pi-upgrade.ts（`57c41cf:tests/migration/pi-upgrade.ts#L16`） 的目录对照思路。旧脚本明确锁定 1.6.0 → 1.10.0，没有直接运行。Windows 分进程读取两版内置目录，以供应商和模型 ID 为键，调用宿主解析器核对默认端点。`python compare.py` 和候选 `node old-targets2.mjs` 均退出 0。仅比较本地 SDK 数据，不代表供应商实际价格或远程可用性。
 
 | 口径 | 1.10.0 | 1.11.0 | 影响 |
 |---|---:|---:|---|
@@ -495,7 +495,7 @@ Windows 材料位于仓库外 `D:\AegisPi\.validation-v5\h8-416d62c-01\candidate
 |---|---|
 | 可信路径直接省掉 | 自写文本分页与续读、目录自动创建、普通整文件写入、重复的同键排队、独立补丁渲染及模糊修复。可信普通文件无需绕行受管上传、Docker 成果导入或重复登记为 workspace 工具。保留显式本机信任与实际命中回执 |
 | 合并为少量公共检查 | 原名和实际目标、文件身份、已知多链接、写入阶段与取消结果。精确文本与区间校验只用于 edit。保留单对话固定工具集合，不把旧工具历史重命名 |
-| 保留现有调用 | [受管工具](../../src/runtime/extensions/stage-three-tools.ts#L106)的许可、来源与披露，[路径与身份](../../src/capabilities/workspace/path-jail.ts#L17)、控制台预览和上传、[隔离成果导入](../../src/capabilities/workspace/importer.ts#L162)、[历史来源识别](../../src/runtime/pi-sdk/vault-history.ts#L30)、原典只读与 Wiki 修订。这些实现仍有受管、Web 或知识链路调用方 |
+| 保留现有调用 | 受管工具（`57c41cf:src/runtime/extensions/stage-three-tools.ts#L106`）的许可、来源与披露，路径与身份（`57c41cf:src/capabilities/workspace/path-jail.ts#L17`）、控制台预览和上传、隔离成果导入（`57c41cf:src/capabilities/workspace/importer.ts#L162`）、历史来源识别（`57c41cf:src/runtime/pi-sdk/vault-history.ts#L30`）、原典只读与 Wiki 修订。这些实现仍有受管、Web 或知识链路调用方 |
 | 另验 | 图片、受管全文查找、完整 Harness 与 Web 展示、跨会话授权及撤权、完整双端回归。未测 H9、H8-3、Docker 或真实模型 |
 
 **没有证据支持现在整文件删除上述宿主模块。** 这轮可直接舍弃的是可信路径中的重复职责和拟自建实现。最终删除须逐个核对替代调用方与回归覆盖。本轮只记录证据，不改变正式业务代码、依赖、安全策略或架构决议。
@@ -558,7 +558,7 @@ S01 使用 [现有许可与来源函数](../../src/governance/policy.ts#L1023)�
 
 [现有工具策略](../../src/runtime/extensions/aegis-policy.ts#L118)仍要保留各工具本身的权限。候选检查应覆盖排队恢复和嵌套入口。第 11.1 节是真实 memory_save 派发反例，c1 不是新工具全部接入 AegisPi 的证明。未验证进程中断后真实待执行任务的自动恢复。
 
-**同槽异用。** d1 复用[影子测试配置](../../tests/runtime/shadow-replay.ts#L42)，通过 submitChatInput 和 replayShadow 发起真实宿主任务。固定同一 fake-local、回环 URL、shadow-fixture 模型、router 槽位、pi.generation 和 streamSimple。前台 1 次与影子 2 次均到达替身，回放通过。外围从[真实任务归属](../../src/runtime/harness.ts#L976)取得会话和预算所有者，核对影子会话身份及运行许可。前台两项均否、池 prod，影子两项均是、池 shadow。判断不限于预算池。现行独立影子合同允许这次合成回放。假设只给当前项目前台许可，影子不能继承。
+**同槽异用。** d1 复用影子测试配置（`57c41cf:tests/runtime/shadow-replay.ts#L42`），通过 submitChatInput 和 replayShadow 发起真实宿主任务。固定同一 fake-local、回环 URL、shadow-fixture 模型、router 槽位、pi.generation 和 streamSimple。前台 1 次与影子 2 次均到达替身，回放通过。外围从真实任务归属（`57c41cf:src/runtime/harness.ts#L976`）取得会话和预算所有者，核对影子会话身份及运行许可。前台两项均否、池 prod，影子两项均是、池 shadow。判断不限于预算池。现行独立影子合同允许这次合成回放。假设只给当前项目前台许可，影子不能继承。
 
 [记忆整理](../../src/runtime/harness.ts#L1176)与[交接摘要](../../src/runtime/harness.ts#L2272)都使用 summary，经过[同一调用入口](../../src/runtime/pi-sdk/invocations.ts#L17)。任务登记仍有 dreaming 标志，现有 allowOfflineSummary 还核对 owner 引用、运行代和作用域，不能把返回 false 反推为合法交接。此组只核源码，没有成对运行真实摘要。按候选规则，仅同项目、同身份、同来源版本和接收方的前台新对话，及显式列出的同目标压缩可以考虑复用。独立摘要、记忆整理、Worker、分类、关注、例程、跨项目和旧通配扩权均不自动继承。没有据此发放任何持续许可。
 
@@ -596,7 +596,7 @@ S01 使用 [现有许可与来源函数](../../src/governance/policy.ts#L1023)�
 ### 12.1 输入、隔离和复现
 
 - 沿用[第 8 节](#h8-results)的 `416d62c3da637e4dd6c7cb364599c53c6f7354ae`、Windows 11 与 WSL2 Ubuntu 24.04、Node 22.23.5、SQLite 3.54.1、npm 10.9.9。重新核对 v4.1.0 与该快照的 src、根清单、锁文件无差异。两端各用已有 baseline 1.10.0 和 candidate 1.11.0 独立安装，只生成全新的合成数据。实际加载路径、六包版本、锁摘要、PID、请求计数和命令保存在本地证据。治理库始终为 v25。
-- 复用 [v41-restore](../../tests/migration/v41-restore.ts#L17) 的合成附件、资料、项目、回执及[目录复制](../../tests/support/copy-fixture.ts)做法。由旧版真实宿主生成对话、工具及审批。复用认知夹具，隔离副本内只为夹具指定本轮回环 SMTP 端口。用临时导入包装计数真实 memory_save 调用并转交原实现。模型与邮件替身由独立驱动维持同一接收地址。没有真实账号、正式数据或付费请求。
+- 复用 v41-restore（`57c41cf:tests/migration/v41-restore.ts#L17`） 的合成附件、资料、项目、回执及目录复制（`57c41cf:tests/support/copy-fixture.ts`）做法。由旧版真实宿主生成对话、工具及审批。复用认知夹具，隔离副本内只为夹具指定本轮回环 SMTP 端口。用临时导入包装计数真实 memory_save 调用并转交原实现。模型与邮件替身由独立驱动维持同一接收地址。没有真实账号、正式数据或付费请求。
 - 主机入口、备份、验证、恢复和重启各用新进程，等前一进程关闭并退出才启动下一步。两端成功轮各 19 个步骤。共享的旧版驱动只编排进程、文件复制、摘要和替身，候选库只由候选 SDK 加载。每端从同一份不可变的旧快照分出升级和回退两条路径，回退使用另一空目录。
 - Windows 证据在仓库外 `D:\AegisPi\.validation-v5\h8-416d62c-01\h83\`，成功轮 win2。WSL 现场在 `/var/tmp/aegis-h8.rF3yGloY/h83/linux1/`，汇总日志回存 Windows 的 h83 下。对应子目录的 steps.jsonl 逐条记录参数和退出码，observed.jsonl 记录计数，阶段 JSON 保存公开回执，hashes.json 记录快照和独立资产。驱动与验证脚本只保存在隔离区。
 
