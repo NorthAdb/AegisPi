@@ -153,3 +153,9 @@ AC-06、COD-005/015、024–026、032–036、GEM-006 涉及的授权、监督�
 **门禁。** Windows npm.cmd run typecheck、node tests/suites/regression.ts --check-foundation、node tests/check-infrastructure.ts、node tests/check.ts quick --run（3/3）、node tests/security/credential-leaks.ts 均退出 0。WSL 由 Git 导出核树，复用已锁依赖及 Windows Web 构建，npm run typecheck 退出 0。WSL 启动提示用户 systemd 会话失败，前台命令可用。两端 node tests/check.ts v5-ci --run 均 27/27 脚本退出 0，不能抵扣 D 缺测。node evals/v5-m6/host.ts、node evals/v5-m7/host-recovery.ts、node evals/v5-m7/continuation.ts 各加 --browser 均 0，覆盖窄屏、关页、停止、重连、草稿和恢复。Watchdog 使用 node --import 对应 sample.mjs 运行 tests/performance/watchdog.ts，逐会话两次物理请求，独立 sample.py 复算各 60 对第 30、57 项，Windows 增量 42.57/341.74 ms，WSL 13.52/711.57 ms，低于 250/1000 ms。
 
 **限制与回退。** 模型从首次调用声明验证，不能事后改用途解锁。普通命令非零可继续独立调查，原样复跑仍受回执限制。计划验证前后和复验前按[安装指南](V5-INSTALLATION.md#local)有限比较元数据。仅抵扣另轮读过、宿主核验写入且当前版本匹配的编辑。检查超限不会提供自动复验依据，缓存、部分构建产物和并发写入可能使任务需要核账。时间窗口、跳过的依赖及 Git 对象、程序间接效果、项目外写入和等效改写无法全面判定。不能证明编辑因果或模型会主动选对工具参数。出现重复效果、授权串用、回执冲突或恢复补发即关闭入口，保留双库和产物，按判题、实现、合同逆序回退到独立基线实例。未重跑 Docker 生命周期，原生 Linux 留后续 Actions。未触发远程 CI，未进入 M8，未使用留出题、真实模型或自然跨周成绩。
+
+## M7.6 最终批 B1–B3
+
+基线 e7c46d2，合同 431c9ed。证据在仓库外 m76-implementation/finalB01，按 commands.txt、exits.txt 和同名日志核对。Windows 显式使用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9、六包 1.12.0。均为独立合成数据和回环替身。
+
+B1。原回执增加未决变化标记，唯一后继排除明确未放行。普通资料可用时检查普通失败与验证失败，禁交付时对成功及失败一致核变化。任务内只给有唯一引用关联且首次至最终有效内容已变的候选复验资格。注释与引用启发式不能证明因果，歧义保守拒绝。未增加执行器或数据库。首轮类型检查发现可选输出，修复后 type2 为 0。probe1、host1 因新库结构摘要未同步失败，按内存新库重算后 probe2 退出 0。两个临时目录故障均为 7、未启动、0，单项修复只产生一条成功后继，两个无关候选零后继，普通及换任务追加均仅一字节。host2 暴露旧用例连续安排两次未核写入，分开核实并保留两次重复拒绝与同形回复，host3 通过。独立复核补整行、行尾、块注释、净撤回及派发门拒绝处理。repair1、schema、type3/4、files1 均 0，包含冷开未决写入、明确未启动和后继唯一约束。最终聚合另记。新库只支持同构建，回退用独立实例，禁止旧构建打开本批数据。

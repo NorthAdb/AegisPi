@@ -1221,7 +1221,8 @@ CREATE TABLE project_receipts (
   project_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
   action TEXT NOT NULL, created_at INTEGER NOT NULL,
   local_object TEXT, local_before TEXT, local_after TEXT,
-  local_kind TEXT, local_generation INTEGER, local_binding TEXT, recheck_of TEXT UNIQUE,
+  local_kind TEXT, local_generation INTEGER, local_binding TEXT, recheck_of TEXT,
+  local_changes INTEGER CHECK(local_changes=1),
   local_hash TEXT, reviewed_at INTEGER, elapsed_ms INTEGER, projection TEXT,
   PRIMARY KEY(principal_id,scope_id,receipt),
   FOREIGN KEY(project_id,principal_id,scope_id) REFERENCES projects(project_id,principal_id,scope_id)
@@ -1248,11 +1249,15 @@ WHEN OLD.receipt GLOB 'local/*' AND (
   OR NEW.local_object IS NOT OLD.local_object OR NEW.local_before IS NOT OLD.local_before OR NEW.local_after IS NOT OLD.local_after
   OR NEW.local_kind IS NOT OLD.local_kind OR NEW.local_generation IS NOT OLD.local_generation
   OR NEW.local_binding IS NOT OLD.local_binding OR NEW.recheck_of IS NOT OLD.recheck_of
+  OR (OLD.action<>'local_unknown' AND NEW.local_changes IS NOT OLD.local_changes)
   OR (OLD.projection IS NOT NULL AND NEW.projection IS NOT OLD.projection)
   OR NEW.scope_id<>OLD.scope_id OR NEW.principal_id<>OLD.principal_id OR NEW.local_hash IS NOT OLD.local_hash
   OR (OLD.action NOT IN ('local_pending','local_unknown') AND NEW.action<>OLD.action)
   OR (OLD.reviewed_at IS NOT NULL AND NEW.reviewed_at IS NOT OLD.reviewed_at))
 BEGIN SELECT RAISE(ABORT,'local receipt immutable'); END;
+
+CREATE UNIQUE INDEX local_successor ON project_receipts(recheck_of)
+  WHERE recheck_of IS NOT NULL AND action<>'local_denied_not_started';
 
 CREATE INDEX project_timeline ON project_receipts(project_id,revision);
 

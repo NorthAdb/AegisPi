@@ -19,6 +19,7 @@ export type CommandAuthority = {
   binding:{id:string;generation:number}; version:string; delegate:string;
   result?:{grantId:string;target:VaultDestination};
   recheck?:string;
+  checkChanges?():Promise<boolean>;
   secrets?():readonly string[];
   root:string; signal:AbortSignal;
   // Host checks the original request, session, local foreground and tool set.
@@ -92,7 +93,11 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
       signal:AbortSignal.any([signal,controller.signal]),
       authorizeRelease:()=>released=inspect()?.identity===cwd.identity && environment('<temporary>').PATH===env.PATH && permitted() && operation.release()});
     const {status,cleanup,code,output} = receipt;
-    operation.finish(released,"local_"+status+"_"+cleanup+(code===undefined ? "" : "/"+code));
+    if (!released && status==="denied" && cleanup!=="unknown") return notStarted();
+    // Remain durably unknown until the effect check and terminal transition agree.
+    const changed = status==="exited" && cleanup==="verified" && (code!==0 || !auth.result) &&
+      !!(await auth.checkChanges?.());
+    operation.finish(released,"local_"+status+"_"+cleanup+(code===undefined ? "" : "/"+code),changed);
     const local = {status,cleanup,code,operation:operation.key,interpreter,account,root};
     // Only this projection may go to the caller's model delivery check.
     if (status!=="exited" || cleanup!=="verified") return local;

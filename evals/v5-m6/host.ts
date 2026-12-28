@@ -22,7 +22,8 @@ const long = process.argv.includes("--long");
 const pages = Array.from({length:30},(_,i)=>["read",{path:"notes.txt",offset:i+1,limit:1}] as const);
 if (long) writeFileSync(join(root,"notes.txt"),pages.map((_,i)=>"evidence-"+(i+1)).join("\n"));
 const markers = ["M6_PRIVATE_7a32","TAIL_58f0c9"];
-const noise = markers.map(marker=>"process.stderr.write("+JSON.stringify(marker)+");").join("");
+writeFileSync(join(root,"noise.cjs"),markers.map(marker=>"process.stderr.write("+JSON.stringify(marker)+");").join(""));
+const noise = "require('./noise.cjs');";
 const originalTest=noise+"require('node:test')('amount',()=>require('node:assert/strict').equal(require('./sum.cjs')(100),99));";
 writeFileSync(join(root,"amount.test.cjs"),originalTest);
 const fake = await startFakeModelServer(join(dir,"fake"));
@@ -55,7 +56,7 @@ try {
       assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='invalid'").get()?.n,0);
     }
     assert(!can("read"));
-    const calls = [...(long ? pages.slice(0,12) : []),["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}],["read",{path:"sum.cjs"}],
+    const calls = [...(long ? pages.slice(0,12) : []),["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}],["read",{path:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
       ["edit",{path:"sum.cjs",edits:[{oldText:"n > 100",newText:"n >= 100"}]}],["shell",{command:"node --test --test-reporter=tap amount.test.cjs",verification:true}]] as const;
     const stream = await fetch(app.origin+"/api/conversations/"+conversationId+"/events",{headers:{cookie}});
     assert.equal(stream.status,200);
@@ -135,9 +136,9 @@ try {
     const outputs = results.map(r=>r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join(""));
     console.log(outputs);
     assert.deepEqual(results.map(r=>r.toolName),calls.map(c=>c[0]));
-    assert.deepEqual(results.filter(r=>r.isError),[results.at(-4)]);
+    assert.deepEqual(results.filter(r=>r.isError),[results.at(-5)]);
     if (long) for (let i=0;i<12;i++) assert(outputs[i]!.includes("evidence-"+(i+1)));
-    assert.equal(JSON.parse(outputs.at(-4)!).tap.failed,1);
+    assert.equal(JSON.parse(outputs.at(-5)!).tap.failed,1);
     const report=JSON.parse(outputs.at(-1)!);
     assert.equal(report.code,0);
     assert.equal(report.tap.passed,1);
@@ -428,7 +429,7 @@ try {
       })();
       const escaped=JSON.stringify({command:"node private-run.cjs "+secret}).replace("SYNTHETIC","\\u0053YNTHETIC");
       try {
-        for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["success-hidden","node zero.cjs"],["repeat-zero","node zero.cjs"],["repeat-seven","node private-run.cjs"]] as const) {
+        for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["repeat-seven","node private-run.cjs"],["success-hidden","node zero.cjs"],["repeat-zero","node zero.cjs"]] as const) {
           await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
             {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command}},
               ...(key==="escaped" ? {argumentChunks:[escaped.slice(0,-9),escaped.slice(-9)],chunkDelayMs:500,firstChunkBarrierKey:key} : {})},
@@ -446,10 +447,15 @@ try {
           assert((await fake.stats()).records.every(row=>!row.markerHits?.[hidden] && !row.markerHits?.[secret]));
           if (key==="protected" || key==="escaped") assert(!existsSync(join(root,"ran")));
           else {
-            assert.equal(readFileSync(join(root,"ran"),"utf8"),key==="withheld" ? "x" : "xy");
+            assert.equal(readFileSync(join(root,"ran"),"utf8"),key==="withheld" || key==="repeat-seven" ? "x" : "xy");
             const tool=transcript.find(m=>m.role==="toolResult" && m.toolCallId===key);
             assert(tool?.role==="toolResult" && !tool.isError);
             assert.deepEqual(tool.content,[{type:"text",text:"Local result unavailable. Stop and ask the user to review. Do not retry."}]);
+            if (key==="repeat-seven" || key==="repeat-zero") {
+              const {context:{directory:{review}}}=await post("projects/context",{conversationId:second,runtimeEpoch});
+              assert.equal(review.code,key==="repeat-seven"?7:0);
+              await context({mode:"directoryReview",projectId,revision:5,verified:true,confirmation:review.confirmation});
+            }
           }
         }
         for (const key of ["cut-1","cut-2"]) {

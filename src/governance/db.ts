@@ -13,7 +13,7 @@ export interface GovDbPragmas {
 }
 
 const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const schemaDigest = "d32a822fe45d1180b0b09966b421dfcda09ef01906f413203dfc74f9c399a341";
+const schemaDigest = "1e4a934f0dc5f16c0185c4c398c6c0fa15b09ea5e3b1e8d1de8354e23ea10fd6";
 
 function verifySchema(db: DatabaseSync) {
   const rows = db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name").all();

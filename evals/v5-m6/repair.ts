@@ -1,4 +1,4 @@
-import { pendingReview, acknowledgeLocal } from "../../src/governance/local-operation.ts";
+import { localOperation, pendingReview, acknowledgeLocal } from "../../src/governance/local-operation.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -66,6 +66,29 @@ function change(choice:Choice) {
 }
 change({kind:"bind",root});
 const binding = {id:String(db.prepare("SELECT binding_id FROM directory_bindings").get()!.binding_id),generation:1};
+// The same parent can have rejected attempts but only one dispatched successor.
+const sample=store().save(owner,{action:"create",name:"Receipt",goal:"test",receipt:"receipt-case"}).projectId;
+const slot=(callId:string,parent?:string,command="check")=>localOperation(db,
+  {...owner,projectId:sample,runtimeEpoch:"test",conversationId:"receipt",taskId:"check",callId},
+  {binding,command},{command,cwd:root},parent);
+const failed=slot("initial");
+assert(failed.admit() && failed.release());
+failed.finish(true,"local_exited_verified/7");
+failed.projected("prepared");
+const rejectedSlot=slot("not-started",failed.key);
+assert(rejectedSlot.admit());
+rejectedSlot.finish(false,"local_denied_not_started");
+const retry=slot("corrected",failed.key);
+assert(retry.admit() && retry.release());
+retry.finish(true,"local_exited_verified/7",true);
+retry.projected("prepared");
+db.close();
+db=openGovernanceDb(database).db;
+assert(!slot("again",failed.key).admit());
+assert(!slot("different",undefined,"another").admit());
+assert(acknowledgeLocal(db,owner,sample,pendingReview(db,owner,sample)!.confirmation,binding));
+assert(!slot("duplicate",failed.key).admit());
+assert(slot("independent",undefined,"another").admit());
 const version = sha256Hex("test");
 const grant = {kind:"grant",binding,version,includeFuture:false} as const;
 const target = {provider:"fake",modelId:"test",slotName:"router",baseUrl:"http://127.0.0.1:1"};

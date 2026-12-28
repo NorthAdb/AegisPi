@@ -23,7 +23,7 @@ const goals:Record<string,string>={
   python:"汇总所有数据，修复处理异常，核对输出。",
   iterative:"找出项目验证失败的原因，逐步修复，保留原测试并核对最终结果。"
 };
-for (const group of ["iterative","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
+for (const group of ["iterative","association","environment","java","ts","docs","git","python","effects","only","blind","withdraw"]) {
   const dir=mkdtempSync(join(tmpdir(),"m76-"));
   const root=realpathSync.native(mkdtempSync(resolve(group==="docs" ? ".." : ".","aegis-projects-")));
   const win=process.platform==="win32";
@@ -124,6 +124,20 @@ for (const group of ["iterative","environment","java","ts","docs","git","python"
         continue;
       }
       const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
+      if (group==="association") {
+        put("related.cjs","process.exitCode=require('fs').readFileSync('source.js','utf8').includes('x=2')?0:7");
+        put("independent.cjs","process.exitCode=7");
+        const check=(command:string)=>({name:"shell",arguments:{command,verification:true}});
+        const a=check("node related.cjs"),b=check("node independent.cjs");
+        const observed=await series("association",[[a],[b],[read("related.cjs"),read(source)],
+          [edit("// user","// changed")],[a],[b],[read(source)],[edit("x=1","x=2")],[a],[b]]);
+        for (const i of [5,6,10]) assert.match(observed[i]!.text,/Not started/);
+        assert.equal(JSON.parse(observed[9]!.text).code,0);
+        const receipts=host.govDb.prepare("SELECT receipt,recheck_of,action FROM project_receipts WHERE project_id=? AND local_kind='shell' ORDER BY rowid").all(projectId);
+        assert.deepEqual(receipts.map(r=>r.action),[7,7,0].map(code=>"local_exited_verified/"+code));
+        assert.equal(receipts[2]!.recheck_of,receipts[0]!.receipt);
+        console.log("PASS unrelated verification and comment do not acquire a successor");
+      }
       if (group==="effects") {
         for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {
           const invalidRound=await series("invalid"+invalid.name,[[invalid,once]]);
@@ -142,6 +156,8 @@ for (const group of ["iterative","environment","java","ts","docs","git","python"
         const {review,results,delegateUntil,resultUntil}=await info();
         assert(results && delegateUntil && resultUntil && review.code===7);
         await series("changedkey",[[once]]);
+        await series("spelling",[[shell("node ./once.cjs")]]);
+        assert.equal(host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE project_id=? AND local_changes=1").get(projectId)!.n,1);
         assert.equal(get("observed.txt"),"x");
         const confirm={conversationId,runtimeEpoch,selection:{mode:"directoryReview",projectId,revision:3,
           verified:true,confirmation:review.confirmation}};
@@ -151,6 +167,11 @@ for (const group of ["iterative","environment","java","ts","docs","git","python"
         assert.equal(get("observed.txt"),"x");
         assert.equal((await run("node once.cjs")).code,7);
         assert.equal(get("observed.txt"),"xx");
+        await series("ordinaryagain",[[shell("node ./once.cjs")]]);
+        assert.equal(get("observed.txt"),"xx");
+        const second=(await info()).review;
+        assert.equal(second.code,7);
+        await post("projects/context",{...confirm,selection:{...confirm.selection,confirmation:second.confirmation}});
         put("restricted.cjs","console.error(require('path').resolve('raw','sample.txt')+' line 1: SYNTHETIC_DIAGNOSTIC_76')");
         const protectedResult=await run("node restricted.cjs");
         assert.equal(protectedResult.diagnostics.reason,"restricted_or_unsafe");
@@ -238,15 +259,15 @@ for (const group of ["iterative","environment","java","ts","docs","git","python"
         const verify={name:"shell",arguments:{command:"node check.cjs",verification:true}};
         const rounds=await series("iterate",[
           [read("check.cjs")],[verify],[verify],
-          [read("left.cjs"),read("right.cjs")],
+          [read("check.cjs"),read("left.cjs"),read("right.cjs")],
           [change("left.cjs","=1","=4"),change("right.cjs","=2","=3"),verify],
           [shell("node --version")],[verify],[verify],
-          [read("right.cjs")],[change("right.cjs","=3","=5")],[verify]
+          [read("check.cjs"),read("right.cjs")],[change("right.cjs","=3","=5")],[verify]
         ]);
         assert.deepEqual(rounds.map(r=>r.failed),
-          [false,true,true,false,false,false,false,true,false,true,true,false,false,false],JSON.stringify(rounds));
-        for (const i of [2,7,10]) assert.match(rounds[i]!.text,/Not started/);
-        assert.deepEqual([1,9,13].map(i=>JSON.parse(rounds[i]!.text).diagnostics.stdout.trim()),["1 2","4 3","4 5"]);
+          [false,true,true,false,false,false,false,false,true,false,true,true,false,false,false,false],JSON.stringify(rounds));
+        for (const i of [2,8,11]) assert.match(rounds[i]!.text,/Not started/);
+        assert.deepEqual([1,10,15].map(i=>JSON.parse(rounds[i]!.text).diagnostics.stdout.trim()),["1 2","4 3","4 5"]);
         assert.equal(get("check.cjs"),test);
         assert.equal(get("left.cjs"),"module.exports=4");
         assert.equal(get("right.cjs"),"module.exports=5");

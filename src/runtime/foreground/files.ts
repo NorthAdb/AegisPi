@@ -6,7 +6,14 @@ import { checkOrdinaryText, ordinaryPath } from "../../capabilities/workspace/ma
 import { sourceIdentifiers } from "./output.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
-export type Evidence = { path:string; version:string; before?:string; after?:string };
+export type Evidence = { path:string; version:string; before?:string; after?:string; originalBody?:string; currentBody?:string };
+// Conservative evidence only. Comment-like text inside strings may also
+// suppress a repeat. No parsing or changes to actual file contents.
+export function withoutComments(text:string) {
+  return text.replace(/\/\*[\s\S]*?(?:\*\/|$)|<!--[\s\S]*?(?:-->|$)|\/\/[^\n]*|(?:^|\s)(?:#|-- )[^\n]*/gm," ");
+}
+const bodyDigest=(text:string)=>sha256Hex(withoutComments(text).replace(/\s+/g,""));
+
 type Access = {
   root:string;
   secrets():readonly string[];
@@ -164,7 +171,8 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
             else created.delete(key);
             installed.set(key,version);
             pages.delete(key);
-            access.record({path,version,before,after:sha256Hex(content)});
+            access.record({path,version,before,after:sha256Hex(content),
+              originalBody:snapshot===undefined ? undefined : bodyDigest(snapshot),currentBody:bodyDigest(content)});
           }
           return result;
         };

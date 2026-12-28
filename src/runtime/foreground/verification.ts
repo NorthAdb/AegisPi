@@ -1,24 +1,44 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { opendir } from "node:fs/promises";
-import { join } from "node:path";
-import { fileVersion, type Evidence } from "./files.ts";
+import { join, posix } from "node:path";
+import { withoutComments, fileVersion, type Evidence } from "./files.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
 export type Repair = {
-  operation:string; stamp:string;
+  operation:string; stamp:string; references:Set<string>;
   reads:Map<string,{request:string;version:string}>;
-  edits:Map<string,{original:string;current:string;before:string;after:string;request:string}>;
+  edits:Map<string,{linked:boolean;original:string;current:string;before:string;after:string;request:string}>;
 };
 
-export function observeRepair(repair:Repair, name:string, seen:Evidence, request:string) {
-  const {path,version,before,after}=seen;
-  if (name==="read") repair.reads.set(path,{request,version});
-  const read=repair.reads.get(path);
-  if (name!=="edit" || !before || !after || before===after || !read || read.request===request) return;
-  const prior=repair.edits.get(path);
-  if (prior && prior.current!==read.version) return;
-  repair.edits.set(path,{original:prior?.original ?? read.version,current:version,before:prior?.before ?? before,after,request});
-  repair.reads.delete(path);
+// Bounded hints from this invocation, locations in approved diagnostics and
+// native reads of already linked files. Never open files based on hints.
+export function references(cwd:string,text:string,paths=new Set<string>()) {
+  for (const token of text.replaceAll("\\","/").split(/[\s"'(),:;=[\]<>]+/)) {
+    if (paths.size>=512) break;
+    if (token && token.length<=512 && !token.startsWith("/")) paths.add(posix.join(cwd,token));
+  }
+  return paths;
+}
+
+export function observeRepair(pending:Iterable<Repair>, name:string, seen:Evidence, request:string, text:string) {
+  const {path,version,originalBody:before,currentBody:after}=seen;
+  const candidates=Array.from(pending);
+  const linked=candidates.filter(r=>r.references.has(path));
+  for (const repair of candidates) {
+    if (name==="read") {
+      repair.reads.set(path,{request,version});
+      if (linked.includes(repair)) references(posix.dirname(path),withoutComments(text),repair.references);
+      continue;
+    }
+    const read=repair.reads.get(path);
+    if (name!=="edit" || !before || !after || !read || read.request===request) continue;
+    const prior=repair.edits.get(path);
+    if (prior && prior.current!==read.version) continue;
+    // Account for every verified delta, but credit at most one failure.
+    repair.edits.set(path,{linked:linked.length===1 && linked[0]===repair,
+      original:prior?.original ?? read.version,current:version,before:prior?.before ?? before,after,request});
+    repair.reads.delete(path);
+  }
 }
 
 // Compare local metadata only for planned verification. Never send names or

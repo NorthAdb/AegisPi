@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, lin
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { observeRepair, references, type Repair } from "../../src/runtime/foreground/verification.ts";
 import { nativeFiles } from "../../src/runtime/foreground/files.ts";
 
 function gate() {
@@ -17,7 +18,8 @@ const root = realpathSync.native(mkdtempSync(join(tmpdir(),"native-")));
 const env = new NodeExecutionEnv({cwd:root});
 let writes = 0, allowed = true;
 let uncertain=0;
-const tools = nativeFiles({uncertain(){uncertain++;},root,secrets:()=>[],check:()=>assert(allowed),record(){}});
+let trace:((seen:import("../../src/runtime/foreground/files.ts").Evidence)=>void)|undefined;
+const tools = nativeFiles({uncertain(){uncertain++;},root,secrets:()=>[],check:()=>assert(allowed),record(seen){trace?.(seen);}});
 const write = env.writeFile.bind(env);
 env.writeFile = (...args)=>{ writes++; return write(...args); };
 const path = "@types 中文　a.ts", file = join(root,path);
@@ -30,6 +32,22 @@ async function call(name:string, args:object, fail=false, context=BACKGROUND_CON
   return JSON.stringify(result.output);
 }
 try {
+  const repair:Repair={operation:"test",stamp:"initial",reads:new Map(),edits:new Map(),references:references(".","node entry.js")};
+  const subject="entry.js";
+  let turn=0;
+  trace=seen=>observeRepair([repair],seen.after?"edit":"read",seen,String(++turn),"// other.js");
+  let old="const x=1; // a";
+  writeFileSync(join(root,subject),old);
+  for (const [text,changed] of [["const x=1; // b",false],["const x=1; /* c */",false],
+    ["const x=2; /* c */",true],["const x=1; // d",false]] as const) {
+    await call("read",{path:subject});
+    await call("edit",{path:subject,edits:[edit(old,text)]});
+    const state=repair.edits.get(subject)!;
+    assert(state.linked && !repair.references.has("other.js"));
+    assert.equal(state.before!==state.after,changed);
+    old=text;
+  }
+  trace=undefined;
   assert.deepEqual(tools.map(t=>t.name),["read","write","edit"]);
   for (const path of ["Makefile","Dockerfile","中文 项目/Main.java","index.html","a.cpp","a.go","a.rs","app.vue","pom.xml","script.ps1","build.sh","Token.java","Tokenizer.java"]) {
     await call("write",{path,content:"original"});

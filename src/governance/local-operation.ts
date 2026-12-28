@@ -30,6 +30,7 @@ export function projectCommands(db:DatabaseSync,owner:ProjectOwner,projectId:str
 }
 
 const uncertain = "(action='local_unknown' OR action GLOB 'local_unknown_*' OR action GLOB 'local_*_unknown*')";
+const unresolvedEffect = "("+uncertain+" OR local_changes IS 1)";
 const outstanding = `reviewed_at IS NULL AND ((action='local_exited_verified/0' AND coalesce(projection,'withheld')='withheld') OR ${uncertain} OR
   (action NOT IN ('local_pending','local_file_verified','local_exited_verified/0') AND action NOT GLOB 'local_denied_*'))`;
 
@@ -51,7 +52,7 @@ function describe(row:Record<string,unknown>) {
 function unresolved(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   const row=db.prepare(`SELECT * FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
     AND receipt GLOB 'local/*' AND ${needsReview}
-    ORDER BY ${uncertain} DESC,created_at,rowid LIMIT 1`).get(owner.principalId,owner.scopeId,projectId);
+    ORDER BY ${unresolvedEffect} DESC,created_at,rowid LIMIT 1`).get(owner.principalId,owner.scopeId,projectId);
   return row && {binding:row.local_binding,receipt:String(row.receipt),...describe(row),confirmation:sha256Hex(canonicalJson([row.receipt,row.action,row.intent_hash]))};
 }
 
@@ -94,10 +95,10 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
     if (row.project_id!==projectId || row.intent_hash!==digest) throw Error("local_intent_changed");
     return String(row.action);
   }
-  function advance(from:string,to:string) {
+  function advance(from:string,to:string,changed=false) {
     if (db.isTransaction) throw Error("local_transaction_pending");
-    return db.prepare(`UPDATE project_receipts SET action=?, elapsed_ms=?-created_at WHERE principal_id=? AND scope_id=? AND receipt=?
-      AND project_id=? AND intent_hash=? AND action=?`).run(to,Date.now(),...id,projectId,digest,from).changes===1;
+    return db.prepare(`UPDATE project_receipts SET action=?, local_changes=?, elapsed_ms=?-created_at WHERE principal_id=? AND scope_id=? AND receipt=?
+      AND project_id=? AND intent_hash=? AND action=?`).run(to,changed ? 1 : null,Date.now(),...id,projectId,digest,from).changes===1;
   }
   return {
     key,status,
@@ -115,7 +116,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
             AND prior.projection='prepared'))
         AND NOT EXISTS (SELECT 1 FROM project_receipts WHERE project_id=projects.project_id
           AND scope_id=projects.scope_id AND principal_id=projects.principal_id AND receipt GLOB 'local/*'
-          AND reviewed_at IS NULL AND (${uncertain} OR
+          AND reviewed_at IS NULL AND (${unresolvedEffect} OR
             (local_hash=? AND ${needsReview} AND receipt IS NOT ?)))
         AND NOT EXISTS (SELECT 1 FROM conversation_sources s JOIN conversation_sources parent
           ON s.runtime_epoch=parent.runtime_epoch AND s.conversation_id=parent.conversation_id
@@ -134,9 +135,9 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
         .run(value,...id).changes!==1) throw Error("local_receipt_changed");
     },
     release:()=>advance("local_pending","local_unknown"),
-    finish(released:boolean,status:string) {
+    finish(released:boolean,status:string,changed=false) {
       if (!/^local_[a-z_]+(?:\/-?\d+)?$/.test(status) ||
-          !advance(released ? "local_unknown" : "local_pending",status)) throw Error("local_receipt_changed");
+          !advance(released ? "local_unknown" : "local_pending",status,changed)) throw Error("local_receipt_changed");
     }
   };
 }
