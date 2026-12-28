@@ -6,6 +6,7 @@ import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { win, interpreter, environment } from "./environment.ts";
+import { sourceIdentifiers } from "./output.ts";
 import { execute } from "./exec.ts";
 import { groupEmpty, identity } from "./group.ts";
 
@@ -37,7 +38,7 @@ export async function foreground(request: Request): Promise<Receipt> {
     if ((!win && process.platform !== "linux") || !Number.isInteger(timeoutMs) || timeoutMs < 1 ||
       timeoutMs > 120000 || !command.trim() || Buffer.byteLength(command) > 2048 ||
       (request.diagnosticFile !== undefined && !/^[\w.-]{1,64}$/.test(request.diagnosticFile)) ||
-      /[\x00-\x1f\x7f]|password|secret|token|api[_-]?key|authorization|bearer|sk-/i.test(command) ||
+      /[\x00-\x1f\x7f]|password|secret|token|api[_-]?key|authorization|bearer|sk-/i.test(sourceIdentifiers(command)) ||
       (request.shell !== undefined && request.shell !== interpreter)) return denied;
     for (const path of [cwd, scratch]) {
       if (realpathSync.native(path) !== path || !statSync(path).isDirectory()) return denied;

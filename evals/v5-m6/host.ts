@@ -176,7 +176,7 @@ try {
       {kind:"text",modelId:router,text:"blocked"}]});
     const noLaunch = () => {
       assert(!existsSync(join(root,"unexpected-launch")));
-      assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+      assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE action<>'local_file_verified' AND receipt GLOB 'local/*'").get()!.n,2);
     };
     if (browser) {
       const { MinimalCdpClient } = await import("../../tests/support/cli-helpers.ts");
@@ -280,6 +280,14 @@ try {
         assert(!existsSync(resolve("src/runtime/foreground",cache)));
       }
       console.log("PASS stopped after child start, one dispatch, no automatic retry",receipt);
+      await page.waitFor("!!document.querySelector('[data-review-operation]')");
+      if (!await page.evalJs("document.querySelector('[data-chat-project]').open")) await clickConsole(page,"[data-chat-project] summary");
+      await clickConsole(page,"[data-managed-files] summary");
+      await page.evalJs("document.querySelector('[data-review-operation]').scrollIntoView({block:'center'})");
+      await clickConsole(page,"[data-review-operation]");
+      await page.waitFor("!document.querySelector('[data-review-operation]')");
+      await clickConsole(page,"[data-chat-project] summary");
+      assert.equal(readFileSync(marker,"utf8"),"x");
       const draft = "verify pending receipt";
       await clickConsole(page,"[data-chat-input]");
       await page.send("Input.insertText",{text:draft});
@@ -337,7 +345,7 @@ try {
         const last = (await reopened!.context(ctx)).messages.filter(m=>m.role==="toolResult").at(-1);
         assert(last && !last.isError && last.toolName==="read" && last.toolCallId===key,JSON.stringify(last));
       }
-      assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()!.n,2);
+      assert.equal(app.host.govDb.prepare("SELECT count(*) n FROM project_receipts WHERE action<>'local_file_verified' AND receipt GLOB 'local/*'").get()!.n,2);
       if (long) {
         for (const cut of ["silence","logout"]) {
           const before = (await fake.stats()).totalPhysicalRequests;
@@ -425,9 +433,9 @@ try {
         await nextChat(key);
         await reopened!.waitForIdle(ctx);
         const {directory} = await context({mode:"directoryPulse",projectId,revision:5});
-        const {operation,elapsedMs,delivered,...state}=directory.lastCommand;
+        const {operation,elapsedMs,projection,at,reviewed,...state}=directory.lastCommand;
         assert.deepEqual(state,{status:"denied",cleanup:"not_started"});
-        if (operation) assert(/^[0-9a-f]{12}$/.test(operation) && elapsedMs>=0 && delivered===false);
+        if (operation) assert(/^[0-9a-f]{12}$/.test(operation) && elapsedMs>=0 && (projection==="withheld" || projection==="unconfirmed"));
         assert(!existsSync(join(root,"unexpected-launch")));
         const rows = app.host.govDb.prepare("SELECT action FROM project_receipts WHERE receipt GLOB 'local/*' AND rowid>?").all(Number(before));
         assert.deepEqual(rows.map(row=>row.action),["local_denied_not_started"]);

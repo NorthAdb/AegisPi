@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { projectPost } from "../client/projects";
 
 export type FileRef = {path:string;version:string};
-export type Directory = {bound:true;local?:boolean;remember?:boolean;results?:boolean;active:boolean;write:boolean;future:boolean} |
+export type Directory = {bound:true;local?:boolean;remember?:boolean;results?:boolean;delegateUntil?:number;resultUntil?:number;review?:{operation:string;confirmation:string;status:string;code?:number;at:number};active:boolean;write:boolean;future:boolean} |
   {bound:false;localAvailable?:boolean;target:{provider:string;modelId:string;baseUrl:string}};
 type Page = {hits:(FileRef & {artifact:boolean})[];nextOffset:number|null;skipped:number};
 type Preview = {machine?:string;user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
@@ -13,13 +13,19 @@ export const commandStatus: Record<string, string> = {
   revoked: "许可失效，已请求停止", timeout: "已到执行时限", blocked: "已拦截重复派发",
 };
 
+export const projectionStatus:Record<string,string> = {
+  prepared:"诊断已生成，模型接收未确认",withheld:"未交付诊断，请核查文件",
+  restricted_or_unsafe:"内容受限，诊断正文已省略",capture_limit:"输出过长，请缩小输出范围",
+  invalid_encoding_use_utf8:"编码无效，请使用 UTF-8",encoded_limit:"诊断过长，请缩小范围",
+};
+
 export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
   directory:Directory;identity:{conversationId:string;runtimeEpoch:string;projectId:string;revision:number};
   disabled:boolean;refresh:()=>void;reference:(file:FileRef)=>void;
 }) {
   const [trust,setTrust] = useState("");
   const [results,setResults] = useState(false);
-  const [receipt,setReceipt] = useState<{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;operation?:string;elapsedMs?:number;delivered?:boolean}>();
+  const [receipt,setReceipt] = useState<{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;operation?:string;elapsedMs?:number;projection?:string}>();
   const local = directory.bound && directory.local;
   const {conversationId,runtimeEpoch,revision,projectId} = identity;
   useEffect(()=>{
@@ -67,7 +73,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     const {conversationId,runtimeEpoch,projectId,revision}=identity;
     try {
       const {directory:result} = await projectPost<{directory:Preview|Page}>("context",{conversationId,runtimeEpoch,
-        selection:{projectId,revision,mode,...(mode==="directoryFiles" ? {offset} : directory.bound ? {} :
+        selection:{projectId,revision,mode,...(mode==="directoryFiles" ? {offset} : directory.bound ? (mode==="directoryReview" ? {confirmation:directory.review?.confirmation,verified:true} : {}) :
           {root,write:!!trust||write,includeFuture:!!trust||future,...(trust ? {trust,results,acceptAccountRisk:!!preview} : {}),...(preview ? {read:true,disclose:true,fingerprint:preview.fingerprint} : {})})}});
       if (mode==="directoryPreview") setPreview(result as Preview);
       else if (mode==="directoryFiles") setPage(result as Page);
@@ -80,9 +86,19 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
       {directory.bound && directory.local ? <>
         <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
+        <p>账户委托{directory.delegateUntil ? "有效至 "+new Date(directory.delegateUntil).toLocaleString() : "已失效"}。
+          命令诊断{directory.results && directory.resultUntil ? "有效至 "+new Date(directory.resultUntil).toLocaleString() : "未授权或已失效"}。
+          {directory.active ? "当前任务可访问项目文件" : "当前没有可用的前台文件访问"}。</p>
+        {directory.review && <div role="alert" className="rounded border p-2">
+          <p>待核实 · {directory.review.operation} · {new Date(directory.review.at).toLocaleString()} · {commandStatus[directory.review.status]}
+            {directory.review.code!==undefined && " · 退出码 "+directory.review.code}。请核对进程、文件差异和外部效果。确认只解除重试限制，不会执行命令。</p>
+          <button data-review-operation type="button" disabled={disabled} onClick={()=>void choose("directoryReview")}>我已核实该操作及后代，允许新任务复跑</button>
+        </div>}
         {receipt && <p role="status">最近命令 · {commandStatus[receipt.status] ?? "执行结果不明，请先核查产物，系统不会重发"}
           {receipt.operation && " · 回执 "+receipt.operation+" · "+receipt.elapsedMs+" ms"}
-          {receipt.delivered===false && " · 未交付诊断，请先核查实际文件"}
+          {receipt.projection && " · "+(projectionStatus[receipt.projection] ?? "诊断交付未确认")}
+          {receipt.status==="denied" && "。请检查目录、解释器和授权。安装、发布和破坏性操作不支持在此放行"}
+          {receipt.status==="blocked" && "。请先核实未决回执和实际产物"}
           {receipt.code!==undefined && " · 退出码 "+receipt.code}
           {receipt.cleanup && (receipt.cleanup==="verified"?" · 后代已核实":
             receipt.cleanup==="not_started"?" · 未启动":" · 后代状态未核实")}

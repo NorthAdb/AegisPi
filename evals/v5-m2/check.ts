@@ -113,6 +113,19 @@ for (const [out,err] of [["abc","def"],["def","abc"],["abc suffix","prefix def"]
   stream.stderr.append(err);
   assert("omitted" in diagnostics(stream.finish(undefined,true),["abcdef"]));
 }
+for (const path of ["D:\\sample\\raw\\note.txt","wiki/file.md","/tmp/briefings/a","/a/pi-durable.sqlite","./.env"]) {
+  const stream=new CommandOutput();
+  stream.stderr.append(path+" line 1: PRIVATE");
+  assert(!JSON.stringify(diagnostics(stream.finish(undefined,true),[])).includes("PRIVATE"));
+}
+for (const n of [32767,32768,32769]) {
+  const stream=new CommandOutput();
+  stream.stdout.append("rawValue wikiPage Tokenizer.java:42\n".padEnd(n,"x "));
+  const projected=diagnostics(stream.finish(undefined,true),[]);
+  assert.equal("omitted" in projected,n>32768);
+  if (n<=32768) assert.match(JSON.stringify(projected),/Tokenizer.java/);
+  assert(Buffer.byteLength(JSON.stringify(projected))<8192);
+}
 const large = new CommandOutput();
 large.stderr.append("first\n"+"中".repeat(9000)+"\nlast\n");
 const excerpt = JSON.stringify(diagnostics(large.finish(undefined,true),[]));

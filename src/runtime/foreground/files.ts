@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { createEditTool, createReadTool, createWriteTool, type EditToolInput } from "@earendil-works/pi-durable/tools";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { checkOrdinaryText, ordinaryPath } from "../../capabilities/workspace/managed-files.ts";
+import { sourceIdentifiers } from "./output.ts";
 import { sha256Hex } from "../../governance/canonical.ts";
 
 type Evidence = { path:string; version:string; before?:string; after?:string };
@@ -10,6 +11,7 @@ type Access = {
   root:string;
   secrets():readonly string[];
   check(name:string, path:string):void;
+  beforeWrite?():void;
   uncertain?():void;
   record(evidence:Evidence):void;
 };
@@ -44,7 +46,7 @@ function expected(original:string, edits:EditToolInput["edits"]) {
 
 // The caller grants ordinary project text only. No image, URL, alternate stream or guessed spelling.
 function inspect(root:string, name:string, create:boolean) {
-  requireExact(realpathSync.native(root)===root && ordinaryPath(name) &&
+  requireExact(realpathSync.native(root)===root && ordinaryPath(sourceIdentifiers(name)) &&
     !/\.(?:sqlite\d*|db|wal|pem|pfx|key|keystore|exe|dll|jar|zip|png|gif|jpe?g|pdf|bin)(?:-wal|-shm)?$/i.test(name));
   let path = root;
   for (const part of name.split("/")) {
@@ -145,6 +147,7 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
             before = sha256Hex(bytes.toString());
           }
           requireExact(check(actual).version===current.version);
+          access.beforeWrite?.();
           write.state = "unknown";
           const result = await base.writeFile(actual,content,ctx);
           if (result.ok) {

@@ -15,18 +15,56 @@ function prefix(epoch:string,conversation:string) {
 // The status view reads the same receipt as dispatch. Never reconstruct
 // launch state from the latest message, PID or a completed model turn.
 export function latestLocalCommand(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
-  const row = db.prepare(`SELECT action FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
-    AND receipt GLOB ? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
+  const row = db.prepare(`SELECT * FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
+    AND action<>'local_file_verified' AND receipt GLOB ? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
     .get(id.principalId,id.scopeId,projectId,prefix(id.runtimeEpoch,id.conversationId)+"*");
   if (!row) return;
-  return commandState(String(row.action));
+  return describe(row);
 }
 
 export function projectCommands(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
-  return db.prepare(`SELECT receipt,created_at,action FROM project_receipts
+  return db.prepare(`SELECT *,(${needsReview}) AS unresolved FROM project_receipts
     WHERE principal_id=? AND scope_id=? AND project_id=? AND receipt GLOB 'local/*'
-    ORDER BY created_at DESC,rowid DESC LIMIT 20`).all(owner.principalId,owner.scopeId,projectId)
-    .map(row=>({operation:String(row.receipt).slice(-12),at:Number(row.created_at),...commandState(String(row.action))}));
+    AND action<>'local_file_verified' ORDER BY unresolved DESC,created_at DESC,rowid DESC LIMIT 20`).all(owner.principalId,owner.scopeId,projectId)
+    .map(describe);
+}
+
+const uncertain = "(action='local_unknown' OR action GLOB 'local_unknown_*' OR action GLOB 'local_*_unknown*')";
+const needsReview = `reviewed_at IS NULL AND (${uncertain} OR
+  (action NOT IN ('local_pending','local_file_verified','local_exited_verified/0') AND action NOT GLOB 'local_denied_*'))`;
+
+function describe(row:Record<string,unknown>) {
+  return {operation:String(row.receipt).slice(-12),at:Number(row.created_at),
+    elapsedMs:row.elapsed_ms ?? undefined,projection:row.projection ?? "unconfirmed",
+    reviewed:row.reviewed_at!=null,...commandState(String(row.action))};
+}
+
+function unresolved(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
+  const row=db.prepare(`SELECT * FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
+    AND receipt GLOB 'local/*' AND ${needsReview}
+    ORDER BY ${uncertain} DESC,created_at,rowid LIMIT 1`).get(owner.principalId,owner.scopeId,projectId);
+  return row && {receipt:String(row.receipt),...describe(row),confirmation:sha256Hex(canonicalJson([row.receipt,row.action,row.intent_hash]))};
+}
+
+export function pendingReview(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
+  const row=unresolved(db,owner,projectId);
+  if (!row) return;
+  const {receipt,...review}=row;
+  return review;
+}
+
+export function confirmRepair(db:DatabaseSync,owner:ProjectOwner,operation:string) {
+  return db.prepare(`UPDATE project_receipts SET reviewed_at=? WHERE principal_id=? AND scope_id=? AND receipt=?
+    AND reviewed_at IS NULL AND action GLOB 'local_exited_verified/*' AND action<>'local_exited_verified/0'`)
+    .run(Date.now(),owner.principalId,owner.scopeId,operation).changes===1;
+}
+
+export function acknowledgeLocal(db:DatabaseSync,owner:ProjectOwner,projectId:string,confirmation:unknown) {
+  const row=unresolved(db,owner,projectId);
+  if (!row || row.confirmation!==confirmation || db.isTransaction) return false;
+  return db.prepare(`UPDATE project_receipts SET reviewed_at=? WHERE principal_id=? AND scope_id=? AND project_id=?
+    AND receipt GLOB 'local/*' AND receipt=? AND ${needsReview}`)
+    .run(Date.now(),owner.principalId,owner.scopeId,projectId,row.receipt).changes===1;
 }
 
 function commandState(action:string) {
@@ -35,12 +73,13 @@ function commandState(action:string) {
   return {status:match[1]!,cleanup:match[2],code:match[3]===undefined ? undefined : Number(match[3])};
 }
 
-export function localOperation(db:DatabaseSync, call:LocalCall, intent:object) {
+export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, repeat?:{command:string;cwd:string}) {
   const {principalId,scopeId,projectId,runtimeEpoch,conversationId,taskId,callId} = call;
   if (![runtimeEpoch,conversationId,taskId,callId].every(Boolean) || db.isTransaction)
     throw Error("local_identity_missing");
   const key = prefix(runtimeEpoch,conversationId)+sha256Hex(canonicalJson([taskId,callId]));
   const digest = sha256Hex(canonicalJson(intent));
+  const fingerprint=repeat ? sha256Hex(canonicalJson(repeat)) : null;
   const id = [principalId,scopeId,key];
   function status() {
     const row = db.prepare("SELECT project_id,intent_hash,action FROM project_receipts WHERE principal_id=? AND scope_id=? AND receipt=?")
@@ -51,21 +90,32 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object) {
   }
   function advance(from:string,to:string) {
     if (db.isTransaction) throw Error("local_transaction_pending");
-    return db.prepare(`UPDATE project_receipts SET action=? WHERE principal_id=? AND scope_id=? AND receipt=?
-      AND project_id=? AND intent_hash=? AND action=?`).run(to,...id,projectId,digest,from).changes===1;
+    return db.prepare(`UPDATE project_receipts SET action=?, elapsed_ms=?-created_at WHERE principal_id=? AND scope_id=? AND receipt=?
+      AND project_id=? AND intent_hash=? AND action=?`).run(to,Date.now(),...id,projectId,digest,from).changes===1;
   }
   return {
     key,status,
     admit() {
       if (db.isTransaction) return false;
-      return db.prepare(`INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at)
-        SELECT ?,?,?,?,project_id,state_revision,'local_pending',? FROM projects
+      return db.prepare(`INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at,local_hash)
+        SELECT ?,?,?,?,project_id,state_revision,'local_pending',?,? FROM projects
         WHERE principal_id=? AND scope_id=? AND project_id=? AND status='active' AND vault_binding IS NULL
         AND NOT EXISTS (SELECT 1 FROM project_receipts r WHERE r.project_id=projects.project_id
           AND r.scope_id=projects.scope_id AND r.principal_id=projects.principal_id AND r.receipt GLOB 'local/*'
-          AND (r.action='local_unknown' OR r.action GLOB 'local_unknown_*' OR r.action GLOB 'local_*_unknown*'))
+          AND r.reviewed_at IS NULL AND (${uncertain} OR
+            (r.local_hash=? AND ${needsReview})))
+        AND NOT EXISTS (SELECT 1 FROM conversation_sources s JOIN conversation_sources parent
+          ON s.runtime_epoch=parent.runtime_epoch AND s.conversation_id=parent.conversation_id
+          WHERE parent.source_type='managed_directory' AND parent.source_id=projects.project_id
+            AND s.source_type='local_command' AND NOT EXISTS (
+              SELECT 1 FROM project_receipts r WHERE r.receipt=s.source_id AND r.project_id=projects.project_id
+                AND r.action GLOB 'local_exited_verified/*'))
         ON CONFLICT(principal_id,scope_id,receipt) DO NOTHING`)
-        .run(...id,digest,Date.now(),principalId,scopeId,projectId).changes===1;
+        .run(...id,digest,Date.now(),fingerprint,principalId,scopeId,projectId,fingerprint).changes===1;
+    },
+    projected(value:string) {
+      if (db.prepare("UPDATE project_receipts SET projection=? WHERE principal_id=? AND scope_id=? AND receipt=? AND action GLOB 'local_exited_verified/*'")
+        .run(value,...id).changes!==1) throw Error("local_receipt_changed");
     },
     release:()=>advance("local_pending","local_unknown"),
     finish(released:boolean,status:string) {

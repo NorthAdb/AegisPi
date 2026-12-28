@@ -94,7 +94,7 @@ try {
     db.exec(`INSERT INTO projects(project_id,principal_id,scope_id,name,goal,created_at,updated_at)
       VALUES('a','p','s','same','goal',1,1),('b','p','s','same','goal',1,1)`);
     const update = db.prepare("UPDATE projects SET state_revision=state_revision+1 WHERE project_id='a' AND state_revision=1");
-    const receipt = db.prepare("INSERT INTO project_receipts VALUES(?,?,?,?,'a',2,'edit',2)");
+    const receipt = db.prepare("INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at) VALUES(?,?,?,?,'a',2,'edit',2)");
     const save = () => withImmediateTx(db, () => {
       assert.equal(update.run().changes, 1);
       receipt.run("p","s","key","a".repeat(64));

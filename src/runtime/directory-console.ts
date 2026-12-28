@@ -1,4 +1,6 @@
-import { latestLocalCommand } from "../governance/local-operation.ts";
+import { rootBusy } from "./extensions/local-tools.ts";
+import { selectChoice } from "../governance/continuity.ts";
+import { pendingReview, acknowledgeLocal, latestLocalCommand } from "../governance/local-operation.ts";
 import { authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
 import { localAccount } from "./foreground/shell.ts";
 import { interpreter } from "./foreground/environment.ts";
@@ -40,6 +42,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
   const {config,govDb:db} = host;
   const {runtimeEpoch,conversationId} = auth;
   const source = managedRecord(db,runtimeEpoch,conversationId);
+  const slot = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
   const denied = ():never=>{throw new ProjectError(409,"directory_changed");};
   if (request && (request.projectId!==projectId || request.revision!==revision)) return denied();
   const base = {projectId,expectedRevision:revision,receipt:randomUUID(),action:"continuity" as const};
@@ -47,6 +50,13 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
   if (source) {
     if (source.source_id!==projectId) return denied();
     const pin = directoryPin(source);
+    if (pin.local && request?.mode==="directoryReview") {
+      const root=db.prepare("SELECT root FROM directory_bindings WHERE binding_id=? AND generation=? AND detached_at IS NULL")
+        .get(pin.binding.id,pin.binding.generation)?.root;
+      if (!localAvailable || pin.linkId!==linkId || typeof root!=="string" || rootBusy(root) ||
+          request.verified!==true || !acknowledgeLocal(db,auth,projectId,request.confirmation)) return denied();
+      return;
+    }
     if (pin.local && request?.mode==="directoryPulse") {
       if (!localAvailable) return denied();
       const active = pulse(db,auth,session);
@@ -70,12 +80,21 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       store.save(auth,{...base,choice:{kind:"revoke",grantId}});
       return;
     }
-    if (pin.local) return {bound:true,local:true,remember:pin.local.remember,results:!!pin.local.result,
-      active:localAvailable && host.canUseTool(conversationId,"read"),future:true,write:false};
+    if (pin.local) {
+      const {binding,version,local}=pin;
+      const now=config.now?.() ?? Date.now();
+      const use={...auth,projectId,binding,version,ordinary:true as const,now};
+      const delegate=selectChoice(db,{...use,operation:"delegate",account:localAccount()},{grantId:local.delegate,version});
+      const result=local.result && slot?.outboundAuthorized ? selectChoice(db,{...use,operation:"result",target:slot},
+        {grantId:local.result,version}) : undefined;
+      return {bound:true,local:true,remember:local.remember,results:!!result?.disclosureId,
+        delegateUntil:delegate?.expiresAt,resultUntil:result?.expiresAt,
+        review:localAvailable ? pendingReview(db,auth,projectId) : undefined,
+        active:localAvailable && host.canUseTool(conversationId,"read"),future:true,write:false};
+    }
     return {bound:true,active:host.canUseTool(conversationId,"managed_read"),write:host.canUseTool(conversationId,"managed_create"),
       future:pin.future};
   }
-  const slot = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
   if (!slot?.outboundAuthorized ||
       !scopeAllows(db,auth.scopeId,"managed_read") || !scopeAllows(db,auth.scopeId,"managed_find") ||
       db.prepare("SELECT 1 FROM chat_commands WHERE runtime_epoch=? AND conversation_id=?").get(runtimeEpoch,conversationId))

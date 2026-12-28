@@ -1220,9 +1220,22 @@ CREATE TABLE project_receipts (
   intent_hash TEXT NOT NULL CHECK(length(intent_hash)=64),
   project_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
   action TEXT NOT NULL, created_at INTEGER NOT NULL,
+  local_hash TEXT, reviewed_at INTEGER, elapsed_ms INTEGER, projection TEXT,
   PRIMARY KEY(principal_id,scope_id,receipt),
   FOREIGN KEY(project_id,principal_id,scope_id) REFERENCES projects(project_id,principal_id,scope_id)
 ) STRICT;
+
+CREATE TRIGGER local_receipt_delete BEFORE DELETE ON project_receipts
+WHEN OLD.receipt GLOB 'local/*'
+BEGIN SELECT RAISE(ABORT,'local receipt required'); END;
+
+CREATE TRIGGER local_receipt_identity BEFORE UPDATE ON project_receipts
+WHEN OLD.receipt GLOB 'local/*' AND (
+  NEW.receipt<>OLD.receipt OR NEW.intent_hash<>OLD.intent_hash OR NEW.project_id<>OLD.project_id
+  OR NEW.scope_id<>OLD.scope_id OR NEW.principal_id<>OLD.principal_id OR NEW.local_hash IS NOT OLD.local_hash
+  OR (OLD.action NOT IN ('local_pending','local_unknown') AND NEW.action<>OLD.action)
+  OR (OLD.reviewed_at IS NOT NULL AND NEW.reviewed_at IS NOT OLD.reviewed_at))
+BEGIN SELECT RAISE(ABORT,'local receipt immutable'); END;
 
 CREATE INDEX project_timeline ON project_receipts(project_id,revision);
 

@@ -1,4 +1,5 @@
 import { type ToolRegistration } from "@earendil-works/pi-durable";
+import { localOperation, confirmRepair } from "../../governance/local-operation.ts";
 import { fileEnvironment } from "../foreground/exec.ts";
 import { managedAccess, recordConversationSource } from "../../governance/policy.ts";
 import { managedRecord } from "../../governance/managed-directory.ts";
@@ -10,6 +11,7 @@ import { runCommand, type CommandInput } from "../foreground/shell.ts";
 import type { AegisPolicyExtensionOptions, ResolveAuth } from "./policy-options.ts";
 
 const busy = new Set<string>();
+export function rootBusy(root:string) {return busy.has(root); }
 
 export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAuth):ToolRegistration[] {
   const db = options.govDb;
@@ -79,7 +81,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               code:"code" in receipt ? receipt.code : undefined,
               passed:tap?.passed,failed:tap?.failed,
               ...("operation" in receipt ? {operation:receipt.operation.slice(-12),elapsedMs:Date.now()-started,
-                delivered:"projection" in receipt && !!receipt.projection} : {})};
+                projection:"projection" in receipt && receipt.projection ? receipt.disposition : "withheld"} : {})};
             if (!("projection" in receipt) || !receipt.projection) {
               lease.halted=true;
               return {output:[{type:"text",text:"Local result unavailable. Stop and ask the user to review. Do not retry."}]};
@@ -89,15 +91,40 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             record("local_command",receipt.operation,pin.version,sha256Hex(text));
             lease.halted=false;
             const failed=receipt.projection.code!==0;
-            if (failed) lease.repair={};
+            if (failed) {
+              const details=receipt.projection.diagnostics;
+              // A silent partial effect cannot be cleared by an unrelated edit.
+              lease.repair={operation:receipt.operation,assertion:!!(tap?.failed && "assertion" in tap),
+                diagnostic:details && "stdout" in details ? details.stdout+"\n"+details.stderr : ""};
+            }
             return {isError:failed,output:[{type:"text",text}]};
           }
-          const tool = nativeFiles({root,check,secrets,uncertain:()=>{lease.halted=true;},
+          const write=name==="read" ? undefined : localOperation(db,
+            {...id,projectId:source.source_id,taskId,callId:api.callId},
+            {name,args,binding:pin.binding,version:pin.version,delegate:pin.local!.delegate});
+          const tool = nativeFiles({root,check,secrets,beforeWrite:()=>{
+            check();
+            if (!write?.admit() || !write.release()) throw Error("native_effect_pending");
+            lease.halted=true;
+          },uncertain:()=>{lease.halted=true;},
             record:({path,version,after})=>record("native_file",path,version,after ?? version)},lease).find(t=>t.name===name);
           if (!tool) return denied;
           const result=await tool.execute(args,{...api,env:fileEnvironment(root)},context);
           if ("output" in result && !result.isError) {
-            if (lease.repair) lease.repair=name==="read" ? {path,request} : undefined;
+            if (write) {
+              write.finish(true,"local_file_verified");
+              lease.halted=false;
+            }
+            if (lease.repair && name==="edit") {
+              // Only a verified native repair following a separate observation can
+              // clear this specific nonzero exit, never a timeout or unknown.
+              if (!confirmRepair(db,id,lease.repair.operation)) return denied;
+              lease.repair=undefined;
+            } else if (lease.repair) {
+              const file=path?.split(/[\\/]/).at(-1);
+              const related=lease.repair.assertion || (file && lease.repair.diagnostic.split(/[^\p{L}\p{N}_.-]+/u).includes(file));
+              lease.repair={...lease.repair,path:related ? path : undefined,request};
+            }
             lease.observedRequest=undefined;
           }
           return result;

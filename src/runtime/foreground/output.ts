@@ -1,4 +1,15 @@
 import { checkOrdinaryText } from "../../capabilities/workspace/managed-files.ts";
+// Explicit restricted path components. Ordinary identifiers such as rawValue
+// and wikiPage are not paths. Inspect both possible stream boundaries.
+export const restrictedPath = /(?:^|[\\/\s'"(:=])(?:\.env|\.ssh|\.npmrc|\.git|raw|wiki|briefings|AegisWiki|_conflicts|AppData(?![\\/]+Local[\\/]+Temp[\\/])|profiles?|user data|pi-durable|aegis-gov)(?=[\\/]|\.sqlite\b)|(?:^|[\\/\s'"(:=])(?:\.env|\.ssh|\.npmrc|pi-durable|aegis-gov|_conflicts|AegisWiki)\b/i;
+
+// Ignore the word Token only in source identifiers, never in arbitrary
+// filenames, credentials, environment values or compound extensions.
+export function sourceIdentifiers(value:string) {
+  return value.replace(/(^|[\\/\s'"])([A-Z][A-Za-z0-9]*\.(?:java|kt|cs|ts|tsx|cpp|hpp|go|rs))(?=$|[\s'"])/g,
+    (_,prefix:string,file:string)=>prefix+file.replace(/Token(?=izer|[A-Z]|\.)/g,"Term"));
+}
+
 const capacity = 32768;
 
 // Only project numeric facts from a complete Node TAP stream. These are child
@@ -77,9 +88,9 @@ export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
     }
     for (const text of [a+b,b+a]) {
       checkOrdinaryText(text,secrets);
-      if (/(?:bearer\s+\S+|(?:token|cookie|credential)\s*[:=]|[\\/](?:AegisWiki|\.ssh|\.env|_conflicts)\b)/i.test(text)) throw Error();
+      if (restrictedPath.test(text) || /(?:bearer\s+\S+|(?:token|cookie|credential)\s*[:=])/i.test(text)) throw Error();
     }
-  } catch { return {omitted}; }
+  } catch { return {omitted,reason:"restricted_or_unsafe"}; }
   // TAP has an independent numeric projection. Never forward test-authored logs.
   if (stdout.tap) return {omitted,tap:stdout.tap};
   function excerpt(text:string,limit:number) {
@@ -92,6 +103,7 @@ export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
   }
   const budget = a && b ? 3400 : 6800;
   const out = excerpt(a,budget), err = excerpt(b,budget);
-  const result = {untrusted:true,stdout:out,stderr:err,decodedBytes:omitted,truncated:out!==a || err!==b};
-  return Buffer.byteLength(JSON.stringify(result))<=8000 ? result : {omitted};
+  const result = {untrusted:true,stdout:out,stderr:err,decodedBytes:omitted,truncated:out!==a || err!==b,
+    ...(out!==a || err!==b ? {hint:"Narrow the command output to complete lines."} : {})};
+  return Buffer.byteLength(JSON.stringify(result))<=8000 ? result : {omitted,reason:"encoded_limit"};
 }

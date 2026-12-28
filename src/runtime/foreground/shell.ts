@@ -6,7 +6,7 @@ import { selectChoice } from "../../governance/continuity.ts";
 import { localOperation, type LocalCall } from "../../governance/local-operation.ts";
 import type { VaultDestination } from "../../governance/policy.ts";
 import { foreground } from "./command.ts";
-import { diagnostics } from "./output.ts";
+import { diagnostics, restrictedPath } from "./output.ts";
 import { ordinaryPath, checkOrdinaryText } from "../../capabilities/workspace/managed-files.ts";
 import { interpreter, environment } from "./environment.ts";
 
@@ -35,7 +35,7 @@ function location(root:string,input:CommandInput,secrets:readonly string[]) {
       typeof cwd!=="string" || (cwd!=="." && !ordinaryPath(cwd))) throw Error();
   checkOrdinaryText(command,secrets);
   checkOrdinaryText(cwd,secrets);
-  if (/[\x00-\x1f\x7f]|\b(?:sudo|runas|ssh|scp|curl|wget|iwr|iex|invoke-webrequest|invoke-expression|set-executionpolicy|start-process|remove-item|del|rd|rm|rmdir|format|mkfs|shutdown|deploy|publish|push|install|uninstall|npx|pipx|choco|winget|apt|set-content|out-file)\b|\bgit\s+(?:reset|restore|checkout|clean|rebase|stash|switch|pull|clone)\b|\bnpm\s+(?:ci|i|exec)\b|\b(?:yarn|pnpm)\s+add\b|(?:^|[\\/\s'"])(?:\.env|\.ssh|\.npmrc|raw|wiki|AegisWiki|_conflicts|pi-durable|aegis-gov)\b|(?:^|[^2])>(?![>&])/i.test(command)) throw Error();
+  if (restrictedPath.test(command) || /[\x00-\x1f\x7f]|\b(?:sudo|runas|ssh|scp|curl|wget|iwr|iex|invoke-webrequest|invoke-expression|set-executionpolicy|start-process|remove-item|del|rd|rm|rmdir|format|mkfs|shutdown|deploy|publish|push|install|uninstall|npx|pipx|choco|winget|apt|set-content|out-file)\b|\bgit\s+(?:reset|restore|checkout|clean|rebase|stash|switch|pull|clone)\b|\bnpm\s+(?:ci|i|exec)\b|\b(?:yarn|pnpm)\s+add\b|(?:^|[\\/\s'"])(?:\.env|\.ssh|\.npmrc|raw|wiki|AegisWiki|_conflicts|pi-durable|aegis-gov)\b|(?:^|[^2])>(?![>&])/i.test(command)) throw Error();
   let path=root;
   if (cwd!==".") for (const part of cwd.split("/")) {
     if (!part || /[:*?"<>|\x00-\x1f]|[ .]$/.test(part)) throw Error();
@@ -56,7 +56,7 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
   const cwd = inspect();
   const env = environment("<temporary>");
   const operation = localOperation(db,call,{binding,version,delegate,command:command ?? null,cwd,timeoutMs,env,interpreter,account,
-    relative:input.cwd ?? ".",result:auth.result?.grantId ?? null});
+    relative:input.cwd ?? ".",result:auth.result?.grantId ?? null},cwd ? {command:command.trim(),cwd:cwd.path} : undefined);
   function permitted(deliver=false) {
     try {
       const use = {...call,binding,version,ordinary:true,now:Date.now()};
@@ -95,7 +95,9 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
     // Only this projection may go to the caller's model delivery check.
     if (status!=="exited" || cleanup!=="verified" || !permitted(true)) return local;
     const checked = output && diagnostics(output,secrets());
-    return {...local,projection:{code,tap:checked && "tap" in checked ? checked.tap : undefined,
+    const disposition=checked && "reason" in checked ? checked.reason ?? "withheld" : "prepared";
+    operation.projected(disposition);
+    return {...local,disposition,projection:{code,tap:checked && "tap" in checked ? checked.tap : undefined,
       diagnostics:checked && "tap" in checked ? {omitted:checked.omitted} : checked}};
   } finally {
     clearInterval(monitor);

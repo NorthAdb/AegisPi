@@ -7,8 +7,8 @@ import { localAccount } from "./shell.ts";
 type Lease = Identity & {
   session:string; chatKey:string; submissionId?:number; parent:string; until:number;
   observedRequest?:string; halted?:boolean;
-  lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;delivered?:boolean;operation?:string};
-  repair?:{path?:string;request?:string};
+  lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;projection?:string;operation?:string};
+  repair?:{operation:string;diagnostic:string;assertion:boolean;path?:string;request?:string};
   created:Map<string,string>; pages:Map<string,string>; installed:Map<string,string>;
 };
 // A live login and foreground presence are additional requirements. Neither a

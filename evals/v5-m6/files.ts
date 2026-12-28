@@ -31,7 +31,7 @@ async function call(name:string, args:object, fail=false, context=BACKGROUND_CON
 }
 try {
   assert.deepEqual(tools.map(t=>t.name),["read","write","edit"]);
-  for (const path of ["Makefile","Dockerfile","中文 项目/Main.java","index.html","a.cpp","a.go","a.rs","app.vue","pom.xml","script.ps1","build.sh"]) {
+  for (const path of ["Makefile","Dockerfile","中文 项目/Main.java","index.html","a.cpp","a.go","a.rs","app.vue","pom.xml","script.ps1","build.sh","Token.java","Tokenizer.java"]) {
     await call("write",{path,content:"original"});
     assert.match(await call("read",{path}),/original/);
     await call("edit",{path,edits:[edit("original","updated")]});
