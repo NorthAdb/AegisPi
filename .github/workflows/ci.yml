@@ -573,6 +573,36 @@ jobs:
         shell: pwsh
         if: runner.os == 'Windows'
         run: node tests/runtime/operations.ts
+      - name: 准备 Windows 隔离工具链并检查 Job 编译环境
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP "foreground-tools"
+          New-Item -ItemType Directory $tools | Out-Null
+          # Retain the production PATH policy. Use copies inside the disposable runner.
+          $jdk = Join-Path $tools "jdk"
+          Copy-Item -LiteralPath $env:JAVA_HOME_21_X64 -Destination $jdk -Recurse
+          $bin = Join-Path $jdk "bin"
+          $node = (Get-Command node.exe).Source
+          Copy-Item -LiteralPath $node -Destination $bin
+          if ((Get-FileHash $node).Hash -ne (Get-FileHash "$bin\node.exe").Hash) { throw "Node mismatch" }
+          $bin >> $env:GITHUB_PATH
+          $py = python -c "import sys; print(sys.base_prefix)"
+          $version = python -c "import sys; print('Python%d%d' % sys.version_info[:2])"
+          $directory = Join-Path $env:USERPROFILE "AppData\Local\Programs\Python\$version"
+          if (!(Test-Path $directory)) {
+            New-Item -ItemType Directory -Force (Split-Path $directory) | Out-Null
+            New-Item -ItemType Junction -Path $directory -Target $py | Out-Null
+          }
+          & "$directory\python.exe" --version
+          & "$bin\javac.exe" -version
+          & "$bin\java.exe" -version
+          & "$bin\node.exe" -p "process.version"
+          # Separate readiness probe, with no command release. Cold latency is unmeasured.
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command '$ErrorActionPreference="Stop"; Add-Type -Path "src/runtime/foreground/Job.cs"; [ForegroundJob].FullName'
+          Write-Host "Job compiler readiness ms $($timer.ElapsedMilliseconds)"
       - name: 串行执行 v5 自足增量
         shell: pwsh
         run: node tests/check.ts v5-ci --run
