@@ -1052,6 +1052,8 @@ Windows 环境同 3i，stage01/k1–k3。`npm.cmd --prefix web run build` 0。�
 
 Windows 环境见批 4，schema01/w4 和 w7。`node evals/retrieval/full.ts --full` 与 `node tests/search/wiki-window.ts` 前后两次各退出 0。最终空库上 40 个有答案问题、6 个无答案问题，两预算全题召回均为 0.9875、MRR 均为 1，首条直接支持各 39。开发集、留出集和全集分别通过。w7 的类型、基础检查和入口自检通过。未重测原生 Linux 检索耗时。输入指纹改变、漏题、评分退化或 FTS 读时写入时停止引用成绩，按原签收输入复核。其余批 5 的 Docker、装配、工具、权限与测试去重另行实施。
 
+**干净提交反查。** `643c66e`，树 `3fa147da`，src `48840b8d`。Windows 环境同批 4，schema01/aggregate1。`node aggregate.mjs probe1` 退出 0。用外置 `fault.mjs` 替换子命令输出和退出码，分别驱动真实 `tests/suites/follow.ts --out` 和 `tests/suites/research.ts --out`，两入口均按预期退出 1。关注存储错误版本及研究存储前置 FAIL 后接 PASS 即便退出 0 也各记 FAIL，两组 evidence 子进程退出 7 均记 FAIL。后续关注资产与研究隔离仍记录 PASS，缺图未计通过。这里只验证汇总与失败传播，未执行完整托管套件。`node tests/check-infrastructure.ts`、`node tests/suites/regression.ts --check-foundation`、`python checklinks.py` 均退出 0。相对 `e4a93a4`，截至该提交 230 文件 +4432/−14047，其中 src 79 文件 +2375/−6466。统计含迁移与新增测试，不折算为工时或性能提升。停在本轮授权边界，未进批 6 或 M8。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对
