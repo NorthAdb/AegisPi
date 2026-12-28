@@ -17,11 +17,11 @@ import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../sandbox/resources.ts";
 import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "24206c117618f860aea8a3e881dff8d1ccbdd6ef2763703853c0464390b8d9ca";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "fc20ead8bcbfa8a13db0d5952e2b5f606a57c4c0e220c996290b01fd7ee2db0f";
+const EXPECTED_ROOT_LOCK_SHA256 = "7159dbd581f98fff0c3fe8fa03a8e030e28e776a402dc5ecb7025ef1ca459cef";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "632298f6add538e32d20b6fb41b18b261b97bc472f0af85a26e477fbb1d7591c";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
-const EXPECTED_WEB_LOCK_SHA256 = "0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929";
-const EXPECTED_WEB_MANIFEST_SHA256 = "af5c03bd4b0b3811801325c65d5f613f517421f4f232d5d84f2ae81f4a3af1eb";
+const EXPECTED_WEB_LOCK_SHA256 = "7aeff77193e84f227cf6c7e2bd2953c1195979d44bc7fc413cc2dba31cd53a58";
+const EXPECTED_WEB_MANIFEST_SHA256 = "dc3ce064776b8441295f31e4bf2ad1a975ed9a42280a144eb598e39898ad54db";
 // The two original d159900 pins, including mode. No history fetch required.
 const frozenBlobs = {
   "src/governance/approvals.ts": "a785a9e866bb46e5be8ad9fd50751817bc0af21c",
