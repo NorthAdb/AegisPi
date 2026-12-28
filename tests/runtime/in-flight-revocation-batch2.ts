@@ -1,4 +1,4 @@
-import { projectAtSeam } from "../../evals/v5-m3/seam.ts";
+import { selectProjectForRevocation } from "../support/project-revocation.ts";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -485,7 +485,7 @@ try {
         srv.clear();
         const cCodeRev = await host.createManagedConversation({ principalId: "owner", scopeId: "scope:default", slotName: "router" });
         const { discGrant: gCodeRev } = seedWorkspaceSource(host, String(cCodeRev.id), wsDir, "doc1.md", "DOC1_SECRET_CONTENT", srv.baseUrl);
-        const revokeChoice = project ? projectAtSeam(host,String(cCodeRev.id),srv.baseUrl) : undefined;
+        const revokeChoice = project ? selectProjectForRevocation(host,String(cCodeRev.id),srv.baseUrl) : undefined;
         const beforeCodeRev = srv.received.length;
         let nestedRevokeTriggered = false;
         onNestedAfterTool = () => {

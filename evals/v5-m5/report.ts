@@ -55,6 +55,13 @@ try {
       const can = (name:string)=>host.canUseTool(conversationId,name);
       assert.ok(can("managed_read") && can("managed_create") && can("codemode"));
       assert.ok(!can("workspace_write_managed") && !can("workspace_read_file") && !can("run_worker"));
+      host.govDb.exec("SAVEPOINT scope_probe");
+      try {
+        host.govDb.exec(`UPDATE scopes SET allowed_tools_json = '["*"]'`);
+        assert.ok(can("managed_read") && !can("managed_unknown"));
+        host.govDb.exec(`UPDATE scopes SET allowed_tools_json = '["managed_read"]'`);
+        assert.ok(can("managed_read") && !can("managed_create") && !can("managed_find"));
+      } finally { host.govDb.exec("ROLLBACK TO scope_probe; RELEASE scope_probe"); }
       let n = 0;
       async function tool(name:string,args:Record<string,unknown>) {
         const id = "report"+(++n);

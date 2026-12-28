@@ -1,22 +1,5 @@
 const capacity = 32768;
 
-// Never splice fragments across streams or accept detached values. A complete
-// failure record must refer to the file already known to the caller.
-function records(lines: string[], file?: string) {
-  const safe: string[] = [];
-  for (let i = lines.length - 1; i >= 0 && safe.length < 8; i--) {
-    const line = lines[i]!;
-    if (/^Tests passed: \d{1,6}$/.test(line)) safe.unshift(line);
-    else if (file && i >= 2 && safe.length <= 5 &&
-        /^Actual: -?\d{1,9}$/.test(line) && /^Expected: -?\d{1,9}$/.test(lines[i - 1]!) &&
-        /^Test failed at ([\w.-]{1,64}):\d{1,6}:\d{1,5}$/.exec(lines[i - 2]!)?.[1] === file) {
-      safe.unshift(lines[i - 2]!, lines[i - 1]!, line);
-      i -= 2;
-    }
-  }
-  return safe;
-}
-
 // Only project numeric facts from a complete Node TAP stream. These are child
 // claims, never proof of test identity or success. No names, paths or messages.
 function tapReport(lines:string[], file?:string) {
@@ -45,42 +28,30 @@ function tapReport(lines:string[], file?:string) {
     expected:Number(expected[1]),actual:Number(actual[1])}};
 }
 
-class Tail {
-  private bytes = Buffer.alloc(capacity);
-  private total = 0;
+// Only complete, bounded stdout can carry TAP. Stderr and excess bytes
+// contribute to byte counts but never to a diagnostic.
+class OutputStream {
+  total = 0;
+  private text = "";
+  private readonly capture: boolean;
+
+  constructor(capture: boolean) { this.capture = capture; }
 
   append(text: string) {
-    const chunk = Buffer.from(text);
-    const end = this.total % capacity;
-    this.total += chunk.length;
-    if (chunk.length >= capacity) {
-      const offset = this.total % capacity;
-      chunk.copy(this.bytes, offset, chunk.length - capacity, chunk.length - offset);
-      chunk.copy(this.bytes, 0, chunk.length - offset);
-    } else {
-      chunk.copy(this.bytes, end);
-      if (end + chunk.length > capacity) chunk.copy(this.bytes, 0, capacity - end);
-    }
+    this.total += Buffer.byteLength(text);
+    if (this.capture) this.text = this.total <= capacity ? this.text + text : "";
   }
 
-  finish(file?: string, parseTap=false) {
-    const end = this.total % capacity;
-    const data = this.total <= capacity ? this.bytes.subarray(0, this.total)
-      : Buffer.concat([this.bytes.subarray(end), this.bytes.subarray(0, end)]);
-    const lines = data.toString().split("\n");
-    const complete = lines.pop()==="" && this.total<=capacity;
-    const tap = parseTap && complete ? tapReport(lines,file) : undefined;
-    if (this.total > capacity) lines.shift(); // unknown prefix
-    const safe = records(lines, file);
-    const omitted = this.total - safe.reduce((n, line) => n + line.length + 1, 0);
-    return { total: this.total, omitted, lines: safe, ...(tap ? {tap} : {}) };
+  finish(file?: string) {
+    const tap = this.text.endsWith("\n") ? tapReport(this.text.slice(0, -1).split("\n"), file) : undefined;
+    return { total: this.total, omitted: this.total, ...(tap ? {tap} : {}) };
   }
 }
 
 export class CommandOutput {
-  stdout = new Tail();
-  stderr = new Tail();
+  stdout = new OutputStream(true);
+  stderr = new OutputStream(false);
   finish(file?: string) {
-    return { stdout: this.stdout.finish(file,true), stderr: this.stderr.finish(file) };
+    return { stdout: this.stdout.finish(file), stderr: this.stderr.finish() };
   }
 }

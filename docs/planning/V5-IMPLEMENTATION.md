@@ -296,7 +296,7 @@ M4 内的第一个检查点，只核对本批要接线的工具、项目及测�
 ### V26 · 合并能力判断和项目接续入口
 
 - 从[项目字段](../../src/governance/project-fields.ts)的 `projectContext`、`projectGeneration`、`projectVersion` 和实际文本投影一起改。M3b 已合并旧字段的选择，进展、待办与下一步尚未全程参与。逐类核对 `progress`、`pending`、`next` 的确认、修改、取代、放弃、撤销及改回同文。新增正文必须同受版本、扫描、变更失效和原依据约束。无关状态变化不应反复中断。旧临时许可不能自动覆盖新增信息。用现有预览和持久选择两处 `payload.length > 6000`（UTF-16 码元）做边界对照，统一同义的取舍和版本依据，不能让预览短、发出长，或扩大被用户确认的范围。
-- `33946f6` 的 [bindProjectChoice](../../src/governance/policy.ts) 由 [choices](../../evals/v5-m3/choices.ts) 和 [seam](../../evals/v5-m3/seam.ts) 直接调用。生产接线须从已认证的项目操作，经持久选择到真实发模前绑定和重查。禁止把夹具注入带入业务。用拒绝摘要、无当前项目、同名换项目和 G1 撤销再授 G3 对照。仅新输入可依 G3 重新选取。保留混合来源的 HELD、上界与迟到校正反例。
+- `33946f6` 的 [bindProjectChoice](../../src/governance/policy.ts) 由 [choices](../../evals/v5-m3/choices.ts) 和 当时的 seam（批 5 已由[项目控制台夹具](../../tests/support/project-revocation.ts)接替） 直接调用。生产接线须从已认证的项目操作，经持久选择到真实发模前绑定和重查。禁止把夹具注入带入业务。用拒绝摘要、无当前项目、同名换项目和 G1 撤销再授 G3 对照。仅新输入可依 G3 重新选取。保留混合来源的 HELD、上界与迟到校正反例。
 - 从 [defaultAllowedTools](../../src/runtime/harness.ts)、[策略分派](../../src/runtime/extensions/aegis-policy.ts)、Stage 3 注册（`79aeefe:src/runtime/extensions/stage-three-tools.ts`）、[Code Mode](../../src/runtime/code-mode.ts)及 Web 列出相同工具的声明与用途。收拢重复的工具身份和可用性判断。默认授予上限、可见性、脚本子集、实际执行授权分别验证。不能取并集扩大授权，也不能仅把几张表搬去新文件。
 - 让调用方共用一套有效项目事实筛选和版本计算。预览、实际送模与变更失效不各自维护字段白名单。筛选可脱离会话测试，接收方与当前任务核验留在运行时。沿用 Persona 和记忆版本，知识用受权引用，禁止为接续复制 Wiki 和完整聊天。
 - 将 [按项目翻页](../../web/src/views/ChatProject.tsx)与[摘要翻页](../../web/src/views/ChatView.tsx)收成一个日常的「继续到新对话」入口，默认按当前项目继续。只关联、独立摘要及手工导出明确分选，同对话压缩另行处理。没有项目时不猜最近项目，没有摘要或摘要 403 时已授权项目照常继续。原有单次原句确认不能合并成永久许可。
@@ -821,7 +821,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 **批 1 先校验判定器。** 以下位置指向清理前的 `79aeefe`，实测和修订见[批 1 记录](#m751-evidence)。 `tests/suites/follow.ts` 158、163、167 期待 v25，`follow/migration.ts` 181、259 和 `follow/store.ts` 888 已输出 v26。到达这些断言会不匹配，未证明 CI 的唯一失败。使用正确和错误报告验证汇总器，运行原入口须有独立 baseline、out 与谱系前提。保留当前关注、重启、撤权和费用判据，旧升级专属场景随 RET-06 退出。不把固定历史起点和独立期望全部改为读取被测常量。
 
-**批 5 再结算门禁。** 从测试文件独立枚举，沿 [check.ts](../../tests/check.ts)、[清单自检](../../tests/check-infrastructure.ts)、[完整回归](../../tests/suites/regression.ts)、npm 别名、import、子进程及[CI](../../.github/workflows/ci.yml)双向追踪。每项登记入口、参数、平台、触发条件、工作目录、故障点、期望、实际选择与退出码。区分已登记、静态可选、实际执行与通过。不得自动执行发现的文件。远程运行按当次授权。
+**批 5 再结算门禁。** 实际执行见[批 5 分项记录](V5-M75-CLOSURE.md)。 从测试文件独立枚举，沿 [check.ts](../../tests/check.ts)、[清单自检](../../tests/check-infrastructure.ts)、[完整回归](../../tests/suites/regression.ts)、npm 别名、import、子进程及[CI](../../.github/workflows/ci.yml)双向追踪。每项登记入口、参数、平台、触发条件、工作目录、故障点、期望、实际选择与退出码。区分已登记、静态可选、实际执行与通过。不得自动执行发现的文件。远程运行按当次授权。
 
 | M7 的证据 | 必须完成的处置 |
 |---|---|

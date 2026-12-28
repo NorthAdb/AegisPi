@@ -9,6 +9,8 @@ import { isCustomMcpToolName, type CustomMcpRegistry } from "./custom-mcp-regist
 import { CODE_MODE_BUILTIN_READS, CODEMODE_TOOL_NAME } from "./code-mode.ts";
 import type { AegisHostConfig } from "./harness.ts";
 
+export const managedNames = ["managed_find", "managed_read", "managed_create"] as const;
+
 export function scopeAllows(db: DatabaseSync, scopeId: string, name: string) {
   return scopeRule(db, scopeId)(name);
 }
@@ -40,27 +42,33 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
     if (!hasProductionConversation(db, auth) || workspacePaused(db, auth)) return () => false;
     const analysis = analysisOnly(db, auth);
     const directory = managedRecord(db,auth.runtimeEpoch,id);
+    const local = directory && directoryPin(directory).local;
+    const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+    let interactive: boolean | undefined, delegated: boolean | undefined;
+    let read: boolean | undefined, write: boolean | undefined;
+    const foreground = () => interactive ??= hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
+    const access = (writing:boolean) => {
+      const check = () => !!managedAccess(db,auth,target,local ? Date.now() : config.now?.() ?? Date.now(),writing);
+      return writing ? (write ??= check()) : (read ??= check());
+    };
     let rule: ReturnType<typeof scopeRule> | undefined;
     const inScope = (name: string) => (rule ??= scopeRule(db, auth.scopeId))(name);
     return function allowed(name, nested = false): boolean {
       if (nested && (config.codeModeEnabled !== true || !allowed(CODEMODE_TOOL_NAME) ||
           !(CODE_MODE_BUILTIN_READS.includes(name) || isCustomMcpToolName(name)))) return false;
       if (name === "tool_search") return true;
-      const foreground = () => hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
       const localName = localNames.some(tool=>tool===name);
-      if (directory && directoryPin(directory).local) {
-        const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+      if (local) {
         return localName && !nested && !analysis && foreground() &&
           !!target?.outboundAuthorized &&
-          inScope(name) && !!currentLocalSubmission(db,auth) &&
-          !!managedAccess(db,auth,target,Date.now(),name!=="read");
+          inScope(name) && (delegated ??= !!currentLocalSubmission(db,auth)) &&
+          access(name!=="read");
       }
       if (localName) return false;
-      if (name.startsWith("managed_")) {
-        const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
+      if (managedNames.some(tool => tool === name)) {
         const writing = name==="managed_create";
         return foreground() && !!target?.outboundAuthorized && !nested && (!writing || !analysis) &&
-          inScope(name) && !!managedAccess(db,auth,target,config.now?.() ?? Date.now(),writing);
+          inScope(name) && access(writing);
       }
       if (["workspace_read_file","workspace_list_files","workspace_write_managed","run_worker"].includes(name) &&
           directory) return false;

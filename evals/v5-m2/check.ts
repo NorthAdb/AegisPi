@@ -102,23 +102,29 @@ function launch(mode: string) {
   return { host, cwd, ready, finish, beat, pid, release: () => writeFileSync(join(cwd, "release"), "") };
 }
 
+const head = "TAP version 13\n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 1\n";
+const tail = "  actual: 2\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (/tmp/sum.test.ts:42:9)\n" +
+  "1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1.2\n";
 const split = new CommandOutput();
-split.stdout.append("Test failed at sum.test.ts:42:9\nExpected: 1\n");
-split.stderr.append("Actual: 2\n");
-split.stdout.append("Actual: 3");
-assert.deepEqual(split.finish("sum.test.ts").stdout.lines, []);
-assert.deepEqual(split.finish("sum.test.ts").stderr.lines, []);
+split.stdout.append(head);
+split.stderr.append(tail);
+assert.equal(split.finish("sum.test.ts").stdout.tap, undefined);
+assert.equal(split.finish("sum.test.ts").stderr.tap, undefined);
+split.stdout.append(tail.slice(0,-1));
+assert.equal(split.finish("sum.test.ts").stdout.tap, undefined);
 split.stdout.append("\n");
-assert.deepEqual(split.finish("other.test.ts").stdout.lines, []);
-assert.equal(split.finish("sum.test.ts").stdout.lines.length, 3);
+assert.ok(!Object.hasOwn(split.finish("other.test.ts").stdout.tap!, "assertion"));
+assert.deepEqual(Reflect.get(split.finish("sum.test.ts").stdout.tap!, "assertion"), {line:42,column:9,expected:1,actual:2});
 for (const n of [32767, 32768, 32769, 80025, 1200025, 8388613]) {
   const out = new CommandOutput();
-  out.stdout.append("x".repeat(n - 13));
-  out.stdout.append("Actual: 1500\n");
-  assert.deepEqual(out.finish().stdout, { lines: [], total: n, omitted: n });
-  out.stderr.append("x".repeat(n) + "\n" + "Tests passed: 1\n".repeat(9));
-  assert.equal(out.finish().stderr.lines.length, 8);
-  assert.equal(out.finish().stderr.omitted, n + 17);
+  const stream = head + tail.replace("1..1", "中" + "x".repeat(n - head.length - tail.length - 4) + "\n1..1");
+  out.stdout.append(stream.slice(0, 10));
+  out.stdout.append(stream.slice(10));
+  out.stderr.append(stream);
+  const result = out.finish("sum.test.ts");
+  assert.equal(result.stdout.total, n);
+  assert.equal(result.stdout.tap?.failed, n <= 32768 ? 1 : undefined);
+  assert.deepEqual(result.stderr, {total:n,omitted:n});
 }
 for (const mode of ["badcwd", "badshell", "secret", "cancelled", "deadline"]) {
   const receipt = await launch(mode).finish(["deadline", "cancelled"].includes(mode) ?
@@ -128,14 +134,15 @@ for (const mode of ["badcwd", "badshell", "secret", "cancelled", "deadline"]) {
 const tools = launch("tools");
 const ok = await tools.finish("exited");
 assert.equal(ok?.code, 0);
-assert.deepEqual(ok.output?.stdout.lines, ["Tests passed: 1"]);
+assert.equal(ok.output?.stdout.tap, undefined);
+assert.doesNotMatch(JSON.stringify(ok), /Tests passed/);
 console.log(read(join(tools.cwd, "env")));
 for (const n of [32759, 32760, 32761, 80025, 1200025, 8388613]) {
   const result = await launch("out" + n).finish("exited");
   assert.equal(result?.code, 7);
   assert.deepEqual(result.output, {
-    stdout: { total: n + 8, omitted: n + 8, lines: [] },
-    stderr: { total: 113, omitted: 52, lines: ["Test failed at sum.test.ts:42:9", "Expected: 13005", "Actual: 1500"] },
+    stdout: { total: n + 8, omitted: n + 8 },
+    stderr: { total: 113, omitted: 113 },
   });
 }
 for (const mode of ["tree", "orphan", "timeout", "revoked", "closed", "silent", "writer", "lost", "crash"]) {

@@ -2,7 +2,7 @@ import { localGrant, localDirectory, LocalAdmissionDenied, prepareLocalSubmissio
 import { referenceFile } from "./directory-console.ts";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
 import { chatReceipt } from "./chat-receipt.ts";
-import { toolAccess } from "./tool-access.ts";
+import { managedNames, toolAccess } from "./tool-access.ts";
 import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 import { closeExecutionServices } from "./pi-sdk/shutdown.ts";
@@ -11,7 +11,7 @@ import { invokeOfflineSummary } from "./pi-sdk/invocations.ts";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
   AgentDoc,
@@ -30,7 +30,7 @@ import {
   type SubmissionId,
   type TaskId,
 } from "@earendil-works/pi-durable";
-import { createToolSearchExtension, createToolSearchTool } from "@earendil-works/pi-durable/tool-search";
+import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import {
   ensureScope,
@@ -704,7 +704,7 @@ export class AegisHostRuntime {
         "skill_read_body",
         "routine_create",
         "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
-          "web_fetch", "web_search", "managed_find", "managed_read", "managed_create",
+        "web_fetch", "web_search", ...managedNames,
         ...(installCompute ? [CODEMODE_TOOL_NAME] : []),
       ];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -1236,7 +1236,9 @@ export class AegisHostRuntime {
         },
       }));
       const searchExtension = createToolSearchExtension();
-      const search = createToolSearchTool();
+      const [search] = searchExtension.tools ?? [];
+      if (!search || search.name !== TOOL_SEARCH_TOOL_NAME || searchExtension.tools?.length !== 1)
+        throw Error("unexpected_tool_search_extension");
       registry.install({
         ...searchExtension, tools: [requestGuard.guardTool({ ...search,
           execute(args, api, context) {
@@ -1520,88 +1522,25 @@ export class AegisHostRuntime {
         knownTaskConversation.set(item.record.id, item.record.conversationId);
       }
 
-      // If startup self-check failed (F02), stop BEFORE scheduling or calling signal/resume/wait!
-      if (selfCheckErrors.length > 0) {
-        const report: StartupReport = {
-          health: "NEEDS_ATTENTION",
-          runtimeEpoch: epochBox.current,
-          traceIdentity: epoch.trace_identity,
-          govPragmas: opened.pragmas,
-          recoveredSubmittingToUnknown,
-          expiredApprovals,
-          chargedBoundReservations,
-          pairedCheck: { ok: true, observedChangeCounter: 0 },
-          reconciledQuarantinedEffects: [],
-          reconciledChatCommands: [],
-          reconciledFileImports: [],
-          selfCheckErrors,
-          schedulingBeforeRelease: inspBeforeRelease.scheduling,
-        };
-        return new AegisHostRuntime({
-          config,
-          govDb,
-          harness,
-          telemetry,
-          modelsController,
-          lock,
-          startupReport: report,
-          tracePath,
-          govPath,
-          epochBox,
-          taskBudgetOwner,
-          conversationBudgetOwner,
-          knownTaskConversation,
-          changeListeners,
-          liveStreamOverlay,
-          requestGuard,
-          lastStreamMetrics,
-          activeSkillLockKeyByConv,
-          now: nowFn,
-        });
-      }
-
+      const common = { govDb, harness, telemetry, modelsController, lock, tracePath, govPath, epochBox,
+        taskBudgetOwner, conversationBudgetOwner, knownTaskConversation, changeListeners, liveStreamOverlay,
+        requestGuard, lastStreamMetrics, activeSkillLockKeyByConv, now: nowFn };
+      const startup = { runtimeEpoch: epochBox.current, traceIdentity: epoch.trace_identity, govPragmas: opened.pragmas,
+        recoveredSubmittingToUnknown, expiredApprovals, chargedBoundReservations, schedulingBeforeRelease: inspBeforeRelease.scheduling };
+      const assemble = (startupReport: StartupReport) => new AegisHostRuntime({
+        ...common, startupReport, ...(startupReport.health === "READY" ? { config: effectiveConfig, attachments, customMcp } : { config }),
+      });
+      const restrictedHost = (errors: string[], pairedCheck: StartupReport["pairedCheck"]) => assemble({
+        ...startup, health: "NEEDS_ATTENTION", selfCheckErrors: errors, pairedCheck,
+        reconciledQuarantinedEffects: [], reconciledChatCommands: [], reconciledFileImports: [],
+      });
+      // No scheduling, signals or reconciliation before both gates.
+      if (selfCheckErrors.length) return restrictedHost(selfCheckErrors, {ok:true, observedChangeCounter:0});
       const { pairedCheck, anchorFoundIdentity, currentWatermark } =
         await inspectTracePair(harness, govDb, tracePath, knownTaskConversation);
-
       const restricted = govDb.prepare("SELECT 1 FROM audit_events WHERE event_type='snapshot_restricted' LIMIT 1").get();
       if (!pairedCheck.ok || restricted) {
-        // Trace DB was replaced or rolled back! Do NOT call resume/signal/wait!
-        const report: StartupReport = {
-          health: "NEEDS_ATTENTION",
-          runtimeEpoch: epochBox.current,
-          traceIdentity: epoch.trace_identity,
-          govPragmas: opened.pragmas,
-          recoveredSubmittingToUnknown,
-          expiredApprovals,
-          chargedBoundReservations,
-          pairedCheck,
-          reconciledQuarantinedEffects: [],
-          reconciledChatCommands: [],
-          reconciledFileImports: [],
-          selfCheckErrors: [pairedCheck.ok ? "snapshot_restricted" : `paired_trace_mismatch:${pairedCheck.code}`],
-          schedulingBeforeRelease: inspBeforeRelease.scheduling,
-        };
-        return new AegisHostRuntime({
-          config,
-          govDb,
-          harness,
-          telemetry,
-          modelsController,
-          lock,
-          startupReport: report,
-          tracePath,
-          govPath,
-          epochBox,
-          taskBudgetOwner,
-          conversationBudgetOwner,
-          knownTaskConversation,
-          changeListeners,
-          liveStreamOverlay,
-          requestGuard,
-          lastStreamMetrics,
-          activeSkillLockKeyByConv,
-          now: nowFn,
-        });
+        return restrictedHost([pairedCheck.ok ? "snapshot_restricted" : `paired_trace_mismatch:${pairedCheck.code}`], pairedCheck);
       }
 
       // If this is a fresh DB (never anchored), anchor the lineage marker into root conversation via SDK
@@ -1822,45 +1761,8 @@ export class AegisHostRuntime {
         : [];
 
       // STEP 6: Release recovery scheduling and open intake
-      const report: StartupReport = {
-        health: "READY",
-        runtimeEpoch: epochBox.current,
-        traceIdentity: epoch.trace_identity,
-        govPragmas: opened.pragmas,
-        recoveredSubmittingToUnknown,
-        expiredApprovals,
-        chargedBoundReservations,
-        pairedCheck,
-        reconciledQuarantinedEffects,
-        reconciledChatCommands,
-        reconciledFileImports,
-        selfCheckErrors: [],
-        schedulingBeforeRelease: inspBeforeRelease.scheduling,
-      };
-
-      const host = new AegisHostRuntime({
-        config: effectiveConfig,
-        attachments,
-        customMcp,
-        govDb,
-        harness,
-        telemetry,
-        modelsController,
-        lock,
-        startupReport: report,
-        tracePath,
-        govPath,
-        epochBox,
-        taskBudgetOwner,
-        conversationBudgetOwner,
-        knownTaskConversation,
-        changeListeners,
-        liveStreamOverlay,
-        requestGuard,
-        lastStreamMetrics,
-        activeSkillLockKeyByConv,
-        now: nowFn,
-      });
+      const host = assemble({ ...startup, health:"READY", pairedCheck, reconciledQuarantinedEffects,
+        reconciledChatCommands, reconciledFileImports, selfCheckErrors:[] });
 
       initializedHost = host;
       const watchRoutineResult = (target: {
@@ -3177,7 +3079,7 @@ export class AegisHostRuntime {
       const owner = this.getConversationBudgetTaskId(target.conversationId, target.runtimeEpoch);
       if (!owner) return { status: 404, code: "unknown_budget_owner" };
       const id = await this.#scheduleCompaction(conv, owner, instructions);
-      const receipt = await this.harness.waitForTask(id, { ...BACKGROUND_CONTEXT, abortSignal: signal });
+      const receipt = await this.harness.waitForTask(id, withAbortSignal(signal, BACKGROUND_CONTEXT));
       const outcome = receipt.state.outcome;
       if (outcome.status !== "completed") return { status: 409, code: "compaction_failed", compactionTaskId: Number(id) };
       return { status: 200, code: outcome.result.entryId || outcome.result.submissionId ? "compacted" : "nothing_to_compact",

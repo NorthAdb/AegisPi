@@ -4,10 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { DISCOVERY_GLOBALS } from "@earendil-works/pi-codemode/discovery";
+import { BACKGROUND_CONTEXT, withAbortSignal, awaitWithContext } from "@earendil-works/chord/context";
 import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
-import { createRegistry, defineExtension, defineSignal, defineTool, Harness, hook, ProviderDoc, ToolTask } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, defineSignal, defineTool, GenerationTask, Harness, hook, ProviderDoc, ToolTask } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { HostPhaseTelemetry } from "../../src/runtime/telemetry.ts";
 
@@ -15,13 +16,31 @@ const contracts = spawnSync(process.execPath, ["tests/runtime/sdk-contracts.ts"]
   encoding: "utf8", timeout: 120_000,
 });
 assert.ifError(contracts.error);
-const report = JSON.parse(contracts.stdout) as { results: Array<{ id: string; status: string; summary: string }> };
+const report = JSON.parse(contracts.stdout) as { suite: string; nodeVersion: string; sqliteVersion: string; platform: string; results: Array<{ id: string; status: string; summary: string }> };
+console.log(contracts.stdout);
+assert.deepEqual([report.suite, report.nodeVersion, report.sqliteVersion, report.platform],
+  ["sdk-contracts", process.version, process.versions.sqlite, process.platform]);
 assert.deepEqual(report.results.map(({ id }) => id), ["S1", "S2", "S3", "S4", "S5"]);
-for (const { id, status, summary } of report.results) {
-  console.log(id, status);
+for (const { status, summary } of report.results) {
   assert.equal(status, "PASS", summary);
 }
 assert.equal(contracts.status, 0);
+
+assert.deepEqual(DISCOVERY_GLOBALS, ["api", "searchTools", "describeTool", "describeNamespace"]);
+for (const parentFirst of [true,false]) {
+  const parent = new AbortController(), child = new AbortController();
+  const root = withAbortSignal(parent.signal, BACKGROUND_CONTEXT);
+  const nested = withAbortSignal(child.signal, root);
+  let complete!: (result: string) => void;
+  const underlying = new Promise<string>(resolve => { complete = resolve; });
+  const waiting = awaitWithContext(underlying, nested);
+  (parentFirst ? parent : child).abort();
+  await assert.rejects(waiting);
+  assert.equal(root.abortSignal?.aborted, parentFirst);
+  assert.equal(child.signal.aborted, !parentFirst);
+  complete("late");
+  assert.equal(await underlying, "late");
+}
 
 const model: Model<"openai-completions"> = {
   id: "synthetic-canary", name: "SDK canary", api: "openai-completions", provider: "canary",
@@ -104,13 +123,14 @@ models.setProvider(createProvider<"openai-completions">({
 }));
 const signal = defineSignal({ name: "canary.release", version: 1, schema: { type: "string" } as const });
 const key = "gate";
+const ends: string[] = [];
 const extension = defineExtension({
   name: "canary",
   tools: [defineTool({
     name: "canary_tool", description: "Wait for a synthetic signal", parameters: { type: "object", properties: {} },
     async execute() { return { output: [{ type: "text", text: "done" }] }; },
   })],
-  hooks: [hook(ToolTask, { async beforeTool(_call, api, ctx) {
+  hooks: [hook(GenerationTask, { onRunEnd(end) { ends.push(end.kind); } }), hook(ToolTask, { async beforeTool(_call, api, ctx) {
     const received = await api.readSignal(signal, key, ctx);
     if (!received) return { sleep: { signals: [signal.key(key)] } };
   } })],
@@ -151,6 +171,7 @@ try {
   console.log("pi.signal memo shape PASS");
 
   assert.equal((await submission.wait(BACKGROUND_CONTEXT)).status, "done");
+  assert.deepEqual(ends, ["answered"]);
   const parent = await harness.snapshot(ProviderDoc, conversation.id, BACKGROUND_CONTEXT);
   const entries = await conversation.entries({ order: "ascending" }, 10, undefined, BACKGROUND_CONTEXT);
   assert.ok(entries.items[0]);
@@ -161,6 +182,20 @@ try {
   assert.notEqual(child.sessionId, parent.sessionId);
   assert.equal((await harness.snapshot(ProviderDoc, conversation.id, BACKGROUND_CONTEXT))?.sessionId, parent.sessionId);
   console.log("ProviderDoc fork session isolation PASS");
+  calls = 0;
+  const running = await conversation.submit({type:"input",requestId:"running",content:"hold"}, BACKGROUND_CONTEXT);
+  for (let i=0; i<150; i++) {
+    if ((await harness.inspect(BACKGROUND_CONTEXT)).tasks.some(t => t.record.kind==="pi.tool" && t.state.kind==="sleeping")) break;
+    await setTimeout(20);
+  }
+  const queued = await conversation.submit({type:"input",requestId:"queued",content:"pending"}, BACKGROUND_CONTEXT);
+  const stopped = await conversation.abort(BACKGROUND_CONTEXT);
+  assert.equal(stopped.withdrawn.length,1);
+  assert.equal(stopped.withdrawn[0]?.conversationId, conversation.id);
+  for (const item of [running, queued]) assert.equal((await item.wait(BACKGROUND_CONTEXT)).status,"unanswered");
+  assert.deepEqual(ends, ["answered","unanswered"]);
+  assert.equal(calls,1);
+  console.log("online run ends and withdrawn queue PASS");
 } finally {
   try {
     if (harness) await harness.close(BACKGROUND_CONTEXT);

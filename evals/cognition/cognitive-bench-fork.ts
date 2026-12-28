@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/chord/context";
-import { registerConversationScope } from "../../governance/approvals.ts";
-import { scanMemoryText } from "../../governance/scanner.ts";
-import type { AegisHostRuntime } from "../harness.ts";
+import { registerConversationScope } from "../../src/governance/approvals.ts";
+import { scanMemoryText } from "../../src/governance/scanner.ts";
+import type { AegisHostRuntime } from "../../src/runtime/harness.ts";
 
 /** Evaluate a public fixture in governed, tool-free forks of one synthetic checkpoint. */
 export async function openCognitiveBenchForks(host: AegisHostRuntime, principalId: string) {

@@ -1,3 +1,4 @@
+import { DISCOVERY_GLOBALS } from "@earendil-works/pi-codemode/discovery";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Context } from "@earendil-works/chord/context";
 import { CodemodeSandbox, parseCodemodeSource, type CodemodeResult, type CodemodeRun, type CodemodeRunOptions } from "@earendil-works/pi-codemode";
@@ -16,7 +17,10 @@ const MAX_OUTPUT_BYTES = 8192;
 const MAX_MEMORY_BYTES = 32 * 1024 * 1024;
 const MAX_TIMEOUT_MS = 30_000;
 const MAX_BRIDGE_CALLS = 32;
-const DISCOVERY = new Set(["api", "searchTools", "describeTool", "describeNamespace"]);
+// New upstream globals require an explicit host review.
+const approved = ["api", "searchTools", "describeTool", "describeNamespace"] as const;
+if (JSON.stringify(DISCOVERY_GLOBALS) !== JSON.stringify(approved)) throw Error("discovery_contract_changed");
+const DISCOVERY = new Set<string>(DISCOVERY_GLOBALS);
 
 type CanCall = (name: string) => boolean;
 type SandboxAuthority = { canCall: CanCall; conversationId: string };
