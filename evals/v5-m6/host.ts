@@ -138,7 +138,11 @@ try {
     assert.deepEqual(results.map(r=>r.toolName),calls.map(c=>c[0]));
     assert.deepEqual(results.filter(r=>r.isError),[results.at(-5)]);
     if (long) for (let i=0;i<12;i++) assert(outputs[i]!.includes("evidence-"+(i+1)));
-    assert.equal(JSON.parse(outputs.at(-5)!).tap.failed,1);
+    const failure=JSON.parse(outputs.at(-5)!);
+    assert.equal(failure.code,1);
+    assert.equal(failure.tap.failed,1);
+    assert.equal(failure.tap.assertion.expected,99);
+    assert.equal(failure.tap.assertion.actual,100);
     const report=JSON.parse(outputs.at(-1)!);
     assert.equal(report.code,0);
     assert.equal(report.tap.passed,1);

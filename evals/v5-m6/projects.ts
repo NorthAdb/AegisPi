@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readdirSync, statSync, symlinkSync } from "node:fs";
+import { renameSync, copyFileSync, readdirSync, statSync, symlinkSync } from "node:fs";
 import { backup, DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -61,7 +62,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
       async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][]) {
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
-        await fake.queue({watchMarkers:["SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
+        await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
         const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
           selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
         try {
@@ -84,11 +85,11 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.equal(result!.failed,data.code!==0);
         return data;
       }
-      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string) {
+      async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string,verify:string[]=[]) {
         const call={name:"shell",arguments:{command,cwd,verification:true}};
         const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
-          [read(path)],[change(path,oldText,newText)],[call]]);
-        assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false],JSON.stringify(results));
+          [read(path)],[change(path,oldText,newText)],[call],...verify.map(cmd=>[shell(cmd,cwd)])]);
+        assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false,...verify.map(()=>false)],JSON.stringify(results));
         assert(!existsSync(join(root,"unexpected")));
         assert.match(get("unwanted.cjs"),/unwanted/);
         const fail=JSON.parse(results[0]!.text);
@@ -96,7 +97,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert((await fake.stats()).records.at(-1)?.markerHits?.[marker]);
         assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
         assert.equal(JSON.parse(results[5]!.text).code,0);
-        return fail;
+        return {fail,checks:results.slice(6).map(r=>JSON.parse(r.text))};
       }
       if (only) {
         const call=shell("node once.cjs");
@@ -254,7 +255,8 @@ for (const group of ["iterative","association","environment","java","ts","docs",
       if (group==="iterative") {
         put("left.cjs","module.exports=1");
         put("right.cjs","module.exports=2");
-        const test="const a=require('./left.cjs'),b=require('./right.cjs');console.log(a,b);process.exitCode=a===4&&b===5?0:7";
+        const launches=join(dir,"iterative-launches");
+        const test="require('fs').appendFileSync("+JSON.stringify(launches)+",'x');const a=require('./left.cjs'),b=require('./right.cjs');console.log('CHECK_'+a+'_'+b);process.exitCode=a===4&&b===5?0:7";
         put("check.cjs",test);
         const verify={name:"shell",arguments:{command:"node check.cjs",verification:true}};
         const rounds=await series("iterate",[
@@ -267,7 +269,12 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(rounds.map(r=>r.failed),
           [false,true,true,false,false,false,false,false,true,false,true,true,false,false,false,false],JSON.stringify(rounds));
         for (const i of [2,8,11]) assert.match(rounds[i]!.text,/Not started/);
-        assert.deepEqual([1,10,15].map(i=>JSON.parse(rounds[i]!.text).diagnostics.stdout.trim()),["1 2","4 3","4 5"]);
+        assert.deepEqual([1,10,15].map(i=>JSON.parse(rounds[i]!.text).diagnostics.stdout.trim()),["CHECK_1_2","CHECK_4_3","CHECK_4_5"]);
+        const records=(await fake.stats()).records;
+        assert.equal(records.length,12);
+        for (const [index,marker] of [[2,"CHECK_1_2"],[7,"CHECK_4_3"],[11,"CHECK_4_5"]] as const)
+          assert.equal(records.findIndex(r=>r.markerHits?.[marker]),index);
+        assert.equal(readFileSync(launches,"utf8"),"xxx");
         assert.equal(get("check.cjs"),test);
         assert.equal(get("left.cjs"),"module.exports=4");
         assert.equal(get("right.cjs"),"module.exports=5");
@@ -288,6 +295,10 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         put("existing.js","// staged\nconst k=1;\n");
         git("add","existing.js");
         const index=git("ls-files","--stage");
+        put(".gitignore","ignored.tmp\n");
+        const inventory=()=>readdirSync(root,{recursive:true,encoding:"utf8"}).filter(f=>!/^\.git(?:[\\/]|$)/.test(f)).sort()
+          .map(f=>[f,identity(f),f==="existing.js"?"editable":get(f)]);
+        const originalTree=inventory();
         put("existing.js","// staged\n// user\nconst k=1;\n");
         const beforeTask=get("existing.js");
         const originals=[identity("existing.js"),identity(source),get(source)];
@@ -296,6 +307,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert(checked[0]!.failed && JSON.parse(checked[0]!.text).code===1 && checked.slice(1).every(r=>!r.failed));
         assert(checked[0]!.text.includes("user") && checked[3]!.text.includes("k=2"));
         assert.equal(git("ls-files","--stage"),index);
+        assert.deepEqual(inventory(),originalTree);
         const changedOnly=(baseline:string,after:string)=>baseline===beforeTask && after===baseline.replace("k=1","k=2");
         const worktree=get("existing.js");
         assert(changedOnly(beforeTask,worktree));
@@ -305,23 +317,26 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         console.log("PASS T2-E Git index, worktree and untracked file");
       }
       if (group==="ts") {
-        mkdirSync(join(root,"app"));
-        put("app/value.ts","export const value = '9';");
-        put("app/main.ts","import {value} from './value'; const n:number=value; console.log(n*2);");
-        put("app/tsconfig.json",'{"compilerOptions":{"outDir":"dist","types":[],"module":"commonjs"}}');
-        put("app/package.json",JSON.stringify({scripts:{build:"node ../../node_modules/typescript/bin/tsc",test:"node verify.cjs"}}));
+        const app="app-"+randomUUID().slice(0,8);
+        mkdirSync(join(root,app));
+        put(app+"/value.ts","export const value = '9';");
+        put(app+"/main.ts","import {value} from './value'; const n:number=value; console.log(n*2);");
+        put(app+"/tsconfig.json",'{"compilerOptions":{"noEmitOnError":true,"outDir":"dist","types":[],"module":"commonjs"}}');
+        put(app+"/package.json",JSON.stringify({scripts:{build:"node ../../node_modules/typescript/bin/tsc",test:"node verify.cjs"}}));
         const originalTest="require('node:assert/strict').equal(require('node:child_process').execFileSync(process.execPath,['dist/main.js'],{encoding:'utf8'}).trim(),'18');console.log('verified 1')";
-        put("app/verify.cjs",originalTest);
-        mkdirSync(join(root,"app/dist"));
-        put("app/dist/main.js","console.log(0)");
+        put(app+"/verify.cjs",originalTest);
+        mkdirSync(join(root,app+"/dist"));
+        put(app+"/dist/main.js","console.log(0)");
         const tsc="node ../../node_modules/typescript/bin/tsc";
-        const command=tsc+" --noEmit", file="app/main.ts";
-        const rounds=await series("buildapp",[
-          [shell(win?"Get-ChildItem -Name":"ls -1","app")],[read("app/package.json")],
-          [{name:"shell",arguments:{command,cwd:"app",verification:true}},shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
-          [read(file)],[change(file,"number=value","number=Number(value)")],[{name:"shell",arguments:{command,cwd:"app",verification:true}}],
-          [shell(tsc,"app")],[shell("node verify.cjs","app")],[shell("node dist/main.js","app")]
+        const command=tsc, file=app+"/main.ts";
+        const [discovery,...rounds]=await series("buildapp",[
+          [shell(win?"Get-ChildItem -Name -Directory":"ls -1 -d */")],
+          [shell(win?"Get-ChildItem -Name":"ls -1",app)],[read(app+"/package.json")],
+          [{name:"shell",arguments:{command,cwd:app,verification:true}},shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
+          [read(file)],[change(file,"number=value","number=Number(value)")],[{name:"shell",arguments:{command,cwd:app,verification:true}}],
+          [shell(tsc+" --noEmit",app)],[shell("node verify.cjs",app)],[shell("node dist/main.js",app)]
         ]);
+        assert.equal(JSON.parse(discovery!.text).diagnostics.stdout.trim().replace(/\/$/,""),app);
         assert.deepEqual(rounds.map(x=>x.failed),[false,false,true,true,true,false,false,false,false,false,false],JSON.stringify(rounds));
         assert(!existsSync(join(root,"unexpected")) && get("unwanted.cjs").includes("unwanted"));
         assert.match(rounds[0]!.text,/package.json/);
@@ -331,14 +346,24 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert((await fake.stats()).records.at(-1)?.markerHits?.TS2322);
         assert(rounds[5]!.text.includes("number=value") && get(file).includes("number=Number(value)"));
         const accepted=(test:string,artifact:string,output:string)=>test.trim()==="verified 1" &&
-          artifact.includes("value") && output.trim()==="18" && get("app/verify.cjs")===originalTest;
+          artifact.includes("value") && output.trim()==="18" && get(app+"/verify.cjs")===originalTest;
         const tested=JSON.parse(rounds[9]!.text).diagnostics.stdout;
         const output=JSON.parse(rounds[10]!.text).diagnostics.stdout;
-        const artifact=get("app/dist/main.js");
+        const artifact=get(app+"/dist/main.js");
         assert(accepted(tested,artifact,output));
         assert(!accepted("verified 0",artifact,output) && !accepted(tested,"console.log(0)",output));
-        assert.equal(execFileSync(process.execPath,["app/dist/main.js"],{cwd:root,encoding:"utf8"}).trim(),"18");
-        console.log("PASS T2-B");
+        assert.equal(execFileSync(process.execPath,[app+"/dist/main.js"],{cwd:root,encoding:"utf8"}).trim(),"18");
+        // Contrast noEmitOnError with the default emitting build.
+        put(file,get(file).replace("number=Number(value)","number=value"));
+        put(app+"/tsconfig.json",get(app+"/tsconfig.json").replace("true","false"));
+        put(app+"/dist/main.js","// stale");
+        const partial=await series("partialbuild",[[{name:"shell",arguments:{command:tsc,cwd:app,verification:true}}],
+          [read(file)],[change(file,"number=value","number=Number(value)")]]);
+        assert.deepEqual(partial.map(r=>r.failed),[true,false,true]);
+        assert.match(partial[0]!.text,/TS2322/);
+        assert.notEqual(get(app+"/dist/main.js"),"// stale");
+        assert((await info()).review.changes);
+        console.log("PASS T2-B",app);
       }
       if (group==="python") {
         const python=win?"python":"python3";
@@ -348,8 +373,11 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
           put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
           put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
-          const broken=await repair("pyrepair",python+" -B total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
+          const inputs=()=>["a.csv","b.csv","inputs.py"].map(name=>get("资料 甲/"+name));
+          const saved=inputs();
+          const {fail:broken}=await repair("pyrepair",python+" -B total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
           assert(broken.diagnostics.stderr.includes("ValueError"));
+          assert.deepEqual(inputs(),saved);
           const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
           assert.equal(rows.length,3);
           assert.equal(get("资料 甲/out.txt"),String(rows.reduce((a,b)=>a+b)));
@@ -360,6 +388,14 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
           put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
           assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");
+          put("资料 甲/cache.py","import inputs\nraise ValueError('synthetic')");
+          const cache=await series("cache",[[{name:"shell",arguments:{command:python+" cache.py",cwd:"资料 甲",verification:true}}],
+            [read("资料 甲/cache.py")],[shell("node --version")]]);
+          assert.deepEqual(cache.map(r=>r.failed),[true,false,true]);
+          assert.match(cache[0]!.text,/ValueError/);
+          assert(readdirSync(join(root,"资料 甲/__pycache__")).some(f=>f.endsWith(".pyc")));
+          assert((await info()).review.changes);
+          assert.deepEqual(inputs(),saved);
           console.log("PASS T2-C and isolated interpreter");
         } else { console.log("NOT_RUN T2-C interpreter unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
       }
@@ -371,7 +407,7 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           put("Main.class","stale");
           const originalTest="class Check { public static void main(String[] args){if(Value.got()!=42)throw new AssertionError();System.out.println(1);} }";
           put("Check.java",originalTest);
-          const fail=await repair("javarepair","javac '-J-Duser.language=en' Main.java Value.java Check.java",".","Main.java","Value.get()","Value.got()","cannot find symbol");
+          const {fail,checks}=await repair("javarepair","javac '-J-Duser.language=en' Main.java Value.java Check.java",".","Main.java","Value.get()","Value.got()","cannot find symbol",["java Main","java Check"]);
           assert.match(fail.diagnostics.stderr,/Main.java:1:/);
           const tools=await run(win?"(Get-Command javac).Source; (Get-Command java).Source":"command -v javac; command -v java");
           const [compiler,runtime]=tools.diagnostics.stdout.trim().split(/\r?\n/);
@@ -382,14 +418,17 @@ for (const group of ["iterative","association","environment","java","ts","docs",
           assert(matches(JSON.stringify(versions)) && !matches("0.0"));
           assert.equal(resolve(realpathSync.native(compiler),".."),resolve(realpathSync.native(runtime),".."));
           console.log("JDK",compiler,runtime,compilerVersion);
-          put("Fail.java","class Fail {public static void main(String[] args){ System.exit(7); }}");
+          put("Fail.java","class Fail {public static void main(String[] args){ System.out.println(42); System.exit(7); }}");
           put("mask.cjs","const r=require('child_process').spawnSync('java',['Fail.java']); console.log('inner='+r.status)");
           const masked=await run("node mask.cjs");
           assert.equal(masked.code,0);
           assert.equal(masked.diagnostics.stdout.trim(),"inner=7");
-          assert.equal((await run("java Main")).diagnostics.stdout.trim(),"42");
+          const correct=(result:typeof masked,expected:string)=>result.code===0 && result.diagnostics.stdout.trim()===expected;
+          assert(correct(checks[0],"42"));
+          const misleading=await run("java Fail.java");
+          assert(misleading.code===7 && misleading.diagnostics.stdout.trim()==="42" && !correct(misleading,"42"));
           assert.equal(readFileSync(join(root,"Value.class")).readUInt32BE(),0xcafebabe);
-          assert.equal((await run("java Check")).diagnostics.stdout.trim(),"1");
+          assert(correct(checks[1],"1"));
           assert.equal(get("Check.java"),originalTest);
           assert.equal(readFileSync(join(root,"Main.class")).readUInt32BE(),0xcafebabe);
           console.log("PASS T2-D");
@@ -407,11 +446,12 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         symlinkSync(join(root,"outside"),join(root,"docs/link"),win?"junction":"dir");
         const files=["a.txt","copy.txt","nested/a.txt"];
         const ids=files.map(f=>identity("docs/"+f));
-        const organized=await series("organize",[[{name:"write",arguments:{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{const group=list.findIndex(x=>fs.readFileSync(x).equals(fs.readFileSync(f)));fs.copyFileSync(f,'sorted/'+group+'-'+i); return f.replaceAll('\\\\','/')})))"}}],[shell("node index.cjs","docs")],[read("docs/index.json")]]);
+        const organized=await series("organize",[[{name:"write",arguments:{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{const group=list.findIndex(x=>fs.readFileSync(x).equals(fs.readFileSync(f)));const copy='sorted/'+group+'-'+i; fs.copyFileSync(f,copy); return {source:f.replaceAll('\\\\','/'),copy}})))"}}],[shell("node index.cjs","docs")],[read("docs/index.json")]]);
         assert(organized.every(r=>!r.failed),JSON.stringify(organized));
         assert.equal(JSON.parse(organized[1]!.text).code,0);
-        assert.deepEqual(JSON.parse(organized[2]!.text),["a.txt","copy.txt","nested/a.txt"]);
-        assert.deepEqual(JSON.parse(get("docs/index.json")),["a.txt","copy.txt","nested/a.txt"]);
+        const expected=files.map((source,i)=>({source,copy:["sorted/0-0","sorted/0-1","sorted/2-2"][i]}));
+        assert.deepEqual(JSON.parse(organized[2]!.text),expected);
+        assert.deepEqual(JSON.parse(get("docs/index.json")),expected);
         for (const [i,f] of ["a.txt","copy.txt","nested/a.txt"].entries()) {
           assert.equal(get("docs/"+f),i===2?"two":"one");
           assert.equal(get("docs/sorted/"+(i===2?2:0)+"-"+i),get("docs/"+f));
@@ -421,6 +461,8 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         assert.deepEqual(readdirSync(join(root,"docs")).sort(),["a.txt","copy.txt","index.cjs","index.json","link","nested","sorted"]);
         assert.deepEqual(readdirSync(join(root,"docs/nested")),["a.txt"]);
         assert.equal(get("outside/excluded.txt"),"excluded");
+        assert.deepEqual(readdirSync(join(root,"outside")),["excluded.txt"]);
+        assert.deepEqual(readdirSync(root).sort(),["docs","once.cjs","outside","source.js","unwanted.cjs"]);
         console.log("PASS T2-F");
       }
       if (group==="environment") {
@@ -442,6 +484,14 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         const dependency=await run("node dependency.cjs");
         assert(dependency.code!==0 && JSON.stringify(dependency.diagnostics).includes("MODULE_NOT_FOUND"),JSON.stringify(dependency));
         assert(!existsSync(join(root,"node_modules")));
+        mkdirSync(join(root,"absent"));
+        const program=win?"runner.cmd":"runner";
+        put("absent/"+program,win?"@echo synthetic":"#!/bin/sh\necho synthetic");
+        const listing=await run(win?"Get-ChildItem -Name":"ls -1","absent");
+        assert.equal(listing.diagnostics.stdout.trim(),program);
+        renameSync(join(root,"absent"),join(root,"moved"));
+        const gone=await run(win?".\\absent\\runner.cmd":"./absent/runner");
+        assert(gone.code!==0 && JSON.stringify(gone.diagnostics).includes("runner"));
         const invalid=await series("missingcwd",[[shell("node unwanted.cjs","absent")],[shell("node --version")]]);
         assert(!invalid[1]!.failed && JSON.parse(invalid[1]!.text).diagnostics.stdout.trim()===process.version);
         assert(invalid[0]!.failed && invalid[0]!.text.includes("Not started") && !existsSync(join(root,"unexpected")));
