@@ -16,7 +16,8 @@ function gate() {
 const root = realpathSync.native(mkdtempSync(join(tmpdir(),"native-")));
 const env = new NodeExecutionEnv({cwd:root});
 let writes = 0, allowed = true;
-const tools = nativeFiles({root,secrets:()=>[],check:()=>assert(allowed),record(){}});
+let uncertain=0;
+const tools = nativeFiles({uncertain(){uncertain++;},root,secrets:()=>[],check:()=>assert(allowed),record(){}});
 const write = env.writeFile.bind(env);
 env.writeFile = (...args)=>{ writes++; return write(...args); };
 const path = "@types 中文　a.ts", file = join(root,path);
@@ -39,9 +40,18 @@ try {
   writeFileSync(join(root,"user.txt"),"mine");
   await call("write",{path:"user.txt",content:"replace"},true);
   assert.equal(readFileSync(join(root,"user.txt"),"utf8"),"mine");
+  await call("edit",{path:"user.txt",edits:[edit("mine","edited")]});
+  await call("write",{path:"user.txt",content:"replace"},true);
+  assert.equal(readFileSync(join(root,"user.txt"),"utf8"),"edited");
+  await call("write",{path:"ours.txt",content:"ours"});
+  await call("edit",{path:"ours.txt",edits:[edit("ours","edited")]});
+  await call("write",{path:"ours.txt",content:"updated"});
+  writeFileSync(join(root,"ours.txt"),"external");
+  await call("edit",{path:"ours.txt",edits:[edit("external","preserved")]});
+  await call("write",{path:"ours.txt",content:"lost"},true);
   await call("read",{path:"user.txt"});
   writeFileSync(join(root,"user.txt"),"mine changed");
-  await call("edit",{path:"user.txt",edits:[edit("mine","replacement")]},true);
+  await call("edit",{path:"user.txt",edits:[edit("edited","replacement")]},true);
   assert.equal(readFileSync(join(root,"user.txt"),"utf8"),"mine changed");
   const neighbor = join(root,path.replace("　"," "));
   writeFileSync(neighbor,"other");
@@ -78,7 +88,10 @@ try {
   const read = env.readTextFile.bind(env);
   const canonical = env.canonicalPath.bind(env);
   for (const next of ["edit","write","alias","revoke","manual","replace"]) {
-    put("start");
+    if (next==="write") {
+      unlinkSync(file);
+      await call("write",{content:"start"});
+    } else put("start");
     const start = writes;
     const entered = gate(), release = gate(), queued = gate();
     env.readTextFile = async (...args)=>{
@@ -140,7 +153,8 @@ try {
     put("after write");
     return result;
   };
-  assert.match(await call("write",{content:"candidate"},true),/unknown/);
+  assert.match(await call("edit",{edits:[edit("ours","candidate")]},true),/unknown/);
   assert.equal(disk(),"after write");
+  assert.equal(uncertain,1);
   console.log("native Pi queue, bytes, identity, denial and revocation passed", {writes});
 } finally { rmSync(root,{recursive:true,force:true}); }

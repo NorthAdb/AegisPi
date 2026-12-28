@@ -131,7 +131,7 @@ try {
     const outputs = results.map(r=>r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join(""));
     console.log(outputs);
     assert.deepEqual(results.map(r=>r.toolName),calls.map(c=>c[0]));
-    assert(results.every(r=>!r.isError));
+    assert.deepEqual(results.filter(r=>r.isError),[results.at(-4)]);
     if (long) for (let i=0;i<12;i++) assert(outputs[i]!.includes("evidence-"+(i+1)));
     assert.equal(JSON.parse(outputs.at(-4)!).tap.failed,1);
     assert.equal(JSON.parse(outputs.at(-1)!).tap.passed,1);

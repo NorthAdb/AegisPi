@@ -8,7 +8,8 @@ type Lease = Identity & {
   session:string; chatKey:string; submissionId?:number; parent:string; until:number;
   observedRequest?:string; halted?:boolean;
   lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;delivered?:boolean;operation?:string};
-  pages:Map<string,string>; installed:Map<string,string>;
+  repair?:{path?:string;request?:string};
+  created:Map<string,string>; pages:Map<string,string>; installed:Map<string,string>;
 };
 // A live login and foreground presence are additional requirements. Neither a
 // stored project choice nor a recovered task recreates a live submission.
@@ -54,7 +55,7 @@ export function localDirectory(db:DatabaseSync, epoch:string, conversation:strin
 
 // Preparation must not grant tools, replace an active lease, or consume one-shot approval.
 export function prepareLocalSubmission(db:DatabaseSync,id:Identity,session:string,chatKey:string,parent:string) {
-  const lease:Lease = {...id,session,chatKey,parent,until:Date.now()+15000,pages:new Map(),installed:new Map()};
+  const lease:Lease = {...id,session,chatKey,parent,until:Date.now()+15000,created:new Map(),pages:new Map(),installed:new Map()};
   const valid = () => {
     const choice = validChoice(db,id,lease);
     return choice && (choice.remember || pending.get(db)?.get(parent)===session);

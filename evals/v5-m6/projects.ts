@@ -47,7 +47,7 @@ try {
       } finally {clearInterval(pulse);}
       const messages=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult");
       const result=messages.find(m=>m.toolCallId===id);
-      assert(result && !result.isError,id+JSON.stringify(messages.at(-1))?.slice(0,300));
+      assert(result && (!result.isError || name==="shell"),id+JSON.stringify(messages.at(-1))?.slice(0,300));
       const text=result.content.flatMap(p=>p.type==="text"?[p.text]:[]).join("");
       console.log(id,name,text.slice(0,350));
       if (extra) {
@@ -65,6 +65,34 @@ try {
       assert(get(path).includes(newText));
     }
     put("unwanted.cjs","// unwanted\nrequire('fs').writeFileSync('unexpected','1')");
+    const source="source.js";
+    put(source,"// user\nconst x=1;");
+    put("once.cjs","require('fs').appendFileSync('observed.txt','x');process.exitCode=7");
+    const edit=(oldText:string,newText:string)=>({name:"edit",arguments:{path:source,edits:[{oldText,newText}]}});
+    const once={name:"shell",arguments:{command:"node once.cjs"}};
+    async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][]) {
+      const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
+        toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
+      await fake.queue({scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
+      const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
+        selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
+      try {
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:"verify "+key});
+        await conv.waitForIdle(ctx);
+      } finally {clearInterval(pulse);}
+      const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
+      assert.equal(results.length,rounds.flat().length,JSON.stringify(results).slice(-350));
+      return results;
+    }
+    const blocked=await series("conflict",[[edit("x=1","x=2"),edit("missing","x=3"),once,
+      {name:"write",arguments:{path:source,content:"lost"}}]]);
+    assert.deepEqual(blocked.map(r=>!!r.isError),[false,true,true,true]);
+    assert.equal(get(source),"// user\nconst x=2;");
+    assert(!existsSync(join(root,"observed.txt")));
+    const repeated=await series("partial",[[once],[once]]);
+    assert.deepEqual(repeated.map(r=>!!r.isError),[true,true]);
+    assert.equal(get("observed.txt"),"x");
+    console.log("PASS edit conflict and partial effect");
     mkdirSync(join(root,"app"));
     put("app/package.json",'{"type":"commonjs"}');
     put("app/value.ts","export const value = '9';");

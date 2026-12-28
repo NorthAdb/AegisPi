@@ -10,6 +10,7 @@ type Access = {
   root:string;
   secrets():readonly string[];
   check(name:string, path:string):void;
+  uncertain?():void;
   record(evidence:Evidence):void;
 };
 
@@ -64,12 +65,12 @@ export function nativeDefinitions() {
   return [createReadTool(),createWriteTool(),createEditTool()] as ToolRegistration[];
 }
 
-export function nativeFiles(access:Access, state={installed:new Map<string,string>(),pages:new Map<string,string>()}):ToolRegistration[] {
-  const {installed,pages} = state;
+export function nativeFiles(access:Access, state={created:new Map<string,string>(),installed:new Map<string,string>(),pages:new Map<string,string>()}):ToolRegistration[] {
+  const {created,installed,pages} = state;
   function wrap(tool:ToolRegistration):ToolRegistration {
     const name = tool.name;
     return {...tool,replay:"unsafe",async execute(args,api,context) {
-      let state:"unwritten"|"unknown"|"verified" = "unwritten";
+      const write:{state:"unwritten"|"unknown"|"verified"} = {state:"unwritten"};
       try {
         const input = args as {path:string;offset?:number;content?:string;edits:EditToolInput["edits"]};
         const path = input.path.replace(/^\.\//,"");
@@ -135,23 +136,25 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
           const current = queued(actual);
           requireExact(name!=="edit" || current.version===version);
           if (current.entity) {
-            // Full replacement is only for a version installed by this submission.
+            // Full replacement is only for a file created and still owned by this submission.
             // Existing user material requires a precise edit.
-            if (name==="write") requireExact(installed.get(key)===current.version);
+            if (name==="write") requireExact(created.get(key)===current.version);
             const bytes = readFileSync(actual);
             safe(bytes.toString());
             requireExact(bytes.equals(Buffer.from(snapshot ?? bytes.toString())));
             before = sha256Hex(bytes.toString());
           }
           requireExact(check(actual).version===current.version);
-          state = "unknown";
+          write.state = "unknown";
           const result = await base.writeFile(actual,content,ctx);
           if (result.ok) {
             const written = inspect(access.root,path,false);
             requireExact(!current.entity || written.entity===current.entity);
             requireExact(readFileSync(actual).equals(Buffer.from(content)));
             version = written.version;
-            state = "verified";
+            write.state = "verified";
+            if (!current.entity || created.get(key)===current.version) created.set(key,version);
+            else created.delete(key);
             installed.set(key,version);
             pages.delete(key);
             access.record({path,version,before,after:sha256Hex(content)});
@@ -159,7 +162,7 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
           return result;
         };
         const result = await tool.execute(args,{...api,env},context);
-        requireExact(check(absolute).version===version && "output" in result && result.output);
+        requireExact((name==="read" || write.state==="verified") && check(absolute).version===version && "output" in result && result.output);
         for (const part of result.output) {
           requireExact(part.type==="text");
           safe(part.text);
@@ -170,7 +173,8 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
         }
         return result;
       } catch {
-        return {isError:true,output:[{type:"text",text:"native_denied_or_changed:"+state}]};
+        if (write.state!=="unwritten") access.uncertain?.();
+        return {isError:true,output:[{type:"text",text:"native_denied_or_changed:"+write.state}]};
       }
     }};
   }
