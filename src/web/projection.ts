@@ -485,30 +485,6 @@ export class ConversationProjectionHub<TSnapshot extends Record<string, unknown>
     sub.wake?.();
   }
 
-  /**
-   * Test-only deterministic injection for V05: push a synthetic frame (e.g. duplicate seq, skipped seq gap, or partial text)
-   * directly into active subscribers of a conversation.
-   */
-  injectFrameForTest(params: {
-    principalId: string;
-    runtimeEpoch: string;
-    conversationId: string;
-    event: string;
-    id?: string;
-    payload: Record<string, unknown>;
-  }): number {
-    const key = this.#keyOf(params.principalId, params.runtimeEpoch, params.conversationId);
-    const proj = this.#projections.get(key);
-    if (!proj) return 0;
-    const data = JSON.stringify(params.payload);
-    let delivered = 0;
-    for (const sub of [...proj.subscribers]) {
-      this.#enqueueFrame(proj, sub, { event: params.event, id: params.id, data });
-      delivered++;
-    }
-    return delivered;
-  }
-
   async openSubscription(params: {
     tokenDigest: string;
     principalId: string;

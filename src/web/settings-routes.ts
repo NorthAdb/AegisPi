@@ -292,9 +292,11 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
     const active = config.operatorConnections?.active;
     const entry = kind === "gmail" ? active?.gmail : kind === "github" ? active?.github : undefined;
     if (!entry || !active?.model) return null;
-    const { provider, modelId, baseUrl } = active.model;
+    const destination = activeRouterDestination(principalId);
+    if (!destination || destination.provider !== active.model.provider || destination.modelId !== active.model.modelId ||
+        destination.baseUrl !== active.model.baseUrl.replace(/\/+$/, "")) return null;
     return {
-      principalId, scopeId: "scope:default", provider, modelId, baseUrl,
+      ...destination,
       sourceType: "mailbox" in entry ? "imap" as const : "github_mcp" as const,
       sourceId: `operator-connection:${entry.connectionId}`,
     };
@@ -319,9 +321,10 @@ export function registerSettings(app: WebApp, services: Pick<RouteServices,
   app.put("/api/operator-settings/disclosure/:kind", bodyLimit({ maxSize: 2048 }), async (c) => {
     const principalId = c.get("authSession").principalId;
     const kind = c.req.param("kind");
+    const input = await c.req.json<{ authorized?: boolean; confirmation?: string }>().catch(() => null);
+    if (config.operatorConnections?.applying) return c.json({ ok: false, error: "settings_busy" }, 503);
     const target = disclosureTarget(principalId, kind);
     if (!target) return c.json({ ok: false, code: "disclosure_unavailable" }, 409);
-    const input = await c.req.json<{ authorized?: boolean; confirmation?: string }>().catch(() => null);
     if (!input || typeof input.authorized !== "boolean" || input.confirmation !== sha256Hex(JSON.stringify(target))) {
       return c.json({ ok: false, code: "disclosure_confirmation_required" }, 400);
     }

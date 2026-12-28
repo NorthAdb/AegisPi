@@ -66,7 +66,7 @@ async function spawnFormalHost(opts: {
   extraArgs?: string[];
 }): Promise<SpawnedFormalHost> {
   const args = [
-    path.resolve("src/index.ts"),
+    path.resolve(opts.extraArgs?.length ? "tests/support/instrumented-host.ts" : "src/index.ts"),
     "--data-dir",
     opts.dataDir,
     "--port",

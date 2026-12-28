@@ -23,6 +23,12 @@ function reject(dir: string) {
   assert.throws(() => checkInstalledPair(dir));
   assert.deepEqual(snapshot(dir), before);
 }
+for (const option of ["--pause-outbox", "--s6-observe-dir", "--fault-after-import-install-before-receipt"]) {
+  const child = spawnSync(process.execPath, ["src/index.ts", "--data-dir", join(root, "unused"), option, "x","--check-installation"],
+    { encoding: "utf8", timeout: 90_000, env: Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^AEGISPI_/i.test(k))) });
+  assert.equal(child.status,1);
+  assert.match(child.stderr,/Test instrumentation is unavailable/);
+}
 function cli(dir: string, args: string[], cut = "") {
   // Kill the real entry before generation publication during installation and restore.
   const hook = `import fs from "node:fs"; import {syncBuiltinESMExports} from "node:module";

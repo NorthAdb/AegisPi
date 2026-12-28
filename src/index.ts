@@ -3,7 +3,7 @@ import { parseHostOptions } from "./cli/host-options.ts";
 import { reloadOperatorModel } from "./runtime/operator-model-reload.ts";
 import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createServer } from "node:net";
@@ -36,10 +36,6 @@ import {
 } from "./governance/credentials.ts";
 import { applyProductionLimits } from "./governance/budget.ts";
 import { writeAuditEvent } from "./governance/db.ts";
-import {
-  createSaltedMarkerCommitments,
-  scanBufferInMemory,
-} from "./governance/leak-scanner.ts";
 import { openOperatorSettings, savedOutputLimit, type OperatorPreferences, type OperatorWorkspace } from "./governance/operator-settings.ts";
 import { pinMcpServerBinary, sha256File } from "./governance/mcp-pin.ts";
 import { checkSourceReadAuthorized, grantSourceRead } from "./governance/policy.ts";
@@ -58,6 +54,21 @@ import { ensureVaultStructure } from "./capabilities/cognitive/vault-writer.ts";
 import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
 
+type ImportOptions = Parameters<ManagedWorkspaceImporter["importFileFromTaskVolume"]>[0];
+type LaunchProbes = {
+  host?: Pick<AegisHostConfig, "pauseOutboxDelivery" | "onAfterSignalBeforeAck" | "onAfterClaimBeforeTransport" |
+    "onAfterChatGovRegister" | "onAfterPiAdmitBeforeGovReceipt" | "onAfterChatGovReceiptBeforeHttp" | "injectChatReconcileReadFailure">;
+  beforeCommit?: () => void;
+  installed?: (info: {importId:string; targetAbsPath:string; artifactSha256:string; logicalKey:string; conversationId:string; targetRelPath:string}) => void;
+  ready?: (markers: () => {slotId:string; marker:string}[]) => void;
+  imap?: ImapEndpointConfig["onObserveChildEnv"];
+  docker?: (info: import("./capabilities/workspace/docker-sandbox.ts").DockerInspectObservedInfo, mounted:string[], excluded:string[]) => void;
+  exported?: ImportOptions["onExportedFilesObserved"];
+};
+
+if (import.meta.main) await main();
+
+export async function main(probes: LaunchProbes = {}) {
 const { args, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
 if (args["restore-paired-backup"]) {
   if (!args["data-dir"] || args["data-dir"] === "true") throw new Error("Restore requires an explicit --data-dir.");
@@ -143,22 +154,7 @@ const syntheticUpperMu = args["synthetic-upper-mu"] ? Number(args["synthetic-upp
 const syntheticActualMu = args["synthetic-actual-mu"] ? Number(args["synthetic-actual-mu"]) : 60;
 const smtpTimeoutMs = args["smtp-timeout-ms"] ? Number(args["smtp-timeout-ms"]) : 60_000;
 const approvalTtlMs = args["approval-ttl-ms"] ? Number(args["approval-ttl-ms"]) : undefined;
-const pauseOutbox = args["pause-outbox"] === "true";
 const connectorsConfigPath = args["connectors-config"] ?? process.env["AEGISPI_CONNECTORS_CONFIG"];
-
-// Explicit test-only fault barriers for R5/V04/V03 real Windows Stop-Process -Force window verification
-const faultBeforeT2CommitFile = args["fault-before-t2-commit"];
-const faultAfterSignalBeforeAckFile = args["fault-after-signal-before-ack"];
-const faultAfterClaimBeforeSmtpFile = args["fault-after-claim-before-smtp"];
-const faultAfterChatGovRegisterFile = args["fault-after-chat-gov-register"];
-const faultAfterPiAdmitBeforeGovReceiptFile = args["fault-after-pi-admit-before-gov-receipt"];
-const faultAfterChatGovReceiptBeforeHttpFile = args["fault-after-chat-gov-receipt-before-http"];
-const faultChatReconcileReadFailure = args["fault-chat-reconcile-read-failure"];
-const faultAfterImportInstallBeforeReceiptFile = args["fault-after-import-install-before-receipt"];
-const s6ObserveDir = args["s6-observe-dir"] ? path.resolve(args["s6-observe-dir"]) : undefined;
-if (s6ObserveDir) {
-  mkdirSync(s6ObserveDir, { recursive: true });
-}
 
 interface TrustedConnectorsConfig {
   defaultMemoryDomain?: string;
@@ -580,12 +576,6 @@ const collectInMemorySlotMarkers = (): Array<{ slotId: string; marker: string }>
   return markers;
 };
 
-const scanBufferStrictlyInMemory = (
-  buf: Buffer,
-  excludeSlots: string[] = [],
-): { scannedBytes: number; forbiddenHitsBySlot: Record<string, number>; totalForbiddenHits: number } =>
-  scanBufferInMemory(buf, collectInMemorySlotMarkers(), { excludeSlots });
-
 // W2-G1 / W2-S1: Register trusted connector slots strictly bound to verified target descriptors in host memory!
 let configuredImapEndpoint: ImapEndpointConfig | null = null;
 const browserGmailSecret = browserGmail ? loadBrowserCredential(browserGmail.credentialRef) : undefined;
@@ -621,39 +611,7 @@ if (connectorsCfg?.imap) {
       credentialSlotId: slotId,
       mailbox,
       operatorConnectionId: browserGmail?.connectionId,
-      ...(s6ObserveDir
-        ? {
-            onObserveChildEnv: (info) => {
-              // W2-S6: Scan raw env entries strictly IN MEMORY; NEVER write raw env values to disk!
-              const entries = info.entries ?? [];
-              const scan = scanBufferStrictlyInMemory(Buffer.from(JSON.stringify(entries), "utf8"));
-              const outFile = path.join(
-                s6ObserveDir,
-                `imap-child-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`,
-              );
-              writeFileSync(
-                outFile,
-                JSON.stringify(
-                  {
-                    observedInMemoryOnly: true,
-                    rawValuesWrittenToDisk: false,
-                    envKeys: info.keys,
-                    envEntriesCount: entries.length,
-                    valueDigests: info.valueDigests,
-                    scannedBytes: scan.scannedBytes,
-                    passwordPresentInEnv: info.passwordPresentInEnv,
-                    forbiddenHitsBySlot: scan.forbiddenHitsBySlot,
-                    totalForbiddenHits: scan.totalForbiddenHits,
-                    at: new Date().toISOString(),
-                  },
-                  null,
-                  2,
-                ),
-                "utf8",
-              );
-            },
-          }
-        : {}),
+      onObserveChildEnv: probes.imap,
     };
   }
 }
@@ -741,12 +699,7 @@ if (sc && (sc.secretEnvVar || sc.useOperatorGmailCredential)) {
   }
 }
 
-// W2-S6: Publish cryptographic salted SHA-256 commitments (ZERO raw secrets) before MCP subprocess launch
-// so fake/test MCP child can substring-scan its live `process.env` in RAM across all slots!
-if (s6ObserveDir) {
-  const commitments = createSaltedMarkerCommitments(collectInMemorySlotMarkers());
-  writeFileSync(path.join(s6ObserveDir, "mcp-commitments.json"), JSON.stringify(commitments, null, 2), "utf8");
-}
+probes.ready?.(collectInMemorySlotMarkers);
 
 // W2-S6: Immediately scrub startup secret environment variables from host process.env
 // AFTER loading them into host memory / HostCredentialVault so no child process can inherit them!
@@ -920,7 +873,6 @@ const host = await AegisHostRuntime.start({
   get defaultTaskLimitMu() { return operatorSettings?.get().active.taskLimitMu ?? taskLimitMu; },
   get defaultDayLimitMu() { return operatorSettings?.get().active.dayLimitMu ?? dayLimitMu; },
   approvalTtlMs,
-  pauseOutboxDelivery: pauseOutbox,
   managedWorkspaceImporter: managedImporter,
   // W2-S1: Bind hostRef AND connect pinned GitHub MCP bridge STRICTLY BEFORE harness.resume() releases scheduling!
   beforeResume: async (readyHost) => {
@@ -1224,64 +1176,7 @@ const host = await AegisHostRuntime.start({
               fs.mkdirSync(path.dirname(full), { recursive: true });
               fs.writeFileSync(full, ${JSON.stringify(wp.content)}, "utf8");
             `,
-            ...(s6ObserveDir
-              ? {
-                  onInspectObserved: (info) => {
-                    // W2-S6: Scan raw container env & CLI env strictly IN MEMORY; NEVER write raw values to disk!
-                    const containerScan = scanBufferStrictlyInMemory(
-                      Buffer.from(JSON.stringify(info.rawEnvInContainer), "utf8"),
-                    );
-                    const cliScan = scanBufferStrictlyInMemory(
-                      Buffer.from(JSON.stringify(info.cliEnvEntries), "utf8"),
-                    );
-                    const containerEnvValueDigests: Record<string, string> = {};
-                    const envKeysInContainer: string[] = [];
-                    for (const entry of info.rawEnvInContainer) {
-                      const eqIdx = entry.indexOf("=");
-                      const k = eqIdx >= 0 ? entry.slice(0, eqIdx) : entry;
-                      const v = eqIdx >= 0 ? entry.slice(eqIdx + 1) : "";
-                      if (k) {
-                        envKeysInContainer.push(k);
-                        containerEnvValueDigests[k] = createHash("sha256").update(v, "utf8").digest("hex").slice(0, 16);
-                      }
-                    }
-                    const outFile = path.join(
-                      s6ObserveDir,
-                      `docker-sandbox-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`,
-                    );
-                    writeFileSync(
-                      outFile,
-                      JSON.stringify(
-                        {
-                          observedInMemoryOnly: true,
-                          rawValuesWrittenToDisk: false,
-                          containerId: info.containerId,
-                          containerName: info.containerName,
-                          volumeName: info.volumeName,
-                          networkMode: info.networkMode,
-                          mounts: info.mounts.map((m) => ({ destination: m.destination, rw: m.rw })),
-                          envKeysInContainer,
-                          rawEnvEntriesCount: info.rawEnvInContainer.length,
-                          rawEnvScannedBytes: containerScan.scannedBytes,
-                          containerEnvValueDigests,
-                          containerEnvForbiddenHitsBySlot: containerScan.forbiddenHitsBySlot,
-                          cliEnvKeys: info.cliEnvEntries.map(([k]) => k),
-                          cliEnvEntriesCount: info.cliEnvEntries.length,
-                          cliEnvScannedBytes: cliScan.scannedBytes,
-                          cliEnvForbiddenHitsBySlot: cliScan.forbiddenHitsBySlot,
-                          mountedRelPaths: latestMountedRelPaths,
-                          excludedRelPaths: latestExcludedRelPaths,
-                          totalForbiddenHits: containerScan.totalForbiddenHits + cliScan.totalForbiddenHits,
-                          at: new Date().toISOString(),
-                        },
-                        null,
-                        2,
-                      ),
-                      "utf8",
-                    );
-                  },
-                }
-              : {}),
+            onInspectObserved: probes.docker && (info => probes.docker!(info, latestMountedRelPaths, latestExcludedRelPaths)),
           });
           if (!sb.ok) {
             if (sb.containerName) await stopAndRemoveContainerAsync(sb.containerName);
@@ -1322,62 +1217,10 @@ const host = await AegisHostRuntime.start({
               targetRelPath: cap.normalizedRelPath,
               baseSha256: hostBaseSha256,
               managedWriteAllowed,
-              ...(s6ObserveDir
-                ? {
-                    onExportedFilesObserved: (expInfo) => {
-                      // W2-S6: Scan pre-install exported volume bytes strictly IN MEMORY; NEVER write raw .bin bytes to disk!
-                      const rawConcat = Buffer.concat(expInfo.files.map((f) => f.bytes));
-                      const volScan = scanBufferStrictlyInMemory(rawConcat);
-                      const stamp = `${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-                      writeFileSync(
-                        path.join(s6ObserveDir, `volume-export-${stamp}.json`),
-                        JSON.stringify(
-                          {
-                            observedInMemoryOnly: true,
-                            rawBytesWrittenToDisk: false,
-                            volumeName: expInfo.volumeName,
-                            exporterImageId: expInfo.exporterImageId,
-                            readOnlyMountVerified: expInfo.readOnlyMountVerified,
-                            exportedFilesCount: expInfo.files.length,
-                            exportedTotalBytes: volScan.scannedBytes,
-                            files: expInfo.files.map((f) => ({
-                              relPath: f.relPath,
-                              sha256: f.sha256,
-                              sizeBytes: f.sizeBytes,
-                            })),
-                            forbiddenHitsBySlot: volScan.forbiddenHitsBySlot,
-                            totalForbiddenHits: volScan.totalForbiddenHits,
-                            at: new Date().toISOString(),
-                          },
-                          null,
-                          2,
-                        ),
-                        "utf8",
-                      );
-                    },
-                  }
-                : {}),
-              ...(faultAfterImportInstallBeforeReceiptFile
-                ? {
-                    onAfterAtomicInstallBeforeReceipt: (info) => {
-                      writeFileSync(
-                        faultAfterImportInstallBeforeReceiptFile,
-                        JSON.stringify({
-                          pid: process.pid,
-                          window: "after_import_install_before_receipt",
-                          logicalKey: wp.logicalKey,
-                          conversationId: wp.conversationId,
-                          targetRelPath: cap.normalizedRelPath,
-                          ...info,
-                          at: new Date().toISOString(),
-                        }) + "\n",
-                        "utf8",
-                      );
-                      const shared = new Int32Array(new SharedArrayBuffer(4));
-                      Atomics.wait(shared, 0, 0, 60_000);
-                    },
-                  }
-                : {}),
+              onExportedFilesObserved: probes.exported,
+              onAfterAtomicInstallBeforeReceipt: probes.installed && (info => probes.installed!({
+                ...info, logicalKey:wp.logicalKey, conversationId:wp.conversationId, targetRelPath:cap.normalizedRelPath,
+              })),
             });
             writeAuditEvent(currentHost.govDb, {
               entityType: "sandbox_run",
@@ -1423,94 +1266,7 @@ const host = await AegisHostRuntime.start({
         },
       }
     : {}),
-  ...(faultAfterSignalBeforeAckFile
-    ? {
-        onAfterSignalBeforeAck: (info) => {
-          writeFileSync(
-            faultAfterSignalBeforeAckFile,
-            JSON.stringify({ pid: process.pid, ...info, at: new Date().toISOString() }) + "\n",
-            "utf8",
-          );
-          // Freeze synchronously right after SDK signal commit and before outbox ACK / event-loop continuation
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterClaimBeforeSmtpFile
-    ? {
-        onAfterClaimBeforeTransport: (effectId) => {
-          writeFileSync(
-            faultAfterClaimBeforeSmtpFile,
-            JSON.stringify({ pid: process.pid, effectId, at: new Date().toISOString() }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterChatGovRegisterFile
-    ? {
-        onAfterChatGovRegister: (cmd) => {
-          writeFileSync(
-            faultAfterChatGovRegisterFile,
-            JSON.stringify({
-              pid: process.pid,
-              window: "after_chat_gov_register",
-              commandId: cmd.command_id,
-              piRequestId: cmd.pi_request_id,
-              chatKey: cmd.chat_key,
-              at: new Date().toISOString(),
-            }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterPiAdmitBeforeGovReceiptFile
-    ? {
-        onAfterPiAdmitBeforeGovReceipt: (info) => {
-          writeFileSync(
-            faultAfterPiAdmitBeforeGovReceiptFile,
-            JSON.stringify({
-              pid: process.pid,
-              window: "after_pi_admit_before_gov_receipt",
-              ...info,
-              at: new Date().toISOString(),
-            }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultAfterChatGovReceiptBeforeHttpFile
-    ? {
-        onAfterChatGovReceiptBeforeHttp: (info) => {
-          writeFileSync(
-            faultAfterChatGovReceiptBeforeHttpFile,
-            JSON.stringify({
-              pid: process.pid,
-              window: "after_chat_gov_receipt_before_http",
-              ...info,
-              at: new Date().toISOString(),
-            }) + "\n",
-            "utf8",
-          );
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-        },
-      }
-    : {}),
-  ...(faultChatReconcileReadFailure
-    ? {
-        injectChatReconcileReadFailure: () => faultChatReconcileReadFailure,
-      }
-    : {}),
+  ...probes.host,
 });
 
 if (host.startupReport.selfCheckErrors.includes("snapshot_restricted")) {
@@ -1640,21 +1396,7 @@ const web = await startWebServer({
       smtp: smtpRes,
     };
   },
-  ...(faultBeforeT2CommitFile
-    ? {
-        injectBeforeT2Commit: () => {
-          writeFileSync(
-            faultBeforeT2CommitFile,
-            JSON.stringify({ pid: process.pid, window: "before_t2_commit", at: new Date().toISOString() }) + "\n",
-            "utf8",
-          );
-          // Synchronously stall inside SQLite BEGIN IMMEDIATE transaction until external Stop-Process -Force kills this PID
-          const shared = new Int32Array(new SharedArrayBuffer(4));
-          Atomics.wait(shared, 0, 0, 60_000);
-          throw new Error("fault_before_t2_commit_timeout");
-        },
-      }
-    : {}),
+  injectBeforeT2Commit: probes.beforeCommit,
 });
 
 let closeTask: Promise<void> | undefined;
@@ -1801,4 +1543,5 @@ if (unixSocketPath && consoleToken) {
     await shutdown();
     process.exitCode = 1;
   }
+}
 }

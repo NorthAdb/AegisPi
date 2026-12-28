@@ -259,8 +259,15 @@ try {
     mkdirSync(path.join(launcherFixture, "src"));
     const copiedLauncher = path.join(launcherFixture, "scripts", "start-local.ps1");
     copyFileSync(launcher, copiedLauncher);
+    copyFileSync(path.resolve("scripts/resolve-node.ps1"), path.join(launcherFixture, "scripts", "resolve-node.ps1"));
     writeFileSync(path.join(launcherFixture, "src", "index.ts"), `
       import { createHash } from "node:crypto";
+      import { mkdirSync } from "node:fs";
+      if (process.argv.includes("--initialize-only")) {
+        if (process.argv[2] !== "--data-dir" || process.argv[3] !== process.env.TEST_LAUNCHER_DIR) process.exit(2);
+        mkdirSync(process.argv[3], { recursive: true });
+        process.exit(0);
+      }
       const token = process.env.AEGISPI_CONSOLE_TOKEN ?? "";
       if (!/^[a-f\\d]{64}$/.test(token)) process.exit(1);
       console.log(createHash("sha256").update(token).digest("hex"));
@@ -268,7 +275,7 @@ try {
     const launcherData = path.join(root, "launcher-data");
     const runLauncher = (shell: string, ...flags: string[]) => {
       const run = spawnSync(shell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", copiedLauncher,
-        "-NodeExe", process.execPath, "-DataDir", launcherData, "-Port", String(port), ...flags], { env, encoding: "utf8" });
+        "-NodeExe", process.execPath, "-DataDir", launcherData, "-Port", String(port), ...flags], { env: { ...env, TEST_LAUNCHER_DIR: launcherData }, encoding: "utf8" });
       assert.equal(run.status, 0, run.stderr);
       return /^([a-f\d]{64})\r?$/m.exec(run.stdout)?.[1];
     };

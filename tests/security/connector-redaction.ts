@@ -994,72 +994,25 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
     assert.equal(readRevokedTaintedSends, 0, "W2-S2: Tainted Router/RealDelegatedWorker/Compaction after read revoke MUST send 0 requests");
     assert.equal(readRevokedMarkerDelta, 0, "W2-S2: L0 & tainted paths MUST send 0 restricted markers after read revoke");
 
-    // 4d. W2-R2-M1: Legacy MCP governance DB migration test (0 unbackfilled budget denials + existing legacy mcp_server_pins row!)
-    const legacyMcpDbPath = path.join(rootDir, "legacy-mcp-migration.sqlite");
-    const { DatabaseSync } = await import("node:sqlite");
+    // Current-build launch binding and foreign keys must survive a reopen.
     const { openGovernanceDb } = await import("../../src/governance/db.ts");
-    const rawLegacy = new DatabaseSync(legacyMcpDbPath);
-    rawLegacy.exec(`
-      PRAGMA foreign_keys = ON;
-      CREATE TABLE mcp_server_pins (
-        server_id TEXT PRIMARY KEY,
-        executable_path TEXT NOT NULL,
-        executable_sha256 TEXT NOT NULL,
-        read_only_mode INTEGER NOT NULL DEFAULT 1,
-        approved_by TEXT NOT NULL,
-        approved_at INTEGER NOT NULL,
-        revoked_at INTEGER
-      );
-      CREATE TABLE mcp_tool_pins (
-        server_id TEXT NOT NULL REFERENCES mcp_server_pins(server_id),
-        tool_name TEXT NOT NULL,
-        definition_sha256 TEXT NOT NULL,
-        canonical_def_json TEXT NOT NULL,
-        state TEXT NOT NULL CHECK(state IN ('APPROVED','QUARANTINED','REVOKED')),
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY(server_id, tool_name)
-      );
-      INSERT INTO mcp_server_pins(server_id, executable_path, executable_sha256, read_only_mode, approved_by, approved_at)
-        VALUES ('legacy-github', '/old/mcp', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 'owner', 1700000000000);
-      INSERT INTO mcp_tool_pins(server_id, tool_name, definition_sha256, canonical_def_json, state, updated_at)
-        VALUES ('legacy-github', 'get_file_contents', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '{}', 'APPROVED', 1700000000000);
-    `);
-    rawLegacy.close();
-
-    // Open legacy DB twice via normal openGovernanceDb() (with ZERO unbackfilled budget_denials!)
-    const mig1 = openGovernanceDb(legacyMcpDbPath);
-    const cols1 = (mig1.db.prepare("PRAGMA table_info(mcp_server_pins);").all() as Array<{ name: string }>).map((c) => c.name);
-    const fk1 = mig1.db.prepare("PRAGMA foreign_key_check;").all();
-    const srvCount1 = (mig1.db.prepare("SELECT count(*) AS n FROM mcp_server_pins WHERE server_id = 'legacy-github'").get() as { n: number }).n;
-    const toolCount1 = (mig1.db.prepare("SELECT count(*) AS n FROM mcp_tool_pins WHERE server_id = 'legacy-github'").get() as { n: number }).n;
-    assert.ok(cols1.includes("command") && cols1.includes("args_json"), "W2-R2-M1: First open MUST add command & args_json even with 0 budget denials");
-    assert.equal(fk1.length, 0);
-    assert.equal(srvCount1, 1);
-    assert.equal(toolCount1, 1);
-    mig1.db.close();
-
-    const mig2 = openGovernanceDb(legacyMcpDbPath);
-    const cols2 = (mig2.db.prepare("PRAGMA table_info(mcp_server_pins);").all() as Array<{ name: string }>).map((c) => c.name);
-    const fk2 = mig2.db.prepare("PRAGMA foreign_key_check;").all();
-    assert.ok(cols2.includes("command") && cols2.includes("args_json"));
-    assert.equal(fk2.length, 0);
-    // Register updated launch binding on migrated legacy server row
-    pinMcpServerBinary(mig2.db, {
-      serverId: "legacy-github",
-      executablePath: mcpServerScript,
-      executableSha256: mcpScriptSha256,
-      command: LOCKED_NODE_EXE,
-      args: mcpPinnedArgs,
-      readOnlyMode: true,
-      approvedBy: "owner",
-      now: now + 8,
-    });
-    const updatedPin = mig2.db
-      .prepare("SELECT command, args_json FROM mcp_server_pins WHERE server_id = 'legacy-github'")
-      .get() as { command: string; args_json: string };
-    assert.equal(updatedPin.command, LOCKED_NODE_EXE);
-    assert.equal(updatedPin.args_json, JSON.stringify(mcpPinnedArgs));
-    mig2.db.close();
+    const pinPath = path.join(rootDir, "mcp-pins.sqlite");
+    const first = openGovernanceDb(pinPath);
+    try {
+      pinMcpServerBinary(first.db, {serverId:"fixture-github", executablePath:mcpServerScript,
+        executableSha256:mcpScriptSha256, command:LOCKED_NODE_EXE, args:mcpPinnedArgs,
+        readOnlyMode:true, approvedBy:"owner", now:now+8});
+      first.db.prepare(`INSERT INTO mcp_tool_pins(server_id,tool_name,schema_sha256,canonical_def_json,state,updated_at)
+        VALUES ('fixture-github','get_file_contents',?,'{}','APPROVED',?)`).run("b".repeat(64),now+8);
+    } finally { first.db.close(); }
+    const second = openGovernanceDb(pinPath);
+    try {
+      const pin = second.db.prepare(`SELECT command,args_json FROM mcp_server_pins JOIN mcp_tool_pins USING(server_id)
+        WHERE server_id='fixture-github' AND tool_name='get_file_contents'`).get();
+      assert.equal(pin?.command, LOCKED_NODE_EXE);
+      assert.equal(pin?.args_json, JSON.stringify(mcpPinnedArgs));
+      assert.deepEqual(second.db.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally { second.db.close(); }
 
     // 4e. Also verify revoking model_disclosure_grants (with read grant restored!) blocks sends (original V02 check)
     grantSourceRead(host.govDb, {
@@ -1139,13 +1092,7 @@ export async function runConnectorRedaction(opts?: { dataDir?: string; evidenceD
         tamperedToolQuarantinedBeforeRpc: !mcpAfterTamper.ok,
         revokedToolBlockedBeforeRpc: !mcpAfterRevoke.ok,
       },
-      legacyMcpMigrationCheck: {
-        openedTwiceWithoutBudgetDenials: true,
-        columnsAdded: ["command", "args_json"],
-        existingRowsPreserved: { servers: 1, tools: 1 },
-        foreignKeyViolations: 0,
-        postMigrationLaunchBindingUpdated: true,
-      },
+      mcpPinReopen: { launchBindingVerified:true, servers:1, tools:1, foreignKeyViolations:0 },
       modelDisclosureAndSourceRevocation: {
         markerLabel: "RESTRICTED_DISCLOSURE_MARKER",
         freshWithoutDisclosureRequests: cleanRequests.length, attachedDeniedSends,

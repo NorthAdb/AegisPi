@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+  cleanupTaskVolumeAsync,
   DEFAULT_SANDBOX_IMAGE,
   execDockerAsync,
   week2DockerRunLabel,
@@ -26,6 +27,8 @@ try {
     "--mount", `type=volume,source=${volume},target=/out,readonly`, DEFAULT_SANDBOX_IMAGE,
   ]);
 
+  await assert.rejects(cleanupTaskVolumeAsync(volume), /task_volume_cleanup_failed/);
+  await docker(["container", "inspect", otherContainer]);
   const blocked = await cleanupWeek2DockerRun(runId);
   assert.equal(blocked.status, "FAIL");
   assert.deepEqual(blocked.containers, { removed: 1, remaining: [] });
@@ -37,6 +40,20 @@ try {
   assert.equal(retried.status, "PASS");
   assert.deepEqual(retried.volumes, { removed: 1, remaining: [] });
 
+  const run = ["run", "--pull", "never", "--network", "none", "--label", week2DockerRunLabel(runId),
+    DEFAULT_SANDBOX_IMAGE, "node", "-e"];
+  const exact = await execDockerAsync([...run, 'process.stdout.write("中".repeat(5592405)+"!")']);
+  assert.equal(exact.status, 0);
+  assert.ok(exact.stdout === "中".repeat(5592405)+"!");
+  const excess = await execDockerAsync([...run, 'process.stderr.write("x".repeat(16777217))']);
+  assert.equal(excess.status, null);
+  assert.equal(excess.stderr, "docker_output_limit");
+  const timeout = await execDockerAsync(["version"], 1);
+  assert.equal(timeout.status, null);
+  assert.equal(timeout.stderr, "docker_command_timeout");
+  const outputs = await cleanupWeek2DockerRun(runId);
+  assert.deepEqual(outputs.containers, {removed:2, remaining:[]});
+  assert.equal(outputs.status,"PASS");
   const empty = await cleanupWeek2DockerRun(runId);
   assert.equal(empty.status, "PASS");
   assert.deepEqual(empty.containers, { removed: 0, remaining: [] });

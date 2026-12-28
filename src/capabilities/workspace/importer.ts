@@ -923,6 +923,24 @@ export class ManagedWorkspaceImporter {
 
       const importId = existing?.import_id ?? mintId("imp");
 
+      const rejectImport = (suffix: string, code: string, message: string,
+        { reason, ...evidence }: { reason: string; writerCheck?: VolumeWriterCheck; exporterImageId?: string | null },
+      ): ManagedImportOutcome => {
+        this.#recordRejectedImport(params.govDb, {
+          importId, logicalKey: `${params.logicalKey}:${suffix}:${importId}`, reason, now,
+          runtimeEpoch: params.runtimeEpoch, conversationId: params.conversationId,
+          principalId: params.principalId, scopeId: params.scopeId,
+          targetRelPath: normalizedRelPath, baseSha256: params.baseSha256,
+          volumeName: params.volumeName, containerId: params.containerId ?? null,
+        });
+        return {
+          ok: false, code, message, importId, state: "REJECTED",
+          targetRelPath: normalizedRelPath, baseSha256: params.baseSha256,
+          currentTargetSha256Before: beforeSha, currentTargetSha256After: sha256FileIfExists(absolutePath),
+          artifactSha256: null, conflictRelPath: null, installCount: 0, ...evidence,
+        };
+      };
+
       // 1. Re-verify Tier 1 session write authorization for target relative path
       const writeAuth = checkSourceReadAuthorized(params.govDb, {
         principalId: params.principalId,
@@ -933,34 +951,8 @@ export class ManagedWorkspaceImporter {
         path: normalizedRelPath,
       });
       if (!writeAuth.ok) {
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:denied:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason: `${writeAuth.code}: ${writeAuth.reason}`,
-          now,
-        });
-        return {
-          ok: false,
-          code: "workspace_write_denied",
-          message: writeAuth.reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-        };
+        return rejectImport("denied", "workspace_write_denied", writeAuth.reason,
+          { reason: `${writeAuth.code}: ${writeAuth.reason}` });
       }
 
       // 1b. W2-S2: Re-verify ALL parent/conversation source read grants BEFORE writing target OR conflict candidate!
@@ -974,69 +966,16 @@ export class ManagedWorkspaceImporter {
         scopeId: params.scopeId,
       });
       if (!sourceAuthCheck.ok) {
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:srcrev:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason: `${sourceAuthCheck.code}: ${sourceAuthCheck.reason}`,
-          now,
-        });
-        return {
-          ok: false,
-          code: "source_read_revoked",
-          message: sourceAuthCheck.reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-        };
+        return rejectImport("srcrev", "source_read_revoked", sourceAuthCheck.reason,
+          { reason: `${sourceAuthCheck.code}: ${sourceAuthCheck.reason}` });
       }
 
       // 2. Verify ALL writers on task volume have completely exited BEFORE opening read-only export!
       const writerCheck = await verifyAllVolumeWritersExitedAsync(params.volumeName);
       if (!writerCheck.allExited) {
         const reason = `Active writers still attached to volume ${params.volumeName}: ${writerCheck.activeWriters.map((w) => `${w.name}(${w.state})`).join(",")}`;
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:writers:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason,
-          now,
-        });
-        return {
-          ok: false,
-          code: "active_volume_writers",
-          message: reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-          writerCheck,
-        };
+        return rejectImport("writers", "active_volume_writers", reason,
+          { reason, writerCheck });
       }
 
       // 3. Controlled read-only export of verified regular file bytes from volume (strictly by approved immutable image digest)
@@ -1048,35 +987,8 @@ export class ManagedWorkspaceImporter {
         maxTotalBytes: params.maxTotalBytes,
       });
       if (!exported.ok) {
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:exp:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason: `${exported.code}: ${exported.reason}`,
-          now,
-        });
-        return {
-          ok: false,
-          code: exported.code,
-          message: exported.reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-          writerCheck,
-        };
+        return rejectImport("exp", exported.code, exported.reason,
+          { reason: `${exported.code}: ${exported.reason}`, writerCheck });
       }
 
       params.onExportedFilesObserved?.({
@@ -1089,35 +1001,8 @@ export class ManagedWorkspaceImporter {
       const targetFile = exported.files.find((f) => f.relPath === normalizedRelPath);
       if (!targetFile) {
         const reason = `Expected artifact '${normalizedRelPath}' not found in exported volume`;
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:missing:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason,
-          now,
-        });
-        return {
-          ok: false,
-          code: "artifact_missing",
-          message: reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-          writerCheck,
-        };
+        return rejectImport("missing", "artifact_missing", reason,
+          { reason, writerCheck });
       }
 
       // 3b. W2-S3 / W2-S2: Re-verify live workspace_write AND parent/conversation source read grants
@@ -1135,36 +1020,8 @@ export class ManagedWorkspaceImporter {
       });
       if (!postExportWriteAuth.ok || params.managedWriteAllowed?.() === false) {
         const reason = postExportWriteAuth.ok ? "workspace_binding_changed" : `${postExportWriteAuth.code}: ${postExportWriteAuth.reason}`;
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:postexp_denied:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason: `post_export_${reason}`,
-          now,
-        });
-        return {
-          ok: false,
-          code: "workspace_write_denied",
-          message: postExportWriteAuth.ok ? "The managed write binding changed." : postExportWriteAuth.reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-          exporterImageId: exported.exporterImageId,
-          writerCheck,
-        };
+        return rejectImport("postexp_denied", "workspace_write_denied", postExportWriteAuth.ok ? "The managed write binding changed." : postExportWriteAuth.reason,
+          { reason: `post_export_${reason}`, writerCheck, exporterImageId: exported.exporterImageId });
       }
       if (!authorized()) return denied();
       const postExportSourceAuth = verifyAllConversationSourcesReadAuthorized(params.govDb, {
@@ -1174,36 +1031,8 @@ export class ManagedWorkspaceImporter {
         scopeId: params.scopeId,
       });
       if (!postExportSourceAuth.ok) {
-        this.#recordRejectedImport(params.govDb, {
-          importId,
-          logicalKey: `${params.logicalKey}:postexp_srcrev:${importId}`,
-          runtimeEpoch: params.runtimeEpoch,
-          conversationId: params.conversationId,
-          principalId: params.principalId,
-          scopeId: params.scopeId,
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          volumeName: params.volumeName,
-          containerId: params.containerId ?? null,
-          reason: `post_export_${postExportSourceAuth.code}: ${postExportSourceAuth.reason}`,
-          now,
-        });
-        return {
-          ok: false,
-          code: "source_read_revoked",
-          message: postExportSourceAuth.reason,
-          importId,
-          state: "REJECTED",
-          targetRelPath: normalizedRelPath,
-          baseSha256: params.baseSha256,
-          currentTargetSha256Before: beforeSha,
-          currentTargetSha256After: sha256FileIfExists(absolutePath),
-          artifactSha256: null,
-          conflictRelPath: null,
-          installCount: 0,
-          exporterImageId: exported.exporterImageId,
-          writerCheck,
-        };
+        return rejectImport("postexp_srcrev", "source_read_revoked", postExportSourceAuth.reason,
+          { reason: `post_export_${postExportSourceAuth.code}: ${postExportSourceAuth.reason}`, writerCheck, exporterImageId: exported.exporterImageId });
       }
 
       // Collect parent conversation source IDs across conversation + related conversations

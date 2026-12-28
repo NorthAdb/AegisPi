@@ -99,6 +99,7 @@ export async function spawnMatrixHost(opts: {
     cliArgs.push("--fault-after-claim-before-smtp", opts.faultAfterClaimBeforeSmtpFile);
   }
 
+  if (cliArgs.some(arg => arg.startsWith("--fault-") || arg === "--pause-outbox")) cliArgs[0] = path.resolve("tests/support/instrumented-host.ts");
   const child = spawn(LOCKED_NODE_EXE, cliArgs, {
     stdio: ["pipe", "pipe", "pipe"],
     env: {

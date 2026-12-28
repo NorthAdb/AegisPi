@@ -155,18 +155,25 @@ try {
   assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 5000);
   await edge.close(); edge = undefined;
   await web.close(); web = undefined;
+  function checkTrace(live: boolean) {
+    // A live reader can take locks in the shared memory index. The database and WAL must stay byte-identical.
+    const hashes = () => readdirSync(dataDir).filter(file => /^(aegis-gov|pi-durable)\.sqlite/.test(file) &&
+      !(live && file.endsWith("-shm"))).sort().map(file =>
+        [file, createHash("sha256").update(readFileSync(path.join(dataDir, file))).digest("hex")]);
+    if (live) assert.ok(readdirSync(dataDir).includes("pi-durable.sqlite-wal"));
+    const beforeTrace = hashes();
+    const cli = spawnSync(process.execPath, ["src/cli/trace.ts", "--data-dir", dataDir, "--run-id", String(run?.run_id)], {
+      encoding: "utf8", windowsHide: true,
+    });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.match(cli.stdout, /\+\d+ ms +tool \(\d+ ms\)/);
+    assert.match(cli.stdout, /Low cache hit \(<50%\) cost: 50\.0%/);
+    assert.doesNotMatch(cli.stdout, /uploads|合成|SYNTHETIC|run:/);
+    assert.deepEqual(hashes(), beforeTrace);
+  }
+  checkTrace(true);
   await host.close(); runtime = undefined;
-  const hashes = () => readdirSync(dataDir).filter(file => /^(aegis-gov|pi-durable)\.sqlite/.test(file)).sort().map((file) =>
-    createHash("sha256").update(readFileSync(path.join(dataDir, file))).digest("hex"));
-  const beforeTrace = hashes();
-  const cli = spawnSync(process.execPath, ["src/cli/trace.ts", "--data-dir", dataDir, "--run-id", String(run?.run_id)], {
-    encoding: "utf8", windowsHide: true,
-  });
-  assert.equal(cli.status, 0, cli.stderr);
-  assert.match(cli.stdout, /\+\d+ ms +tool \(\d+ ms\)/);
-  assert.match(cli.stdout, /Low cache hit \(<50%\) cost: 50\.0%/);
-  assert.doesNotMatch(cli.stdout, /uploads|合成|SYNTHETIC|run:/);
-  assert.deepEqual(hashes(), beforeTrace);
+  checkTrace(false);
 
   const notes = [{ noteId: "fixture", title: "Observed", body: "For future reports, I prefer Mandarin." }];
   const draft = { title: "Language", body: "The user prefers Mandarin." };

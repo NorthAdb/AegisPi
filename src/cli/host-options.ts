@@ -22,6 +22,9 @@ export function parseHostOptions(argv: string[], env: NodeJS.ProcessEnv) {
   if (argv.some(arg => arg === "--import-v25-sha256" || arg.startsWith("--import-v25-sha256="))) {
     throw new Error("Legacy imports are unsupported. Choose a new empty directory.");
   }
+  if (argv.some(arg => /^--(?:fault-|(?:pause-outbox|s6-observe-dir)(?:=|$))/.test(arg))) {
+    throw new Error("Test instrumentation is unavailable in the application.");
+  }
   const args = parseArgs(argv);
   if (env["AEGISPI_STAGE"] !== undefined || argv.some(arg => arg === "--stage" || arg.startsWith("--stage="))) {
     throw new Error("Remove --stage and AEGISPI_STAGE. Capabilities depend on configuration and grants.");

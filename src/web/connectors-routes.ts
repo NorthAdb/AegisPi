@@ -243,17 +243,23 @@ export function registerConnectors(app: WebApp, services: Pick<RouteServices,
     }
   });
 
-  // S2-P0-3b: Human Pin approval MUST bind to the reviewed observed fingerprint & canonical definition!
-  app.post("/api/mcp/pins/:serverId/:toolName/approve", bodyLimit({ maxSize: 24 * 1024 }), async (c) => {
-    const session = c.get("authSession");
-    const serverId = c.req.param("serverId");
-    if ((serverId.startsWith("operator-github-") || serverId === config.operatorWriteMcpServerId) &&
-        session.principalId !== defaultPrincipalId) {
+  const checkPinOwner: MiddlewareHandler<WebEnv> = async (c, next) => {
+    const serverId = c.req.param("serverId")!;
+    const { principalId } = c.get("authSession");
+    const operator = serverId.startsWith("operator-github-") || serverId === config.operatorWriteMcpServerId;
+    if ((operator && principalId !== defaultPrincipalId) ||
+        (isCustomMcpServerId(serverId) && !canManageSettings(principalId))) {
       return c.json({ ok: false, code: "forbidden" }, 403);
     }
+    c.header("cache-control", "no-store");
+    await next();
+  };
+
+  // S2-P0-3b: Human Pin approval MUST bind to the reviewed observed fingerprint & canonical definition!
+  app.post("/api/mcp/pins/:serverId/:toolName/approve", checkPinOwner, bodyLimit({ maxSize: 24 * 1024 }), async (c) => {
+    const serverId = c.req.param("serverId");
     const toolName = c.req.param("toolName");
     const custom = isCustomMcpServerId(serverId);
-    if (custom && !canManageSettings(session.principalId)) return c.json({ ok: false, code: "forbidden" }, 403);
     const body = (await c.req.json().catch(() => ({}))) as {
       expectedSchemaSha256?: string;
       expectedCanonicalDefJson?: string;
@@ -279,7 +285,7 @@ export function registerConnectors(app: WebApp, services: Pick<RouteServices,
       ...(typeof body.expectedCanonicalDefJson === "string"
         ? { expectedCanonicalDefJson: body.expectedCanonicalDefJson }
         : {}),
-      approvedBy: session.principalId,
+      approvedBy: c.get("authSession").principalId,
       now: nowFn(),
     });
     if (!res.ok) {
@@ -298,16 +304,10 @@ export function registerConnectors(app: WebApp, services: Pick<RouteServices,
     });
   });
 
-  app.post("/api/mcp/pins/:serverId/:toolName/revoke", async (c) => {
-    const session = c.get("authSession");
+  app.post("/api/mcp/pins/:serverId/:toolName/revoke", checkPinOwner, async (c) => {
     const serverId = c.req.param("serverId");
-    if ((serverId.startsWith("operator-github-") || serverId === config.operatorWriteMcpServerId) &&
-        session.principalId !== defaultPrincipalId) {
-      return c.json({ ok: false, code: "forbidden" }, 403);
-    }
     const toolName = c.req.param("toolName");
     const custom = isCustomMcpServerId(serverId);
-    if (custom && !canManageSettings(session.principalId)) return c.json({ ok: false, code: "forbidden" }, 403);
     const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
     const revoked = revokeMcpTool(config.host.govDb, {
       serverId,

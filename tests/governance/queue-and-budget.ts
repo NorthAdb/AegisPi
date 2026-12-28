@@ -50,7 +50,7 @@ async function spawnHost(opts: {
   consoleToken: string;
   extraArgs?: string[];
 }): Promise<HostProc> {
-  const entry = path.resolve("src/index.ts");
+  const entry = path.resolve(opts.extraArgs?.length ? "tests/support/instrumented-host.ts" : "src/index.ts");
   const child = spawn(
     LOCKED_NODE_EXE,
     [
@@ -842,28 +842,31 @@ export async function runQueueAndBudget(opts?: { dataDir?: string; evidenceDir?:
       v05EvictedResyncReason = (JSON.parse(evictedSse.frames[0]!.data) as { reason: string }).reason;
       assert.equal(v05EvictedResyncReason, "cursor_history_evicted");
 
-      // Slow-client queue overflow test: inject > maxSseClientQueue (3) frames synchronously -> MUST get resync!
+      // Slow-client queue overflow test: publish more than maxSseClientQueue (3) frames before reading -> MUST get resync!
       const snapLatest = (await (
         await fetch(`${web5.baseUrl}/api/conversations/${conv5.conversationId}/snapshot`, {
           headers: { cookie: ownerCookie },
         })
       ).json()) as { cursor: string };
-      const slowSsePromise = collectSseFrames(
+      // Hold the HTTP reader until the real projection has published a burst.
+      const hub = web5.projectionHub;
+      const subscribe = hub.openSubscription;
+      hub.openSubscription = async params => {
+        const opened = await subscribe.call(hub,params);
+        if (opened.ok && params.cursorRaw === snapLatest.cursor) {
+          for (let burst=0; burst<6; burst++) {
+            await hub.notifyConversationChanged({runtimeEpoch:host5.runtimeEpoch,conversationId:conv5.conversationId,
+              eventKind:"delta", detail:{burst}});
+          }
+          assert.ok(opened.subscriber.closed);
+          assert.deepEqual(opened.subscriber.queue.map(frame=>frame.event),["resync"]);
+        }
+        return opened;
+      };
+      const slowRes = await collectSseFrames(
         `${web5.baseUrl}/api/conversations/${conv5.conversationId}/events?cursor=${encodeURIComponent(snapLatest.cursor)}`,
         { cookie: ownerCookie, maxFrames: 5, timeoutMs: 2500 },
-      );
-      await new Promise((r) => setTimeout(r, 120));
-      for (let i = 0; i < 6; i++) {
-        web5.projectionHub.injectFrameForTest({
-          principalId: "owner",
-          runtimeEpoch: host5.runtimeEpoch,
-          conversationId: conv5.conversationId,
-          event: "delta",
-          id: `burst:${i}`,
-          payload: { burst: i },
-        });
-      }
-      const slowRes = await slowSsePromise;
+      ).finally(()=>{ hub.openSubscription = subscribe; });
       const slowResyncFrame = slowRes.frames.find((f) => f.event === "resync");
       assert.ok(slowResyncFrame, "V05: slow-client overflow must emit resync frame");
       v05SlowClientResyncReason = (JSON.parse(slowResyncFrame.data) as { reason: string }).reason;

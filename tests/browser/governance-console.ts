@@ -1,3 +1,5 @@
+import { disclosureRoute } from "../support/disclosure-route.ts";
+import { firstTokenMs } from "../performance/verdict.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { chooseField } from "../support/select-field.ts";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
@@ -132,6 +134,7 @@ async function spawnConsoleHost(opts: {
 }
 
 export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDir?: string }) {
+  await disclosureRoute();
   const runId = `governance-console_${randomUUID().slice(0, 8)}`;
   const rootDir = opts?.dataDir ? path.resolve(opts.dataDir) : mkdtempSync(path.join(tmpdir(), "aegis-stage2-browser-"));
   const evidenceDir = path.resolve(opts?.evidenceDir ?? path.join(rootDir, "evidence"));
@@ -391,9 +394,11 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       `Array.from(document.querySelectorAll('[data-message-role="assistant"]')).some(e => (e.textContent || '').includes('第三段实时流式内容：全部核对完成。'))`,
       15_000,
     );
+    await cdp.waitFor(`/^(?:首 Token\\s+)?[0-9]+(?:\\.[0-9]+)? ms$/.test(document.querySelector('[data-metric-first-token]')?.textContent || '')`, 15000);
     const firstTokenText = await cdp.evalJs<string>(
       `document.querySelector('[data-metric-first-token]')?.textContent || ''`,
     );
+    assert.notEqual(firstTokenMs(firstTokenText), undefined);
 
     // 3. View ①: Inline Draft Edit (dirty disables Approve) -> Save -> Approve -> Unique Fake SMTP = 1
     await fakeModel.queue({

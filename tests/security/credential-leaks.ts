@@ -66,7 +66,7 @@ async function spawnFormalHostForS6(opts: {
   const proc = spawn(
     LOCKED_NODE_EXE,
     [
-      "src/index.ts",
+      "tests/support/instrumented-host.ts",
       "--data-dir",
       opts.dataDir,
       "--port",
