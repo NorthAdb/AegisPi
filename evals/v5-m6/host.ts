@@ -16,6 +16,7 @@ const root = realpathSync.native(mkdtempSync(resolve("aegis-repair-")));
 const vault = join(dir,"vault");
 mkdirSync(vault);
 writeFileSync(join(root,"sum.cjs"),"module.exports = 100;");
+const task ='/recheck [".","node --test --test-reporter=tap amount.test.cjs"]\ncheck amount';
 const long = process.argv.includes("--long");
 const pages = Array.from({length:30},(_,i)=>["read",{path:"notes.txt",offset:i+1,limit:1}] as const);
 if (long) writeFileSync(join(root,"notes.txt"),pages.map((_,i)=>"evidence-"+(i+1)).join("\n"));
@@ -82,7 +83,7 @@ try {
         await clickConsole(page,"[data-nav-view=chat]");
       await clickConsole(page,'[data-conversation-item="'+conversationId+'"]');
       await clickConsole(page,"[data-chat-input]");
-      await page.send("Input.insertText",{text:"check amount"});
+      await page.send("Input.insertText",{text:task});
       await clickConsole(page,"[data-chat-project] summary");
       const panel = "[data-managed-files]";
       await clickConsole(page,panel+" summary");
@@ -101,10 +102,10 @@ try {
       await page.send("Emulation.setDeviceMetricsOverride",{width:1280,height:860,deviceScaleFactor:1,mobile:false});
       console.log("before send",await page.evalJs("JSON.stringify([document.querySelector('[data-chat-input]')?.value,document.querySelector('[data-action=send-chat]')?.disabled, document.querySelector('[data-chat-project]')?.open])"));
       if (await page.evalJs("document.querySelector('[data-chat-project]')?.open")) await clickConsole(page,"[data-chat-project] summary");
-      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),"check amount");
+      assert.equal(await page.evalJs("document.querySelector('[data-chat-input]')?.value"),task);
       await clickConsole(page,"[data-action=send-chat]");
       await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
-    } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:"check amount"});
+    } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:task});
     const heartbeat = !browser && setInterval(()=>{
       void post("projects/context",{runtimeEpoch,conversationId,selection:{mode:"directoryPulse",projectId,revision:3}});
     },4000);
@@ -417,7 +418,7 @@ try {
       })();
       const escaped=JSON.stringify({command:"node private-run.cjs "+secret}).replace("SYNTHETIC","\\u0053YNTHETIC");
       try {
-        for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["success-hidden","node zero.cjs"]] as const) {
+        for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["success-hidden","node zero.cjs"],["repeat-zero","node zero.cjs"],["repeat-seven","node private-run.cjs"]] as const) {
           await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
             {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command}},
               ...(key==="escaped" ? {argumentChunks:[escaped.slice(0,-9),escaped.slice(-9)],chunkDelayMs:500,firstChunkBarrierKey:key} : {})},

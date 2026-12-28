@@ -18,6 +18,7 @@ export function localAccount() {
 export type CommandAuthority = {
   binding:{id:string;generation:number}; version:string; delegate:string;
   result?:{grantId:string;target:VaultDestination};
+  recheck?:string;
   secrets?():readonly string[];
   root:string; signal:AbortSignal;
   // Host checks the original request, session, local foreground and tool set.
@@ -56,7 +57,7 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
   const cwd = inspect();
   const env = environment("<temporary>");
   const operation = localOperation(db,call,{binding,version,delegate,command:command ?? null,cwd,timeoutMs,env,interpreter,account,
-    relative:input.cwd ?? ".",result:auth.result?.grantId ?? null},cwd ? {command:command.trim(),cwd:cwd.path} : undefined);
+    relative:input.cwd ?? ".",result:auth.result?.grantId ?? null},cwd ? {command:command.trim(),cwd:cwd.path} : undefined,auth.recheck);
   function permitted(deliver=false) {
     try {
       const use = {...call,binding,version,ordinary:true,now:Date.now()};
@@ -93,7 +94,11 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
     operation.finish(released,"local_"+status+"_"+cleanup+(code===undefined ? "" : "/"+code));
     const local = {status,cleanup,code,operation:operation.key,interpreter,account,root};
     // Only this projection may go to the caller's model delivery check.
-    if (status!=="exited" || cleanup!=="verified" || !permitted(true)) return local;
+    if (status!=="exited" || cleanup!=="verified") return local;
+    if (!permitted(true)) {
+      operation.projected("withheld");
+      return local;
+    }
     const checked = output && diagnostics(output,secrets());
     const disposition=checked && "reason" in checked ? checked.reason ?? "withheld" : "prepared";
     operation.projected(disposition);

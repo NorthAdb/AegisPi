@@ -1,5 +1,5 @@
 import { type ToolRegistration } from "@earendil-works/pi-durable";
-import { localOperation, confirmRepair } from "../../governance/local-operation.ts";
+import { localOperation } from "../../governance/local-operation.ts";
 import { fileEnvironment } from "../foreground/exec.ts";
 import { managedAccess, recordConversationSource } from "../../governance/policy.ts";
 import { managedRecord } from "../../governance/managed-directory.ts";
@@ -50,10 +50,14 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             title:"",parentSourceIds:[source.record_id],now:Date.now()});
         };
         const request = guard.toolRequestId(taskId);
-        if (!request || lease.halted || lease.observedRequest===request) return denied;
-        // Pi serializes the round but does not cancel later calls on failure.
-        // Keep it closed until a native operation has conclusively succeeded.
-        lease.observedRequest=request;
+        if (!request || lease.halted) return denied;
+        // Pi can reject a tool before execute. Require positive evidence for
+        // every preceding call in this exact assistant entry, in order.
+        const prior=guard.priorToolCalls(taskId);
+        if (lease.round?.request!==request) lease.round={request,success:[]};
+        const success=lease.round.success;
+        if (!prior || prior.length!==success.length || prior.some((call,i)=>success[i]!==call))
+          return {isError:true,output:[{type:"text",text:"Not started. Observe earlier results first. Only plan independent work in a new turn."}]};
         const path=(args as {path?:string}).path;
         if (busy.has(root) || (lease.repair && name!=="read" &&
           !(name==="edit" && path && lease.repair.path===path && lease.repair.request!==request))) return denied;
@@ -67,7 +71,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
 
             lease.lastCommand = {status:"pending"};
             const receipt = await runCommand(db,{...id,projectId:source.source_id,taskId,callId:api.callId},{
-              root,secrets,binding:pin.binding,
+              root,secrets,binding:pin.binding,recheck:lease.retry,
               version:pin.version,delegate,current,signal:context.abortSignal ?? new AbortController().signal,
               result:result ? {grantId:result,target} : undefined
             },args as CommandInput).catch(error=>{
@@ -76,6 +80,7 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               lease.lastCommand = {status:"unknown"};
               throw error;
             });
+            lease.retry=undefined;
             const tap = "projection" in receipt ? receipt.projection?.tap : undefined;
             lease.lastCommand = {status:receipt.status,cleanup:"cleanup" in receipt ? receipt.cleanup : undefined,
               code:"code" in receipt ? receipt.code : undefined,
@@ -92,10 +97,11 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
             lease.halted=false;
             const failed=receipt.projection.code!==0;
             if (failed) {
-              const details=receipt.projection.diagnostics;
-              // A silent partial effect cannot be cleared by an unrelated edit.
-              lease.repair={operation:receipt.operation,assertion:!!(tap?.failed && "assertion" in tap),
-                diagnostic:details && "stdout" in details ? details.stdout+"\n"+details.stderr : ""};
+              const input=args as CommandInput;
+              if (lease.recheck===JSON.stringify([input.cwd ?? ".",input.command]) && receipt.disposition==="prepared") {
+                lease.repair={operation:receipt.operation};
+                lease.recheck=undefined;
+              } else lease.repair={operation:receipt.operation,blocked:true};
             }
             return {isError:failed,output:[{type:"text",text}]};
           }
@@ -116,16 +122,12 @@ export function localTools(options:AegisPolicyExtensionOptions,resolve:ResolveAu
               lease.halted=false;
             }
             if (lease.repair && name==="edit") {
-              // Only a verified native repair following a separate observation can
-              // clear this specific nonzero exit, never a timeout or unknown.
-              if (!confirmRepair(db,id,lease.repair.operation)) return denied;
+              lease.retry=lease.repair.operation;
               lease.repair=undefined;
             } else if (lease.repair) {
-              const file=path?.split(/[\\/]/).at(-1);
-              const related=lease.repair.assertion || (file && lease.repair.diagnostic.split(/[^\p{L}\p{N}_.-]+/u).includes(file));
-              lease.repair={...lease.repair,path:related ? path : undefined,request};
+              lease.repair={...lease.repair,path:lease.repair.blocked ? undefined : path,request};
             }
-            lease.observedRequest=undefined;
+            if (!lease.retry || name==="read") success.push(api.callId);
           }
           return result;
         } finally { busy.delete(root); }

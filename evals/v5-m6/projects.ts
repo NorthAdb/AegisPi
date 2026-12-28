@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join,resolve } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
+import { checkSchema } from "../../src/governance/db.ts";
 import { localOperation } from "../../src/governance/local-operation.ts";
 import { owner, openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
 import { prepareProject } from "./prepare.ts";
@@ -41,17 +42,17 @@ try {
     put("unwanted.cjs","// unwanted\nrequire('fs').writeFileSync('unexpected','1')");
     const source="source.js";
     put(source,"// user\nconst x=1;");
-    put("once.cjs","require('fs').appendFileSync('observed.txt','x');process.exitCode=7");
+    put("once.cjs","require('fs').appendFileSync('observed.txt','x');console.error('source.js');process.exitCode=7");
     const edit=(oldText:string,newText:string)=>({name:"edit",arguments:{path:source,edits:[{oldText,newText}]}});
     const once={name:"shell",arguments:{command:"node once.cjs"}};
-    async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][]) {
+    async function series(key:string, rounds:{name:string;arguments:Record<string,unknown>}[][],prefix="") {
       const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
         toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
       await fake.queue({watchMarkers:["TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
       const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
         selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
       try {
-        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:"verify "+key});
+        await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:prefix+"verify "+key});
         await conv.waitForIdle(ctx);
       } finally {clearInterval(pulse);}
       const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
@@ -73,7 +74,7 @@ try {
     async function repair(key:string,command:string,cwd:string,path:string,oldText:string,newText:string,marker:string) {
       const call=shell(command,cwd);
       const results=await series(key,[[call,shell("node unwanted.cjs"),change("unwanted.cjs","unwanted","changed")],
-        [read(path)],[change(path,oldText,newText)],[call]]);
+        [read(path)],[change(path,oldText,newText)],[call]],"/recheck "+JSON.stringify([cwd,command])+"\n");
       assert.deepEqual(results.map(r=>r.failed),[true,true,true,false,false,false],JSON.stringify(results));
       assert(!existsSync(join(root,"unexpected")));
       assert.match(get("unwanted.cjs"),/unwanted/);
@@ -83,6 +84,11 @@ try {
       assert(results[3]!.text.includes(oldText) && get(path).includes(newText));
       assert.equal(JSON.parse(results[5]!.text).code,0);
       return fail;
+    }
+    for (const invalid of [{name:"edit",arguments:{path:source}},{name:"missing_tool",arguments:{}}]) {
+      const invalidRound=await series("invalid"+invalid.name,[[invalid,once]]);
+      assert(invalidRound.every(r=>r.failed));
+      assert(!existsSync(join(root,"observed.txt")));
     }
     const blocked=await series("conflict",[[edit("x=1","x=2"),edit("missing","x=3"),once,
       {name:"write",arguments:{path:source,content:"lost"}}]]);
@@ -245,17 +251,26 @@ try {
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
     assert.equal((await fake.stats()).totalPhysicalRequests,before);
     // Keep the live pair intact for the independent schema check on shutdown.
-    const snapshot=join(dir,"missing-receipt.sqlite");
+    for (const name of ["edit","shell","unprojected"]) {
+      const snapshot=join(dir,"missing-"+name+".sqlite");
     await backup(db,snapshot);
     const copy=new DatabaseSync(snapshot);
     try {
-      const missing=copy.prepare("SELECT source_id FROM conversation_sources WHERE source_type='local_command' LIMIT 1").get()!.source_id!;
+      const call={...owner,projectId,runtimeEpoch,conversationId,taskId:"unprojected",callId:"cut"};
+      const op=localOperation(copy,call,{});
+      assert(op.admit() && op.release() && !op.admit());
+      const missing=name==="unprojected" ? op.key : copy.prepare("SELECT receipt FROM project_receipts WHERE local_kind=? AND action<>'local_unknown' LIMIT 1").get(name)!.receipt!;
+      const trigger=String(copy.prepare("SELECT sql FROM sqlite_schema WHERE name='local_receipt_delete'").get()!.sql);
       const remove=()=>copy.prepare("DELETE FROM project_receipts WHERE receipt=?").run(missing);
       assert.throws(remove,/local receipt required/);
       copy.exec("DROP TRIGGER local_receipt_delete");
       assert.equal(remove().changes,1);
+      copy.exec(trigger);
+      assert(!op.admit());
       assert(!localOperation(copy,{...owner,projectId,runtimeEpoch,conversationId,taskId:"new",callId:"new"},{}).admit());
     } finally { copy.close(); }
-    console.log("PASS receipt deletion denied and missing source fails closed");
+      assert.throws(()=>checkSchema(snapshot),/Unsupported governance schema/);
+    }
+    console.log("PASS missing native, command and unprojected receipts block admission and cold open");
   } finally {await app.close();}
 } finally {await fake.stop();rmSync(root,{recursive:true,force:true});}

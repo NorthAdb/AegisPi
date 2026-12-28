@@ -1220,10 +1220,22 @@ CREATE TABLE project_receipts (
   intent_hash TEXT NOT NULL CHECK(length(intent_hash)=64),
   project_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
   action TEXT NOT NULL, created_at INTEGER NOT NULL,
+  local_kind TEXT, local_generation INTEGER, local_binding TEXT, recheck_of TEXT UNIQUE,
   local_hash TEXT, reviewed_at INTEGER, elapsed_ms INTEGER, projection TEXT,
   PRIMARY KEY(principal_id,scope_id,receipt),
   FOREIGN KEY(project_id,principal_id,scope_id) REFERENCES projects(project_id,principal_id,scope_id)
 ) STRICT;
+
+-- One aggregate per project. Detect even the loss of the last unprojected slot.
+CREATE TABLE local_receipt_counts (
+  project_id TEXT PRIMARY KEY REFERENCES projects, total INTEGER NOT NULL CHECK(total>0)
+) STRICT;
+CREATE TRIGGER local_receipt_count AFTER INSERT ON project_receipts
+WHEN NEW.receipt GLOB 'local/*'
+BEGIN
+  INSERT INTO local_receipt_counts VALUES(NEW.project_id,1)
+    ON CONFLICT(project_id) DO UPDATE SET total=total+1;
+END;
 
 CREATE TRIGGER local_receipt_delete BEFORE DELETE ON project_receipts
 WHEN OLD.receipt GLOB 'local/*'
@@ -1232,6 +1244,9 @@ BEGIN SELECT RAISE(ABORT,'local receipt required'); END;
 CREATE TRIGGER local_receipt_identity BEFORE UPDATE ON project_receipts
 WHEN OLD.receipt GLOB 'local/*' AND (
   NEW.receipt<>OLD.receipt OR NEW.intent_hash<>OLD.intent_hash OR NEW.project_id<>OLD.project_id
+  OR NEW.local_kind IS NOT OLD.local_kind OR NEW.local_generation IS NOT OLD.local_generation
+  OR NEW.local_binding IS NOT OLD.local_binding OR NEW.recheck_of IS NOT OLD.recheck_of
+  OR (OLD.projection IS NOT NULL AND NEW.projection IS NOT OLD.projection)
   OR NEW.scope_id<>OLD.scope_id OR NEW.principal_id<>OLD.principal_id OR NEW.local_hash IS NOT OLD.local_hash
   OR (OLD.action NOT IN ('local_pending','local_unknown') AND NEW.action<>OLD.action)
   OR (OLD.reviewed_at IS NOT NULL AND NEW.reviewed_at IS NOT OLD.reviewed_at))

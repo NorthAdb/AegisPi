@@ -62,6 +62,7 @@ export type ToolAuthorityVerification =
       ok: true;
       legacyAllowed?: true;
       requestId?: string;
+      priorCalls?: string[];
       binding?: RequestAuthorityBinding;
       stillAuthorized: () => boolean;
     }
@@ -105,6 +106,7 @@ export interface RequestAuthorityGuard {
     },
     context: Context,
   ): Promise<ToolAuthorityVerification>;
+  priorToolCalls(toolTaskId:string): readonly string[] | undefined;
   toolRequestId(toolTaskId: string): string | undefined;
   isToolTaskStillAuthorizedSync(toolTaskId: string): boolean;
   guardTool<T extends ToolLike>(tool: T): T;
@@ -120,7 +122,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     { requestId: string; runtimeEpoch: string; conversationId: string; piTaskId: string }
   >();
   const preparedLineageByTask = new Map<number, RequestLineageDecision>();
-  const toolRequests = new Map<string, string>();
+  const toolRequests = new Map<string,{request:string;priorCalls?:string[]}>();
   const activeToolVerifiers = new Map<string, () => boolean>();
 
   function verifyPersistedRequest(
@@ -504,8 +506,10 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
       }
 
       const binding = verified.binding;
+      const calls=assistantMsg.content.filter(block=>block.type==="toolCall").map(block=>block.id);
       return {
         ok: true,
+        priorCalls:new Set(calls).size===calls.length ? calls.slice(0,calls.indexOf(modelInput.callId)) : undefined,
         requestId: memoReqId,
         binding,
         stillAuthorized: () =>
@@ -547,7 +551,7 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
         }
         const taskKey = String(api.taskId);
         activeToolVerifiers.set(taskKey, auth.stillAuthorized);
-        if (auth.requestId) toolRequests.set(taskKey, auth.requestId);
+        if (auth.requestId) toolRequests.set(taskKey,{request:auth.requestId,priorCalls:auth.priorCalls});
         try {
           return await originalExecute(args, api, context);
         } finally {
@@ -882,7 +886,8 @@ export function createRequestAuthorityGuard(options: RequestAuthorityGuardOption
     recheckActiveRequests,
     isRequestStillAuthorized,
     verifyToolTaskAuthority,
-    toolRequestId: id => toolRequests.get(id),
+    priorToolCalls: id=>toolRequests.get(id)?.priorCalls,
+    toolRequestId: id => toolRequests.get(id)?.request,
     isToolTaskStillAuthorizedSync,
     guardTool,
     guardTools,

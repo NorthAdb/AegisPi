@@ -1,4 +1,4 @@
-import { confirmRepair, pendingReview, acknowledgeLocal } from "../../src/governance/local-operation.ts";
+import { pendingReview, acknowledgeLocal } from "../../src/governance/local-operation.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -123,8 +123,9 @@ assert("projection" in diff && diff.code===0 && JSON.stringify(diff.projection).
 assert.equal(git("show",":sum.cjs"),original);
 assert.equal(read("notes.txt"),"untracked");
 assert.equal((await run("blind")).status,"blocked");
-assert(confirmRepair(db,owner,first.operation));
-const fixed = await run("again");
+const fixed = await runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",taskId:"again",callId:"test"},
+  {...auth,recheck:first.operation},{command:"node --test --test-reporter=tap "+file});
+assert.equal(db.prepare("SELECT reviewed_at FROM project_receipts WHERE receipt=?").get(first.operation)?.reviewed_at,null);
 assert("projection" in fixed && fixed.projection?.code===0 && fixed.projection.tap?.passed===1);
 assert.equal(read("runs"),"xx");
 put("bounds.test.cjs","const fn=require('./sum.cjs'); require('node:test')('boundaries',()=>"+

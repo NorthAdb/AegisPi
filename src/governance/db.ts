@@ -13,13 +13,16 @@ export interface GovDbPragmas {
 }
 
 const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const schemaDigest = "1a24c12728a3d8cf40da08109da8c97e7fb99ccac2424b88b72d82eda7fa6c34";
+const schemaDigest = "d19cd6fafbe778648e2fe3fa15051a245af4f0f47363b3d960a1d8262f9e736c";
 
 function verifySchema(db: DatabaseSync) {
   const rows = db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name").all();
   if (db.prepare("PRAGMA application_id").get()?.application_id !== 0x41475035 ||
       db.prepare("PRAGMA user_version").get()?.user_version !== 5000 ||
-      createHash("sha256").update(JSON.stringify(rows)).digest("hex") !== schemaDigest) {
+      createHash("sha256").update(JSON.stringify(rows)).digest("hex") !== schemaDigest ||
+      db.prepare(`SELECT 1 FROM local_receipt_counts c FULL JOIN
+        (SELECT project_id,count(*) AS n FROM project_receipts WHERE receipt GLOB 'local/*' GROUP BY project_id) r
+        USING(project_id) WHERE n IS NOT total LIMIT 1`).get()) {
     throw new Error("Unsupported governance schema. Use a new directory or the matching build.");
   }
 }
