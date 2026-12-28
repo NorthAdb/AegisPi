@@ -38,7 +38,7 @@ try {
     const { revision } = await project("save", { action: "link", receipt: "link", projectId, expectedRevision: 1,
       source: { kind: "conversation", id: conversationId, version: source.version } });
     const context = (selection: object) => project("context", { runtimeEpoch: host.runtimeEpoch, conversationId, selection });
-    const selection = { projectId, revision, root, write: true, includeFuture: true, trust: "remember", results: true };
+    const selection = { projectId, revision, root, write: true, includeFuture: true, trust: "remember", results: true, files:true };
     function checkGrant(expected: boolean[]) {
       const grants = db.prepare("SELECT revoked_at FROM continuity_grants WHERE project_id=? AND operation='delegate'").all(projectId);
       assert.deepEqual(grants.map(g => g.revoked_at === null), expected);

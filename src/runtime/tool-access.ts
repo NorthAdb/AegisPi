@@ -45,7 +45,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
     const local = directory && directoryPin(directory).local;
     const target = config.modelSlots.find(s=>s.slotName==="router" && (s.pool ?? "prod")==="prod");
     let interactive: boolean | undefined, delegated: boolean | undefined;
-    let read: boolean | undefined, write: boolean | undefined;
+    let shell: boolean | undefined, read: boolean | undefined, write: boolean | undefined;
     const foreground = () => interactive ??= hasInteractiveConversation(db,auth) && !getWorkerExecutionRoot(db,auth.runtimeEpoch,id);
     const access = (writing:boolean) => {
       const check = () => !!managedAccess(db,auth,target,local ? Date.now() : config.now?.() ?? Date.now(),writing);
@@ -62,7 +62,7 @@ export function toolAccess(db: DatabaseSync, config: AegisHostConfig, authFor: (
         return localName && !nested && !analysis && foreground() &&
           !!target?.outboundAuthorized &&
           inScope(name) && (delegated ??= !!currentLocalSubmission(db,auth)) &&
-          access(name!=="read");
+          (name==="shell" ? (shell ??= !!managedAccess(db,auth,target,Date.now(),false,true)) : access(name!=="read"));
       }
       if (localName) return false;
       if (managedNames.some(tool => tool === name)) {

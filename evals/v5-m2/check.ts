@@ -105,7 +105,7 @@ function launch(mode: string) {
 const head = "TAP version 13\n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 1\n";
 const tail = "  actual: 2\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (/tmp/sum.test.ts:42:9)\n" +
   "1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1.2\n";
-for (const [out,err] of [["abc","def"],["def","abc"],["abc suffix","prefix def"],["a\x1b[31mbcdef",""],["ab\nc","def"],
+for (const [out,err] of [["abef","cd"],["cd","abef"],["ace","bdf"],["a b filler ef","c\nd"],["abc","def"],["def","abc"],["abc suffix","prefix def"],["a\x1b[31mbcdef",""],["ab\nc","def"],
     ["abc","def"+"x".repeat(33000)],["\ufffd",""],["\x1b]52;",""]] as const) {
   const stream = new CommandOutput();
   stream.stdout.append(out.slice(0,1));
@@ -113,7 +113,7 @@ for (const [out,err] of [["abc","def"],["def","abc"],["abc suffix","prefix def"]
   stream.stderr.append(err);
   assert("omitted" in diagnostics(stream.finish(undefined,true),["abcdef"]));
 }
-for (const path of ["D:\\sample\\raw\\note.txt","wiki/file.md","/tmp/briefings/a","/a/pi-durable.sqlite","./.env"]) {
+for (const path of ["D:\\sample\\raw\\note.txt","[raw/a.txt:1]","[wiki/a.txt:42]","（raw/b）","wiki/file.md","/tmp/briefings/a","/a/pi-durable.sqlite","./.env"]) {
   const stream=new CommandOutput();
   stream.stderr.append(path+" line 1: PRIVATE");
   assert(!JSON.stringify(diagnostics(stream.finish(undefined,true),[])).includes("PRIVATE"));

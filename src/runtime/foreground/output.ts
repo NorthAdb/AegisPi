@@ -1,7 +1,7 @@
 import { checkOrdinaryText } from "../../capabilities/workspace/managed-files.ts";
 // Explicit restricted path components. Ordinary identifiers such as rawValue
 // and wikiPage are not paths. Inspect both possible stream boundaries.
-export const restrictedPath = /(?:^|[\\/\s'"(:=])(?:\.env|\.ssh|\.npmrc|\.git|raw|wiki|briefings|AegisWiki|_conflicts|AppData(?![\\/]+Local[\\/]+Temp[\\/])|profiles?|user data|pi-durable|aegis-gov)(?=[\\/]|\.sqlite\b)|(?:^|[\\/\s'"(:=])(?:\.env|\.ssh|\.npmrc|pi-durable|aegis-gov|_conflicts|AegisWiki)\b/i;
+export const restrictedPath = /(?:^|[^\p{L}\p{N}_-])(?:\.env|\.ssh|\.npmrc|\.git|raw|wiki|briefings|AegisWiki|_conflicts|AppData(?![\\/]+Local[\\/]+Temp[\\/])|profiles?|user data|pi-durable|aegis-gov)(?=[\\/]|\.sqlite\b)|(?:^|[^\p{L}\p{N}_-])(?:\.env|\.ssh|\.npmrc|pi-durable|aegis-gov|_conflicts|AegisWiki)\b/iu;
 
 // Ignore the word Token only in source identifiers, never in arbitrary
 // filenames, credentials, environment values or compound extensions.
@@ -64,6 +64,34 @@ export class CommandOutput {
   }
 }
 
+// Callbacks preserve order within a pipe only. A possible split is unsafe even
+// with unrelated bytes between fragments. Keep only nondominated cursor pairs:
+// an earlier cursor in both streams can match everything a later pair can.
+function interleaved(marker:string,a:string,b:string) {
+  if (!a || !b) return false;
+  let frontier=[[0,0]];
+  let budget=4096;
+  for (const c of marker) {
+    const next:number[][]=[];
+    for (const pair of frontier) {
+      if (--budget<0) return true;
+      const x=pair[0]!,y=pair[1]!;
+      const i=a.indexOf(c,x),j=b.indexOf(c,y);
+      if (i>=0) next.push([i+c.length,y]);
+      if (j>=0) next.push([x,j+c.length]);
+    }
+    if (!next.length) return false;
+    next.sort((l,r)=>l[0]!-r[0]! || l[1]!-r[1]!);
+    let min=Infinity;
+    frontier=next.filter(p=>{
+      if (p[1]!>=min) return false;
+      min=p[1]!;
+      return true;
+    });
+  }
+  return true;
+}
+
 type Capture = ReturnType<CommandOutput["finish"]>;
 export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
   // Never splice unchecked prefixes, incomplete multibyte data or control sequences.
@@ -78,7 +106,7 @@ export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
     for (const value of secrets) {
       const marker=value.replace(/\s/g,"");
       if (!marker) continue;
-      if (marker.length>4096 || streams.some(s=>s.includes(marker))) throw Error();
+      if (marker.length>4096 || streams.some(s=>s.includes(marker)) || interleaved(marker,streams[0]!,streams[1]!)) throw Error();
       // Independent stream buffering can place unrelated bytes on either side
       // of a split marker. Do not assume a particular callback order.
       for (let i=1;i<marker.length;i++) {
@@ -86,7 +114,7 @@ export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
             streams.some(s=>s.includes(marker.slice(i)))) throw Error();
       }
     }
-    for (const text of [a+b,b+a]) {
+    for (const text of [a+b,b+a,a.trimEnd()+b.trimStart(),b.trimEnd()+a.trimStart()]) {
       checkOrdinaryText(text,secrets);
       if (restrictedPath.test(text) || /(?:bearer\s+\S+|(?:token|cookie|credential)\s*[:=])/i.test(text)) throw Error();
     }

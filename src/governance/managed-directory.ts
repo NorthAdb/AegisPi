@@ -6,13 +6,13 @@ import type { ConversationSourceRow, VaultDestination } from "./policy.ts";
 
 export type DirectoryChoice = {
   kind:"directory"; root:string; linkId:string; runtimeEpoch:string; conversationId:string;
-  local?:{account:{machine:string;user:string};results:boolean;remember:boolean};
+  local?:{account:{machine:string;user:string};results:boolean;files:boolean;remember:boolean};
   target:VaultDestination; write:boolean; includeFuture:boolean; version:string; expiresAt:number;
 };
 type Pin = {
-  binding:{id:string;generation:number}; linkId:string; read:string; write?:string; disclose:string;
+  binding:{id:string;generation:number}; linkId:string; read?:string; write?:string; disclose?:string;
   version:string; future:boolean;
-  local?:{protocol:'shell-v1';delegate:string;result?:string;remember:boolean};
+  local?:{protocol:'shell-v1';directory:string;delegate:string;result?:string;remember:boolean};
 };
 
 export function managedRecord(db:DatabaseSync, epoch:string, conversation:string) {
@@ -25,15 +25,15 @@ export function grantDirectory(db:DatabaseSync, id:Identity, projectId:string, r
   const row = db.prepare("SELECT binding_id,generation FROM directory_bindings WHERE project_id=? AND detached_at IS NULL").get(projectId)!;
   const binding = {id:String(row.binding_id),generation:Number(row.generation)};
   const {version,includeFuture,expiresAt,linkId} = choice;
-  function grant(operation:"read"|"write"|"disclose"|"delegate"|"result") {
-    const target = operation==="disclose" || operation==="result" ? choice.target : undefined;
+  function grant(operation:"directory"|"read"|"write"|"disclose"|"delegate"|"result") {
+    const target = operation==="directory" || operation==="disclose" || operation==="result" ? choice.target : undefined;
     const account = operation==="delegate" ? choice.local?.account : undefined;
     return changeChoice(db,id,projectId,revision,{kind:"grant",operation,binding,version,includeFuture,
       expiresAt,target,account},now)!;
   }
-  const local = choice.local && {protocol:'shell-v1' as const,delegate:grant("delegate"),remember:choice.local.remember,
+  const local = choice.local && {protocol:'shell-v1' as const,directory:grant("directory"),delegate:grant("delegate"),remember:choice.local.remember,
     ...(choice.local.results ? {result:grant("result")} : {})};
-  const metadata:Pin = {binding,linkId,version,future:includeFuture,...(local ? {local} : {}),read:grant("read"),disclose:grant("disclose"),
+  const metadata:Pin = {binding,linkId,version,future:includeFuture,...(local ? {local} : {}),...(!choice.local || choice.local.files ? {read:grant("read"),disclose:grant("disclose")} : {}),
     ...(choice.write ? {write:grant("write")} : {})};
   return {metadata,contentDigest:sha256Hex(canonicalJson(metadata))};
 }
@@ -48,7 +48,7 @@ export function directoryPin(src:ConversationSourceRow):Pin {
 }
 
 export function directoryAccess(db:DatabaseSync, id:Identity, src:ConversationSourceRow, target:VaultDestination|undefined,
-  now:number, validate:(root:string,pin:Pin)=>boolean, writing=false) {
+  now:number, validate:(root:string,pin:Pin)=>boolean, writing=false,contextOnly=false) {
   try {
     if (src.runtime_epoch!==id.runtimeEpoch || src.conversation_id!==id.conversationId ||
         src.principal_id!==id.principalId || src.parent_source_ids_json!=="[]" || (target && target.slotName!=="router")) return;
@@ -63,7 +63,14 @@ export function directoryAccess(db:DatabaseSync, id:Identity, src:ConversationSo
     if (!row) return;
     const root = String(row.root);
     const use = {...id,projectId,binding,version,ordinary:true,now};
-    if (!selectChoice(db,{...use,operation:"read"},{grantId:pin.read,version}) ||
+    // A local conversation needs evidence for its binding and destination
+    // even when the user has not released any ordinary files.
+    if (pin.local && contextOnly) {
+      const grant=target && selectChoice(db,{...use,operation:"directory",target},{grantId:pin.local.directory,version});
+      if ((target && !grant?.disclosureId) || !validate(root,pin)) return;
+      return {root,pin,disclosureId:grant?.disclosureId};
+    }
+    if (!pin.read || !pin.disclose || !selectChoice(db,{...use,operation:"read"},{grantId:pin.read,version}) ||
         (writing && (!pin.write || !pin.future || !selectChoice(db,{...use,operation:"write"},{grantId:pin.write,version}))) ||
         !validate(root,pin)) return;
     const grant = target && selectChoice(db,{...use,operation:"disclose",target},{grantId:pin.disclose,version});

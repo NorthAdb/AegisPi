@@ -1,7 +1,7 @@
 import { rootBusy } from "./extensions/local-tools.ts";
 import { selectChoice } from "../governance/continuity.ts";
 import { pendingReview, acknowledgeLocal, latestLocalCommand } from "../governance/local-operation.ts";
-import { authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
+import { localGrant, authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
 import { localAccount } from "./foreground/shell.ts";
 import { interpreter } from "./foreground/environment.ts";
 import { userInfo } from "node:os";
@@ -53,8 +53,8 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     if (pin.local && request?.mode==="directoryReview") {
       const root=db.prepare("SELECT root FROM directory_bindings WHERE binding_id=? AND generation=? AND detached_at IS NULL")
         .get(pin.binding.id,pin.binding.generation)?.root;
-      if (!localAvailable || pin.linkId!==linkId || typeof root!=="string" || rootBusy(root) ||
-          request.verified!==true || !acknowledgeLocal(db,auth,projectId,request.confirmation)) return denied();
+      if (!localAvailable || pin.linkId!==linkId || typeof root!=="string" || rootBusy(root) || !localGrant(db,auth,source,Date.now()) ||
+          request.verified!==true || !acknowledgeLocal(db,auth,projectId,request.confirmation,pin.binding)) return denied();
       return;
     }
     if (pin.local && request?.mode==="directoryPulse") {
@@ -87,7 +87,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       const delegate=selectChoice(db,{...use,operation:"delegate",account:localAccount()},{grantId:local.delegate,version});
       const result=local.result && slot?.outboundAuthorized ? selectChoice(db,{...use,operation:"result",target:slot},
         {grantId:local.result,version}) : undefined;
-      return {bound:true,local:true,remember:local.remember,results:!!result?.disclosureId,
+      return {bound:true,local:true,files:!!pin.read,remember:local.remember,results:!!result?.disclosureId,
         delegateUntil:delegate?.expiresAt,resultUntil:result?.expiresAt,
         review:localAvailable ? pendingReview(db,auth,projectId) : undefined,
         active:localAvailable && host.canUseTool(conversationId,"read"),future:true,write:false};
@@ -103,8 +103,8 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
   if (!request) return {bound:false,target,localAvailable};
   const {mode,write,includeFuture,root} = request;
   const local = request.trust==="once" || request.trust==="remember" ?
-    {account:localAccount(),results:request.results===true,remember:request.trust==="remember"} : undefined;
-  if (request.trust!==undefined && (!local || !localAvailable || write!==true || includeFuture!==true ||
+    {account:localAccount(),files:request.files===true,results:request.results===true,remember:request.trust==="remember"} : undefined;
+  if (request.trust!==undefined && (!local || !localAvailable || typeof request.files!=="boolean" || write!==local.files || includeFuture!==true ||
       typeof request.results!=="boolean")) return denied();
   if (typeof root!=="string" || typeof write!=="boolean" || typeof includeFuture!=="boolean" ||
       (write && (!includeFuture || !scopeAllows(db,auth.scopeId,"managed_create"))) ||
@@ -117,7 +117,7 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
       String(stat.dev),String(stat.ino),String(stat.birthtimeNs),target,write,includeFuture,local ?? null,local && ['shell-v1',interpreter] || null]));
     if (mode==="directoryPreview") return {fingerprint,root:canonical,target,...(local ? {interpreter,machine:local.account.machine,user:userInfo().username} : {})};
     if (local && request.acceptAccountRisk!==true) return denied();
-    if (request.fingerprint!==fingerprint || request.read!==true || request.disclose!==true) return denied();
+    if (request.fingerprint!==fingerprint || request.read!==(local?.files ?? true) || request.disclose!==(local?.files ?? true)) return denied();
     const version = includeFuture ? fingerprint :
       managedFiles(canonical,"snapshot",config.vault.registeredSecretMarkersForAudit()).snapshot();
     store.save(auth,{...base,choice:{kind:"directory",root:canonical,runtimeEpoch,conversationId,linkId,target,

@@ -91,7 +91,8 @@ try {
       await page.send("Input.insertText",{text:root});
       assert.equal(await page.evalJs("document.querySelector('[data-managed-files] select').value"),"");
       await page.evalJs("(()=>{const s=document.querySelector('[data-managed-files] select');s.value='once';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
-      await clickConsole(page,panel+" input[type=checkbox]");
+      await clickConsole(page,panel+" [data-files-choice]");
+      await clickConsole(page,panel+" [data-results-choice]");
       await page.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
       await clickConsole(page,panel+" button");
       await page.waitFor("document.body?.innerText.includes('联网、花费或发布')");
@@ -471,7 +472,7 @@ try {
         await nextChat(key);
         await reopened!.waitForIdle(ctx);
         const {directory} = await context({mode:"directoryPulse",projectId,revision:5});
-        const {operation,elapsedMs,projection,at,reviewed,...state}=directory.lastCommand;
+        const {operation,elapsedMs,projection,at,reviewed,kind,generation,object,before:prior,after,recheckOf,...state}=directory.lastCommand;
         assert.deepEqual(state,{status:"denied",cleanup:"not_started"});
         if (operation) assert(/^[0-9a-f]{12}$/.test(operation) && elapsedMs>=0 && (projection==="withheld" || projection==="unconfirmed"));
         assert(!existsSync(join(root,"unexpected-launch")));

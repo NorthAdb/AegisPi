@@ -1220,6 +1220,7 @@ CREATE TABLE project_receipts (
   intent_hash TEXT NOT NULL CHECK(length(intent_hash)=64),
   project_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
   action TEXT NOT NULL, created_at INTEGER NOT NULL,
+  local_object TEXT, local_before TEXT, local_after TEXT,
   local_kind TEXT, local_generation INTEGER, local_binding TEXT, recheck_of TEXT UNIQUE,
   local_hash TEXT, reviewed_at INTEGER, elapsed_ms INTEGER, projection TEXT,
   PRIMARY KEY(principal_id,scope_id,receipt),
@@ -1244,6 +1245,7 @@ BEGIN SELECT RAISE(ABORT,'local receipt required'); END;
 CREATE TRIGGER local_receipt_identity BEFORE UPDATE ON project_receipts
 WHEN OLD.receipt GLOB 'local/*' AND (
   NEW.receipt<>OLD.receipt OR NEW.intent_hash<>OLD.intent_hash OR NEW.project_id<>OLD.project_id
+  OR NEW.local_object IS NOT OLD.local_object OR NEW.local_before IS NOT OLD.local_before OR NEW.local_after IS NOT OLD.local_after
   OR NEW.local_kind IS NOT OLD.local_kind OR NEW.local_generation IS NOT OLD.local_generation
   OR NEW.local_binding IS NOT OLD.local_binding OR NEW.recheck_of IS NOT OLD.recheck_of
   OR (OLD.projection IS NOT NULL AND NEW.projection IS NOT OLD.projection)
@@ -1400,7 +1402,7 @@ CREATE TABLE continuity_grants (
   grant_id TEXT PRIMARY KEY, principal_id TEXT NOT NULL, scope_id TEXT NOT NULL REFERENCES scopes,
   scope_epoch INTEGER NOT NULL CHECK(scope_epoch>0), project_id TEXT,
   binding_id TEXT, generation INTEGER CHECK(generation>0),
-  operation TEXT NOT NULL CHECK(operation IN ('background','read','write','index','disclose','delegate','result')),
+  operation TEXT NOT NULL CHECK(operation IN ('background','read','write','index','disclose','delegate','result','directory')),
   purpose TEXT NOT NULL CHECK(purpose IN ('local','foreground','compaction')),
   read_id TEXT UNIQUE REFERENCES source_read_grants,
   disclosure_id TEXT UNIQUE REFERENCES model_disclosure_grants,
@@ -1414,12 +1416,12 @@ CREATE TABLE continuity_grants (
   CHECK((binding_id IS NULL)=(generation IS NULL)),
   CHECK((operation='background')=(binding_id IS NULL)),
   CHECK(operation NOT IN ('background','delegate','result') OR project_id IS NOT NULL),
-  CHECK((operation IN ('background','disclose','result'))=(disclosure_id IS NOT NULL)),
+  CHECK((operation IN ('background','disclose','result','directory'))=(disclosure_id IS NOT NULL)),
   CHECK((purpose='local')=(disclosure_id IS NULL)),
   CHECK((operation IN ('read','write','index'))=(read_id IS NOT NULL)),
   CHECK((operation='delegate')=(account_digest IS NOT NULL)),
   CHECK(account_digest IS NULL OR length(account_digest)=64),
-  CHECK(operation<>'result' OR purpose='foreground')
+  CHECK(operation NOT IN ('result','directory') OR purpose='foreground')
 ) STRICT;
 
 CREATE INDEX continuity_project ON continuity_grants(project_id,operation) WHERE revoked_at IS NULL;

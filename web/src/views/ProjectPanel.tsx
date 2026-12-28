@@ -4,7 +4,7 @@ import { projectPost as post, projectsChanged, useProjectRefresh, type Impact, t
 import { ProjectActivity, type SourceRestrictions } from "./ProjectActivity";
 import { ProjectHandoff } from "./ProjectHandoff";
 import { ProjectQuote } from "./ProjectQuote";
-import { projectionStatus, commandStatus } from "./ProjectFiles";
+import { OperationLabel,type Operation,projectionStatus, commandStatus } from "./ProjectFiles";
 import "./projects.css";
 
 const kinds = { progress: "进展", decision: "决定", constraint: "限制", pending: "待决", next: "下一步" };
@@ -16,7 +16,7 @@ type Entry = {
   origin: keyof typeof origins; body: string; reason: string | null; conditions: string | null;
   match: { subject: string; aliases: string[]; type: "locked" | "minimum" | "capability"; value: string; platform: string; channel: string } | null;
 };
-export type Project = Summary & { commands?:{operation:string;projection?:string;reviewed?:boolean;elapsedMs?:number;at:number;status:string;cleanup?:string;code?:number}[]; hasBackground?:boolean; entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
+export type Project = Summary & { commands?:(Operation & {operation:string;projection?:string;reviewed?:boolean;elapsedMs?:number;at:number;status:string;cleanup?:string;code?:number})[]; hasBackground?:boolean; entries: Entry[]; history: Entry[]; alertsEnabled: number; sources: SourceLink[]; impacts: Impact[] };
 type Draft = Omit<Entry, "entryId" | "version"> & { selected: boolean; entryId?: string; expectedVersion?: number };
 function split(text: string): Draft[] {
   if (!text.trim()) return [];
@@ -296,12 +296,12 @@ export function ProjectPanel({ vault, initialId, onSelect, openSource, returnLin
       </div>
       <p>{project.goal || "尚未填写目标"}</p>
       {!!project.commands?.length && <details>
-        <summary>本机命令回执 · 待核实优先，共 {project.commands.length} 条</summary>
+        <summary>本机操作回执 · 待核实优先，共 {project.commands.length} 条</summary>
         <p>请回到原对话核对命令、差异和产物。未确认退出或清理时不要重跑。</p>
         <ol>{project.commands.map(row=><li key={row.operation}>
-          {new Date(row.at).toLocaleString()} · {row.operation} · {commandStatus[row.status] ?? "待核对"}
+          {new Date(row.at).toLocaleString()} · <OperationLabel row={row}/> · {row.operation} · {commandStatus[row.status] ?? "待核对"}
           {row.elapsedMs!=null && " · "+row.elapsedMs+" ms"}
-          {row.reviewed && " · 已核对"}
+          {row.reviewed && " · 用户已核对"}
           {row.projection && " · "+(projectionStatus[row.projection] ?? "诊断交付未确认")}
           {row.code!==undefined && " · 退出码 "+row.code}
           {row.cleanup==="verified" ? " · 后代已核实" : row.cleanup==="unknown" ? " · 清理未核实" : ""}

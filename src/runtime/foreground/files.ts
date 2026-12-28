@@ -11,7 +11,7 @@ type Access = {
   root:string;
   secrets():readonly string[];
   check(name:string, path:string):void;
-  beforeWrite?():void;
+  beforeWrite?(evidence:{path:string;before?:string;after:string}):void;
   uncertain?():void;
   record(evidence:Evidence):void;
 };
@@ -147,7 +147,7 @@ export function nativeFiles(access:Access, state={created:new Map<string,string>
             before = sha256Hex(bytes.toString());
           }
           requireExact(check(actual).version===current.version);
-          access.beforeWrite?.();
+          access.beforeWrite?.({path,...(before ? {before} : {}),after:sha256Hex(content)});
           write.state = "unknown";
           const result = await base.writeFile(actual,content,ctx);
           if (result.ok) {

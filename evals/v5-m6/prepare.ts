@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { owner, type openCognitiveFixture } from "../../tests/fakes/cognitive-fixture.ts";
 
 export async function prepareProject(host: Awaited<ReturnType<typeof openCognitiveFixture>>["host"], root: string,
-  post: (endpoint: string, body: object, status?: number, extra?: object) => Promise<any>, trust='once', results=true) {
+  post: (endpoint: string, body: object, status?: number, extra?: object) => Promise<any>, trust='once', results=true,files=true) {
   const db = host.govDb;
   const {projectId} = await post("projects/save",{action:"create",receipt:"new",name:"Repair",goal:"check"});
   const {conversationId,runtimeEpoch}=await post("conversations",{slotName:"router"});
@@ -23,12 +23,12 @@ export async function prepareProject(host: Awaited<ReturnType<typeof openCogniti
   assert(names.every(name=>installed.includes(name)));
   assert(!can("read"));
   const chatKey = "local-request";
-  const selection = {projectId,revision:2,root,write:true,includeFuture:true,trust,results};
+  const selection = {projectId,revision:2,root,write:files,includeFuture:true,trust,results,files};
   const preview = {conversationId,runtimeEpoch,selection:{...selection,mode:"directoryPreview"}};
   await post("projects/context",preview,409,{"x-forwarded-for":"127.0.0.1"});
   const {directory} = await post("projects/context",preview);
   assert(directory.user && directory.interpreter);
-  const allow = {...selection,mode:"directoryAllow",read:true,disclose:true,fingerprint:directory.fingerprint};
+  const allow = {...selection,mode:"directoryAllow",read:files,disclose:files,fingerprint:directory.fingerprint};
   await post("projects/context",{conversationId,runtimeEpoch,selection:allow},409);
   return { projectId, conv, conversationId, runtimeEpoch, id, can, names, chatKey, selection, allow };
 }

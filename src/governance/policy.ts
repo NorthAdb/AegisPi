@@ -71,10 +71,10 @@ export function registerWorkspaceAuthority(db: DatabaseSync, authority: Workspac
   workspaceAuthorities.set(db, authority);
 }
 
-export function managedAccess(db:DatabaseSync, id:Identity, target:VaultDestination|undefined, now:number, writing=false) {
+export function managedAccess(db:DatabaseSync, id:Identity, target:VaultDestination|undefined, now:number, writing=false,contextOnly=false) {
   const validate = workspaceAuthorities.get(db)?.validateDirectory;
   const src = managedRecord(db,id.runtimeEpoch,id.conversationId);
-  if (src && validate) return directoryAccess(db,id,src,target,now,validate,writing);
+  if (src && validate) return directoryAccess(db,id,src,target,now,validate,writing,contextOnly);
 }
 
 export function bindDirectory(db:DatabaseSync, owner:{principalId:string;scopeId:string}, projectId:string, revision:number,
@@ -84,7 +84,7 @@ export function bindDirectory(db:DatabaseSync, owner:{principalId:string;scopeId
   const grant = grantDirectory(db,id,projectId,revision,choice,now);
   recordSourceInTx(db,{...id,...grant,sourceType:"managed_directory",sourceId:projectId,
     versionRef:grant.contentDigest,title:"",now});
-  if (!managedAccess(db,id,choice.target,now,choice.write)) throw Error("directory_changed");
+  if (!managedAccess(db,id,choice.target,now,choice.write,!!choice.local)) throw Error("directory_changed");
 }
 
 export function ordinaryProject(db: DatabaseSync, fields:string[]) {
@@ -696,10 +696,10 @@ function collectRecordedSourceReadAuthority(
   const now = params.now ?? Date.now();
   if (isManagedSource(src.source_type)) {
     const access = managedAccess(db,{principalId:params.principalId,scopeId:params.scopeId,
-      conversationId:src.conversation_id,runtimeEpoch:src.runtime_epoch},params.vaultDestination,now);
+      conversationId:src.conversation_id,runtimeEpoch:src.runtime_epoch},params.vaultDestination,now,false,src.source_type!=="native_file");
     const parent = managedRecord(db,src.runtime_epoch,src.conversation_id);
     let validFile = false;
-    let choice = access?.pin.disclose;
+    let choice = src.source_type==="managed_directory" && access?.pin.local ? access.pin.local.directory : access?.pin.disclose;
     let disclosure = access?.disclosureId;
     if (access && parent) {
       if (src.source_type==="managed_directory") validFile = src.record_id===parent.record_id;

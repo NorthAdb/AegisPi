@@ -2729,7 +2729,7 @@ export class AegisHostRuntime {
           type:"input",content:durableContent,requestId:cmd.pi_request_id,
           whenBusy:lease ? "reject" : whenBusy,
         }, BACKGROUND_CONTEXT, (id) => {
-          if (lease) lease.place(Number(id),()=>this.canUseTool(conversationId,"read"),bind);
+          if (lease) lease.place(Number(id),()=>this.canUseTool(conversationId,"shell"),bind);
           else bind();
         });
       } catch (error) {

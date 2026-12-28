@@ -16,7 +16,7 @@ function prefix(epoch:string,conversation:string) {
 // launch state from the latest message, PID or a completed model turn.
 export function latestLocalCommand(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
   const row = db.prepare(`SELECT * FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
-    AND action<>'local_file_verified' AND receipt GLOB ? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
+    AND local_kind='shell' AND receipt GLOB ? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
     .get(id.principalId,id.scopeId,projectId,prefix(id.runtimeEpoch,id.conversationId)+"*");
   if (!row) return;
   return describe(row);
@@ -25,17 +25,23 @@ export function latestLocalCommand(db:DatabaseSync,id:ProjectOwner & {runtimeEpo
 export function projectCommands(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   return db.prepare(`SELECT *,(${needsReview}) AS unresolved FROM project_receipts
     WHERE principal_id=? AND scope_id=? AND project_id=? AND receipt GLOB 'local/*'
-    AND action<>'local_file_verified' ORDER BY unresolved DESC,created_at DESC,rowid DESC LIMIT 20`).all(owner.principalId,owner.scopeId,projectId)
+    ORDER BY unresolved DESC,created_at DESC,rowid DESC LIMIT 20`).all(owner.principalId,owner.scopeId,projectId)
     .map(describe);
 }
 
 const uncertain = "(action='local_unknown' OR action GLOB 'local_unknown_*' OR action GLOB 'local_*_unknown*')";
-const needsReview = `reviewed_at IS NULL AND ((action='local_exited_verified/0' AND coalesce(projection,'withheld')='withheld') OR ${uncertain} OR
+const outstanding = `reviewed_at IS NULL AND ((action='local_exited_verified/0' AND coalesce(projection,'withheld')='withheld') OR ${uncertain} OR
   (action NOT IN ('local_pending','local_file_verified','local_exited_verified/0') AND action NOT GLOB 'local_denied_*'))`;
 
+const needsReview = outstanding+` AND NOT EXISTS (
+  SELECT 1 FROM project_receipts successor WHERE successor.recheck_of=project_receipts.receipt
+    AND successor.action='local_exited_verified/0' AND successor.projection='prepared')`;
+
 function describe(row:Record<string,unknown>) {
-  return {operation:String(row.receipt).slice(-12),at:Number(row.created_at),
-    elapsedMs:row.elapsed_ms ?? undefined,projection:row.projection ?? "unconfirmed",
+  return {kind:row.local_kind,generation:row.local_generation,object:row.local_object,
+    before:row.local_before,after:row.local_after,recheckOf:row.recheck_of ? String(row.recheck_of).slice(-12) : undefined,
+    operation:String(row.receipt).slice(-12),at:Number(row.created_at),
+    elapsedMs:row.elapsed_ms ?? undefined,projection:row.local_kind==="shell" ? row.projection ?? "unconfirmed" : undefined,
     reviewed:row.reviewed_at!=null,...commandState(String(row.action))};
 }
 
@@ -43,18 +49,19 @@ function unresolved(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   const row=db.prepare(`SELECT * FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
     AND receipt GLOB 'local/*' AND ${needsReview}
     ORDER BY ${uncertain} DESC,created_at,rowid LIMIT 1`).get(owner.principalId,owner.scopeId,projectId);
-  return row && {receipt:String(row.receipt),...describe(row),confirmation:sha256Hex(canonicalJson([row.receipt,row.action,row.intent_hash]))};
+  return row && {binding:row.local_binding,receipt:String(row.receipt),...describe(row),confirmation:sha256Hex(canonicalJson([row.receipt,row.action,row.intent_hash]))};
 }
 
 export function pendingReview(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
   const row=unresolved(db,owner,projectId);
   if (!row) return;
-  const {receipt,...review}=row;
+  const {receipt,binding,...review}=row;
   return review;
 }
 
-export function acknowledgeLocal(db:DatabaseSync,owner:ProjectOwner,projectId:string,confirmation:unknown) {
+export function acknowledgeLocal(db:DatabaseSync,owner:ProjectOwner,projectId:string,confirmation:unknown,binding?:{id:string;generation:number}) {
   const row=unresolved(db,owner,projectId);
+  if (binding && (binding.id!==row?.binding || binding.generation!==row?.generation)) return false;
   if (!row || row.confirmation!==confirmation || db.isTransaction) return false;
   return db.prepare(`UPDATE project_receipts SET reviewed_at=? WHERE principal_id=? AND scope_id=? AND project_id=?
     AND receipt GLOB 'local/*' AND receipt=? AND ${needsReview}`)
@@ -62,6 +69,7 @@ export function acknowledgeLocal(db:DatabaseSync,owner:ProjectOwner,projectId:st
 }
 
 function commandState(action:string) {
+  if (action==="local_file_verified") return {status:"file_verified"};
   const match = /^local_(exited|denied|revoked|closed|timeout|cancelled|unknown)_(verified|unknown|not_started)(?:\/(-?\d+))?$/.exec(action);
   if (!match) return {status:action==="local_pending" ? "not_started" : "unknown"};
   return {status:match[1]!,cleanup:match[2],code:match[3]===undefined ? undefined : Number(match[3])};
@@ -74,7 +82,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
   const key = prefix(runtimeEpoch,conversationId)+sha256Hex(canonicalJson([taskId,callId]));
   const digest = sha256Hex(canonicalJson(intent));
   const fingerprint=repeat ? sha256Hex(canonicalJson(repeat)) : null;
-  const {binding,name}=intent as {binding?:{generation:number;id:string};name?:string};
+  const {binding,name,evidence}=intent as {evidence?:{path:string;before?:string;after:string};binding?:{generation:number;id:string};name?:string};
   const id = [principalId,scopeId,key];
   function status() {
     const row = db.prepare("SELECT project_id,intent_hash,action FROM project_receipts WHERE principal_id=? AND scope_id=? AND receipt=?")
@@ -92,8 +100,8 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
     key,status,
     admit() {
       if (db.isTransaction) return false;
-      return db.prepare(`INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at,local_hash,local_kind,local_generation,local_binding,recheck_of)
-        SELECT ?,?,?,?,project_id,state_revision,'local_pending',?,?,?,?,?,? FROM projects
+      return db.prepare(`INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at,local_hash,local_kind,local_generation,local_binding,recheck_of,local_object,local_before,local_after)
+        SELECT ?,?,?,?,project_id,state_revision,'local_pending',?,?,?,?,?,?,?,?,? FROM projects
         WHERE principal_id=? AND scope_id=? AND project_id=? AND status='active' AND vault_binding IS NULL
         AND coalesce((SELECT total FROM local_receipt_counts WHERE project_id=projects.project_id),0)=
           (SELECT count(*) FROM project_receipts WHERE project_id=projects.project_id AND receipt GLOB 'local/*')
@@ -105,7 +113,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
         AND NOT EXISTS (SELECT 1 FROM project_receipts r WHERE r.project_id=projects.project_id
           AND r.scope_id=projects.scope_id AND r.principal_id=projects.principal_id AND r.receipt GLOB 'local/*'
           AND r.reviewed_at IS NULL AND (${uncertain} OR
-            (r.local_hash=? AND ${needsReview} AND r.receipt IS NOT ?
+            (r.local_hash=? AND ${outstanding} AND r.receipt IS NOT ?
               AND NOT EXISTS (SELECT 1 FROM project_receipts successor WHERE successor.recheck_of=r.receipt
                 AND successor.action='local_exited_verified/0' AND successor.projection='prepared'))))
         AND NOT EXISTS (SELECT 1 FROM conversation_sources s JOIN conversation_sources parent
@@ -116,6 +124,7 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object, r
                 AND r.action GLOB 'local_exited_verified/*'))
         ON CONFLICT DO NOTHING`)
         .run(...id,digest,Date.now(),fingerprint,name ?? "shell",binding?.generation ?? null,binding?.id ?? null,recheck ?? null,
+          evidence?.path ?? fingerprint?.slice(0,12) ?? null,evidence?.before?.slice(0,12) ?? null,evidence?.after.slice(0,12) ?? null,
           principalId,scopeId,projectId,recheck ?? null,recheck ?? null,fingerprint,binding?.id ?? null,binding?.generation ?? null,
           fingerprint,recheck ?? null).changes===1;
     },
