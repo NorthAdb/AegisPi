@@ -63,7 +63,7 @@ async function spawnConsoleHost(opts: {
       "--console-token",
       opts.consoleToken,
       ...(opts.connectorsConfigPath ? ["--connectors-config", opts.connectorsConfigPath] : []),
-      ...(opts.taskLimitMu ? ["--task-limit-mu", String(opts.taskLimitMu)] : []),
+      ...(opts.taskLimitMu !== undefined ? ["--task-limit-mu", String(opts.taskLimitMu)] : []),
     ],
     {
       stdio: ["pipe", "pipe", "pipe"],
@@ -889,7 +889,9 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
     assert.ok(resumed, "An existing synthetic model checkpoint must continue on its original provider after apply");
 
     const setupDataDir = path.join(rootDir, "setup-only-host");
-    setupHost = await spawnConsoleHost({ dataDir: setupDataDir, consoleToken, taskLimitMu: 1, env: {} });
+    // The local nightly memory scan also reserves one microdollar before settling at zero.
+    // Exclude both paths and still require the model bound to exceed the original one-unit cap.
+    setupHost = await spawnConsoleHost({ dataDir: setupDataDir, consoleToken, taskLimitMu: 0, env: {} });
     await browserLogin(setupHost.baseUrl);
     await cdp.evalJs(`document.querySelector('[data-action="new-conversation"]').click()`);
     await cdp.waitFor(`document.querySelector('[data-settings-dialog]') !== null`, 10_000);
@@ -913,7 +915,8 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
       const timeout = performance.now() + 15_000;
       while (performance.now() < timeout && budgetDenials === 0) {
         budgetDenials = Number(readDb.prepare(`SELECT count(*) AS n FROM audit_events
-          WHERE event_type = 'budget_denied' AND json_extract(details_json, '$.code') = 'task_budget_exceeded'`).get()?.["n"]);
+          WHERE event_type = 'budget_denied' AND json_extract(details_json, '$.code') = 'task_budget_exceeded'
+            AND json_extract(details_json, '$.upperMu') > 1`).get()?.["n"]);
         if (budgetDenials === 0) await new Promise((resolve) => setTimeout(resolve, 100));
       }
       reservations = Number(readDb.prepare("SELECT count(*) AS n FROM budget_reservations").get()?.["n"]);
@@ -962,7 +965,8 @@ export async function runGovernanceBrowser(opts?: { dataDir?: string; evidenceDi
             SELECT 1 FROM audit_events WHERE seq > ? AND event_type = 'budget_denied'
               AND json_extract(details_json, '$.conversationId') = ?
               AND json_extract(details_json, '$.code') = ?
-          `).get(before, id, expectedDenial));
+              AND (? <> 'task_budget_exceeded' OR json_extract(details_json, '$.upperMu') > 1)
+          `).get(before, id, expectedDenial, expectedDenial));
           if (!denied) await new Promise((resolve) => setTimeout(resolve, 100));
         }
         assert.ok(denied, `Expected ${expectedDenial} for synthetic conversation ${id}`);
