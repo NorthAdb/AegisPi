@@ -1,5 +1,7 @@
 # AegisPi v4.1 系统架构
 
+> v5 分支请先看[候选说明与验证范围](../planning/V5-M8-RESULTS.md)和[全新安装与配对恢复](../planning/V5-INSTALLATION.md)。以下保留 v4 记录。
+
 [项目首页](../../README.md) · [使用指南](GUIDE.md) · [设计决议](../README.md#架构决策) · [测试入口](../../tests/README.md)
 
 本文按 [v4.1.0](CHANGELOG.md#v410) 的实现说明。设计取舍见[产品设计与取舍](AEGISPI-V4-MASTER-BLUEPRINT.md)，需要修改代码时查[开发手册](DEVELOPMENT.md)。

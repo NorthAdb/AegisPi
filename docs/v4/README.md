@@ -6,7 +6,7 @@
 
 ## 当前任务
 
-**在 v5 分支接手时**，先看[任务书](../planning/V5-IMPLEMENTATION.md)和 [M8 交接](../planning/V5-M8-ACCEPTANCE.md#handoff)。M0–M7 的[专项记录](../planning/V5-IMPLEMENTATION.md#record)按原时点理解。[M7.5 V30](../planning/V5-M75-CLOSURE.md#v30)与 [M7.6 最终 B1–B3](../planning/V5-M76-REVIEW.md#m76-final-b)已本地签收。当前使用[全新安装与同构建恢复](../planning/V5-INSTALLATION.md)，可信本机按 [0035](../adr/0035-trusted-local-execution.md)默认关闭。M8 仅完成方案，原生 Linux 留给后续 Actions。真实模型、跨周、推送和 PR 均未启动。
+**在 v5 分支接手时**，先看[任务书](../planning/V5-IMPLEMENTATION.md)和 [M8 交接](../planning/V5-M8-ACCEPTANCE.md#handoff)。M0–M7 的[专项记录](../planning/V5-IMPLEMENTATION.md#record)按原时点理解。[M7.5 V30](../planning/V5-M75-CLOSURE.md#v30)与 [M7.6 最终 B1–B3](../planning/V5-M76-REVIEW.md#m76-final-b)已本地签收。当前使用[全新安装与同构建恢复](../planning/V5-INSTALLATION.md)，可信本机按 [0035](../adr/0035-trusted-local-execution.md)默认关闭。[M8 候选](../planning/V5-M8-RESULTS.md)已进入本机与草稿 PR 验证。真实模型及自然跨周尚未开始。
 
 **v4.1.1 独立维护**　[在途撤权 ADR-0026](../adr/0026-in-flight-revocation.md) 已采纳。[维护任务书](V4.1.1-IMPLEMENTATION.md)列出[三批实施](V4.1.1-IMPLEMENTATION.md#batches)与[验收矩阵](V4.1.1-IMPLEMENTATION.md#acceptance)。[原始交接记录](V4.1.1-GEMINI-HANDOFF.md)保留审计前状态。[PR #10](https://github.com/NorthAdb/AegisPi/pull/10) 已合入 v4，发行基线仍为 v4.1.0。
 

@@ -1,5 +1,7 @@
 # v4 开发与验收手册
 
+> v5 分支请先看[候选说明与验证范围](../planning/V5-M8-RESULTS.md)和[全新安装与配对恢复](../planning/V5-INSTALLATION.md)。以下保留 v4 记录。
+
 [当前任务](README.md) · [源码与架构](ARCHITECTURE.md) · [按功能运行测试](../../tests/README.md) · [架构决策](../README.md#架构决策)
 
 ## 从一次修改开始

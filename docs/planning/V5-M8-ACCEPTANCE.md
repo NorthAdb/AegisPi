@@ -1,6 +1,6 @@
 # AegisPi v5.0 · M8 最终候选验收方案
 
-**状态　A、B、C 已裁决，M8 待新会话启动。** 本文是[实施任务书 M8](V5-IMPLEMENTATION.md#m8)的执行附录。本次[用户裁决](#handoff)已采纳六批、取样与预算方案，先完成无需真实模型的工作。没有固定候选、开始跨周计时、取用留出题、调用真实模型或触发远程作业。首版验收范围仍以任务书、[验收索引](V5-IMPLEMENTATION.md#checks)和已采纳 ADR 为准。
+**状态　A、B、C 已裁决，[M8 正在执行](V5-M8-RESULTS.md)。** 本文是[实施任务书 M8](V5-IMPLEMENTATION.md#m8)的执行附录。本次[用户裁决](#handoff)已采纳六批、取样与预算方案，先完成无需真实模型的工作。方案交接时尚未固定候选、开始跨周计时、取用留出题、调用真实模型或触发远程作业。首版验收范围仍以任务书、[验收索引](V5-IMPLEMENTATION.md#checks)和已采纳 ADR 为准。
 
 [起点](#baseline) · [顺序](#order) · [冻结候选](#candidate) · [工程验收](#engineering) · [Actions](#ci) · [真实任务](#live) · [费用](#budget) · [跨周](#week) · [复核与放行](#signoff) · [授权与交接](#handoff)
 
