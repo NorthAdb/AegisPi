@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, statSync, symlinkSync } from "node:fs";
+import { backup, DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -243,13 +244,18 @@ try {
     assert.equal((await info()).results,false);
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
     assert.equal((await fake.stats()).totalPhysicalRequests,before);
-    // Corruption only in this disposable fixture after the final HTTP request.
-    const missing=db.prepare("SELECT source_id FROM conversation_sources WHERE source_type='local_command' LIMIT 1").get()!.source_id!;
-    const remove=()=>db.prepare("DELETE FROM project_receipts WHERE receipt=?").run(missing);
-    assert.throws(remove,/local receipt required/);
-    db.exec("DROP TRIGGER local_receipt_delete");
-    assert.equal(remove().changes,1);
-    assert(!localOperation(db,{...owner,projectId,runtimeEpoch,conversationId,taskId:"new",callId:"new"},{}).admit());
+    // Keep the live pair intact for the independent schema check on shutdown.
+    const snapshot=join(dir,"missing-receipt.sqlite");
+    await backup(db,snapshot);
+    const copy=new DatabaseSync(snapshot);
+    try {
+      const missing=copy.prepare("SELECT source_id FROM conversation_sources WHERE source_type='local_command' LIMIT 1").get()!.source_id!;
+      const remove=()=>copy.prepare("DELETE FROM project_receipts WHERE receipt=?").run(missing);
+      assert.throws(remove,/local receipt required/);
+      copy.exec("DROP TRIGGER local_receipt_delete");
+      assert.equal(remove().changes,1);
+      assert(!localOperation(copy,{...owner,projectId,runtimeEpoch,conversationId,taskId:"new",callId:"new"},{}).admit());
+    } finally { copy.close(); }
     console.log("PASS receipt deletion denied and missing source fails closed");
   } finally {await app.close();}
 } finally {await fake.stop();rmSync(root,{recursive:true,force:true});}
