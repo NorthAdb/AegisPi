@@ -556,10 +556,12 @@ jobs:
       - *cjk
       - *check-fixtures
       - name: 核对原生工具和检出树
+        shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           git rev-parse HEAD 'HEAD^{tree}'
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [ "$RUNNER_OS" = Windows ]; then python --version; else python3 --version; fi
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw "Wrong checkout" }
+          if ($IsWindows) { python --version } else { python3 --version }
           javac -version
           java -version
           node tests/check.ts v5-m0 --run
@@ -567,12 +569,16 @@ jobs:
         shell: pwsh
         run: node tests/check.ts v41 --run
       - name: Windows 本机管理与配对备份
+        shell: pwsh
         if: runner.os == 'Windows'
         run: node tests/runtime/operations.ts
       - name: 串行执行 v5 自足增量
+        shell: pwsh
         run: node tests/check.ts v5-ci --run
       - name: 复验撤权、取消与中断恢复
+        shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node tests/runtime/in-flight-revocation-batch1.ts
           node tests/runtime/in-flight-revocation-batch2.ts
           node tests/runtime/in-flight-revocation-batch3.ts
@@ -583,6 +589,7 @@ jobs:
           node evals/v5-m7/host-recovery.ts
       - name: Linux 实际浏览器与受管计算上限
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           export AEGISPI_BROWSER_EXE="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           "$AEGISPI_BROWSER_EXE" --version
