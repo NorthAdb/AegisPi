@@ -91,9 +91,15 @@ export async function openCognitiveFixture(dataDir: string, vaultRoot: string, b
     consoleTokens: { observer: tokens.observer } });
   return { host, cognitive, closeWeb: web.close, origin: web.baseUrl, server: web.server,
     async tick(now: number) { time = now; await cognitive.pollRadar(); },
-    async close() {
+    async close(disconnectBrowser = false) {
       await cognitive.stop();
-      try { await web.close(); } finally { await host.close(); }
+      try {
+        const stopped = web.close();
+        // A reused Chromium profile may retain a socket to the previous origin.
+        // Only disconnect after the fixture has stopped accepting connections.
+        if (disconnectBrowser && "closeAllConnections" in web.server) web.server.closeAllConnections();
+        await stopped;
+      } finally { await host.close(); }
     },
   };
 }

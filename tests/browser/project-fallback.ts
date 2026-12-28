@@ -139,7 +139,7 @@ try {
         assert.equal(db.prepare("SELECT count(*) n FROM project_sources WHERE detached_at IS NOT NULL").get()?.n,2);
         assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
       }
-    } finally { await fixture.close(); }
+    } finally { await fixture.close(true); }
   }
   assert.equal((await fake.stats()).totalPhysicalRequests,0);
   console.log("PASS GEM-005 A/B/A, two projects, replay, manual relink, 0 calls");
@@ -298,7 +298,7 @@ try {
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
     console.log("PASS GEM-028 two tabs, new entry retry, stale correction blocked and unchanged target retried, 0 calls");
-  } finally { second?.close(); await drafts.close(); }
+  } finally { second?.close(); await drafts.close(true); }
 
   mkdirSync(path.join(root,"vault"));
   const detached = await openCognitiveFixture(path.join(root,"detached"),path.join(root,"vault"),fake.baseUrl,
@@ -329,7 +329,7 @@ try {
     await click("[data-action=logout]");
     await cdp.waitFor("!!document.querySelector('[data-login-token]')");
     console.log("PASS detached, observer denied then granted, isolated project, conversation only, 0 calls");
-  } finally { await detached.close(); }
+  } finally { await detached.close(true); }
 
   const vault = new HostCredentialVault();
   const router = "fallback-router", summary = "fallback-summary";
