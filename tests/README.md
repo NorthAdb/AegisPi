@@ -1,6 +1,6 @@
 # 按功能运行测试
 
-**v5 接续。** 下列命令描述现有检出。M7.5 [批 1](../docs/planning/V5-IMPLEMENTATION.md#m751-evidence)将 follow 汇总的候选终点独立固定为 v26，保留 v22、v23 历史输入和失败时的版本断言。旧版支持和测试入口尚未移除。后续按[门禁映射](../docs/planning/V5-IMPLEMENTATION.md#coverage)先迁当前独有断言，按[同构建恢复](../docs/planning/V5-IMPLEMENTATION.md#rollback)验证，随入口变更同步更新本指南。旧锁与跨版命令用于追查原始证据，不作为新装候选的升级要求。
+**v5 接续。** [批 3、4](../docs/planning/V5-IMPLEMENTATION.md#m754)后只验证[当前安装格式和同构建恢复](../docs/planning/V5-INSTALLATION.md)。历史验收按原提交查阅。
 
 在仓库根运行 `node tests/check.ts` 查看分组。只给组名会显示实际命令，追加 `--run` 执行。单个脚本也可直接用 Node 启动。先在完整 Git 检出中安装锁定依赖。
 
@@ -18,23 +18,11 @@ node tests/wiki/approval.ts
 
 Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行。涉及页面时先构建 web。所有默认入口用合成数据。不要在测试中连接个人 Vault 或注入真实凭据。
 
-## v5 M0 旧版对照
+## v5 合成对照、打开边界与安装
 
-只在 [M0 的检出](../docs/planning/V5-IMPLEMENTATION.md#m0)中运行 `node tests/check.ts v5-m0 --run`。使用原锁、1.10.0 和空的专用临时目录（Windows 设 TMP 和 TEMP，Linux 设 TMPDIR）。先按上文安装构建，并确认 PATH 以锁定工具目录开头。快速检查还需历史归档提交 `1c6623c`。完整克隆如缺此对象，从已有归档分支补齐。
-
-环境检查核对两份锁文件和安装包，判定器生成公开合成输入并自测，最后启动回环替身并保留配对样本。输出目录见控制台。只将单题目录副本和对应题面交给被测端。原始目录包含答案、故障副本及只读备份，禁止作为工作目录或提交入库。旧 SDK 验备会执行迁移检查。每次先复制只读备份到独立可写目录，再用副本验备和恢复到空目录，保留旧程序和原件。
-
-## v5 M1 打开保护和 SDK 升级
-
-新检出构建后运行 `node tests/check.ts v5-m1 --run`。使用隔离的临时目录、回环替身及拦截传输。打开探针记录真实 SDK 入口，Linux 正常关闭另有一次检查点打开。跨版本对照另外串行运行以下三条，两个占位符分别换成可信的 M0 原锁独立安装路径和本机 M0 输出的合成配对目录。测试会加载旧目录的代码，禁止传入外部来源。
-
-```text
-node evals/v5-m1/catalog.ts "<旧检出>"
-node evals/v5-m1/import.ts "<旧检出>" "<合成配对目录>"
-node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
-```
-
-历史恢复测试从 Git 中提取 `f338752` 并按旧锁单独安装，需完整历史及对应的 npm 缓存或安装源。旧版本先在隔离目录到 v25，随后通过[显式导入](../docs/v4/OPERATIONS.md#upgrade)交给 1.12.0。只把合成中断目录留作本地证据。
+- `node tests/check.ts v5-m0 --run` 保留 H1 独立判题。旧锁对照只在[历史记录](../docs/planning/V5-IMPLEMENTATION.md#m0)查阅。
+- `node tests/check.ts v5-m1 --run` 包括目录、存储打开、缺价、线协议、SDK 和撤权检查。`node evals/v5-m1/open.ts` 独立记录上游打开次数、崩溃 WAL、错配和重复恢复。
+- `node tests/governance/installation.ts` 验当前结构、错代、调包、同代水位回退和三处真实进程中断。Windows 管理入口另跑 `node tests/runtime/operations.ts`，Linux 使用 `node tests/runtime/posix-management.ts`。管理脚本只在隔离检出和合成环境运行。
 
 ## v5 M2 前台单命令保护
 
@@ -48,12 +36,11 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 ## v5 M3–M7.5 回归选择
 
-**M7.5 批 2。** `v5-m7` 和 `v5-ci` 共用的第五项 `node evals/v5-m7/continuation.ts` 连续制造两个失败，核对旧键拒绝、并发去重、终态和替身实收。第四项 host-recovery 还在第二次重开后实际提交继续和新输入，验证一次委托不复活。Web 构建后，分别给这两条独立命令追加 `--browser`，核对连点、迟到响应、断线重连，以及本机结果未知时的提示与草稿。另跑 `node evals/v5-m6/host.ts --browser` 验证慢回执、前台续期、关页和启动后停止。只使用独立合成环境，详见[批 2 记录](../docs/planning/V5-IMPLEMENTATION.md#m752d)。
+**M7.5 批 2。** 两个分组 `v5-m7` 和 `v5-ci` 共用 M7 清单。其中第六项 `node evals/v5-m7/continuation.ts` 连续制造两个失败，核对旧键拒绝、并发去重、终态和替身实收。第五项 host-recovery 还在第二次重开后实际提交继续和新输入，验证一次委托不复活。Web 构建后，分别给这两条独立命令追加 `--browser`，核对连点、迟到响应、断线重连，以及本机结果未知时的提示与草稿。另跑 `node evals/v5-m6/host.ts --browser` 验证慢回执、前台续期、关页和启动后停止。只使用独立合成环境，详见[批 2 记录](../docs/planning/V5-IMPLEMENTATION.md#m752d)。
 
 从[任务书对应批次](../docs/planning/V5-IMPLEMENTATION.md#batches)选已有入口，逐批核对 [V25–V30](../docs/planning/V5-IMPLEMENTATION.md#checks)。V 编号是验收条件，不是新增脚本或分组名。提交前查实际脚本、命令行参数、当前版本和清单，按授权串行运行。暂未接入的入口记录缺测。
 
-- **M3** 先看[v25 起点与 v26 目标](../docs/planning/V5-IMPLEMENTATION.md#m3-check)。治理版本用生成该副本的程序判定。见[双库切换](../docs/planning/V5-PROPOSAL.md#fig8a)与[撤销后重授](../docs/planning/V5-PROPOSAL.md#fig5a)。桥接旧备份应保持 v25，导入后的当前目标才是 v26。脚本默认目标、起点表和控制器参数须一致，单独验证 `26 25` 与历史 16→17。保留 `projects.ts` 原 24→25 中断点并另验 25→26 事务回滚。仅通过治理迁移不能签收 SDK 交叉恢复。
-- **M3 本地专项** 用独立临时目录运行 `node tests/check.ts v5-m3 --run`，串行执行治理中断、[独立许可](../evals/v5-m3/choices.ts)和三组在途撤权。后两组含项目嵌套与重启反例。独立许可首行输出合成目录，复核预留、原选择和来源后按本轮目录归属处理。旧版中断用 `node tests/runtime/in-flight-revocation-batch3.ts --from-v25 OLD` 单跑，OLD 为原锁隔离检出，跳过仅 v26 才有的项目选择。配对导入、升级矩阵和[复核记录](../docs/planning/V5-IMPLEMENTATION.md#m3a-evidence)另计。
+- **M3** 在独立临时目录运行 `node tests/check.ts v5-m3 --run`，覆盖项目约束、选择、撤权、重授及故障恢复。
 - **[M4a](../docs/planning/V5-IMPLEMENTATION.md#m4a) 与 M4b** 用旧范围重启和新范围作对照，捕获真实工具集合、发现后下一轮、脚本子集、Web 原因及命中数。先允许加载，随后撤销或禁用，复验按名、嵌套、后台和恢复。项目从用户操作到实收核对进展、待办、下一步的版本与撤权，不能只用 `seam.ts` 注入通过。
 - **[M5](../docs/planning/V5-IMPLEMENTATION.md#trim5)** 分开测纯计算、关闭和旧只读桥接。用短文本、多行、超限、图片和中断核查临时目录、写入及可回读路径。受管普通提交不进入 Docker，单列旧参数、隔离导入与控制台身份。
 - **[M6](../docs/planning/V5-IMPLEMENTATION.md#trim6)** 原生工具逐项核对文件身份、实际字节与 F2 反例。用真实测试程序输出补 M2 夹具，区分首次命令、未知效果恢复、用户明确复跑。观察实际启动、后代状态与结果接收方。
@@ -62,11 +49,11 @@ node tests/runtime/in-flight-revocation-batch3.ts --from-v25 "<旧检出>"
 
 **M4 项目接续。** 依次运行 `node tests/governance/project-store.ts`、`node tests/governance/project-sources.ts`、`node tests/governance/project-http.ts`、`node tests/runtime/project-disclosure.ts`。最后一项内含两进程、跨 8 天受控时钟与回环请求实收，仍需另验自然跨周。构建 web 后串行跑 `node tests/browser/project-fallback.ts` 和 `node tests/browser/projects.ts`，覆盖持续选择、双标签草稿、旧临时确认和撤权。沿用 v41 分组，故障点不同的原句、回放、记忆和 Vault 用例见下文。
 
-**M4 起的自足增量。** `node tests/check.ts v5-ci --run` 只执行 M1 的打开、缺价、线协议，M2 准入和回收，M3 选择、M5 文件与两版对账、M6 原生文件与前台修复、M7 长循环和压缩。长模式包含 M6 宿主修复，增量组省去同条件的短模式。与双端 v41 作业串行衔接，独立旧锁和配对输入仍须单验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
+**M4 起的自足增量。** `node tests/check.ts v5-ci --run` 执行 M1 的模型目录、打开、缺价、线协议，M2 准入和回收，M3 选择、M5 文件与两版对账、M6 原生文件与前台修复、M7 长循环和压缩。长模式包含 M6 宿主修复，增量组省去同条件的短模式。与双端 v41 作业串行衔接，同构建配对另验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
 
 M7 浏览器验收先构建 web。单跑 `node tests/browser/workspace-and-memory.ts --evidence-dir <隔离目录>`，目检窄屏引用、权限和结果，核对断网重连前后的草稿及请求数。再分别执行 settings-refresh（空模型首发及本地浏览）和 in-flight-revocation（在途撤权与新轮）。
 
-M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的可信独立旧锁目录，不占原九组的名额。在旧版摘要请求抵达回环替身后强杀子进程，旧程序备份并验备，新程序恢复至空目录。核对原预留、唯一的新摘要及再开零增量。临时目录 m7-cross-* 留供只读复核。
+M7 的 `node evals/v5-m7/compact-recovery.ts` 在同一构建内核对崩溃后的压缩、实际请求数、摘要与账本。
 
 **M7 专项。** 继承 M6 隔离要求，运行 `node tests/check.ts v5-m7 --run`。第一项复用 M6 宿主并追加 --long，先核对 12 页与真实修复，再停心跳、注销、重复读取、交替读改错误和连续分页触顶。第二项用回环替身和 Durable 压缩，检查手动、阈值、HTTP 413 自动压缩及再次 413 停止、摘要拒绝及在途撤权、HTTP 400 拒绝自动重试、显式恢复、中断、排队与重开。仅用宿主保留的 413 状态识别请求体过大，400 仍需显式恢复。第三项复用关注 HTTP 夹具，分委托前、研究在途授权、记住委托、关注在途撤销和撤销后五组核对研究、关注的实际工具、请求、费用和无本机派发。第四项在隔离宿主子进程内观察本机测试占位前、占位后、子程序启动后、回执已提交四个切点，退出 71 后各重开两次。读取会话实时状态再核对运行终态，断言没有追加模型请求或重复命令。真实缓存、跨版中断另计。Web 构建后按平台单跑 Windows `node tests/runtime/operations.ts` 或 Linux `node tests/runtime/posix-management.ts`。真实浏览器另跑下述 --browser，以及 sidebar、manual-stop、governance-console。详见 [M7 阶段记录](../docs/planning/V5-IMPLEMENTATION.md#m7-evidence)。
 
@@ -74,13 +61,13 @@ M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的�
 
 **M5 专项。** `node tests/check.ts v5-m5 --run` 串行执行文件、两版对账、旧桥接和工具图片。合成目录在普通工作树根下临时创建，须避开隐藏目录、浏览器资料与宿主数据目录。用 `node tests/runtime/code-mode.ts --limits` 实测堆、30 秒上限和启动后取消。构建 web 后可另跑 `node evals/v5-m5/report.ts --browser` 核对产物及引用。旧 Docker 路径单独使用 `npm run test:workspace` 与 `node tests/check.ts docker --run`。不以替身成绩代替真实模型验收。
 
-**怎样确认 v5 专项真的跑了。** 先用 `node tests/check.ts v5-m1`、`node tests/check.ts v5-m2`、`node tests/check.ts v5-m3` 查看本检出命令，不带 `--run` 只列清单。对照[候选覆盖](../docs/planning/V5-IMPLEMENTATION.md#coverage)与实际作业日志。M3b 时点三组中撤权 batch1–3 有重叠，`v41` 和完整回归也不能替代全部 v5 专项。相同命令换平台、旧锁、参数或故障点需分别验证。用 [AC-17、AC-18](../docs/planning/V5-IMPLEMENTATION.md#cost-map) 核对入口、参数、独立断言、失败与未跑数。历史阶段停止扩建不等于批准删除回归。
+**怎样确认 v5 专项真的跑了。** 先用 `node tests/check.ts v5-m1`、`node tests/check.ts v5-m2`、`node tests/check.ts v5-m3` 查看本检出命令，不带 `--run` 只列清单。对照[候选覆盖](../docs/planning/V5-IMPLEMENTATION.md#coverage)与实际作业日志。M3b 时点三组中撤权 batch1–3 有重叠，`v41` 和完整回归也不能替代全部 v5 专项。相同命令换平台、参数或故障点需分别验证。用 [AC-17、AC-18](../docs/planning/V5-IMPLEMENTATION.md#cost-map) 核对入口、参数、独立断言、失败与未跑数。历史阶段停止扩建不等于批准删除回归。
 
 ## v4.1 候选版双端新增回归
 
-在完整 Git 历史和锁定依赖下先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。执行清单与迁移参数以对应提交的 [check.ts](check.ts) 和 [自检](check-infrastructure.ts) 为准。v25 与 v26 的目标参数不同，不沿用旧版命令数。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 对照 v4.0.1 至 HEAD 的新增测试文件和参数，新增入口需显式登记。该组不替代完整 CI。
+先构建 web。用 `node tests/check.ts v41` 查看命令，`node tests/check.ts v41 --run` 串行运行，与 Windows、Linux 矩阵共用同一清单。任一脚本失败仍汇总余项，最终非零退出。用 `node tests/check-infrastructure.ts` 核对选择、路径、参数、汇总和 Watchdog 判题。
 
-单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`，影子归属用 `runtime/shadow-replay`（需 Docker CLI，连接脚本内的本机替身）。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-4)。
+单项用 `node tests/<路径>.ts`。授权项目角色顺序、工具与压缩用 `runtime/project-disclosure`，三视角与溢出用 `governance/usage`、`browser/usage`。`governance/usage-performance` 输出 1 万及 5 万笔混合记录的 HTTP 汇总与另一个会话的 SSE 回放首段耗时，断言已知总量、未知分类、快照一致性、取消及返回前撤权。耗时留作对照，不设机器相关的绝对阈值。见[第四批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-4)。
 
 <a id="v41-access"></a>
 
@@ -92,7 +79,7 @@ M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的�
 
 [补充批](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-5)用 `node tests/memory/v41-recall.ts` 核对指定域、双字查询及稀疏命中检查次数，耗时仅作观察。`node tests/governance/project-store.ts` 验证摘录不能充当翻页父链接。构建后用 `node tests/browser/usage.ts` 验证丢失创建回执、首发 503 后切换视图并用原稿重试、页首跳转用量后的焦点与用量缺口，`node tests/inbox/supplement.ts` 验证重复补贴提示及迟到响应。
 
-构建 web 后串行运行 `node tests/browser/settings-refresh.ts`（信任档、双目录、迟到响应）、`node tests/inbox/supplement.ts`（筛选、定位和补贴）、`node tests/browser/project-fallback.ts`（重解析、双标签冲突和撤权）、`node tests/browser/projects.ts`（提示、草稿、原句核对及刷新）。可加 `--evidence-dir <临时目录>` 留存截图。见[第三批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-3)。
+构建 web 后串行运行 `node tests/browser/settings-refresh.ts`（双目录、迟到响应）、`node tests/inbox/supplement.ts`（筛选、定位和补贴）、`node tests/browser/project-fallback.ts`（重解析、双标签冲突和撤权）、`node tests/browser/projects.ts`（提示、草稿、原句核对及刷新）。可加 `--evidence-dir <临时目录>` 留存截图。见[第三批记录](../docs/v4/releases/V4.1.0-GEMINI-REVIEW.md#batch-3)。
 
 <a id="v41-quality"></a>
 
@@ -113,7 +100,7 @@ M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的�
 | 提案、审批与写入 | `wiki` | [Wiki](wiki/) · [提案评测](../evals/wiki/) |
 | 研究、证据与中断恢复 | `research` | [研究](research/) |
 | 关注、复查、RSS 与简报 | `follow` | [关注](follow/) · [价值记录](../evals/follow/README.md) |
-| 版本升级与双库恢复 | `compatibility` | [迁移](migration/) · 此组还含权限、检索和 Wiki，运行全部后汇总失败 |
+| 当前安装与双库恢复 | `compatibility` | [安装中断](governance/installation.ts) · 权限、检索和知识库 |
 | 文档、长文重试、多来源与预算 | `review` | 跨功能回归，包含会话浏览器测试 |
 | 浏览器、键盘、触屏、视图 | `browser` | [浏览器](browser/) · 需 Edge 或 Chromium |
 | 容器回收与隔离 | `docker` | [沙箱](sandbox/) · 工作区完整回归用 `npm run test:workspace` |
@@ -127,7 +114,7 @@ M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的�
 | --- | --- |
 | `npm run eval:cognition:ci` | 模拟认知管线、强杀恢复与离线质量演练 |
 | `node evals/retrieval/development.ts` | 快速检查相关页推荐与片段 |
-| `node evals/retrieval/full.ts --full` | 全题集、历史引擎回放、两种预算，需 tar 与完整 Git 历史 |
+| `node evals/retrieval/full.ts --full` | 核验冻结双语题集与基准指纹，当前引擎按两种预算独立评分 |
 | `node evals/retrieval/scale.ts` | 索引规模与延迟 |
 | `node evals/wiki/proposal-core.ts` | 提案核心规则 |
 | `node evals/wiki/proposal-review.ts` | 同源审阅、批准落盘与冲突 |
@@ -140,11 +127,9 @@ M7 另跑 `node evals/v5-m7/compact-recovery.ts "<旧检出>"`，使用 M1 的�
 
 - `node tests/suites/regression.ts --check-foundation` 只检查分层、文件完整性与冻结路径。
 - `node tests/suites/regression.ts --evidence-dir <新的绝对路径>` 串行运行基础检查、运行时、浏览器、沙箱、演示和兼容回归。总表为 `regression-summary.json`，按功能列出 `functionalSuites`、`workflow-demo` 和 `historicalRegressions`。单项结果为 `<功能>-result.json`，子套件另写 `<功能>-evidence.json` 或 `<功能>-summary.json`。故障定位看 command 和 stderrTail。
-- `node tests/check.ts compatibility --run` 保留本机 22 项兼容检查。Windows CI 的 `compatibility-ci` 单跑其中 20 项，另外两项迁移由双端 `v41` 执行。研究控制器不再嵌套执行这组命令。
-- `node tests/suites/research.ts --baseline <知识库签收检出> --out <新目录>` 对照 `fe8f8232d09785f55d68a9df51518ed5129d9c50`。
-- `node tests/suites/follow.ts --baseline <研究签收检出> --out <新目录>` 对照 `1c6623cbf703653dd3463a0ac1ad6aed0aef475f`，含跨功能工作流。
-- 本地 research、follow 组分别包含 `node tests/research/storage.ts` 和 `node tests/follow/migration.ts`。需要 git、tar 及上面两份历史提交。用[同版初始化器和预算写入器](support/historical-governance.ts)准备 v22、v23 旧账，再用候选程序升级。保留升级前逐表快照、事务中断与重开验证。
-- 双检出必须干净、各自安装两套锁定依赖并构建 web。Windows 验证 Edge 和 Chrome，Linux 要有中日韩字体。截图自动校验不能代替真人评审。
+- `node tests/check.ts compatibility --run` 在本机验证安装、存储、权限及检索。双端 v41 已选安装与项目结构，Windows CI 只补剩余项。
+- `node tests/suites/research.ts --out <新目录>` 与 `node tests/suites/follow.ts --out <新目录>` 使用干净的当前检出，先安装两套锁定依赖并构建 web。真实浏览器、字体、截图、退出码及实收判定仍按平台执行。
+- 单跑 `node tests/research/storage.ts`、`node tests/research/storage.ts --paired`、`node tests/follow/paired.ts`、`node tests/follow/store.ts` 检查存储和还原。局部结果不能代替完整汇总。
 
 ## Docker 与性能
 

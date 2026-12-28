@@ -1046,6 +1046,12 @@ Windows 环境同 3i，stage01/k1–k3。`npm.cmd --prefix web run build` 0。�
 - Windows 收尾。w7 选择树 `f873f478`，同时验证下项检索改动。`node node_modules/typescript/bin/tsc --noEmit`、`node tests/suites/regression.ts --check-foundation`、`node tests/check-infrastructure.ts`、`node tests/architecture/research-scope.ts`、`node tests/runtime/dreaming.ts`、`node tests/runtime/in-flight-revocation-batch3.ts`、`node tests/follow/paired.ts`、`node tests/research/storage.ts --paired` 和外置链接检查均退出 0。13 类扫描、390 px 记忆界面、11 次替身实收、退役入口零发送，C1–C6、重试崩溃、轮次冲突和 A12–13 均通过。未用新的判定结果替换旧报告。
 - 限制与回退。未跑原生 Linux、远程 CI、全部浏览器矩阵、完整演示和真实模型，未签 V30。后续改变构建须重验安装与配对。发现错代写入、单库覆盖、丢失回执、增权或外发重试时立即停止服务、隔离源和目标、保留 WAL 与原始备份，按[恢复矩阵](#rollback)查账。代码回退须配套原构建与独立目录，禁止原地降库。
 
+### 批 5 提前项 · 退出 K06 旧引擎回放（AC-17、COD-011/012/017、GEM-002）
+
+从 `6627f27` 接续，仅处理与 RET-06 直接相连的部分。复查 `evals/retrieval/full.ts` 发现 CI 仍间接导出 v3、K01 至 K04 五份历史源码，在临时目录装入旧建库和检索实现。取消旧引擎自身复刻成绩要求。改用 `c8c26684` 签收的 B02 题集及冻结答案 Git 指纹 `fca7a376`、`de4c8e2c` 校验工作文件，保留逐题差异、冷暖两轮、只读搜索、FTS 实际命中、增删改、可比预算和产品预算各自门槛。删除历史导出器、注入参数和旧搜索分支。历史结果按原提交回看。
+
+Windows 环境见批 4，schema01/w4 和 w7。`node evals/retrieval/full.ts --full` 与 `node tests/search/wiki-window.ts` 前后两次各退出 0。最终空库上 40 个有答案问题、6 个无答案问题，两预算全题召回均为 0.9875、MRR 均为 1，首条直接支持各 39。开发集、留出集和全集分别通过。w7 的类型、基础检查和入口自检通过。未重测原生 Linux 检索耗时。输入指纹改变、漏题、评分退化或 FTS 读时写入时停止引用成绩，按原签收输入复核。其余批 5 的 Docker、装配、工具、权限与测试去重另行实施。
+
 <a id="m752d"></a>
 
 ### M7.5 批 2d · 失败继续、重开与前台核对
