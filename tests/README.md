@@ -2,7 +2,7 @@
 
 **v5 接续。** [批 3、4](../docs/planning/V5-IMPLEMENTATION.md#m754)后只验证[当前安装格式和同构建恢复](../docs/planning/V5-INSTALLATION.md)。历史验收按原提交查阅。
 
-**M8 仅规划。** [同候选工程清单](../docs/planning/V5-M8-ACCEPTANCE.md#engineering)列出完整回归、专项差集、四项浏览器参数及故障复验次数。[Actions 核查](../docs/planning/V5-M8-ACCEPTANCE.md#ci)分列原生 Linux 和 Windows。核实内部 NOT_RUN、实际 checkout 与子项退出码。M0 明示命令的历史对照和 M6 无预填的自主题分开判。下列测试命令不授权[付费取样](../docs/planning/V5-M8-ACCEPTANCE.md#budget)或[自然跨周](../docs/planning/V5-M8-ACCEPTANCE.md#week)。
+**M8 验收安排。** [同候选工程清单](../docs/planning/V5-M8-ACCEPTANCE.md#engineering)列出完整回归、专项差集、四项浏览器参数及故障复验次数。[Actions 核查](../docs/planning/V5-M8-ACCEPTANCE.md#ci)分列原生 Linux 和 Windows。核实内部 NOT_RUN、实际 checkout 与子项退出码。M0 明示命令的历史对照和 M6 无预填的自主题分开判。常规测试仅使用合成替身。用户完成专用配置后再按本轮授权执行[付费取样](../docs/planning/V5-M8-ACCEPTANCE.md#budget)和[自然跨周](../docs/planning/V5-M8-ACCEPTANCE.md#week)。
 
 在仓库根运行 `node tests/check.ts` 查看分组。只给组名会显示实际命令，追加 `--run` 执行。单个脚本也可直接用 Node 启动。先在完整 Git 检出中安装锁定依赖。
 
