@@ -2,7 +2,7 @@
 
 **2026-12-26 · 架构定稿。实施状态另见[任务书](V5-IMPLEMENTATION.md#record)。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张原图的编号、Web 设想与评审分歧，补入四张流程图，早期版本对照按当时的上游实现阅读。
 
-**现行范围（2026-12-28）。** 保留原设计、图示和评审语境。产品退役按 [0032](../adr/0032-v5-product-retirement.md) 与 [0034](../adr/0034-v5-model-retirement.md)，全新安装、同构建恢复按 [0033](../adr/0033-v5-fresh-install.md)。[M7.5 已本地签收](V5-M75-CLOSURE.md)。[M7.6](V5-IMPLEMENTATION.md#m76) 已采纳 [0035](../adr/0035-trusted-local-execution.md)，通用本机能力已接入，签收另列。下文原阶段、产品档位、跨版支持及旧入口均按原时点理解。[当前任务书](V5-IMPLEMENTATION.md#record)区分首版目标和实际交付。
+**现行范围（2026-12-28）。** 保留原设计、图示和评审语境。产品退役按 [0032](../adr/0032-v5-product-retirement.md) 与 [0034](../adr/0034-v5-model-retirement.md)，全新安装、同构建恢复按 [0033](../adr/0033-v5-fresh-install.md)。[M7.5 已本地签收](V5-M75-CLOSURE.md)。[M7.6](V5-IMPLEMENTATION.md#m76) 已采纳 [0035](../adr/0035-trusted-local-execution.md)，通用本机能力已[本地签收](V5-M76-REVIEW.md#m76-final-b)。[M8 方案](V5-M8-ACCEPTANCE.md)待执行。下文原阶段、产品档位、跨版支持及旧入口均按原时点理解。[当前任务书](V5-IMPLEMENTATION.md#record)区分首版目标和实际交付。
 
 **依据。** 正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。第五版原始源码快照为 `2132f45`。[5A–5C](V5-VALIDATION.md#h9-maintenance) 后，[v4.1.1 修复](../v4/V4.1.1-IMPLEMENTATION.md#status)合入 v4。裁决复核采用本地同步后的 `35dc5e6` 与 [H8 × ADR-0026](V5-VALIDATION.md#h8-adr26)。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，见[逐项复核](#review)。选型复核另见 [E1–E3 实证](V5-VALIDATION.md#evidence-e)和[两方意见处置](V5-ROUTE-REVIEW.md#outcome)。
 
@@ -1212,6 +1212,8 @@ flowchart TB
 Docker 管挂载、网络、资源与回收，pi-env 只处理目标环境内的文件、命令和终端。对比冷启动、总耗时、跨步一致性、资源残留、异常恢复与导入冲突。若多步任务并不常见或收益抵不过连接与回收成本，就继续保留一次性方案。不能为了省复制时间默认挂载可写源目录，也不让隔离失败自动进入本机。
 
 ### 后续规划按问题重新打开
+
+**首版之后的顺序。** [M8](V5-M8-ACCEPTANCE.md#signoff)分别判断功能、正式切换和发行。通过后另行安排正式发行与新环境启用。建议先观察 2–4 周，记录日常学习、开发、资料整理和跨会话接续中的独立交付、人工干预、延迟与费用。优先修正真实问题，另用脱敏任务整理公开演示、架构与面试材料。以下为候选方向，已由 M7.5 退役的实现不重复立项。
 
 **让主动助理跟踪一项长期决定。** 例如用户希望每周提醒一次 Pi 的进程回收能力是否有新进展。以后可让一条明确的关注规则绑定获准来源、项目中的相关决定、执行频率、接收方与预算。发现新版本时展示「原来为什么暂缓、哪条依据发生变化」，用户可以查看证据、重新评估或暂时忽略。规则失效就停用相应资料。关注权不包含读取其他项目、运行本机命令、升级依赖或发布。首版沿用现有[项目关注](../../tests/follow/project-watch.ts)行为，仅检查它不会继承前台新权利。
 

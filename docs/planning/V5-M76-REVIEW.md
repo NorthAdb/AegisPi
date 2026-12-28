@@ -1,5 +1,7 @@
 # M7.6 批 3 · 可信本机增量复核
 
+> **当前结论**　[最终 B1–B3](#m76-final-b)已完成本地签收，允许另行启动 [M8](V5-M8-ACCEPTANCE.md)。下文按时间保留最初阻塞、逐批修复及各次缺测。原生 Linux 延至 Actions。
+
 2026-12-28。按[任务书](V5-IMPLEMENTATION.md#m76-exit)和 [ADR-0035](../adr/0035-trusted-local-execution.md)复核。**签收阻塞，停在 M8 前。** [M7.5 签收](V5-M75-CLOSURE.md)仍只覆盖当时版本。本文列可重复的局部证据和缺口。
 
 ## 复核对象

@@ -1,6 +1,6 @@
 # v5 开发分支的安装和配对恢复
 
-适用于 M7.5 批 4 之后的隔离验证。发行基线仍是 v4.1.0，[M7.5 V30](V5-M75-CLOSURE.md#v30) 已按本地范围签收，M8 未开始。当前检出的 package 版本号不能证明构建相同。参见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。
+适用于 M7.5 批 4 之后的隔离验证。发行基线仍是 v4.1.0，[M7.5 V30](V5-M75-CLOSURE.md#v30) 与 [M7.6 最终修正](V5-M76-REVIEW.md#m76-final-b)已按本地范围签收。M8 未开始。当前检出的 package 版本号不能证明构建相同。参见 [ADR-0032](../adr/0032-v5-product-retirement.md)、[0033](../adr/0033-v5-fresh-install.md)、[0034](../adr/0034-v5-model-retirement.md)。[构建身份](../../src/governance/generation.ts)包含两套包清单和锁文件。即便只调整版本号，也要重新核实身份。[M8 留样](V5-M8-ACCEPTANCE.md#week)应在版本确定后使用独立新实例。
 
 ## 新建实例
 

@@ -29,7 +29,7 @@
 
 **当前进度**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [M7.6 通用前台执行](planning/V5-IMPLEMENTATION.md#m76) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
 
-M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，[批 3、4](planning/V5-IMPLEMENTATION.md#m754)已完成产品退役和全新安装专项。见[安装与恢复](planning/V5-INSTALLATION.md)。[批 5 和 V30 反查](planning/V5-M75-CLOSURE.md)已完成本地签收。M7.6 批 0 已完成方案裁决，通用前台工具已接入，增量验收见任务书，M8 尚未开始。
+M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，[批 3、4](planning/V5-IMPLEMENTATION.md#m754)已完成产品退役和全新安装专项。见[安装与恢复](planning/V5-INSTALLATION.md)。[批 5 和 V30 反查](planning/V5-M75-CLOSURE.md)已完成本地签收。[M7.6 最终修正与本地签收](planning/V5-M76-REVIEW.md#m76-final-b)已完成。下一步见 [M8 六批方案](planning/V5-M8-ACCEPTANCE.md#order)和[新会话裁决清单](planning/V5-M8-ACCEPTANCE.md#handoff)。原生 Linux、真实模型、自然跨周和最终候选整体验收均待执行。
 
 **原方案与前置证据。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
@@ -45,7 +45,7 @@ M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍�
 | [0032 · 产品退役](adr/0032-v5-product-retirement.md) | 单一装配、四视图、取消档位与旧实验入口 | 未配置受限、旧参数拒绝、实际权限与效果 |
 | [0033 · 全新安装](adr/0033-v5-fresh-install.md) | 退出旧版导入及升级门禁 | 当前构建双端备份恢复、错版无损拒绝 |
 | [0034 · 模型出口阶段与影子分流](adr/0034-v5-model-retirement.md) | 补充 0032 的冻结文件范围 | 保留原授权、Worker、图片、披露与预算隔离 |
-| [0035 · 可信本机通用前台执行与结果披露](adr/0035-trusted-local-execution.md) · D3、D5–D7 | M7.6 已接入，待签收。单次监督、连续调用，三项许可分开 | [T2 扩展](planning/V5-IMPLEMENTATION.md#m76-t2)、真实新装入口、诊断检查、停止恢复与 V30 增量复核 |
+| [0035 · 可信本机通用前台执行与结果披露](adr/0035-trusted-local-execution.md) · D3、D5–D7 | M7.6 已本地签收，最终候选待验。单次监督、连续调用，三项许可分开 | [T2 扩展](planning/V5-IMPLEMENTATION.md#m76-t2)、真实新装入口、诊断检查、停止恢复与 V30 增量复核 |
 
 **三个结果逐项放行。** 无 Docker、无 Shell 交付复读正确的四文件报表。显式本机委托后自主发现入口、执行通用命令、诊断并修复，复跑原测试和独立样例。隔周重启后新对话按最新项目事实接续，撤权不复活。缺一项即不按 v5.0 放行。已授权普通流程以零重复确认、零人工代跑为目标。泄露、越权、误覆盖、预算突破、重复副作用、无法控制的进程残留或伪报验证均单独阻断。
 
