@@ -600,9 +600,7 @@ jobs:
           & "$bin\java.exe" -version
           & "$bin\node.exe" -p "process.version"
           # Separate readiness probe, with no command release. Cold latency is unmeasured.
-          $timer = [Diagnostics.Stopwatch]::StartNew()
-          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command '$ErrorActionPreference="Stop"; Add-Type -Path "src/runtime/foreground/Job.cs"; [ForegroundJob].FullName'
-          Write-Host "Job compiler readiness ms $($timer.ElapsedMilliseconds)"
+          & "$bin\node.exe" tests/support/windows-job-probe.ts
       - name: 串行执行 v5 自足增量
         shell: pwsh
         run: node tests/check.ts v5-ci --run
