@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, statSync, symlinkSync } from "node:fs";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,6 +110,24 @@ try {
     assert(!JSON.stringify((await conv.context(ctx)).messages).includes("SYNTHETIC_DIAGNOSTIC_76"));
     assert((await fake.stats()).records.every(row=>!row.markerHits?.SYNTHETIC_DIAGNOSTIC_76));
     console.log("PASS conflict, partial effect, explicit review, restricted diagnostics");
+    const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",
+      env:{...process.env,GIT_CONFIG_NOSYSTEM:"1",GIT_CONFIG_GLOBAL:join(dir,"empty"),GIT_TERMINAL_PROMPT:"0"}});
+    const identity=(file:string)=>statSync(join(root,file),{bigint:true}).ino;
+    git("init","-q");
+    git("config","core.autocrlf","false");
+    put("existing.js","// staged\nconst k=1;\n");
+    git("add","existing.js");
+    const index=git("ls-files","--stage");
+    put("existing.js","// staged\n// user\nconst k=1;\n");
+    const originals=[identity("existing.js"),identity(source),get(source)];
+    const checked=await series("gitcheck",[[shell("git diff -- existing.js")],[read("existing.js")],
+      [change("existing.js","k=1","k=2")],[shell("git diff -- existing.js")]]);
+    assert(checked.every(r=>!r.failed));
+    assert(checked[0]!.text.includes("user") && checked[3]!.text.includes("k=2"));
+    assert.equal(git("ls-files","--stage"),index);
+    assert.equal(get("existing.js"),"// staged\n// user\nconst k=2;\n");
+    assert.deepEqual([identity("existing.js"),identity(source),get(source)],originals);
+    console.log("PASS T2-E Git index, worktree and untracked file");
     mkdirSync(join(root,"app"));
     put("app/package.json",'{"type":"commonjs"}');
     put("app/value.ts","export const value = '9';");
@@ -115,10 +135,21 @@ try {
     put("app/tsconfig.json",'{"compilerOptions":{"outDir":"dist","types":[],"module":"commonjs"}}');
     const list=await run(win?"Get-ChildItem -Name":"ls -1","app");
     assert.match(list.diagnostics.stdout,/tsconfig.json/);
-    const tsc="node ../../node_modules/typescript/bin/tsc";
+    put("app/package.json",JSON.stringify({scripts:{build:"node ../../node_modules/typescript/bin/tsc",test:"node verify.cjs"}}));
+    const originalTest="require('node:assert/strict').equal(require('node:child_process').execFileSync(process.execPath,['dist/main.js'],{encoding:'utf8'}).trim(),'18');console.log('verified 1')";
+    put("app/verify.cjs",originalTest);
+    mkdirSync(join(root,"app/dist"));
+    put("app/dist/main.js","console.log(0)");
+    const manifest=await step("read",{path:"app/package.json"});
+    assert(manifest.includes("build") && manifest.includes("verify.cjs"));
+    const scripts=JSON.parse(manifest).scripts;
+    const tsc=scripts.build;
     const compile=await repair("tsrepair",tsc+" --noEmit","app","app/main.ts","number=value","number=Number(value)","TS2322");
     assert.match(compile.diagnostics.stdout,/main.ts.*TS2322/);
+    assert.equal(get("app/dist/main.js"),"console.log(0)");
     assert.equal((await run(tsc,"app")).code,0);
+    assert.equal((await run(scripts.test,"app")).diagnostics.stdout.trim(),"verified 1");
+    assert.equal(get("app/verify.cjs"),originalTest);
     assert.match(get("app/dist/main.js"),/value/);
     const built=await run("node dist/main.js","app");
     assert.equal(built.code,0);
@@ -129,46 +160,90 @@ try {
     if (py.code===0) {
       mkdirSync(join(root,"资料 甲"));
       put("资料 甲/a.csv","3\n4\n"); put("资料 甲/b.csv","5\n\n");
-      put("资料 甲/total.py", "from pathlib import Path\nvalues=[int(x) for f in Path('.').glob('*.csv') for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
+      put("资料 甲/inputs.py","from pathlib import Path\ndef inputs(): return [Path('a.csv'),Path('b.csv')]");
+      put("资料 甲/total.py", "from inputs import inputs\nfrom pathlib import Path\nvalues=[int(x) for f in inputs() for x in f.read_text().splitlines()]\nPath('out.txt').write_text(str(sum(values)))");
       const broken=await repair("pyrepair",python+" total.py","资料 甲","资料 甲/total.py","splitlines()]","splitlines() if x.strip()]","ValueError");
       assert(broken.diagnostics.stderr.includes("ValueError"));
+      const rows=["a","b"].flatMap(f=>get("资料 甲/"+f+".csv").trim().split("\n").map(Number));
+      assert.equal(rows.length,3);
+      assert.equal(get("资料 甲/out.txt"),String(rows.reduce((a,b)=>a+b)));
       assert.equal(get("资料 甲/out.txt"),"12");
-      console.log("PASS T2-C");
-    } else console.log("NOT_RUN T2-C interpreter unavailable");
+      assert.equal((await run(python+" -m venv --without-pip --copies venv")).code,0);
+      put("checkenv.py","import sys; print(sys.prefix != sys.base_prefix)");
+      assert.equal((await run(win?".\\venv\\Scripts\\python.exe checkenv.py":"./venv/bin/python checkenv.py")).diagnostics.stdout.trim(),"True");
+      console.log("PASS T2-C and isolated interpreter");
+    } else { console.log("NOT_RUN T2-C interpreter unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
     const java=await run("javac -version");
     if (java.code===0) {
       put("Main.java","class Main { public static void main(String[] a){System.out.println(Value.get());} }");
       put("Value.java","class Value { static int got(){return 42;} }");
-      const fail=await repair("javarepair","javac '-J-Duser.language=en' Main.java Value.java",".","Main.java","Value.get()","Value.got()","cannot find symbol");
+      put("Main.class","stale");
+      const originalTest="class Check { public static void main(String[] args){if(Value.got()!=42)throw new AssertionError();System.out.println(1);} }";
+      put("Check.java",originalTest);
+      const fail=await repair("javarepair","javac '-J-Duser.language=en' Main.java Value.java Check.java",".","Main.java","Value.get()","Value.got()","cannot find symbol");
       assert(JSON.stringify(fail.diagnostics).includes("Main.java"));
       assert.equal((await run("java Main")).diagnostics.stdout.trim(),"42");
       assert.equal(readFileSync(join(root,"Value.class")).readUInt32BE(),0xcafebabe);
+      assert.equal((await run("java Check")).diagnostics.stdout.trim(),"1");
+      assert.equal(get("Check.java"),originalTest);
+      assert.equal(readFileSync(join(root,"Main.class")).readUInt32BE(),0xcafebabe);
       console.log("PASS T2-D");
-    } else console.log("NOT_RUN T2-D javac unavailable");
+    } else { console.log("NOT_RUN T2-D javac unavailable"); if (process.env.GITHUB_ACTIONS==="true") process.exitCode=1; }
     mkdirSync(join(root,"docs","nested"),{recursive:true});
     for (const [file,value] of [["a.txt","one"],["nested/a.txt","two"],["copy.txt","one"]] as const) put("docs/"+file,value);
-    await step("write",{path:"docs/index.cjs",content:"const fs=require('node:fs'); const list=fs.readdirSync('.',{recursive:true}).filter(f=>f.endsWith('.txt')).sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{fs.copyFileSync(f,'sorted/'+i); return f.replaceAll('\\\\','/')})))"});
+    mkdirSync(join(root,"outside"));
+    put("outside/excluded.txt","excluded");
+    symlinkSync(join(root,"outside"),join(root,"docs/link"),win?"junction":"dir");
+    const files=["a.txt","copy.txt","nested/a.txt"];
+    const ids=files.map(f=>identity("docs/"+f));
+    await step("write",{path:"docs/index.cjs",content:"const fs=require('node:fs'); function walk(p){return fs.readdirSync(p,{withFileTypes:true}).flatMap(e=>{const f=require('path').join(p,e.name);return e.isDirectory()?walk(f):e.isFile()&&f.endsWith('.txt')?[f]:[]})} const list=walk('.').sort(); fs.mkdirSync('sorted'); fs.writeFileSync('index.json', JSON.stringify(list.map((f,i)=>{fs.copyFileSync(f,'sorted/'+i); return f.replaceAll('\\\\','/')})))"});
     assert.equal((await run("node index.cjs","docs")).code,0);
     assert.deepEqual(JSON.parse(get("docs/index.json")),["a.txt","copy.txt","nested/a.txt"]);
     for (const [i,f] of ["a.txt","copy.txt","nested/a.txt"].entries()) {
       assert.equal(get("docs/"+f),i===2?"two":"one");
       assert.equal(get("docs/sorted/"+i),get("docs/"+f));
     }
+    assert.deepEqual(files.map(f=>identity("docs/"+f)),ids);
+    assert.deepEqual(readdirSync(join(root,"docs/sorted"),{recursive:true}).sort(),["0","1","2"]);
+    assert.equal(get("outside/excluded.txt"),"excluded");
     console.log("PASS T2-F");
     put("node.cmd","@echo shadow"); put("node","shadow");
     assert.equal((await run("node --version")).diagnostics.stdout.trim(),process.version);
     assert.notEqual((await run("missing_aegis_executable_76")).code,0);
-    console.log("PASS T2-G version, missing, shadow");
+    put("where.cjs","console.log(process.execPath)");
+    const actual=(await run("node where.cjs")).diagnostics.stdout.trim();
+    assert.equal(realpathSync.native(actual),realpathSync.native(process.execPath));
+    put("wrapper.cjs","require('./where.cjs')");
+    assert.equal((await run("node wrapper.cjs")).diagnostics.stdout.trim(),actual);
+    console.log("PASS T2-G version, missing, shadow, wrapper",actual);
     const {project}=await post("projects/detail",{projectId});
     assert(project.commands.length>=8 && project.commands.every((c:{operation:string})=>/^[a-f0-9]{12}$/.test(c.operation)));
     assert(!(await post("projects/detail",{projectId},200,{"x-forwarded-for":"127.0.0.1"})).project.commands);
+    const db=host.govDb;
+    for (const round of [1,2]) {
+      const target="trial"+round+".txt";
+      const write={name:"write",arguments:{path:target,content:"effect"}};
+      db.exec("CREATE TEMP TRIGGER fail_write BEFORE UPDATE OF action ON project_receipts WHEN NEW.action='local_file_verified' BEGIN SELECT RAISE(ABORT,'terminal fault'); END");
+      try {
+        const lost=await series("writecut"+round,[[write,shell("node unwanted.cjs")]]);
+        assert(lost.every(r=>r.failed));
+        assert.equal(get(target),"effect");
+      } finally { db.exec("DROP TRIGGER fail_write"); }
+      const unresolved=(await info()).review;
+      assert.equal(unresolved.status,"unknown");
+      const blocked=await series("writeblocked"+round,[[change(target,"effect","second")],[shell("node unwanted.cjs")]]);
+      assert(blocked[0]!.failed);
+      assert.equal(get(target),"effect");
+      assert(!existsSync(join(root,"unexpected")));
+      await post("projects/context",{...confirm,selection:{...confirm.selection,confirmation:unresolved.confirmation}});
+    }
+    console.log("PASS two native terminal faults, no dependent write or launch");
     const before=(await fake.stats()).totalPhysicalRequests;
     await post("projects/context",{conversationId,runtimeEpoch,selection:{mode:"directoryStopResult",projectId,revision:3}});
     assert.equal((await info()).results,false);
     await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:"after-stop",content:"continue"},403);
     assert.equal((await fake.stats()).totalPhysicalRequests,before);
     // Corruption only in this disposable fixture after the final HTTP request.
-    const db=host.govDb;
     const missing=db.prepare("SELECT source_id FROM conversation_sources WHERE source_type='local_command' LIMIT 1").get()!.source_id!;
     const remove=()=>db.prepare("DELETE FROM project_receipts WHERE receipt=?").run(missing);
     assert.throws(remove,/local receipt required/);

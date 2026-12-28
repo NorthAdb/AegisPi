@@ -404,26 +404,63 @@ try {
       writeFileSync(join(root,"private-run.cjs"),"console.error('"+hidden+"');require('fs').appendFileSync('ran','x');process.exitCode=7");
       writeFileSync(join(root,"zero.cjs"),"console.log('"+hidden+"_OK');require('fs').appendFileSync('ran','y')");
       const secret=tokens.owner;
-      for (const [key,command] of [["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["success-hidden","node zero.cjs"]] as const) {
-        await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
-          {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command}}},
-          {kind:"text",modelId:router,text:"stop"}]});
-        await nextChat(key);
-        await reopened!.waitForIdle(ctx);
-        const transcript=(await reopened!.context(ctx)).messages;
-        assert(!JSON.stringify(transcript).includes(secret));
-        assert(!JSON.stringify(transcript).includes(hidden));
-        for (const file of files) for (const marker of [secret,hidden]) assert(!readFileSync(join(data,file)).includes(marker));
-        assert((await fake.stats()).records.every(row=>!row.markerHits?.[hidden] && !row.markerHits?.[secret]));
-        if (key==="protected") assert(!existsSync(join(root,"ran")));
-        else {
-          assert.equal(readFileSync(join(root,"ran"),"utf8"),key==="withheld" ? "x" : "xy");
-          const tool=transcript.find(m=>m.role==="toolResult" && m.toolCallId===key);
-          assert(tool?.role==="toolResult" && !tool.isError);
-          assert.deepEqual(tool.content,[{type:"text",text:"Local result unavailable. Stop and ask the user to review. Do not retry."}]);
+      const protectedStream=await fetch(app.origin+"/api/conversations/"+second+"/events",{headers:{cookie}});
+      assert.equal(protectedStream.status,200);
+      const observer=protectedStream.body!.getReader();
+      const observed:Uint8Array[]=[];
+      const collectProtected=(async()=>{
+        for (;;) {
+          const part=await observer.read();
+          if (part.done) return;
+          observed.push(part.value);
         }
+      })();
+      const escaped=JSON.stringify({command:"node private-run.cjs "+secret}).replace("SYNTHETIC","\\u0053YNTHETIC");
+      try {
+        for (const [key,command] of [["escaped","unused"],["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["success-hidden","node zero.cjs"]] as const) {
+          await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
+            {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command}},
+              ...(key==="escaped" ? {argumentChunks:[escaped.slice(0,-9),escaped.slice(-9)],chunkDelayMs:500,firstChunkBarrierKey:key} : {})},
+            {kind:"text",modelId:router,text:"stop"}]});
+          await nextChat(key);
+          if (key==="escaped") {
+            assert((await fake.waitBarrier(key,10000)).arrived);
+            for (const file of files) assert(!readFileSync(join(data,file)).includes("YNTHETIC_COGNITIVE_CON"));
+          }
+          await reopened!.waitForIdle(ctx);
+          const transcript=(await reopened!.context(ctx)).messages;
+          assert(!JSON.stringify(transcript).includes(secret));
+          assert(!JSON.stringify(transcript).includes(hidden));
+          for (const file of files) for (const marker of [secret,hidden]) assert(!readFileSync(join(data,file)).includes(marker));
+          assert((await fake.stats()).records.every(row=>!row.markerHits?.[hidden] && !row.markerHits?.[secret]));
+          if (key==="protected" || key==="escaped") assert(!existsSync(join(root,"ran")));
+          else {
+            assert.equal(readFileSync(join(root,"ran"),"utf8"),key==="withheld" ? "x" : "xy");
+            const tool=transcript.find(m=>m.role==="toolResult" && m.toolCallId===key);
+            assert(tool?.role==="toolResult" && !tool.isError);
+            assert.deepEqual(tool.content,[{type:"text",text:"Local result unavailable. Stop and ask the user to review. Do not retry."}]);
+          }
+        }
+        for (const key of ["cut-1","cut-2"]) {
+          await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[{
+            kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{}},
+            argumentChunks:[escaped.slice(0,-4),escaped.slice(-4)],chunkDelayMs:3000,firstChunkBarrierKey:key
+          }]});
+          await nextChat(key);
+          assert((await fake.waitBarrier(key,10000)).arrived);
+          await post("conversations/"+second+"/abort",{runtimeEpoch,requestKey:key});
+          await reopened!.waitForIdle(ctx);
+          assert.equal(readFileSync(join(root,"ran"),"utf8"),"xy");
+          assert(!JSON.stringify((await reopened!.context(ctx)).messages).includes("YNTHETIC_COGNITIVE_CON"));
+        }
+      } finally { await observer.cancel(); await collectProtected; }
+      const visible=Buffer.concat(observed);
+      assert(visible.includes("data:"));
+      for (const marker of [hidden,secret,"YNTHETIC_COGNITIVE_CON"]) {
+        assert(!visible.includes(marker));
+        for (const file of files) assert(!readFileSync(join(data,file)).includes(marker));
       }
-      console.log("PASS protected arguments and no diagnostic grant");
+      console.log("PASS protected arguments, escaped chunks, SSE, WAL and no diagnostic grant");
       writeFileSync(join(root,"token.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1')");
       for (const [key,file] of [["path","../amount.test.cjs"],["guard","token.test.cjs"]] as const) {
         const before = app.host.govDb.prepare("SELECT max(rowid) n FROM project_receipts").get()!.n;

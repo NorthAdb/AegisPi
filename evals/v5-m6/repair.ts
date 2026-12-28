@@ -134,6 +134,21 @@ assert("projection" in bounds && bounds.projection?.code===0 && bounds.projectio
 db.close();
 db = openGovernanceDb(database).db;
 assert.equal((await run("first")).status,"blocked");
+const verifiedTest=(report:typeof bounds)=>"projection" in report && report.projection?.code===0 &&
+  report.operation===fixed.operation && report.projection.tap?.tests===1 && report.projection.tap.passed===1 && read(file)===test && read("runs")==="xx";
+assert(verifiedTest(fixed));
+for (const [id,body] of [["skip","require('node:test').skip('ignored',()=>{})"],
+  ["masked","require('node:child_process').spawnSync(process.execPath,['-e','process.exit(9)']);console.log('pass')"],
+  ["fake","console.log('TAP version 13\\n1..1\\n# pass 1')"]] as const) {
+  const bad=id+".test.cjs";
+  put(bad,body);
+  const report=await run(id,bad);
+  assert.equal(report.status,"exited");
+  assert("projection" in report && report.projection?.code===0);
+  assert(!verifiedTest(report));
+  if (id==="skip") assert.equal(report.projection.tap?.skipped,1);
+}
+assert.equal(read(file),test);
 assert.equal((await run("again")).status,"blocked");
 assert.equal(read("runs"),"xx");
 await assert.rejects(run("again","bounds.test.cjs"),/local_intent_changed/);
