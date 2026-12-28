@@ -4,7 +4,7 @@
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
-**按 [M7.6 批次](#m76-order) 验证，未签收前不进入 M8。** 先读 [0035 可信本机](../adr/0035-trusted-local-execution.md)、[本地签收与限制](V5-M75-CLOSURE.md)、[0032 单一入口](../adr/0032-v5-product-retirement.md)和[0033 全新安装](../adr/0033-v5-fresh-install.md)。M0–M7 和旧评审保留当时口径。当前采用独立新目录、单一装配和 Pi 六包 1.12.0。受管文件只新建和另存。M6 的单文件 Node 测试只是隔离基线。
+**M7.6 批 1、2 已接入，[批 3 增量复核](V5-M76-REVIEW.md)仍缺原生 Linux 等证据，停在 M8 前。** 先读 [0035 可信本机](../adr/0035-trusted-local-execution.md)、[本地签收与限制](V5-M75-CLOSURE.md)、[0032 单一入口](../adr/0032-v5-product-retirement.md)和[0033 全新安装](../adr/0033-v5-fresh-install.md)。M0–M7 和旧评审保留当时口径。当前采用独立新目录、单一装配和 Pi 六包 1.12.0。受管文件只新建和另存。M6 的单文件 Node 测试只是隔离基线。
 
 [Pi 与宿主分工](#pi-ownership) · [全仓 18 项](#cost-map) · [替换的验收办法](#replacement) · [历史退出顺序](#retirement) · [增量测试覆盖](#coverage)
 
@@ -854,7 +854,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ### 分项验证与记录
 
-- 依[共用命令](#tests)先看当前 [check.ts](../../tests/check.ts)、[选择校验](../../tests/check-infrastructure.ts)与工作流。以下组名取自 `4738304`，拟新增判据还未接入。自检只枚举 `v5-m1` 至 `v5-m7` 目录，若新增位置，须同步真实清单与独立反查。按需扩展原组，保留独立浏览器、故障注入和受控平台条件。按[确定性取样](#tasks)每平台每项至少一组正反例，关键取消、撤权和恢复每故障点默认两轮，保留原来更强的次数。先检查资源，重型串行，使用不同合成实例、独立 HOME、临时目录与浏览器配置。
+- 依[共用命令](#tests)先看当前 [check.ts](../../tests/check.ts)、[选择校验](../../tests/check-infrastructure.ts)与工作流。以下组名沿用 `4738304`，projects 已由 v5-m6 和 v5-ci 选择，见[批 3 复核](V5-M76-REVIEW.md)。自检只枚举 `v5-m1` 至 `v5-m7` 目录，若新增位置，须同步真实清单与独立反查。按需扩展原组，保留独立浏览器、故障注入和受控平台条件。按[确定性取样](#tasks)每平台每项至少一组正反例，关键取消、撤权和恢复每故障点默认两轮，保留原来更强的次数。先检查资源，重型串行，使用不同合成实例、独立 HOME、临时目录与浏览器配置。
 - 批 1 由 `node tests/check.ts v5-m2 --run`、`node evals/v5-m6/repair.ts`、凭据泄漏、SDK 取消与流式恢复选起。批 2 由 `v5-m3`、`v5-m5`、`v5-m6`、`v5-m7` 选受影响项，用 `node tests/check.ts <组名> --run`。构建 Web 后实跑 `node evals/v5-m6/host.ts --browser` 和 `node evals/v5-m7/host-recovery.ts --browser`，核对应新装入口及恢复。迁移脚本后同步实际命令。
 - 批 3 在干净提交核类型、基础、Web 构建、`node tests/check-infrastructure.ts`、`quick`、`v5-ci`、未覆盖的上述专项及[受影响共享路径](#tests)。按 [0031](../adr/0031-watchdog-latency.md) 独立跑 60 对完整会话，增量 p50 ≤250 ms、p95 ≤1000 ms，每会话恰好两次物理请求，核对有效样本和功能反例。复查 CI 对新增评测的实际选取、参数、平台、退出码与负例传播。同条件已跑子项不重复计数。完整最终回归与远程 CI 仍属 M8。
 - 每批按[记录表](#record)留实际命令、树与锁、环境、独立预期、实收、首败、修复复验、未测及回退。原始证据建议另建 `D:\AegisPi\.validation-v5\m76-implementation\batchN\rNN`，不覆盖旧审计或已跑结果。仅入库脱敏摘要。独立复查后按当次授权分项本地提交。
@@ -1055,7 +1055,10 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 4 | 从 `74c8efb` 接续 | [安装与配对](#m754) | Windows、WSL | 当前格式、错代与中断 | 还原只供核对 |
 | M7.5 · 批 5 | `432e606`、`05cc080`、`ef1c7a5` | [代码与门禁收敛](V5-M75-CLOSURE.md) | Windows 与 WSL 各 26/26 增量 | 首败、时延与补验见原记录 | 原生 Linux 与远程 CI 未验 |
 | M7.5 · 批 6 | `4738304` 本地签收 | [V30 双向反查](V5-M75-CLOSURE.md#v30) | AC、RET、审计编号、测试与工作流 | 同页列选择及反向核对 | M7.6 按变更复核 |
-| M7.6 · 批 0 | `4738304` 上的文档裁决 | [0035](../adr/0035-trusted-local-execution.md)、[分批与验收](#m76) | 静态核对锁定 SDK 与当前入口 | 无新增产品运行证据 | 批 1–3 未实施，M8 未开始 |
+| M7.6 · 批 0 | `4738304` 上的文档裁决 | [0035](../adr/0035-trusted-local-execution.md)、[分批与验收](#m76) | 静态核对锁定 SDK 与当前入口 | 无新增产品运行证据 | 批 0 当时尚未实施，M8 未开始 |
+| M7.6 · 批 1 · V05–07、V19–20 | 1b43503，Windows，WSL 补验 | M2、repair、流投影复验 0 | 0/0/1/1，换号阻断 | [记录](#m761-evidence) | 不单独开放 |
+| M7.6 · 批 2 · V09–11、V17–23 | eff50d2，正常前台接入 | HTTP、浏览器、文件与项目专项复验 0 | 撤诊断后 403，无新增请求 | [记录](#m762-evidence) | 平台分列 |
+| M7.6 · 批 3 · V25–30 | eff50d2 增量复核，签收阻塞 | Windows v5-ci 27/27，WSL 聚合 1，失败及余项补验 0 | 两端各 60 对性能达标，WSL 缺 JDK | [平台、缺口和回退](V5-M76-REVIEW.md) | 缺原生 Linux 与部分保护取证，停在 M8 前 |
 
 <a id="m753a"></a>
 
@@ -1544,11 +1547,15 @@ M1a 提交 `cdc4d5e`，M1b 提交 `85e08f1`。Windows x64 和 WSL Ubuntu 24.04 x
 
 独立用 Python sqlite3 只读打开两个 choices 合成副本（`python review-choice.py ROOT`，Linux 用 python3，均退出 0）。检查 v26、完整性与外键，按请求 ID 联查预留和 0026 内部依据，再按来源记录、项目、选择与披露 ID 核版本和接收方。两端均为 4 笔预留、3 次物理到达，前两笔选择修订 20，后两笔修订 25，项目来源版本相同，后两笔另有 Vault 版本。归档恢复后无有效选择。账目依次为 SETTLED 60、RELEASED 0、SETTLED 60、CHARGED_BOUND 经一次独立合成账单校正至 60 微美元，重复提交无增量。详见 review-choice-win、review-choice-linux。合成校正不代表真实供应商账单已自动取得。
 
+<a id="m761-evidence"></a>
+
 ### M7.6 批 1 · 受监督的命令与诊断
 
 从 92471c6 开始。Windows Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 1.12.0。证据在本机 m76-implementation/batch1。r01 原 node evals/v5-m6/repair.ts 退出 0，去掉注入的 host 副本首次受夹具编码阻塞，修正后项目预览 409，预期 200。固定入口不接非 Node，stderr 无正文。r02–04 运行 node tests/check.ts v5-m2 --run（2/2）、node evals/v5-m6/repair.ts、node tests/performance/stream-projection.ts、npm run typecheck。类型检查新增元组首败，补只读元组后各 0。未动模型出口。分片、JSON 转义、取消与结束在投影层验证，无标记时仍透传普通参数，不能保护未知秘密。真实模型替身及早期落库单列后验。
 
 V05–07、V19–20 增量。沿用 Pi exec、Job 和进程组，同一回执先记可能放行，项目内未决执行挡换键。中文子目录，双流定位 app:17、退出 7，TAP 99/100 修复后复读和边界样例通过。四处中断各两轮，首次启动 0/0/1/1，重开无新增。每流按解码后 UTF-8 32768 字节，任一超出则不发正文，完整窗口内摘录首尾，结果 JSON 预留元数据空间。大输出测至 8388621 字节。默认 30 秒，最高 120 秒。仍由旧入口限定用户面，平台和完整交付待后验，缺证不签收。回退按 M7.6 退出条件。
+
+<a id="m762-evidence"></a>
 
 ### M7.6 批 2 · 本机委托与工作链
 

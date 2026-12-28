@@ -1,0 +1,52 @@
+# M7.6 批 3 · 可信本机增量复核
+
+2026-12-28。按[任务书](V5-IMPLEMENTATION.md#m76-exit)和 [ADR-0035](../adr/0035-trusted-local-execution.md)复核。**签收阻塞，停在 M8 前。** [M7.5 签收](V5-M75-CLOSURE.md)仍只覆盖当时版本。本文列可重复的局部证据和缺口。
+
+## 复核对象
+
+- 方案 92471c6，批 1 1b43503，批 2 eff50d2964fdefca755ad00d55974b388a72e97a。批 3 运行对象取干净的批 2，树 ea13da8e9de2108890673b8fd34997a4d0e94f61，src e7c79c1eddd43d0d36496ec0ae34ef321003dcf9，web/src e4463c2eef475fdf4a80f8119b27f8e497177429。WSL 从归档重建浅检出，独立比对提交对象与 write-tree。
+- Node 22.23.5，SQLite 3.54.1，npm 10.9.9，治理库 5000。Windows 根 10、Web 15 个直接依赖的声明、锁与安装版本相符，Pi 六包 1.12.0。根与 Web 清单和锁对 4738304 均无变化。WSL 核对根锁后使用隔离依赖副本。未安装系统软件。
+- 原始证据留本机 `D:\AegisPi\.validation-v5\m76-implementation`，按 batchN/rNN 留存。下文 rNN 均指 batch3。日志首尾记录命令和退出，时间取文件创建和最后写入。批 1、2 的失败、修复与验证见[任务书记录](V5-IMPLEMENTATION.md#record)。使用合成目录、回环替身、真实子进程和独立浏览器配置。替身按脚本发工具请求，无法评估模型自主规划能力。
+
+## 从任务查到实物
+
+| T2 | 入口与独立判据 | Windows | Ubuntu 24.04 WSL2 |
+|---|---|---|---|
+| A | repair、host。保留原测试，读取真实 TAP 99/100 失败点，改后退出 0，复读文件，另测 0、99、100、101 | 通过 | 通过 |
+| B | projects。列子目录、读 TS2322，核替身实收，同轮后续命令与编辑未改标记。精确编辑后检查类型、构建、复读 JS，再运行得到 18 | 通过 | 通过 |
+| C | projects。中文空格路径两份 CSV，空行 ValueError 在 stderr，修复后复读总数 12 | Python 3.12.9 通过 | Python 3 通过 |
+| D | projects。编译两文件，核 Main.java 报错与替身实收，精确编辑 Value.java，再编译运行得 42，独立读 class 魔数 | JDK 21.0.10 通过 | javac 退出 127，NOT_RUN |
+| E | repair。真实 Git 检查差异，独立核原暂存、未暂存、未跟踪内容。底层专项，与 HTTP 授权分验 | 通过 | 通过 |
+| F | projects。另存三份嵌套、同名和重复内容的文件，独立逐一核索引来源、副本和原件 | 通过 | 通过 |
+| G | projects、repair、M2。真实 Node 版本、当前目录同名文件、缺命令、坏路径与解释器，按阶段区分未启动和非零退出 | 专项通过 | 专项通过 |
+
+[projects](../../evals/v5-m6/projects.ts)走产品认证、创建对话、项目关联、目录确认、工具轮与结果接收。脚本已知夹具路径和工具顺序。A、E 中的独立判定与故障注入另见 [repair](../../evals/v5-m6/repair.ts)。T1 保留 report 的受管四文件对账，T3 分别看 choices、continuation、project-disclosure。未动 T2-H。
+
+## 从变更反查调用者
+
+对 4738304，业务 src 和 web/src 共 21 文件，+345 / −180。用本机 review.py 从 Git 清单查 531 个 TS/TSX 文件，再沿生产调用和拒绝用例复读。未发现旧工具标识 `project_test`、`projectTest`、`local_test`、`latestLocalTest`、`lastTest` 或旧文件路径。研究证据的 project-test: 前缀另有用途。历史图中的固定测试只解释 M6。
+
+| 责任和问题 | 原路径到本次实现 | 保留的反例与限制 |
+|---|---|---|
+| AC-06，COD-005、015、024–026，V17–20、V28 | 可信前台工具仍为 4 项，固定测试换为 shell。默认申请上限加入四项，未委托可执行 0 项。local-tools → shell.runCommand → foreground 各只有一个生产调用。文件环境禁 exec | Pi 原生 read/write/edit 保留队列、精确编辑和 Diff。按内容接纳普通 UTF-8，仍整文件检查至 256 KiB。分段换版、链接、并发和写后字节另验。受管另存不变 |
+| V05–07、V20、V25 | 仍用一个 environment、一个 M2 监督与 project_receipts。固定解释器、独立临时目录、受控 PATH，Pi exec 不继承宿主环境。无裸执行回退、新数据库或第二套调度 | 每命令一个 Windows Job 或 Linux 进程组。准备失败、撤权、超时、失联和清理失证分开。两轮四个中断点外部标记 0/0/1/1，重开无新增。另用临时触发器令终态提交失败，换号不重跑。项目未决记录仍阻断，暂无自助解除 |
+| V09–11、V15、V22、V26 | 既有主体、版本、租约和工具检查保留。同键先查，当前任务或最长七天。诊断另勾选，shell-v1 不承接旧结果许可。记录 local_command 的原结果依据，接纳时复查历史，派发、在途、交付再验 | 缺结果权的成功和失败返回同一非错误提示。撤诊断后新消息 403，替身请求无增量。无授权不送正文或退出状态。已知标记、分片、转义、取消和存储分验，未改模型出口 |
+| GEM-006，V07、V27 | 双流各 32 KiB 解码窗口，任一超限省略正文。检查两流、控制字符和已知标记后摘取首尾，诊断 JSON 限 8000 字节。保留 TAP 数值，不启用上游原始落盘回读 | 长行和非 UTF-8 可能没有可用正文。命令输出为不可信数据。QuickJS、Code Mode、MCP、后台和 Worker 不接账户委托。Watchdog 不将 shell 计为只读进展 |
+| COD-032–036，V21、V23、V29 | 预览列账户、机器、目录、解释器、接收方、期限和风险。对话显示诊断，项目显示近期回执。保留草稿、停止、租约、重连与原键查询 | Pi sequential 与 unsafe。一次模型请求的一条命令后须等待新请求，拒绝同轮预排的后续本机操作。进程内同根忙拒绝。无诊断或未知时停止，外层零退出不能证明业务成功 |
+| V30 | [check.ts](../../tests/check.ts) 的 M6 与 v5-ci 共用 projects。自动枚举仍覆盖原目录。工作流沿用 v5-ci，执行项 26 → 27 | 选择自检和聚合失败传播实测。解释器缺失会打印 NOT_RUN，需按分项判。未触发远程 CI |
+
+## 实际执行与首败
+
+2026-12-28 本机时间 15:05–15:53。下列未另标的命令退出 0。Windows 使用 npm.cmd。WSL 为 Ubuntu 24.04，内核带 microsoft-standard，浏览器用同一构建的 Web 产物。
+
+- Windows r01。运行 `node tests/suites/regression.ts --check-foundation`、`node tests/check.ts quick --run`（3/3）、`node tests/check.ts v5-ci --run`（27/27）。另跑 `node tests/security/credential-leaks.ts`、`node tests/governance/approval-cas.ts`、`node tests/governance/external-effect-recovery.ts`、`node tests/security/permission-matrix.ts`、`node tests/runtime/project-disclosure.ts`。禁传标记 0 命中，Docker 29.9.2 作业禁网，复核本次容器与卷已退出。SMTP 替身只收一次，效果仍须核实。未修改审批、外部效果、模型出口、策略扩展和流投影冻结文件。
+- WSL r02。基础检查、quick 和 `node tests/check-infrastructure.ts` 通过。依赖软链接触发安装实体检查，v5-ci、Watchdog、v5-m3 非零。r03 改用物理依赖副本，保持安装保护。v5-ci 已过 21 项，MCP 未找到 Chromium，退出 1，后 5 项未执行。另跑 `node tests/check.ts v5-m3 --run` 5/5。r04 指定现有 AEGISPI_BROWSER_EXE，逐项用 node 执行 tests/runtime/mcp.ts、tests/runtime/code-mode.ts、tests/security/tool-image-validation.ts、tests/governance/late-usage.ts、tests/runtime/routines-worker.ts 和 tests/runtime/operator-workspace.ts，六项各 0。保留聚合首败，不能报告整组一次通过。
+- r04。Windows 和 WSL 分别运行 `npm run typecheck`、`node evals/v5-m6/host.ts --browser`。Windows 重跑 `npm run build --prefix web`、`node tests/check-infrastructure.ts`。WSL 补跑 `node evals/v5-m7/host-recovery.ts --browser`、`node evals/v5-m7/continuation.ts --browser`，Windows 后两项见批 2。含窄屏、双标签、停止后一次派发、草稿、断线与重开。未知效果拒绝继续，已提交回执可复查。
+- ADR-0031。Windows r01、WSL r03 用 `node --import <证据副本>/sample.mjs tests/performance/watchdog.ts`。通过 inspector 在计时后读取原样本，未改脚本或门槛。每端各 60 对，每会话恰好两次请求。用 `python -X utf8 review.py <Windows日志> <WSL抽取的OBSERVED行>` 在仓库根目录按对求差，排序后取第 30 和 57 项。Windows 增量 p50 / p95 为 1.14 / 16.78 ms，WSL 为 5.57 / 597.72 ms，满足 250 / 1000 ms。r03 的日志包含 WSL 启动警告，抽取时保留原记录。
+
+## 尚不能签收的范围
+
+1. 本机只有 Windows、WSL 和 Docker，缺独立原生 Linux。须在有 Python 与 JDK 的原生环境补 A–G、进程监督、真实入口、授权、恢复、浏览器及性能证据。WSL Java 与本地重新构建 Web 也未验证。未将容器或 WSL 算成原生。
+2. 已知凭据检查不能证明可识别未知秘密。未穷尽每个授权变体与压缩、取消、历史恢复的交叉组合，未对每个新场景独立跟踪操作系统所有临时文件创建事件。后续须补任务书中未独立取证的撤权时序、首次暴露和输出旁路。未独立证明所有故障变体均在两平台各跑两轮。
+3. 账户委托可访问项目外资源。已识别的危险请求直接拒绝，现有审批无法可靠绑定任意 Shell 意图，未提供逐命令高风险批准放行。命令检查无法约束脚本间接效果。工具搜索限受控位置或显式相对入口。没有跨宿主互斥、跨克隆身份或透明代理识别保证。编辑使用 Pi 差异与写后核对，未新增完整差异编辑器。
+4. 继续按[退出条件](V5-IMPLEMENTATION.md#m76-exit)阻断放行。诊断失守先停交付，执行失守先停派发，核进程、回执、账目与文件。按批 2、批 1 逆序撤回，使用匹配构建的独立目录，禁重发、自动降级与覆盖用户文件。补证后重审 V25–V30。真实模型、跨周、远程 CI 和最终候选仍待后续授权。
