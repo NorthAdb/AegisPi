@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, existsSync } from "node:fs";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
@@ -13,7 +13,7 @@ import { createProjectStore } from "../../src/governance/project-store.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import type { Choice } from "../../src/governance/continuity.ts";
 import { nativeFiles } from "../../src/runtime/foreground/files.ts";
-import { localAccount, projectTest } from "../../src/runtime/foreground/project-test.ts";
+import { localAccount, projectTest, runCommand } from "../../src/runtime/foreground/project-test.ts";
 
 if (process.argv[2]==="--cut") {
   // Separate process, abrupt death. Only observe the real committed rows and
@@ -75,6 +75,18 @@ const auth = {root,version,binding,delegate,result,signal:new AbortController().
 const run = (id:string,name=file,options=auth)=>projectTest(db,{...owner,projectId,runtimeEpoch:"epoch",
   conversationId:"chat",taskId:id,callId:"test"},options,name);
 console.log(dir);
+const subdir="中文 project";
+mkdirSync(join(root,subdir));
+put(subdir+"/diagnose.cjs", "console.log('目录'); console.error('fault at app:17'); process.exitCode=7");
+const invoke = (id:string,command:string,cwd=subdir)=>runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",
+  conversationId:"chat",taskId:id,callId:"diagnose"},auth,{command,cwd});
+const issue = await invoke("diagnose","node diagnose.cjs");
+assert("projection" in issue && issue.code===7,JSON.stringify(issue));
+assert.match(JSON.stringify(issue.projection),/目录.*fault at app:17/);
+for (const [id,command,cwd] of [["parent","node diagnose.cjs",".."],["install","npm install x",subdir],
+  ["push","git push",subdir],["discard","git reset --hard",subdir]] as const) {
+  assert.equal((await invoke(id,command,cwd)).status,"denied");
+}
 const first = await run("first");
 assert.equal(first.status,"exited");
 assert("projection" in first && first.projection && first.projection.code!==0);
@@ -118,12 +130,14 @@ for (let i=0;i<2;i++) for (const phase of ["before","pending","started","deliver
   put(name,"require('node:fs').appendFileSync('"+marker+"','x');"+
     (phase==="started" ? "setTimeout(()=>{},10000);" : "require('node:test')('ok',()=>{});"));
   const call = {...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",taskId,callId:"test"};
-  writeFileSync(join(dir,"cut.json"),JSON.stringify({database,phase,call,auth,file:name}));
+  const isolated=join(dir,taskId+".sqlite");
+  writeFileSync(join(dir,"cut.json"),JSON.stringify({database:isolated,phase,call,auth,file:name}));
   const previous = db.prepare("SELECT COUNT(*) n FROM project_receipts").get()!.n;
   db.close();
+  copyFileSync(database,isolated);
   const child = spawnSync(process.execPath,[import.meta.filename,"--cut",dir],{timeout:35000,encoding:"utf8",windowsHide:true});
   assert.equal(child.status,71,child.stderr);
-  db = openGovernanceDb(database).db;
+  db = openGovernanceDb(isolated).db;
   const count = db.prepare("SELECT COUNT(*) n FROM project_receipts").get()!.n;
   assert.equal(Number(count)-Number(previous),phase==="before" ? 0 : 1);
   live = phase!=="before";
@@ -139,6 +153,9 @@ for (let i=0;i<2;i++) for (const phase of ["before","pending","started","deliver
   live = true;
   if (phase==="started" || phase==="delivery") assert.equal(read(marker),"x");
   else assert(!existsSync(join(root,marker)));
+  if (phase==="started") assert.equal((await run("changed-key",name)).status,"blocked");
+  db.close();
+  db=openGovernanceDb(database).db;
   console.log(phase,i,replay.status);
 }
 

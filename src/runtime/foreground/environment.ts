@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 export const win = process.platform === "win32";
 const system = "C:\\Windows\\System32";
@@ -5,11 +7,15 @@ export const interpreter = win ? join(system, "WindowsPowerShell\\v1.0\\powershe
 
 export function environment(scratch: string): Record<string, string> {
   const base = { HOME: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
+    GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:join(scratch,"gitconfig"), GIT_TERMINAL_PROMPT:"0", PYTHONUTF8:"1", PYTHONNOUSERSITE:"1",
     NODE_DISABLE_COMPILE_CACHE: "1" };
-  if (!win) return { ...base, PATH: dirname(process.execPath) + ":/usr/bin:/bin", LANG: "C.UTF-8" };
+  if (!win) return { ...base, PATH: dirname(process.execPath) + ":/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" };
   return { ...base, SystemRoot: "C:\\Windows", WINDIR: "C:\\Windows", USERPROFILE: scratch,
     APPDATA: scratch, LOCALAPPDATA: scratch, ComSpec: join(system, "cmd.exe"),
     // With an isolated profile Windows PowerShell can otherwise cache modules in cwd.
     PSModuleAnalysisCachePath: "NUL", PATHEXT: ".COM;.EXE;.BAT;.CMD", POWERSHELL_TELEMETRY_OPTOUT: "1",
-    PATH: [dirname(process.execPath), "C:\\Program Files\\Git\\cmd", system, dirname(interpreter)].join(";") };
+    PATH: [dirname(process.execPath), "C:\\Program Files\\Git\\cmd", system, dirname(interpreter),
+      "C:\\Program Files\\Common Files\\Oracle\\Java\\javapath",
+      ...Array.from({length:7},(_,i)=>join(homedir(),"AppData","Local","Programs","Python","Python3"+(15-i)))
+        .filter(dir=>existsSync(join(dir,"python.exe")))].join(";") };
 }

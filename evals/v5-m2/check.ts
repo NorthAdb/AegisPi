@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { foreground } from "../../src/runtime/foreground/command.ts";
-import { CommandOutput } from "../../src/runtime/foreground/output.ts";
+import { CommandOutput, diagnostics } from "../../src/runtime/foreground/output.ts";
 
 const root = mkdtempSync(join(tmpdir(), "aegis-m2-"));
 console.log(root);
@@ -105,6 +105,19 @@ function launch(mode: string) {
 const head = "TAP version 13\n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 1\n";
 const tail = "  actual: 2\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (/tmp/sum.test.ts:42:9)\n" +
   "1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1.2\n";
+for (const [out,err] of [["abc","def"],["def","abc"],["a\x1b[31mbcdef",""],["ab\nc","def"],
+    ["abc","def"+"x".repeat(33000)],["\ufffd",""],["\x1b]52;",""]] as const) {
+  const stream = new CommandOutput();
+  stream.stdout.append(out.slice(0,1));
+  stream.stdout.append(out.slice(1));
+  stream.stderr.append(err);
+  assert("omitted" in diagnostics(stream.finish(undefined,true),["abcdef"]));
+}
+const large = new CommandOutput();
+large.stderr.append("first\n"+"中".repeat(9000)+"\nlast\n");
+const excerpt = JSON.stringify(diagnostics(large.finish(undefined,true),[]));
+assert.match(excerpt,/first.*last/);
+assert(Buffer.byteLength(excerpt)<8192);
 const split = new CommandOutput();
 split.stdout.append(head);
 split.stderr.append(tail);

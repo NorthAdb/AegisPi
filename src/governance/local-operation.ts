@@ -50,6 +50,9 @@ export function localOperation(db:DatabaseSync, call:LocalCall, intent:object) {
       return db.prepare(`INSERT INTO project_receipts(principal_id,scope_id,receipt,intent_hash,project_id,revision,action,created_at)
         SELECT ?,?,?,?,project_id,state_revision,'local_pending',? FROM projects
         WHERE principal_id=? AND scope_id=? AND project_id=? AND status='active' AND vault_binding IS NULL
+        AND NOT EXISTS (SELECT 1 FROM project_receipts r WHERE r.project_id=projects.project_id
+          AND r.scope_id=projects.scope_id AND r.principal_id=projects.principal_id AND r.receipt GLOB 'local/*'
+          AND (r.action='local_unknown' OR r.action GLOB 'local_unknown_*' OR r.action GLOB 'local_*_unknown*'))
         ON CONFLICT(principal_id,scope_id,receipt) DO NOTHING`)
         .run(...id,digest,Date.now(),principalId,scopeId,projectId).changes===1;
     },

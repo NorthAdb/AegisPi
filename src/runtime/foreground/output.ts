@@ -1,3 +1,4 @@
+import { checkOrdinaryText } from "../../capabilities/workspace/managed-files.ts";
 const capacity = 32768;
 
 // Only project numeric facts from a complete Node TAP stream. These are child
@@ -28,30 +29,58 @@ function tapReport(lines:string[], file?:string) {
     expected:Number(expected[1]),actual:Number(actual[1])}};
 }
 
-// Only complete, bounded stdout can carry TAP. Stderr and excess bytes
-// contribute to byte counts but never to a diagnostic.
+// Measure decoded UTF-8, never infer source bytes from Pi's string callbacks.
 class OutputStream {
   total = 0;
   private text = "";
-  private readonly capture: boolean;
-
-  constructor(capture: boolean) { this.capture = capture; }
-
-  append(text: string) {
+  append(text:string) {
     this.total += Buffer.byteLength(text);
-    if (this.capture) this.text = this.total <= capacity ? this.text + text : "";
+    this.text = this.total<=capacity ? this.text+text : "";
   }
-
-  finish(file?: string) {
-    const tap = this.text.endsWith("\n") ? tapReport(this.text.slice(0, -1).split("\n"), file) : undefined;
-    return { total: this.total, omitted: this.total, ...(tap ? {tap} : {}) };
+  finish(file?:string,capture=false) {
+    const lines = this.text.replaceAll("\r\n","\n");
+    const tap = lines.endsWith("\n") ? tapReport(lines.slice(0,-1).split("\n"),file) : undefined;
+    return {total:this.total,omitted:this.total,...(tap ? {tap} : {}),
+      ...(capture && this.total<=capacity ? {window:this.text} : {})};
   }
 }
 
 export class CommandOutput {
-  stdout = new OutputStream(true);
-  stderr = new OutputStream(false);
-  finish(file?: string) {
-    return { stdout: this.stdout.finish(file), stderr: this.stderr.finish() };
+  stdout = new OutputStream();
+  stderr = new OutputStream();
+  finish(file?:string,capture=false) {
+    return {stdout:this.stdout.finish(file,capture),stderr:this.stderr.finish(undefined,capture)};
   }
+}
+
+type Capture = ReturnType<CommandOutput["finish"]>;
+export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
+  // Never splice unchecked prefixes, incomplete multibyte data or control sequences.
+  const clean = (s:string)=>s.replace(/\x1b\[[0-9;]*m/g,"").replaceAll("\r\n","\n");
+  const omitted = {stdout:stdout.total,stderr:stderr.total};
+  if (stdout.window===undefined || stderr.window===undefined) return {omitted};
+  const a = clean(stdout.window), b = clean(stderr.window);
+  try {
+    if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufffd\u202a-\u202e\u2066-\u2069]/u.test(a+b)) throw Error();
+    for (const text of [a+b,b+a]) {
+      checkOrdinaryText(text,secrets);
+      const compact = text.replace(/\s/g,"");
+      if (secrets.some(marker=>marker && compact.includes(marker.replace(/\s/g,""))) ||
+          /(?:bearer\s+\S+|(?:token|cookie|credential)\s*[:=]|[\\/](?:AegisWiki|\.ssh|\.env|_conflicts)\b)/i.test(text)) throw Error();
+    }
+  } catch { return {omitted}; }
+  // TAP has an independent numeric projection. Never forward test-authored logs.
+  if (stdout.tap) return {omitted,tap:stdout.tap};
+  function excerpt(text:string,limit:number) {
+    if (Buffer.byteLength(text)<=limit) return text;
+    const lines = text.split(/(?<=\n)/);
+    let head="",tail="";
+    while (lines.length && Buffer.byteLength(head+lines[0])<=limit/2) head+=lines.shift();
+    while (lines.length && Buffer.byteLength(head+lines.at(-1)+tail)<=limit) tail=lines.pop()+tail;
+    return head+"\n[…]\n"+tail;
+  }
+  const budget = a && b ? 3400 : 6800;
+  const out = excerpt(a,budget), err = excerpt(b,budget);
+  const result = {untrusted:true,stdout:out,stderr:err,decodedBytes:omitted,truncated:out!==a || err!==b};
+  return Buffer.byteLength(JSON.stringify(result))<=8000 ? result : {omitted};
 }

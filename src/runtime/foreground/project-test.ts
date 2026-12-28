@@ -1,33 +1,62 @@
 import type { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, realpathSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdtempSync, realpathSync, rmdirSync } from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { selectChoice } from "../../governance/continuity.ts";
 import { localOperation, type LocalCall } from "../../governance/local-operation.ts";
 import type { VaultDestination } from "../../governance/policy.ts";
 import { foreground } from "./command.ts";
-import { interpreter, win } from "./environment.ts";
+import { diagnostics } from "./output.ts";
+import { ordinaryPath, checkOrdinaryText } from "../../capabilities/workspace/managed-files.ts";
+import { interpreter, environment } from "./environment.ts";
 
 export function localAccount() {
   const {uid,username,homedir} = userInfo();
   return {machine:hostname(),user:JSON.stringify([uid,username,homedir])};
 }
 
-export type TestAuthority = {
+export type CommandAuthority = {
   binding:{id:string;generation:number}; version:string; delegate:string;
   result?:{grantId:string;target:VaultDestination};
+  secrets?():readonly string[];
   root:string; signal:AbortSignal;
   // Host checks the original request, session, local foreground and tool set.
   current():boolean;
 };
 
-export async function projectTest(db:DatabaseSync,call:LocalCall,auth:TestAuthority,file:string) {
+export type CommandInput = {command:string;cwd?:string;timeoutMs?:number};
+
+// A guard against recognizable mistakes, never a sandbox for same-account code.
+function location(root:string,input:CommandInput,secrets:readonly string[]) {
+  const {command,cwd=".",timeoutMs=30000} = input;
+  if (Object.keys(input).some(key=>!["command","cwd","timeoutMs"].includes(key)) ||
+      typeof command!=="string" || !command.trim() || Buffer.byteLength(command)>2048 ||
+      !Number.isInteger(timeoutMs) || timeoutMs<1 || timeoutMs>120000 ||
+      typeof cwd!=="string" || (cwd!=="." && !ordinaryPath(cwd))) throw Error();
+  checkOrdinaryText(command,secrets);
+  checkOrdinaryText(cwd,secrets);
+  if (/[\x00-\x1f\x7f]|\b(?:sudo|runas|ssh|scp|curl|wget|iwr|iex|invoke-webrequest|invoke-expression|set-executionpolicy|start-process|remove-item|del|rd|rm|rmdir|format|mkfs|shutdown|deploy|publish|push|install|uninstall|npx|pipx|choco|winget|apt|set-content|out-file)\b|\bgit\s+(?:reset|restore|checkout|clean|rebase|stash|switch|pull|clone)\b|\bnpm\s+(?:ci|i|exec)\b|\b(?:yarn|pnpm)\s+add\b|(?:^|[\\/\s'"])(?:\.env|\.ssh|\.npmrc|raw|wiki|AegisWiki|_conflicts|pi-durable|aegis-gov)\b|(?:^|[^2])>(?![>&])/i.test(command)) throw Error();
+  let path=root;
+  if (cwd!==".") for (const part of cwd.split("/")) {
+    if (!part || /[:*?"<>|\x00-\x1f]|[ .]$/.test(part)) throw Error();
+    path=join(path,part);
+    if (!lstatSync(path).isDirectory() || realpathSync.native(path)!==path) throw Error();
+  }
+  const stat=lstatSync(path,{bigint:true});
+  if (!stat.isDirectory() || !stat.ino || realpathSync.native(path)!==path) throw Error();
+  return {path,identity:[stat.dev,stat.ino,stat.birthtimeNs].join("/")};
+}
+
+export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuthority,input:CommandInput) {
   const {binding,version,delegate,root,signal} = auth;
   const account = localAccount();
-  const command = typeof file==="string" && /^[a-zA-Z0-9_][\w-]{0,40}\.test\.cjs$/.test(file)
-    ? "node --test --test-reporter=tap "+file+(win ? "; exit $LASTEXITCODE" : "") : null;
-  const operation = localOperation(db,call,{binding,version,delegate,command,interpreter,account,
-    result:auth.result?.grantId ?? null});
+  const secrets = ()=>auth.secrets?.() ?? [];
+  const {command,timeoutMs=30000} = input;
+  const inspect = ()=>{try {return location(root,input,secrets());} catch {return null;}};
+  const cwd = inspect();
+  const env = environment("<temporary>");
+  const operation = localOperation(db,call,{binding,version,delegate,command:command ?? null,cwd,timeoutMs,env,interpreter,account,
+    relative:input.cwd ?? ".",result:auth.result?.grantId ?? null});
   function permitted(deliver=false) {
     try {
       const use = {...call,binding,version,ordinary:true,now:Date.now()};
@@ -45,7 +74,7 @@ export async function projectTest(db:DatabaseSync,call:LocalCall,auth:TestAuthor
     operation.finish(false,"local_denied_not_started");
     return {status:"denied",cleanup:"not_started"} as const;
   };
-  if (!command) return notStarted();
+  if (!cwd) return notStarted();
   const controller = new AbortController();
   const monitor = setInterval(()=>{ if (!permitted()) controller.abort("revoked"); },100);
   let released = false;
@@ -56,19 +85,26 @@ export async function projectTest(db:DatabaseSync,call:LocalCall,auth:TestAuthor
       created = mkdtempSync(join(tmpdir(),"aegis-local-"));
       scratch = realpathSync.native(created);
     } catch { return notStarted(); }
-    const receipt = await foreground({cwd:root,scratch,command,diagnosticFile:file,timeoutMs:30000,
+    const receipt = await foreground({cwd:cwd.path,scratch,command,capture:true,timeoutMs,
+      diagnosticFile:/^node --test --test-reporter=tap ([\w.-]{1,64})$/.exec(command)?.[1],
       signal:AbortSignal.any([signal,controller.signal]),
-      authorizeRelease:()=>released=permitted() && operation.release()});
+      authorizeRelease:()=>released=inspect()?.identity===cwd.identity && environment('<temporary>').PATH===env.PATH && permitted() && operation.release()});
     const {status,cleanup,code,output} = receipt;
     operation.finish(released,"local_"+status+"_"+cleanup+(code===undefined ? "" : "/"+code));
     const local = {status,cleanup,code,operation:operation.key,interpreter,account,root};
     // Only this projection may go to the caller's model delivery check.
     if (status!=="exited" || cleanup!=="verified" || !permitted(true)) return local;
-    return {...local,projection:{code,tap:output?.stdout.tap}};
+    const checked = output && diagnostics(output,secrets());
+    return {...local,projection:{code,tap:checked && "tap" in checked ? checked.tap : undefined,diagnostics:checked}};
   } finally {
     clearInterval(monitor);
     if (created) {
       try { rmdirSync(created); } catch { /* Never recursively remove child-created objects. */ }
     }
   }
+}
+
+export function projectTest(db:DatabaseSync,call:LocalCall,auth:CommandAuthority,file:string) {
+  return runCommand(db,call,auth,{command:/^[a-zA-Z0-9_][\w-]{0,40}\.test\.cjs$/.test(file)
+    ? "node --test --test-reporter=tap "+file : ""});
 }

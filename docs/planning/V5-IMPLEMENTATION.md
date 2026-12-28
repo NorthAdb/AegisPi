@@ -1543,3 +1543,9 @@ M1a 提交 `cdc4d5e`，M1b 提交 `85e08f1`。Windows x64 和 WSL Ubuntu 24.04 x
 2026-12-26 至 27 日，`33946f6`。沿用 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。Windows 和 WSL Ubuntu 24.04 均以 `node tests/check.ts v5-m3 --run` 通过 5/5，`npm run typecheck`、`node tests/check.ts quick --run`（3/3）、`node tests/suites/regression.ts --check-foundation` 均退出 0。命令退出码见本机 results.txt，专项日志 finalb1、lf1，早期失败 btrial1、bextra1–2、bf1、fix1、retry1、lb1。分层违规 0，锁和冻结文件指纹通过。
 
 独立用 Python sqlite3 只读打开两个 choices 合成副本（`python review-choice.py ROOT`，Linux 用 python3，均退出 0）。检查 v26、完整性与外键，按请求 ID 联查预留和 0026 内部依据，再按来源记录、项目、选择与披露 ID 核版本和接收方。两端均为 4 笔预留、3 次物理到达，前两笔选择修订 20，后两笔修订 25，项目来源版本相同，后两笔另有 Vault 版本。归档恢复后无有效选择。账目依次为 SETTLED 60、RELEASED 0、SETTLED 60、CHARGED_BOUND 经一次独立合成账单校正至 60 微美元，重复提交无增量。详见 review-choice-win、review-choice-linux。合成校正不代表真实供应商账单已自动取得。
+
+### M7.6 批 1 · 受监督的命令与诊断
+
+从 92471c6 开始。Windows Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 1.12.0。证据在本机 m76-implementation/batch1。r01 原 node evals/v5-m6/repair.ts 退出 0，去掉注入的 host 副本首次受夹具编码阻塞，修正后项目预览 409，预期 200。固定入口不接非 Node，stderr 无正文。r02–04 运行 node tests/check.ts v5-m2 --run（2/2）、node evals/v5-m6/repair.ts、node tests/performance/stream-projection.ts、npm run typecheck。类型检查新增元组首败，补只读元组后各 0。未动模型出口。分片、JSON 转义、取消与结束在投影层验证，无标记时仍透传普通参数，不能保护未知秘密。真实模型替身及早期落库单列后验。
+
+V05–07、V19–20 增量。沿用 Pi exec、Job 和进程组，同一回执先记可能放行，项目内未决执行挡换键。中文子目录，双流定位 app:17、退出 7，TAP 99/100 修复后复读和边界样例通过。四处中断各两轮，首次启动 0/0/1/1，重开无新增。每流按解码后 UTF-8 32768 字节，任一超出则不发正文，完整窗口内摘录首尾，结果 JSON 预留元数据空间。大输出测至 8388621 字节。默认 30 秒，最高 120 秒。仍由旧入口限定用户面，平台和完整交付待后验，缺证不签收。回退按 M7.6 退出条件。

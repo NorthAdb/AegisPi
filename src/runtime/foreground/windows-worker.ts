@@ -5,9 +5,9 @@ async function run() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
   if (!input) return;
-  const { cwd, command, diagnosticFile } = JSON.parse(Buffer.from(input, "base64").toString());
+  const { cwd, command, diagnosticFile, capture } = JSON.parse(Buffer.from(input, "base64").toString());
   const result = await execute([interpreter, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-    "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + command], cwd, environment(process.env.TEMP!), diagnosticFile);
-  if (result) console.log(JSON.stringify(result));
+    "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + command + (capture ? "\nif (!$?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }" : "")], cwd, {...environment(process.env.TEMP!),PATH:process.env.PATH!}, diagnosticFile,capture);
+  if (result) console.log(Buffer.from(JSON.stringify(result)).toString("base64"));
 }
 run().catch(() => process.exit(1));

@@ -14,7 +14,7 @@ type Result = NonNullable<Awaited<ReturnType<typeof execute>>>;
 type Request = {
   cwd: string; scratch: string; command: string; timeoutMs: number;
   authorizeRelease?: () => boolean;
-  signal: AbortSignal; shell?: string; diagnosticFile?: string;
+  signal: AbortSignal; shell?: string; diagnosticFile?: string; capture?: boolean;
 };
 type Receipt = {
   status: Status; cleanup: "verified" | "unknown" | "not_started";
@@ -68,7 +68,7 @@ export async function foreground(request: Request): Promise<Receipt> {
   let clean = false;
   try {
     if (stop.signal.aborted) return { ...denied, status: stop.signal.reason };
-    ({ result, clean } = await (win ? windows : linux)({ cwd, command, diagnosticFile: request.diagnosticFile }, control));
+    ({ result, clean } = await (win ? windows : linux)({ cwd, command, diagnosticFile: request.diagnosticFile,capture:request.capture }, control));
   } catch {
     // Never return child error messages, raw diagnostics or paths.
   } finally {
@@ -83,7 +83,7 @@ export async function foreground(request: Request): Promise<Receipt> {
     ...(status === "exited" ? { output: result?.output } : {}) };
 }
 
-type Payload = { cwd: string; command: string; diagnosticFile?: string };
+type Payload = { cwd: string; command: string; diagnosticFile?: string; capture?: boolean };
 type Outcome = { result?: Result; clean: boolean };
 
 function windows(payload: Payload, control: Control): Promise<Outcome> {
@@ -111,7 +111,7 @@ function windows(payload: Payload, control: Control): Promise<Outcome> {
         else stop();
       } else if (line === "clean") clean = true;
       else {
-        try { result = JSON.parse(line); } catch { stop(); }
+        try { result = JSON.parse(Buffer.from(line,'base64').toString()); } catch { stop(); }
       }
     });
     guard.once("error", stop).once("close", code => {
@@ -160,7 +160,7 @@ async function linux(payload: Payload, control: Control): Promise<Outcome> {
     await new Promise<void>((resolve, reject) => server.once("error", reject).listen("\0" + name, resolve));
     if (control.signal.aborted) return { clean: true };
     const execution = execute([process.execPath, join(import.meta.dirname, "linux-gate.ts"), name],
-      payload.cwd, { ...control.env, AEGIS_HELLO: hello, AEGIS_GRANT: grant }, payload.diagnosticFile)
+      payload.cwd, { ...control.env, AEGIS_HELLO: hello, AEGIS_GRANT: grant }, payload.diagnosticFile,payload.capture)
       .catch(() => undefined);
     void execution.then(stop);
     await done;

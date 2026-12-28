@@ -5,6 +5,24 @@ import { installStreamPipeline } from "../../src/runtime/pi-sdk/stream-pipeline.
 type Stream = Parameters<typeof installStreamPipeline>[0];
 type Delta = Extract<Parameters<Stream["push"]>[0], { type: "text_delta" }>;
 const marker = "SYNTHETIC_STREAM_BENCHMARK_CREDENTIAL";
+for (const registered of [true,false]) for (const cancel of [true,false]) {
+  const frames:string[]=[];
+  const observe = (value:unknown)=>{ frames.push(JSON.stringify(value)); };
+  const sink = {push:observe,end:observe} as unknown as Stream;
+  const stream = installStreamPipeline(sink,registered ? [{slotId:"test",marker}] : [],{onEvent:observe,onResult:observe});
+  const argument = registered ? marker : "ordinary";
+  const raw = JSON.stringify({command:argument}).replace("S","\\u0053");
+  const toolCall = {type:"toolCall" as const,name:"shell",id:"call",arguments:JSON.parse(raw)};
+  const partial = {content:[toolCall]} as Delta["partial"];
+  for (const delta of [raw.slice(0,17),raw.slice(17)]) stream.push({type:"toolcall_delta",contentIndex:0,partial,delta});
+  stream.push({type:"toolcall_end",contentIndex:0,partial,toolCall});
+  if (cancel) stream.push({type:"error",reason:"aborted",error:partial});
+  else stream.push({type:"done",reason:"toolUse",message:partial});
+  stream.end(partial);
+  assert(!frames.join("").includes(marker));
+  assert(frames.at(-1)?.includes(registered ? "blocked by credential" : "ordinary"));
+}
+
 const reasoning = ("Reasoning about the synthetic benchmark. " + marker + "\n").repeat(1000);
 const deltaCount = 6000;
 function measure() {
