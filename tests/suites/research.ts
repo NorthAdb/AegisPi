@@ -5,14 +5,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { signedScript, capturePng, cjk, fontRows, selectBrowserEngine, type Font } from "../support/visual-evidence.ts";
+import { capturePng, cjk, fontRows, selectBrowserEngine, type Font } from "../support/visual-evidence.ts";
 
-const signed = "fe8f8232d09785f55d68a9df51518ed5129d9c50";
 const candidate = process.cwd();
-const [, , baseFlag, baseDir, outFlag, outDir] = process.argv;
-assert(baseFlag === "--baseline" && baseDir && outFlag === "--out" && outDir && process.argv.length === 6,
-  "Usage: node tests/suites/research.ts --baseline <clean built knowledge baseline> --out <new directory>");
-const baseline = resolve(baseDir);
+const [, , outFlag, outDir] = process.argv;
+assert(outFlag === "--out" && outDir && process.argv.length === 4,
+  "Usage: node tests/suites/research.ts --out <new directory>");
 const out = resolve(outDir);
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
@@ -20,13 +18,9 @@ const sha = git(candidate, "rev-parse", "HEAD");
 const head = process.env.RESEARCH_HEAD_SHA ?? sha;
 assert.match(head, /^[0-9a-f]{40}$/);
 assert.equal(sha, process.env.GITHUB_SHA ?? sha);
-assert.equal(git(baseline, "rev-parse", "HEAD"), signed);
-for (const dir of [baseline, candidate]) {
-  assert.equal(git(dir, "rev-parse", "--is-shallow-repository"), "false");
-  git(dir, "diff", "--quiet", "HEAD");
-  assert(existsSync(join(dir, "web/dist/index.html")), "Build each checkout's production web assets first");
-}
-git(candidate, "merge-base", "--is-ancestor", signed, head);
+assert.equal(git(candidate, "rev-parse", "--is-shallow-repository"), "false");
+git(candidate, "diff", "--quiet", "HEAD");
+assert(existsSync(join(candidate, "web/dist/index.html")), "Build the production web assets first");
 git(candidate, "merge-base", "--is-ancestor", head, sha);
 assert.equal(process.version, "v22.23.5");
 assert.equal(process.versions.sqlite, "3.54.1");
@@ -37,18 +31,16 @@ assert.deepEqual(groups.map(g => [g.id, g.denominator, g.checks.length]), [
   ["R01", 3, 3], ["R02", 6, 6], ["R03", 8, 8], ["R04", 5, 5], ["R05", 7, 7], ["R06", 3, 3],
 ]);
 
-type Label = "before" | "after" | "research";
+type Label = "after" | "research";
 type Run = {
-  checkout: "candidate" | "knowledge-baseline"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
+  checkout: "candidate"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
   exitCode: number | null; signal: string | null; durationMs: number; notRunReason?: string;
   receipt?: ReturnType<typeof receipts>;
   browser?: "edge" | "chrome" | "default";
   testLocation?: string;
   browserWaitTimeout?: boolean;
-  comparisonIssue?: "signed_close_focus" | "signed_settings_write" | "unexpected";
 };
 const commands: Run[] = [];
-const signedDiagnostics: Run[] = [];
 const images: { name: string; sha256: string }[] = [];
 
 // G05 samples "发布说明" twice via CSS.getPlatformFontsForNode. A .notdef box
@@ -102,10 +94,10 @@ const daemon = docker.status === 0 && /^(linux|windows)$/.test(docker.stdout.tri
 mkdirSync(out); // Do not overwrite an earlier attempt.
 const scratch = mkdtempSync(join(tmpdir(), "research-ci-"));
 const results = {
-  signedM2: signed, branchHead: head, testedCommit: sha, contractBlob: git(candidate, "rev-parse", "HEAD:" + contract),
+  branchHead: head, testedCommit: sha, contractBlob: git(candidate, "rev-parse", "HEAD:" + contract),
   platform: process.platform, arch: process.arch, node: process.version, npm: process.env.RESEARCH_NPM_VERSION,
   sqlite: process.versions.sqlite,
-  dockerServer: daemon, startedAt: new Date().toISOString(), commands, signedDiagnostics, visual, images,
+  dockerServer: daemon, startedAt: new Date().toISOString(), commands, visual, images,
   scope: "Hosted synthetic fixtures. Exit status is not stage acceptance; no paid models or human review.",
 };
 function save() {
@@ -115,7 +107,7 @@ function save() {
 // Only public counters, categorical outcomes and R03 transitions enter the artifact.
 // A pretty-printed receipt may span lines; supporting log messages are not receipts.
 const publicFields = new Set((
-  "status schema interrupted unchangedTables paired oldRefsReadable staleQueuedResumable laterRevocation " +
+  "status schema interrupted unchangedTables paired oldRefsReadable staleQueuedResumable snapshotBlocked " +
   "reservations worstMu cap200 cap199 chargedAfterCorrection chargedAfterCancel limits tools models races oneStep oneDay " +
   "storageInterruptions at observations deadline reason physical exactPrice physicalByCost raced watchdog noProgress " +
   "afterDeadline wrongDestination unknownAttribution unknownPrice group receipts overdrafts compute events actions " +
@@ -170,47 +162,6 @@ function receipts(output: string) {
   return { verified, observations: observations.map(publicValue) };
 }
 
-function verifySignedComparisons() {
-  assert.equal(signedDiagnostics.length, 7);
-  assert(signedDiagnostics.every(c => c.checkout === "knowledge-baseline" && c.exitCode !== null && !c.signal &&
-    (c.status === "PASS" || c.comparisonIssue === "signed_close_focus" || c.comparisonIssue === "signed_settings_write")),
-    "Signed comparisons must run and must not have unrelated failures");
-  // A signed build cannot be repaired by changing the candidate. Its known
-  // focus failure is diagnosable only with the same measured media setting,
-  // a real open drawer, a healthy application, and positive controls for
-  // BOTH checkouts on this engine. Missing telemetry is not a comparison.
-  for (const engine of ["edge", "chrome"] as const) {
-    const observations = signedDiagnostics.filter(c => c.browser === engine);
-    assert.equal(observations.length, 3);
-    const positive = commands.filter(c => c.browser === engine && c.command.endsWith("touch.ts --motion"));
-    assert.deepEqual(positive.map(c => c.checkout), ["knowledge-baseline", "candidate"]);
-    for (const row of positive) {
-      assert.equal(row.status, "PASS");
-      const result = row.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
-      assert.equal(result?.reducedMotion, false);
-    }
-    if (!observations.some(c => c.comparisonIssue === "signed_close_focus")) continue;
-    const actual = commands.find(c => c.browser === engine && c.checkout === "candidate" &&
-      c.command.endsWith("touch.ts"));
-    assert.equal(actual?.status, "PASS");
-    const active = actual?.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
-    assert(active && active.reducedMotion === true && Array.isArray(active.engineParts) && active.engineParts.length === 4);
-    const signedTouches = observations.filter(c => c.command.includes("touch.ts"));
-    assert.equal(signedTouches.length, 2);
-    for (const row of signedTouches) {
-      const result = row.receipt?.observations.at(-1) as Record<string, unknown> | undefined;
-      assert(result && result.reducedMotion === true);
-      assert.deepEqual(result.engineParts, active.engineParts);
-      if (row.status === "PASS") continue;
-      assert.equal(result.status, "FAIL");
-      assert.deepEqual(result.drawerState, [true, true, true, true, true, true, true, false, true]);
-      assert(Array.isArray(result.drawerEvents) &&
-        result.drawerEvents.some(event => event[0] === 5 && event[2] === true) &&
-        result.drawerEvents.some(event => event[0] === 8 && event[4] === true));
-    }
-  }
-}
-
 // Continue independent checks after a failure, but never convert failure or omission to success.
 let browserUnavailable = false;
 let browser: Run["browser"];
@@ -220,64 +171,30 @@ function selectBrowser(engine: NonNullable<Run["browser"]>) {
   if (browserUnavailable) console.error("Hosted browser absent: " + engine + ". Required checks NOT_RUN; gate cannot pass.");
 }
 
-function run(command: string, cwd = candidate, extra: string[] = [], requireReport = false, scriptRoot?: string,
-  compareSigned = false) {
-  // A comparison never exempts a candidate. The signed host/configuration
-  // and its unmodified close-focus behavior are independently reproducible
-  // observations; preserve failures as failures, not as successful commands.
-  if (compareSigned) {
-    assert(process.platform === "win32" && cwd === baseline);
-    assert(command === "tests/runtime/web-settings.ts" ||
-      ((browser === "edge" || browser === "chrome") && ["tests/browser/search-interactions.ts", "tests/browser/touch.ts",
-        "tests/browser/touch.ts --trace"].includes(command)));
-  }
+function run(command: string, extra: string[] = [], requireReport = false) {
   const [entry, ...args] = command.split(" ");
   assert(entry);
   const started = performance.now();
   console.log("::group::node " + command);
-  const program = scriptRoot ? join(scriptRoot, entry) : cwd === baseline ? signedScript(entry) : entry;
   const notRunReason = browserUnavailable ? "Chromium or Edge unavailable" :
-    !existsSync(resolve(cwd, program)) ? "Required entry is missing" : undefined;
-  const child = notRunReason ? undefined : spawnSync(process.execPath, [program, ...args, ...extra], {
-    cwd, windowsHide: true, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
-    stdio: ["ignore", requireReport ? "pipe" : "inherit", compareSigned ? "pipe" : "inherit"],
+    !existsSync(resolve(candidate, entry)) ? "Required entry is missing" : undefined;
+  const child = notRunReason ? undefined : spawnSync(process.execPath, [entry, ...args, ...extra], {
+    cwd: candidate, windowsHide: true, encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
+    stdio: ["ignore", requireReport ? "pipe" : "inherit", "inherit"],
   });
   const receipt = requireReport && child ? receipts(child.stdout ?? "") : undefined;
   if (child?.stdout) process.stdout.write(child.stdout);
   const row: Run = {
-    checkout: cwd === candidate ? "candidate" : "knowledge-baseline",
-    command: "node " + (scriptRoot && scriptRoot !== cwd ? "<candidate>/" : "") +
+    checkout: "candidate",
+    command: "node " +
       [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",
     receipt, browser,
     exitCode: child?.status ?? null, signal: child?.signal ?? null, durationMs: Math.round(performance.now() - started), notRunReason,
   };
-  if (compareSigned && row.status !== "PASS") {
-    // Preserve only the failure classification. Other failures, setup
-    // omissions and signals must still fail the hosted job.
-    const diagnostic = child?.stderr ?? "";
-    // Publish only the registered script and numeric coordinates, never raw stderr or selectors.
-    const script = scriptRoot ? entry : program;
-    const frames = diagnostic.replaceAll("\\", "/").match(/tests\/[A-Za-z0-9/_.-]+\.ts:\d+(?::\d+)?/gu) ?? [];
-    row.testLocation = frames.find(frame => frame.startsWith(script + ":"));
-    row.browserWaitTimeout = diagnostic.includes("Browser waitFor timed out");
-    const expectedFocus = diagnostic.includes("Browser waitFor timed out (20000ms): " +
-      "document.activeElement.matches('[data-close-drawer=threads]')");
-    if (row.exitCode === 1 && (browser === "edge" || browser === "chrome") && expectedFocus && (
-      command === "tests/browser/search-interactions.ts" && diagnostic.includes("run-g05-browser-e2e.ts:362:") ||
-      command.startsWith("tests/browser/touch.ts") && diagnostic.includes("touch.ts:")
-    )) row.comparisonIssue = "signed_close_focus";
-    else if (row.exitCode === 1 && command === "tests/runtime/web-settings.ts" &&
-      diagnostic.includes("run-r08c-web.ts:137:") && diagnostic.includes("search_settings_write_failed")) {
-      row.comparisonIssue = "signed_settings_write";
-    } else row.comparisonIssue = "unexpected";
-  }
   console.log("::endgroup::");
   console.log(JSON.stringify(row));
-  if (compareSigned) {
-    signedDiagnostics.push(row);
-    if (row.status !== "PASS") console.log("::warning::Knowledge baseline diagnostic " + row.status + ": " + row.command);
-  } else commands.push(row);
+  commands.push(row);
   save();
   return row.status === "PASS" ? child?.stdout ?? "" : "";
 }
@@ -304,7 +221,7 @@ function verifyScreens(label: Label, fontOutput = "") {
             assert(names.has([stage, size, theme].join("-") + ".png"), "Missing " + [stage, size, theme].join("-"));
     } else {
       const meta = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
-      assert.equal(meta.commit, label === "before" ? signed : sha);
+      assert.equal(meta.commit, sha);
       assert.equal(meta.label, label);
       assert.equal(meta.shotCount, names.size);
       assert(names.size >= 58, "Missing signed G05 visual controls");
@@ -323,10 +240,6 @@ function verifyScreens(label: Label, fontOutput = "") {
       checkCjk(samples, [0, 4].filter(i => samples[i]!.length));
       summary.captureProbe = summary.emptyFontSlots.length ? "INVALID_EMPTY_CDP" : "VALID";
       summary.liveFonts = verifyLiveFonts(fontOutput, meta.commit);
-      if (label === "after") {
-        const controls = images.filter(i => i.name.startsWith("before/")).map(i => i.name.slice(7));
-        assert.deepEqual([...names].sort(), controls.sort());
-      }
     }
     summary.verified = true;
   } catch (error) {
@@ -335,7 +248,7 @@ function verifyScreens(label: Label, fontOutput = "") {
   save();
 }
 
-const runResearch = (command: string) => run(command, candidate, [], true);
+const runResearch = (command: string) => run(command, [], true);
 
 try {
   save();
@@ -350,16 +263,10 @@ try {
   runResearch("tests/research/isolation.ts --existing");
   run("tests/runtime/web-settings.ts");
   if (process.platform === "win32") {
-    // Keep the candidate before any extra setup probe. Check an inert
-    // system subprocess, then compare the unmodified signed implementation.
     runResearch("tests/browser/windows-process-diagnostic.ts");
-    run("tests/runtime/web-settings.ts", baseline, [], false, undefined, true);
   }
   selectBrowser(process.platform === "win32" ? "edge" : "default");
   if (process.platform === "win32") {
-    // On Edge, record the pre-existing signed focus result separately.
-    // Both browser engines must pass the untouched candidate G05.
-    run("tests/browser/search-interactions.ts", baseline, [], false, undefined, true);
     run("tests/browser/search-interactions.ts");
     run("tests/wiki/review-browser.ts");
   }
@@ -370,34 +277,27 @@ try {
   // Isolated UI clock and synthetic transport, not a host ledger test.
   runResearch("tests/browser/sidebar.ts");
   process.env.AEGIS_VISUAL_REVIEW = "1";
-  for (const label of ["before", "after"] as const) {
-    const cwd = label === "before" ? baseline : candidate;
-    run("tests/browser/capture-search.ts", cwd,
-      ["--out", join(scratch, label), "--label", label, "--strict"]);
-    run("tests/browser/touch.ts", cwd, [], true, candidate, cwd === baseline && browser === "edge");
-    const fonts = run("tests/browser/fonts.ts", cwd, [], true, candidate);
-    verifyScreens(label, fonts);
-  }
-  run("tests/browser/touch.ts --guards", candidate, [], true);
-  run("tests/browser/touch.ts --reduced", candidate, [], true);
+  run("tests/browser/capture-search.ts", ["--out", join(scratch, "after"), "--label", "after", "--strict"]);
+  runResearch("tests/browser/touch.ts");
+  verifyScreens("after", runResearch("tests/browser/fonts.ts"));
+  runResearch("tests/browser/touch.ts --guards");
+  runResearch("tests/browser/touch.ts --reduced");
   if (process.platform === "win32") {
-    run("tests/browser/touch.ts --trace", baseline, [], true, candidate, true);
-    for (const dir of [baseline, candidate]) run("tests/browser/touch.ts --motion", dir, [], true, candidate);
+    runResearch("tests/browser/touch.ts --motion");
     selectBrowser("chrome");
-    for (const dir of [baseline, candidate]) {
-      run("tests/browser/search-interactions.ts", dir, [], false, undefined, dir === baseline);
-      run("tests/browser/touch.ts", dir, [], true, candidate, dir === baseline);
-      run("tests/browser/touch.ts --motion", dir, [], true, candidate);
+    run("tests/browser/search-interactions.ts");
+    runResearch("tests/browser/touch.ts");
+    runResearch("tests/browser/touch.ts --motion");
+    runResearch("tests/browser/touch.ts --guards");
+    runResearch("tests/browser/touch.ts --reduced");
+    for (const engine of ["edge","chrome"]) {
+      const motion = commands.find(row => row.browser === engine && row.command.endsWith("touch.ts --motion"));
+      assert.equal(motion?.status, "PASS");
+      assert.equal((motion.receipt?.observations.at(-1) as Record<string, unknown>)?.reducedMotion, false);
     }
-    run("tests/browser/touch.ts --trace", baseline, [], true, candidate, true);
-    run("tests/browser/touch.ts --guards", candidate, [], true);
-    run("tests/browser/touch.ts --reduced", candidate, [], true);
-    verifySignedComparisons();
   }
   const failed = commands.filter(c => c.status !== "PASS").length;
-  console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed,
-    signedDiagnostics: signedDiagnostics.map(({ command, browser, status, exitCode }) =>
-      ({ command, browser, status, exitCode })), visual }));
+  console.log(JSON.stringify({ testedCommit: sha, commands: commands.length, failed, visual }));
   if (failed || visual.some(v => !v.verified)) process.exitCode = 1;
 } finally {
   try {

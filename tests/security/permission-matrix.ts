@@ -44,7 +44,6 @@ import {
   testR1Attribution,
   simulateTraceLoss,
   testR3EpochAcl,
-  testR3LegacyUpgrade,
   waitForFile,
 } from "../governance/approval-audit.ts";
 
@@ -455,8 +454,8 @@ async function testF03(rootDir: string): Promise<MatrixCaseResult> {
     const rollbackCode = hRollback.startupReport.pairedCheck.ok ? "" : hRollback.startupReport.pairedCheck.code;
     await hRollback.close();
 
-    // Case B: Replace trace DB with brand new empty file -> detect & rotate epoch!
-    simulateTraceLoss(dataDir);
+    // Case B: Reject trace loss, then rotate only on an anchored same-installation rollback.
+    simulateTraceLoss(dataDir, readFileSync(olderTraceBackup));
 
     const hReplaced = await AegisHostRuntime.start({
       dataDir,
@@ -2730,7 +2729,6 @@ export async function runMatrix(opts?: { dataDir?: string; evidenceDir?: string 
     () => testG3NonceSse(rootDir),
     () => testR1Attribution(rootDir),
     () => testR3EpochAcl(rootDir),
-    () => testR3LegacyUpgrade(rootDir),
     () => testF01(rootDir),
     () => testF02(rootDir),
     () => testF03(rootDir),

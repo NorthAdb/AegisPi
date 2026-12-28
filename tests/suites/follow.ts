@@ -6,36 +6,28 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { signedScript, capturePng, cjk, fontRows, selectBrowserEngine, type Font, type Engine } from "../support/visual-evidence.ts";
-import { verifyM4Lineage } from "../follow/provenance.ts";
+import { capturePng, cjk, fontRows, selectBrowserEngine, type Font, type Engine } from "../support/visual-evidence.ts";
 
 const reviewed = "1c6623cbf703653dd3463a0ac1ad6aed0aef475f";
 const preregistered = "306cb090655067f0a2d001e51372bafe8516beca";
 const contract = "evals/follow/acceptance-contract.json";
-const [, , baseFlag, baseDir, outFlag, outDir] = process.argv;
-assert(baseFlag === "--baseline" && baseDir && outFlag === "--out" && outDir && process.argv.length === 6,
-  "Usage: node tests/suites/follow.ts --baseline <built research baseline> --out <new directory>");
+const [, , outFlag, outDir] = process.argv;
+assert(outFlag === "--out" && outDir && process.argv.length === 4,
+  "Usage: node tests/suites/follow.ts --out <new directory>");
 const candidate = process.cwd();
-const baseline = resolve(baseDir);
 const out = resolve(outDir);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
 const sha = git(candidate, "rev-parse", "HEAD");
 const head = process.env.FOLLOW_HEAD_SHA ?? sha;
 assert.match(head, /^[a-f0-9]{40}$/);
 assert.equal(sha, process.env.GITHUB_SHA ?? sha);
-assert.equal(git(baseline, "rev-parse", "HEAD"), reviewed);
 assert.equal(git(candidate, "rev-parse", "HEAD:" + contract), preregistered);
 const pullRequest = process.env.GITHUB_EVENT_NAME === "pull_request";
 if (pullRequest) assert(process.env.FOLLOW_HEAD_SHA && process.env.GITHUB_SHA && process.env.GITHUB_REF);
-const lineage = verifyM4Lineage(candidate, head, sha, pullRequest ? process.env.GITHUB_REF! : undefined);
-assert.equal(lineage.reviewed, reviewed);
-console.log("Follow lineage " + JSON.stringify(lineage));
 git(candidate, "merge-base", "--is-ancestor", head, sha);
-for (const cwd of [candidate, baseline]) {
-  assert.equal(git(cwd, "rev-parse", "--is-shallow-repository"), "false");
-  git(cwd, "diff", "--quiet", "HEAD");
-  assert(existsSync(join(cwd, "web/dist/index.html")));
-}
+assert.equal(git(candidate, "rev-parse", "--is-shallow-repository"), "false");
+git(candidate, "diff", "--quiet", "HEAD");
+assert(existsSync(join(candidate, "web/dist/index.html")));
 assert.equal(process.version, "v22.23.5");
 assert.equal(process.versions.sqlite, "3.54.1");
 if (process.env.GITHUB_ACTIONS === "true") assert.equal(process.env.FOLLOW_NPM_VERSION, "10.9.9");
@@ -49,7 +41,7 @@ assert.equal(spec.version, "m4.v1");
 assert.deepEqual(Object.entries(spec.groups).map(([id, g]) => [id, g.denominator, g.cases.length]),
   [["H01", 7, 7], ["H02", 7, 7], ["H03", 6, 6], ["H04", 5, 5], ["H05", 6, 6]]);
 const core = [
-  "tests/follow/migration.ts", "tests/follow/migration.ts --paired", "tests/follow/store.ts",
+  "tests/follow/paired.ts", "tests/follow/store.ts",
   "tests/follow/evidence.ts", "tests/follow/projection.ts", "tests/follow/runtime.ts",
   "tests/follow/recovery.ts", "tests/follow/assets.ts", "evals/follow/value.ts",
   "tests/suites/knowledge-workflows.ts",
@@ -62,7 +54,7 @@ const registered: Record<string, string> = {
   "tests/v4/run-m4-browser.ts": "tests/follow/browser.ts",
   "tests/v4/run-m4-evidence.ts": "tests/follow/evidence.ts",
   "tests/v4/run-m4-materials.ts": "tests/follow/materials.ts",
-  "tests/v4/run-m4-migration.ts": "tests/follow/migration.ts",
+  "tests/v4/run-m4-migration.ts": "tests/follow/paired.ts",
   "tests/v4/run-m4-recovery.ts": "tests/follow/recovery.ts",
   "tests/v4/run-m4-runtime.ts": "tests/follow/runtime.ts",
   "tests/v4/run-m4-store.ts": "tests/follow/store.ts",
@@ -71,6 +63,7 @@ const registered: Record<string, string> = {
 function currentCommand(command: string) {
   const [node, file, ...args] = command.split(" ");
   assert(node === "node" && file && Object.hasOwn(registered, file));
+  if (file === "tests/v4/run-m4-migration.ts" && args.join(" ") === "--paired") return node + " tests/follow/paired.ts";
   return [node, registered[file], ...args].join(" ");
 }
 // The fixture is not an executable command source. Cross-check our fixed list.
@@ -80,7 +73,7 @@ assert.deepEqual(new Set([...core, ...views].map(c => "node " + c)), new Set([
 
 type Report = Record<string, unknown>;
 type Command = {
-  checkout: "candidate" | "research-baseline"; command: string; browser?: Engine; product?: string;
+  checkout: "candidate"; command: string; browser?: Engine; product?: string;
   status: "PASS" | "FAIL" | "NOT_RUN"; exitCode: number | null; signal: string | null; durationMs: number;
   receipt?: unknown; issue?: string; location?: string; testLocation?: string; lastStage?: string;
 };
@@ -91,10 +84,10 @@ type Visual = {
 const commands: Command[] = [], visual: Visual[] = [];
 const images: { name: string; sha256: string }[] = [];
 const results = {
-  lineage, reviewedM3: reviewed, branchHead: head, testedCommit: sha, testedTree: git(candidate, "rev-parse", "HEAD^{tree}"),
+  reviewedM3: reviewed, branchHead: head, testedCommit: sha, testedTree: git(candidate, "rev-parse", "HEAD^{tree}"),
   contractBlob: preregistered, node: process.version, npm: process.env.FOLLOW_NPM_VERSION, sqlite: process.versions.sqlite,
   arch: process.arch, platform: process.platform, startedAt: new Date().toISOString(), commands, visual, images,
-  scope: "Synthetic fixtures only. No natural repeat samples or human acceptance. Research and historical jobs are separate.",
+  scope: "Synthetic fixtures only. No natural repeat samples or human acceptance. Research runs separately.",
 };
 mkdirSync(out);
 const scratch = mkdtempSync(join(tmpdir(), "follow-ci-"));
@@ -104,8 +97,8 @@ const save = () => writeFileSync(join(out, "results.json"), JSON.stringify(resul
 // goes to the receipt. Failure locations are restricted to source coordinates.
 const fields = new Set((
   "status schema direct blank interrupted collision reopenedAfterKill preservedTables retained heldMu settledMu oldReminders " +
-  "published running completed paired oldRefsReadable laterRevocation watchChecks watchReminders vaultEdit restoredMu " +
-  "afterBackupMuOnlyInRollbackCopy automaticReconciliation legacyAcceptedMismatch h02 h03 cases met unmet unknown " +
+  "published running completed paired oldRefsReadable snapshotBlocked watchChecks watchReminders vaultEdit restoredMu " +
+  "afterBackupMuOnlyInSource automaticReconciliation legacyAcceptedMismatch h02 h03 cases met unmet unknown " +
   "invalidRules anchors additive scopes wikiClaims history edited expired missing revoked research unrelated modelCalls notifications " +
   "groups categories preflight offline switched rebuilt restored incomplete missingItem affected inFlight inFlightReason " +
   "pairedRefusal resumed rebuiltCounts activeGrants modelRequests observations versions events reminders researchSettledMu " +
@@ -151,21 +144,14 @@ const counts = (row: Report, keys: string[], minimum = 0) => {
   for (const k of keys) assert(Number.isSafeInteger(row[k]) && Number(row[k]) >= minimum, "Incomplete count: " + k);
 };
 
-// Independent candidate expectation. The historical inputs and interrupted
-// transaction must still report their original versions.
-const expectedSchema = 26;
+// Compare against the independently fixed fresh-install format.
+const expectedSchema = 5000;
 function check(entry: string, report: Report) {
   switch (entry) {
-    case "tests/follow/migration.ts":
-      assert.deepEqual([report.schema, report.direct, report.blank, report.interrupted, report.collision, report.reopenedAfterKill],
-        [[22, 23, expectedSchema, expectedSchema], [22, expectedSchema], [expectedSchema, expectedSchema], 23, 23, 2]);
-      assert.deepEqual(report.retained,
-        { heldMu: 100, settledMu: 37, oldReminders: 1, published: 1, running: 1, completed: 1 });
-      break;
-    case "tests/follow/migration.ts --paired":
-      assert.deepEqual([report.schema, report.paired, report.oldRefsReadable, report.laterRevocation, report.vaultEdit,
-        report.restoredMu, report.afterBackupMuOnlyInRollbackCopy, report.automaticReconciliation],
-        [expectedSchema, "restored", false, "retained", "untouched", 37, 41, false]);
+    case "tests/follow/paired.ts":
+      assert.deepEqual([report.schema, report.paired, report.oldRefsReadable, report.snapshotBlocked, report.vaultEdit,
+        report.restoredMu, report.afterBackupMuOnlyInSource, report.automaticReconciliation],
+        [expectedSchema, "restored", false, true, "untouched", 37, 41, false]);
       assert.deepEqual([report.watchChecks, report.watchReminders], [2, 1]);
       break;
     case "tests/follow/store.ts":
@@ -213,6 +199,8 @@ function check(entry: string, report: Report) {
         report.zeroWrites, report.flowFrames], [4, 1, 4, 1, 2, 1, 1, 2, 1, 1, 0, 8]);
       break;
     case "tests/follow/assets.ts":
+      assert.deepEqual([report.snapshotBlocked, report.activeGrants, report.modelRequests, report.researchSettledMu],
+        [true, 0, [4,1], 180]);
       assert.deepEqual([report.groups, report.preflight, report.offline, report.switched, report.rebuilt, report.restored,
         report.incomplete, report.missing, report.inFlight, report.inFlightReason, report.pairedRefusal, report.resumed],
         [5, 6, 6, 6, 6, 6, 5, ["original"], 1, "engine_unavailable", true, 0]);
@@ -287,22 +275,21 @@ function liveFonts(row: Report, checkoutSha: string) {
   }) };
 }
 
-function run(command: string, cwd = candidate, browser?: Engine, enabled = true, args: string[] = []) {
+function run(command: string, browser?: Engine, enabled = true, args: string[] = []) {
   const [file, ...rest] = command.split(" ");
   assert(file);
-  const entry = cwd === baseline ? signedScript(file) : file;
   const row: Command = {
     command: "node " + [command, ...args.map(a => a.replace(scratch, "<scratch>"))].join(" "),
-    checkout: cwd === candidate ? "candidate" : "research-baseline",
+    checkout: "candidate",
     browser, status: "NOT_RUN", exitCode: null, signal: null, durationMs: 0,
   };
   console.log("Starting " + row.checkout + " " + (browser ?? "") + " " + row.command);
   const start = performance.now();
   if (!enabled) row.issue = "HOSTED_BROWSER_MISSING";
-  else if (!existsSync(join(cwd, entry))) row.issue = "REQUIRED_ENTRY_MISSING";
+  else if (!existsSync(join(candidate, file))) row.issue = "REQUIRED_ENTRY_MISSING";
   else {
-    const child = spawnSync(process.execPath, [entry, ...rest, ...args], {
-      cwd, encoding: "utf8", windowsHide: true, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+    const child = spawnSync(process.execPath, [file, ...rest, ...args], {
+      cwd: candidate, encoding: "utf8", windowsHide: true, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
     });
     row.durationMs = Math.round(performance.now() - start);
     row.exitCode = child.status;
@@ -312,7 +299,7 @@ function run(command: string, cwd = candidate, browser?: Engine, enabled = true,
       row.issue = child.error ? "EXECUTION_ERROR" : "COMMAND_FAILED";
       const frames = (child.stderr ?? "").replaceAll("\\", "/").match(/(?:tests|src|evals)\/[A-Za-z0-9/_.-]+\.ts:\d+(?::\d+)?/gu) ?? [];
       row.location = frames[0];
-      row.testLocation = frames.find(frame => frame.startsWith(entry + ":"));
+      row.testLocation = frames.find(frame => frame.startsWith(file + ":"));
       const progress = (child.stdout ?? "").trim().split(/\r?\n/);
       const allowed = [
         ...flow.map(s => "Integrated browser: " + s),
@@ -325,7 +312,7 @@ function run(command: string, cwd = candidate, browser?: Engine, enabled = true,
         const report = terminal(child.stdout);
         row.receipt = safe(report);
         check(command, report);
-        if (file === "tests/browser/fonts.ts") row.receipt = liveFonts(report, cwd === candidate ? sha : reviewed);
+        if (file === "tests/browser/fonts.ts") row.receipt = liveFonts(report, sha);
         if (file?.endsWith("/browser.ts") || file === "tests/suites/knowledge-workflows.ts") row.product = product(report.browser);
         row.status = "PASS";
       } catch (e) {
@@ -356,7 +343,7 @@ function screenshots(label: string, command: Command, controls?: Command) {
   const expected = label === "flow" ? Object.fromEntries(flow.map(k => [k, ["1280x800"]])) : label.startsWith("g05-") ? g05 :
     Object.fromEntries((label.startsWith("research-") ? research : watch).map(k => [k, paired]));
   const folder = join(scratch, label);
-  const state: Visual = { label, verified: false, count: 0, checkoutSha: command.checkout === "candidate" ? sha : reviewed,
+  const state: Visual = { label, verified: false, count: 0, checkoutSha: sha,
     browser: command.browser!, product: command.product };
   visual.push(state);
   try {
@@ -407,7 +394,7 @@ try {
     // views on the very same account, host, materials and sequence.
     const browser = process.platform === "win32" ? "edge" : "default";
     process.env.V4_FLOW_SCREENSHOTS = join(scratch, "flow");
-    const result = run(command, candidate, browser, selectBrowserEngine(browser), ["--views"]);
+    const result = run(command, browser, selectBrowserEngine(browser), ["--views"]);
     delete process.env.V4_FLOW_SCREENSHOTS;
     screenshots("flow", result);
   }
@@ -415,36 +402,34 @@ try {
   for (const engine of engines) {
     const available = selectBrowserEngine(engine);
     if (engine !== "chrome") {
-      for (const [label, dir] of [["before", baseline], ["after", candidate]] as const) {
-        const name = "research-" + label;
-        process.env.M3_SCREENSHOTS = join(scratch, name);
-        const result = run("tests/research/browser.ts", dir, engine, available);
-        delete process.env.M3_SCREENSHOTS;
-        screenshots(name, result);
-        const g = "g05-" + label;
-        process.env.AEGIS_VISUAL_REVIEW = "1";
-        const capture = run("tests/browser/capture-search.ts", dir, engine, available,
-          ["--out", join(scratch, g), "--label", label, "--strict"]);
-        const fonts = run("tests/browser/fonts.ts", dir, engine, available);
-        delete process.env.AEGIS_VISUAL_REVIEW;
-        screenshots(g, capture, fonts);
-      }
+      const name = "research-after";
+      process.env.M3_SCREENSHOTS = join(scratch, name);
+      const result = run("tests/research/browser.ts", engine, available);
+      delete process.env.M3_SCREENSHOTS;
+      screenshots(name, result);
+      const g = "g05-after";
+      process.env.AEGIS_VISUAL_REVIEW = "1";
+      const capture = run("tests/browser/capture-search.ts", engine, available,
+        ["--out", join(scratch, g), "--label", "after", "--strict"]);
+      const fonts = run("tests/browser/fonts.ts", engine, available);
+      delete process.env.AEGIS_VISUAL_REVIEW;
+      screenshots(g, capture, fonts);
     }
-    run("tests/follow/materials.ts", candidate, engine, available);
+    run("tests/follow/materials.ts", engine, available);
     const name = "watch-" + engine;
     process.env.FOLLOW_SCREENSHOTS = join(scratch, name);
-    const result = run("tests/follow/browser.ts", candidate, engine, available);
+    const result = run("tests/follow/browser.ts", engine, available);
     delete process.env.FOLLOW_SCREENSHOTS;
     screenshots(name, result);
   }
   const failures = commands.filter(row => row.status !== "PASS").length;
   console.log(JSON.stringify({ testedCommit: sha, branchHead: head, commands: commands.length, failures,
     screens: images.length, complete: visual.filter(v => v.verified).length }));
-  assert.equal(commands.length, core.length + 6 + engines.length * views.length);
+  assert.equal(commands.length, core.length + 3 + engines.length * views.length);
   assert.equal(failures, 0);
-  assert.equal(visual.length, 5 + engines.length);
+  assert.equal(visual.length, 3 + engines.length);
   assert(visual.every(v => v.verified));
-  assert.equal(images.length, 204 + engines.length * 32);
+  assert.equal(images.length, 106 + engines.length * 32);
   for (const engine of engines) {
     const products = visual.filter(v => v.browser === engine).map(v => v.product);
     assert.equal(new Set(products).size, 1, "Engine changed during the comparison");

@@ -124,7 +124,7 @@ try {
   revokeSourceReadGrant(host.govDb, { grantId: String(grant?.grant_id), now: Date.now(), reason: "fixture" });
   assert.equal(await matches("quartz"), false);
   assert.equal((await json("/api/memory/export")).noteCount, 0);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 26);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 5000);
 
   for (let i = 0; i < 18; i++) await host.createManagedConversation();
   edge = await launchReliableHeadlessBrowser();

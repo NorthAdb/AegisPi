@@ -3,6 +3,8 @@
   <img src="docs/v4/assets/tour/cover.svg" alt="AegisPi · 用原文核对每一次知识更新 · Obsidian 个人研究与知识工作台" width="100%">
 </picture>
 
+> **v5 开发分支**　请先看[全新安装与同构建恢复](docs/planning/V5-INSTALLATION.md)。下文保留 v4 发行说明，请勿将旧数据目录用于 v5。
+
 <div align="center">
 
 **AegisPi v4.1 · 从原文核对项目决定，换个对话也能接着做。**

@@ -8,7 +8,6 @@ param(
     [ValidateRange(1, 65535)] [int] $Port = 4310,
     [ValidateRange(1, 600)] [int] $TimeoutSec = 60,
     [string] $BackupDir = (Join-Path $env:LOCALAPPDATA 'AegisPi-backups'),
-    [ValidateRange(1, 100)] [int] $KeepBackups = 7,
     [switch] $RestartAfterBackup,
     [ValidatePattern('^[A-Za-z0-9._-]{1,64}$')] [string] $AutostartName = 'AegisPi-LocalHost',
     [string] $StartupDir = ([Environment]::GetFolderPath('Startup')),
@@ -92,6 +91,19 @@ if ($Action -in @('install-autostart', 'autostart-status', 'uninstall-autostart'
     return
 }
 
+if ($Action -in @('start', 'open')) {
+    & $NodeExe (Join-Path $PSScriptRoot '../src/index.ts') --data-dir $directory --initialize-only | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize or verify the installation.' }
+} elseif ([IO.Directory]::Exists($directory)) {
+    if ($Action -ne 'backup') { $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe }
+    $installation = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --check-installation
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the installation.' }
+    if ($installation -eq 'empty') {
+        if ($Action -eq 'backup') { throw 'Empty installation.' }
+        [pscustomobject] @{ State = 'Stopped' }
+        return
+    }
+}
 if ($Action -eq 'copy-token') {
     if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
     $encrypted = [IO.File]::ReadAllBytes((Join-Path $directory 'console-token.dpapi'))
@@ -106,7 +118,6 @@ if ($Action -eq 'copy-token') {
     return
 }
 
-if ($Action -in @('start', 'open')) { [void] [IO.Directory]::CreateDirectory($directory) }
 if (-not [IO.Directory]::Exists($directory)) {
     if ($Action -eq 'backup') { throw "Data directory does not exist: $directory" }
     [pscustomobject] @{ State = 'Stopped' }
@@ -282,24 +293,14 @@ try {
         }
         Push-Location -LiteralPath $repo
         try {
-            $backupOut = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --paired-backup $snapshotDir 2>&1
+            $backupOut = & $NodeExe (Join-Path $repo 'src/index.ts') --data-dir $directory --paired-backup $snapshotDir
             if ($LASTEXITCODE -ne 0) { throw "Paired backup failed (code $LASTEXITCODE): $($backupOut -join ' ')" }
-            $verifyOut = & $NodeExe (Join-Path $repo 'src/index.ts') --verify-paired-backup $snapshotDir 2>&1
+            $verifyOut = & $NodeExe (Join-Path $repo 'src/index.ts') --verify-paired-backup $snapshotDir
             if ($LASTEXITCODE -ne 0) { throw "Paired backup verification failed (code $LASTEXITCODE): $($verifyOut -join ' ')" }
         } finally {
             Pop-Location
         }
-        $managedSnapshots = @(Get-ChildItem -LiteralPath $backupRoot -Directory -Force |
-            Where-Object { $_.Name -match '^snap-\d{8}-\d{6}(?:-\d+)?$' } |
-            Sort-Object -Property Name -Descending)
-        $pruned = 0
-        if ($managedSnapshots.Count -gt $KeepBackups) {
-            foreach ($old in $managedSnapshots | Select-Object -Skip $KeepBackups) {
-                Remove-Item -LiteralPath $old.FullName -Recurse -Force
-                $pruned++
-            }
-        }
-        $retained = [Math]::Min($managedSnapshots.Count, $KeepBackups)
+        # A name cannot prove ownership. Never prune sibling snapshots.
         $hostState = 'Stopped'
         if ($wasRunning -and $RestartAfterBackup) {
             $restarted = Start-ManagedInstance $previousPort
@@ -309,8 +310,6 @@ try {
             Action = 'backup'
             Snapshot = $snapshotDir
             Verified = $true
-            Retained = $retained
-            Pruned = $pruned
             HostState = $hostState
         }
         return

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
@@ -43,7 +43,6 @@ export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockH
   mkdirSync(dataDir, { recursive: true });
   const absDir = realpathSync.native(dataDir);
   const pipePath = lockPipePathForDataDir(absDir);
-  const metaPath = path.join(absDir, ".aegispi-instance.json");
 
   const server = net.createServer((socket) => {
     socket.end(JSON.stringify({ pid: process.pid, dataDir: absDir }) + "\n");
@@ -76,25 +75,6 @@ export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockH
     throw new Error("An interrupted paired restore requires recovery from the rollback directory before opening these databases.");
   }
 
-  try {
-    writeFileSync(
-      metaPath,
-      JSON.stringify(
-        {
-          pid: process.pid,
-          dataDir: absDir,
-          lockKey: pipePath,
-          acquiredAt: new Date().toISOString(),
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
-  } catch {
-    // Metadata file is diagnostic only; the kernel named pipe is the real lock.
-  }
-
   let released = false;
   return {
     dataDir: absDir,
@@ -103,11 +83,6 @@ export async function acquireDataDirLock(dataDir: string): Promise<InstanceLockH
     release: async () => {
       if (released) return;
       released = true;
-      try {
-        unlinkSync(metaPath);
-      } catch {
-        // Ignore if already removed.
-      }
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

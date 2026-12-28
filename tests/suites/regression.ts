@@ -18,8 +18,8 @@ import { parseTestArgs, rmDirWithRetry } from "../support/cli-helpers.ts";
 import { cleanupWeek2DockerRun } from "../sandbox/resources.ts";
 import { checkLayerBoundary } from "../architecture/layer-boundary.ts";
 
-const EXPECTED_ROOT_LOCK_SHA256 = "2dfff3a583b2793c17d272e7422564d37d3c476d358baa8d0eab8cd0e7b3a665";
-const EXPECTED_ROOT_MANIFEST_SHA256 = "879ada60985ea1ed1822fcf5fc37baaddf010ef30d81c09ee46e5ce5643b564d";
+const EXPECTED_ROOT_LOCK_SHA256 = "24206c117618f860aea8a3e881dff8d1ccbdd6ef2763703853c0464390b8d9ca";
+const EXPECTED_ROOT_MANIFEST_SHA256 = "fc20ead8bcbfa8a13db0d5952e2b5f606a57c4c0e220c996290b01fd7ee2db0f";
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
 const EXPECTED_WEB_LOCK_SHA256 = "0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929";
 const EXPECTED_WEB_MANIFEST_SHA256 = "af5c03bd4b0b3811801325c65d5f613f517421f4f232d5d84f2ae81f4a3af1eb";
@@ -280,15 +280,8 @@ const functionalSuites: SuiteSpec[] = [
   { key: "path-jail-and-trace", script: "tests/security/path-jail-and-trace.ts", args: browserEvidenceArgs, timeoutMs: 150_000 },
   { key: "tool-image-validation", script: "tests/security/tool-image-validation.ts", timeoutMs: 120_000 },
   { key: "sdk-durability", script: "tests/runtime/sdk-durability.ts", timeoutMs: 20 * 60_000 },
-  { key: "schema-upgrades", script: "tests/migration/schema-upgrades.ts", timeoutMs: 5 * 60_000 },
-  { key: "schema-14-to-26", script: "tests/migration/schema-upgrades.ts", args: ["26", "14"], timeoutMs: 5 * 60_000 },
-  { key: "schema-15-to-26", script: "tests/migration/schema-upgrades.ts", args: ["26", "15"], timeoutMs: 5 * 60_000 },
-  { key: "schema-16-to-17", script: "tests/migration/schema-upgrades.ts", args: ["17", "16", "dd1188d"], timeoutMs: 5 * 60_000 },
-  { key: "schema-17-to-26", script: "tests/migration/schema-upgrades.ts", args: ["26", "17"], timeoutMs: 5 * 60_000 },
-  { key: "schema-20-to-26", script: "tests/migration/schema-upgrades.ts", args: ["26", "20"], timeoutMs: 5 * 60_000 },
-  { key: "schema-24-to-26", script: "tests/migration/schema-upgrades.ts", args: ["26", "24"], timeoutMs: 5 * 60_000 },
-  { key: "schema-25-to-26", script: "tests/migration/schema-upgrades.ts", args: ["26", "25"], timeoutMs: 5 * 60_000 },
-  { key: "governance-v19", script: "tests/migration/governance-v19.ts", timeoutMs: 5 * 60_000 },
+  { key: "installation", script: "tests/governance/installation.ts", timeoutMs: 5 * 60_000 },
+  { key: "cognitive-store", script: "tests/governance/cognitive-store.ts", timeoutMs: 5 * 60_000 },
   { key: "ledger", script: "tests/vault/ledger.ts", timeoutMs: 5 * 60_000 },
   { key: "privacy", script: "tests/vault/privacy.ts", timeoutMs: 60_000 },
   { key: "cognitive-disclosure", script: "tests/vault/cognitive-disclosure.ts", timeoutMs: 5 * 60_000 },

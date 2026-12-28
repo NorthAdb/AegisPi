@@ -1,4 +1,3 @@
-import { historicalGovernance } from "../support/historical-governance.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -16,7 +15,6 @@ import {
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import { createCognitiveStore } from "../../src/governance/cognitive-store.ts";
 import { openGovernanceDb, withImmediateTx } from "../../src/governance/db.ts";
-import { migrateResearch } from "../../src/governance/research-schema.ts";
 import {
   attachResearchConversation, beginResearchStep, bindResearchTask, createResearchTask,
   finishResearchStep, finishResearchTask, getResearchReceipt, getResearchTask, listResearchTasks,
@@ -45,7 +43,7 @@ function identity(db: DatabaseSync) {
 }
 function storage(file = ":memory:") {
   const db = openGovernanceDb(file).db;
-  assert.equal(schema(db), 26);
+  assert.equal(schema(db), 5000);
   identity(db);
   return db;
 }
@@ -82,71 +80,6 @@ function clean(db: DatabaseSync) {
 }
 
 // An actual signed M2 initializer; never downgrade PRAGMA user_version by hand.
-async function migration(root: string) {
-  const { database: legacy, budget: legacyBudget } = await historicalGovernance(root, 22);
-  const file = path.join(root, "historical.sqlite");
-  const db = legacy.openGovernanceDb(file).db;
-  assert.equal(schema(db), 22);
-  identity(db);
-  db.exec(`INSERT INTO model_disclosure_grants VALUES('old','owner','scope:default','vault_read','old-source',
-    'fake-local','fixture','http://127.0.0.1:9','router',1,NULL);
-    UPDATE model_disclosure_grants SET revoked_at=2 WHERE grant_id='old';`);
-  legacyBudget.reserveBudget(db, { runtimeEpoch, requestId: "legacy", conversationId: "1", ownerTaskId: "legacy",
-    purpose: "router", upperMu: 100, now, binding: {} });
-  legacyBudget.settleBudgetReservation(db, { requestId: "legacy", actualMu: 37, eventKey: "usage:legacy", now });
-  const text = "旧决定。", digest = sha256Hex(text);
-  const source = observeVaultSource(db, owner, { path: "raw/2026/legacy/source.md", digest, restriction: "normal" });
-  observeVaultSource(db, owner, { path: "wiki/topics/Private.md", digest, restriction: "local-only" });
-  const store = createCognitiveStore(db);
-  const item = store.enqueue(owner, { kind: "text", title: "历史", text, hash: digest, url: null }).item;
-  db.prepare("UPDATE cognitive_items SET raw_rel_path='raw/2026/legacy',status='READY' WHERE item_id=?").run(item.item_id);
-  const input = { origin_id: item.item_id, target_rel_path: "wiki/topics/Legacy.md", base_content_sha256: null,
-    proposed_content: text, unified_diff: "+" + text, wikilinks_json: "[]", index_summary: text };
-  assert.ok(store.putProposal(owner, { ...input, origin_kind: "lint" }));
-  const ref = { sourceId: source.sourceId, versionId: source.versionId, contentSha256: digest, basis: "archived_body" as const };
-  const row = createWikiRevisions(db).put(owner, { ...input, origin_kind: "ingest" }, {
-    snapshots: [{ ...ref, content: text, capturedAt: 1, coverage: "complete", kind: "text", restriction: "normal", parents: [] }],
-    claims: [{ claimId: "decision", text, subject: "legacy", appliesTo: {}, origin: "personal_judgment",
-      anchors: [{ ...ref, startByte: 0, endByte: Buffer.byteLength(text) }], assessment: {}, gaps: [], checkedAt: 1 }],
-  }, vaultPolicyRevision(db, owner));
-  assert.ok(store.decideProposal(owner, row.proposal_id, "REJECTED"));
-  const tables = ["runtime_epochs", "scopes", "vault_policy", "vault_versions", "vault_revocations",
-    "model_disclosure_grants", "budget_accounts", "budget_reservations", "cognitive_items", "wiki_proposals",
-    "wiki_revisions", "wiki_frozen_sources"];
-  const preserved = (d: DatabaseSync) => tables.map(name => d.prepare("SELECT * FROM " + name + " ORDER BY 1,2").all());
-  const before = preserved(db);
-  db.exec("CREATE TABLE research_snapshots(interrupt TEXT)");
-  db.close();
-  assert.throws(() => openGovernanceDb(file), /research_snapshots/u);
-  const after = new DatabaseSync(file);
-  try {
-    assert.equal(schema(after), 22);
-    assert.deepEqual(preserved(after), before);
-    assert.deepEqual(after.prepare("SELECT name FROM sqlite_schema WHERE name LIKE 'research_%'").all().map(r => r.name),
-      ["research_snapshots"]);
-    after.exec("DROP TABLE research_snapshots");
-  } finally { after.close(); }
-  // v25 adds nullable usage metadata. Every pre-existing value must survive unchanged.
-  for (const reservation of before[tables.indexOf("budget_reservations")]!) {
-    Object.assign(reservation, { principal_id: null, scope_id: null, root_conversation_id: null,
-      usage_kind: null, send_evidence: null });
-  }
-  for (let i = 0; i < 2; i++) {
-    const { db: current, pragmas } = openGovernanceDb(file);
-    try {
-      assert.equal(schema(current), 26);
-      assert.equal(pragmas.synchronous, 2);
-      assert.equal(pragmas.journalMode, "wal");
-      assert.equal(pragmas.foreignKeys, 1);
-      assert.deepEqual(preserved(current), before);
-      assert.equal(researchBilling(current, "legacy"), null);
-      assert.equal(createCognitiveStore(current).getProposal(owner, row.proposal_id)?.status, "REJECTED");
-      assert.ok(createWikiRevisions(current).verify(owner, row.proposal_id));
-      clean(current);
-    } finally { current.close(); }
-  }
-  return legacy;
-}
 
 function bounds() {
   const db = storage();
@@ -603,7 +536,7 @@ async function contender() {
 
 // Separate from R03's whole-host gate. Stop SQLite with the transaction
 // still on the stack and verify the committed side of each boundary twice.
-const points = ["migration", "first-account", "reserved", "step-inside", "step-after",
+const points = ["first-account", "reserved", "step-inside", "step-after",
   "terminal-inside", "terminal-after", "snapshot-inside", "snapshot-after"] as const;
 type Point = typeof points[number];
 const webSource = "https://example.invalid/reference";
@@ -618,17 +551,6 @@ function victim(file: string, point: Point) {
     writeSync(1, point + "\n");
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30_000);
     throw new Error("storage interruption timed out");
-  }
-  if (point === "migration") {
-    const db = new DatabaseSync(file);
-    db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL");
-    migrateResearch(db, (connection, migrate) => withImmediateTx(connection, () => {
-      migrate();
-      assert.equal(schema(db), 23);
-      assert.equal(db.isTransaction, true);
-      return barrier();
-    }));
-    assert.fail("migration did not reach COMMIT boundary");
   }
   const db = openGovernanceDb(file).db;
   const task = getResearchReceipt(db, owner, "receipt-40")!;
@@ -671,32 +593,22 @@ async function interruptDb(file: string, point: Point) {
   assert.equal(signal, "SIGKILL");
 }
 
-async function storageCrashes(root: string, legacy: typeof import("../../src/governance/db.ts")) {
+async function storageCrashes(root: string) {
   const outcomes: { at: Point; observations: number }[] = [];
   for (const point of points) {
     const file = path.join(root, point + ".sqlite");
-    const schemaCut = point === "migration", web = point.startsWith("snapshot-");
-    const db = schemaCut ? legacy.openGovernanceDb(file).db : storage(file);
+    const web = point.startsWith("snapshot-");
+    const db = storage(file);
     try {
-      if (schemaCut) {
-        assert.equal(schema(db), 22);
-        identity(db);
-      } else {
         const task = running(db, 40, web ? { tools: ["web"], urls: [webSource] } : {});
         beginResearchStep(db, task, web ? start(1, "web", "tool") : start(1));
-      }
     } finally { db.close(); }
     await interruptDb(file, point);
     const observed = { at: point, observations: 0 };
     for (let pass = 0; pass < 2; pass++) {
-      const current = schemaCut ? new DatabaseSync(file) : openGovernanceDb(file).db;
+      const current = openGovernanceDb(file).db;
       try {
         clean(current);
-        if (schemaCut) {
-          assert.equal(schema(current), 22);
-          assert.equal(current.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name LIKE 'research_%'").get()?.n, 0);
-          assert.equal(current.prepare("SELECT binding FROM vault_policy").get()?.binding, "alpha");
-        } else {
           const task = getResearchReceipt(current, owner, "receipt-40")!;
           const steps = researchSteps(current, task);
           const committedStep = ["step-after", "terminal-inside", "terminal-after", "snapshot-after"].includes(point);
@@ -723,13 +635,8 @@ async function storageCrashes(root: string, legacy: typeof import("../../src/gov
           assert.equal(current.prepare("SELECT COUNT(*) n FROM budget_reservations").get()?.n, noHold ? 0 : 1);
           assert.equal(current.prepare("SELECT COUNT(*) n FROM audit_events WHERE event_type='budget_reserved'").get()?.n,
             noHold ? 0 : 1);
-        }
         observed.observations++;
       } finally { current.close(); }
-    }
-    if (schemaCut) {
-      const retried = openGovernanceDb(file).db;
-      try { assert.equal(schema(retried), 26); clean(retried); } finally { retried.close(); }
     }
     outcomes.push(observed);
   }
@@ -769,17 +676,19 @@ async function paired(root: string) {
     rotateVaultBinding(current, owner.principalId, owner.scopeId, "other");
     current.exec(`INSERT INTO vault_revocations VALUES('later','owner','scope:default',1)`);
   } finally { current.close(); }
-  await restorePairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity);
+  await assert.rejects(restorePairedBackupSnapshot(data, backup, inspectPairedBackupTraceIdentity), /separate empty/);
+  const target = path.join(root,"restored");
+  await restorePairedBackupSnapshot(target, backup, inspectPairedBackupTraceIdentity);
   assert.deepEqual(await verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), manifest);
-  const db = openGovernanceDb(gov).db;
+  const db = openGovernanceDb(path.join(target,"aegis-gov.sqlite")).db;
   try {
-    assert.equal(schema(db), 26);
+    assert.equal(schema(db), 5000);
     rotateVaultBinding(db, owner.principalId, owner.scopeId, completed.vaultBinding);
     assert.equal(getResearchTask(db, completed)?.status, "completed");
     assert.deepEqual(getResearchTask(db, completed)?.report, completed.report);
     assert.equal(researchUsage(db, completed).tools, 1);
     assert.equal(db.prepare("SELECT count(*) n FROM research_snapshots").get()?.n, 1);
-    assert.equal(db.prepare("SELECT count(*) n FROM vault_revocations WHERE grant_id='later'").get()?.n, 1);
+    assert.equal(db.prepare("SELECT count(*) n FROM vault_revocations WHERE grant_id='later'").get()?.n, 0);
     assert.equal(researchCanRead(db, completed), false);
     assert.equal(researchSnapshot(db, completed, source.versionId), null);
     assert.throws(() => startResearchTask(db, queued, now), /research_blocked/u);
@@ -795,11 +704,10 @@ else {
   try {
     if (process.argv.includes("--paired")) {
       await paired(root);
-      console.log(JSON.stringify({ status: "PASS", schema: 26, paired: "restored", oldRefsReadable: false,
-        staleQueuedResumable: false, laterRevocation: "retained", ...platform }));
+      console.log(JSON.stringify({ status: "PASS", schema: 5000, paired: "restored", oldRefsReadable: false,
+        staleQueuedResumable: false, snapshotBlocked: true, ...platform }));
     } else {
-      const legacy = await migration(root);
-      const storageInterruptions = await storageCrashes(root, legacy);
+      const storageInterruptions = await storageCrashes(root);
       bounds();
       accountLimits();
       recovery(root);
@@ -808,7 +716,7 @@ else {
       snapshotBytes();
       await race(root, true);
       await race(root, false);
-      console.log(JSON.stringify({ status: "PASS", schema: [22, 26, 26], interrupted: 22, unchangedTables: 12,
+      console.log(JSON.stringify({ status: "PASS", schema: 5000,
         reservations: { worstMu: 100, cap200: 2, cap199: 1, chargedAfterCorrection: 80, chargedAfterCancel: 50 },
         limits: { tools: 2, models: 2, deadline: "exclusive" }, races: { oneStep: 1, oneDay: 1 },
         storageInterruptions, calendar, cancelOrders, restarts: 2, staleReadReferences: 0, ...platform }));

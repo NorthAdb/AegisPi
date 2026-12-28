@@ -1,5 +1,4 @@
 import { projectAtSeam } from "../../evals/v5-m3/seam.ts";
-import { compareRecovery, oldInstallation, transfer } from "../../evals/v5-m1/cross.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -384,10 +383,8 @@ async function runChild(mode: string, caseDir: string, baseUrl: string) {
   }
 }
 
-const old = process.argv[2] === "--from-v25" ? oldInstallation(process.argv[3]!) : undefined;
 async function spawnChild(mode: string, caseDir: string, baseUrl: string): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
-  if (old && mode.startsWith("resume-") && mode !== "resume-c1-second") await transfer(old, caseDir);
-  const entry = old && mode.startsWith("cut-") ? old.child : fileURLToPath(import.meta.url);
+  const entry = fileURLToPath(import.meta.url);
   const child = spawn(process.execPath, [entry, "--child", mode, caseDir, baseUrl], {
     stdio: "inherit",
     windowsHide: true,
@@ -395,7 +392,6 @@ async function spawnChild(mode: string, caseDir: string, baseUrl: string): Promi
   const timer = setTimeout(() => child.kill("SIGKILL"), 60_000);
   try {
     const [code, signal] = await once(child, "exit");
-    if (old && mode.startsWith("resume-") && code === 0) compareRecovery(caseDir, mode);
     return { code: code as number | null, signal: signal as NodeJS.Signals | null };
   } finally {
     clearTimeout(timer);
@@ -415,7 +411,6 @@ async function runController() {
       ["c4", 0, 0],
       ["project", 0, 0],
     ] as const) {
-      if (old && scenario === "project") continue; // No v26 choice in a v25 cut.
       const caseDir = path.join(workDir, scenario);
       mkdirSync(caseDir, { recursive: true });
       srv.clear();
@@ -664,8 +659,7 @@ async function runController() {
     console.log(JSON.stringify({ suite: "in-flight-revocation-batch3", status: "PASS", cases: ["C1", "C2", "C3", "C4", "C5", "C6", "RETRY_CRASH", "ROUND_CONFLICT", "A12", "A13"] }));
   } finally {
     await srv.close();
-    if (old) console.log("ARCHIVE", workDir);
-    else await rmDirWithRetry(workDir);
+    await rmDirWithRetry(workDir);
   }
 }
 

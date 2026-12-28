@@ -5,7 +5,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openGovernanceDb, withImmediateTx } from "../../src/governance/db.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
-import { historicalDb } from "./historical-v19.ts";
 
 const root = mkdtempSync(path.join(tmpdir(), "aegis-wiki-migration-"));
 const file = path.join(root, "fixture.sqlite");
@@ -13,34 +12,21 @@ const schema = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.us
 const authority = (db: DatabaseSync) => ["vault_versions", "vault_policy", "vault_revocations"].map(
   table => db.prepare("SELECT * FROM " + table).all());
 try {
-  const legacy = (await historicalDb(root, 20)).openGovernanceDb(file).db;
-  assert.equal(schema(legacy), 20);
-  legacy.exec(`
+  const seed = openGovernanceDb(file).db;
+  seed.exec(`
     INSERT INTO vault_policy VALUES('p','s','v','revision');
     INSERT INTO vault_versions VALUES('ver','src','p','s','v','file','note.md','note.md',NULL,'digest','local-only','[]',1,1);
     INSERT INTO vault_revocations VALUES('old','p','s',1);
-    INSERT INTO wiki_pages_fts VALUES('p','s','v','note.md','old','legacy');
-    CREATE TABLE wiki_index_blocks (conflict TEXT);
   `);
-  const before = authority(legacy);
-  legacy.close();
+  const before = authority(seed);
+  seed.close();
   const openIndex = () => openGovernanceDb(file);
-  assert.throws(() => openIndex(), /wiki_index_blocks/);
-  const interrupted = new DatabaseSync(file);
-  try {
-    assert.equal(schema(interrupted), 20);
-    assert.deepEqual(authority(interrupted), before);
-    assert.equal(interrupted.prepare("SELECT 1 FROM sqlite_schema WHERE name='wiki_index_docs'").get(), undefined);
-    assert.equal(interrupted.prepare("SELECT count(*) n FROM wiki_pages_fts WHERE wiki_pages_fts MATCH 'legacy'").get()?.n, 1);
-    interrupted.exec("DROP TABLE wiki_index_blocks");
-  } finally { interrupted.close(); }
-
   for (const first of [true, false]) {
     const { db } = openIndex();
     try {
-      assert.equal(schema(db), 26);
+      assert.equal(schema(db), 5000);
       assert.deepEqual(authority(db), before);
-      assert.equal(db.prepare("SELECT count(*) n FROM wiki_pages_fts").get()?.n, 0);
+      assert.equal(db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name LIKE 'wiki_pages_fts%'").get()?.n, 0);
       if (first) {
         db.exec(`INSERT INTO wiki_index_docs VALUES(1,'p','s','v','note.md','d','ver'),(2,'other','s','v','note.md','e','other');
           INSERT INTO wiki_index_blocks VALUES(1,1,0,6,'[]'),(2,1,6,12,'["Title"]'),(3,2,0,6,'[]');
@@ -79,6 +65,6 @@ try {
       }
     } finally { db.close(); }
   }
-  console.log(JSON.stringify({ status: "PASS", schema: [20, 26, 26], interruptedSchema: 20, preservedAuthority: true,
+  console.log(JSON.stringify({ status: "PASS", schema: 5000, preservedAuthority: true,
     staleTerms: 0, node: process.version, sqlite: process.versions.sqlite }));
 } finally { await rmDirWithRetry(root); }

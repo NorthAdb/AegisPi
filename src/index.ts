@@ -1,4 +1,4 @@
-import { checkGeneration } from "./governance/generation.ts";
+import { checkInstalledPair } from "./runtime/pi-sdk/trace-boundary.ts";
 import { parseHostOptions } from "./cli/host-options.ts";
 import { reloadOperatorModel } from "./runtime/operator-model-reload.ts";
 import { checkListenPort, openUnixManagement } from "./runtime/local-management.ts";
@@ -59,13 +59,9 @@ import type { SmtpEndpointConfig } from "./runtime/submitter.ts";
 import { startWebServer } from "./web/server.ts";
 
 const { args, webDistDir, mobileHttpsOrigin, dataDir } = parseHostOptions(process.argv.slice(2), process.env);
-const legacyDigest = args["import-v25-sha256"];
-if (legacyDigest !== undefined && !args["restore-paired-backup"] && !args["verify-paired-backup"]) {
-  throw new Error("Legacy import requires verify or restore.");
-}
 if (args["restore-paired-backup"]) {
   if (!args["data-dir"] || args["data-dir"] === "true") throw new Error("Restore requires an explicit --data-dir.");
-  console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity, legacyDigest)));
+  console.log(JSON.stringify(await restorePairedBackupSnapshot(dataDir, path.resolve(args["restore-paired-backup"]), inspectPairedBackupTraceIdentity)));
   process.exit(0);
 }
 if (args["paired-backup"]) {
@@ -73,11 +69,16 @@ if (args["paired-backup"]) {
   process.exit(0);
 }
 if (args["verify-paired-backup"]) {
-  console.log(JSON.stringify(await verifyPairedBackupManifest(path.resolve(args["verify-paired-backup"]), inspectPairedBackupTraceIdentity, legacyDigest)));
+  console.log(JSON.stringify(await verifyPairedBackupManifest(path.resolve(args["verify-paired-backup"]), inspectPairedBackupTraceIdentity)));
   process.exit(0);
 }
-checkGeneration(dataDir);
-const port = Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
+const generation = checkInstalledPair(dataDir, args["check-installation"] === undefined);
+const initializeOnly = args["initialize-only"] !== undefined;
+if (args["check-installation"] !== undefined || (initializeOnly && generation === "current")) {
+  console.log(generation);
+  process.exit(0);
+}
+const port = initializeOnly ? 0 : Number(args["port"] ?? process.env["AEGISPI_PORT"] ?? "4310");
 if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <= 65535) {
   const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
   const netstat = spawnSync(path.join(systemRoot, "System32", "netstat.exe"), ["-ano", "-p", "TCP"],
@@ -90,12 +91,12 @@ if (process.platform === "win32" && Number.isInteger(port) && port > 0 && port <
   }
 }
 const bindHost = args["bind-host"] ?? "127.0.0.1";
-if (process.platform !== "win32") await checkListenPort(bindHost, port);
+if (!initializeOnly && process.platform !== "win32") await checkListenPort(bindHost, port);
 const modelBaseUrl = args["model-base-url"] ?? process.env["AEGISPI_MODEL_BASE_URL"] ?? "http://127.0.0.1:4391";
 const smtpHost = args["smtp-host"] ?? process.env["AEGISPI_SMTP_HOST"] ?? "127.0.0.1";
 const smtpPort = Number(args["smtp-port"] ?? process.env["AEGISPI_SMTP_PORT"] ?? "4392");
 const defaultPrincipalId = args["default-principal"] ?? process.env["AEGISPI_DEFAULT_PRINCIPAL"] ?? "owner";
-const consoleToken = args["console-token"] ?? process.env["AEGISPI_CONSOLE_TOKEN"];
+const consoleToken = initializeOnly ? crypto.randomUUID() : args["console-token"] ?? process.env["AEGISPI_CONSOLE_TOKEN"];
 const managementId = args["windows-management-id"];
 if (managementId !== undefined && (process.platform !== "win32" || !/^[a-f0-9]{32}$/.test(managementId) || !consoleToken)) {
   throw new Error("Invalid Windows management configuration.");
@@ -863,7 +864,7 @@ const taskSnapshotsRootDir = path.join(dataDir, "sandbox-task-snapshots");
 if (connectorsCfg?.workspace && !workspaceWarning) {
   const wc = connectorsCfg.workspace;
   managedImporter = new ManagedWorkspaceImporter(path.resolve(wc.workspaceDir));
-  mkdirSync(taskSnapshotsRootDir, { recursive: true });
+
 }
 
 const operatorWorkspace = () => operatorSettings?.get().active.workspace;
@@ -879,6 +880,7 @@ const vaultWorkspace = operatorSettings ? createVaultWorkspace({
 }) : undefined;
 const cognitive = vaultWorkspace && createCognitivePipeline({ host: () => hostRef!, vault: vaultWorkspace, ...workspaceOwner });
 const host = await AegisHostRuntime.start({
+  initializeOnly,
   dataDir,
   vault,
   modelSlots,
@@ -923,6 +925,7 @@ const host = await AegisHostRuntime.start({
   // W2-S1: Bind hostRef AND connect pinned GitHub MCP bridge STRICTLY BEFORE harness.resume() releases scheduling!
   beforeResume: async (readyHost) => {
     hostRef = readyHost;
+    if (managedImporter) mkdirSync(taskSnapshotsRootDir, { recursive: true });
     vaultWorkspace?.attach(readyHost.govDb);
     const readPaths = connectorsCfg?.workspace?.allowedReadRelPaths;
     if (workspaceWarning) {
@@ -1509,6 +1512,15 @@ const host = await AegisHostRuntime.start({
       }
     : {}),
 });
+
+if (host.startupReport.selfCheckErrors.includes("snapshot_restricted")) {
+  await host.close();
+  throw new Error("NEEDS_ATTENTION: snapshot_restricted.");
+}
+if (initializeOnly) {
+  await host.close();
+  process.exit(0);
+}
 
 if (operatorSettings) {
   const reload = reloadOperatorModel(host, operatorSettings, egressPolicy);

@@ -13,7 +13,7 @@ import { docker, sandboxResources } from "../../src/capabilities/sandbox/resourc
 import { upsertMemoryNote } from "../../src/capabilities/memory/store.ts";
 import { reserveBudget, settleBudgetReservation } from "../../src/governance/budget.ts";
 import { HostCredentialVault, synchronizeConsoleTokenFingerprints } from "../../src/governance/credentials.ts";
-import { GOV_SCHEMA_SQL, openGovernanceDb } from "../../src/governance/db.ts";
+import { openGovernanceDb } from "../../src/governance/db.ts";
 import { checkRecordedSourceReadStillAuthorized, grantModelDisclosure, grantSourceRead, recordConversationSource, revokeSourceReadGrant } from "../../src/governance/policy.ts";
 import { createPairedBackupSnapshot, verifyPairedBackupManifest } from "../../src/governance/recovery.ts";
 import { AegisHostRuntime, type AegisHostConfig } from "../../src/runtime/harness.ts";
@@ -33,26 +33,11 @@ assert.match(invalidStage.stderr, /Remove --stage/);
 
 const legacyPath = path.join(directory, "migration10.sqlite");
 const legacy = new DatabaseSync(legacyPath);
-legacy.exec(GOV_SCHEMA_SQL);
 legacy.exec("PRAGMA user_version = 10; CREATE TABLE sandbox_jobs (legacy_fixture INTEGER); INSERT INTO sandbox_jobs VALUES (37)");
-legacy.prepare("INSERT INTO audit_events(entity_type, entity_id, event_key, event_type, occurred_at) VALUES (?, ?, ?, ?, ?)")
-  .run("fixture", "historical", "migration-10", "fixture_preserved", now);
 legacy.close();
-assert.throws(() => openGovernanceDb(legacyPath), /sandbox_jobs/);
-const afterFailure = new DatabaseSync(legacyPath);
-assert.equal(afterFailure.prepare("PRAGMA user_version").get()?.["user_version"], 10);
-assert.equal(afterFailure.prepare("SELECT legacy_fixture FROM sandbox_jobs").get()?.["legacy_fixture"], 37);
-assert.equal(afterFailure.prepare("SELECT name FROM sqlite_master WHERE name = 'auth_token_fingerprints'").get(), undefined);
-afterFailure.exec("DROP TABLE sandbox_jobs");
-afterFailure.close();
-const first = openGovernanceDb(legacyPath).db;
-const second = openGovernanceDb(legacyPath).db;
-for (const db of [first, second]) {
-  assert.equal(db.prepare("PRAGMA user_version").get()?.["user_version"], 26);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM sandbox_jobs").get()?.["n"], 0);
-  assert.equal(db.prepare("SELECT event_type FROM audit_events WHERE event_key = 'migration-10'").get()?.["event_type"], "fixture_preserved");
-  db.close();
-}
+const unchanged = readFileSync(legacyPath);
+assert.throws(() => openGovernanceDb(legacyPath), /Unsupported/);
+assert.deepEqual(readFileSync(legacyPath), unchanged);
 
 const model = await startFakeModelServer(path.join(directory, "fake-model"));
 const vault = new HostCredentialVault();
@@ -340,12 +325,11 @@ try {
   const upgraded = await host.createManagedConversation({ principalId, slotName: "router" });
   const busy = maintenance("--restore-paired-backup", drill);
   assert.equal(busy.status, 1);
-  assert.match(busy.stderr, /already owned/);
+  assert.match(busy.stderr, /separate empty/);
   await host.close();
   host = undefined;
   const changed = new DatabaseSync(path.join(dataDir, "aegis-gov.sqlite"));
   const ledgerBefore = changed.prepare("SELECT count(*) AS n FROM budget_reservations").get();
-  changed.exec("CREATE TABLE synthetic_upgrade (value INTEGER)");
   changed.close();
   const originals = ["aegis-gov.sqlite", "pi-durable.sqlite"].map((name) => path.join(dataDir, name));
   const originalBytes = originals.map((file) => readFileSync(file));
@@ -354,15 +338,17 @@ try {
   try {
     const failed = maintenance("--restore-paired-backup", drill);
     assert.equal(failed.status, 1);
-    assert.match(failed.stderr, /non-regular database file/);
+    assert.match(failed.stderr, /generation mismatch/);
     assert.deepEqual(originals.map((file) => readFileSync(file)), originalBytes);
   } finally { rmdirSync(obstructedSidecar); }
-  const restored = maintenance("--restore-paired-backup", drill);
+  const target = path.join(directory, "independent");
+  const restored = maintenance("--data-dir", target, "--restore-paired-backup", drill);
   assert.equal(restored.status, 0, restored.stderr);
-  const rollback = new DatabaseSync(path.join(JSON.parse(restored.stdout).rollbackDirectory, "aegis-gov.sqlite"));
-  assert.ok(rollback.prepare("SELECT name FROM sqlite_master WHERE name = 'synthetic_upgrade'").get());
-  rollback.close();
-  host = await AegisHostRuntime.start(config);
+  assert.equal(JSON.parse(restored.stdout).scheduling, "restricted");
+  assert.deepEqual(originals.map((file) => readFileSync(file)), originalBytes);
+  host = await AegisHostRuntime.start({ ...config, dataDir: target });
+  assert.equal(host.health, "NEEDS_ATTENTION");
+  assert.ok(host.startupReport.selfCheckErrors.includes("snapshot_restricted"));
   assert.equal(host.runtimeEpoch, runtimeEpoch);
   assert.deepEqual(host.govDb.prepare("SELECT count(*) AS n FROM budget_reservations").get(), ledgerBefore);
   assert.equal(host.govDb.prepare("SELECT name FROM sqlite_master WHERE name = 'synthetic_upgrade'").get(), undefined);
@@ -379,11 +365,11 @@ try {
   bytes[100] = bytes[100]! ^ 1;
   writeFileSync(govBackup, bytes);
   await assert.rejects(verifyPairedBackupManifest(backup, inspectPairedBackupTraceIdentity), /digest mismatch/);
-  const corrupt = maintenance("--restore-paired-backup", backup);
+  const corrupt = maintenance("--data-dir", path.join(directory,"corrupt"), "--restore-paired-backup", backup);
   assert.equal(corrupt.status, 1);
   assert.match(corrupt.stderr, /digest mismatch/);
   console.log(JSON.stringify({ status: "PASS", node: process.version, sqlite: process.versions.sqlite,
-    migrationRollback: true, budgetPools: reservations.length, oldCookieStatus: 401, oldSseClosed: true,
+    wrongVersionRejected: true, budgetPools: reservations.length, oldCookieStatus: 401, oldSseClosed: true,
     obsoleteStageRejected: invalidStage.status === 1, inventoryConflictPersisted: true, inFlightPollDrained: true, orphanCleanupCount: await orphanCount(), tamperedPairRejected: true,
     crossDayContention: contention, memoryChecks, physicalRequests }));
 } finally {

@@ -1,6 +1,6 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，[批 3](#m753a) 进行中，V30 和 M8 未验。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，[批 3](#m753a)与[批 4](#m754)已完成退役和安装专项，批 5 已提前处理直接相关的历史门禁，V30 和 M8 未验。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
@@ -230,9 +230,9 @@ M2 对照 `673130c` → [M3a](#m3a-evidence) `6899b7b` → [M3b](#m3b-evidence) 
 
 | 已有依据 | 后续必须保持的行为 |
 |---|---|
-| [治理迁移](../../src/governance/continuity-schema.ts)与[迁移中断](../../tests/migration/projects.ts) | 新建、v25 升级与 v26 重开一致，拒绝更高版本。24→25 和 25→26 分别在事务内中断，回滚无半生效选择。旧库修补、并发重入和冲突拒绝继续有效 |
-| [升级矩阵](../../tests/migration/schema-upgrades.ts)与[清单](../../tests/check.ts) | 默认目标 26，覆盖 12、14、15、17、20、24、25 到当前及固定 16→17。旧锁交叉恢复另验，不放松代次保护 |
-| [桥接恢复](../../tests/migration/v41-restore.ts)与[打开保护](../../src/governance/generation.ts) | 原始 24、桥接备份 25、导入目标 26、旧版回退 24，源件摘要不变。1.12.0 / v25 对照留在原检出。普通重开、整对导入和恢复不能混用，见[四组合](#rollback) |
+| 治理迁移（`79aeefe:src/governance/continuity-schema.ts`）与迁移中断（`79aeefe:tests/migration/projects.ts`） | 新建、v25 升级与 v26 重开一致，拒绝更高版本。24→25 和 25→26 分别在事务内中断，回滚无半生效选择。旧库修补、并发重入和冲突拒绝继续有效 |
+| 升级矩阵（`79aeefe:tests/migration/schema-upgrades.ts`）与[清单](../../tests/check.ts) | 默认目标 26，覆盖 12、14、15、17、20、24、25 到当前及固定 16→17。旧锁交叉恢复另验，不放松代次保护 |
+| 桥接恢复（`79aeefe:tests/migration/v41-restore.ts`）与[打开保护](../../src/governance/generation.ts) | 原始 24、桥接备份 25、导入目标 26、旧版回退 24，源件摘要不变。1.12.0 / v25 对照留在原检出。普通重开、整对导入和恢复不能混用，见[四组合](#rollback) |
 | [许可选择](../../src/governance/continuity.ts)和[原依据](../../src/governance/request-authority.ts) | 同根两项目交换绑定、同名替换、解绑重绑及撤销重授均不能接管原任务。M4 验真实项目入口与字段更新，M5 验目录，M6 验账户和结果，M7 验压缩及重启。各批保留无关新输入可用的对照 |
 
 <a id="trim3"></a>
@@ -247,8 +247,8 @@ M2 对照 `673130c` → [M3a](#m3a-evidence) `6899b7b` → [M3b](#m3b-evidence) 
 
 **持久性分界。** 当前 [WeakMap](../../src/governance/project-disclosure.ts) 仍可承担临时确认。不要序列化该对象、缓存整段获准提示或从 `audit_events` 反推现行权利。v26 只持久化可续用的业务事实。请求证据与预留沿用同一治理事务，执行轨迹仍交给 Pi。两库不承诺原子提交，单侧存在的孤立记录不能放行。
 
-- 从 [db.ts](../../src/governance/db.ts) 顺序迁移。M2 的 [project-schema.ts](../../src/governance/project-schema.ts) 负责 24 → 25 及旧 25 修补，M3a 已增加对 26 的跳过判断。逐层核对旧迁移的重入条件，验证全新建库、旧版逐级升级、v26 二次打开和未知更高版本拒绝。保留 v25 已有修补逻辑。故障注入后无半生效许可或可接管的半成品。
-- 复用 [projects 的事务内中断](../../tests/migration/projects.ts#L16)。原 `v25-before-commit` 保持 24 → 25 的含义。在 25 → 26 的实际事务内另设中断点，先断言事务内已见 26，再中断进程。用独立连接在自动迁移前核对仍为 25，比较原表、索引、触发器与业务行，确认未留下部分新增对象或权限变化。再经正常治理迁移到 26，二次打开结果一致。保留同名对象冲突回滚与历史修补反例。
+- 从 [db.ts](../../src/governance/db.ts) 顺序迁移。M2 的 project-schema.ts（`79aeefe:src/governance/project-schema.ts`） 负责 24 → 25 及旧 25 修补，M3a 已增加对 26 的跳过判断。逐层核对旧迁移的重入条件，验证全新建库、旧版逐级升级、v26 二次打开和未知更高版本拒绝。保留 v25 已有修补逻辑。故障注入后无半生效许可或可接管的半成品。
+- 复用 projects 的事务内中断（`79aeefe:tests/migration/projects.ts`）。原 `v25-before-commit` 保持 24 → 25 的含义。在 25 → 26 的实际事务内另设中断点，先断言事务内已见 26，再中断进程。用独立连接在自动迁移前核对仍为 25，比较原表、索引、触发器与业务行，确认未留下部分新增对象或权限变化。再经正常治理迁移到 26，二次打开结果一致。保留同名对象冲突回滚与历史修补反例。
 - 验证预期版本并发、重复意图幂等和冲突拒绝。四类旧通配（Persona、记忆、工作区、连接器）、临时确认、审计与历史来源零自动升格。拒绝新增范围不破坏独立旧权利。完成[治理单变项和组合项](#rollback)，核对 Wiki 审阅与个人资产可读性。
 
 **分段签收。** M3a 可在 V08 和 V25 的存储部分通过后独立保留检查点。M3b 再核 V09、V10 和 V25 的运行时部分。M4–M7 才接入的实际入口须在各自批次复验。建表成功、触发器存在或专项仅验证本地读取，均不能代替整条授权链通过。
@@ -274,7 +274,7 @@ M4 内的第一个检查点，只核对本批要接线的工具、项目及测�
 | 由哪里查起 | 本批要消除的重复或误判 | 必测对照 |
 |---|---|---|
 | [启动默认工具](../../src/runtime/harness.ts)的 `defaultAllowedTools`、`ensureScope` 与 [upgradeStage2ScopeAllowedTools](../../src/governance/rules.ts) | 旧范围可能随启动补入默认工具。把已安装、可用与获准分开，不把 v5 的新权利塞进旧范围升级名单 | 新建、旧库升级、再次启动各读回范围。保留原 Stage 补齐语义，新增委托、文件写权、结果披露均不得随启动自动获得 |
-| [Stage 3](../../src/runtime/extensions/stage-three-tools.ts)、[Worker](../../src/runtime/background-workers.ts)、[自定义 MCP](../../src/runtime/custom-mcp-registry.ts)、[外部效果](../../src/governance/effects.ts) | 同是 `allowed_tools_json`，有的允许工具通配，有的要求精确名。只合并等价的解析与筛选。保留冻结判断及写前精确复核 | 空集、仅 `*`、精确名、其他工具、禁用或过期分别取样。目标通配不能代替工具名。已授权旧调用可用，后台无新增本机权利 |
+| Stage 3（`79aeefe:src/runtime/extensions/stage-three-tools.ts`）、[Worker](../../src/runtime/background-workers.ts)、[自定义 MCP](../../src/runtime/custom-mcp-registry.ts)、[外部效果](../../src/governance/effects.ts) | 同是 `allowed_tools_json`，有的允许工具通配，有的要求精确名。只合并等价的解析与筛选。保留冻结判断及写前精确复核 | 空集、仅 `*`、精确名、其他工具、禁用或过期分别取样。目标通配不能代替工具名。已授权旧调用可用，后台无新增本机权利 |
 | Durable 的 `tools`、`modelTools`、`callers`、`deferred` 与 `callable` | 共用已授权事实，分别投影模型直接可见、可发现、脚本可调及 UI 状态。1.12.0 未指定 `callers` 时，组装逻辑可能同时纳入模型和工具两类候选。显式测缺省、仅模型及已审只读桥接。只藏模型工具仍可能留下嵌套调用。当前 [tool_search 装配](../../src/runtime/harness.ts)的自定义 MCP 过滤不能代表全部条件 | 允许发现一次，核对 `control.addTools` 与下一轮实际工具。分别在加载后、下一轮前、重启后撤权或停用，检查旧选择、缓存和直接按名调用。当前无权时新暴露签名、实调、派发均为零 |
 | [提示](../../src/runtime/extensions/aegis-context.ts)、[策略](../../src/runtime/extensions/aegis-policy.ts)、[脚本](../../src/runtime/code-mode.ts)、Web 和恢复入口 | 复用已有注册与同一只读判断。展示仅说明可用性，不能替代调用或提交时复核。删除已由该判断接管的平行名单和固定提示 | 同一工具在前台、仅分析、暂停、无快照、后台及历史回放抽取有差异的组合。允许 Web 解释缺权，不给模型和脚本暴露不可用接口。对照已授权无关工作仍可继续 |
 
@@ -297,7 +297,7 @@ M4 内的第一个检查点，只核对本批要接线的工具、项目及测�
 
 - 从[项目字段](../../src/governance/project-fields.ts)的 `projectContext`、`projectGeneration`、`projectVersion` 和实际文本投影一起改。M3b 已合并旧字段的选择，进展、待办与下一步尚未全程参与。逐类核对 `progress`、`pending`、`next` 的确认、修改、取代、放弃、撤销及改回同文。新增正文必须同受版本、扫描、变更失效和原依据约束。无关状态变化不应反复中断。旧临时许可不能自动覆盖新增信息。用现有预览和持久选择两处 `payload.length > 6000`（UTF-16 码元）做边界对照，统一同义的取舍和版本依据，不能让预览短、发出长，或扩大被用户确认的范围。
 - `33946f6` 的 [bindProjectChoice](../../src/governance/policy.ts) 由 [choices](../../evals/v5-m3/choices.ts) 和 [seam](../../evals/v5-m3/seam.ts) 直接调用。生产接线须从已认证的项目操作，经持久选择到真实发模前绑定和重查。禁止把夹具注入带入业务。用拒绝摘要、无当前项目、同名换项目和 G1 撤销再授 G3 对照。仅新输入可依 G3 重新选取。保留混合来源的 HELD、上界与迟到校正反例。
-- 从 [defaultAllowedTools](../../src/runtime/harness.ts)、[策略分派](../../src/runtime/extensions/aegis-policy.ts)、[Stage 3 注册](../../src/runtime/extensions/stage-three-tools.ts)、[Code Mode](../../src/runtime/code-mode.ts)及 Web 列出相同工具的声明与用途。收拢重复的工具身份和可用性判断。默认授予上限、可见性、脚本子集、实际执行授权分别验证。不能取并集扩大授权，也不能仅把几张表搬去新文件。
+- 从 [defaultAllowedTools](../../src/runtime/harness.ts)、[策略分派](../../src/runtime/extensions/aegis-policy.ts)、Stage 3 注册（`79aeefe:src/runtime/extensions/stage-three-tools.ts`）、[Code Mode](../../src/runtime/code-mode.ts)及 Web 列出相同工具的声明与用途。收拢重复的工具身份和可用性判断。默认授予上限、可见性、脚本子集、实际执行授权分别验证。不能取并集扩大授权，也不能仅把几张表搬去新文件。
 - 让调用方共用一套有效项目事实筛选和版本计算。预览、实际送模与变更失效不各自维护字段白名单。筛选可脱离会话测试，接收方与当前任务核验留在运行时。沿用 Persona 和记忆版本，知识用受权引用，禁止为接续复制 Wiki 和完整聊天。
 - 将 [按项目翻页](../../web/src/views/ChatProject.tsx)与[摘要翻页](../../web/src/views/ChatView.tsx)收成一个日常的「继续到新对话」入口，默认按当前项目继续。只关联、独立摘要及手工导出明确分选，同对话压缩另行处理。没有项目时不猜最近项目，没有摘要或摘要 403 时已授权项目照常继续。原有单次原句确认不能合并成永久许可。
 - 逐项比较工具可见集、实际调用与原始请求。用 V09–V12 验合法范围内新会话零重复授权、默认接续零独立摘要请求、无背景只关联时零项目正文。失败恢复原确认或安全空对话，保留已存事实。
@@ -306,7 +306,7 @@ M4 内的第一个检查点，只核对本批要接线的工具、项目及测�
 
 ## 八、M5 · 不用 Docker 和命令也能交付文件
 
-**M5a 受管工具。** 从[工具装配](../../src/runtime/extensions/stage-three-tools.ts)、[读取](../../src/capabilities/workspace/reader.ts)、[工作区控制台](../../src/runtime/workspace-console.ts)及[文件写入](../../src/capabilities/workspace/console-files.ts)提取可复用操作。显式传入本次任务主体与权限，不能借控制台身份写入。补有界查找、正文搜索、分段读取与引用、普通文本和 CSV 创建、精确修改、差异和复读。返回行号、版本、未覆盖范围及真实产物。引用发送时重核根、相对位置及版本。
+**M5a 受管工具。** 从工具装配（`79aeefe:src/runtime/extensions/stage-three-tools.ts`）、[读取](../../src/capabilities/workspace/reader.ts)、[工作区控制台](../../src/runtime/workspace-console.ts)及[文件写入](../../src/capabilities/workspace/console-files.ts)提取可复用操作。显式传入本次任务主体与权限，不能借控制台身份写入。补有界查找、正文搜索、分段读取与引用、普通文本和 CSV 创建、精确修改、差异和复读。返回行号、版本、未覆盖范围及真实产物。引用发送时重核根、相对位置及版本。
 
 - 全程保留 Path Jail、真实身份、链接、来源、版本和冲突检查。没有足够覆盖依据时只新建或另存，撤销必须拥有旧版本且当前仍匹配。raw 只读，正式 Wiki 走 Diff 审阅，禁止普通写入绕行。对话中区分 Agent 产物和「另存回复」。
 - 专设「基于 A 规划，用户另存 B，Agent 准备提交 C」的受管反例。执行时重读 B 不能刷新制定修改时的基线。保持 B，提供 C 的差异或冲突副本。再在写后回执前中断，核实目标、旧版本与可恢复状态，不重写第二次。
@@ -614,7 +614,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ## 十一、M7.5 · 架构收敛与历史冗余清理
 
-**批 0 已形成范围决议，[批 1](#m751-evidence)已留清理前对照，[批 2](#m752d)已完成可靠性专项，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
+**批 0 已形成范围决议，[批 1](#m751-evidence)已留清理前对照，[批 2](#m752d)已完成可靠性专项，[批 3、4](#m754)已完成退役和安装专项，V30 未签收。** 从 `b40df5a` 的业务代码与 `79aeefe` 的任务书接手。两份独立审计及交叉复核支持保留一个 AegisPi、一条 Durable 轨迹、个人资产独立和三种工作方式。按[产品退役](../adr/0032-v5-product-retirement.md)与[全新安装](../adr/0033-v5-fresh-install.md)在 v5.0 前退出历史支持。实施只用隔离合成环境，默认本机委托保持关闭。
 
 **范围变化。** 取消 v4.x 及开发中间版本的升级承诺。历史材料留存，旧目录原样不动。全新配置、无默认授权，新库直接建成。仍须证明当前构建从创建到重启、撤权、备份、还原和中断恢复全部可用。旧版专属断言归档，仍保护当前行为的断言必须有新入口。既不复造升级器，也不借退役删除故障证明。
 
@@ -803,17 +803,17 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | 批次 | 现有命令或短路径 | 最小增量 |
 |---|---|---|
 | M0、M1 | `npm run test:sdk-contracts`、`npm run test:sdk-compat`、`runtime/pinned-cancellation`、`runtime/model-reload`、`runtime/native-thinking`、`governance/storage-and-budget`、`security/cross-platform-credentials` | 版本、目录与费用分类、新旧凭据、最后发送及取消 |
-| M1、M3、M7 | `migration/projects`、`runtime/first-chat-recovery`、`runtime/stream-recovery` 与批 4 新装测试 | 同版中断、错版零打开、配对恢复及回退。跨版专属脚本见[覆盖](#coverage) |
-| M3 旧账及个人资产 | `research/storage`、`follow/migration`、`governance/usage`、`browser/usage`、`follow/project-watch`、`wiki/publish-recovery`、`wiki/revisions` | 迁出旧起点后核当前账目、费用归属，审批、墓碑及项目来源不丢，改用量时加 `governance/usage-performance` |
+| M1、M3、M7 | `governance/project-schema`、`governance/installation`、`runtime/first-chat-recovery`、`runtime/stream-recovery` 与批 4 新装测试 | 同版中断、错版零打开、配对恢复及回退。跨版专属脚本见[覆盖](#coverage) |
+| M3 旧账及个人资产 | `research/storage`、`follow/paired`、`governance/usage`、`browser/usage`、`follow/project-watch`、`wiki/publish-recovery`、`wiki/revisions` | 迁出旧起点后核当前账目、费用归属，审批、墓碑及项目来源不丢，改用量时加 `governance/usage-performance` |
 | M2、M6 | `runtime/operations`、`runtime/posix-management`、`security/credential-leaks`、`security/connector-redaction`、`browser/manual-stop` | 现有入口只覆盖相邻行为。补最小进程树夹具、独立失联观察、双路输出及跨层标记，不能用 HTTP 取消代替进程退出 |
-| M3、M4、M6、M7 | `runtime/in-flight-revocation-batch1` 至 `batch3`、`browser/in-flight-revocation`、`runtime/background-worker`、`runtime/shadow-replay`、`runtime/source-replay`、`npm run test:permissions`、`npm run test:approval`、`npm run test:effect-recovery` | 按变更选跑，M8 全验 A01–A13、C1–C6、AUD-01–07，含 Worker 安装、回报和残留。加新来源、用途、同会话新旧输入及末次提交竞态 |
+| M3、M4、M6、M7 | `runtime/in-flight-revocation-batch1` 至 `batch3`、`browser/in-flight-revocation`、`runtime/background-worker`、`runtime/conversations`、`runtime/source-replay`、`npm run test:permissions`、`npm run test:approval`、`npm run test:effect-recovery` | 按变更选跑，M8 全验 A01–A13、C1–C6、AUD-01–07，含 Worker 安装、回报和残留。加新来源、用途、同会话新旧输入及末次提交竞态 |
 | M4 | `governance/project-store`、`governance/project-http`、`runtime/project-disclosure`、`runtime/project-quote`、`memory/v41-resident`、`vault/cognitive-disclosure`、`browser/projects`、`browser/project-fallback` | 字段选择、确认期限、跨周纠正、无项目、混合来源与真实收件内容 |
 | M5、M6 | `npm run test:workspace`、`runtime/operator-workspace`、`runtime/code-mode`、`runtime/mcp`、`security/path-jail-and-trace`、`security/document-scan`、`security/tool-image-validation`、`wiki/approval`、`sandbox/workspace-import`、`node tests/check.ts docker --run` | 无 Docker 直接交付与实际 Docker 隔离分跑，新增默认纯计算、发现过滤、H2 精确字节和产物独立判定 |
 | M7 | `browser/workspace-and-memory`、`browser/workspace-recovery`、`browser/settings-refresh`、`runtime/conversations`、`runtime/web-settings`、`node tests/check.ts watchdog --run` | 正确实例、桌面及窄屏、工具切换、长轮次与压缩中断。性能和正确性分列 |
 | M7.5 | `node tests/check-infrastructure.ts`、`node tests/suites/regression.ts --check-foundation`、本表变更涉及的当前专项及原组迁入的独有断言 | 先证明旧反例仍生效，再核对删后成功、拒绝、恢复、零残留与实际清单。M8 全验 |
 | M8 | `npm run test:foundation`、当前功能组、`node tests/suites/regression.ts --evidence-dir <新绝对路径>`、[CI](../../.github/workflows/ci.yml) | 补查 v5 专项、真实浏览器、三题和回退，分层检查或 v41 不能替代完整回归 |
 
-**历史对照。** [旧锁与跨版参数](../../tests/README.md#v5-m0-旧版对照)仅用于理解 M0–M7 的既有证据。当前命令必须能在新基线独立运行。不同故障点、平台、断言与真实浏览器各列结果。
+**历史对照。** [旧锁与跨版参数](#m0-evidence)仅用于理解 M0–M7 的既有证据。当前命令必须能在新基线独立运行。不同故障点、平台、断言与真实浏览器各列结果。
 
 <a id="coverage"></a>
 
@@ -924,7 +924,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | 批次与编号 | 状态、平台与提交 | 命令、夹具及退出码 | 独立期望与实测 | 首败、复验与证据 | 后续 |
 |---|---|---|---|---|---|
 | M0 · V01 | 旧版技术对照通过，Windows 和 WSL，基于 `ffd101c` | `node tests/check.ts v5-m0 --run` 各 0 | 各 3/3，四正三十反，恢复两轮 | [首败与复验](#m0-evidence) | M1 可使用独立副本，真实 H1 待验 |
-| M1 · V02–V04 | Windows 和 WSL 专项通过，M1a `cdc4d5e`，M1b `85e08f1` | [同版与跨版命令](../../tests/README.md#v5-m1-打开保护和-sdk-升级) | 错版零打开，三类目录差异复算一致，旧中断各 9/9 | [首败与复验](#m1-evidence) | 可进入 M2，v26、真实压缩中断和候选验收待验 |
+| M1 · V02–V04 | Windows 和 WSL 专项通过，M1a `cdc4d5e`，M1b `85e08f1` | 同版与跨版命令（`79aeefe:tests/README.md`） | 错版零打开，三类目录差异复算一致，旧中断各 9/9 | [首败与复验](#m1-evidence) | 可进入 M2，v26、真实压缩中断和候选验收待验 |
 | M2 · V05–V07 | Windows 和 WSL 隔离专项通过，`673130c` | [两组夹具](../../tests/README.md#v5-m2-前台单命令保护) | 准入故障零启动，进程树各 11 组，无组内活进程残留 | [首败与复验](#m2-evidence) | M3 独立推进。D5 和用户入口仍关闭 |
 | M3a · V04、V08、V25 存储部分 | `6899b7b` | Windows、WSL 合成副本 | [迁移与恢复](#m3a-evidence) | 双端旧中断各 9/9，历史矩阵 8/8 | M3b 复核原依据，用户入口关闭 |
 | M3b · V09、V10、V25 | `33946f6` | [隔离命令与复算](#m3b-evidence) | G1 撤销后原请求拒绝，独立新输入可用 | 见下方首败与复验 | M4–M7 按真实入口复验 |
@@ -944,6 +944,9 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 | M7.5 · 批 3c | 从 `13e1408` 接续 | [旧页退出](#m753c) | Windows 浏览器与 Docker、WSL 恢复 | 过期、断线和设置已复验 | 仍需退出阶段装配 |
 | M7.5 · 批 3d | 从 `4728b7a` 接续 | COD-014、GEM-018 管理路径 | Windows 与 WSL | 错版拒绝、状态无建目录 | 装配待收口 |
 | M7.5 · 批 3e | 从 `67f146a` 接续 | RET-02/04 技能脚本退出 | Windows | 静态正文与旧配置拒绝通过 | 旧列随批 4 退出 |
+| M7.5 · 批 3f–h | `e2355dd` 至 `110e756` | MCP、邮件与 GitHub | 许可及实际派发 | 去除个人前缀免审 | 保留不可逆效果合同 |
+| M7.5 · 批 3i–k | `a428798` 至 `74c8efb` | 单一装配、模型和实验退出 | Windows、WSL | [补证和限制](#m754) | 未做全量演示 |
+| M7.5 · 批 4 | 从 `74c8efb` 接续 | [安装与配对](#m754) | Windows、WSL | 当前格式、错代与中断 | 还原只供核对 |
 
 <a id="m753a"></a>
 
@@ -1022,6 +1025,26 @@ Windows 环境同 3i，stage01 中 j1–j5 JSON 和日志。`npm.cmd --prefix we
 `47af6cb` 到文档前树 `332f30936c8c8023682e044effbe14541c1093d6`。移除生产回放与批量 fork、候选生成 / 编辑 / 晋升、额外分类请求和专用检查点，删除专属 UI、路由、配置、测试、CI 选择及演示片段。所有 GenerationTask 复核准备记录，模型出口拒绝 shadow 池，流、费率和协议不变，更新 0020 指纹。保留三池独立计量、确定性进展和预算判断、静态技能正文、记忆整理与审阅、独立摘要及 Wiki / Radar。旧表读取拒绝守卫待批 4 新格式切换时一并处理。
 
 Windows 环境同 3i，stage01/k1–k3。`npm.cmd --prefix web run build` 0。额外未用声明诊断 2，发现旧回放调用和可空配置，清除后 `npm.cmd run typecheck` 0。`node tests/runtime/dreaming.ts` 首次 1，旧断言计入回放两次，改为单独核实 10 次记忆请求、旧 API 读写 404 且零发送、主动启用摘要 1 次、崩溃恢复 0 次重发，复验 0。`node tests/performance/watchdog.ts` 0，三切点各一次转向与终止，60 对增量 p50 2.77 ms、p95 20.10 ms，无附加模型请求或费用。architecture/cli-boundary、runtime/stream-audit、governance/usage、governance/queue-and-budget 各 0。`node --input-type=module -e` 见 k3obsolete.json，旧四字段均退出 1，判定器 0。独立反查再移除测试宿主影子槽位。未跑完整演示、原生 Linux 和远程 CI。WSL `bash linux-k3.sh` 的 CLI、目录、Vault 和 wire 已通过，模型重载首次等待启动超时，复验和性能另记。如出现实验派发、预算串池或记忆越权，停用出口，核实实际费用，隔离配对实例。
+
+<a id="m754"></a>
+
+### 批 3 收尾与批 4 · 同构建安装和配对恢复
+
+**适用范围。** 批 3 从 `e4a93a4` 到 `74c8efb`，各子项见上文。批 4 从 `74c8efb` 接续。RET-06、AC-10/16/17/18、COD-009/010/030、GEM-004/017/028、P-06–10。当前操作见[安装指南](V5-INSTALLATION.md)。本节不改变 M0–M7 的历史验收结论。
+
+**证据定位。** 本机 `D:\AegisPi\.validation-v5\m75-implementation` 的 `batch3/stage01`、`batch4/deps01`、`batch4/schema01`。每项同名 JSON 和 log 分别保存原始命令、退出码、环境、时间、可用内存、基准提交、树与差异摘要和实际输出。WSL 用 `wsl.exe -d Ubuntu-24.04 -- bash` 加对应脚本，脚本逐项记录参数与退出码。Windows、WSL 均为 Node 22.23.5、SQLite 3.54.1、npm 10.9.9。所有试验使用合成目录和环回替身。以下未标失败的已运行项均退出 0。
+
+- 批 3 补证。`linux-k3.sh` 的 `node tests/performance/watchdog.ts` 在 WSL 完成 60 对会话，增量 p50 −32.02 ms、p95 518.84 ms，三个切点附加请求和费用均为 0。模型重载首次启动超时，`linux-k4.sh` 单跑 `node tests/runtime/model-reload.ts` 通过，未修改阈值。保留测试主体伪装拒绝、三池记账和真实静态技能来源。
+- 依赖。核对脚本、导入、类型、Web 与 CI 选择，根 vitest 无消费者。独立副本 `npm uninstall vitest --offline --ignore-scripts --no-audit --no-fund --package-lock-only` 去掉 68 项。`npm prune` 仍留 `apps/daemon`，npm 自带 Arborist 仅识别该孤项且入边为 0，解除关联、保存并用 npm 离线重锁（relock1）。逐对象复核根锁除根节点外 175 → 106，保留项内容完全相等，无新增、升版或 Web 锁变化。六个直接 Pi 包及间接 pi-schema 仍为 1.12.0。同步程序、配对清单、冻结回归与完整性记录。无原锁重算遇 ETARGET，锁格式往返引入额外链接，均弃用。默认离线安装首次 ENOTCACHED，按锁中 integrity 核验本机历史缓存后独立重试 ci2，未使用旧桥。
+- 初始结构。`before` 复核批 1 参考，`trial` 先比较，`actual` 做第一次真实初始化。反查 SQL、动态表名和测试，除四张影子表及两张技能候选表，还找到仅历史建表的 dreaming_runs、memory_dreaming_suggestions 与仅迁移清空的 wiki_pages_fts。最后用 `node current.mjs final` 和 `python compareFinal.py final` 复算。SQLite 目录含 FTS 内部表，表 116 → 103、索引 179 → 164、触发器 31、视图 1。取消九张旧表和五张随旧 FTS 生成的内部表，原运行期创建的 cognitive_capture_history 纳入初始定义，去掉 skill_versions.scripts_json 和历史升级审计行。保留 dreaming_proposals、个人资产、现用 FTS、secure-delete、Vault 初始行和撤权触发器写入的 vault_revocations。核对全部保留 DDL、列、约束、索引、外键、默认行、重开、事务回滚与完整性。直接执行 schema.sql，格式 5000、应用 ID 0x41475035，治理 WAL、FULL、外键开启。无旧库改写。
+- 入口。保留内核排他锁并在锁内重验，退出诊断实例文件、旧桥、旧清单和逐版本迁移。绑定源码、根与 Web 清单和锁、安装路径、目录和双库文件实体。SDK 迁移前读身份和版本。冷库检查与离线 trace 使用只读不可变 URI，有 WAL 时按合法实例读取。备份重算摘要并在独立副本通过 SDK 核对锚点、已知会话、任务与水位，复用启动判定。还原只向独立空目标排他写入，两库与标记完整前保留中断标志。恢复审计增量为 snapshot_restricted 及对应撤权、脱离、隔离和效果状态变更。还原不提供自动解封。正常重启仍保留合法项目与选择。
+- 维护入口。Windows 复制令牌前先检查安装，Windows 及 Linux 启动前先验证或初始化。反查发现仅按名字递归删备份会波及非本实例资产，移除自动清理和 `-KeepBackups`，代价是需要另管容量。管理验备首轮 w2ops 退出 1，PowerShell 合流把 SQLite 实验警告当异常。保留标准错误并按进程退出码判定，w4ops 真实管理、浏览器、强杀、两库检查点、验备及八个无关目录不变均通过。强杀 WAL 分别为 37112 和 49472 字节，备份后均为 0，模型请求 0。
+- Windows 分项。`a1–a7` 覆盖项目并发与 CAS、关注、研究、三池预算、Docker 存储、连续撤权、Vault、Wiki、提醒、压缩、用量、权限、CLI 和 trace。类型首轮因旧引用退出 2，移除引用并迁移现行断言后通过。Wiki 旧种子计数 2 与 6 不符，改验当前种子。host-recovery 首次路径错误，`node evals/v5-m7/host-recovery.ts` 通过。基础设施自检首次仍比较旧分类器前缀，改为签收计时段和独立候选指纹。权限首次 23/24，跨代夹具多写锚点，校正后同号会话跨主体双向 403，w1 权限全组 24/24。a6open 首次报 invalid directory revision，脱离目录同时递增 generation 后 a7open 通过。
+- Windows 干净安装。树 `f866546a`（w1）在隔离检出分别运行根和 web 的 `npm ci --offline --no-audit --no-fund`、类型、构建、安装、管理、V02、权限。`c9e770b4`（w2）复核同代回退、禁止还原后启动 Radar、关注资产、研究配对、压缩。最终业务树对应 `474a2006`（w6），`node tests/governance/installation.ts` 覆盖 7 种清单差异、3 个进程中断、重哈希错配、同代水位回退、会话撤销、四条信号隔离、READY 隔离、SUBMITTING 转 UNKNOWN、成功回执及已有 UNKNOWN 不变。`node evals/v5-m1/open.ts`、`tests/security/path-jail-and-trace.ts`（8 个浏览器配置、双库和边车摘要）、`tests/research/isolation.ts` 两种模式、`tests/wiki/index-storage.ts`、`tests/governance/cognitive-store.ts` 均通过。外置 `negative.mjs` 19 项含真实改动隔离根锁后恢复、未知目录、旧参、链接、管理及维护命令，拒绝前后文件摘要相同。
+- WSL 分项。linux1 首次 14/15，旧判定期待无 WAL 时仍多开一次数据库。改为检查正常关闭两库 WAL 为零、真实强杀留下非空 WAL 且备份实际调用检查点。`linux2.sh`（`46f4cbfd`）15/15。附加两个独立脚本因 Windows 末尾 CR 误入文件名，Node 入口未执行。以 LF 脚本重新串行验证。WSL 用户 systemd 会话警告未影响直接进程。最终 `linux4.sh` 在新临时目录使用 w6 归档，根及 Web 离线干净安装、类型、构建、安装与效果、V02、管理、项目、压缩、Vault、Wiki、研究和关注配对、模型重载、跨代 ACL、18 项入口检查、索引与认知重启共 18/18。另有 Windows w7 的汇总入口精简，存储与业务代码未变。
+- 与退役相关的门禁。移除历史检出、旧 SDK 安装、谱系门禁和旧 UI 对照。保留 H1、当前配对、崩溃、撤权、错代拒绝和候选视觉证据。`static.py` 和 `static2.py` 未正确排除 Linux 专属步骤在 windows-2022 上的计数，修正后的 `static3.py` 按 YAML 别名和平台展开，9 → 8 个作业、13 → 12 个实例、39 → 24 次显式 npm ci，任务书原计 12 次旧桥调用归零，候选 Web 构建仍为 10 次，历史构建 4 → 0。此为静态选择，不代表 CI 耗时。`receipts.mjs` 用实跑输出及错版本、失败在先、未运行和截断反例核对两组回执。
+- Windows 收尾。w7 选择树 `f873f478`，同时验证下项检索改动。`node node_modules/typescript/bin/tsc --noEmit`、`node tests/suites/regression.ts --check-foundation`、`node tests/check-infrastructure.ts`、`node tests/architecture/research-scope.ts`、`node tests/runtime/dreaming.ts`、`node tests/runtime/in-flight-revocation-batch3.ts`、`node tests/follow/paired.ts`、`node tests/research/storage.ts --paired` 和外置链接检查均退出 0。13 类扫描、390 px 记忆界面、11 次替身实收、退役入口零发送，C1–C6、重试崩溃、轮次冲突和 A12–13 均通过。未用新的判定结果替换旧报告。
+- 限制与回退。未跑原生 Linux、远程 CI、全部浏览器矩阵、完整演示和真实模型，未签 V30。后续改变构建须重验安装与配对。发现错代写入、单库覆盖、丢失回执、增权或外发重试时立即停止服务、隔离源和目标、保留 WAL 与原始备份，按[恢复矩阵](#rollback)查账。代码回退须配套原构建与独立目录，禁止原地降库。
 
 <a id="m752d"></a>
 
@@ -1251,7 +1274,7 @@ WSL 隔离副本用本地 bundle 比对 `b16c2b6`。首次 `git diff --exit-code
 
 ### M0 · V01 对照记录（2026-12-26，UTC+8）
 
-**身份与重建。** 干净的 `codex/v5.0.0` 从 `ffd101ce3c671b0aa1f04ec06bc13665d11e5201` 开始，树 `17e37a2167835d297579e132f53d521c309486b6`。与 `35dc5e6` 相比仅有文档变更，含 `5318c41`。在完整旧检出上增加本批 [评测目录](../../evals/v5-m0/) 和 [命令登记](../../tests/check.ts)，未改 src、配置默认值、依赖或锁。复建时检出本批提交，按[旧版对照步骤](../../tests/README.md#v5-m0-旧版对照)执行。业务代码升级后仍从该提交建旧库。
+**身份与重建。** 干净的 `codex/v5.0.0` 从 `ffd101ce3c671b0aa1f04ec06bc13665d11e5201` 开始，树 `17e37a2167835d297579e132f53d521c309486b6`。与 `35dc5e6` 相比仅有文档变更，含 `5318c41`。在完整旧检出上增加本批 [评测目录](../../evals/v5-m0/) 和 [命令登记](../../tests/check.ts)，未改 src、配置默认值、依赖或锁。复建时检出本批提交，按[旧版对照步骤](#m0-evidence)执行。业务代码升级后仍从该提交建旧库。
 
 两端实测 Node 22.23.5、SQLite 3.54.1、npm 10.9.9、六包均 1.10.0。Windows 从 `D:\AegisPi\tools\node-v22.23.5` 取 node.exe 和 npm.cmd，WSL 从 `/var/tmp/aegis-h8.rF3yGloY/node-v22.23.5-linux-x64/bin` 取 node 和 npm。对照 Git 原件检查两份锁文件，Windows 文件 SHA-256 分别为 `f3a4f7e06b22afe1c53c9cfdb31c7574d8f032468106eb60d5c415aeb2a86006`、`0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929`。原始证据根为本机仓库同级 `.validation-v5/M0-ffd101c/`，只归档摘要。
 
@@ -1266,7 +1289,7 @@ WSL 隔离副本用本地 bundle 比对 `b16c2b6`。首次 `git diff --exit-code
 | WSL Ubuntu 24.04 17:31–17:36 · linux.log、linux2.log | 两次安装同 Windows 加 `--offline`，根 0，Web 1 → 0。补齐原锁缓存后 `npm run build --prefix web`、`npm run typecheck`、quick、v5-m0、`npm run test:sdk-compat`、`node tests/security/cross-platform-credentials.ts`、取消、热切换均 0 | Web 首缺 yaml 2.9.1。S1–S5、Linux 凭据、快速检查 3/3、M0 3/3。存储专项首次在 Docker 建卷时退出 1 |
 | WSL 17:38–17:40 · linux3.log | 新封存流程再跑 v5-m0 3/3、typecheck、--check-foundation、storage-and-budget.ts，均 0 | WSL 的 docker 包装依赖 docker.exe，隔离 PATH 缺失。只在测试目录链接现有 Docker Desktop 29.9.2 CLI，孤儿资源 0。WSL 原件在 `/var/tmp/aegis-m0-ffd101c/tmp/aegis-v5-pair-DHei8G/` |
 
-**恢复依据。** Windows 原件在证据根 `tmp/aegis-v5-pair-MOyVXU/`。按 [baseline.ts](../../evals/v5-m0/baseline.ts) 由真实 submitChatCommand 经回环工具调用停在待决定，关闭宿主后用治理层备份与 Pi 公开检查点、身份接口验备。只读 `original` 保留库外配置、原文和 Wiki，`waiting` 双库摘要按治理、执行顺序为 `19e8f3c426e262eb0274549d63fb2bb54006071b209e5ae71971f68992689e49`、`de6a5dea6d36f860ab510bd1e321436e0882cae65c76c5b56991fa7c70842951`。每次用 restorePairedBackupSnapshot 恢复到新目录，再复制库外文件。空库 `empty` 和混入空治理库的 `wrong` 分别作新建和拒绝对照。
+**恢复依据。** Windows 原件在证据根 `tmp/aegis-v5-pair-MOyVXU/`。按 baseline.ts（`79aeefe:evals/v5-m0/baseline.ts`） 由真实 submitChatCommand 经回环工具调用停在待决定，关闭宿主后用治理层备份与 Pi 公开检查点、身份接口验备。只读 `original` 保留库外配置、原文和 Wiki，`waiting` 双库摘要按治理、执行顺序为 `19e8f3c426e262eb0274549d63fb2bb54006071b209e5ae71971f68992689e49`、`de6a5dea6d36f860ab510bd1e321436e0882cae65c76c5b56991fa7c70842951`。每次用 restorePairedBackupSnapshot 恢复到新目录，再复制库外文件。空库 `empty` 和混入空治理库的 `wrong` 分别作新建和拒绝对照。
 
 冷启动保留 v25、项目修订 2、旧通配、会话来源、记忆墓碑、待审 Wiki 及关联条目、待审批各一，临时确认未继承。claim 后未调用连接器，以恢复入口得到 UNKNOWN。两分支均有 HELD 10 微美元和 UNKNOWN 各一。由 waiting 独立副本停机答复生成 `answered`，答复前后待投递 0 → 1，消费均 0。两份独立恢复各消费一次、各新增一次回环请求，再开无重复。禁止向真端点补发。
 

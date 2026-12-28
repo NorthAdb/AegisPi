@@ -34,19 +34,25 @@ const live = path.join(root, "live"), vault = path.join(root, "vault"), backup =
 mkdirSync(vault);
 async function start(dir: string) {
   const fixture = await openCognitiveFixture(dir, vault, "http://127.0.0.1:1/v1");
-  try { return fixture.host.runtimeEpoch; } finally { await fixture.close(); }
+  try {
+    assert.equal(fixture.host.health, dir === path.join(root, "target") ? "NEEDS_ATTENTION" : "READY");
+    return fixture.host.runtimeEpoch;
+  } finally {
+    await fixture.close();
+    for (const file of ["pi-durable", "aegis-gov"]) {
+      assert.equal(statSync(path.join(dir, file + ".sqlite-wal"), { throwIfNoEntry: false })?.size ?? 0, 0);
+    }
+  }
 }
 const expected = ["openNodeSqliteStorage", "openNodeSqliteDatabase"];
-// Linux explicitly reopens the database to truncate WAL on clean shutdown.
-const liveCalls = process.platform === "win32" ? expected : [...expected, "openNodeSqliteDatabase"];
 function observed(label: string, calls = expected) {
   console.log(sdkGeneration, label, arrivals);
   assert.deepEqual(arrivals.splice(0), calls);
 }
 const epoch = await start(live);
-observed("fresh", liveCalls);
+observed("fresh");
 assert.equal(await start(live), epoch);
-observed("reopen", liveCalls);
+observed("reopen");
 // A normal reopen retains the choice. A backup cannot attest subsequent
 // revocations, even on the same machine and with the same directory identity.
 const choice = new DatabaseSync(path.join(live,"aegis-gov.sqlite"));
@@ -60,7 +66,7 @@ choice.exec(`
 `);
 choice.close();
 assert.equal(await start(live),epoch);
-observed("restart before snapshot",liveCalls);
+observed("restart before snapshot");
 const cut = spawnSync(process.execPath, [process.argv[1]!, "--cut", root], { encoding: "utf8", windowsHide: true });
 assert.equal(cut.status, 86, cut.stderr);
 assert.ok(statSync(path.join(live, "pi-durable.sqlite-wal")).size > 0);
@@ -80,10 +86,13 @@ later.close();
 assert.equal((await restorePairedBackupSnapshot(target, backup, inspect)).reconfirmContinuity,1);
 const restored = new DatabaseSync(path.join(target,"aegis-gov.sqlite"), {readOnly:true});
 assert.ok(restored.prepare("SELECT revoked_at FROM continuity_grants WHERE grant_id='g'").get()?.revoked_at);
+assert.equal(restored.prepare("SELECT generation FROM directory_bindings WHERE detached_at IS NOT NULL").get()?.generation, 2);
 restored.close();
 observed("restore");
 assert.equal(await start(target), epoch);
-observed("restored", liveCalls);
+observed("restored");
+assert.equal(await start(target), epoch);
+observed("still restricted");
 function digest(dir: string) { return readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e =>
   [e.name, createHash("sha256").update(readFileSync(path.join(dir, e.name))).digest("hex")]); }
 async function rejectLive(dir: string) {
@@ -116,16 +125,9 @@ for (const change of [{ sdk_lock: "wrong" }, { version: 1 }, { governance_waterm
   assert.deepEqual(digest(backup), before);
   observed(JSON.stringify(change) + " verify/restore unchanged", []);
 }
-const old = { ...manifest, version: 1, sdk_lock: undefined };
-writeFileSync(file, JSON.stringify(old));
-const receipt = createHash("sha256").update(readFileSync(file)).digest("hex");
-await assert.rejects(restorePairedBackupSnapshot(target, backup, inspect, receipt), /empty/);
-await assert.rejects(verifyPairedBackupManifest(backup, inspect, "wrong"), /digest/);
-await assert.rejects(verifyPairedBackupManifest(backup, inspect, receipt), /generation/);
-observed("wrong direction, schema or receipt", []);
 const other = path.join(root, "other");
 assert.notEqual(await start(other), epoch);
-observed("independent epoch", liveCalls);
+observed("independent epoch");
 const trace = path.join(backup, "pi-durable.sqlite");
 copyFileSync(path.join(other, "pi-durable.sqlite"), trace);
 writeFileSync(file, JSON.stringify({ ...manifest, trace_sha256: createHash("sha256").update(readFileSync(trace)).digest("hex") }));

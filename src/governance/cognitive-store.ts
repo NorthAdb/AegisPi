@@ -79,7 +79,6 @@ export function createCognitiveStore(db: DatabaseSync) {
   }
   // Preserve both deduplication keys when a new network capture supersedes a failed one.
   function remember(item: CognitiveItem, note?: string) {
-    db.exec("CREATE TABLE IF NOT EXISTS cognitive_capture_history(item_id TEXT PRIMARY KEY REFERENCES cognitive_items(item_id) ON DELETE CASCADE, url TEXT, digest TEXT, note TEXT)");
     db.prepare("INSERT OR IGNORE INTO cognitive_capture_history VALUES(?,?,?,?)")
       .run(item.item_id, item.canonical_url, item.content_sha256, note ?? null);
   }
@@ -88,15 +87,12 @@ export function createCognitiveStore(db: DatabaseSync) {
   ).get(...ownerArgs(owner), id) as CognitiveItem | undefined;
   // Historical fixtures open the v19 schema directly. Never require the v22
   // view to read them; M2 uses a separate writer, not v19's unique origin key.
-  const revised = Number(db.prepare("PRAGMA user_version").get()?.user_version) >= 22;
-  const proposalTable = revised ? "wiki_all_proposals" : "wiki_proposals";
   const getProposal = (owner: CognitiveOwner, id: string) => db.prepare(
-    "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere + " AND proposal_id = ?",
+    "SELECT * FROM wiki_all_proposals WHERE " + ownerWhere + " AND proposal_id = ?",
   ).get(...ownerArgs(owner), id) as WikiProposal | undefined;
   return {
     getItem, getProposal,
     note(item: CognitiveItem) {
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='cognitive_capture_history'").get()) return;
       return db.prepare("SELECT note FROM cognitive_capture_history WHERE item_id=?").get(item.item_id)?.note;
     },
     getRadarSource(owner: Pick<CognitiveOwner, "principalId" | "scopeId">, id: string) {
@@ -117,7 +113,6 @@ export function createCognitiveStore(db: DatabaseSync) {
     },
     originalLink(item: CognitiveItem) {
       if (item.canonical_url || item.status !== "FAILED") return item.canonical_url;
-      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='cognitive_capture_history'").get()) return null;
       // A later explicit recapture moves the URL to history. It stays a
       // display-only link, never a new fetch target or a fresh authority.
       const row = db.prepare(`SELECT url FROM cognitive_capture_history h JOIN cognitive_supplements s
@@ -255,19 +250,19 @@ export function createCognitiveStore(db: DatabaseSync) {
       return result.changes ? getProposal(owner, proposalId)! : null;
     },
     proposalsForItem(owner: CognitiveOwner, id: string) {
-      return db.prepare("SELECT * FROM " + proposalTable + " WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
+      return db.prepare("SELECT * FROM wiki_all_proposals WHERE " + ownerWhere + " AND origin_kind = 'ingest' AND origin_id = ?")
         .all(...ownerArgs(owner), id) as WikiProposal[];
     },
     listProposals(owner: CognitiveOwner, status: WikiProposal["status"] | null, limit: number, offset: number,
       origin?: WikiProposal["origin_kind"], visible?: (row: WikiProposal) => boolean) {
-      const query = "SELECT * FROM " + proposalTable + " WHERE " + ownerWhere +
+      const query = "SELECT * FROM wiki_all_proposals WHERE " + ownerWhere +
         " AND (? IS NULL OR status = ?) AND (? IS NULL OR origin_kind = ?)";
       return page<WikiProposal>(query, [...ownerArgs(owner), status, status, origin ?? null, origin ?? null],
         "proposal_id", limit, offset, visible);
     },
     decideProposal(owner: CognitiveOwner, id: string, status: Exclude<WikiProposal["status"], "PENDING">, conflictPath: string | null = null) {
       // A revision is applied only through the fingerprint-bound WRITING transition.
-      if (revised && (status === "REJECTED" || status === "SUPERSEDED")) {
+      if (status === "REJECTED" || status === "SUPERSEDED") {
         const changed = db.prepare("UPDATE wiki_revisions SET status=?, decided_at=? WHERE " +
           ownerWhere + " AND proposal_id=? AND status IN ('PENDING','NEEDS_REVIEW')")
           .run(status, Date.now(), ...ownerArgs(owner), id).changes;
@@ -276,7 +271,7 @@ export function createCognitiveStore(db: DatabaseSync) {
       if (!["APPLIED", "REJECTED", "CONFLICT_SAVED", "SUPERSEDED"].includes(status)) return false;
       // Legacy rows are still readable and retain the old insertion contract.
       // A legacy ID alone cannot authorize an ingest publication on v22.
-      const lintOnly = revised && (status === "APPLIED" || status === "CONFLICT_SAVED");
+      const lintOnly = status === "APPLIED" || status === "CONFLICT_SAVED";
       return db.prepare("UPDATE wiki_proposals SET status = ?, conflict_rel_path = ?, decided_at = ? WHERE " +
         ownerWhere + " AND proposal_id = ? AND status = 'PENDING' AND (?=0 OR origin_kind='lint')")
         .run(status, conflictPath, Date.now(), ...ownerArgs(owner), id, Number(lintOnly)).changes === 1;

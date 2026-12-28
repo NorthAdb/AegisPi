@@ -18,6 +18,7 @@ case "$action" in start|open|stop|status|restart) ;; *) echo "Usage: $0 {start|o
 
 data_dir=$(read_setting AEGISPI_DATA_DIR)
 data_dir=${data_dir:-data}
+[[ ! -L "$data_dir" ]] || { echo "Refusing linked data directory." >&2; exit 1; }
 if [[ $action == status || $action == stop ]]; then
   if [[ ! -d "$data_dir" ]]; then
     if [[ $action == stop ]]; then echo "AegisPi is already stopped."; exit 0; fi
@@ -28,6 +29,11 @@ else
   mkdir -p -- "$data_dir"
 fi
 data_dir=$(cd -- "$data_dir" && pwd -P)
+case "$action" in
+  start|open|restart) preflight=--initialize-only ;;
+  *) preflight=--check-installation ;;
+esac
+"$node_exe" src/index.ts --data-dir "$data_dir" "$preflight" >/dev/null
 run_dir="${XDG_RUNTIME_DIR:-/tmp}/aegis-pi-$(id -u)"
 if [[ $action == status && ! -d "$run_dir" ]]; then echo "AegisPi is not reachable."; exit 1; fi
 mkdir -m 700 -- "$run_dir" 2>/dev/null || true

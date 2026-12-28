@@ -45,6 +45,10 @@ for (const value of ["", "1", "2", "3", "4", "03", "true"]) {
   assert.throws(() => parseHostOptions(["--stage=" + value], {}), /Remove --stage/);
   assert.throws(() => parseHostOptions([], { AEGISPI_STAGE: value }), /Remove --stage/);
 }
+for (const bridge of ["--import-v25-sha256","--import-v25-sha256=abc"]) {
+  assert.throws(() => parseHostOptions([bridge], {}), /unsupported/);
+}
+assert.throws(() => parseHostOptions(["--initialize-only","--data-dir"], {}), /explicit/);
 const options = parseHostOptions(["--web-dist", "fixture"], {});
 assert.equal(options.webDistDir, "fixture");
 assert.throws(() => parseHostOptions(["--paired-backup"], {}), /directory/);

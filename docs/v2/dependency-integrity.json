@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T09:51:30.655Z",
+  "generatedAt": "2026-12-27T21:26:40.097Z",
   "toolchain": {
     "nodeVersion": "v22.23.5",
     "sqliteVersion": "3.54.1",
@@ -7,9 +7,9 @@
     "platform": "win32",
     "arch": "x64"
   },
-  "packageManifestSha256": "879ada60985ea1ed1822fcf5fc37baaddf010ef30d81c09ee46e5ce5643b564d",
-  "packageLockSha256": "2dfff3a583b2793c17d272e7422564d37d3c476d358baa8d0eab8cd0e7b3a665",
-  "totalLockedPackages": 175,
+  "packageManifestSha256": "fc20ead8bcbfa8a13db0d5952e2b5f606a57c4c0e220c996290b01fd7ee2db0f",
+  "packageLockSha256": "24206c117618f860aea8a3e881dff8d1ccbdd6ef2763703853c0464390b8d9ca",
+  "totalLockedPackages": 106,
   "directPackages": [
     {
       "name": "@earendil-works/chord",
@@ -89,14 +89,6 @@
       "resolvedVersion": "5.9.3",
       "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
       "integrity": "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==",
-      "dev": true
-    },
-    {
-      "name": "vitest",
-      "declaredVersion": "5.1.2",
-      "resolvedVersion": "5.1.2",
-      "resolved": "https://registry.npmjs.org/vitest/-/vitest-5.1.2.tgz",
-      "integrity": "sha512-VIa2wXV208WraXUbzH+dQUrGcFpPuaiRA8HlhXS8R6/sy9cynw6OMqGj8fmAlH1hot7huTCtWUE14+FdXU3eLw==",
       "dev": true
     }
   ]

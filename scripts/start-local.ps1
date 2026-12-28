@@ -18,7 +18,8 @@ if ($listeners.Port -contains $Port) {
 $NodeExe = & (Join-Path $PSScriptRoot 'resolve-node.ps1') $NodeExe
 
 $directory = [IO.Path]::GetFullPath($DataDir)
-[void] [IO.Directory]::CreateDirectory($directory)
+& $NodeExe (Join-Path $PSScriptRoot '../src/index.ts') --data-dir $directory --initialize-only | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot initialize or verify the installation.' }
 $tokenFile = Join-Path $directory 'console-token.dpapi'
 if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Security }
 $scope = [Security.Cryptography.DataProtectionScope]::CurrentUser

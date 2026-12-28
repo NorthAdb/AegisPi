@@ -1,7 +1,7 @@
 import { chooseField } from "../support/select-field.ts";
 import { killProcessForce, windowsPowerShellExe } from "../fakes/platform-helpers.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo } from "node:net";
@@ -17,6 +17,9 @@ const root = mkdtempSync(path.join(tmpdir(), "aegispi-r08c-operations-"));
 const dataDir = path.join(root, "data with spaces");
 const evidenceDir = parseTestArgs(process.argv.slice(2)).evidenceDir;
 mkdirSync(dataDir);
+execFileSync(process.execPath, ["src/index.ts", "--data-dir", dataDir, "--initialize-only"], {
+  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key))),
+});
 const invalidRoot = path.join(root, "removed-fixture-directory");
 writeFileSync(path.join(dataDir, "operator-settings.json"), JSON.stringify({
   workspace: { root: invalidRoot, readPaths: ["fixture.txt"], writePaths: [] },
@@ -203,6 +206,18 @@ try {
   run("verifyBackup", process.execPath, [path.resolve("src/index.ts"), "--verify-paired-backup", backup]);
   assert.match(run("rejectOverwrite", process.execPath, args, 1).stderr, /EEXIST/);
   assert.equal(readFileSync(manifestPath, "utf8"), manifest);
+  const siblings = path.join(root, "siblings");
+  for (let i = 0; i < 8; i++) {
+    const old = path.join(siblings, "snap-20000101-00000" + i);
+    mkdirSync(old, { recursive: true });
+    writeFileSync(path.join(old, "unrelated"), "keep");
+  }
+  run("managedBackup", powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-File", path.resolve("scripts/manage-local.ps1"), "-Action", "backup", "-NodeExe", process.execPath,
+    "-DataDir", dataDir, "-BackupDir", siblings]);
+  for (let i = 0; i < 8; i++) {
+    assert.equal(readFileSync(path.join(siblings, "snap-20000101-00000" + i, "unrelated"), "utf8"), "keep");
+  }
   console.log(JSON.stringify({ status: "PASS", commands, strictPatch: strict.status, startupAuditEvents: 1, badPipeProofRejected: true,
     gracefulStopWals: [0, 0], forcedShutdownWals: pending, backupWals: wals(), screenshots: [...screenshots, ...searchScreens], modelRequests: 0 }));
 } finally {

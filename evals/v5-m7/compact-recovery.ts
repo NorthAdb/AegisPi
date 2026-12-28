@@ -7,11 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { startFakeModelServer } from "../../tests/fakes/client.ts";
-import { openCognitiveFixture, router } from "../../tests/fakes/cognitive-fixture.ts";
-import { oldInstallation, transfer } from "../v5-m1/cross.ts";
+import { openCognitiveFixture, startCognitiveFixture, router } from "../../tests/fakes/cognitive-fixture.ts";
 
-const old = oldInstallation(process.argv[2]!);
-const legacy = await old.load("tests/fakes/cognitive-fixture.ts") as typeof import("../../tests/fakes/cognitive-fixture.ts");
 const root = mkdtempSync(join(tmpdir(), "m7-cross-"));
 const data = join(root, "data");
 const vault = join(root, "vault");
@@ -31,7 +28,7 @@ try {
     { kind: "hold_then_text", modelId: router, holdBarrierKey: "cut", holdUntilRelease: true, text: lost },
     reply(summary),
   ] });
-  const previous = await legacy.startCognitiveFixture(data, vault, fake.baseUrl);
+  const previous = await startCognitiveFixture(data, vault, fake.baseUrl);
   async function request(path: string, body?: object) {
     const response = await fetch(previous.origin + "/api/conversations" + path, {
       headers: { origin: previous.origin, cookie: previous.cookie, "content-type": "application/json" },
@@ -63,8 +60,7 @@ try {
     await previous.crash();
     await fake.releaseBarrier("cut");
   }
-  await transfer(old, root);
-  const backup = new DatabaseSync(join(root, "backup", "aegis-gov.sqlite"), { readOnly: true });
+  const backup = new DatabaseSync(join(data, "aegis-gov.sqlite"), { readOnly: true });
   const original = bills(backup);
   backup.close();
   assert.equal(original.length, 4);

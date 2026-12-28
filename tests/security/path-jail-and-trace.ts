@@ -152,11 +152,11 @@ try {
   screenshots.push(...await reviewConsoleThemes(cdp, out, "low-cache-cost"));
 
   const run = host.govDb.prepare("SELECT run_id FROM conversation_runs WHERE conversation_id=?").get(conversationId);
-  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 26);
+  assert.equal(host.govDb.prepare("PRAGMA user_version").get()?.user_version, 5000);
   await edge.close(); edge = undefined;
   await web.close(); web = undefined;
   await host.close(); runtime = undefined;
-  const hashes = () => ["aegis-gov.sqlite", "pi-durable.sqlite"].map((file) =>
+  const hashes = () => readdirSync(dataDir).filter(file => /^(aegis-gov|pi-durable)\.sqlite/.test(file)).sort().map((file) =>
     createHash("sha256").update(readFileSync(path.join(dataDir, file))).digest("hex"));
   const beforeTrace = hashes();
   const cli = spawnSync(process.execPath, ["src/cli/trace.ts", "--data-dir", dataDir, "--run-id", String(run?.run_id)], {

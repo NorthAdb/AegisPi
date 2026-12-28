@@ -1,59 +1,33 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
 import { openGovernanceDb, withImmediateTx } from "../../src/governance/db.ts";
-import { historicalGovernance } from "../support/historical-governance.ts";
-import { migrateContinuity } from "../../src/governance/continuity-schema.ts";
 import { createProjectStore } from "../../src/governance/project-store.ts";
-import { migrateProjects } from "../../src/governance/project-schema.ts";
-import { killAt, schema, stopHere } from "../follow/store-fixture.ts";
+import { schema } from "../follow/store-fixture.ts";
 import { rmDirWithRetry } from "../support/cli-helpers.ts";
 
-const marker = "v25-before-commit";
-const nextMarker = "v26-before-commit";
 const actor = { principalId: "p", scopeId: "s" };
 const intent = { action: "edit", receipt: "same", projectId: "a", expectedRevision: 1, name: "Edited", goal: "" } as const;
 if (process.argv[2] === "--open" || process.argv[2] === "--save") {
   const db = openGovernanceDb(process.argv[3]!).db;
-  assert.equal(schema(db), 26);
+  assert.equal(schema(db), 5000);
   if (process.argv[2] === "--save") assert.equal(createProjectStore(db, () => true).save(actor,intent).revision,2);
   db.close();
   process.exit(0);
 }
-if (process.argv[2] === "--victim") {
-  const db = new DatabaseSync(process.argv[3]!);
-  db.exec("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL");
-  const next = process.argv[4] === nextMarker;
-  (next ? migrateContinuity : migrateProjects)(db, (conn, fn) => withImmediateTx(conn, () => {
-    fn();
-    assert.equal(schema(conn), next ? 26 : 25);
-    assert.ok(conn.isTransaction);
-    return stopHere(next ? nextMarker : marker);
-  }));
-  assert.fail("missing precommit checkpoint");
-}
-
 const root = mkdtempSync(path.join(tmpdir(), "projects-"));
 try {
   const file = path.join(root, "test.sqlite");
-  writeFileSync(path.join(root, "package.json"), '{"type":"module"}');
-  for (const name of ["db","wiki-index-schema","wiki-revision-schema","research-schema","watch-schema"]) {
-    writeFileSync(path.join(root, name + ".ts"),
-      execFileSync("git", ["show", "ae1b43e:src/governance/" + name + ".ts"], { windowsHide: true }));
-  }
-  const legacy = await import(pathToFileURL(path.join(root, "db.ts")).href);
-  const old: DatabaseSync = legacy.openGovernanceDb(file).db;
-  assert.equal(schema(old), 24);
+  const old: DatabaseSync = openGovernanceDb(file).db;
   old.exec(`INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('s',1,1);
     INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('e','trace','ACTIVE')`);
+  old.close();
   const structure = (db: DatabaseSync) => db.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name").all();
   const upcoming = path.join(root, "upcoming.sqlite");
-  const prior = (await historicalGovernance(root, 25)).database.openGovernanceDb(upcoming).db;
-  assert.equal(schema(prior), 25);
+  const prior = openGovernanceDb(upcoming).db;
   prior.exec(`
     INSERT INTO scopes(scope_id,scope_epoch,policy_version) VALUES('s',1,1);
     INSERT INTO runtime_epochs(runtime_epoch,trace_identity,status) VALUES('e','trace','ACTIVE');
@@ -66,30 +40,15 @@ try {
     prior.prepare("INSERT INTO model_disclosure_grants VALUES(?,'p','s',?,'*','fake','m','http://localhost','router',1,NULL)").run(kind,kind);
   const rows = (db: DatabaseSync) => ["scopes","projects","model_disclosure_grants","conversation_sources","audit_events"]
     .map(table => db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all());
-  const original = rows(prior), objects = structure(prior);
+  const original = rows(prior);
   prior.close();
-  await killAt(import.meta.url, upcoming, nextMarker);
-  const raw = new DatabaseSync(upcoming);
-  assert.equal(schema(raw), 25);
-  assert.deepEqual(structure(raw), objects);
-  assert.deepEqual(rows(raw), original);
-  raw.exec("CREATE TABLE continuity_grants(collision)");
-  raw.close();
-  assert.throws(() => openGovernanceDb(upcoming), /continuity_grants/);
-  const retry = new DatabaseSync(upcoming);
-  assert.equal(schema(retry), 25);
-  retry.exec("DROP TABLE continuity_grants");
-  assert.deepEqual(structure(retry), objects);
-  assert.deepEqual(rows(retry), original);
-  retry.exec("DROP TRIGGER project_policy_revoked");
-  retry.close();
   const race = (mode: string) => Promise.all([1,2].map(() => new Promise<void>((resolve,reject) => {
     const worker = spawn(process.execPath, [process.argv[1]!, mode, upcoming], {windowsHide:true,stdio:"inherit"});
     worker.once("error",reject).once("close",code => code === 0 ? resolve() : reject(Error("open " + code)));
   })));
   await race("--open");
   const current = openGovernanceDb(upcoming).db;
-  assert.equal(schema(current), 26);
+  assert.equal(schema(current), 5000);
   assert.deepEqual(rows(current), original);
   assert.ok(current.prepare("SELECT 1 FROM sqlite_schema WHERE name='project_policy_revoked'").get());
   for (const table of ["directory_bindings","continuity_grants"])
@@ -124,25 +83,10 @@ try {
   assert.equal(schema(untouched),27);
   assert.deepEqual(structure(untouched),[]);
   untouched.close();
-  const before = structure(old);
-  old.close();
-  await killAt(import.meta.url, file, marker);
-  const interrupted = new DatabaseSync(file);
-  assert.equal(schema(interrupted), 24);
-  assert.deepEqual(structure(interrupted), before);
-  interrupted.exec("CREATE TABLE project_observations(collision)");
-  interrupted.close();
-  assert.throws(() => openGovernanceDb(file), /project_observations/);
-  const failed = new DatabaseSync(file);
-  assert.equal(schema(failed), 24);
-  failed.exec("DROP TABLE project_observations");
-  assert.deepEqual(structure(failed), before);
-  failed.close();
-
   const { db } = openGovernanceDb(file);
   try {
     const blank = openGovernanceDb(":memory:").db;
-    assert.equal(schema(blank), 26);
+    assert.equal(schema(blank), 5000);
     assert.deepEqual(structure(db), structure(blank));
     assert.deepEqual(structure(current), structure(blank));
     current.close();
@@ -181,11 +125,11 @@ try {
   } finally { db.close(); }
   const reopened = openGovernanceDb(file).db;
   try {
-    assert.equal(schema(reopened), 26);
+    assert.equal(schema(reopened), 5000);
     assert.equal(reopened.prepare("SELECT state_revision FROM projects WHERE project_id='a'").get()?.state_revision, 2);
     assert.equal(reopened.prepare("SELECT disposition FROM project_impacts WHERE impact_id='i'").get()?.disposition, "ignored");
     assert.deepEqual(reopened.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(reopened.prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
   } finally { reopened.close(); }
-  console.log("PASS v24/v25 kill, rollback, concurrent reopen, v27 rejection, collision, v26 blank, reopen, ownership, CAS, versions and recurrence");
+  console.log("PASS concurrent reopen, wrong version rejection, blank, reopen, ownership, CAS, versions and recurrence");
 } finally { await rmDirWithRetry(root); }

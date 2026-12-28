@@ -6,7 +6,7 @@ import { toolAccess } from "./tool-access.ts";
 import { projectMessages, type ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 export type { ConversationLiveSummary } from "./pi-sdk/conversation-view.ts";
 import { closeExecutionServices } from "./pi-sdk/shutdown.ts";
-import { readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
+import { checkInstalledPair, inspectTracePair, readTraceChangeCounter, scanAllConversationEntries } from "./pi-sdk/trace-boundary.ts";
 import { invokeOfflineSummary } from "./pi-sdk/invocations.ts";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -114,14 +114,13 @@ import {
   quarantineReadyEffect,
   recoverSubmittingEffectsToUnknown,
 } from "../governance/effects.ts";
-import { beginImport, checkGeneration, recordGeneration } from "../governance/generation.ts";
+import { recordGeneration } from "../governance/generation.ts";
 import { acquireDataDirLock, type InstanceLockHandle } from "../governance/lock.ts";
 import {
   advancePairedManifest,
   ensureActiveEpochAndManifest,
   getPairedManifest,
   isolateAndRotateEpoch,
-  verifyPairedTraceManifest,
   type PairedCheckResult,
 } from "../governance/recovery.ts";
 import {
@@ -175,6 +174,7 @@ import { CODEMODE_TOOL_NAME, createReadOnlyCodeMode } from "./code-mode.ts";
 export type HostHealthState = "RECOVERING" | "READY" | "NEEDS_ATTENTION" | "STOPPED";
 
 export interface AegisHostConfig {
+  initializeOnly?: boolean;
   codeModeEnabled?: boolean;
   /** Retain provider affinity when a user branch inherits exactly the current agent configuration. */
   reuseForkProviderSession?: boolean;
@@ -656,7 +656,7 @@ export class AegisHostRuntime {
 
     const nowFn = config.now ?? (() => Date.now());
     const absDataDir = path.resolve(config.dataDir);
-    checkGeneration(absDataDir);
+    checkInstalledPair(absDataDir);
     mkdirSync(absDataDir, { recursive: true });
     const govPath = path.join(absDataDir, "aegis-gov.sqlite");
     const tracePath = path.join(absDataDir, "pi-durable.sqlite");
@@ -673,8 +673,8 @@ export class AegisHostRuntime {
 
     try {
       // STEP 2: Open Governance DB (WAL + FULL + FK) & exclusive recovery
-      const generation = checkGeneration(lock.dataDir);
-      const finishImport = generation === "staged" ? beginImport(lock.dataDir) : undefined;
+      const generation = checkInstalledPair(lock.dataDir);
+      if (config.initializeOnly && generation !== "empty") throw new Error("Initialization target is no longer empty.");
       const opened = openGovernanceDb(govPath);
       govDb = opened.db;
       if (config.consoleCredentials) synchronizeConsoleTokenFingerprints(govDb, config.consoleCredentials, nowFn());
@@ -747,7 +747,7 @@ export class AegisHostRuntime {
         });
       }
 
-      const { epoch, manifest } = ensureActiveEpochAndManifest(govDb, nowFn());
+      const { epoch } = ensureActiveEpochAndManifest(govDb, nowFn());
       // Shared mutable epoch box so Models, policy extension, and runtime always observe epoch rotation immediately!
       const epochBox = { current: epoch.runtime_epoch };
       // STEP 3: Configure hooks, Models egress, sole submitter, and startup self-checks (delivery paused)
@@ -1560,55 +1560,11 @@ export class AegisHostRuntime {
         });
       }
 
-      // Observe trace lineage anchor & known conversations/tasks strictly read-only with FULL cursor pagination!
-      const anchorConv = await harness.conversation(1 as ConversationId, BACKGROUND_CONTEXT);
-      let anchorFoundIdentity: string | null = null;
-      let currentWatermark = 0;
-      if (anchorConv) {
-        const rootScan = await scanAllConversationEntries(anchorConv);
-        currentWatermark += rootScan.totalCount;
-        anchorFoundIdentity = rootScan.anchorTraceIdentity;
-      }
+      const { pairedCheck, anchorFoundIdentity, currentWatermark } =
+        await inspectTracePair(harness, govDb, tracePath, knownTaskConversation);
 
-      // Also scan all known conversations & known Pi tasks from governance DB with full pagination
-      const knownConvRows = govDb
-        .prepare("SELECT conversation_id FROM conversation_scopes WHERE runtime_epoch = ?")
-        .all(epochBox.current) as Array<{ conversation_id: string }>;
-      const missingKnownConversationIds: number[] = [];
-      for (const r of knownConvRows) {
-        const cid = Number(r.conversation_id);
-        if (!Number.isFinite(cid)) continue;
-        const c = await harness.conversation(cid as ConversationId, BACKGROUND_CONTEXT);
-        if (!c) {
-          missingKnownConversationIds.push(cid);
-        } else {
-          const scan = await scanAllConversationEntries(c);
-          currentWatermark += scan.totalCount;
-        }
-      }
-
-      const knownTaskIds = JSON.parse(manifest.known_pi_task_ids_json) as number[];
-      const missingKnownTaskIds: number[] = [];
-      for (const tid of knownTaskIds) {
-        const rec = await harness.getTask(tid as TaskId, BACKGROUND_CONTEXT);
-        if (!rec) {
-          missingKnownTaskIds.push(tid);
-        } else {
-          currentWatermark += 1;
-          knownTaskConversation.set(rec.id, rec.conversationId);
-        }
-      }
-
-      const pairedCheck = verifyPairedTraceManifest(govDb, {
-        changeCounter: readTraceChangeCounter(tracePath),
-        anchorPresent: anchorFoundIdentity !== null,
-        anchorTraceIdentityFound: anchorFoundIdentity,
-        currentWatermark,
-        missingKnownTaskIds,
-        missingKnownConversationIds,
-      });
-
-      if (!pairedCheck.ok) {
+      const restricted = govDb.prepare("SELECT 1 FROM audit_events WHERE event_type='snapshot_restricted' LIMIT 1").get();
+      if (!pairedCheck.ok || restricted) {
         // Trace DB was replaced or rolled back! Do NOT call resume/signal/wait!
         const report: StartupReport = {
           health: "NEEDS_ATTENTION",
@@ -1622,7 +1578,7 @@ export class AegisHostRuntime {
           reconciledQuarantinedEffects: [],
           reconciledChatCommands: [],
           reconciledFileImports: [],
-          selfCheckErrors: [`paired_trace_mismatch:${pairedCheck.code}`],
+          selfCheckErrors: [pairedCheck.ok ? "snapshot_restricted" : `paired_trace_mismatch:${pairedCheck.code}`],
           schedulingBeforeRelease: inspBeforeRelease.scheduling,
         };
         return new AegisHostRuntime({
@@ -1668,7 +1624,6 @@ export class AegisHostRuntime {
         });
       }
 
-      if (generation === "empty") recordGeneration(lock.dataDir);
 
       // STEP 5: Bidirectional reconciliation (still BEFORE scheduling release!)
       const reconciledQuarantinedEffects: string[] = [];
@@ -2065,7 +2020,8 @@ export class AegisHostRuntime {
       await customMcp?.reconnectEnabled();
 
       // Enable Pi scheduler ONLY AFTER Steps 1-5 and beforeResume connector readiness passed
-      finishImport?.();
+      if (generation === "empty") recordGeneration(lock.dataDir);
+      if (config.initializeOnly) return host;
       host.#releaseScheduling();
       host.#dreaming?.start();
       await background?.sweep();
@@ -2122,6 +2078,7 @@ export class AegisHostRuntime {
     isolatedOutboxIds: string[];
     preservedHeldReservationIds: string[];
   }> {
+    if (this.startupReport.pairedCheck.ok || this.govDb.prepare("SELECT 1 FROM audit_events WHERE event_type='snapshot_restricted' LIMIT 1").get()) throw new Error("No paired trace mismatch.");
     const res = isolateAndRotateEpoch(this.govDb, { reason, now: this.#now() });
     this.#epochBox.current = res.newEpoch.runtime_epoch;
     this.#taskBudgetOwner.clear();

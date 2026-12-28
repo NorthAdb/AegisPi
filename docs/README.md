@@ -29,7 +29,7 @@
 
 **当前进度**　[M0–M7 专项记录](planning/V5-IMPLEMENTATION.md#record) · [M7 隔离验收限制](planning/V5-IMPLEMENTATION.md#m7-evidence) · [M7.5 批次](planning/V5-IMPLEMENTATION.md#m75-order) · [双审计编号索引](planning/V5-IMPLEMENTATION.md#audit-map) · [退役范围](planning/V5-IMPLEMENTATION.md#retirement) · [V30](planning/V5-IMPLEMENTATION.md#v30) · [最终候选](planning/V5-IMPLEMENTATION.md#m8)
 
-M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，尚未开始[批 3](planning/V5-IMPLEMENTATION.md#retirement)。现有代码仍有旧档位与升级桥。
+M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍关闭。M7 已通过隔离专项。M7.5 [批 1](planning/V5-IMPLEMENTATION.md#m751-evidence)已完成判定器修订与清理前对照，[批 2](planning/V5-IMPLEMENTATION.md#m752d)已完成当前任务可靠性专项，[批 3、4](planning/V5-IMPLEMENTATION.md#m754)已完成产品退役和全新安装专项。见[安装与恢复](planning/V5-INSTALLATION.md)。批 5 仍有独立工作，V30 未签署。
 
 **原方案与前置证据。** [产品愿景](planning/V5-PROPOSAL.md#vision) · [架构图与流程索引](planning/V5-PROPOSAL.md#flows) · [裁决与验收追踪](planning/V5-IMPLEMENTATION.md#trace) · [主方案与五项裁决](planning/V5-PROPOSAL.md#verdict) · [四条长期原则](planning/V5-PROPOSAL.md#principles) · [三组实证与证据边界](planning/V5-VALIDATION.md#evidence-e) · [宿主选型及评审处置](planning/V5-ROUTE-REVIEW.md#outcome)
 
@@ -81,7 +81,7 @@ M6 已在隔离环境验证本机文本读改和 Node 测试，默认委托仍�
 
 ## 架构决策
 
-[v5 目标决议 0027–0033](#v5-adrs) 与当前实现分列。下表保留 v4.1.0 及已合并的 0026 基线。v5.0 的替代范围见上表，0032、0033 已采纳待实施。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
+[v5 目标决议 0027–0033](#v5-adrs) 与当前实现分列。下表保留 v4.1.0 及已合并的 0026 基线。v5.0 的替代范围见上表，0032、0033 已按批 3、4 实施。**现行有效**指该领域仍遵循这项决定。**部分被替代**只涉及表中指出的范围。原文保留当时的原因、选项和反例，旧版命令、版本号与一次性实施授权不随之延续。后续变更在新决议中写明替代范围，并更新此表。提案不改变现行规则。
 
 ### 运行时、模型与依赖
 

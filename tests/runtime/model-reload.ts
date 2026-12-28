@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -59,6 +59,7 @@ const modelBase = "http://127.0.0.1:" + address.port + "/v1";
 const token = "SYNTHETIC_V31_OPERATOR_CONSOLE";
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/iu.test(key)));
 const removed = { provider: "huggingface", modelId: "Qwen/Qwen3.8-Flash-Next", baseUrl: "https://router.huggingface.co/v1" };
+execFileSync(process.execPath, ["src/index.ts", "--data-dir", root, "--initialize-only"], { env });
 writeFileSync(path.join(root, "operator-connections.json"), JSON.stringify({
   model: { ...removed, connectionId: "synthetic", credentialRef: "" },
 }));

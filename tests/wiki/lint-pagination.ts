@@ -31,17 +31,9 @@ const hash = (data: unknown) => sha256Hex(canonicalJson(data));
 const write = (path: string, value: string) => writeFileSync(join(root, path), value);
 let now = Date.UTC(2026, 11, 10, 12);
 
-async function migrate() {
-  // Run the signed-off initializer, not today's schema with a forged version.
-  for (const source of ["db.ts", "wiki-index-schema.ts"]) {
-    const ref = "869eca88576a1150dee2c82d435f211e55cefe0c:src/governance/" + source;
-    writeFileSync(join(dir, source), execFileSync("git", ["show", ref], { windowsHide: true }), { flag: "wx" });
-  }
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }), { flag: "wx" });
-  const prior: typeof import("../../src/governance/db.ts") = await import(pathToFileURL(join(dir, "db.ts")).href);
-  const db = prior.openGovernanceDb(file).db;
+function seedHistory() {
+  const db = openGovernanceDb(file).db;
   try {
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 21);
     db.prepare("INSERT INTO scopes(scope_id,scope_epoch,policy_version,allowed_principals_json) VALUES(?,1,1,?)")
       .run(identity.scopeId, JSON.stringify([identity.principalId]));
     const owner = { ...identity, vaultBinding: workspace.binding(db, identity).id };
@@ -52,7 +44,8 @@ async function migrate() {
       target_rel_path: topic, base_content_sha256: digest, proposed_content: "# Historical " + kind,
       unified_diff: "+ Historical " + kind, index_summary: kind, wikilinks_json: "[]",
     })!);
-    // A completed v21 quiet/manual pass and its model batch both exist.
+    for (const row of rows) db.prepare("UPDATE wiki_proposals SET status='SUPERSEDED' WHERE proposal_id=?").run(row.proposal_id);
+    // A completed quiet/manual pass and its model batch both exist.
     const entityId = hash([owner.principalId, owner.scopeId, owner.vaultBinding]);
     writeAuditEvent(db, { entityId, entityType: "wiki_lint", eventKey: "manual:" + now,
       eventType: "wiki_lint_completed", occurredAt: now - 1 });
@@ -69,7 +62,7 @@ async function run() {
   write(topic, original);
   const old = new Date(Date.UTC(2025, 0, 1));
   utimesSync(join(root, topic), old, old);
-  const { owner, rows } = await migrate();
+  const { owner, rows } = seedHistory();
   const { db } = openGovernanceDb(file);
   const store = createCognitiveStore(db);
   const host = { govDb: db, isAcceptingCommands: true, config: { now: () => now, zone: "UTC",
@@ -97,7 +90,7 @@ async function run() {
   const pending = () => store.listProposals(owner, "PENDING", 100, 0, "lint");
   const current = (row: WikiProposal) => store.getProposal(owner, row.proposal_id)!;
   try {
-    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 26);
+    assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 5000);
     for (const old of rows) assert.equal(current(old).status, "SUPERSEDED");
     await scan();
     const fresh = pending();
@@ -179,7 +172,7 @@ async function run() {
     assert.deepEqual(service.proposals("PENDING", 2, 0, "ingest"), []);
     assert.deepEqual(service.proposals("PENDING", 2, 0).map(row => row.id), ids(0));
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
-    console.log(JSON.stringify({ status: "PASS", migration: [21, 26], historical: 2, issued: events.length,
+    console.log(JSON.stringify({ status: "PASS", schema: 5000, historical: 2, issued: events.length,
       scriptedAnalyses: calls, rawPending: 40, visiblePending: 3, pageSize: 2 }));
   } finally {
     await radar.stop();
