@@ -3,6 +3,21 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import assert from "node:assert/strict";
 import { owner, type openCognitiveFixture } from "../../tests/fakes/cognitive-fixture.ts";
 
+// Stop scheduling before teardown and observe every in-flight HTTP result.
+export async function withPulses(send: () => Promise<unknown>, work: () => Promise<unknown>) {
+  const pending: Promise<void>[] = [];
+  const errors: unknown[] = [];
+  const timer = setInterval(() => {
+    pending.push(send().then(() => {}, error => { errors.push(error); }));
+  }, 4000);
+  try { await work(); }
+  finally {
+    clearInterval(timer);
+    await Promise.all(pending);
+  }
+  if (errors.length) throw new AggregateError(errors, "Foreground pulse failed");
+}
+
 export async function prepareProject(host: Awaited<ReturnType<typeof openCognitiveFixture>>["host"], root: string,
   post: (endpoint: string, body: object, status?: number, extra?: object) => Promise<any>, trust='once', results=true,files=true) {
   const db = host.govDb;

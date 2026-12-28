@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { prepareProject } from "./prepare.ts";
+import { prepareProject, withPulses } from "./prepare.ts";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -110,10 +110,9 @@ try {
       await clickConsole(page,"[data-action=send-chat]");
       await page.waitFor("document.querySelector('[data-managed-files]')?.textContent.includes('测试报告通过 1')",60000);
     } else await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey,content:task});
-    const heartbeat = !browser && setInterval(()=>{
-      void post("projects/context",{runtimeEpoch,conversationId,selection:{mode:"directoryPulse",projectId,revision:3}});
-    },4000);
-    try { await conv.waitForIdle(ctx); } finally { if (heartbeat) clearInterval(heartbeat); }
+    if (browser) await conv.waitForIdle(ctx);
+    else await withPulses(() => post("projects/context",{runtimeEpoch,conversationId,
+      selection:{mode:"directoryPulse",projectId,revision:3}}), () => conv.waitForIdle(ctx));
     } finally { await reader.cancel(); await collect; }
     const events = Buffer.concat(frames);
     assert(events.includes("data:"));
@@ -396,8 +395,8 @@ try {
               {name,id:key+i,arguments:stalled ? {path:"sum.cjs"} : {...args}}
           }))});
           await nextChat(key);
-          const pulse = setInterval(()=>{ void context({mode:"directoryPulse",projectId,revision:5}); },4000);
-          try { await reopened!.waitForIdle(ctx); } finally { clearInterval(pulse); }
+          await withPulses(() => context({mode:"directoryPulse",projectId,revision:5}),
+            () => reopened!.waitForIdle(ctx));
           await app.host.readConversationLiveState(second);
           const arrivals = (await fake.stats()).records.slice(before);
           const reason = stalled ? "watchdog_loop" : "turn_limit";

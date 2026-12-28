@@ -11,7 +11,7 @@ import { startFakeModelServer } from "../../tests/fakes/client.ts";
 import { checkSchema } from "../../src/governance/db.ts";
 import { localOperation } from "../../src/governance/local-operation.ts";
 import { owner, openCognitiveFixture, router, tokens } from "../../tests/fakes/cognitive-fixture.ts";
-import { prepareProject } from "./prepare.ts";
+import { prepareProject, withPulses } from "./prepare.ts";
 
 // Separate independent projects also keep request lineage realistic: an
 // unrelated language fixture must not contribute history or grants.
@@ -63,12 +63,11 @@ for (const group of ["iterative","association","environment","java","ts","docs",
         const scripts=rounds.map((round,i)=>({kind:"tool_call" as const,modelId:router,
           toolCalls:round.map((call,j)=>({...call,id:key+i+"x"+j}))}));
         await fake.queue({watchMarkers:["CHECK_1_2","CHECK_4_3","CHECK_4_5","SYNTHETIC_","COGNITIVE_","CONSOLE","TS2322","ValueError","cannot find symbol","SYNTHETIC_DIAGNOSTIC_76"],scripts:[...scripts,{kind:"text",modelId:router,text:"checked"}]});
-        const pulse=setInterval(()=>void post("projects/context",{conversationId,runtimeEpoch,
-          selection:{mode:"directoryPulse",projectId,revision:3}}),4000);
-        try {
+        await withPulses(()=>post("projects/context",{conversationId,runtimeEpoch,
+          selection:{mode:"directoryPulse",projectId,revision:3}}),async () => {
           await post("conversations/"+conversationId+"/chat",{runtimeEpoch,chatKey:key,content:goals[group] ?? "检查项目状态并核实结果。"});
           await conv.waitForIdle(ctx);
-        } finally {clearInterval(pulse);}
+        });
         const results=(await conv.context(ctx)).messages.filter(m=>m.role==="toolResult").filter(m=>m.toolCallId.startsWith(key));
         assert.equal(results.length,rounds.flat().length,JSON.stringify(results).slice(-350));
         return results.map(r=>({failed:!!r.isError,text:r.content.flatMap(p=>p.type==="text"?[p.text]:[]).join("")}));
