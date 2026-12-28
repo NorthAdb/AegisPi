@@ -14,6 +14,7 @@ const probe = String.raw`
   $stream = [Console]::OpenStandardOutput()
   if ([Math]::Sqrt(81) -ne 9) { exit 41 }
   $stream.WriteByte(49); $stream.Flush()
+  Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop
   Add-Type -AssemblyName System.Security
   $stream.WriteByte(50); $stream.Flush()
   $bytes = New-Object IO.MemoryStream
