@@ -64,7 +64,8 @@ if (config.imap) {
 }
 
 const importer = config.workspaceDir ? new ManagedWorkspaceImporter(config.workspaceDir) : undefined;
-mkdirSync(path.join(config.dataDir, "demo-empty-mount"), { recursive: true });
+const emptyMount = path.join(path.dirname(configPath), "demo-empty-mount");
+if (importer) mkdirSync(emptyMount, { recursive: true });
 const hostConfig: AegisHostConfig = {
   dataDir: config.dataDir,
   vault,
@@ -77,7 +78,7 @@ const hostConfig: AegisHostConfig = {
       assert.ok(target.ok);
       const job = await runTaskInDockerSandboxAsync({
         approvedImageId: config.approvedImageId!,
-        inputSnapshotDir: path.join(config.dataDir, "demo-empty-mount"),
+        inputSnapshotDir: emptyMount,
         nodeScript: 'require("node:fs").writeFileSync(' +
           JSON.stringify("/out/" + target.normalizedRelPath) + "," + JSON.stringify(request.content) + ");",
       });

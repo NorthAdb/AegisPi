@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // Serial regression. Use functional names for report keys and files.
 // Chains static gates (lock digests, backend types, typed web build, layer/SDK-import guard,
-// frozen-path diffs), the stage-three suites, the ten-minute Edge demo, and every
-// historical regression suite. Each child runs under the locked Node with the locked tool
+// frozen paths) and the current suites, including the Edge demo. Each child runs under the locked Node with the locked tool
 // directory first on PATH and a scrubbed AEGISPI_* environment. Any core failure exits
 // non-zero while keeping the evidence collected so far.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,13 +22,18 @@ const EXPECTED_ROOT_MANIFEST_SHA256 = "fc20ead8bcbfa8a13db0d5952e2b5f606a57c4c0e
 // ADR-0005 re-pins the two frontend files independently of the performance baseline.
 const EXPECTED_WEB_LOCK_SHA256 = "0030cda8c483089276a9793042554032d702ca1dd4e241ddb665487a6411d929";
 const EXPECTED_WEB_MANIFEST_SHA256 = "af5c03bd4b0b3811801325c65d5f613f517421f4f232d5d84f2ae81f4a3af1eb";
-const PERF_BASELINE_SHA = "d1599008b153e0f9e271463c43413eea989256cf";
-const FROZEN_PATHS = [
-  "src/governance/approvals.ts",
-  "src/governance/effects.ts",
-  // ADR-0008 authorizes test helpers for process termination and browser discovery in week1/week2.
-  // ADR-0009 authorizes Week 2 CLI lifecycle changes and preserves the test assertions.
-];
+// The two original d159900 pins, including mode. No history fetch required.
+const frozenBlobs = {
+  "src/governance/approvals.ts": "a785a9e866bb46e5be8ad9fd50751817bc0af21c",
+  "src/governance/effects.ts": "2f1bfb1e0d6e31d1030fe9a35a4527d057b34d00",
+};
+function checkFrozenPaths() {
+  const paths = Object.keys(frozenBlobs);
+  const expected = Object.entries(frozenBlobs).map(([name, blob]) => `100644 blob ${blob}\t${name}`).join("\n");
+  const headMatches = gitOutput(["ls-tree", "HEAD", "--", ...paths]) === expected;
+  const workingTreeClean = gitOutput(["status", "--porcelain", "--", ...paths]) === "";
+  return { headMatches, workingTreeClean };
+}
 
 type ItemStatus = "PASS" | "FAIL" | "NOT_RUN";
 type ItemResult = {
@@ -75,8 +79,8 @@ if (process.argv.slice(2).includes("--check-foundation")) {
     integrityRecordsMatch() &&
     digest(readFileSync("web/package-lock.json")) === EXPECTED_WEB_LOCK_SHA256 &&
     digest(readFileSync("web/package.json")) === EXPECTED_WEB_MANIFEST_SHA256;
-  const frozen = spawnSync("git", ["diff", "--quiet", PERF_BASELINE_SHA, "--", ...FROZEN_PATHS]);
-  const frozenPaths = frozen.status === 0;
+  const { headMatches, workingTreeClean } = checkFrozenPaths();
+  const frozenPaths = headMatches && workingTreeClean;
   console.log(JSON.stringify({ layerBoundary: boundary, lockIntegrity: locks, frozenPaths }));
   process.exit(boundary.ok && locks && frozenPaths ? 0 : 1);
 }
@@ -95,7 +99,7 @@ function childEnv(): NodeJS.ProcessEnv {
 }
 
 function gitOutput(args: string[]): string {
-  return spawnSync("git", args, { encoding: "utf8", env: childEnv() }).stdout.trim();
+  return execFileSync("git", args, { encoding: "utf8", windowsHide: true, env: childEnv() }).trim();
 }
 
 function probeVersion(command: string, args: string[]): string {
@@ -172,7 +176,6 @@ mkdirSync(evidenceDir, { recursive: true });
 assert.ok(readFileSync("package.json", "utf8").includes('"aegis-pi"'), "regression must execute from the repository root");
 
 const headSha = gitOutput(["rev-parse", "HEAD"]);
-const baselineSha = gitOutput(["rev-parse", PERF_BASELINE_SHA]);
 const npmCli = resolveNpmCli(LOCKED_NODE_EXE);
 const npmCommand = npmCli ? path.resolve(LOCKED_NODE_EXE) : process.platform === "win32" ? "cmd.exe" : "npm";
 const npmArgs = npmCli ? [npmCli] : process.platform === "win32" ? ["/d", "/c", "npm.cmd"] : [];
@@ -232,19 +235,18 @@ setStatic("webBuild", webBuild as Record<string, unknown>);
 const boundary = checkLayerBoundary();
 setStatic("layerBoundary", { status: boundary.ok ? "PASS" : "FAIL", violations: boundary.violations });
 
-const frozenBaselineDiff = gitOutput(["diff", "--stat", `${PERF_BASELINE_SHA}..HEAD`, "--", ...FROZEN_PATHS]);
-const frozenWorkingTree = gitOutput(["status", "--porcelain", "--", ...FROZEN_PATHS]);
+const { headMatches, workingTreeClean } = checkFrozenPaths();
 const webManifestSha256 = createHash("sha256").update(readFileSync("web/package.json")).digest("hex");
 const webFilesPinned = webManifestSha256 === EXPECTED_WEB_MANIFEST_SHA256 &&
   webLockSha256 === EXPECTED_WEB_LOCK_SHA256;
 setStatic("frozenPaths", {
-  status: frozenBaselineDiff === "" && frozenWorkingTree === "" && webFilesPinned ? "PASS" : "FAIL",
-  baselineToHeadDiffEmpty: frozenBaselineDiff === "",
-  workingTreeClean: frozenWorkingTree === "",
+  status: headMatches && workingTreeClean && webFilesPinned ? "PASS" : "FAIL",
+  headMatches,
+  workingTreeClean,
   webFilesPinned,
   webManifestSha256,
   expectedWebManifestSha256: EXPECTED_WEB_MANIFEST_SHA256,
-  baselineSha,
+  frozenBlobs,
   headSha,
 });
 
@@ -450,7 +452,6 @@ try {
   const summary = {
     runId,
     commitSha: headSha,
-    perfBaselineSha: baselineSha,
     status: allPassed ? "PASS" : "FAIL",
     executedAt: new Date().toISOString(),
     environment,

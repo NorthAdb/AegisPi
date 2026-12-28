@@ -2,7 +2,6 @@
 import { publishCommandSummary, type Row } from "./support/ci-summary.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 
 const v41Access = ["tests/runtime/v41-probe-a.ts", "tests/runtime/project-disclosure.ts",
   "tests/runtime/project-quote.ts", "tests/runtime/source-replay.ts",
@@ -30,7 +29,10 @@ const groups = {
   "v5-ci": ["v5 自足增量",
     "evals/v5-m1/catalog.ts", "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts","evals/v5-m1/wire.ts",
     "evals/v5-m2/admission.ts","evals/v5-m2/check.ts","evals/v5-m3/choices.ts",
-    "evals/v5-m5/files.ts","evals/v5-m5/report.ts",...m6.slice(0,-1),...m7],
+    "evals/v5-m5/files.ts","evals/v5-m5/report.ts",...m6,...m7,
+    "tests/runtime/pinned-cancellation.ts","tests/runtime/stream-recovery.ts","tests/runtime/mcp.ts",
+    "tests/runtime/code-mode.ts","tests/security/tool-image-validation.ts","tests/governance/late-usage.ts",
+    "tests/runtime/routines-worker.ts","tests/runtime/operator-workspace.ts"],
   "v5-m5": ["受管文件、对账和脚本隔离","evals/v5-m5/files.ts","evals/v5-m5/report.ts",
     "tests/runtime/code-mode.ts","tests/security/tool-image-validation.ts"],
   "v5-m3": ["治理结构、独立选择与原授权复核（隔离合成数据）",
@@ -40,7 +42,7 @@ const groups = {
     "evals/v5-m2/admission.ts", "evals/v5-m2/check.ts"],
   "v5-m1": ["v5 SDK 打开边界、计费与撤权",
     "evals/v5-m1/catalog.ts", "evals/v5-m1/open.ts", "evals/v5-m1/missing-price.ts", "evals/v5-m1/wire.ts",
-    "tests/runtime/sdk-compat.ts", "tests/runtime/sdk-contracts.ts", "tests/runtime/pinned-cancellation.ts",
+    "tests/runtime/sdk-compat.ts", "tests/runtime/pinned-cancellation.ts",
     "tests/runtime/stream-recovery.ts", "tests/runtime/model-reload.ts",
     "tests/runtime/in-flight-revocation-batch1.ts", "tests/runtime/in-flight-revocation-batch2.ts",
     "tests/runtime/in-flight-revocation-batch3.ts", "tests/governance/storage-and-budget.ts"],
@@ -53,7 +55,7 @@ const groups = {
   quick: ["基础检查 · 分层、命令行、测试报告与数据披露边界",
     "tests/check-infrastructure.ts",
     "tests/architecture/cli-boundary.ts", "tests/vault/privacy.ts"],
-  access: ["权限 · SDK、信任档、Vault 授权和模型披露",
+  access: ["权限 · SDK、工具、Vault 授权和模型披露",
     ...v41Access,
     "tests/runtime/sdk-compat.ts", "tests/security/trust-profile-and-vault-writer.ts",
     "tests/vault/ledger.ts", "tests/vault/cognitive-disclosure.ts"],
@@ -106,6 +108,7 @@ const groups = {
     "tests/browser/search-interactions.ts", "tests/research/comparison-browser.ts", "tests/suites/knowledge-workflows.ts --views"],
   docker: ["容器 · 两套资源回收与隔离（需 Docker 和本机基础镜像）",
     "tests/sandbox/lifecycle.ts", "tests/sandbox/cleanup-isolation.ts"],
+  load: ["当前构建负载、取消、清理与长会话（需 Docker）", "tests/performance/stream-projection.ts", "tests/performance/session-audit.ts", "tests/performance/compare.ts"],
   watchdog: ["循环熔断 · 全部功能与配对性能（空闲时单独执行）", "tests/performance/watchdog.ts"],
 } as const;
 
@@ -132,13 +135,12 @@ if (import.meta.main) {
       console.log("node " + command);
       if (!flag) continue;
       const args = command.split(" ");
-      assert(existsSync(args[0]!), "请从仓库根目录执行");
       const start = performance.now();
       const result = spawnSync(process.execPath, args, { stdio: "inherit", windowsHide: true });
-      if (result.error) throw result.error;
+      if (result.error) console.error(result.error.message);
       const durationMs = Math.round(performance.now() - start);
       const seconds = (durationMs / 1000).toFixed(1);
-      results.push({ command, checkout: "candidate", durationMs, status: result.status === 0 ? "PASS" : "FAIL" });
+      results.push({ command, durationMs, status: result.status === 0 ? "PASS" : "FAIL" });
       if (result.status !== 0) {
         console.error(`失败 · ${command} · ${seconds}s · ${result.signal ?? result.status}`);
         process.exitCode = result.status ?? 1;
@@ -151,7 +153,7 @@ if (import.meta.main) {
       const passed = results.filter(row => row.status === "PASS").length;
       console.log(`通过 ${passed}/${commands.length}，失败 ${results.length - passed}，未运行 ${commands.length - results.length}`);
       for (const command of commands.slice(results.length))
-        results.push({command,checkout:"candidate",status:"NOT_RUN",durationMs:0});
+        results.push({command,status:"NOT_RUN",durationMs:0});
       publishCommandSummary(results);
     }
   }

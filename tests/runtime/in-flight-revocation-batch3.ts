@@ -1,6 +1,7 @@
 import { selectProjectForRevocation } from "../support/project-revocation.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { once } from "node:events";
 import http from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -398,6 +399,20 @@ async function spawnChild(mode: string, caseDir: string, baseUrl: string): Promi
   }
 }
 
+// The child has exited. Compare persisted facts independently of UI filtering and replay.
+function persisted(caseDir: string) {
+  const db = new DatabaseSync(path.join(caseDir, "data", "aegis-gov.sqlite"), { readOnly: true });
+  try {
+    return {
+      drafts: db.prepare(`SELECT seq, entity_id, details_json FROM audit_events
+        WHERE entity_type = 'memory_save_draft' AND event_key = 'pending' ORDER BY seq`).all(),
+      reservations: db.prepare("SELECT request_id, upper_mu, state FROM budget_reservations ORDER BY request_id").all(),
+    };
+  } finally {
+    db.close();
+  }
+}
+
 // ---------------- Controller ----------------
 async function runController() {
   const workDir = mkdtempSync(path.join(tmpdir(), "aegis-v411-b3-"));
@@ -466,8 +481,11 @@ async function runController() {
       assert.equal(srv.received.length - beforeCut, 1);
 
       const beforeResume = srv.received.length;
+      const original = persisted(caseDir).drafts;
+      assert.equal(original.length, 1);
       const resumeExit = await spawnChild("resume-c5", caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
+      assert.deepEqual(persisted(caseDir).drafts, original);
       const res = JSON.parse(readFileSync(path.join(caseDir, "resume-c5.json"), "utf8"));
       assert.equal(res.draftCount, 1, "C5 must preserve the 1 already-committed draft and create 0 new drafts");
       assert.equal(srv.received.length - beforeResume, 0, "C5 must send 0 new model requests after revoke+regrant");
@@ -513,12 +531,17 @@ async function runController() {
       assert.equal(srv.received.length - beforeCut, 1);
 
       const beforeResume = srv.received.length;
+      const original = persisted(caseDir);
+      assert.equal(original.drafts.length, 0);
+      assert.deepEqual(original.reservations.map(row => row.state), ["HELD"]);
       const resumeExit = await spawnChild("resume-" + scenario, caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
       assert.equal(srv.received.length - beforeResume, 0, "crash before retry + revoke+regrant must send 0 new requests");
       const evidence = JSON.parse(readFileSync(path.join(caseDir, "resume-" + scenario + ".json"), "utf8"));
       assert.ok(evidence.currentDiscOk && evidence.denialCodes.includes("disclosure_denied"));
-      console.log("PASS A11-RETRY-CRASH", scenario);
+      assert.equal(evidence.draftCount, 0);
+      assert.deepEqual(persisted(caseDir), original);
+      console.log("PASS A11-RETRY-CRASH", scenario, "original reservation HELD, no drafts");
     }
 
     // ---- Extra A11: Corrupted ToolRoundAuthorityRecord conflict on restart -> 0 new requests! ----
@@ -533,8 +556,11 @@ async function runController() {
       const cutExit = await spawnChild("cut-tamper-round", caseDir, srv.baseUrl);
       assert.equal(cutExit.code, 86);
       const beforeResume = srv.received.length;
+      const original = persisted(caseDir).drafts;
+      assert.equal(original.length, 1);
       const resumeExit = await spawnChild("resume-tamper-round", caseDir, srv.baseUrl);
       assert.equal(resumeExit.code, 0);
+      assert.deepEqual(persisted(caseDir).drafts, original);
       assert.equal(srv.received.length - beforeResume, 0, "corrupted ToolRoundAuthorityRecord conflict must block round 2");
       console.log("PASS A11-ROUND-CONFLICT");
     }

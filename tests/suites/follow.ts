@@ -73,7 +73,7 @@ assert.deepEqual(new Set([...core, ...views].map(c => "node " + c)), new Set([
 
 type Report = Record<string, unknown>;
 type Command = {
-  checkout: "candidate"; command: string; browser?: Engine; product?: string;
+  command: string; browser?: Engine; product?: string;
   status: "PASS" | "FAIL" | "NOT_RUN"; exitCode: number | null; signal: string | null; durationMs: number;
   receipt?: unknown; issue?: string; location?: string; testLocation?: string; lastStage?: string;
 };
@@ -280,10 +280,9 @@ function run(command: string, browser?: Engine, enabled = true, args: string[] =
   assert(file);
   const row: Command = {
     command: "node " + [command, ...args.map(a => a.replace(scratch, "<scratch>"))].join(" "),
-    checkout: "candidate",
     browser, status: "NOT_RUN", exitCode: null, signal: null, durationMs: 0,
   };
-  console.log("Starting " + row.checkout + " " + (browser ?? "") + " " + row.command);
+  console.log("Starting " + (browser ?? "") + " " + row.command);
   const start = performance.now();
   if (!enabled) row.issue = "HOSTED_BROWSER_MISSING";
   else if (!existsSync(join(candidate, file))) row.issue = "REQUIRED_ENTRY_MISSING";

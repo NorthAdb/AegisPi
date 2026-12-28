@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { killProcessForce } from "../fakes/platform-helpers.ts";
 // S3-PR7 ten-minute demo (TASKBOOK-3-STAGE3 §九, line 215).
 // Boots the formal host (`src/index.ts`) against local fakes and real
@@ -88,7 +89,9 @@ async function main(): Promise<void> {
   mkdirSync(root, { recursive: true });
   mkdirSync(evidenceDir, { recursive: true });
   const hostDataDir = path.join(root, "host-data");
-  mkdirSync(hostDataDir, { recursive: true });
+  execFileSync(process.execPath, ["src/index.ts", "--data-dir", hostDataDir, "--initialize-only"], {
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^AEGISPI_/i.test(key))),
+  });
 
   const fakeModel = await startFakeModelServer(path.join(root, "fake-model"));
   const fakeSmtp = await startFakeSmtpServer(path.join(root, "fake-smtp"));

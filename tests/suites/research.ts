@@ -33,7 +33,7 @@ assert.deepEqual(groups.map(g => [g.id, g.denominator, g.checks.length]), [
 
 type Label = "after" | "research";
 type Run = {
-  checkout: "candidate"; command: string; status: "PASS" | "FAIL" | "NOT_RUN";
+  command: string; status: "PASS" | "FAIL" | "NOT_RUN";
   exitCode: number | null; signal: string | null; durationMs: number; notRunReason?: string;
   receipt?: ReturnType<typeof receipts>;
   browser?: "edge" | "chrome" | "default";
@@ -185,7 +185,6 @@ function run(command: string, extra: string[] = [], requireReport = false) {
   const receipt = requireReport && child ? receipts(child.stdout ?? "") : undefined;
   if (child?.stdout) process.stdout.write(child.stdout);
   const row: Run = {
-    checkout: "candidate",
     command: "node " +
       [command, ...extra.map(a => a.replace(scratch, "<scratch>"))].join(" "),
     status: !child ? "NOT_RUN" : child.status === 0 && !child.error && receipt?.verified !== false ? "PASS" : "FAIL",

@@ -15,8 +15,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -44,6 +42,8 @@ jobs:
         run: node tests/architecture/cli-boundary.ts
       - name: Pi SDK 兼容性
         run: npm run test:sdk-compat
+      - name: 流式结果分块脱敏与撤权
+        run: node tests/performance/stream-projection.ts
       - name: 跨平台凭据存储
         run: node tests/security/cross-platform-credentials.ts
 
@@ -57,8 +57,6 @@ jobs:
       AEGISPI_MASTER_KEY: '7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f'
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -143,8 +141,6 @@ jobs:
     env: *synthetic-environment
     steps:
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
@@ -166,7 +162,7 @@ jobs:
           docker pull node:22.23.5-bookworm-slim
       - name: Linux 本地管理脚本
         run: node tests/runtime/posix-management.ts
-      - name: 当前信任档与 Vault 写入
+      - name: 当前权限与 Vault 写入
         run: node tests/security/trust-profile-and-vault-writer.ts
       - name: 认知存储约束与重启
         run: node tests/governance/cognitive-store.ts
@@ -182,6 +178,8 @@ jobs:
         run: node tests/wiki/lint.ts
       - name: 审批、防重发与权限矩阵
         run: node tests/suites/permissions.ts
+      - name: 存储、费用及 Docker 残留恢复
+        run: node tests/governance/storage-and-budget.ts
       - name: Docker 资源生命周期
         run: node tests/sandbox/lifecycle.ts
       - name: 工作区、沙箱与浏览器回归
@@ -215,6 +213,8 @@ jobs:
           docker build --tag aegispi-test-offline:local docker/execution
       - name: Docker 启动中断、清理与并行隔离
         run: node tests/sandbox/cleanup-isolation.ts
+      - name: Worker 接纳、恢复与隔离回收
+        run: node tests/runtime/background-worker.ts
       - name: 沙箱下载、离线执行与故障恢复
         run: node tests/sandbox/download-and-execute.ts
       - name: 目录授权、记忆与审计导航
@@ -399,7 +399,6 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/research-proof/results.json
-            ${{ runner.temp }}/research-proof/before/*.png
             ${{ runner.temp }}/research-proof/after/*.png
             ${{ runner.temp }}/research-proof/research/*.png
 
@@ -422,14 +421,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '22.23.5'
           package-manager-cache: false
       - *verify-toolchain
-      - *install-dependencies
+      - name: 安装熔断测试的根依赖
+        run: npm ci
       - *native-fixtures
       - *check-fixtures
       - name: 核验候选版本并记录 Linux 测量前负载
@@ -454,8 +453,8 @@ jobs:
         shell: pwsh
         run: |
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong commit' }
-          $reference = git rev-parse fe8f8232d09785f55d68a9df51518ed5129d9c50:tests/stage3/run-watchdog.ts
-          if ($LASTEXITCODE -ne 0 -or $reference -ne '0e560810ec09269e18d5e03cb01113d2fb6673fc') { throw 'Wrong reference' }
+          git diff --quiet HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Dirty candidate' }
           $actual = git hash-object tests/performance/watchdog.ts
           if ($LASTEXITCODE -ne 0 -or $actual -ne 'd12d03f2cef600957562e59dcddd00066ee5c393') { throw 'Unexpected candidate watchdog script' }
           node tests/performance/watchdog.ts 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP candidate.log)
@@ -525,9 +524,7 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/follow-proof/results.json
-            ${{ runner.temp }}/follow-proof/g05-before/*.png
             ${{ runner.temp }}/follow-proof/g05-after/*.png
-            ${{ runner.temp }}/follow-proof/research-before/*.png
             ${{ runner.temp }}/follow-proof/research-after/*.png
             ${{ runner.temp }}/follow-proof/watch-*/*.png
             ${{ runner.temp }}/follow-proof/flow/*.png
@@ -547,7 +544,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -562,5 +558,8 @@ jobs:
       - name: 串行执行 v4.1 清单并汇总失败
         shell: pwsh
         run: node tests/check.ts v41 --run
+      - name: Windows 本机管理与配对备份
+        if: runner.os == 'Windows'
+        run: node tests/runtime/operations.ts
       - name: 串行执行 v5 自足增量
         run: node tests/check.ts v5-ci --run

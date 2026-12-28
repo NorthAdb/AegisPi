@@ -1,22 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import type { MinimalCdpClient } from "../support/cli-helpers.ts";
+import { join } from "node:path";
+import { startFakeModelServer } from "../fakes/client.ts";
+import { clickConsole, watchConsole, captureConsole } from "../support/browser-evidence.ts";
+import { eventually, openCognitiveFixture, router, tokens, triage } from "../fakes/cognitive-fixture.ts";
+import { launchReliableHeadlessBrowser, rmDirWithRetry, type MinimalCdpClient } from "../support/cli-helpers.ts";
 
-// Run this same file with cwd set to the checkout being tested. Loading the
-// signed host and browser helpers from the candidate would not be a control.
-const signed = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim() === "fe8f8232d09785f55d68a9df51518ed5129d9c50";
-const checkout = (file: string, legacy = file) => pathToFileURL(resolve(signed ? legacy : file)).href;
-const { startFakeModelServer }: typeof import("../fakes/client.ts") =
-  await import(checkout("tests/fakes/client.ts"));
-const { clickConsole, watchConsole, captureConsole }: typeof import("../support/browser-evidence.ts") =
-  await import(checkout("tests/support/browser-evidence.ts", "tests/stage3/elanor-browser-evidence.ts"));
-const { eventually, openCognitiveFixture, router, tokens, triage }: typeof import("../fakes/cognitive-fixture.ts") =
-  await import(checkout("tests/fakes/cognitive-fixture.ts", "tests/v3/cognitive-fixture.ts"));
-const { launchReliableHeadlessBrowser, rmDirWithRetry }: typeof import("../support/cli-helpers.ts") =
-  await import(checkout("tests/support/cli-helpers.ts", "tests/week2/cli-helpers.ts"));
 export const checkoutSha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const painted = (cdp: MinimalCdpClient) => cdp.evalJs(`(async () => {
   await document.fonts.ready;

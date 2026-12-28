@@ -41,7 +41,7 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 从[任务书对应批次](../docs/planning/V5-IMPLEMENTATION.md#batches)选已有入口，逐批核对 [V25–V30](../docs/planning/V5-IMPLEMENTATION.md#checks)。V 编号是验收条件，不是新增脚本或分组名。提交前查实际脚本、命令行参数、当前版本和清单，按授权串行运行。暂未接入的入口记录缺测。
 
 - **M3** 在独立临时目录运行 `node tests/check.ts v5-m3 --run`，覆盖项目约束、选择、撤权、重授及故障恢复。
-- **[M4a](../docs/planning/V5-IMPLEMENTATION.md#m4a) 与 M4b** 用旧范围重启和新范围作对照，捕获真实工具集合、发现后下一轮、脚本子集、Web 原因及命中数。先允许加载，随后撤销或禁用，复验按名、嵌套、后台和恢复。项目从用户操作到实收核对进展、待办、下一步的版本与撤权，不能只用 `seam.ts` 注入通过。
+- **[M4a](../docs/planning/V5-IMPLEMENTATION.md#m4a) 与 M4b** 用旧范围重启和新范围作对照，捕获真实工具集合、发现后下一轮、脚本子集、Web 原因及命中数。先允许加载，随后撤销或禁用，复验按名、嵌套、后台和恢复。项目从用户操作到实收核对进展、待办、下一步的版本与撤权，撤权夹具经项目控制台选择实际来源。
 - **[M5](../docs/planning/V5-IMPLEMENTATION.md#trim5)** 分开测纯计算、关闭和旧只读桥接。用短文本、多行、超限、图片和中断核查临时目录、写入及可回读路径。受管普通提交不进入 Docker，单列旧参数、隔离导入与控制台身份。
 - **[M6](../docs/planning/V5-IMPLEMENTATION.md#trim6)** 原生工具逐项核对文件身份、实际字节与 F2 反例。用真实测试程序输出补 M2 夹具，区分首次命令、未知效果恢复、用户明确复跑。观察实际启动、后代状态与结果接收方。
 - **[M7](../docs/planning/V5-IMPLEMENTATION.md#trim7)** 在真实浏览器复验并发启动、断线、双标签、旧决定与失败恢复。对同一回执分别核对用户展示、Watchdog 和恢复。压缩、费用及回收各取独立证据。
@@ -49,7 +49,9 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 **M4 项目接续。** 依次运行 `node tests/governance/project-store.ts`、`node tests/governance/project-sources.ts`、`node tests/governance/project-http.ts`、`node tests/runtime/project-disclosure.ts`。最后一项内含两进程、跨 8 天受控时钟与回环请求实收，仍需另验自然跨周。构建 web 后串行跑 `node tests/browser/project-fallback.ts` 和 `node tests/browser/projects.ts`，覆盖持续选择、双标签草稿、旧临时确认和撤权。沿用 v41 分组，故障点不同的原句、回放、记忆和 Vault 用例见下文。
 
-**M4 起的自足增量。** `node tests/check.ts v5-ci --run` 执行 M1 的模型目录、打开、缺价、线协议，M2 准入和回收，M3 选择、M5 文件与两版对账、M6 原生文件与前台修复、M7 长循环和压缩。长模式包含 M6 宿主修复，增量组省去同条件的短模式。与双端 v41 作业串行衔接，同构建配对另验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
+**M7.5 批 5。** [分项记录](../docs/planning/V5-M75-CLOSURE.md)列出首败、复验和门禁范围。分组清单独立核对 M1–M7 的评测源文件，排除 M2 子进程、项目准备和浏览器辅助模块。清单外文件不会自动执行。研究与关注的字体、布局验收只加载当前检出的夹具，保留实测提交身份。`node tests/suites/quality-audit.ts` 仅供人工观察目录覆盖、URL 标点和冲突引文，不计分。
+
+**M4 起的自足增量。** `node tests/check.ts v5-ci --run` 执行 M1 的模型目录、打开、缺价、线协议，M2 准入和回收，M3 选择、M5 文件与两版对账、M6 原生文件与前台修复、M7 长循环和压缩。分别执行短版与 --long，另跑取消、流恢复、MCP、计算、图片、迟到费用、例程和操作者工作区。存储与预算含真实卷恢复，在 Linux 治理任务执行，后台 Worker 由 Linux 镜像任务执行，Windows 管理单列。SDK 明细 S1–S5 从 sdk-compat 子进程输出。与双端 v41 作业串行衔接，同构建配对另验。首个失败后剩余项标 NOT_RUN。自检核对漏选和重复。工具权限变更按需串行运行 `node tests/runtime/<项>.ts`，包括 web-settings、operator-workspace、background-worker、routines-worker、mcp、in-flight-revocation-batch2。后台作业需已备本地镜像，浏览器先构建 web。
 
 M7 浏览器验收先构建 web。单跑 `node tests/browser/workspace-and-memory.ts --evidence-dir <隔离目录>`，目检窄屏引用、权限和结果，核对断网重连前后的草稿及请求数。再分别执行 settings-refresh（空模型首发及本地浏览）和 in-flight-revocation（在途撤权与新轮）。
 
@@ -59,7 +61,7 @@ M7 的 `node evals/v5-m7/compact-recovery.ts` 在同一构建内核对崩溃后�
 
 **M6 专项。** `node tests/check.ts v5-m6 --run` 串行运行文件队列和字节核验、Git 项目修复和两轮四点中断、登录后单次提交读改测。须使用隔离临时目录、本机 Git、锁定的 Node 及系统 PowerShell 或 Bash。仅夹具在独立治理库中设置四项工具范围。宿主用例在工作树根下创建合成项目，停止后只清理本轮项目。构建 web 后单跑 `node evals/v5-m6/host.ts --browser` 核对风险确认、发送、回执和仅分析草稿，再关闭第二标签、等前台许可失效，最后用新任务实测启动后停止及重载回执。M2 进程与输出回归另跑 `node tests/check.ts v5-m2 --run`。不要对真实项目运行中断夹具。详细边界见 [M6 证据](../docs/planning/V5-IMPLEMENTATION.md#m6-evidence)。
 
-**M5 专项。** `node tests/check.ts v5-m5 --run` 串行执行文件、两版对账、旧桥接和工具图片。合成目录在普通工作树根下临时创建，须避开隐藏目录、浏览器资料与宿主数据目录。用 `node tests/runtime/code-mode.ts --limits` 实测堆、30 秒上限和启动后取消。构建 web 后可另跑 `node evals/v5-m5/report.ts --browser` 核对产物及引用。旧 Docker 路径单独使用 `npm run test:workspace` 与 `node tests/check.ts docker --run`。不以替身成绩代替真实模型验收。
+**M5 专项。** `node tests/check.ts v5-m5 --run` 串行执行文件、两版对账、旧桥接和工具图片。合成目录在普通工作树根下临时创建，须避开隐藏目录、浏览器资料与宿主数据目录。用 `node tests/runtime/code-mode.ts --limits` 实测堆、30 秒上限和启动后取消。构建 web 后可另跑 `node evals/v5-m5/report.ts --browser` 核对产物及引用。隔离作业单独使用 `npm run test:workspace` 与 `node tests/check.ts docker --run`。不以替身成绩代替真实模型验收。
 
 **怎样确认 v5 专项真的跑了。** 先用 `node tests/check.ts v5-m1`、`node tests/check.ts v5-m2`、`node tests/check.ts v5-m3` 查看本检出命令，不带 `--run` 只列清单。对照[候选覆盖](../docs/planning/V5-IMPLEMENTATION.md#coverage)与实际作业日志。M3b 时点三组中撤权 batch1–3 有重叠，`v41` 和完整回归也不能替代全部 v5 专项。相同命令换平台、参数或故障点需分别验证。用 [AC-17、AC-18](../docs/planning/V5-IMPLEMENTATION.md#cost-map) 核对入口、参数、独立断言、失败与未跑数。历史阶段停止扩建不等于批准删除回归。
 
@@ -125,7 +127,7 @@ M7 的 `node evals/v5-m7/compact-recovery.ts` 在同一构建内核对崩溃后�
 
 ## 组合验收
 
-- `node tests/suites/regression.ts --check-foundation` 只检查分层、文件完整性与冻结路径。
+- `node tests/suites/regression.ts --check-foundation` 只检查分层、文件完整性与冻结路径。审批和外部效果对照原始 Git 对象和文件模式，另验暂存区和工作区干净，浅检出可运行。研究和关注套件另需核对 PR 头与被测提交的祖先关系。
 - `node tests/suites/regression.ts --evidence-dir <新的绝对路径>` 串行运行基础检查、运行时、浏览器、沙箱、演示和兼容回归。总表为 `regression-summary.json`，按功能列出 `functionalSuites`、`workflow-demo` 和 `historicalRegressions`。单项结果为 `<功能>-result.json`，子套件另写 `<功能>-evidence.json` 或 `<功能>-summary.json`。故障定位看 command 和 stderrTail。
 - `node tests/check.ts compatibility --run` 在本机验证安装、存储、权限及检索。双端 v41 已选安装与项目结构，Windows CI 只补剩余项。
 - `node tests/suites/research.ts --out <新目录>` 与 `node tests/suites/follow.ts --out <新目录>` 使用干净的当前检出，先安装两套锁定依赖并构建 web。真实浏览器、字体、截图、退出码及实收判定仍按平台执行。
@@ -157,6 +159,6 @@ node tests/sandbox/download-and-execute.ts
 
 [工作区回收器](sandbox/resources.ts)与[隔离沙箱回收器](sandbox/cleanup.ts)使用不同归属标签。父进程被强杀、Docker 失联或子进程延迟创建资源时，按本次运行标识复核残留，见[隔离测试](sandbox/cleanup-isolation.ts)。回归报告用 `--evidence-dir` 放在仓库外，显式指定的目录由调用者管理。
 
-Pi 版本对照使用 `node tests/performance/pi-host.ts <可信源码根目录>`。每个目录先按该版本的锁安装依赖。脚本在临时双库运行合成会话，phases 依次记录创建、提交、等待空闲的毫秒数。跨版恢复用 `node tests/migration/pi-upgrade.ts <已安装依赖的 b1c6a59 目录>`。两个命令都会加载目标目录中的代码。详见 [升级报告](https://github.com/NorthAdb/AegisPi/blob/v4.0.1/docs/v4/PI-SDK-UPGRADE.md)。
+当前构建单独运行 `node tests/performance/pi-host.ts`，核 33 次请求与创建、提交、等待空闲的分段耗时。`node tests/check.ts load --run` 先核流式结果跨块脱敏和撤权，再在同会话每 15 轮核请求与回复，至 60 轮，再跑当前构建空闲与 Docker 负载对照。使用本地测试镜像。治理库冷暖打开只记采样，首 Token 界面数值在 governance-console 另验。旧 SDK 升级及旧引擎比速已归档。真实图片探针 probe-deepseek-image-live 需另行授权，未加入本地自动组或 CI。
 
-性能对照输出 `performance-comparison.json`。按 [ADR-0017](../docs/adr/0017-performance-targets.md) 测量五轮暖沙箱，每轮 ≤60 秒。Watchdog 交替测量 60 对，每个会话恰好两次物理请求。按 [ADR-0031](../docs/adr/0031-watchdog-latency.md) 独立核对增量 p50 ≤250 毫秒且 p95 ≤1000 毫秒。使用 `--harvest-dir` 时传入同版本新生成的回归报告目录。历史报告使用对应提交的读取工具。
+性能对照输出 `performance-comparison.json`。按 [ADR-0017](../docs/adr/0017-performance-targets.md) 测量五轮暖沙箱，每轮 ≤60 秒。Watchdog 交替测量 60 对，每个会话恰好两次物理请求。按 [ADR-0031](../docs/adr/0031-watchdog-latency.md) 独立核对增量 p50 ≤250 毫秒且 p95 ≤1000 毫秒。历史报告使用对应提交的读取工具。
