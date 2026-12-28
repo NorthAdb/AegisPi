@@ -7,9 +7,11 @@ import path from "node:path";
 export function runWindowsPowerShell(script: string, input: Buffer, maxBuffer = 32_768): Buffer {
   if (process.platform !== "win32") throw new Error("windows_protection_unavailable");
   const root = process.env["SystemRoot"] ?? "C:\\Windows";
+  // Avoid automatic module discovery consuming the helper's 25 s deadline.
+  const utility = 'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop\n';
   const result = spawnSync(
     path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(utility + script, "utf16le").toString("base64")],
     { input, windowsHide: true, timeout: 25_000, maxBuffer, env: { SystemRoot: root } },
   );
   if (result.status !== 0 || !result.stdout.length) throw new Error("windows_helper_failed");

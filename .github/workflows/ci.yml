@@ -353,6 +353,7 @@ jobs:
             "$clock = [Diagnostics.Stopwatch]::StartNew()",
             "if ([Math]::Sqrt(81) -ne 9) { exit 41 }",
             "[Console]::Out.WriteLine('started=' + $clock.ElapsedMilliseconds)",
+            'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop',
             "Add-Type -AssemblyName System.Security",
             "[Console]::Out.WriteLine('loaded=' + $clock.ElapsedMilliseconds)",
             "$ok = $false",
