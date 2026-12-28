@@ -9,6 +9,18 @@ export const interpreter = win ? join(system, "WindowsPowerShell\\v1.0\\powershe
 export const loadUtility = 'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1" -ErrorAction Stop; ';
 export const loadManagement = 'Import-Module "$PSHOME/Modules/Microsoft.PowerShell.Management/Microsoft.PowerShell.Management.psd1" -ErrorAction Stop; ';
 
+// Framework Add-Type fails on scratch paths outside the system code page.
+// Pass Unicode arguments directly to the same Framework compiler. Only the
+// bundled helper is compiled, before a worker can receive any command.
+export function compileJob(source: string): string {
+  return "$ErrorActionPreference='Stop'; " +
+    "$fx=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory(); " +
+    "$dll=[IO.Path]::Combine($env:TEMP,[Guid]::NewGuid().ToString()+'.dll'); " +
+    "try { $null=& ($fx+'csc.exe') /nologo /noconfig /target:library ('/reference:'+$fx+'System.dll') " +
+    "('/out:'+$dll) '" + source.replaceAll("'", "''") + "'; if ($LASTEXITCODE -ne 0) { throw 'compile' }; " +
+    "$null=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($dll)) } finally { [IO.File]::Delete($dll) }; ";
+}
+
 export function environment(scratch: string): Record<string, string> {
   const base = { HOME: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,
     GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:join(scratch,"gitconfig"), GIT_TERMINAL_PROMPT:"0", PYTHONUTF8:"1", PYTHONNOUSERSITE:"1",

@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { win, interpreter, environment, loadUtility } from "./environment.ts";
+import { win, interpreter, environment, compileJob } from "./environment.ts";
 import { sourceIdentifiers } from "./output.ts";
 import { execute } from "./exec.ts";
 import { groupEmpty, identity } from "./group.ts";
@@ -90,8 +90,7 @@ type Outcome = { result?: Result; clean: boolean };
 function windows(payload: Payload, control: Control): Promise<Outcome> {
   return new Promise(resolve => {
     const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
-    const script = loadUtility + "Add-Type -TypeDefinition ([IO.File]::ReadAllText(" +
-      quote(join(import.meta.dirname, "Job.cs")) + ")); [ForegroundJob]::Run(" +
+    const script = compileJob(join(import.meta.dirname, "Job.cs")) + "[ForegroundJob]::Run(" +
       [quote(process.execPath), quote(join(import.meta.dirname, "windows-worker.ts")),
         process.pid, control.deadline].join(",") + ")";
     const guard = spawn(interpreter, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], {
