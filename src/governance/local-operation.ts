@@ -14,13 +14,24 @@ function prefix(epoch:string,conversation:string) {
 
 // The status view reads the same receipt as dispatch. Never reconstruct
 // launch state from the latest message, PID or a completed model turn.
-export function latestLocalTest(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
+export function latestLocalCommand(db:DatabaseSync,id:ProjectOwner & {runtimeEpoch:string;conversationId:string},projectId:string) {
   const row = db.prepare(`SELECT action FROM project_receipts WHERE principal_id=? AND scope_id=? AND project_id=?
     AND receipt GLOB ? ORDER BY created_at DESC,rowid DESC LIMIT 1`)
     .get(id.principalId,id.scopeId,projectId,prefix(id.runtimeEpoch,id.conversationId)+"*");
   if (!row) return;
-  const match = /^local_(exited|denied|revoked|closed|timeout|cancelled|unknown)_(verified|unknown|not_started)(?:\/(-?\d+))?$/.exec(String(row.action));
-  if (!match) return {status:row.action==="local_pending" ? "not_started" : "unknown"};
+  return commandState(String(row.action));
+}
+
+export function projectCommands(db:DatabaseSync,owner:ProjectOwner,projectId:string) {
+  return db.prepare(`SELECT receipt,created_at,action FROM project_receipts
+    WHERE principal_id=? AND scope_id=? AND project_id=? AND receipt GLOB 'local/*'
+    ORDER BY created_at DESC,rowid DESC LIMIT 20`).all(owner.principalId,owner.scopeId,projectId)
+    .map(row=>({operation:String(row.receipt).slice(-12),at:Number(row.created_at),...commandState(String(row.action))}));
+}
+
+function commandState(action:string) {
+  const match = /^local_(exited|denied|revoked|closed|timeout|cancelled|unknown)_(verified|unknown|not_started)(?:\/(-?\d+))?$/.exec(action);
+  if (!match) return {status:action==="local_pending" ? "not_started" : "unknown"};
   return {status:match[1]!,cleanup:match[2],code:match[3]===undefined ? undefined : Number(match[3])};
 }
 

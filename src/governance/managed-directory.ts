@@ -12,7 +12,7 @@ export type DirectoryChoice = {
 type Pin = {
   binding:{id:string;generation:number}; linkId:string; read:string; write?:string; disclose:string;
   version:string; future:boolean;
-  local?:{delegate:string;result?:string;remember:boolean};
+  local?:{protocol:'shell-v1';delegate:string;result?:string;remember:boolean};
 };
 
 export function managedRecord(db:DatabaseSync, epoch:string, conversation:string) {
@@ -31,7 +31,7 @@ export function grantDirectory(db:DatabaseSync, id:Identity, projectId:string, r
     return changeChoice(db,id,projectId,revision,{kind:"grant",operation,binding,version,includeFuture,
       expiresAt,target,account},now)!;
   }
-  const local = choice.local && {delegate:grant("delegate"),remember:choice.local.remember,
+  const local = choice.local && {protocol:'shell-v1' as const,delegate:grant("delegate"),remember:choice.local.remember,
     ...(choice.local.results ? {result:grant("result")} : {})};
   const metadata:Pin = {binding,linkId,version,future:includeFuture,...(local ? {local} : {}),read:grant("read"),disclose:grant("disclose"),
     ...(choice.write ? {write:grant("write")} : {})};
@@ -39,11 +39,11 @@ export function grantDirectory(db:DatabaseSync, id:Identity, projectId:string, r
 }
 
 export function isManagedSource(type:string) {
-  return type==="managed_directory" || type==="managed_input" || type==="managed_artifact" || type==="native_file" || type==="local_test";
+  return type==="managed_directory" || type==="managed_input" || type==="managed_artifact" || type==="native_file" || type==="local_command";
 }
 export function directoryPin(src:ConversationSourceRow):Pin {
   const pin = JSON.parse(src.metadata_json);
-  if (sha256Hex(canonicalJson(pin))!==src.content_digest) throw Error("invalid_directory_pin");
+  if ((pin.local && pin.local.protocol!=='shell-v1') || sha256Hex(canonicalJson(pin))!==src.content_digest) throw Error("invalid_directory_pin");
   return pin;
 }
 

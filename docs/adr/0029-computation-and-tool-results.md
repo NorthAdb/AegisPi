@@ -1,6 +1,6 @@
 # ADR-0029 · 轻量计算、工具发现与结果交付
 
-> **v5.0 适用说明。** M7.5 按 [0032](0032-v5-product-retirement.md) 将原标准前台条件落实到当前有效权限，退出旧技能执行。计算隔离、桥接、附件、输出与结果披露不放宽。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 待实施](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#delivery) 仅补充决定三的终态诊断。单独同意后可交付来源可追到本次调用但无法逐行归属文件的安全片段，禁止原文旁路。纯计算不获得命令能力。
+> **v5.0 适用说明。** M7.5 按 [0032](0032-v5-product-retirement.md) 将原标准前台条件落实到当前有效权限，退出旧技能执行。计算隔离、桥接、附件、输出与结果披露不放宽。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 实施与限制](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#delivery) 仅补充决定三的终态诊断。单独同意后可交付来源可追到本次调用但无法逐行归属文件的安全片段，禁止原文旁路。纯计算不获得命令能力。
 
 **2026-12-26 采纳，目标 v5.0，M2 已验证命令输出收集，[M5](../planning/V5-IMPLEMENTATION.md#m5-evidence)接入计算与发现，最终交付待验。** 对应 D2、D7 与前台执行回执。仅替代 [0006](0006-read-only-code-mode.md) 在标准档前台纯计算的启用条件与发现方式。继续执行 [0007](0007-tool-image-persistence-boundary.md)、[0022](0022-budget-and-latency.md)、[0026](0026-in-flight-revocation.md) 和 [0028](0028-work-modes-and-local-trust.md)。严格档与既有后台身份不扩权。[共同门槛](../README.md#v5-adrs)
 

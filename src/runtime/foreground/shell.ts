@@ -95,16 +95,12 @@ export async function runCommand(db:DatabaseSync,call:LocalCall,auth:CommandAuth
     // Only this projection may go to the caller's model delivery check.
     if (status!=="exited" || cleanup!=="verified" || !permitted(true)) return local;
     const checked = output && diagnostics(output,secrets());
-    return {...local,projection:{code,tap:checked && "tap" in checked ? checked.tap : undefined,diagnostics:checked}};
+    return {...local,projection:{code,tap:checked && "tap" in checked ? checked.tap : undefined,
+      diagnostics:checked && "tap" in checked ? {omitted:checked.omitted} : checked}};
   } finally {
     clearInterval(monitor);
     if (created) {
       try { rmdirSync(created); } catch { /* Never recursively remove child-created objects. */ }
     }
   }
-}
-
-export function projectTest(db:DatabaseSync,call:LocalCall,auth:CommandAuthority,file:string) {
-  return runCommand(db,call,auth,{command:/^[a-zA-Z0-9_][\w-]{0,40}\.test\.cjs$/.test(file)
-    ? "node --test --test-reporter=tap "+file : ""});
 }

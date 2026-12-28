@@ -1,6 +1,6 @@
-import { latestLocalTest } from "../governance/local-operation.ts";
+import { latestLocalCommand } from "../governance/local-operation.ts";
 import { authorizeOnce, localScope, pulse, currentLocalSubmission } from "./foreground/lease.ts";
-import { localAccount } from "./foreground/project-test.ts";
+import { localAccount } from "./foreground/shell.ts";
 import { interpreter } from "./foreground/environment.ts";
 import { userInfo } from "node:os";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
@@ -50,8 +50,8 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     if (pin.local && request?.mode==="directoryPulse") {
       if (!localAvailable) return denied();
       const active = pulse(db,auth,session);
-      const latest = latestLocalTest(db,auth,projectId);
-      return {active,lastTest:(active && currentLocalSubmission(db,auth)?.lastTest) || latest};
+      const latest = latestLocalCommand(db,auth,projectId);
+      return {active,lastCommand:(active && currentLocalSubmission(db,auth)?.lastCommand) || latest};
     }
     if (request?.mode==="directoryFiles") {
       if (!host.canUseTool(conversationId,"managed_find")) return denied();
@@ -95,8 +95,8 @@ export function directoryConsole(host:AegisHostRuntime,store:ReturnType<typeof c
     if (!config.vaultWorkspace?.managedRoot(canonical)) return denied();
     const stat = lstatSync(canonical,{bigint:true});
     const fingerprint = sha256Hex(JSON.stringify([session,auth,linkId,projectId,revision,canonical,
-      String(stat.dev),String(stat.ino),String(stat.birthtimeNs),target,write,includeFuture,local ?? null]));
-    if (mode==="directoryPreview") return {fingerprint,root:canonical,target,...(local ? {interpreter,user:userInfo().username} : {})};
+      String(stat.dev),String(stat.ino),String(stat.birthtimeNs),target,write,includeFuture,local ?? null,local && ['shell-v1',interpreter] || null]));
+    if (mode==="directoryPreview") return {fingerprint,root:canonical,target,...(local ? {interpreter,machine:local.account.machine,user:userInfo().username} : {})};
     if (local && request.acceptAccountRisk!==true) return denied();
     if (request.fingerprint!==fingerprint || request.read!==true || request.disclose!==true) return denied();
     const version = includeFuture ? fingerprint :

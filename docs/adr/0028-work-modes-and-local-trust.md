@@ -1,6 +1,6 @@
 # ADR-0028 · 工作方式、原生文件与本机账户委托
 
-> **v5.0 适用说明。** M7.5 起由 [0032](0032-v5-product-retirement.md) 接替产品分档和数字阶段，补充本机忙时拒绝、租约与恢复条件。三种工作方式及账户级风险边界不变。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 待实施](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#authority) 规定通用前台命令、普通项目文本和正常申请入口。一次明确委托内允许多次单独派发，默认关闭，绝不自动继承。
+> **v5.0 适用说明。** M7.5 起由 [0032](0032-v5-product-retirement.md) 接替产品分档和数字阶段，补充本机忙时拒绝、租约与恢复条件。三种工作方式及账户级风险边界不变。 [M7.5 已本地签收](../planning/V5-M75-CLOSURE.md)。[M7.6 实施与限制](../planning/V5-IMPLEMENTATION.md#m76)。[0035](0035-trusted-local-execution.md#authority) 规定通用前台命令、普通项目文本和正常申请入口。一次明确委托内允许多次单独派发，默认关闭，绝不自动继承。
 
 **2026-12-26 采纳，目标 v5.0，可信本机入口尚未开放。** 对应 D5、D6 和 D3 的操作边界。在标准档显式委托的前台路径，为 [0004](0004-stage3-workspace-and-boundaries.md)、[0008](0008-v3-runtime-boundary-and-cross-platform-governance.md) 与 [工程约束](../../AGENTS.md) §4 定义有限例外。严格档、现有受管工具、后台与隔离合同不放宽。本机入口在验收前保持关闭。[共同门槛](../README.md#v5-adrs)
 

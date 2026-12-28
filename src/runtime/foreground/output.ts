@@ -58,15 +58,26 @@ export function diagnostics({stdout,stderr}:Capture,secrets:readonly string[]) {
   // Never splice unchecked prefixes, incomplete multibyte data or control sequences.
   const clean = (s:string)=>s.replace(/\x1b\[[0-9;]*m/g,"").replaceAll("\r\n","\n");
   const omitted = {stdout:stdout.total,stderr:stderr.total};
-  if (stdout.window===undefined || stderr.window===undefined) return {omitted};
+  if (stdout.window===undefined || stderr.window===undefined) return {omitted,reason:"capture_limit"};
+  if ((stdout.window+stderr.window).includes("\ufffd")) return {omitted,reason:"invalid_encoding_use_utf8"};
   const a = clean(stdout.window), b = clean(stderr.window);
   try {
     if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufffd\u202a-\u202e\u2066-\u2069]/u.test(a+b)) throw Error();
+    const streams = [a,b].map(s=>s.replace(/\s/g,""));
+    for (const value of secrets) {
+      const marker=value.replace(/\s/g,"");
+      if (!marker) continue;
+      if (marker.length>4096 || streams.some(s=>s.includes(marker))) throw Error();
+      // Independent stream buffering can place unrelated bytes on either side
+      // of a split marker. Do not assume a particular callback order.
+      for (let i=1;i<marker.length;i++) {
+        if (streams.some(s=>s.includes(marker.slice(0,i))) &&
+            streams.some(s=>s.includes(marker.slice(i)))) throw Error();
+      }
+    }
     for (const text of [a+b,b+a]) {
       checkOrdinaryText(text,secrets);
-      const compact = text.replace(/\s/g,"");
-      if (secrets.some(marker=>marker && compact.includes(marker.replace(/\s/g,""))) ||
-          /(?:bearer\s+\S+|(?:token|cookie|credential)\s*[:=]|[\\/](?:AegisWiki|\.ssh|\.env|_conflicts)\b)/i.test(text)) throw Error();
+      if (/(?:bearer\s+\S+|(?:token|cookie|credential)\s*[:=]|[\\/](?:AegisWiki|\.ssh|\.env|_conflicts)\b)/i.test(text)) throw Error();
     }
   } catch { return {omitted}; }
   // TAP has an independent numeric projection. Never forward test-authored logs.

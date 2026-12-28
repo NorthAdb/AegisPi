@@ -2,11 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Identity } from "../../governance/project-disclosure.ts";
 import { selectChoice } from "../../governance/continuity.ts";
 import { directoryPin, managedRecord } from "../../governance/managed-directory.ts";
-import { localAccount } from "./project-test.ts";
+import { localAccount } from "./shell.ts";
 
 type Lease = Identity & {
   session:string; chatKey:string; submissionId?:number; parent:string; until:number;
-  lastTest?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number};
+  observedRequest?:string; halted?:boolean;
+  lastCommand?:{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;elapsedMs?:number;delivered?:boolean;operation?:string};
   pages:Map<string,string>; installed:Map<string,string>;
 };
 // A live login and foreground presence are additional requirements. Neither a
@@ -39,7 +40,7 @@ export function pulse(db:DatabaseSync,id:Identity,session:string) {
   return true;
 }
 
-export const localNames = ["read","edit","write","project_test"] as const;
+export const localNames = ["read","edit","write","shell"] as const;
 export function localScope(db:DatabaseSync,scope:string) {
   const row = db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=? AND cancelled=0").get(scope);
   const names:unknown = row && JSON.parse(String(row.allowed_tools_json));

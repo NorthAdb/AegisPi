@@ -2,7 +2,7 @@
 
 **2026-12-26 · 架构定稿。实施状态另见[任务书](V5-IMPLEMENTATION.md#record)。** [五项路线裁决](#verdict)确认 AegisPi 为唯一主应用，目标 SDK 为 1.12.0。[四份 ADR](#adrs)规定技术边界，[三项用户任务](#acceptance)共同决定 v5.0 能否放行。第五版保留原场景、十张原图的编号、Web 设想与评审分歧，补入四张流程图，早期版本对照按当时的上游实现阅读。
 
-**现行范围（2026-12-28）。** 保留原设计、图示和评审语境。产品退役按 [0032](../adr/0032-v5-product-retirement.md) 与 [0034](../adr/0034-v5-model-retirement.md)，全新安装、同构建恢复按 [0033](../adr/0033-v5-fresh-install.md)。[M7.5 已本地签收](V5-M75-CLOSURE.md)。[M7.6](V5-IMPLEMENTATION.md#m76) 已采纳 [0035](../adr/0035-trusted-local-execution.md)，通用本机能力尚未实施。下文原阶段、产品档位、跨版支持及旧入口均按原时点理解。[当前任务书](V5-IMPLEMENTATION.md#record)区分首版目标和实际交付。
+**现行范围（2026-12-28）。** 保留原设计、图示和评审语境。产品退役按 [0032](../adr/0032-v5-product-retirement.md) 与 [0034](../adr/0034-v5-model-retirement.md)，全新安装、同构建恢复按 [0033](../adr/0033-v5-fresh-install.md)。[M7.5 已本地签收](V5-M75-CLOSURE.md)。[M7.6](V5-IMPLEMENTATION.md#m76) 已采纳 [0035](../adr/0035-trusted-local-execution.md)，通用本机能力已接入，签收另列。下文原阶段、产品档位、跨版支持及旧入口均按原时点理解。[当前任务书](V5-IMPLEMENTATION.md#record)区分首版目标和实际交付。
 
 **依据。** 正式基线为 `v4.1.0`（`57c41cf`），[实际试用](../v4/releases/V4.1.0-IMPLEMENTATION.md#live-results)截至 `2bd250f`。第五版原始源码快照为 `2132f45`。[5A–5C](V5-VALIDATION.md#h9-maintenance) 后，[v4.1.1 修复](../v4/V4.1.1-IMPLEMENTATION.md#status)合入 v4。裁决复核采用本地同步后的 `35dc5e6` 与 [H8 × ADR-0026](V5-VALIDATION.md#h8-adr26)。[一审](reviews/V5-GEMINI-REVIEW.md)、[二审](reviews/V5-GEMINI-REVIEW-2.md)、[三审](reviews/V5-GEMINI-REVIEW-3.md)分别针对第三版、第四版和第五版候选稿。报告行号对应当时快照，见[逐项复核](#review)。选型复核另见 [E1–E3 实证](V5-VALIDATION.md#evidence-e)和[两方意见处置](V5-ROUTE-REVIEW.md#outcome)。
 

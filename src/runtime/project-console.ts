@@ -1,4 +1,5 @@
 import { hasInteractiveConversation } from "../governance/conversation-authority.ts";
+import { projectCommands } from "../governance/local-operation.ts";
 import { directoryConsole } from "./directory-console.ts";
 import { rejectWebSecret } from "../capabilities/web/reader.ts";
 import { CREDENTIAL_REDACTION } from "../governance/leak-scanner.ts";
@@ -141,7 +142,8 @@ export function projectConsole(host: AegisHostRuntime, principalId: string, curr
     const hasBackground = !!host.govDb.prepare(`SELECT 1 FROM continuity_grants WHERE project_id=?
       AND operation='background' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)`)
       .get(project.projectId,host.config.now?.() ?? Date.now());
-    return { project: {...project,hasBackground} };
+    return { project: {...project,hasBackground,
+      ...(direct ? {commands:projectCommands(host.govDb,owner,project.projectId)} : {})} };
   }
   if (operation==="withdraw") {
     const {action,receipt,projectId,expectedRevision} = input as Record<string,unknown>;

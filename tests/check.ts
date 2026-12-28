@@ -20,7 +20,7 @@ const v41Browser = ["tests/browser/usage.ts", "tests/browser/manual-stop.ts", "t
 
 const storage = ["tests/governance/project-schema.ts", "tests/governance/installation.ts"];
 
-const m6 = ["evals/v5-m6/files.ts","evals/v5-m6/repair.ts","evals/v5-m6/host.ts"];
+const m6 = ["evals/v5-m6/files.ts","evals/v5-m6/repair.ts","evals/v5-m6/host.ts","evals/v5-m6/projects.ts"];
 const m7 = ["evals/v5-m6/host.ts --long","evals/v5-m7/compact.ts","evals/v5-m7/compact-recovery.ts","evals/v5-m7/background.ts",
   "evals/v5-m7/host-recovery.ts","evals/v5-m7/continuation.ts"];
 const groups = {

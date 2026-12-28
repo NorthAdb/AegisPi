@@ -6,14 +6,14 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, write
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import { latestLocalTest } from "../../src/governance/local-operation.ts";
+import { latestLocalCommand } from "../../src/governance/local-operation.ts";
 import { openGovernanceDb } from "../../src/governance/db.ts";
 import { ensureScope } from "../../src/governance/approvals.ts";
 import { createProjectStore } from "../../src/governance/project-store.ts";
 import { sha256Hex } from "../../src/governance/canonical.ts";
 import type { Choice } from "../../src/governance/continuity.ts";
 import { nativeFiles } from "../../src/runtime/foreground/files.ts";
-import { localAccount, projectTest, runCommand } from "../../src/runtime/foreground/project-test.ts";
+import { localAccount, runCommand } from "../../src/runtime/foreground/shell.ts";
 
 if (process.argv[2]==="--cut") {
   // Separate process, abrupt death. Only observe the real committed rows and
@@ -28,7 +28,7 @@ if (process.argv[2]==="--cut") {
         (phase==="delivery" && status==="local_exited_verified/0" && existsSync(join(auth.root,file+".run")))) process.exit(71);
     return true;
   };
-  await projectTest(db,call,{...auth,signal:new AbortController().signal,current},file);
+  await runCommand(db,call,{...auth,signal:new AbortController().signal,current},{command:"node --test --test-reporter=tap "+file});
   throw Error("cut_not_reached");
 }
 
@@ -72,8 +72,8 @@ const delegate = change({...grant,operation:"delegate",account:localAccount()});
 const result = {grantId:change({...grant,operation:"result",target}),target};
 let live = true;
 const auth = {root,version,binding,delegate,result,signal:new AbortController().signal,current:()=>live};
-const run = (id:string,name=file,options=auth)=>projectTest(db,{...owner,projectId,runtimeEpoch:"epoch",
-  conversationId:"chat",taskId:id,callId:"test"},options,name);
+const run = (id:string,name=file,options=auth)=>runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",
+  conversationId:"chat",taskId:id,callId:"test"},options,{command:"node --test --test-reporter=tap "+name});
 console.log(dir);
 const subdir="中文 project";
 mkdirSync(join(root,subdir));
@@ -87,6 +87,13 @@ for (const [id,command,cwd] of [["parent","node diagnose.cjs",".."],["install","
   ["push","git push",subdir],["discard","git reset --hard",subdir]] as const) {
   assert.equal((await invoke(id,command,cwd)).status,"denied");
 }
+const oldPath=process.env.PATH;
+try {
+  process.env.PATH=root;
+  const version=await invoke("broken-path","node --version");
+  assert("projection" in version && JSON.stringify(version.projection).includes(process.version));
+} finally {process.env.PATH=oldPath;}
+assert.equal((await invoke("missing-directory","node --version","missing")).status,"denied");
 const first = await run("first");
 assert.equal(first.status,"exited");
 assert("projection" in first && first.projection && first.projection.code!==0);
@@ -110,6 +117,10 @@ assert.equal(read(file),test);
 assert.equal(read("notes.txt"),"untracked");
 assert.equal(git("diff","--name-only").trim(),"sum.cjs");
 assert.equal(git("show",":sum.cjs"),original);
+const diff=await invoke("diff","git diff --name-only",".");
+assert("projection" in diff && diff.code===0 && JSON.stringify(diff.projection).includes("sum.cjs"));
+assert.equal(git("show",":sum.cjs"),original);
+assert.equal(read("notes.txt"),"untracked");
 const fixed = await run("again");
 assert("projection" in fixed && fixed.projection?.code===0 && fixed.projection.tap?.passed===1);
 assert.equal(read("runs"),"xx");
@@ -142,9 +153,9 @@ for (let i=0;i<2;i++) for (const phase of ["before","pending","started","deliver
   assert.equal(Number(count)-Number(previous),phase==="before" ? 0 : 1);
   live = phase!=="before";
   if (phase!=="before") {
-    const latest = latestLocalTest(db,call,projectId);
+    const latest = latestLocalCommand(db,call,projectId);
     assert.equal(latest?.status,phase==="started" ? "unknown" : phase==="pending" ? "not_started" : "exited");
-    assert.equal(latestLocalTest(db,{...call,conversationId:"unrelated"},projectId),undefined);
+    assert.equal(latestLocalCommand(db,{...call,conversationId:"unrelated"},projectId),undefined);
   }
   const replay = await run(taskId,name);
   assert.equal(replay.status,phase==="before" ? "denied" : "blocked");
@@ -159,10 +170,41 @@ for (let i=0;i<2;i++) for (const phase of ["before","pending","started","deliver
   console.log(phase,i,replay.status);
 }
 
+// A real terminal commit failure must preserve the dispatch marker across reopen.
+const failedDb=join(dir,"finish.sqlite");
+db.close();
+copyFileSync(database,failedDb);
+db=openGovernanceDb(failedDb).db;
+db.exec("CREATE TEMP TRIGGER fail_finish BEFORE UPDATE ON project_receipts WHEN OLD.action='local_unknown' BEGIN SELECT RAISE(ABORT,'receipt_failure'); END");
+put("finish.cjs","require('fs').appendFileSync('committed-effect','x')");
+await assert.rejects(invoke("commit","node finish.cjs","."),/receipt_failure/);
+db.close();
+db=openGovernanceDb(failedDb).db;
+assert.equal((await invoke("commit","node finish.cjs",".")).status,"blocked");
+assert.equal((await invoke("retry","node finish.cjs",".")).status,"blocked");
+assert.equal(read("committed-effect"),"x");
+db.close();
+db=openGovernanceDb(database).db;
 live=false;
 assert.equal((await run("logged-out")).status,"denied");
 live=true;
 change({kind:"revoke",grantId:result.grantId});
+for (let round=0;round<2;round++) {
+  const fresh={grantId:change({...grant,operation:"result",target}),target};
+  const name="withdraw"+round;
+  put(name+".cjs","require('fs').writeFileSync('"+name+".started','1');setTimeout(()=>console.log('not-for-model'),500)");
+  const timer=setInterval(()=>{
+    if (!existsSync(join(root,name+".started"))) return;
+    clearInterval(timer);
+    change({kind:"revoke",grantId:fresh.grantId});
+  },10);
+  try {
+    const receipt=await runCommand(db,{...owner,projectId,runtimeEpoch:"epoch",conversationId:"chat",
+      taskId:name,callId:"withdraw"},{...auth,result:fresh},{command:"node "+name+".cjs"});
+    assert(receipt.status==="exited" && !("projection" in receipt));
+    assert.equal(read(name+".started"),"1");
+  } finally {clearInterval(timer);}
+}
 const withheld = await run("local");
 assert.equal(withheld.status,"exited");
 assert(!("projection" in withheld));

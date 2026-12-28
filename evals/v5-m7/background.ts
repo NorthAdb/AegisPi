@@ -16,8 +16,7 @@ try {
     const { host, origin } = client;
     const db = host.govDb;
     const installed = db.prepare("SELECT allowed_tools_json FROM scopes WHERE scope_id=?").get(owner.scopeId);
-    const tools = [...JSON.parse(String(installed?.allowed_tools_json)), "read", "write", "edit", "project_test"];
-    db.prepare("UPDATE scopes SET allowed_tools_json=? WHERE scope_id=?").run(JSON.stringify(tools), owner.scopeId);
+    assert(JSON.parse(String(installed?.allowed_tools_json)).includes("shell"));
     const { itemId } = await archive(client, fake);
     const { origin: claim } = await approve(client, fake, itemId);
     const watchTarget = (await client.json("/watch/options", {})).target;
@@ -53,7 +52,7 @@ try {
       assert.deepEqual(await client.json("/research/options", {}), options);
       assert.deepEqual((await client.json("/watch/options", {})).target, watchTarget);
       const request = research(itemId, state.now);
-      for (const extra of [{ tools: ["project_test"] }, { pages: ["private.txt"] }]) {
+      for (const extra of [{ tools: ["shell"] }, { pages: ["private.txt"] }]) {
         assert.equal((await client.call("/research/create", { ...request, ...extra })).status, 400);
       }
       const watchRequest = intent(claim, lab.url);
@@ -61,7 +60,7 @@ try {
       assert.equal(state.requests, gets);
       assert.equal((await fake.stats()).totalPhysicalRequests, start);
       const hold = (at: string) => phase === at ? { holdBarrierKey: phase, holdUntilRelease: true } : {};
-      await fake.queue({ watchMarkers: [privateText, "private.txt", "project_test", statement, pageA],
+      await fake.queue({ watchMarkers: [privateText, "private.txt", "shell", statement, pageA],
         scripts: [{ ...model({ tool: "finish", gap: true }), ...hold("granting") },
           { ...model({ evidenceQuote: pageA }), ...hold("revoking") }] });
       const { task: { taskId, revision: version } } = await client.json("/research/create", request);
@@ -95,14 +94,14 @@ try {
       const arrivals = (await fake.stats()).records.slice(start);
       assert.deepEqual(arrivals.map(r => r.model), [router, router]);
       assert.ok(arrivals[0]?.markerHits?.[statement] && arrivals[1]?.markerHits?.[pageA]);
-      assert.ok(arrivals.every(r => !r.markerHits?.[privateText] && !r.markerHits?.["private.txt"] && !r.markerHits?.project_test));
+      assert.ok(arrivals.every(r => !r.markerHits?.[privateText] && !r.markerHits?.["private.txt"] && !r.markerHits?.shell));
       const ledger = lab.inspect(read => read.prepare(`
         SELECT conversation_id, state, actual_mu FROM budget_reservations WHERE rowid > ? ORDER BY rowid
       `).all(Number(last)));
       assert.deepEqual(ledger.map(r => [r.state, r.actual_mu]), [["SETTLED", 60], ["SETTLED", 60]]);
       for (const row of ledger) {
         assert.notEqual(String(row.conversation_id), conversationId);
-        assert.equal(host.canUseTool(String(row.conversation_id), "project_test"), false);
+        assert.equal(host.canUseTool(String(row.conversation_id), "shell"), false);
       }
       assert.equal(db.prepare("SELECT count(*) n FROM project_receipts WHERE receipt GLOB 'local/*'").get()?.n, 0);
       console.log("PASS", phase, "one research request, one watch request, one GET, no local dispatch");

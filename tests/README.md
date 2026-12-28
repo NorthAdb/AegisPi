@@ -36,7 +36,7 @@ Linux 使用相同的 Node 22.23.5、npm 10.9.9，省略 PowerShell 的 PATH 行
 
 ## v5 M3–M7.5 回归选择
 
-**M7.6 待实施。** [批次与命令](../docs/planning/V5-IMPLEMENTATION.md#m76-tests)沿用下列入口，现有 M2、M6、M7 和 `v5-ci` 尚不能证明通用命令已交付。[T2-A–G](../docs/planning/V5-IMPLEMENTATION.md#m76-t2)用独立结果判定，真实模型与留出题另在 M8 验。先测无需改库的新装路径，再测平台监督、原始输出、首次持久化、撤权与未知效果。新增用例要同时核 [check.ts](check.ts)、[选择自检](check-infrastructure.ts)和 CI，尤其注意当前自动清单只枚举 v5-m1 至 v5-m7。不要把缺工具链、仅 WSL、替身预排、单项复验或未实际选择记成双端通过。
+**M7.6 增量。** [批次与命令](../docs/planning/V5-IMPLEMENTATION.md#m76-tests)沿用下列入口，运行 `node tests/check.ts v5-m6 --run`，含 files、repair、host 和 [projects](../evals/v5-m6/projects.ts)。后者经认证 HTTP、真实 Pi、回环替身和子程序验构建、诊断、编辑和复读。Python/JDK 缺失时列 NOT_RUN，不能用脚本退出码抵扣工具链缺测。该组同时进入 v5-ci。[T2-A–G](../docs/planning/V5-IMPLEMENTATION.md#m76-t2)用独立结果判定，真实模型与留出题另在 M8 验。先测无需改库的新装路径，再测平台监督、原始输出、首次持久化、撤权与未知效果。新增用例要同时核 [check.ts](check.ts)、[选择自检](check-infrastructure.ts)和 CI，尤其注意当前自动清单只枚举 v5-m1 至 v5-m7。不要把缺工具链、仅 WSL、替身预排、单项复验或未实际选择记成双端通过。
 
 **M7.5 批 2。** 两个分组 `v5-m7` 和 `v5-ci` 共用 M7 清单。其中第六项 `node evals/v5-m7/continuation.ts` 连续制造两个失败，核对旧键拒绝、并发去重、终态和替身实收。第五项 host-recovery 还在第二次重开后实际提交继续和新输入，验证一次委托不复活。Web 构建后，分别给这两条独立命令追加 `--browser`，核对连点、迟到响应、断线重连，以及本机结果未知时的提示与草稿。另跑 `node evals/v5-m6/host.ts --browser` 验证慢回执、前台续期、关页和启动后停止。只使用独立合成环境，详见[批 2 记录](../docs/planning/V5-IMPLEMENTATION.md#m752d)。
 

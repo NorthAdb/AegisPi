@@ -699,27 +699,31 @@ function collectRecordedSourceReadAuthority(
       conversationId:src.conversation_id,runtimeEpoch:src.runtime_epoch},params.vaultDestination,now);
     const parent = managedRecord(db,src.runtime_epoch,src.conversation_id);
     let validFile = false;
+    let choice = access?.pin.disclose;
+    let disclosure = access?.disclosureId;
     if (access && parent) {
       if (src.source_type==="managed_directory") validFile = src.record_id===parent.record_id;
       else if (src.parent_source_ids_json===JSON.stringify([parent.record_id])) {
         const {local,binding,version} = access.pin;
         if (local && src.source_type==="native_file") validFile = access.pin.future;
-        else if (local && src.source_type==="local_test" && local.result) {
+        else if (local && src.source_type==="local_command" && local.result) {
           const target = params.vaultDestination;
-          validFile = !target || !!selectChoice(db,{principalId:params.principalId,scopeId:params.scopeId,
+          choice = local.result;
+          disclosure = target && selectChoice(db,{principalId:params.principalId,scopeId:params.scopeId,
             projectId:parent.source_id,binding,version,operation:"result",target,ordinary:true,now},
             {grantId:local.result,version})?.disclosureId;
+          validFile = !target || !!disclosure;
         } else if (!local) validFile = !!workspaceAuthorities.get(db)?.validateManagedFile?.(access.root,parent.content_digest,src);
       }
     }
     if (!validFile || !access || (params.destinationConversation && params.destinationConversation!==src.conversation_id) ||
-        (params.pinnedChoice && params.pinnedChoice!==access.pin.disclose)) {
+        (params.pinnedChoice && params.pinnedChoice!==choice)) {
       return {ok:false,code:"source_read_revoked",blockedSource:{sourceType:src.source_type,sourceId:"",title:""},
         reason:"Managed directory no longer authorized."};
     }
-    if (params.captureSpecial && access.disclosureId) {
-      params.captureSpecial.choiceId = access.pin.disclose;
-      params.captureSpecial.disclosureGrantId = access.disclosureId;
+    if (params.captureSpecial && disclosure) {
+      params.captureSpecial.choiceId = choice;
+      params.captureSpecial.disclosureGrantId = disclosure;
     }
     return {ok:true};
   }

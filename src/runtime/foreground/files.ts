@@ -44,7 +44,7 @@ function expected(original:string, edits:EditToolInput["edits"]) {
 // The caller grants ordinary project text only. No image, URL, alternate stream or guessed spelling.
 function inspect(root:string, name:string, create:boolean) {
   requireExact(realpathSync.native(root)===root && ordinaryPath(name) &&
-    /\.(?:[cm]?[jt]sx?|json|md|py|txt|csv|sql|toml|yaml|yml|lock|css)$/i.test(name));
+    !/\.(?:sqlite\d*|db|wal|pem|pfx|key|keystore|exe|dll|jar|zip|png|gif|jpe?g|pdf|bin)(?:-wal|-shm)?$/i.test(name));
   let path = root;
   for (const part of name.split("/")) {
     requireExact(part && !/[:*?"<>|\x00-\x1f]|[ .]$|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(part));
@@ -76,7 +76,10 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
         const key = JSON.stringify([api.conversationId,path]);
         const base = api.env;
         requireExact(base);
-        const safe = (value:string)=>checkOrdinaryText(value.replace(/^\ufeff/u,""),access.secrets());
+        const safe = (value:string)=>{
+          requireExact(!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value));
+          checkOrdinaryText(value.replace(/^\ufeff/u,""),access.secrets());
+        };
         safe(path);
         const absolute = resolve(access.root,path);
         function check(actual:string) {
@@ -91,6 +94,7 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
             (current.version===initial.version || installed.get(key)===current.version));
           return current;
         }
+        if (name==="edit" && pages.has(key)) requireExact(pages.get(key)===initial.version);
         if (name==="read" && (input.offset ?? 1)>1) requireExact(pages.get(key)===initial.version);
         let snapshot:string|undefined, proposed:string|undefined, before:string|undefined;
         let version = initial.version;
@@ -131,6 +135,9 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
           const current = queued(actual);
           requireExact(name!=="edit" || current.version===version);
           if (current.entity) {
+            // Full replacement is only for a version installed by this submission.
+            // Existing user material requires a precise edit.
+            if (name==="write") requireExact(installed.get(key)===current.version);
             const bytes = readFileSync(actual);
             safe(bytes.toString());
             requireExact(bytes.equals(Buffer.from(snapshot ?? bytes.toString())));
@@ -146,6 +153,7 @@ export function nativeFiles(access:Access, state={installed:new Map<string,strin
             version = written.version;
             state = "verified";
             installed.set(key,version);
+            pages.delete(key);
             access.record({path,version,before,after:sha256Hex(content)});
           }
           return result;

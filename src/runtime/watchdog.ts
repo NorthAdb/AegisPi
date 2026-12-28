@@ -14,8 +14,8 @@ type Target = { principalId: string; scopeId: string; conversationId: string; wo
 type Signature = { exact: string; struct: string; isAllError: boolean };
 type Observation = { fingerprint: string; progress: number; reset: boolean; signature?: Signature; reads?: string[] };
 type Round = Observation & { project?: boolean; preface?: Array<Observation & { inputs: number[] }> };
-const PROJECT_TOOLS = new Set(["read", "edit", "write", "project_test", "managed_find", "managed_read", "managed_create"]);
-const READ_TOOLS = new Set(["read", "project_test", "managed_find", "managed_read", "workspace_read_file", "workspace_list_files", "mail_list_recent",
+const PROJECT_TOOLS = new Set(["read", "edit", "write", "shell", "managed_find", "managed_read", "managed_create"]);
+const READ_TOOLS = new Set(["read", "managed_find", "managed_read", "workspace_read_file", "workspace_list_files", "mail_list_recent",
   "mail_read_latest", "github_read_file", "memory_recall", "skill_read_body"]);
 const TARGET_KEYS = new Set(["file", "path", "filePath", "uid", "url", "noteId", "repo", "repoId", "ref", "query", "domain", "mailbox", "subjectContains", "skillId"]);
 const VOLATILE = /^(?:timestamp|cursor|offset|page|limit|nonce|request[_-]?id|trace[_-]?id|(?:created|updated|fetched|received|generated)[_-]?at)$/i;
@@ -263,7 +263,8 @@ export function createWatchdog(options: {
         const reads: string[] = [];
         for (const call of calls) {
           const output = byCall.get(call.id);
-          const targetKeys = Object.keys(call.arguments).filter((key) => TARGET_KEYS.has(key)).sort();
+          const targetKeys = Object.keys(call.arguments).filter((key) => TARGET_KEYS.has(key) ||
+            (call.name==="shell" && (key==="command" || key==="cwd"))).sort();
           const target = targetKeys.map((key) => {
             const value = call.arguments[key];
             return [key, key === "query" && typeof value === "string" ? value.trim().replace(/\s+/g, " ") : value];

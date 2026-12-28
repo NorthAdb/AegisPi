@@ -52,8 +52,8 @@ try {
       assert.equal(db.prepare("SELECT count(*) n FROM chat_commands WHERE chat_key='invalid'").get()?.n,0);
     }
     assert(!can("read"));
-    const calls = [...(long ? pages.slice(0,12) : []),["project_test",{file:"amount.test.cjs"}],["read",{path:"sum.cjs"}],
-      ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["project_test",{file:"amount.test.cjs"}]] as const;
+    const calls = [...(long ? pages.slice(0,12) : []),["shell",{command:"node --test --test-reporter=tap amount.test.cjs"}],["read",{path:"sum.cjs"}],
+      ["edit",{path:"sum.cjs",edits:[{oldText:"100",newText:"99"}]}],["shell",{command:"node --test --test-reporter=tap amount.test.cjs"}]] as const;
     const stream = await fetch(app.origin+"/api/conversations/"+conversationId+"/events",{headers:{cookie}});
     assert.equal(stream.status,200);
     const reader = stream.body!.getReader();
@@ -151,7 +151,7 @@ try {
       assert.equal((await fake.stats()).totalPhysicalRequests,records.length);
       const next = db.prepare("SELECT source_id FROM project_sources WHERE kind='conversation' AND project_id=? AND source_id<>?")
         .get(projectId,conversationId);
-      assert(next && !host.canUseTool(String(next.source_id),"read") && !host.canUseTool(String(next.source_id),"project_test"));
+      assert(next && !host.canUseTool(String(next.source_id),"read") && !host.canUseTool(String(next.source_id),"shell"));
     }
     const next = await host.createManagedConversation();
     const second = String(next.id);
@@ -172,7 +172,7 @@ try {
     if (long || browser) writeFileSync(join(root,"blocked.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1');");
     const holdTest = (cut:string)=>fake.queue({clear:true,scripts:[
       {kind:"tool_call",modelId:router,holdBarrierKey:cut,holdUntilRelease:true,
-        toolCall:{name:"project_test",id:cut,arguments:{file:"blocked.test.cjs"}}},
+        toolCall:{name:"shell",id:cut,arguments:{command:"node --test --test-reporter=tap blocked.test.cjs"}}},
       {kind:"text",modelId:router,text:"blocked"}]});
     const noLaunch = () => {
       assert(!existsSync(join(root,"unexpected-launch")));
@@ -214,12 +214,12 @@ try {
           [409,"conversation_busy",null],[400,"invalid_attachment_selection",null]]));
         assert.equal((await fake.stats()).totalPhysicalRequests,count);
         console.log("PASS second tab, original submission, busy and invalid rejected");
-        assert(host.canUseTool(second,"project_test"));
+        assert(host.canUseTool(second,"shell"));
         const closed = await browser.cdp.send<{success:boolean}>("Target.closeTarget",{targetId:target.id});
         assert(closed.success);
         await new Promise(resolve=>setTimeout(resolve,16000));
         assert(!(await (await fetch(endpoint+"/list")).json()).some((t:{id:string})=>t.id===target.id));
-        assert(!host.canUseTool(second,"project_test"));
+        assert(!host.canUseTool(second,"shell"));
       } finally { tab.close(); await fake.releaseBarrier("close-tab"); }
       await next.waitForIdle(ctx);
       noLaunch();
@@ -232,7 +232,7 @@ try {
       writeFileSync(join(root,"slow.test.cjs"),"require('node:fs').appendFileSync('started','x'); setTimeout(()=>{},25000);");
       const beforeStop = (await fake.stats()).totalPhysicalRequests;
       await fake.queue({clear:true,scripts:[{kind:"tool_call",modelId:router,
-        toolCall:{name:"project_test",id:"stop-now",arguments:{file:"slow.test.cjs"}}}]});
+        toolCall:{name:"shell",id:"stop-now",arguments:{command:"node --test --test-reporter=tap slow.test.cjs"}}}]});
       // The second conversation was created directly by the host after this tab loaded.
       await page.send("Page.bringToFront");
       await page.send("Page.reload");
@@ -264,7 +264,7 @@ try {
       await new Promise(resolve=>setTimeout(resolve,500));
       assert.equal(await page.evalJs(pending),true);
       await page.waitFor("pulses.length>=5 && pulses.at(-1)-pulses[0]>=15500",22000);
-      assert(app.host.canUseTool(second,"project_test"));
+      assert(app.host.canUseTool(second,"shell"));
       console.log("PASS stale receipt discarded, active pulse offsets",await page.evalJs("JSON.stringify(pulses.map(t=>Math.round(t-pulses[0])))"));
       await clickConsole(page,"[data-action=abort-generation]");
       await next.waitForIdle(ctx);
@@ -300,7 +300,7 @@ try {
       console.log("PASS lost admission, draft retained, one pending key, zero extra requests");
       store.save(owner,{action:"continuity",receipt:"stop",projectId,expectedRevision:store.get(owner,projectId).revision,
         choice:{kind:"revoke",grantId:one.local!.delegate}});
-      assert(!can("project_test"));
+      assert(!can("shell"));
     } else {
       await post("auth/logout",{});
       assert(!can("read"));
@@ -308,7 +308,7 @@ try {
       app = await open();
       cookie = "";
       await post("auth/login",{token:tokens.owner});
-      assert(!app.host.canUseTool(second,"project_test"));
+      assert(!app.host.canUseTool(second,"shell"));
       const previous = await app.host.harness.conversation(conv.id,ctx);
       const history = (await previous!.context(ctx)).messages.filter(m=>m.role==="toolResult");
       assert.deepEqual(history.map(m=>[m.toolName,m.toolCallId]),results.map(m=>[m.toolName,m.toolCallId]));
@@ -345,10 +345,10 @@ try {
           await nextChat(cut);
           try {
             assert((await fake.waitBarrier(cut,10000)).arrived);
-            assert(app.host.canUseTool(second,"project_test"));
+            assert(app.host.canUseTool(second,"shell"));
             if (cut==="logout") await post("auth/logout",{});
             else await new Promise(resolve=>setTimeout(resolve,16000));
-            assert(!app.host.canUseTool(second,"project_test"));
+            assert(!app.host.canUseTool(second,"shell"));
           } finally { await fake.releaseBarrier(cut); }
           await reopened!.waitForIdle(ctx);
           assert.equal((await fake.stats()).totalPhysicalRequests,before+1);
@@ -391,16 +391,43 @@ try {
           }
         }
       }
+      // The second authorization explicitly excludes command diagnostics.
+      const hidden="SYNTHETIC_NOT_FOR_MODEL_76";
+      writeFileSync(join(root,"private-run.cjs"),"console.error('"+hidden+"');require('fs').appendFileSync('ran','x');process.exitCode=7");
+      writeFileSync(join(root,"zero.cjs"),"console.log('"+hidden+"_OK');require('fs').appendFileSync('ran','y')");
+      const secret=tokens.owner;
+      for (const [key,command] of [["protected","node private-run.cjs "+secret],["withheld","node private-run.cjs"],["success-hidden","node zero.cjs"]] as const) {
+        await fake.queue({clear:true,watchMarkers:[hidden,secret],scripts:[
+          {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command}}},
+          {kind:"text",modelId:router,text:"stop"}]});
+        await nextChat(key);
+        await reopened!.waitForIdle(ctx);
+        const transcript=(await reopened!.context(ctx)).messages;
+        assert(!JSON.stringify(transcript).includes(secret));
+        assert(!JSON.stringify(transcript).includes(hidden));
+        for (const file of files) for (const marker of [secret,hidden]) assert(!readFileSync(join(data,file)).includes(marker));
+        assert((await fake.stats()).records.every(row=>!row.markerHits?.[hidden] && !row.markerHits?.[secret]));
+        if (key==="protected") assert(!existsSync(join(root,"ran")));
+        else {
+          assert.equal(readFileSync(join(root,"ran"),"utf8"),key==="withheld" ? "x" : "xy");
+          const tool=transcript.find(m=>m.role==="toolResult" && m.toolCallId===key);
+          assert(tool?.role==="toolResult" && !tool.isError);
+          assert.deepEqual(tool.content,[{type:"text",text:"Local result unavailable. Stop and ask the user to review. Do not retry."}]);
+        }
+      }
+      console.log("PASS protected arguments and no diagnostic grant");
       writeFileSync(join(root,"token.test.cjs"),"require('node:fs').writeFileSync('unexpected-launch','1')");
       for (const [key,file] of [["path","../amount.test.cjs"],["guard","token.test.cjs"]] as const) {
         const before = app.host.govDb.prepare("SELECT max(rowid) n FROM project_receipts").get()!.n;
         await fake.queue({clear:true,scripts:[
-          {kind:"tool_call",modelId:router,toolCall:{name:"project_test",id:key,arguments:{file}}},
+          {kind:"tool_call",modelId:router,toolCall:{name:"shell",id:key,arguments:{command:'node --test --test-reporter=tap '+file,...(key==='path'?{cwd:'..'}:{})}}},
           {kind:"text",modelId:router,text:"blocked"}]});
         await nextChat(key);
         await reopened!.waitForIdle(ctx);
         const {directory} = await context({mode:"directoryPulse",projectId,revision:5});
-        assert.deepEqual(directory.lastTest,{status:"denied",cleanup:"not_started"});
+        const {operation,elapsedMs,delivered,...state}=directory.lastCommand;
+        assert.deepEqual(state,{status:"denied",cleanup:"not_started"});
+        if (operation) assert(/^[0-9a-f]{12}$/.test(operation) && elapsedMs>=0 && delivered===false);
         assert(!existsSync(join(root,"unexpected-launch")));
         const rows = app.host.govDb.prepare("SELECT action FROM project_receipts WHERE receipt GLOB 'local/*' AND rowid>?").all(Number(before));
         assert.deepEqual(rows.map(row=>row.action),["local_denied_not_started"]);

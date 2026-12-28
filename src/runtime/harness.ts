@@ -1,4 +1,4 @@
-import { localGrant, localDirectory, LocalAdmissionDenied, prepareLocalSubmission } from "./foreground/lease.ts";
+import { localNames, localGrant, localDirectory, LocalAdmissionDenied, prepareLocalSubmission } from "./foreground/lease.ts";
 import { referenceFile } from "./directory-console.ts";
 import { analysisOnly, workspacePaused } from "../governance/conversation-workspace.ts";
 import { chatReceipt } from "./chat-receipt.ts";
@@ -704,7 +704,7 @@ export class AegisHostRuntime {
         "skill_read_body",
         "routine_create",
         "workspace_read_file", "workspace_list_files", "mail_list_recent", "worker_run_sandbox_job", "memory_save",
-        "web_fetch", "web_search", ...managedNames,
+        "web_fetch", "web_search", ...managedNames, ...localNames, // Request ceiling only. Actual use requires a live foreground lease.
         ...(installCompute ? [CODEMODE_TOOL_NAME] : []),
       ];
       // S2-P0-1: Non-loopback SMTP requires explicit non-wildcard recipient allowlist
@@ -2658,6 +2658,14 @@ export class AegisHostRuntime {
     if (local && whenBusy) return {ok:false,httpStatus:403,code:"local_unavailable"};
     const lease = local && prepareLocalSubmission(this.govDb,identity,params.directSession!,chatKey,local.record_id);
     if (local && !lease) return {ok:false,httpStatus:409,code:"local_unavailable"};
+    // Check historical diagnostic sources before a new admission. A replay of
+    // the same key above only queries the original receipt.
+    if (local) {
+      const slot = this.#attachmentSlot(conversationId,activeEpoch);
+      if (!slot?.outboundAuthorized || !checkConversationModelDisclosure(this.govDb,{
+        ...identity,provider:slot.provider,modelId:slot.modelId,baseUrl:slot.baseUrl,slotName:slot.slotName,now:Date.now(),
+      }).ok) return {ok:false,httpStatus:403,code:"local_unavailable"};
+    }
     // A new key cannot resolve an earlier local admission across the two stores.
     if (lease && this.govDb.prepare(`SELECT 1 FROM chat_commands WHERE principal_id=? AND runtime_epoch=?
       AND conversation_id=? AND status IN ('REGISTERED','PENDING_RECONCILE') LIMIT 1`)

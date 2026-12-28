@@ -4,7 +4,7 @@ AegisPi 在本机处理个人资料、知识修订、研究和持续关注。先
 
 **v5 分支适用范围。** M7.5 按[任务书](docs/planning/V5-IMPLEMENTATION.md#m75)、[0032](docs/adr/0032-v5-product-retirement.md)和[0033](docs/adr/0033-v5-fresh-install.md)实施。下文第 3–5 节的旧版升级、双档和阶段合同描述 v4 与退役前基线。批 3、4 后使用单一装配、新目录初始化、同构建配对恢复，见[当前安装指南](docs/planning/V5-INSTALLATION.md)。快照还原仅供离线核对。退役先接替仍有效的保护与独立断言，旧输入明确拒绝，不自动增权、迁入或改写旧数据。未经对应批次验证不得提前放宽现有保护。其他限制、冻结与授权边界继续有效。
 
-**M7.6 已定方案，待实施。** [M7.5 本地签收](docs/planning/V5-M75-CLOSURE.md)之后、M8 之前按[任务书](docs/planning/V5-IMPLEMENTATION.md#m76)和 [0035](docs/adr/0035-trusted-local-execution.md)扩展可信前台。复用 Pi 1.12.0 与 M2 监督。账户委托默认关闭，项目资料和一般命令诊断分别授权。不能把工作目录或进程回收宣传为账户隔离。方案不解冻模型出口、审批或外部效果。按当次授权实施，受影响 V25–V30 增量复核后才能进入 M8。
+**M7.6 已接入，签收见任务书。** [M7.5 本地签收](docs/planning/V5-M75-CLOSURE.md)之后、M8 之前按[任务书](docs/planning/V5-IMPLEMENTATION.md#m76)和 [0035](docs/adr/0035-trusted-local-execution.md)扩展可信前台。复用 Pi 1.12.0 与 M2 监督。账户委托默认关闭，项目资料和一般命令诊断分别授权。不能把工作目录或进程回收宣传为账户隔离。方案不解冻模型出口、审批或外部效果。按当次授权实施，受影响 V25–V30 增量复核后才能进入 M8。
 
 ## 1. 开发环境
 

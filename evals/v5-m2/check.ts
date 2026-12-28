@@ -105,7 +105,7 @@ function launch(mode: string) {
 const head = "TAP version 13\n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 1\n";
 const tail = "  actual: 2\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (/tmp/sum.test.ts:42:9)\n" +
   "1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1.2\n";
-for (const [out,err] of [["abc","def"],["def","abc"],["a\x1b[31mbcdef",""],["ab\nc","def"],
+for (const [out,err] of [["abc","def"],["def","abc"],["abc suffix","prefix def"],["a\x1b[31mbcdef",""],["ab\nc","def"],
     ["abc","def"+"x".repeat(33000)],["\ufffd",""],["\x1b]52;",""]] as const) {
   const stream = new CommandOutput();
   stream.stdout.append(out.slice(0,1));

@@ -5,10 +5,10 @@ export type FileRef = {path:string;version:string};
 export type Directory = {bound:true;local?:boolean;remember?:boolean;results?:boolean;active:boolean;write:boolean;future:boolean} |
   {bound:false;localAvailable?:boolean;target:{provider:string;modelId:string;baseUrl:string}};
 type Page = {hits:(FileRef & {artifact:boolean})[];nextOffset:number|null;skipped:number};
-type Preview = {user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
+type Preview = {machine?:string;user?:string;interpreter?:string;root:string;fingerprint:string;target:{provider:string;modelId:string;baseUrl:string}};
 
-const testStatus: Record<string, string> = {
-  pending: "等待执行回执", exited: "主进程已退出", denied: "未获准启动",
+export const commandStatus: Record<string, string> = {
+  unknown:"尚无终态，请核查产物，切勿重跑", pending: "等待执行回执", exited: "主进程已退出", denied: "未获准启动",
   not_started: "未确认派发，不会自动重试", cancelled: "已请求停止", closed: "宿主关闭时停止",
   revoked: "许可失效，已请求停止", timeout: "已到执行时限", blocked: "已拦截重复派发",
 };
@@ -19,7 +19,7 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
 }) {
   const [trust,setTrust] = useState("");
   const [results,setResults] = useState(false);
-  const [receipt,setReceipt] = useState<{status:string;cleanup?:string;code?:number;passed?:number;failed?:number}>();
+  const [receipt,setReceipt] = useState<{status:string;cleanup?:string;code?:number;passed?:number;failed?:number;operation?:string;elapsedMs?:number;delivered?:boolean}>();
   const local = directory.bound && directory.local;
   const {conversationId,runtimeEpoch,revision,projectId} = identity;
   useEffect(()=>{
@@ -33,9 +33,9 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
       const index = ++sent;
       let next: typeof receipt;
       try {
-        const res = await projectPost<{directory:{lastTest?:typeof receipt}}>("context",{conversationId,runtimeEpoch,
+        const res = await projectPost<{directory:{lastCommand?:typeof receipt}}>("context",{conversationId,runtimeEpoch,
           selection:{projectId,revision,mode:"directoryPulse"}});
-        next = res.directory.lastTest;
+        next = res.directory.lastCommand;
       } catch { next = undefined; }
       if (!stopped && index > applied) {
         applied = index;
@@ -80,14 +80,16 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
     <fieldset disabled={(!local && disabled)||busy} className="min-w-0 space-y-2 py-2 [overflow-wrap:anywhere]">
       {directory.bound && directory.local ? <>
         <p>{directory.remember?"记住本项目，最多 7 天":"仅一次任务"}。关闭或隐藏页面超过 15 秒会失去前台许可。已发生的修改无法追回。仅分析请另开受管对话。</p>
-        {receipt && <p role="status">最近测试 · {testStatus[receipt.status] ?? "执行结果不明，请先核查产物，系统不会重发"}
+        {receipt && <p role="status">最近命令 · {commandStatus[receipt.status] ?? "执行结果不明，请先核查产物，系统不会重发"}
+          {receipt.operation && " · 回执 "+receipt.operation+" · "+receipt.elapsedMs+" ms"}
+          {receipt.delivered===false && " · 未交付诊断，请先核查实际文件"}
           {receipt.code!==undefined && " · 退出码 "+receipt.code}
           {receipt.cleanup && (receipt.cleanup==="verified"?" · 后代已核实":
             receipt.cleanup==="not_started"?" · 未启动":" · 后代状态未核实")}
-          {receipt.passed!==undefined && " · 测试报告通过 "+receipt.passed+"，失败 "+receipt.failed}</p>}
+          {receipt.passed!==undefined && " · 测试报告通过 "+receipt.passed+"，失败 "+receipt.failed}。退出码不代表任务完成，请复核产物。</p>}
         <div className="flex flex-wrap gap-3 text-accent">
           <button type="button" onClick={()=>void choose("directoryStopDelegate")}>撤销账户委托</button>
-          {directory.results && <button type="button" onClick={()=>void choose("directoryStopResult")}>撤销测试结果披露</button>}
+          {directory.results && <button type="button" onClick={()=>void choose("directoryStopResult")}>撤销命令诊断披露</button>}
           <button type="button" onClick={()=>void choose("directoryStopDisclosure")}>撤销文件披露</button>
           <button type="button" onClick={()=>void choose("directoryStopRead")}>撤销读取</button>
           <button type="button" onClick={()=>void choose("directoryStopWrite")}>撤销写入</button>
@@ -110,9 +112,9 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
           {page.nextOffset!==null && <button type="button" onClick={()=>void choose("directoryFiles",page.nextOffset!)}>下一页</button>}
         </>}
       </> : preview && trust ? <>
-        <p>允许读取、新建和覆盖普通项目文本（含后续版本），运行项目 Node 测试。程序使用当前账户，可访问项目外文件、其他实例和凭据，改动原典或 Wiki，联网、花费或发布。停止无法撤回已有影响。</p>
-        <p>向 {preview.target.provider} / {preview.target.modelId} · {preview.target.baseUrl} 发送文件内容和差异{results?"及核验后的测试摘要":"。测试结果仅留本机"}。</p>
-        <p className="break-all">{preview.root} · {preview.user} · {preview.interpreter}</p>
+        <p>允许读取、新建和精确编辑普通项目文本（含后续版本），执行前台命令和项目脚本。程序使用当前账户，可访问项目外文件、其他实例和凭据，改动原典或 Wiki，联网、花费或发布。停止无法撤回已有影响。批量删除、安装、推送和发布等高风险请求会被拒绝，请勿改写命令绕过。</p>
+        <p>向 {preview.target.provider} / {preview.target.modelId} · {preview.target.baseUrl} 发送文件内容和差异{results?"及用于定位问题的有限命令诊断（可能含项目外信息）":"。命令结果仅留本机，模型不能自主诊断"}。</p>
+        <p className="break-all">{preview.root} · {preview.user} @ {preview.machine} · {preview.interpreter}</p>
         <button type="button" className="min-h-11 rounded-lg border border-line px-3 font-semibold text-accent" onClick={()=>void choose("directoryAllow")}>确认风险并委托{trust==="once"?"本次任务":"此项目（最多 7 天）"}</button>
         <button type="button" className="ml-3 min-h-11 px-2" onClick={()=>setPreview(undefined)}>返回</button>
       </> : preview ? <>
@@ -124,10 +126,10 @@ export function ProjectFiles({directory,identity,disabled,refresh,reference}:{
       </> : <>
         <label>本机普通资料目录<input className="block w-full rounded border border-line p-2" value={root}
           placeholder="绝对路径，不能与知识库或宿主数据重叠" onChange={e=>setRoot(e.target.value)}/></label>
-        {directory.localAvailable && <label className="block">工作方式 <select value={trust} onChange={e=>setTrust(e.target.value)}>
+        {directory.localAvailable && <label className="block">可信本机允许程序以你的账户读写项目外资料、接触凭据和联网。陌生代码请先受管检查。工作方式 <select value={trust} onChange={e=>{setTrust(e.target.value);setResults(false);}}>
           <option value="">受管工作区</option><option value="once">可信本机 · 仅下一次任务</option>
           <option value="remember">可信本机 · 记住此项目</option></select></label>}
-        {trust ? <label className="block"><input type="checkbox" checked={results} onChange={e=>setResults(e.target.checked)}/> 允许发送测试摘要</label> : <>
+        {trust ? <label className="block"><input type="checkbox" checked={results} onChange={e=>setResults(e.target.checked)}/> 允许向指定模型发送本次委托的一般命令诊断，可能含项目外信息</label> : <>
         <label className="block"><input type="checkbox" checked={future} onChange={e=>{setFuture(e.target.checked);setWrite(false);}}/> 包括新增和修改的普通文件</label>
         <label className="block"><input type="checkbox" disabled={!future} checked={write} onChange={e=>setWrite(e.target.checked)}/> 允许创建和另存（须包含新增文件）</label></>}
         <button type="button" disabled={!root} className="text-accent" onClick={()=>void choose("directoryPreview")}>核对目录与接收方</button>

@@ -64,7 +64,7 @@ for (const phase of Object.keys(phases) as Phase[]) {
   try {
     writeFileSync(join(root,file),"require('node:fs').appendFileSync('ran','x');"+
       (phase === "started" ? "setTimeout(()=>{},2000);" : ""));
-    await fake.queue({ scripts:[{ kind:"tool_call",modelId:router,toolCall:{id:"cut",name:"project_test",arguments:{file}} }] });
+    await fake.queue({ scripts:[{ kind:"tool_call",modelId:router,toolCall:{id:"cut",name:"shell",arguments:{command:'node --test --test-reporter=tap '+file}} }] });
     const child = fork(import.meta.filename,["--child"],{timeout:90000,windowsHide:true});
     const closed = once(child,"close");
     child.send({dir,root,phase,url:fake.baseUrl});
@@ -122,7 +122,7 @@ for (const phase of Object.keys(phases) as Phase[]) {
           assert.equal((await host.readConversationLiveState(id)).foreground?.canContinue,false);
           console.log("PASS",phase,"continue and new input refused after once");
         }
-        assert(!host.canUseTool(id,"project_test"));
+        assert(!host.canUseTool(id,"shell"));
         const rows = host.govDb.prepare(receipts).all();
         assert.deepEqual(rows.map(row=>row.action),phase === "before" ? [] : [phases[phase]]);
         if (previous) assert.deepEqual(rows,previous);

@@ -1,10 +1,10 @@
 # AegisPi v5.0 实施任务书
 
-**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，[批 3](#m753a)与[批 4](#m754)已完成退役和安装专项，[批 5 和批 6](V5-M75-CLOSURE.md)已完成，V30 按本地范围签收。[M7.6](#m76) 已完成批 0 方案裁决，通用命令尚未实施，M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
+**状态　[M0 技术对照](#m0-evidence)、[M1 打开保护与 SDK 升级](#m1-evidence)、[M2 前台命令保护](#m2-evidence)已通过专项验证，[M3a 治理迁移](#m3a-evidence)与 [M3b 持久选择及原依据](#m3b-evidence)已完成 Windows、WSL 隔离专项。[M4](#m4-evidence) 已接入工具复核和项目接续，[M5](#m5-evidence) 已接入受管目录、精确另存与默认纯计算，[M6](#m6-evidence) 已接入隔离范围的可信文本读改与 Node 测试，默认本机委托仍关闭，[M7](#m7-evidence) 已通过隔离专项验收，M7.5 [批 1](#m751-evidence)已完成清理前对照，[批 2](#m752d)已完成当前任务可靠性专项，[批 3](#m753a)与[批 4](#m754)已完成退役和安装专项，[批 5 和批 6](V5-M75-CLOSURE.md)已完成，V30 按本地范围签收。[M7.6](#m76) 已接入通用命令，签收另列，M8 未开始。** 当前分支 `codex/v5.0.0`。本书安排后续实施和取证，不授权改代码、改锁、迁移数据、调整主机策略、调用真实模型或对外操作。开发、远程 PR 与 CI、合并、版本与标签、发布、正式数据切换和部署分别按当次授权执行。
 
 **给接手开发者。** 从[边界与自主权](#latitude)开始，按[依赖表](#batches)找到获准批次，读对应 ADR 和[验收编号](#checks)。每个编号都要能回到具体的场景、观察值和本批证据。正文给出建议落点，实际符号以接手时的代码为准。无需重读整段历史会话。
 
-**下一步为 [M7.6 批 1](#m76-order)，待开发授权。** 先读 [0035 可信本机](../adr/0035-trusted-local-execution.md)、[本地签收与限制](V5-M75-CLOSURE.md)、[0032 单一入口](../adr/0032-v5-product-retirement.md)和[0033 全新安装](../adr/0033-v5-fresh-install.md)。M0–M7 和旧评审保留当时口径。当前采用独立新目录、单一装配和 Pi 六包 1.12.0。受管文件只新建和另存。M6 的单文件 Node 测试只是隔离基线。
+**按 [M7.6 批次](#m76-order) 验证，未签收前不进入 M8。** 先读 [0035 可信本机](../adr/0035-trusted-local-execution.md)、[本地签收与限制](V5-M75-CLOSURE.md)、[0032 单一入口](../adr/0032-v5-product-retirement.md)和[0033 全新安装](../adr/0033-v5-fresh-install.md)。M0–M7 和旧评审保留当时口径。当前采用独立新目录、单一装配和 Pi 六包 1.12.0。受管文件只新建和另存。M6 的单文件 Node 测试只是隔离基线。
 
 [Pi 与宿主分工](#pi-ownership) · [全仓 18 项](#cost-map) · [替换的验收办法](#replacement) · [历史退出顺序](#retirement) · [增量测试覆盖](#coverage)
 
@@ -769,7 +769,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 
 ## 十二、M7.6 · 可信本机通用工作能力
 
-**入口与交付。** 依赖 [M7.5 本地 V30](V5-M75-CLOSURE.md#v30)。[ADR-0035](../adr/0035-trusted-local-execution.md) 已采纳，批 0 仅完成文档裁决。批 1–3 待另行授权。用户从全新实例进入工作台，在普通项目显式委托一次，就能让 Agent 自行探查、执行、读懂失败、精确修改和复验。同一任务允许多次有独立回执的前台调用。保留 T1、T3、账户风险说明和全部适用的 V01–V30。新增的 T2 场景细化现有验收，不增产品档位、第二套任务状态或长期维护的语言工具目录。
+**入口与交付。** 依赖 [M7.5 本地 V30](V5-M75-CLOSURE.md#v30)。[ADR-0035](../adr/0035-trusted-local-execution.md) 已采纳，批 0 仅完成文档裁决。批 1–3 已获本轮本地实施授权。用户从全新实例进入工作台，在普通项目显式委托一次，就能让 Agent 自行探查、执行、读懂失败、精确修改和复验。同一任务允许多次有独立回执的前台调用。保留 T1、T3、账户风险说明和全部适用的 V01–V30。新增的 T2 场景细化现有验收，不增产品档位、第二套任务状态或长期维护的语言工具目录。
 
 [现状与分工](#m76-base) · [四批与依赖](#m76-order) · [任务样本](#m76-t2) · [安全与恢复](#m76-checks) · [分项命令](#m76-tests) · [签收和回退](#m76-exit)
 
@@ -783,7 +783,7 @@ Windows close-h9 `node tests/runtime/in-flight-revocation-batch3.ts` 同版中�
 |---|---|
 | [默认范围](../../src/runtime/harness.ts)、[前台租约](../../src/runtime/foreground/lease.ts)、[控制台](../../src/runtime/directory-console.ts)、[工作台](../../web/src/views/ProjectFiles.tsx) | 默认集合缺少本机四项，`localScope` 要求显式全集，[夹具](../../evals/v5-m6/prepare.ts)直接补范围。先从空配置与正常配置分别登录，追踪可申请、已委托、可执行三种状态。不能以改库、全局加权或打开通配符演示成功 |
 | [工具装配](../../src/runtime/extensions/local-tools.ts)、[文件](../../src/runtime/foreground/files.ts)、[实际可用性](../../src/runtime/tool-access.ts) | 当前可信分支只允许四名，文件限后缀和 256 KiB，目录探索受限。使用同一套 Pi 工厂、工具名称与队列，扩展普通文本。先用子目录与无扩展名项目验证能否发现入口，再决定是否复用有界搜索。别把受管写入或任意工具嵌套一起打开 |
-| [固定 Node 入口](../../src/runtime/foreground/project-test.ts)、[执行保护](../../src/runtime/foreground/command.ts)、[环境](../../src/runtime/foreground/environment.ts) | 原入口固定根目录单个 `*.test.cjs` 与 30 秒。底层另有 2,048 字节、控制字符和关键词检查、120 秒上限及最小 PATH。以合法 `token.test.cjs`、中文空格路径、开发工具链和相邻秘密负例核误拒。不机械删除保护或直接放宽全部环境 |
+| 固定 Node 入口（现由[通用命令](../../src/runtime/foreground/shell.ts)接替）、[执行保护](../../src/runtime/foreground/command.ts)、[环境](../../src/runtime/foreground/environment.ts) | 原入口固定根目录单个 `*.test.cjs` 与 30 秒。底层另有 2,048 字节、控制字符和关键词检查、120 秒上限及最小 PATH。以合法 `token.test.cjs`、中文空格路径、开发工具链和相邻秘密负例核误拒。不机械删除保护或直接放宽全部环境 |
 | [Pi 适配](../../src/runtime/foreground/exec.ts)、[输出](../../src/runtime/foreground/output.ts)、[流式保护](../../src/runtime/pi-sdk/stream-pipeline.ts) | stdout 32 KiB 内仅认完整 TAP，stderr 只计量。复用 exec 的分流回调，不启用上游全文溢写。保留 `diagnosticFile` 对应的真实诊断断言，通用结果可定位其他报错。核对助手消息、部分提交、调用参数、真实派发和结果首次持久化各自时点 |
 | [持久回执](../../src/governance/local-operation.ts)、[来源](../../src/governance/managed-directory.ts)、[披露复核](../../src/governance/policy.ts)、[进展观察](../../src/runtime/watchdog.ts) | 搜出 `project_test`、`projectTest`、`local_test`、`latestLocalTest`、`lastTest`、工具提示、前端与评测调用者。原工具同时进入进展和读取观察，通用命令不得被当作只读。保留已知回执、权威来源和同构建重放语义，旧名不得触发新操作 |
 
@@ -1300,7 +1300,7 @@ WSL 扩展 T1，手改已引用结果后再停止写，managed、managed2 均在
 
 **V15、V17、V28 · AC-06。** [原生文件](../../src/runtime/foreground/files.ts)保留 Pi 原名、参数、同一队列键及 Diff，未安装整套编码工具或第二个 Shell。文件环境禁用 exec。可信对话撤下旧工作区和受管同义入口、脚本桥接与委派，受管和历史读者仍保留原合同。当前仅接项目相对路径的普通文本，最大 256 KiB，图片和无法核实的输入拒绝。读用同一打开对象检查整份有界文本和分页版本，复用 M5 敏感内容检查。写前核对对象、授权、原文与期望字节，失败不转整文件替换。八组不精确编辑没有进入底层写。暂停第一项后加入 edit、write、同名 ./ 别名，释放后最终内容均为 second。另验 BOM、换行、近似名、换实体、多硬链接、取消和外部写。最后检查后注入手改仍可被覆盖，写后另改返回 unknown，不承诺跨进程 CAS 或自动撤销。
 
-**V05–V07、V19–V20、V28 · AC-06、17、18。** [项目测试](../../src/runtime/foreground/project-test.ts)只支持根目录单个普通名称的 *.test.cjs，沿用 M2 Job 或进程组与有界输出，不增通用终端、执行器、数据库或全文日志。只从完整 Node TAP 提取数量及匹配文件的数值断言位置，模型只在结果授权有效时得到投影。报告由子程序生成，无法独立证明成功。用原项目回执按执行代、会话、任务、调用编号占位，M2 放行前置为未知，完成后保存退出和回收状态。重放查原回执，显式复跑使用新身份。四个中断点各两轮。接纳前失去前台则拒绝，接纳后未放行、已启动无回执、回执后未交付均阻止再派发，磁盘启动次数分别为 0、1、1。通过退出程序、重开治理库和读回标记核对，不凭 PID 判定。
+**V05–V07、V19–V20、V28 · AC-06、17、18。** M6 时的项目测试只支持根目录单个普通名称的 *.test.cjs，沿用 M2 Job 或进程组与有界输出，不增通用终端、执行器、数据库或全文日志。只从完整 Node TAP 提取数量及匹配文件的数值断言位置，模型只在结果授权有效时得到投影。报告由子程序生成，无法独立证明成功。用原项目回执按执行代、会话、任务、调用编号占位，M2 放行前置为未知，完成后保存退出和回收状态。重放查原回执，显式复跑使用新身份。四个中断点各两轮。接纳前失去前台则拒绝，接纳后未放行、已启动无回执、回执后未交付均阻止再派发，磁盘启动次数分别为 0、1、1。通过退出程序、重开治理库和读回标记核对，不凭 PID 判定。
 
 **独立复核。** [T2](../../evals/v5-m6/repair.ts)在隔离 Git 目录以同一个 Node 测试复现第 4 行第 33 列期望 99、实际 100。Pi 将大于改为大于等于。复跑及独立 0、99、100、101 边界均通过。原测试字节、暂存区、用户注释和未跟踪文件不变。撤结果后仍运行但无投影，撤委托时在途终止并核实回收。[宿主](../../evals/v5-m6/host.ts)经 HTTP 登录、项目关联、预览、风险确认、单条用户输入、回环替身和真实 Durable 完成失败、读取、编辑、通过四次调用。另验转发、缺风险确认、第二次输入拒绝。真实浏览器核对风险说明、原草稿、回执以及携带新草稿开仅分析对话，原生读取和命令均不可用。替身预排调用不计真实模型自主修复。
 
@@ -1549,3 +1549,10 @@ M1a 提交 `cdc4d5e`，M1b 提交 `85e08f1`。Windows x64 和 WSL Ubuntu 24.04 x
 从 92471c6 开始。Windows Node 22.23.5、SQLite 3.54.1、npm 10.9.9、Pi 1.12.0。证据在本机 m76-implementation/batch1。r01 原 node evals/v5-m6/repair.ts 退出 0，去掉注入的 host 副本首次受夹具编码阻塞，修正后项目预览 409，预期 200。固定入口不接非 Node，stderr 无正文。r02–04 运行 node tests/check.ts v5-m2 --run（2/2）、node evals/v5-m6/repair.ts、node tests/performance/stream-projection.ts、npm run typecheck。类型检查新增元组首败，补只读元组后各 0。未动模型出口。分片、JSON 转义、取消与结束在投影层验证，无标记时仍透传普通参数，不能保护未知秘密。真实模型替身及早期落库单列后验。
 
 V05–07、V19–20 增量。沿用 Pi exec、Job 和进程组，同一回执先记可能放行，项目内未决执行挡换键。中文子目录，双流定位 app:17、退出 7，TAP 99/100 修复后复读和边界样例通过。四处中断各两轮，首次启动 0/0/1/1，重开无新增。每流按解码后 UTF-8 32768 字节，任一超出则不发正文，完整窗口内摘录首尾，结果 JSON 预留元数据空间。大输出测至 8388621 字节。默认 30 秒，最高 120 秒。仍由旧入口限定用户面，平台和完整交付待后验，缺证不签收。回退按 M7.6 退出条件。
+
+### M7.6 批 2 · 本机委托与工作链
+
+从 1b43503 接续，平台版本同批 1。证据在本机 m76-implementation/batch2。正式默认范围列明四项申请上限，未持当前登录、目录、委托、模型目的地和前台提交不能派发。登录后通过 HTTP 创建对话、关联项目、预览及确认，移除 prepare 和后台场景的 ACL 注入。旧摘要许可不适用 shell-v1。按 Pi sequential 串行，命令之后必须等下一请求再决定，不接受同轮预排的依赖修改。跨会话同一根并发调用拒绝，未覆盖跨进程编辑竞态。命令不计只读进展。原生文本按内容复核，保留 256 KiB 全文检查上限。旧接口和固定拼接均已退出，专属 TAP 断言保留。
+
+- r01–03。node evals/v5-m6/files.ts 首次发现编辑后旧页可续，改为作废游标。host.ts 增加回执字段后断言首败，补实测字段。WSL 批 1 归档首个脚本 CRLF 失败，LF 后 v5-m2 与 repair 退出 0。Windows node tests/check-infrastructure.ts、node tests/suites/regression.ts --check-foundation、node tests/check.ts quick --run、npm run build --prefix web、node evals/v5-m6/host.ts --browser 和 node evals/v5-m7/host-recovery.ts --browser 各 0，含窄屏、双标签、草稿、停止和中断重开。最初 TS 产物误继承外层 ESM，单独声明包类型后实跑。Windows javac 中文非 UTF-8 错误被省略，补编码提示并显式请求英文错误。
+- r04–06。node evals/v5-m6/projects.ts 首次撤诊断后仍接纳新消息，未证明实发。改为接纳前核历史披露并固定原结果许可。复验 403、零新增请求，B/C/D/F/G 各自检查了输出、文件和诊断。node tests/check.ts v5-m3 --run 首轮 4/5，第三组撤权脚本跨重开时源码在变，构建身份拒绝。固定源码后 node tests/runtime/in-flight-revocation-batch3.ts 退出 0。node evals/v5-m7/continuation.ts --browser、Web 再构建、host 浏览器重验、npm run typecheck、node evals/v5-m6/repair.ts、node evals/v5-m6/host.ts 均 0。含两轮在途撤诊断、终态落库失败换号阻断、注册标记未落库、无诊断权成功及失败提示一致。M7.6 原生 Linux、完整增量及 V30 另列。脚本替身不代表真实自主工作。保护失效按本章退出条件停用并逆序回退。

@@ -135,7 +135,7 @@ export function selectChoice(db: DatabaseSync, use: ChoiceUse, pinned?: {grantId
     WHERE g.project_id=? AND g.principal_id=? AND g.scope_id=? AND p.status='active'
       AND g.operation=? AND g.purpose=? AND g.binding_id IS ? AND g.generation IS ?
       AND d.binding_id IS g.binding_id AND g.account_digest IS ? AND g.exclusions='ordinary-v1'
-      AND (g.include_future=1 OR g.version_digest=?) AND g.revoked_at IS NULL
+      AND ((g.include_future=1 AND g.operation NOT IN ('delegate','result')) OR g.version_digest=?) AND g.revoked_at IS NULL
       AND g.created_at<=? AND (g.expires_at IS NULL OR g.expires_at>?)
       AND r.grant_id IS g.read_id AND m.grant_id IS g.disclosure_id
       AND (? IS NULL OR g.grant_id=?) AND (? IS NULL OR
