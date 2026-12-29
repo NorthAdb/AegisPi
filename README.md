@@ -3,7 +3,7 @@
   <img src="docs/v4/assets/tour/cover.svg" alt="AegisPi · 用原文核对每一次知识更新 · Obsidian 个人研究与知识工作台" width="100%">
 </picture>
 
-> **v5 开发分支**　[M7.6 已本地签收](docs/planning/V5-M76-REVIEW.md#m76-final-b)，[M8 最终候选验收](docs/planning/V5-M8-ACCEPTANCE.md)进行中，参见[候选说明与验收记录](docs/planning/V5-M8-RESULTS.md)。请先看[全新安装与同构建恢复](docs/planning/V5-INSTALLATION.md)。下文保留 v4 发行说明，请勿将旧数据目录用于 v5。
+> **v5 开发分支**　[M7.6 已本地签收](docs/planning/V5-M76-REVIEW.md#m76-final-b)，[M8 候选](docs/planning/V5-M8-RESULTS.md)已完成本轮取样，因自主复验证据不足[暂不放行](docs/planning/V5-M8-RESULTS.md#decision)。请先看[全新安装与同构建恢复](docs/planning/V5-INSTALLATION.md)。下文保留 v4 发行说明，请勿将旧数据目录用于 v5。
 
 <div align="center">
 
